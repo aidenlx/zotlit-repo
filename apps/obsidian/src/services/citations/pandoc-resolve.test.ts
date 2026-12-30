@@ -11,7 +11,7 @@ import { TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { runFileEffect } from "@zotlit/citations/__fixtures__/pandoc/file-effects.ts";
-import { FILTER_SOURCE } from "@zotlit/citations/core/pandoc/filter/__fixtures__.ts";
+import { CLI_FILTER } from "@zotlit/citations/core/pandoc/filter/__fixtures__.ts";
 import type { CslResponse } from "@zotlit/citations/desktop/pandoc/csl.ts";
 import {
   CSL_COMMAND,
@@ -124,7 +124,7 @@ async function cslVault({
       current: Effect.succeed(settings),
     }),
     profile: effectProfile(profileReader(settings, metadataCache)),
-    filter: { source: Effect.succeed(FILTER_SOURCE) },
+    filter: { source: Effect.succeed(CLI_FILTER) },
   };
   registerPandocResolve({ ...host, version: "2.0.1-test" }, deps);
   const handlerOf = (name: string) => command(name).handler;

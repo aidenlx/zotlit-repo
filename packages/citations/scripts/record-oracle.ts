@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import type { OracleCase } from "#__fixtures__/oracle/cases.ts";
-import type { VirtualFiles } from "#core/pandoc/runtime.ts";
 import type { Pandoc } from "#worker/citation-engine/ast.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
 
 import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
+import type { VirtualFiles } from "@zotlit/pandoc-pack/worker/protocol.ts";
+import { createPandocRuntime } from "@zotlit/pandoc-pack/worker/runtime.ts";
 
 import {
   ORACLE_PATH,
@@ -17,12 +18,10 @@ import {
 const MARKDOWN_READER =
   "markdown+wikilinks_title_after_pipe-blank_before_blockquote-pandoc_title_block-yaml_metadata_block-simple_tables-multiline_tables";
 
-Object.assign(globalThis, { __PLUGIN_ID__: "zotlit" });
-const { createPandocRuntime } = await import("#core/pandoc/runtime.ts");
-
 const oracle = readOracle();
 const pandoc = await createPandocRuntime(
   new Uint8Array(readFileSync(join(await pandocRelease(), "pandoc.wasm"))),
+  (line) => process.stderr.write(`${line}\n`),
 );
 
 function officialBlocks(oracleCase: OracleCase): OracleCase["blocks"] {
@@ -32,8 +31,8 @@ function officialBlocks(oracleCase: OracleCase): OracleCase["blocks"] {
     "bibliography.json": items,
     ...(style !== undefined && { "style.csl": style }),
   };
-  const { stdout, stderr } = pandoc.convert(
-    {
+  const { stdout, stderr } = pandoc.convert({
+    options: {
       to: "json",
       standalone: false,
       filters: ["citeproc"],
@@ -46,9 +45,9 @@ function officialBlocks(oracleCase: OracleCase): OracleCase["blocks"] {
             metadata: { "suppress-bibliography": true, ...lang },
           }),
     },
-    markdown ?? items,
+    stdin: markdown ?? items,
     files,
-  );
+  });
   return stderr ? null : (JSON.parse(stdout) as Pandoc).blocks;
 }
 

@@ -135,6 +135,15 @@ export const vaultFileBytes = owned({
   names: ["getResourcePath", "fsPromises", "readBinary"],
 });
 
+export const wasiShim = owned({
+  description:
+    "Report an import of @bjorn3/browser_wasi_shim outside the export worker of the ZotLit Pandoc Pack.",
+  message:
+    "Only the export worker of the ZotLit Pandoc Pack (apps/pandoc-pack/src/worker/) uses the WASI shim, so that main.js holds no WASI. Send the conversion to that worker with startPandocWorker (packages/citations/src/core/pandoc/worker-host.ts). For another WebAssembly module, build it with no WASI import, as the citation module (@zotlit/citeproc) is.",
+  owners: ["apps/pandoc-pack/src/worker/"],
+  stringPrefixes: ["@bjorn3/browser_wasi_shim"],
+});
+
 export default {
   meta: { name: "zotlit-owners" },
   rules: {
@@ -143,5 +152,6 @@ export default {
     "cloud-contract-client": cloudContractClient,
     "zotero-profile": zoteroProfile,
     "vault-file-bytes": vaultFileBytes,
+    "wasi-shim": wasiShim,
   },
 };

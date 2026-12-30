@@ -6,14 +6,11 @@ import type {
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { unzipSync } from "fflate";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { LinkCache } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 import type { CslItemData } from "@zotlit/db";
-import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
@@ -25,11 +22,9 @@ import type {
 import type { ExportFailure, ExportPorts, ExportResult } from "./export.ts";
 import { exportCitedDocument } from "./export.ts";
 
+import { openExportEngine } from "#__fixtures__/pandoc/export-engine.ts";
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
-import { FILTER_SOURCE } from "#core/pandoc/filter/__fixtures__.ts";
-import { PANDOC_RESOLVE_MAP_FILENAME } from "#core/pandoc/filter/index.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
-import { createExportEngine } from "#obsidian/pandoc/engine.ts";
 
 const SOURCE = "Notes/Paper.md";
 
@@ -125,7 +120,6 @@ function ports(fixture: Fixture): ExportPorts & {
     renderPrepared,
     fetchBibliography,
     engine: { prepareDocument, renderPrepared },
-    filterSource: FILTER_SOURCE,
     dataDir: () => "/Zotero",
     resolveIndexedKey: (linkpath) =>
       Effect.succeed(fixture.notes?.[linkpath] ?? null),
@@ -467,9 +461,10 @@ describe("exportCitedDocument", () => {
         const [request] = running.ports.prepareDocument.mock.calls[0] as [
           PrepareRequest,
         ];
-        expect(
-          JSON.parse(String(request.files?.[PANDOC_RESOLVE_MAP_FILENAME])),
-        ).toMatchObject({ citations: {}, selectedLiterals: {} });
+        expect(request.resolveMap).toMatchObject({
+          citations: {},
+          selectedLiterals: {},
+        });
       }),
   );
 
@@ -555,8 +550,6 @@ describe("exportCitedDocument", () => {
   );
 });
 
-const WASM_PATH = join(await pandocRelease(), "pandoc.wasm");
-
 const DEMO_MARKDOWN = `Plain [[Zeta 2020]] and fragment [[Adams 2018#cite:locator=33]].
 
 A run [[Zeta 2020]]; [[Adams 2018]] here.
@@ -603,9 +596,7 @@ function docxParagraphs(
 }
 
 const realEngine = Effect.acquireDisposable(
-  Effect.promise(async () =>
-    createExportEngine(new Blob([await readFile(WASM_PATH)])),
-  ),
+  Effect.promise(() => openExportEngine()),
 );
 
 describe(

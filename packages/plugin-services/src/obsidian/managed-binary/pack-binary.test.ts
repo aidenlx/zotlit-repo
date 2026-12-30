@@ -192,6 +192,66 @@ describe("a Managed Binary from an installed pack", () => {
 });
 
 describe("a Managed Binary of the Pandoc pack", () => {
+  it.effect("needs each entry that its engine starts from", () =>
+    Effect.gen(function* () {
+      const entries = { "test-binary": BINARY, "test-script": OTHER };
+      const pins = yield* Effect.promise(() => acceptedPins(entries));
+      const partial = yield* pack({ "test-binary": BINARY });
+      const device = packDevice(partial, "1.0.0", pins);
+      const started: Uint8Array[][] = [];
+      const service = yield* packBinary(
+        {
+          ...TEST_BINARY,
+          companions: ["test-script"],
+          createEngine: (...files) => {
+            started.push(files);
+            return TEST_BINARY.createEngine(...files);
+          },
+        },
+        device,
+      );
+
+      const refused = yield* Effect.flip(service.getEngine);
+      expect(refused.status).toEqual({
+        kind: "pack-outdated",
+      });
+      const whole = yield* pack(entries);
+      device.put(whole);
+      yield* service.getEngine;
+      expect(started).toEqual([[BINARY, OTHER]]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("releases the engine when its last borrow ends", () =>
+    Effect.gen(function* () {
+      const file = yield* pack({ "test-binary": BINARY });
+      let released = 0;
+      const service = yield* packBinary(
+        {
+          ...TEST_BINARY,
+          createEngine: (bytes) =>
+            Promise.resolve({
+              bytes,
+              [Symbol.dispose]: () => {
+                released += 1;
+              },
+            }),
+        },
+        packDevice(file, "1.0.0", PINS),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* service.getEngine;
+          const second = yield* Effect.scoped(service.getEngine);
+          expect(second).toBe(first);
+          expect(released).toBe(0);
+        }),
+      );
+      expect(released).toBe(1);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("reports a verified binary that does not start as failed", () =>
     Effect.gen(function* () {
       const file = yield* pack({ "test-binary": BINARY });
@@ -449,7 +509,7 @@ describe("a Managed Binary of the Pandoc pack", () => {
         const packResult = yield* pack({ "test-binary": BINARY });
         const device = packDevice(packResult, "1.0.0", PINS);
         const service = yield* packBinary(TEST_BINARY, device);
-        const first = yield* Effect.scoped(service.getEngine);
+        const first = yield* service.getEngine;
 
         const replacementPack = yield* pack({ "test-binary": BINARY });
         device.put(replacementPack, "1.3.0");
@@ -463,7 +523,7 @@ describe("a Managed Binary of the Pandoc pack", () => {
   );
 
   it.effect(
-    "logs an engine that does not release, and starts the next borrow from the pack that is there",
+    "logs an engine that does not release, and starts an engine for the next borrow",
     () =>
       Effect.gen(function* () {
         const logs = yield* Effect.acquireRelease(
@@ -487,14 +547,6 @@ describe("a Managed Binary of the Pandoc pack", () => {
         );
         yield* Effect.scoped(service.getEngine);
 
-        const replacementPack = yield* pack({ "test-binary": BINARY });
-        device.put(replacementPack, "1.3.0");
-        device.announce();
-        yield* nextStatus(service, "ready", "1.3.0");
-
-        expect([
-          ...((yield* Effect.scoped(service.getEngine))?.bytes ?? []),
-        ]).toEqual([...BINARY]);
         expect(
           logs.records
             .filter(({ level }) => level === "error")
@@ -508,6 +560,9 @@ describe("a Managed Binary of the Pandoc pack", () => {
             error: "The engine holds a lock",
           },
         ]);
+        expect([
+          ...((yield* Effect.scoped(service.getEngine))?.bytes ?? []),
+        ]).toEqual([...BINARY]);
       }).pipe(Effect.scoped),
   );
 });

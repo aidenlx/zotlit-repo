@@ -2,7 +2,7 @@ import { defineConfig } from "@zotlit/config/vitest";
 
 export default defineConfig({
   test: {
-    include: ["scripts/**/*.test.ts"],
+    include: ["{scripts,src}/**/*.test.ts"],
     environment: "node",
   },
 });

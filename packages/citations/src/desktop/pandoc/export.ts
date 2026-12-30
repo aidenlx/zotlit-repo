@@ -16,10 +16,6 @@ import type {
   BibliographySource,
 } from "./bibliography.ts";
 
-import {
-  PANDOC_RESOLVE_MAP_FILENAME,
-  pandocSandboxFilter,
-} from "#core/pandoc/filter/index.ts";
 import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { collectCitationLinks } from "#obsidian/pandoc/resolve.ts";
@@ -47,7 +43,6 @@ export interface ExportPorts {
     refs: readonly BibliographyItemRef[],
   ) => Effect.Effect<BibliographyResult>;
   engine: Pick<ExportEngine, "prepareDocument" | "renderPrepared">;
-  filterSource: string;
 }
 
 export type ExportFailure =
@@ -109,13 +104,10 @@ export const exportCitedDocument = Effect.fn("exportCitedDocument")(function* (
   const preparing = yield* engineCall(() =>
     ports.engine.prepareDocument({
       markdown: input.markdown,
-      luaFilters: [pandocSandboxFilter(ports.filterSource)],
-      files: {
-        [PANDOC_RESOLVE_MAP_FILENAME]: JSON.stringify({
-          citations: Object.fromEntries(wikilinked),
-          selectedLiterals: Object.fromEntries(input.literalKeys),
-          literalMarker: input.literalMarker,
-        }),
+      resolveMap: {
+        citations: Object.fromEntries(wikilinked),
+        selectedLiterals: Object.fromEntries(input.literalKeys),
+        literalMarker: input.literalMarker,
       },
     }),
   );

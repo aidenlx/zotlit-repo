@@ -11,6 +11,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { RESOLVE_MAP_FILE } from "@zotlit/pandoc-pack/worker/protocol.ts";
 import { CITATION_FRAGMENT_FIXTURES } from "@zotlit/plugin-kernel/__fixtures__/citation-fragments.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
@@ -30,13 +31,13 @@ const resolveDocumentCslStyle = (
 import {
   PANDOC_DEFAULTS_FILENAME,
   PANDOC_FILTER_FILENAME,
-  PANDOC_RESOLVE_MAP_FILENAME,
-  pandocCliFilter,
   pandocDefaults,
-  pandocSandboxFilter,
 } from "./index.ts";
 
-import { FILTER_SOURCE } from "#core/pandoc/filter/__fixtures__.ts";
+import {
+  CLI_FILTER,
+  SANDBOX_FILTER,
+} from "#core/pandoc/filter/__fixtures__.ts";
 
 const pandocBin = process.env.PANDOC_BIN ?? "pandoc";
 const noPandoc =
@@ -341,10 +342,7 @@ function expectStopped(run: Run, ...expected: string[]): void {
 }
 
 function writeMap(directory: string, payload: unknown): Promise<void> {
-  return writeFile(
-    join(directory, PANDOC_RESOLVE_MAP_FILENAME),
-    JSON.stringify(payload),
-  );
+  return writeFile(join(directory, RESOLVE_MAP_FILE), JSON.stringify(payload));
 }
 
 describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
@@ -368,10 +366,7 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
     );
     await writeMap(workspace, RESOLVE_MAP);
     await writeFile(join(workspace, PANDOC_DEFAULTS_FILENAME), pandocDefaults);
-    await writeFile(
-      join(workspace, PANDOC_FILTER_FILENAME),
-      pandocSandboxFilter(FILTER_SOURCE),
-    );
+    await writeFile(join(workspace, PANDOC_FILTER_FILENAME), SANDBOX_FILTER);
   });
 
   beforeEach(({ onTestFailed }) => {
@@ -497,10 +492,7 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
     await chmod(stub, 0o755);
 
     await writeFile(join(notes, "input.md"), "[[Doe 2020#cite:locator=33]]\n");
-    await writeFile(
-      join(notes, PANDOC_FILTER_FILENAME),
-      pandocCliFilter(FILTER_SOURCE),
-    );
+    await writeFile(join(notes, PANDOC_FILTER_FILENAME), CLI_FILTER);
     await writeFile(join(notes, PANDOC_DEFAULTS_FILENAME), pandocDefaults);
 
     await writeFile(join(styles, "hidden", "journal.csl"), CSL_PARENT_STYLE);

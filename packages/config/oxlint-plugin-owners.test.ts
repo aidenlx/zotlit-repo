@@ -7,6 +7,7 @@ import {
   fileMenu,
   libraryLogSink,
   vaultFileBytes,
+  wasiShim,
   zoteroProfile,
 } from "./oxlint-plugin-owners.ts";
 
@@ -228,6 +229,27 @@ tester.run("vault-file-bytes", vaultFileBytes, {
     {
       code: "const bytes = await app.vault.readBinary(file);",
       filename,
+      errors: owned,
+    },
+  ],
+});
+
+tester.run("wasi-shim", wasiShim, {
+  valid: [
+    {
+      code: 'import { WASI } from "@bjorn3/browser_wasi_shim";',
+      filename: join(repo, "apps/pandoc-pack/src/worker/runtime.ts"),
+    },
+  ],
+  invalid: [
+    {
+      code: 'import { WASI } from "@bjorn3/browser_wasi_shim";',
+      filename: join(repo, "packages/citations/src/core/pandoc/probe.ts"),
+      errors: owned,
+    },
+    {
+      code: 'const { WASI } = await import("@bjorn3/browser_wasi_shim/dist/index.js");',
+      filename: join(repo, "apps/pandoc-pack/scripts/probe.ts"),
       errors: owned,
     },
   ],

@@ -33,7 +33,6 @@ import {
 } from "vitest";
 
 import { nodeFileSystem } from "@zotlit/citations/__fixtures__/pandoc/file-effects.ts";
-import { FILTER_SOURCE } from "@zotlit/citations/core/pandoc/filter/__fixtures__.ts";
 import { openPandocExportModal } from "@zotlit/citations/desktop/pandoc-export/modal.ts";
 import {
   exportWithCitations,
@@ -43,7 +42,6 @@ import type {
   PandocExportDeps,
   PandocExportOutcome,
 } from "@zotlit/citations/desktop/pandoc-export/register.ts";
-import { PandocFilter } from "@zotlit/citations/desktop/pandoc/filter-source.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import type {
@@ -92,7 +90,6 @@ import {
 } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import { PackEntryRefused } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
 import { packPrompt } from "@zotlit/plugin-services/obsidian/managed-binary/pack-prompt.ts";
-import { RequiredPackDamaged } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
@@ -134,7 +131,6 @@ interface VaultOptions {
       "citation.references-style"
     >;
   engineStarts?: boolean;
-  filterHeld?: boolean;
   engine?: PandocEngine["Service"];
   basePath?: string;
 }
@@ -143,7 +139,6 @@ function openVault({
   note,
   settings = {},
   engineStarts = true,
-  filterHeld = true,
   engine,
   basePath = BASE_PATH,
   fileSystem = nodeFileSystem,
@@ -271,22 +266,12 @@ function openVault({
                   rendered.push(request);
                   return new Uint8Array();
                 },
-                [Symbol.asyncDispose]: async () => {},
+                [Symbol.dispose]: () => {},
               }),
             ),
           ),
         }),
     ),
-    Context.add(PandocFilter, {
-      source: filterHeld
-        ? Effect.succeed(FILTER_SOURCE)
-        : Effect.fail(
-            RequiredPackDamaged.make({
-              pack: "ZotLit Resource Pack",
-              label: "Pandoc filter",
-            }),
-          ),
-    }),
     Context.add(
       CitationParse,
       stubService<CitationParse["Service"]>("CitationParse", {
@@ -609,6 +594,7 @@ describe("the Export note with citations command", () => {
         );
         const entries = {
           [PANDOC_ENGINE.id]: new Uint8Array([0, 97, 115, 109]),
+          "pandoc-export-worker": new Uint8Array(),
         };
         const pins = yield* Effect.promise(() => acceptedPins(entries));
         const file = yield* Effect.promise(() => packFile(entries));
@@ -627,7 +613,7 @@ describe("the Export note with citations command", () => {
                 stubService<ExportEngine>("ExportEngine", {
                   prepareDocument: async () => prepared,
                   renderPrepared: async () => new Uint8Array(),
-                  [Symbol.asyncDispose]: async () => {},
+                  [Symbol.dispose]: () => {},
                 }),
               ),
           },
@@ -680,24 +666,6 @@ describe("the Export note with citations command", () => {
     expect(await dialog.outcome).toEqual({
       kind: "pack-missing",
       status: { kind: "pack-damaged" },
-    });
-  });
-
-  it("fails the export with the damaged pack where the pack gives no Lua filter of ZotLit", async () => {
-    const vault = openVault({ note: {}, filterHeld: false });
-
-    const dialog = await vault.openDialog();
-    dialog.confirm();
-
-    expect(await dialog.outcome).toEqual({
-      kind: "failed",
-      problem: {
-        kind: "engine",
-        detail: RequiredPackDamaged.make({
-          pack: "ZotLit Resource Pack",
-          label: "Pandoc filter",
-        }).message,
-      },
     });
   });
 

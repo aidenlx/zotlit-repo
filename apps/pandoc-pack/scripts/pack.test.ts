@@ -7,13 +7,15 @@ import { describe, expect, it } from "vitest";
 import manifest from "@zotlit/pandoc-pack/package.json" with { type: "json" };
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 import { parsePackPins } from "@zotlit/resource-pack/pins.ts";
-import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
+import { bytesRange, readPackEntries } from "@zotlit/resource-pack/reader.ts";
 import { writeContainer } from "@zotlit/scripts/shell/pack-build";
 
 import { pandocPackContents } from "./pack.ts";
+import { exportWorkerScript } from "./worker.ts";
 
 const PANDOC_VERSION = "3.15";
 const PANDOC_BINARY = new TextEncoder().encode("\0asm pretend pandoc");
+const WORKER_SCRIPT = "servePandoc(self);\n";
 const PANDOC_COPYRIGHT = "Pandoc\nCopyright (C) 2006-2024 John MacFarlane\n";
 const PANDOC_COPYING = "# GNU GENERAL PUBLIC LICENSE\n";
 
@@ -22,6 +24,10 @@ const sha256 = (bytes: Uint8Array) =>
 
 const PINS = {
   "pandoc-engine": { version: PANDOC_VERSION, sha256: sha256(PANDOC_BINARY) },
+  "pandoc-export-worker": {
+    version: "1.0.0",
+    sha256: sha256(new TextEncoder().encode(WORKER_SCRIPT)),
+  },
 };
 
 async function pandocFolder() {
@@ -35,25 +41,34 @@ async function pandocFolder() {
   };
 }
 
-const buildPandocPack = async (pins: PackPins, release: string) =>
-  writeContainer(await pandocPackContents(pins, release));
+const buildPandocPack = async (pins: PackPins, releaseDir: string) =>
+  writeContainer(
+    await pandocPackContents(pins, { releaseDir, workerScript: WORKER_SCRIPT }),
+  );
 
 describe("the Pandoc Pack", () => {
-  it("pins only the Pandoc Engine in its package.json", () => {
-    expect(Object.keys(parsePackPins(manifest))).toEqual(["pandoc-engine"]);
+  it("pins the export worker that its source builds", async () => {
+    const script = new TextEncoder().encode(await exportWorkerScript());
+
+    expect(parsePackPins(manifest)["pandoc-export-worker"]?.sha256).toBe(
+      sha256(script),
+    );
   });
 
-  it("packs the Pandoc Engine of the release, with the GPL text and the source of its version", async () => {
+  it("packs the export worker and the Pandoc Engine of the release, with the GPL text and the source of its version", async () => {
     await using pandoc = await pandocFolder();
     const pack = await buildPandocPack(PINS, pandoc.folder);
 
-    const read = await readPackEntry(bytesRange(pack), {
-      name: "pandoc-engine",
-      ...PINS["pandoc-engine"],
-    });
-    expect(read.ok && Array.from(read.bytes)).toEqual(
-      Array.from(PANDOC_BINARY),
+    const read = await readPackEntries(
+      bytesRange(pack),
+      Object.entries(PINS).map(([name, pin]) => ({ name, ...pin })),
     );
+    expect(
+      read.ok &&
+        Object.keys(PINS).map((name) =>
+          new TextDecoder().decode(read.entries.get(name)?.bytes),
+        ),
+    ).toEqual([new TextDecoder().decode(PANDOC_BINARY), WORKER_SCRIPT]);
     const text = new TextDecoder().decode(pack);
     expect(text).toContain("Copyright (C) 2006-2024 John MacFarlane");
     expect(text).toContain("GNU GENERAL PUBLIC LICENSE");
@@ -65,6 +80,7 @@ describe("the Pandoc Pack", () => {
     await expect(
       buildPandocPack(
         {
+          ...PINS,
           "pandoc-engine": { version: PANDOC_VERSION, sha256: "0".repeat(64) },
         },
         pandoc.folder,

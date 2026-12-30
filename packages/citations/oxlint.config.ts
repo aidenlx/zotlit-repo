@@ -62,6 +62,11 @@ export default defineConfig({
       rules: { "zotlit-services/worker-rpc": "off" },
     },
     {
+      // The worker script is a Pack Entry with a pinned hash, so its protocol is plain messages: with Effect in it, each Effect version would need a new pack.
+      files: ["src/core/pandoc/worker-host.ts"],
+      rules: { "zotlit-services/worker-rpc": "off" },
+    },
+    {
       // The test prints where it keeps the fixtures of a failed run.
       files: ["src/core/pandoc/filter/zotlit-cite.pandoc.test.ts"],
       rules: {

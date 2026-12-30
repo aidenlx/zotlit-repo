@@ -11,7 +11,9 @@ import type {
 } from "@zotlit/resource-pack/status.ts";
 
 import type { ExportEngine } from "./engine.ts";
-import { createExportEngine } from "./engine.ts";
+import { PandocExportEngine } from "./engine.ts";
+
+import { startPandocWorker } from "#core/pandoc/worker-host.ts";
 
 export type PandocEngineStatus = PackBinaryStatus | null;
 
@@ -24,7 +26,9 @@ export const PANDOC_ENGINE: PackBinary<ExportEngine> = {
   id: "pandoc-engine",
   label: "Pandoc engine",
   logCategory: ["pandoc", "engine"],
-  createEngine: createExportEngine,
+  companions: ["pandoc-export-worker"],
+  createEngine: async (binary, script) =>
+    new PandocExportEngine(await startPandocWorker({ binary, script })),
 };
 
 export class PandocEngine extends Context.Service<

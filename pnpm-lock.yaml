@@ -715,6 +715,10 @@ importers:
         version: 18.1.0
 
   apps/pandoc-pack:
+    dependencies:
+      '@bjorn3/browser_wasi_shim':
+        specifier: ^0.4.2
+        version: 0.4.2
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -1264,9 +1268,6 @@ importers:
 
   packages/citations:
     dependencies:
-      '@bjorn3/browser_wasi_shim':
-        specifier: ^0.4.2
-        version: 0.4.2
       '@codemirror/language':
         specifier: 6.12.3
         version: 6.12.3
@@ -1300,6 +1301,9 @@ importers:
       '@zotlit/obsidian-kit':
         specifier: workspace:*
         version: link:../obsidian-kit
+      '@zotlit/pandoc-pack':
+        specifier: workspace:*
+        version: link:../../apps/pandoc-pack
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
@@ -1376,9 +1380,6 @@ importers:
       '@zotlit/db-testing':
         specifier: workspace:*
         version: link:../db-testing
-      '@zotlit/pandoc-pack':
-        specifier: workspace:*
-        version: link:../../apps/pandoc-pack
       '@zotlit/remark-obsidian-parity':
         specifier: 'catalog:'
         version: https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
