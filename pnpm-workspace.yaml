@@ -21,6 +21,7 @@ allowBuilds:
   workerd: true
 
 catalog:
+  "@zotlit/citeproc": "https://packages.zotlit.com/citeproc/ad107eb03daf05da503817d79c53142af2eab8f3.tgz"
   "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz"
   "@zotlit/pdfjs": "https://packages.zotlit.com/pdfjs/9f18e6e5a931a5107ee963a1a8225735fae2470c.tgz"
   "@zotlit/zotero-data": "https://packages.zotlit.com/zotero-data/a55265facb3d8e48d0db89ffeae5e7c8457bf8b2.tgz"

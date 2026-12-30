@@ -6,6 +6,7 @@ import type { PackSource } from "@zotlit/resource-pack/writer.ts";
 import type { PackContents } from "@zotlit/scripts/shell/pack-build";
 import type { TreeBuild } from "@zotlit/search-tokenizer/libraries.ts";
 
+import { citeprocEntry } from "./citeproc.ts";
 import {
   PDF_OUTLINE_NOTICE,
   PDF_OUTLINE_RUNTIME,
@@ -38,6 +39,7 @@ async function rustNotice(tokenizer: readonly PackSource[]): Promise<string> {
 export interface ResourcePackOptions {
   readonly pins: PackPins;
   readonly zotlit: readonly PackSource[];
+  readonly citeproc: string;
   readonly pdfOutline: string;
   readonly searchTokenizer: string;
   readonly tree: TreeBuild;
@@ -50,6 +52,7 @@ export async function resourcePackContents(
     tree: options.tree,
     packageDir: options.searchTokenizer,
   });
+  const citeproc = await citeprocEntry(options.pins, options.citeproc);
   const outline = await pdfOutlineEntries(options.pins, options.pdfOutline);
   return {
     notice: [
@@ -61,12 +64,14 @@ export async function resourcePackContents(
           ]
         : []),
       await rustNotice(tokenizer.sources),
+      citeproc.notice,
     ].join("\n\n"),
     entries: [
       ...MOBILE_FIRST.flatMap((first) =>
         options.zotlit.filter(({ name }) => name === first),
       ),
       ...tokenizer.sources,
+      citeproc.source,
       ...outline,
       ...options.zotlit.filter(({ name }) => !MOBILE_FIRST.includes(name)),
     ],

@@ -21,8 +21,8 @@ await buildPack({
   plugin: "resources",
   packageRoot,
   helpSourceLines: [
-    "Each Pack Entry comes from its installed upstream package and must equal its pin: the outline",
-    "model from package.json (packEntries), the Search Tokenizer entries from the Tokenizer Build",
+    "Each Pack Entry comes from its installed upstream package and must equal its pin: the citation",
+    "module and the outline model from package.json (packEntries), the Search Tokenizer entries from the Tokenizer Build",
     "in packages/search-tokenizer/libraries/, at the version of this pack.",
     "production also packs the worker scripts, the Lua filter and the Language Packs that the production",
     "build of ZotLit writes to dist/pack-entries/;",
@@ -39,6 +39,7 @@ await buildPack({
         join(workspaceRoot, "apps/obsidian"),
         mode,
       ),
+      citeproc: join(modules, "citeproc"),
       pdfOutline: join(modules, "pdf-outline"),
       searchTokenizer,
       tree,

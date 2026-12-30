@@ -53,10 +53,11 @@ GNU Affero General Public License, version 3, the text of which is in LICENSE:
 GNU General Public License. ZotLit uses this code under version 3, a copy of
 which is available at https://www.gnu.org/licenses/gpl-3.0.html:
 
-  Pandoc (https://github.com/jgm/pandoc) 3.10 and 3.10.1
-    Copyright (C) 2006-2024 John MacFarlane
-    Licensed under version 2 or any later version. The ZotLit Pandoc Pack
-    contains the text of version 2.
+  Pandoc (https://github.com/jgm/pandoc) 3.10.1 and 3.15, the latter also as
+  ZotLit's fork (https://github.com/aidenlx/pandoc-zotlit)
+    Copyright (C) 2006-2026 John MacFarlane
+    Licensed under version 2 or any later version. The ZotLit Pandoc Pack and
+    the ZotLit Resource Pack contain the text of version 2.
 
   Xpdf (https://www.xpdfreader.com/opensource.html), as Zotero's fork of PDF.js
   contains it

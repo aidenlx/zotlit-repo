@@ -8,9 +8,9 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
 import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
@@ -77,7 +77,29 @@ async function installedTokenizer(
 const pdfOutline = fileURLToPath(
   new URL(".", import.meta.resolve("@zotlit/pdf-outline/package.json")),
 );
-const MANIFEST_PINS = manifest.packEntries;
+const CITATION_MODULE = new TextEncoder().encode("\0asm pretend citeproc");
+const CITATION_LICENCES = {
+  "NOTICE.md": "The source code is at https://example.invalid/pandoc\n",
+  "COPYING.md": "GNU GENERAL PUBLIC LICENSE, Version 2\n",
+  COPYRIGHT: "Copyright (C) 2006-2026 John MacFarlane\n",
+  "THIRD-PARTY-LICENSES.txt": "/* a licence in a comment */\n",
+  "licenses/gmp/COPYINGv2": "The licence of the GMP library\n",
+};
+const citeproc = await mkdtemp(join(tmpdir(), "zotlit-citeproc-"));
+afterAll(() => rm(citeproc, { recursive: true, force: true }));
+for (const [file, content] of Object.entries({
+  "module.wasm": CITATION_MODULE,
+  "provenance.json": JSON.stringify({ tag: "3.15-zotlit.9" }),
+  ...CITATION_LICENCES,
+})) {
+  await mkdir(dirname(join(citeproc, file)), { recursive: true });
+  await writeFile(join(citeproc, file), content);
+}
+
+const MANIFEST_PINS = {
+  ...manifest.packEntries,
+  citeproc: { version: "3.15-zotlit.9", sha256: sha256(CITATION_MODULE) },
+};
 
 const PINS = {
   ...MANIFEST_PINS,
@@ -85,9 +107,12 @@ const PINS = {
 };
 
 const buildResourcePack = async (
-  options: Omit<ResourcePackOptions, "zotlit"> &
+  options: Omit<ResourcePackOptions, "zotlit" | "citeproc"> &
     Partial<Pick<ResourcePackOptions, "zotlit">>,
-) => writeContainer(await resourcePackContents({ zotlit: [], ...options }));
+) =>
+  writeContainer(
+    await resourcePackContents({ zotlit: [], citeproc, ...options }),
+  );
 
 const readPinned = (pack: Uint8Array, name: keyof typeof PINS) =>
   readPackEntry(bytesRange(pack), { name, ...PINS[name] });
@@ -136,6 +161,34 @@ describe("buildResourcePack", () => {
     }
     expect(new TextDecoder().decode(pack)).toContain(
       "pdf-outline-runtime, pdf-outline-net, pdf-outline-tree: the model",
+    );
+  });
+
+  it("packs the citation module with the notices and licences of its package, and refuses a package of another version than its pin", async () => {
+    await using tokenizer = await installedTokenizer();
+    const build = (version: string) =>
+      buildResourcePack({
+        pins: { ...PINS, citeproc: { ...PINS.citeproc, version } },
+        pdfOutline,
+        searchTokenizer: tokenizer.packageDir,
+        tree: tokenizer.tree(),
+      });
+    const pack = await build("3.15-zotlit.9");
+
+    const read = await readPinned(pack, "citeproc");
+    expect(read.ok && Array.from(read.bytes)).toEqual(
+      Array.from(CITATION_MODULE),
+    );
+    const text = new TextDecoder().decode(pack);
+    expect(text).toContain(CITATION_LICENCES["NOTICE.md"].trim());
+    expect(text).toContain(CITATION_LICENCES["COPYING.md"].trim());
+    expect(text).toContain(CITATION_LICENCES.COPYRIGHT.trim());
+    expect(text).toContain("/* a licence in a comment * /");
+    expect(text).toContain(
+      "licenses/gmp/COPYINGv2:\n\nThe licence of the GMP library",
+    );
+    await expect(build("3.15-zotlit.8")).rejects.toThrow(
+      'The installed @zotlit/citeproc is 3.15-zotlit.9, and the pin of "citeproc" is 3.15-zotlit.8',
     );
   });
 
