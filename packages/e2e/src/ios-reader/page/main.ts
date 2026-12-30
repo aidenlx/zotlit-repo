@@ -1,9 +1,5 @@
 import type { MenuItem, PdfReader, ReaderHost } from "@zotlit/pdf-reader";
-import {
-  createPdfEngine,
-  englishStrings,
-  mountReader,
-} from "@zotlit/pdf-reader";
+import { createPdfEngine, englishT, mountReader } from "@zotlit/pdf-reader";
 import "@zotlit/pdf-reader/styles.css";
 import { TEST_PDFJS_DATA } from "@zotlit/pdf-reader/test/pdfjs-data";
 
@@ -93,12 +89,7 @@ function pageHost(
 ): ReaderHost {
   const stored = new Map<string, unknown>();
   return {
-    t: (key, vars = {}) =>
-      Object.entries(vars).reduce<string>(
-        (text, [variable, value]) =>
-          text.replaceAll(`{${variable}}`, String(value)),
-        englishStrings[key],
-      ),
+    t: englishT,
     dateTime: (iso) => iso,
     icon: (element, icon) => {
       element.dataset.icon = icon;

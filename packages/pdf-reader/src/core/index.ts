@@ -52,5 +52,5 @@ export type {
   TextSelectionState,
   SurfaceKind,
 } from "#/core/types.ts";
-export { englishStrings } from "#/generated/strings.ts";
+export { englishT } from "#/core/english.ts";
 export type { ReaderStringKey } from "#/generated/strings.ts";

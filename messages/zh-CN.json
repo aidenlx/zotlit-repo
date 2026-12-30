@@ -3686,8 +3686,19 @@
   "pdf_reader_find_previous": "上一个匹配项",
   "pdf_reader_find_next": "下一个匹配项",
   "pdf_reader_find_close": "关闭搜索",
-  "pdf_reader_find_count": "第 {current} 项，共 {total} 项匹配",
-  "pdf_reader_find_count_one": "第 {current} 项，共 {total} 项匹配",
+  "pdf_reader_find_count": [
+    {
+      "declarations": [
+        "input current",
+        "input total",
+        "local totalPlural = total: plural"
+      ],
+      "selectors": ["totalPlural"],
+      "match": {
+        "totalPlural=*": "第 {current} 项，共 {total} 项匹配"
+      }
+    }
+  ],
   "pdf_reader_find_count_capped": "第 {current} 项，共超过 {total} 项匹配",
   "pdf_reader_find_not_found": "无匹配项",
   "pdf_reader_passage_searching": "正在查找链接指向的这段文字…",

@@ -1,10 +1,6 @@
 import type { MenuItem, ReaderHost } from "#/core/index.ts";
 
-import { regex } from "@zotlit/config/regex";
-
-import { englishStrings } from "#/core/index.ts";
-
-const PLACEHOLDER = regex("\\{(?<name>\\w+)}", "g");
+import { englishT } from "#/core/index.ts";
 
 export interface TestHost extends ReaderHost {
   readonly menus: (readonly MenuItem[])[];
@@ -25,10 +21,7 @@ export function testHost(name = "document.pdf"): TestHost {
     copied: [],
     opened: [],
     reports: [],
-    t: (key, vars = {}) =>
-      englishStrings[key].replaceAll(PLACEHOLDER, (whole, name: string) =>
-        name in vars ? String(vars[name]) : whole,
-      ),
+    t: englishT,
     dateTime: (iso) => iso,
     icon: (element, icon) => {
       element.dataset.icon = icon;
