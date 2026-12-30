@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { ReferencesView } from "@zotlit/citations/desktop/references/view.tsx";
 import type { CitedByView } from "@zotlit/citations/obsidian/cited-by/view.tsx";
+import type { ReferencesView } from "@zotlit/citations/obsidian/references/view.tsx";
 
 import { annotationItem, reachable } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";

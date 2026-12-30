@@ -35,6 +35,14 @@ export default defineConfig(({ mode }) => {
     cloudLine: process.env.ZOTLIT_CLOUD_LINE,
   });
 
+  const citationRoots = {
+    mode,
+    define,
+    resolve: resolveConfig,
+    pack: undefined,
+    scopes: pluginCode,
+  };
+
   return {
     resolve: resolveConfig,
     define,
@@ -62,15 +70,8 @@ export default defineConfig(({ mode }) => {
       ...rendererPlugins,
       embeddedWorker(webWorkerRoot(mode, undefined)),
       embeddedWorker(floorPieceRoot(mode)),
-      embeddedWorker(
-        citationRoot("citation-parse", {
-          mode,
-          define,
-          resolve: resolveConfig,
-          pack: undefined,
-          scopes: pluginCode,
-        }),
-      ),
+      embeddedWorker(citationRoot("citation-parse", citationRoots)),
+      embeddedWorker(citationRoot("citation-engine", citationRoots)),
       embeddedWorker(attachmentStoreRoot(mode, undefined)),
       languagePacks({
         plugin: "zotlit",

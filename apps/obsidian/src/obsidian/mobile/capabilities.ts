@@ -1,10 +1,19 @@
 import { Effect, Layer } from "effect";
 import { HttpClient } from "effect/http";
 import attachmentStoreWorker from "virtual:attachment-store-worker";
+import citationEngineWorker from "virtual:citation-engine-worker";
 
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
+import {
+  CitationEngine,
+  layerCitationEngine,
+} from "@zotlit/citations/obsidian/citation-engine/service.ts";
+import {
+  CitationStyles,
+  layerDefaultCitationStyle,
+} from "@zotlit/citations/obsidian/pandoc/citation-styles.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
@@ -115,6 +124,16 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
           }),
         ),
       ),
+    ),
+    serviceGroup(
+      "CitationEngine",
+      { provides: [CitationEngine], requires: [ResourcePackPlatform] },
+      layerCitationEngine(citationEngineWorker, { idleTimeToLive: "1 minute" }),
+    ),
+    serviceGroup(
+      "CitationStyles",
+      { provides: [CitationStyles] },
+      layerDefaultCitationStyle,
     ),
     serviceGroup(
       "AttachmentStore",

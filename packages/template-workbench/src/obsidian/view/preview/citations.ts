@@ -182,8 +182,6 @@ export const renderDraftCitations = Effect.fn(
     [...items.values()],
     presentation,
   );
-  if (outcome.kind === "unavailable" && outcome.reason === "engine-absent")
-    return { citations: [], diagnostics: [] };
   const formatted =
     outcome.kind === "held"
       ? yield* bibliographyRender

@@ -17,7 +17,7 @@ import {
   KEY_A,
   KEY_B,
 } from "#__fixtures__/citation-index/test-harness.ts";
-import { shiftedOccurrence } from "#desktop/references/model.ts";
+import { shiftedOccurrence } from "#obsidian/references/model.ts";
 
 const noteOf = (lines: number, citation = "@doe2024") =>
   Array.from({ length: lines }, (_, line) =>

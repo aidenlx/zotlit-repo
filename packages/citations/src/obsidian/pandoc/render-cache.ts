@@ -38,10 +38,7 @@ export interface BibliographyRenderResult {
   hasEntryMarkers: boolean;
 }
 
-export type RenderUnavailableReason =
-  | "engine-absent"
-  | "style-missing"
-  | "failed";
+export type RenderUnavailableReason = "style-missing" | "failed";
 
 export type HeldRenderOutcome<T> =
   | { kind: "unavailable"; reason: RenderUnavailableReason }

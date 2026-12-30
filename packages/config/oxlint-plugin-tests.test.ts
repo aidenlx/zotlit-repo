@@ -807,7 +807,7 @@ tester.run("no-mounted-view-test", noMountedViewTest, {
     },
     {
       code: 'import { describe, expect, it } from "vitest";',
-      filename: "packages/citations/src/desktop/references/model.test.ts",
+      filename: "packages/citations/src/obsidian/references/model.test.ts",
     },
   ],
   invalid: [

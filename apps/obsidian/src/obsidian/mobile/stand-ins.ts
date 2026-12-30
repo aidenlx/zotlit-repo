@@ -8,9 +8,6 @@ import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/
 import { AnnotationPopover } from "@zotlit/citations/obsidian/annotation-popover/service.ts";
 import { CitationPopover } from "@zotlit/citations/obsidian/citation-popover/service.ts";
 import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
-import { vaultPresentation } from "@zotlit/citations/obsidian/pandoc/document-presentation.ts";
-import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.ts";
-import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import {
   LibraryViewHost,
   onlineRecovery,
@@ -49,7 +46,6 @@ import { layerLibrarySourceSearchComponent } from "@zotlit/plugin-services/obsid
 import { librarySync } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { serviceGroup } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import {
@@ -258,41 +254,6 @@ export const mobileStandIns = [
       AnnotationViewReveal.of({
         cardShown: () => false,
         revealAnnotation: null,
-      }),
-    ),
-  ),
-  serviceGroup(
-    "BibliographyRender",
-    { provides: [BibliographyRender], requires: [ProfileStyles] },
-    Layer.effect(
-      BibliographyRender,
-      Effect.gen(function* () {
-        const settings = yield* PluginSettings;
-        const profiles = yield* ProfileStyles;
-        const current = yield* settings.current;
-        const state = {
-          vaultPresentation: vaultPresentation(current, profiles),
-          missingStyle: null,
-        };
-        const unavailable = Effect.succeed({
-          kind: "unavailable",
-          reason: "engine-absent",
-        } as const);
-        return BibliographyRender.of({
-          state: Effect.succeed(state),
-          changes: held(state),
-          events: Stream.never,
-          render: Effect.fn("BibliographyRender.render")(() => unavailable),
-          renderCitations: Effect.fn("BibliographyRender.renderCitations")(
-            () => unavailable,
-          ),
-          readBibliography: Effect.fn("BibliographyRender.readBibliography")(
-            () => Effect.succeed(null),
-          ),
-          readCitations: Effect.fn("BibliographyRender.readCitations")(() =>
-            Effect.succeed(null),
-          ),
-        });
       }),
     ),
   ),

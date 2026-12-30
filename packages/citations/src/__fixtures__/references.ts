@@ -38,7 +38,7 @@ import type {
 import { profileReader } from "./profiles.ts";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
 
-import { holdReferencesModel, makeReferencesModel } from "#desktop/references/model.ts";
+import { holdReferencesModel, makeReferencesModel } from "#obsidian/references/model.ts";
 import { fixedLoad } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 
 export interface ReferencesHostOptions {

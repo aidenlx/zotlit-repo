@@ -2,8 +2,7 @@ import type {
   CslStyleRequest,
   ResolvedCslStyle,
 } from "#core/pandoc/csl-style.ts";
-import type { Effect, Stream } from "effect";
-import { Context } from "effect";
+import { Context, Effect, Layer, Stream } from "effect";
 
 export class CitationStyles extends Context.Service<
   CitationStyles,
@@ -14,3 +13,13 @@ export class CitationStyles extends Context.Service<
     readonly changes: Stream.Stream<void>;
   }
 >()("zotlit/pandoc/CitationStyles") {}
+
+export const layerDefaultCitationStyle = Layer.succeed(
+  CitationStyles,
+  CitationStyles.of({
+    resolve: Effect.fn("CitationStyles.resolve")(({ locale }) =>
+      Effect.succeed({ kind: "default", locale: locale ?? undefined }),
+    ),
+    changes: Stream.never,
+  }),
+);
