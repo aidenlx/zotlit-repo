@@ -61,9 +61,11 @@ On a 411 px phone the header of the library view holds the two drawer buttons, t
 
 On a phone, Bases keeps four items in the toolbar of a view: the view switcher, a **Display** button, search and new. CSS hides the filter, sort, group and properties buttons and the result count. **Display** opens a sheet that lists Filter, Sort, Group, Properties and Results, each with its current value, and each row opens a page with a back arrow and a check button. The views switcher opens a sheet of its own. Cards take two columns. The table scrolls sideways and its first column does not stay fixed.
 
-Each of these sheets is a plain `Menu`. On a phone, `Menu` shows itself as a sheet (`.menu.mod-sheet`) with a dimmed background and a drag down to close; `setSheetOnPhone(false)` turns that off but is not in the public typings. A popover that ZotLit draws itself stays a popover on a phone. For the pages inside such a menu, read [the Bases toolbar menu reference](bases-toolbar-menu.md).
+On an iPhone (iPhone SE, 2026-12-31) with the native interface on (`body.has-native-chrome`), the Display sheet is a native iOS half-height sheet with a ✕ in place of the check button. Obsidian moves the menu's DOM into a child web view window for it (`openNativeSheet` and `ev({ title, onClose, header, halfHeight })` in `app.js`), so `document.querySelector('.menu')` in the main page finds nothing. Only Obsidian's own Bases menus, comboboxes and the bookmark dialog use that path, and no public API reaches it: a sheet that ZotLit draws stays in the page and looks like the in-page `.menu.mod-sheet`.
+
+On Android each of these sheets is a plain `Menu`. On a phone, `Menu` shows itself as a sheet (`.menu.mod-sheet`) with a dimmed background and a drag down to close; `setSheetOnPhone(false)` turns that off but is not in the public typings. A popover that ZotLit draws itself stays a popover on a phone. For the pages inside such a menu, read [the Bases toolbar menu reference](bases-toolbar-menu.md).
 
 ## Not verified
 
-- iOS: the left-edge swipe, the pull-down action and the sheet of a `Menu` on an iPhone.
+- iOS: the left-edge swipe and the pull-down action on an iPhone.
 - An iPad in portrait or in a narrow window. Below 600 px Obsidian treats an iPad window as a phone.
