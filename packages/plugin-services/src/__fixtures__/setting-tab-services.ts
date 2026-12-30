@@ -14,7 +14,7 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
 import { LocalServer } from "#core/local-server/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
-import { AttachmentImport } from "#desktop/attachment-import/service.ts";
+import { AttachmentImport } from "#obsidian/attachment-import/tag.ts";
 import { ProxySetting } from "#desktop/proxy/service.ts";
 import { SearchTokenizer } from "#desktop/search-tokenizer/service.ts";
 import { LibraryScope } from "#obsidian/library-scope/service.ts";

@@ -6,7 +6,7 @@ import type { SettingTabEnv, SettingTabShape } from "./effect-tab.ts";
 import { paintEach } from "./effect-tab.ts";
 
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
-import { AttachmentImport } from "#desktop/attachment-import/service.ts";
+import { AttachmentImport } from "#obsidian/attachment-import/tag.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
 class DiskFull extends Schema.TaggedError<

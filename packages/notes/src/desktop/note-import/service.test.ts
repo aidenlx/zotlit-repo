@@ -17,13 +17,13 @@ import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { FIELD_LITERATURE_NOTE_PROFILE } from "@zotlit/plugin-kernel/constants.ts";
 import { attachmentImportFixture } from "@zotlit/plugin-services/desktop/attachment-import/__fixtures__.ts";
-import { AttachmentCopyError } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+import { AttachmentCopyError } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import type {
   AttachmentImport,
   AttachmentImportBatch,
   AttachmentSource,
   SourceOrigin,
-} from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+} from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 // @vitest-environment happy-dom
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import {

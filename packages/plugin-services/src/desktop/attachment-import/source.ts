@@ -1,3 +1,9 @@
+import type {
+  AttachmentSource,
+  CanonicalRoot,
+  CanonicalRoots,
+  SourceOrigin,
+} from "#obsidian/attachment-import/tag.ts";
 import type { PlatformError, Scope } from "effect";
 import { Effect, FileSystem } from "effect";
 import { realpath } from "node:fs/promises";
@@ -18,46 +24,6 @@ const nativeRealPath = (
   path: string,
 ): Effect.Effect<string, PlatformError.PlatformError> =>
   nodeFileSystemCall("realPath", path, () => realpath(path));
-
-export type SourceOrigin =
-  | "storage"
-  | "linked-base"
-  | "linked-absolute"
-  | "annotation-cache";
-
-const APPROVED_SOURCE_BRAND = Symbol("attachment-source-approved");
-
-export type AttachmentSource =
-  | {
-      readonly [APPROVED_SOURCE_BRAND]: true;
-      approved: true;
-      path: string;
-      origin: SourceOrigin;
-      root: string;
-    }
-  | BlockedSource;
-
-type SourceBlock = "no-trusted-root" | "outside-trusted-root";
-
-export interface BlockedSource {
-  approved: false;
-  path: string;
-  origin: SourceOrigin;
-  reason: SourceBlock;
-}
-
-export interface CanonicalRoot {
-  declared: string;
-  canonical: string;
-}
-
-export interface CanonicalRoots {
-  storage: CanonicalRoot | null;
-  annotationCache: CanonicalRoot | null;
-  base: CanonicalRoot | null;
-  approved: readonly CanonicalRoot[];
-  caseInsensitive: boolean;
-}
 
 export const NO_ROOTS: CanonicalRoots = Object.freeze({
   storage: null,
@@ -232,12 +198,7 @@ function approve(
   origin: SourceOrigin,
   root: string,
 ): AttachmentSource {
-  const source = { approved: true, path, origin, root } as AttachmentSource;
-  Object.defineProperty(source, APPROVED_SOURCE_BRAND, {
-    value: true,
-    enumerable: false,
-  });
-  return source;
+  return { approved: true, path, origin, root } as AttachmentSource;
 }
 
 const trustedRoot = (declared: string) =>

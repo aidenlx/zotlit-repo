@@ -22,16 +22,14 @@ import { layerVaultFrom, Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { VaultSource } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { Workspace, WorkspaceSource } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
-import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
-import {
-  ExcerptPreparation,
-  layerExcerptPreparation,
-} from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import { layerExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import type {
   NoteExcerptOptions,
   PreparedExcerpts,
-} from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
+} from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { snapshotAt } from "@zotlit/plugin-services/desktop/attachment-import/__fixtures__.ts";
 import { Template } from "#obsidian/template/service.ts";

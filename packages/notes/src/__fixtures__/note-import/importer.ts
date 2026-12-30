@@ -12,16 +12,14 @@ import type { MetadataCacheSource } from "@zotlit/obsidian-kit/obsidian-metadata
 import type { VaultSource } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { WorkspaceSource } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { layerAttachmentImportOver } from "@zotlit/plugin-services/desktop/attachment-import/__fixtures__.ts";
-import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
-import {
-  ExcerptPreparation,
-  layerExcerptPreparation,
-} from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import { layerExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import type {
   NoteExcerptOptions,
   PreparedExcerpts,
-} from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
+} from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { layerNoteImporter, NoteImporter } from "#desktop/note-import/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { Profile } from "#obsidian/profile/service.ts";

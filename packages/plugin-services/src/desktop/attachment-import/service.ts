@@ -1,7 +1,14 @@
 import type {} from "#core/attachment-import/settings.ts";
-import type { PlatformError } from "effect";
+import type {
+  AttachmentImportBatch,
+  AttachmentImportResult,
+  AttachmentSkipCounts,
+  AttachmentSkipSummary,
+  BlockedSource,
+  CanonicalRoots,
+  SourceOrigin,
+} from "#obsidian/attachment-import/tag.ts";
 import {
-  Context,
   Duration,
   Effect,
   FileSystem,
@@ -10,7 +17,6 @@ import {
   PubSub,
   Queue,
   Ref,
-  Schema,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -35,7 +41,6 @@ import {
   normalizeFolderPath,
 } from "@zotlit/obsidian-kit/ensure-folder.ts";
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
-import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { markdownLinker } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import type { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
@@ -48,27 +53,11 @@ import {
   forkAfterGraph,
   startAfterGraph,
 } from "@zotlit/plugin-kernel/graph-built.ts";
-import type {
-  DeferredLoad,
-  GraphBuilt,
-} from "@zotlit/plugin-kernel/graph-built.ts";
-import type {
-  VaultError,
-  VaultFolderBlockedError,
-} from "@zotlit/plugin-kernel/vault-errors.ts";
+import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { normalizeFilename } from "@zotlit/templates";
 
-import type {
-  AttachmentCopyItem,
-  AttachmentCopyResult,
-} from "./copy-attachments.ts";
+import type { AttachmentCopyItem } from "./copy-attachments.ts";
 import { copyAttachments } from "./copy-attachments.ts";
-import type {
-  AttachmentSource,
-  BlockedSource,
-  CanonicalRoots,
-  SourceOrigin,
-} from "./source.ts";
 import {
   buildCanonicalRoots,
   canonicalize,
@@ -83,76 +72,16 @@ import {
   loadApprovedFolders,
   saveApprovedFolders,
 } from "#obsidian/attachment-import/approved-folders.ts";
+import {
+  AttachmentCopyError,
+  AttachmentImport,
+} from "#obsidian/attachment-import/tag.ts";
 import { libraryFilePaths } from "#obsidian/library-source/paths.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
-
-export {
-  type AttachmentSource,
-  type CanonicalRoots,
-  type SourceOrigin,
-} from "./source.ts";
 
 const logged = withLogCategory("attachment-import");
 
 const SKIP_SUMMARY_DEBOUNCE = Duration.millis(1500);
-
-export interface AttachmentSkipCounts {
-  blocked: number;
-  refused: number;
-}
-
-export interface AttachmentSkipSummary extends AttachmentSkipCounts {
-  blockedFolders: readonly string[];
-}
-
-export interface ResolveLinkOptions {
-  source: AttachmentSource;
-  vaultName: string;
-}
-
-export interface AttachmentImportResult
-  extends AttachmentCopyResult, AttachmentSkipCounts {}
-
-export class AttachmentCopyError extends Schema.TaggedError<
-  AttachmentCopyError,
-  { readonly brand: unique symbol }
->()("AttachmentCopyError", {
-  message: Schema.String,
-  cause: Schema.Defect(),
-}) {}
-
-export type AttachmentFlushError =
-  | PlatformError.PlatformError
-  | VaultFolderBlockedError
-  | AttachmentCopyError
-  | VaultError;
-
-export interface AttachmentImportBatch {
-  decide(path: string, origin: SourceOrigin): AttachmentSource;
-  resolveLink(opts: ResolveLinkOptions): TemplateLink;
-  readonly flush: Effect.Effect<AttachmentImportResult, AttachmentFlushError>;
-  readonly discard: Effect.Effect<void>;
-}
-
-export interface PrepareOptions {
-  folderCache?: Map<string, string>;
-}
-
-export class AttachmentImport extends Context.Service<
-  AttachmentImport,
-  DeferredLoad<readonly string[], DeviceStorageError> & {
-    readonly rootsChanges: Stream.Stream<CanonicalRoots>;
-    approveFolder(
-      folder: string,
-    ): Effect.Effect<string | null, DeviceStorageError>;
-    revokeFolder(folder: string): Effect.Effect<void, DeviceStorageError>;
-    readonly skipped: Stream.Stream<AttachmentSkipSummary>;
-    prepare(
-      notePath: string,
-      options?: PrepareOptions,
-    ): Effect.Effect<AttachmentImportBatch, VaultError>;
-  }
->()("zotlit/attachment-import/AttachmentImport") {}
 
 export type AttachmentImportServices =
   | PluginSettings

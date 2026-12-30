@@ -19,10 +19,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { layerAttachmentSkipNotice } from "@zotlit/plugin-services/desktop/attachment-import/notices.ts";
-import {
-  AttachmentImport,
-  layerAttachmentImport,
-} from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+import { layerAttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import { attachmentPageItems } from "@zotlit/plugin-services/desktop/attachment-import/settings-page.ts";
 import {
   databaseFileItem,
@@ -53,6 +50,7 @@ import {
   layerZoteroPref,
   layerZoteroPrefFiles,
 } from "@zotlit/plugin-services/desktop/zotero-pref/layer.ts";
+import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { SearchComponent } from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { fileSourceActive } from "@zotlit/plugin-services/obsidian/library-source/settings-rows.ts";

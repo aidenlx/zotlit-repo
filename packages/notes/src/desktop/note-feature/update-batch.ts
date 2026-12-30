@@ -17,7 +17,7 @@ import type { LiteratureNoteProfile } from "#obsidian/profile/service.ts";
 import { Effect, Option, Predicate, Schema } from "effect";
 import type { TFile } from "obsidian";
 
-import type { ExcerptSummary } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
+import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import type { ItemRef } from "@zotlit/db";
 import { Notifier, withProgress } from "@zotlit/obsidian-kit/notifier.ts";

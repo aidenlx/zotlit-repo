@@ -1,13 +1,16 @@
-import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
-import type { ExcerptSummary } from "#obsidian/excerpt-image/contract.ts";
-import type { ExcerptOutcomeScope } from "#obsidian/excerpt-image/outcome-scope.ts";
+import type {
+  CardExcerptOptions,
+  NoteExcerptOptions,
+  PreparedCardExcerpt,
+  PreparedExcerpts,
+} from "#obsidian/excerpt-image/preparation.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/service.ts";
 import type { FileSystem } from "effect";
-import { Context, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { dirname } from "node:path";
 import type { TFile } from "obsidian";
 
-import type { Annotation, AnnotationResolvers, TemplateLink } from "@zotlit/db";
+import type { Annotation, TemplateLink } from "@zotlit/db";
 import {
   annotationHasCacheImage,
   parseAnnotationPosition,
@@ -22,12 +25,9 @@ import type { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import type {} from "@zotlit/plugin-services/core/attachment-import/settings.ts";
-import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
-import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { createExcerptLink, summarizeExcerpts } from "./helper.ts";
@@ -43,13 +43,13 @@ import {
 import { replaceExcerpts } from "./replace.ts";
 
 import { excerptAssetIdentityOf } from "#obsidian/excerpt-image/contract.ts";
+import { ExcerptPreparation } from "#obsidian/excerpt-image/preparation.ts";
 import {
   NO_REFERENCED_EXCERPTS,
   referencedExcerpts,
 } from "#obsidian/excerpt-image/references.ts";
 import { annotationRecordOf } from "#obsidian/excerpt-image/request.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
-export type { ExcerptSummary } from "#obsidian/excerpt-image/contract.ts";
 
 const logged = withLogCategory("excerpt-prepare");
 
@@ -62,80 +62,6 @@ const skipLogged = (message: string, annotationKey: string) =>
       ),
     Effect.void,
   );
-
-export function collectExcerptSummary(): {
-  add: (summary: ExcerptSummary) => void;
-  total: () => ExcerptSummary | undefined;
-} {
-  const total: ExcerptSummary = { zotero: 0, unchecked: 0, unavailable: 0 };
-  return {
-    add(summary) {
-      total.zotero += summary.zotero;
-      total.unchecked += summary.unchecked;
-      total.unavailable += summary.unavailable;
-      if (summary.notRefreshed !== undefined && summary.notRefreshed !== 0)
-        total.notRefreshed = (total.notRefreshed ?? 0) + summary.notRefreshed;
-    },
-    total: () => nonEmptySummary(total),
-  };
-}
-
-export const nonEmptySummary = (
-  summary: ExcerptSummary,
-): ExcerptSummary | undefined =>
-  summary.zotero !== 0 ||
-  summary.unchecked !== 0 ||
-  summary.unavailable !== 0 ||
-  (summary.notRefreshed !== undefined && summary.notRefreshed !== 0)
-    ? summary
-    : undefined;
-
-export type ExcerptPreparationReads = Pick<
-  ZoteroReadsApi,
-  "AttachmentsByKeys" | "DatabaseIdentity" | "Libraries"
->;
-
-export type ExcerptPrepareError =
-  | Effect.Error<
-      ReturnType<ExcerptPreparationReads[keyof ExcerptPreparationReads]>
-    >
-  | VaultError;
-
-export interface PreparedExcerpts {
-  annotationImageLink: AnnotationResolvers["annotationImageLink"];
-  readonly prepare: Effect.Effect<void, ExcerptPrepareError>;
-  summary(): ExcerptSummary;
-}
-
-export interface NoteExcerptOptions {
-  reads: ExcerptPreparationReads;
-  notePath: string;
-  settings: Readonly<Settings>;
-  previousNote?: TFile;
-  outcomes?: ExcerptOutcomeScope;
-}
-
-export interface CardExcerptOptions {
-  annotation: AnnotationRecord;
-  request: ExcerptRequest | null;
-  settings: Readonly<Settings>;
-  notePath: string;
-  sourceLink: string;
-  valid: Effect.Effect<boolean>;
-}
-
-export interface PreparedCardExcerpt {
-  helper: TemplateLink | null;
-  summary(): ExcerptSummary;
-}
-
-export class ExcerptPreparation extends Context.Service<
-  ExcerptPreparation,
-  {
-    forNote(options: NoteExcerptOptions): Effect.Effect<PreparedExcerpts>;
-    forCard(options: CardExcerptOptions): Effect.Effect<PreparedCardExcerpt>;
-  }
->()("zotlit/excerpt-image/ExcerptPreparation") {}
 
 export type ExcerptPreparationServices =
   | ExcerptImageService

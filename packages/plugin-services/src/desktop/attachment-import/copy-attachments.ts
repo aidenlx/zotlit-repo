@@ -1,3 +1,4 @@
+import type { AttachmentCopyResult } from "#obsidian/attachment-import/tag.ts";
 import type { PlatformError } from "effect";
 import { Effect, FileSystem, Option, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -24,12 +25,6 @@ export type AttachmentCopySource =
 export interface AttachmentCopyItem {
   source: AttachmentCopySource;
   dest: string;
-}
-
-export interface AttachmentCopyResult {
-  copied: number;
-  skipped: number;
-  missing: number;
 }
 
 export class DestinationSymlinkError extends Schema.TaggedError<

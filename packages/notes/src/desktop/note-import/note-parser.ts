@@ -29,7 +29,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   AttachmentImportBatch,
   SourceOrigin,
-} from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+} from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 

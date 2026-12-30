@@ -3,8 +3,8 @@ import type { Template } from "#obsidian/template/service.ts";
 import type { Context } from "effect";
 import { Effect } from "effect";
 
-import type { ExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import type { AnnotationCitation } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
+import type { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";

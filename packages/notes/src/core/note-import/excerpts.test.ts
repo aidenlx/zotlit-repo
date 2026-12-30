@@ -21,7 +21,7 @@ import {
   redPng,
 } from "@zotlit/annotations/__fixtures__/excerpt-image/png.ts";
 import { PNG_FORMAT } from "@zotlit/annotations/core/excerpt-image/format.ts";
-import type { ExcerptSummary } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
+import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import type {
   ExcerptOutcome,
   ExcerptRequest,
@@ -30,7 +30,7 @@ import { getNotesByKey } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { AttachmentCopyError } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+import { AttachmentCopyError } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
   DEFAULT_ANNOTATION_LIQUID as annotationTemplate,

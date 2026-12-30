@@ -1,6 +1,9 @@
+import type {
+  CanonicalRoots,
+  SourceOrigin,
+} from "#obsidian/attachment-import/tag.ts";
 import { describe, expect, it } from "vitest";
 
-import type { CanonicalRoots, SourceOrigin } from "./source.ts";
 import { decideSource, NO_ROOTS } from "./source.ts";
 
 const STORAGE = "/zotero/storage";

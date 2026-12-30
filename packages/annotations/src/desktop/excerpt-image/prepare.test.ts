@@ -30,13 +30,14 @@ import {
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
-import { ExcerptPreparation, layerExcerptPreparation } from "./prepare.ts";
+import { layerExcerptPreparation } from "./prepare.ts";
 
 import { availableOutcome } from "#__fixtures__/excerpt-image/outcome.ts";
 import { redPng } from "#__fixtures__/excerpt-image/png.ts";
 import { effectImageResolver } from "#__fixtures__/excerpt-image/service.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { PNG_FORMAT } from "#core/excerpt-image/format.ts";
+import { ExcerptPreparation } from "#obsidian/excerpt-image/preparation.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
 const SEED = `

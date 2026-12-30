@@ -6,12 +6,11 @@ import type { SettingDefinitionItem, SettingDefinitionPage } from "obsidian";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { AttachmentImport } from "./service.ts";
-
 import {
   appendDeviceOverrideNote,
   browseForDir,
 } from "#desktop/setting-tab/device-override.ts";
+import { AttachmentImport } from "#obsidian/attachment-import/tag.ts";
 import { loadRows } from "#obsidian/setting-tab/load-row.ts";
 
 export function approvedFoldersPage(

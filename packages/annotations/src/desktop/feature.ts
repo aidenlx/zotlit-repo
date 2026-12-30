@@ -23,10 +23,7 @@ import { attachmentLink } from "./attachment-open/link.ts";
 import { layerTargetOpener } from "./attachment-open/open-target.ts";
 import { excerptCacheClearItem } from "./excerpt-image/clear-cache.ts";
 import { layerExcerptImages } from "./excerpt-image/layer.ts";
-import {
-  ExcerptPreparation,
-  layerExcerptPreparation,
-} from "./excerpt-image/prepare.ts";
+import { layerExcerptPreparation } from "./excerpt-image/prepare.ts";
 import { layerAnnotationImageCli } from "./excerpt-image/register-cli.ts";
 import { layerExcerptRevalidation } from "./excerpt-image/revalidation.ts";
 import { layerPdfTextSync } from "./pdf-text/cloud-sync.ts";
@@ -45,6 +42,7 @@ import {
 } from "#obsidian/attachment-open/open-target.ts";
 import { openTargetCommand } from "#obsidian/attachment-open/view-opener.ts";
 import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
+import { ExcerptPreparation } from "#obsidian/excerpt-image/preparation.ts";
 import { ExcerptReaders } from "#obsidian/excerpt-image/reader-borrow.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import { openExcerptStore } from "#obsidian/excerpt-image/store.ts";

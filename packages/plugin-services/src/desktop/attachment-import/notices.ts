@@ -1,3 +1,4 @@
+import type { AttachmentSkipSummary } from "#obsidian/attachment-import/tag.ts";
 import { Effect, Layer } from "effect";
 
 import { noticeList } from "@zotlit/obsidian-kit/notice.ts";
@@ -6,8 +7,7 @@ import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { AttachmentSkipSummary } from "./service.ts";
-import { AttachmentImport } from "./service.ts";
+import { AttachmentImport } from "#obsidian/attachment-import/tag.ts";
 
 const ATTACHMENT_SKIP_NOTICE_DURATION_MS = 30_000;
 

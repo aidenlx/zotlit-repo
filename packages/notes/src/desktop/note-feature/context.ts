@@ -2,7 +2,7 @@ import type { ProfileBindingSettings } from "#obsidian/profile/bindings.ts";
 import { Effect } from "effect";
 import type { TFile } from "obsidian";
 
-import type { PreparedExcerpts } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
+import type { PreparedExcerpts } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { toTemplateCollection } from "@zotlit/db";
 import type {
   ItemFacets,
@@ -19,7 +19,7 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import type { AttachmentImportBatch } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+import type { AttachmentImportBatch } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { joinNotePath } from "@zotlit/templates";
 
