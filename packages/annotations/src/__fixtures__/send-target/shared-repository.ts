@@ -46,7 +46,7 @@ export const sharedRepository = (
       const access = localEditAccess(api, rows);
       const zotero = yield* localZotero(api, Stream.never);
       const reads = yield* ZoteroReads;
-      const present = presentLocalZotero(reads);
+      const present = presentLocalZotero(reads, api);
       return layerOnlineAnnotationRepository({ access, rows, present }).pipe(
         Layer.provide(layerUnsentSender(zotero)),
         Layer.provide(layerUnsentAnnotations(disk.open)),

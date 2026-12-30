@@ -3,6 +3,8 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { SERVER_ID } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+
 import {
   aMark,
   CONTRACT,
@@ -81,6 +83,41 @@ describe("the Zotero of this computer", () => {
       expect(item).not.toBeNull();
     }),
   );
+
+  describe("with other data open", () => {
+    const openOtherData = Effect.gen(function* () {
+      const zotero = yield* memoryZotero;
+      zotero.app.isOpen = false;
+      const sender = yield* openSender(zotero);
+      const { key } = yield* sender.create(aMark());
+      yield* TestClock.adjust("1 minute");
+      Object.assign(zotero.app, { isOpen: true, serverID: "OtherZotero1" });
+      yield* TestClock.adjust("1 minute");
+      const now = yield* zotero.api.state;
+      expect(now).toMatchObject({ source: { serverID: "OtherZotero1" } });
+      yield* zotero.tick;
+      return { zotero, sender, key };
+    });
+
+    it.effect("gives no reason to refuse what waits for the first data", () =>
+      Effect.gen(function* () {
+        const { sender } = yield* openOtherData;
+        const status = yield* sender.status;
+        expect(status).toMatchObject({ kind: "waiting" });
+      }),
+    );
+
+    it.effect("gets what waited when the user opens the first data again", () =>
+      Effect.gen(function* () {
+        const { zotero, sender, key } = yield* openOtherData;
+        zotero.app.serverID = SERVER_ID;
+        yield* zotero.wake;
+        yield* sender.settled;
+        const item = yield* zotero.item(key);
+        expect(item).not.toBeNull();
+      }),
+    );
+  });
 
   it.effect("tells that a group library is not in it", () =>
     Effect.gen(function* () {

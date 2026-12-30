@@ -33,6 +33,7 @@ import {
   closedEditNews,
   decisionNotice,
   onlineAccessNotice,
+  otherDataNotice,
 } from "./capability-notices.ts";
 import type { EditingCapability } from "./capability.ts";
 import type { ClosedEdit, UnsentStatus } from "./core/model.ts";
@@ -333,10 +334,9 @@ export function layerCapabilityNotices(
           yield* followClosedEdit(annotationKey);
         }),
       );
-      yield* forkEach(api.serverChanges, (serverID) => {
-        const notice = ledger.serverChanged(serverID);
-        return notice ? show(notice, openEditingSettings) : Effect.void;
-      });
+      yield* forkEach(library.otherDataOpen, () =>
+        show(otherDataNotice(now()), openEditingSettings),
+      );
       yield* forkEach(library.editAccessRequests, () => {
         run(allowEditing);
       });

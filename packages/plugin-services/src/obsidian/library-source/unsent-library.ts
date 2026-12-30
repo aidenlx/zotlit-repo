@@ -64,6 +64,11 @@ export class UnsentLibrary extends Context.Service<
     readonly changes: Stream.Stream<UnsentLibraryState>;
     readonly open: (annotation: AnnotationToOpen) => Effect.Effect<void>;
     readonly editAccessRequests: Stream.Stream<void>;
+    /**
+     * Tells when changes wait for the data that ZotLit reads and Zotero has
+     * other data open, one time until Zotero has the first data open again.
+     */
+    readonly otherDataOpen: Stream.Stream<void>;
     /** Asks the user first. */
     readonly discard: (
       target: UnsentElsewhere["target"],

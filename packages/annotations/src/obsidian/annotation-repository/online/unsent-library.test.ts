@@ -16,12 +16,20 @@ import {
   testNotifier,
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { EditAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import type { UnsentLibraryState } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import {
+  localApiClient,
+  rootOk,
+  unreachable,
+} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
+import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import { presentOnlineZotero } from "./edit-access.ts";
@@ -519,9 +527,7 @@ it.effect("tells the answer to the access that the question asks for", () =>
           notifier.layer,
           Layer.succeed(UnsentLibrary, library),
           Layer.succeed(AnnotationRepository, online.service),
-          Layer.mock(ZoteroLocalApi, {
-            serverChanges: Stream.never,
-          }),
+          Layer.mock(ZoteroLocalApi, {}),
         ]),
       ),
     );
@@ -592,7 +598,10 @@ const localOf = Effect.fnUntraced(function* (
         }))) as ZoteroReads["Service"]["reads"]["DatabaseIdentity"],
     }),
   };
-  const present = presentLocalZotero(zoteroReads);
+  const present = presentLocalZotero(zoteroReads, {
+    state: Effect.succeed({ kind: "probing" }),
+    changes: Stream.never,
+  });
   const library = yield* libraryOf(online, KNOWN, { present });
   return {
     ...library,
@@ -682,6 +691,124 @@ it.effect(
         elsewhere: [{ target: "ThisComputer", count: 1 }],
       });
     }),
+);
+
+const FIRST = "FirstZotero1";
+const OTHER = "OtherZotero1";
+type Step = "first data" | "other data" | "closed" | "no folder" | "folder";
+
+const besideZotero = Effect.fnUntraced(function* (
+  records: readonly UnsentAnnotation[],
+) {
+  const online = yield* onlineRepository({ disk: deviceDisk(records) });
+  let open: string | null = null;
+  const { service: api, bridge } = yield* Effect.acquireRelease(
+    Effect.promise(() =>
+      localApiClient({
+        root: () =>
+          open ? rootOk({ "Zotero-Server-ID": open }) : unreachable(),
+      }),
+    ),
+    ({ disposable }) => Effect.promise(() => disposable[Symbol.asyncDispose]()),
+  );
+  let hasFolder = true;
+  const events = yield* PubSub.unbounded<ZoteroReadsEvent>();
+  const present = presentLocalZotero(
+    {
+      events: Stream.fromPubSub(events),
+      reads: stubService<ZoteroReads["Service"]["reads"]>("ZoteroReadsApi", {
+        DatabaseIdentity: (() =>
+          Effect.suspend(() =>
+            hasFolder
+              ? Effect.succeed({
+                  userID: null,
+                  localUserKey: null,
+                  serverID: FIRST,
+                })
+              : Effect.fail(DbUnavailable.make({ message: "No data folder" })),
+          )) as ZoteroReads["Service"]["reads"]["DatabaseIdentity"],
+      }),
+    },
+    api,
+  );
+  const library = yield* libraryOf(online, KNOWN, { present });
+  const notifier = testNotifier();
+  yield* Layer.build(
+    layerCapabilityNotices({
+      openEditingSettings: () => {},
+      cardShown: () => false,
+      online: null,
+    }).pipe(
+      Layer.provide([
+        notifier.layer,
+        Layer.succeed(UnsentLibrary, library),
+        Layer.succeed(AnnotationRepository, online.service),
+        Layer.succeed(ZoteroLocalApi, api),
+      ]),
+    ),
+  );
+  return Effect.fnUntraced(function* (step: Step) {
+    if (step === "folder" || step === "no folder") {
+      hasFolder = step === "folder";
+      yield* PubSub.publish(events, { _tag: "changed" });
+    } else {
+      open = { "first data": FIRST, "other data": OTHER, closed: null }[step];
+      yield* Effect.promise(() => bridge.runPromise(api.probe));
+    }
+    for (let turn = 0; turn < 5; turn++)
+      yield* Effect.promise(() => yieldToMain());
+    return notifier.notices.filter(
+      ({ messages }) =>
+        noticeContentOf(messages[0]).title === m.capability_server_changed(),
+    ).length;
+  });
+});
+
+it.effect.each<{
+  when: string;
+  unsent: boolean;
+  steps: readonly (readonly [Step, told: number])[];
+}>([
+  {
+    when: "after a normal quit, once until the first data is back",
+    unsent: true,
+    steps: [
+      ["first data", 0],
+      ["closed", 0],
+      ["other data", 1],
+      ["closed", 1],
+      ["other data", 1],
+      ["first data", 1],
+      ["other data", 2],
+    ],
+  },
+  {
+    when: "also as the first Zotero of this run, once the data folder is back",
+    unsent: true,
+    steps: [
+      ["no folder", 0],
+      ["other data", 0],
+      ["folder", 1],
+    ],
+  },
+  {
+    when: "not while no change waits",
+    unsent: false,
+    steps: [
+      ["first data", 0],
+      ["other data", 0],
+    ],
+  },
+])("tells that Zotero has other data open: $when", ({ steps, unsent }) =>
+  Effect.gen(function* () {
+    const record = yield* unsentComment;
+    const goes = yield* besideZotero(
+      unsent ? [{ ...record, target: FIRST }] : [],
+    );
+    const seen: (readonly [Step, number])[] = [];
+    for (const [step] of steps) seen.push([step, yield* goes(step)]);
+    expect(seen).toEqual(steps);
+  }),
 );
 
 it.effect(

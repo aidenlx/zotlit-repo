@@ -99,6 +99,7 @@ export const openSender = Effect.fnUntraced(function* (zotero: ContractZotero) {
   return {
     unsent,
     record,
+    status,
     gesture,
     create: Effect.fnUntraced(function* (
       fields: UnitFields,

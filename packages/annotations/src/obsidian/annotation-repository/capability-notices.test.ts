@@ -120,33 +120,6 @@ it("offers no settings for a group that lets this user edit nothing", () => {
   ).toMatchObject({ action: null });
 });
 
-describe("a Zotero database swapped under the port", () => {
-  it("says one notice per database, whatever found the change", () => {
-    const time = clock();
-    const ledger = new CapabilityNoticeLedger(time.read);
-
-    const first = ledger.serverChanged("A1B2C3D4E5F6");
-    const { label, detail } = copyOf(
-      { kind: "read-only", reason: "server-changed" },
-      time.instant,
-    );
-    expect(first).toMatchObject({
-      title: label,
-      lines: [anyOf(String), detail],
-    });
-
-    expect(ledger.serverChanged("A1B2C3D4E5F6")).toBeNull();
-    expect(ledger.serverChanged("A1B2C3D4E5F6")).toBeNull();
-
-    ledger.refresh(everyAttachmentIs(ledger, WRITABLE));
-    expect(ledger.serverChanged("A1B2C3D4E5F6")).toBeNull();
-
-    expect(ledger.serverChanged("F6E5D4C3B2A1")).not.toBeNull();
-    expect(ledger.serverChanged("F6E5D4C3B2A1")).toBeNull();
-    expect(ledger.serverChanged("A1B2C3D4E5F6")).not.toBeNull();
-  });
-});
-
 describe("a Write Conflict the user cannot see", () => {
   it("speaks again once that conflict is over, and for another Annotation", () => {
     const time = clock();

@@ -208,6 +208,7 @@ const setupOtherData = Effect.fn("setupOtherData")(function* (
       changes: Stream.never,
       open: () => Effect.void,
       editAccessRequests: Stream.never,
+      otherDataOpen: Stream.never,
       discard: () => Effect.void,
       left: Effect.succeed(unsent === null ? null : { count: unsent, remove }),
     }),

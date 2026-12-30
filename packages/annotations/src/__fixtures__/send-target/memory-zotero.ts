@@ -43,7 +43,7 @@ export const memoryZotero = Effect.gen(function* () {
   const deleteLog = new Set<string>();
   const readOnly = new Set<string>();
   const missing = new Set(["groups/999"]);
-  const app = { isOpen: true, knowsKey: true };
+  const app = { isOpen: true, knowsKey: true, serverID: SERVER_ID };
   let version = 1;
   let loses = false;
   let late: { readonly at: number; arrive(): void } | null = null;
@@ -127,7 +127,10 @@ export const memoryZotero = Effect.gen(function* () {
   };
 
   const { http, requests } = fakeZotero({
-    root: () => (app.isOpen ? rootOk() : unreachable()),
+    root: () =>
+      app.isOpen
+        ? rootOk({ "Zotero-Server-ID": app.serverID })
+        : unreachable(),
     item: (request) => {
       if (!app.isOpen) return unreachable();
       arrived();

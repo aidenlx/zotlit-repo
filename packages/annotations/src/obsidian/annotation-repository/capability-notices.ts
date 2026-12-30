@@ -182,6 +182,18 @@ function capabilityNotice(
   return { ...plainNotice(label), lines: detail === null ? [] : [detail] };
 }
 
+export function otherDataNotice(now: DateTime.Utc): CapabilityNotice {
+  const notice = capabilityNotice(
+    { kind: "read-only", reason: "server-changed" },
+    now,
+  );
+  return {
+    ...notice,
+    lines: [m.notice_server_changed_unsent(), ...notice.lines],
+    action: m.notice_capability_open_settings(),
+  };
+}
+
 function blockedGestureAction(capability: EditingCapability): string | null {
   return editingOffered(capability)
     ? m.notice_capability_open_settings()
@@ -191,7 +203,6 @@ function blockedGestureAction(capability: EditingCapability): string | null {
 export class CapabilityNoticeLedger {
   readonly #now;
   readonly #episodes = new Map<string, Set<string>>();
-  #serverSpoken: string | null = null;
   readonly #conflictsSpoken = new Set<string>();
 
   constructor(now: () => DateTime.Utc) {
@@ -208,20 +219,6 @@ export class CapabilityNoticeLedger {
         this.#episodes.delete(attachmentKey);
       }
     }
-  }
-
-  serverChanged(serverID: string): CapabilityNotice | null {
-    if (this.#serverSpoken === serverID) return null;
-    this.#serverSpoken = serverID;
-    const notice = capabilityNotice(
-      { kind: "read-only", reason: "server-changed" },
-      this.#now(),
-    );
-    return {
-      ...notice,
-      lines: [m.notice_server_changed_unsent(), ...notice.lines],
-      action: m.notice_capability_open_settings(),
-    };
   }
 
   conflictOffScreen(annotationKey: string): boolean {

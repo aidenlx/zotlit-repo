@@ -116,7 +116,6 @@ export interface WriteAuthorizationState {
 export type LocalApiEvent =
   | { readonly _tag: "changed" }
   | { readonly _tag: "capability-changed" }
-  | { readonly _tag: "server-changed"; readonly serverID: string }
   | { readonly _tag: "write-refusals-retired" };
 
 export interface AuthorizedSendOptions {
@@ -275,7 +274,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
     if (retired) yield* publish({ _tag: "write-refusals-retired" });
   });
 
-  const probe = Effect.fnUntraced(function* (reason: string, silent: boolean) {
+  const probe = Effect.fnUntraced(function* (reason: string) {
     const previous = yield* Ref.get(state);
     const heldServerIDBefore = serverIDOf(previous);
     if (previous.kind === "unprobed")
@@ -324,18 +323,12 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       yield* Effect.logDebug("Another Zotero database answers this port").pipe(
         Effect.annotateLogs({ was: heldServerIDBefore, serverID: adopted }),
       );
-      if (!silent)
-        yield* publish({ _tag: "server-changed", serverID: adopted });
     }
   });
 
   const startProbe = Effect.fnUntraced(function* (
     reason: string,
-    {
-      moved = false,
-      silent = false,
-      stale = false,
-    }: { moved?: boolean; silent?: boolean; stale?: boolean } = {},
+    { moved = false, stale = false }: { moved?: boolean; stale?: boolean } = {},
   ) {
     const before = yield* heldServerID;
     const [done, started] = yield* Ref.modify(
@@ -363,7 +356,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
     if (!started) return done;
 
     const settle = Effect.gen(function* () {
-      yield* probe(reason, silent);
+      yield* probe(reason);
       for (;;) {
         const released = yield* Ref.modify(
           probeSlot,
@@ -382,7 +375,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
           }
           return;
         }
-        yield* probe("resolved paths moved during a probe", silent);
+        yield* probe("resolved paths moved during a probe");
       }
     }).pipe(
       Effect.onExit((exit) =>
@@ -399,7 +392,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
 
   const reprobe = Effect.fnUntraced(function* (
     reason: string,
-    options?: { moved?: boolean; silent?: boolean; stale?: boolean },
+    options?: { moved?: boolean; stale?: boolean },
   ) {
     const probe = yield* startProbe(reason, options);
     yield* Deferred.await(probe);
@@ -560,9 +553,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       failure.kind === "incompatible-zotero" ||
       failure.kind === "server-changed"
     ) {
-      const probing = yield* startProbe(`a write met ${failure.kind}`, {
-        silent: true,
-      });
+      const probing = yield* startProbe(`a write met ${failure.kind}`);
       yield* Deferred.await(probing);
     }
     if (failure.kind === "unauthorized") {

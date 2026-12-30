@@ -1,5 +1,5 @@
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
-import { DateTime, Effect, Stream, SubscriptionRef } from "effect";
+import { DateTime, Effect, Option, Stream, SubscriptionRef } from "effect";
 
 import type { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
@@ -68,14 +68,17 @@ export const localEditAccess = (
   };
 };
 
-export const presentLocalZotero = ({
-  reads,
-  events,
-}: Pick<ZoteroReads["Service"], "reads" | "events">): PresentZotero => ({
+export const presentLocalZotero = (
+  { reads, events }: Pick<ZoteroReads["Service"], "reads" | "events">,
+  api: Pick<ZoteroLocalApi["Service"], "state" | "changes">,
+): PresentZotero => ({
   source: "file",
   target: Effect.option(
     Effect.map(reads.DatabaseIdentity({}), ({ serverID }) => serverID),
   ),
-  targetChanges: changed({ events }),
+  openServerID: Effect.map(api.state, (now) =>
+    now.kind === "available" ? Option.some(now.source.serverID) : Option.none(),
+  ),
+  changes: Stream.merge(changed({ events }), api.changes),
   hasLeftGroup: () => Effect.succeed(false),
 });

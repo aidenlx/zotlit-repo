@@ -90,7 +90,6 @@ function seam(
         attachmentKey: string;
         unsent?: UnsentStatus;
       }>(),
-      serverChanges: testEvent<string>(),
     };
     const notifier = testNotifier();
     const context = yield* Layer.build(
@@ -124,6 +123,7 @@ function seam(
                     ran.push(`open ${annotationKey}`);
                   }),
                 editAccessRequests: Stream.never,
+                otherDataOpen: Stream.never,
                 discard: () => Effect.void,
                 left: Effect.succeed(null),
               }),
@@ -148,7 +148,6 @@ function seam(
             Layer.mock(ZoteroLocalApi, {
               authorize:
                 options.authorize ?? Effect.succeed({ value: undefined }),
-              serverChanges: events.serverChanges.stream,
             }),
           ),
         ),

@@ -24,6 +24,7 @@ import type {
   AnnotationToOpen,
   PaperToDecide,
   UnsentElsewhere,
+  UnsentSummary,
 } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -55,7 +56,8 @@ import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 export interface PresentZotero {
   readonly source: LibrarySourceKind;
   readonly target: Effect.Effect<Option.Option<Target | null>>;
-  readonly targetChanges: Stream.Stream<unknown>;
+  readonly openServerID: Effect.Effect<Option.Option<string>>;
+  readonly changes: Stream.Stream<unknown>;
   readonly hasLeftGroup: (groupID: number) => Effect.Effect<boolean>;
 }
 
@@ -79,6 +81,9 @@ const NOT_KNOWN = {
   elsewhere: [] as readonly UnsentElsewhere[],
   stuck: [] as readonly Unsent[],
 };
+
+const countOf = ({ waiting, notAllowed, decisions }: UnsentSummary) =>
+  waiting + notAllowed + decisions;
 
 const needsUser = ({ status }: Unsent) => status.kind !== "waiting";
 
@@ -355,7 +360,7 @@ export const layerUnsentLibrary = (
             Stream.map(() => undefined),
           ),
           Stream.map(sender.changes, () => undefined),
-          Stream.map(zotero.targetChanges, () => undefined),
+          Stream.map(zotero.changes, () => undefined),
         ],
         { concurrency: "unbounded" },
       ).pipe(
@@ -380,6 +385,25 @@ export const layerUnsentLibrary = (
         ),
       );
 
+      const openData = Effect.gen(function* () {
+        const serverID = yield* zotero.openServerID;
+        const { target, summary } = yield* present;
+        if (Option.isNone(serverID) || summary === null) return null;
+        const isAwaitingOther =
+          serverID.value !== target && countOf(summary) > 0;
+        return { serverID: serverID.value, isAwaitingOther };
+      });
+      const otherDataOpen = Stream.merge(
+        Stream.succeed(undefined),
+        zotero.changes,
+      ).pipe(
+        Stream.mapEffect(() => openData),
+        Stream.filter((open) => open !== null),
+        Stream.changes,
+        Stream.filter(({ isAwaitingOther }) => isAwaitingOther),
+        Stream.map(() => undefined),
+      );
+
       return UnsentLibrary.of({
         changes: Stream.zipLatestWith(
           summaries,
@@ -388,13 +412,14 @@ export const layerUnsentLibrary = (
         ),
         open,
         editAccessRequests: Stream.fromPubSub(editAccessRequests),
+        otherDataOpen,
         discard,
         left: Effect.map(present, ({ target, summary }) => {
           if (summary === null) return null;
           if (typeof target !== "number")
             return { count: 0, remove: Effect.void };
           return {
-            count: summary.waiting + summary.notAllowed + summary.decisions,
+            count: countOf(summary),
             remove: unsent.removeAll(target),
           };
         }),

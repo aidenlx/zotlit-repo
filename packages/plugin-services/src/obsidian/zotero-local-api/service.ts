@@ -82,7 +82,6 @@ export class ZoteroLocalApi extends Context.Service<
     ): Effect.Effect<LocalApiResult<LocalAnnotations>>;
     readonly changes: Stream.Stream<void>;
     readonly capabilityChanges: Stream.Stream<void>;
-    readonly serverChanges: Stream.Stream<string>;
     readonly writeRefusalsRetired: Stream.Stream<void>;
   }
 >()("zotlit/zotero-local-api/ZoteroLocalApi") {}
@@ -115,9 +114,6 @@ export function layerZoteroLocalApi(options: {
         changes: byTag("changed").pipe(Stream.as(undefined)),
         capabilityChanges: byTag("capability-changed").pipe(
           Stream.as(undefined),
-        ),
-        serverChanges: byTag("server-changed").pipe(
-          Stream.map(({ serverID }) => serverID),
         ),
         writeRefusalsRetired: byTag("write-refusals-retired").pipe(
           Stream.as(undefined),
