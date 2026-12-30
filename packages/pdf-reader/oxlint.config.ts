@@ -99,8 +99,8 @@ export default defineConfig({
     ...testRules.pluginCode,
     // The disposal signal races the Promises of pdf.js tasks.
     promiseBridge(["src/core/engine/engine.ts"]),
-    // Build scripts, lint rules and test support run in Node.
-    nodeAllowed(["build/**", "lint/**", "test/**"]),
+    // Build scripts, lint rules, the replay of the model and test support run in Node.
+    nodeAllowed(["build/**", "lint/**", "scripts/**", "test/**"]),
     obsidianGuidelines(),
     {
       // The reader core makes its one registry with its own scheduleBrowserTask (src/core/internal/scheduler.ts).

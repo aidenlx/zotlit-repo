@@ -12,6 +12,11 @@
       }
     ]
   },
-  "include": ["./src/**/*.ts", "./src/**/*.tsx", "./test/**/*.ts"],
+  "include": [
+    "./src/**/*.ts",
+    "./src/**/*.tsx",
+    "./test/**/*.ts",
+    "./scripts/**/*.ts"
+  ],
   "exclude": ["./node_modules", "./dist/**/*"]
 }

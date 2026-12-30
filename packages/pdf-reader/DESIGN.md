@@ -60,9 +60,9 @@ skin.
 **Held by:** `no-restricted-imports` in `oxlint.config.ts` for the imports of
 the core and its state stores; `pnpm lint:program` for the host-free zone;
 `zotlit-reader/zpr-prefix` and `pnpm check:bundle` for the class prefix; the
-Reader build, which refuses a class merger, so join classes with `cx`. The
-machine, its model and the replay of the model against the code are planned
-with `feat(pdf-reader): model the shell as one state machine`.
+Reader build, which refuses a class merger, so join classes with `cx`; the
+model `ReaderShell` and `scripts/replay-reader-shell.ts`, which walks the whole
+model with the machine, for what closes what (`.github/workflows/models.yml`).
 
 **Planned members of `ReaderHost`:**
 
