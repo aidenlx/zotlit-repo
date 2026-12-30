@@ -132,6 +132,9 @@
       ],
       "outputLogs": "errors-only"
     },
+    "//#lint:notice": {
+      "outputLogs": "errors-only"
+    },
     "//#lint:test-gates": {
       "dependsOn": ["//#lint:repo:deps"],
       "outputLogs": "errors-only"
