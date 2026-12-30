@@ -2,6 +2,7 @@ export const obsidianHostClasses = [
   "pane-empty",
   "internal-link",
   "external-link",
+  "is-unresolved",
   "markdown-rendered",
   "markdown-source-view",
   "markdown-preview-view",

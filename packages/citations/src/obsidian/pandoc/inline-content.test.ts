@@ -181,6 +181,106 @@ describe("InlineContent links", () => {
   });
 });
 
+describe("InlineContent Obsidian markup", () => {
+  const noteLink = (
+    text: string,
+    url: string,
+    classes: readonly string[] = [],
+  ): Inline => ({
+    t: "Link",
+    c: [["", classes, []], [str(text)], [url, ""]],
+  });
+
+  // Attributes from the reading view of Obsidian 1.16.2.
+  it("shows a note link as Obsidian does", () => {
+    const container = attached({
+      links: { isUnresolved: (linkpath) => linkpath === "Missing" },
+      nodes: [
+        noteLink("Note > One", "Note#One", ["wikilink"]),
+        noteLink("shown", "Missing#One", ["wikilink"]),
+        noteLink("md", "My%20Note.md"),
+      ],
+    });
+
+    const native = { target: "_blank", rel: "noopener nofollow" };
+    expect(
+      [...container.querySelectorAll("a")].map((link) =>
+        Object.fromEntries(
+          link
+            .getAttributeNames()
+            .map((name) => [name, link.getAttribute(name)]),
+        ),
+      ),
+    ).toEqual([
+      {
+        ...native,
+        class: "internal-link",
+        href: "Note#One",
+        "data-href": "Note#One",
+      },
+      {
+        ...native,
+        class: "internal-link is-unresolved",
+        href: "Missing#One",
+        "data-href": "Missing#One",
+        "aria-label": "Missing > One",
+        "data-tooltip-position": "top",
+      },
+      {
+        ...native,
+        class: "internal-link",
+        href: "My Note.md",
+        "data-href": "My Note.md",
+      },
+    ]);
+  });
+
+  it("opens the note of a link where Obsidian handles no click", () => {
+    const opened: string[] = [];
+    const container = attached({
+      links: {
+        isUnresolved: () => false,
+        open: (linktext) => opened.push(linktext),
+      },
+      nodes: [noteLink("shown", "Note#One", ["wikilink"])],
+    });
+
+    const press = (type: "click" | "auxclick", button: number) => {
+      const event = new MouseEvent(type, {
+        button,
+        bubbles: true,
+        cancelable: true,
+      });
+      container.querySelector("a")!.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    expect(press("auxclick", 2)).toBe(false);
+    expect(opened).toEqual([]);
+    expect(press("click", 0)).toBe(true);
+    expect(press("auxclick", 1)).toBe(true);
+    expect(opened).toEqual(["Note#One", "Note#One"]);
+  });
+
+  it("shows a highlight in its color", () => {
+    const container = attached({
+      nodes: [
+        span(["mark"], [str("plain")]),
+        {
+          t: "Span",
+          c: [["", ["mark"], [["data-highlight", "red"]]], [str("red")]],
+        },
+      ],
+    });
+
+    expect(
+      [...container.querySelectorAll("mark")].map(
+        (mark) => mark.dataset["highlight"],
+      ),
+    ).toEqual(["", "red"]);
+  });
+});
+
 describe("InlineContent entry serials", () => {
   const noted: Inlines = [
     str("Zeta"),

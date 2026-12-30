@@ -7,6 +7,7 @@ import type {
 } from "#obsidian/citation-popover/visits.ts";
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
 import type { NoteProfileFailure } from "#obsidian/pandoc/document-presentation.ts";
+import type { NoteLinks } from "#obsidian/pandoc/inline-content.tsx";
 import type { RenderedReference } from "#obsidian/references/entries.ts";
 import type { Inlines } from "#worker/citation-engine/ast.ts";
 import {
@@ -20,6 +21,7 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { Keymap } from "obsidian";
 import type { ReactNode } from "react";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -97,6 +99,7 @@ interface PopoverEdges {
   runAction<A, E>(effect: Effect.Effect<A, E>): Promise<A | null>;
   showInLibrary: (indexedKey: string) => void;
   showNotice: (message: string) => void;
+  noteLinks: (sourcePath: string) => NoteLinks;
   log: (
     level: "debug" | "warn",
     message: string,
@@ -203,6 +206,19 @@ export const layerCitationPopover: Layer.Layer<
         showInLibrary: (indexedKey) =>
           bridge.runAndForget(showInLibrary.show(indexedKey)),
         showNotice: (message) => bridge.runAndForget(notifier.show(message)),
+        noteLinks: (sourcePath) => ({
+          isUnresolved: (linkpath) =>
+            bridge.runSync(metadata.firstLinkpathDest(linkpath, sourcePath)) ===
+            null,
+          open: (linktext, event) => {
+            bridge.runAndForget(
+              workspace.openLinkText(linktext, sourcePath, {
+                newLeaf: Keymap.isModEvent(event.nativeEvent),
+              }),
+            );
+            popover.hide();
+          },
+        }),
         runAction: (effect) =>
           bridge.runPromise(
             Effect.forkIn(effect, scope).pipe(
@@ -380,6 +396,9 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
       <CitationPopoverContent
         blocks={currentBlocks}
         note={note}
+        noteLinks={
+          "work" in request ? undefined : edges.noteLinks(request.sourcePath)
+        }
         profileFailure={profileFailure}
         actions={actions}
         pending={pending}

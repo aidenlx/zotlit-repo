@@ -4,6 +4,10 @@ import { decodeHTMLStrict } from "entities/decode";
 
 import { regex } from "@zotlit/config/regex";
 import { parseCitationFragment } from "@zotlit/plugin-kernel/worker/citation-fragment.ts";
+import {
+  linktextTitle,
+  markdownLinktext,
+} from "@zotlit/plugin-kernel/worker/linktext.ts";
 import { scanPandocCitations } from "@zotlit/templates/pandoc-citation";
 import type { ScannedPandocCitation } from "@zotlit/templates/pandoc-citation";
 
@@ -398,14 +402,6 @@ function displayMathClose(text: string, from: number): number {
   return text.slice(end).trim() === "" ? at : -1;
 }
 
-function decodeLinkTarget(destination: string): string {
-  try {
-    return decodeURIComponent(destination);
-  } catch {
-    return destination;
-  }
-}
-
 const MARKDOWN_ESCAPE_OR_REFERENCE = regex(
   "\\\\([!-/:-@\\[-`{-~])|&(?:#(?:[0-9]{1,7}|x[0-9a-f]{1,6})|[a-z0-9]{1,31});",
   "gi",
@@ -433,6 +429,7 @@ export function scanNote(text: string): NoteScanRecord {
   });
   const hiddenFromKeys: { from: number; to: number }[] = [];
   const hiddenFromAffixes: { from: number; to: number }[] = [];
+  const affixRewrites: AffixRewrite[] = [];
   const tree = noteParser(text).parse(text);
   tree.iterate({
     enter({ name, from, to }) {
@@ -488,7 +485,7 @@ export function scanNote(text: string): NoteScanRecord {
         commentIndex++;
       const comment = comments[commentIndex];
       if (
-        ["WikiLink", "Link", "Image", "Autolink"].includes(name) &&
+        ["WikiLink", "Link", "Image", "Autolink", "Highlight"].includes(name) &&
         comment &&
         comment.from <= from &&
         comment.to > from
@@ -521,7 +518,8 @@ export function scanNote(text: string): NoteScanRecord {
       if (name === "WikiLink") {
         const raw = text.slice(from, to);
         const embedded = raw.startsWith("!");
-        let target = raw.slice(embedded ? 3 : 2, -2).split("|")[0]!;
+        const content = raw.slice(embedded ? 3 : 2, -2);
+        let target = content.split("|")[0]!;
         if (target.endsWith("\\")) target = target.slice(0, -1);
         target = target.replaceAll("\u00a0", " ").trim();
         record.links.push({
@@ -551,8 +549,29 @@ export function scanNote(text: string): NoteScanRecord {
           }
         }
         mask(hiddenFromKeys, from, to);
-        mask(hiddenFromAffixes, from, to);
+        if (!embedded) {
+          const pipe = content.indexOf("|");
+          const title =
+            pipe < 0 ? linktextTitle(target) : content.slice(pipe + 1).trim();
+          affixRewrites.push({ from, to, text: `[[${target}|${title}]]` });
+        }
         return false;
+      }
+      if (name === "Highlight") {
+        const content = text.slice(from + 2, to - 2);
+        if (content === "" || content !== content.trim()) return;
+        const { color, length } = highlightColor(text, from + 2);
+        // What Pandoc's `mark` extension, off in the Citation Engine, makes of `==text==`.
+        const attribute = color && ` data-highlight="${color}"`;
+        affixRewrites.push(
+          {
+            from,
+            to: from + 2 + length,
+            text: `<span class="mark"${attribute}>`,
+          },
+          { from: to - 2, to, text: "</span>" },
+        );
+        return;
       }
       if (name === "Link" || name === "Image" || name === "Autolink") {
         const url = node.getChild("URL");
@@ -576,17 +595,13 @@ export function scanNote(text: string): NoteScanRecord {
             (match, escaped: string | undefined) =>
               escaped ?? decodeHTMLStrict(match),
           );
-        if (
-          name !== "Autolink" &&
-          destination &&
-          (!destination.includes(":") ||
-            destination.startsWith("./") ||
-            destination.startsWith("../"))
-        )
+        const target =
+          name === "Autolink" ? null : markdownLinktext(destination);
+        if (target !== null)
           record.links.push({
             kind: "link",
             embedded: name === "Image",
-            target: decodeLinkTarget(destination),
+            target,
             position: position(from, to),
           });
         const marks = node.getChildren("LinkMark");
@@ -626,7 +641,7 @@ export function scanNote(text: string): NoteScanRecord {
       record.ranges.push({ kind: "text-dollar", from: at, to: at + 1 });
   }
   for (const citation of scanPandocCitations(visible, {
-    affixText: maskedText(text, hiddenFromAffixes),
+    affixOf: affixReader(maskedText(text, hiddenFromAffixes), affixRewrites),
   })) {
     record.citations.push({
       ...citation,
@@ -644,6 +659,61 @@ export function scanNote(text: string): NoteScanRecord {
       });
   }
   return record;
+}
+
+interface AffixRewrite {
+  readonly from: number;
+  readonly to: number;
+  readonly text: string;
+}
+
+function affixReader(
+  text: string,
+  rewrites: AffixRewrite[],
+): (from: number, to: number) => string {
+  rewrites.sort((a, b) => a.from - b.from);
+  const starts = rewrites.map(({ from }) => from);
+  return (from, to) => {
+    let affix = "";
+    let at = from;
+    for (
+      let index = location(starts, from).line;
+      index < rewrites.length && rewrites[index]!.to <= to;
+      index++
+    ) {
+      const rewrite = rewrites[index]!;
+      if (rewrite.from < at) continue;
+      affix += text.slice(at, rewrite.from) + rewrite.text;
+      at = rewrite.to;
+    }
+    return affix + text.slice(at, to);
+  };
+}
+
+const HIGHLIGHT_COLORS: Readonly<Record<string, string>> = {
+  "🔴": "red",
+  "🟥": "red",
+  "🟠": "orange",
+  "🟧": "orange",
+  "🟡": "yellow",
+  "🟨": "yellow",
+  "🟢": "green",
+  "🟩": "green",
+  "🔵": "blue",
+  "🟦": "blue",
+  "🟣": "purple",
+  "🟪": "purple",
+};
+
+function highlightColor(
+  text: string,
+  at: number,
+): { color: string; length: number } {
+  const mark = String.fromCodePoint(text.codePointAt(at)!);
+  const color = HIGHLIGHT_COLORS[mark];
+  return color === undefined
+    ? { color: "", length: 0 }
+    : { color, length: mark.length };
 }
 
 function noteParser(text: string) {

@@ -21,6 +21,7 @@ import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
+import { layerMetadataCacheFrom } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
@@ -94,6 +95,7 @@ const openReading = Effect.fnUntraced(function* ({
         Layer.mergeAll(
           host.layer,
           layerVaultFrom(vault),
+          layerMetadataCacheFrom(new MemoryMetadataCache()),
           layerWorkspaceFrom(workspace),
           fakes.citationText,
           Layer.mock(CitationLookup, fakes.citationLookup ?? {}),
@@ -436,6 +438,70 @@ describe("CitekeyReading", () => {
           rendered(`«[*see* @${ALPHA_KEY}, p. 3]»`).content,
         ]);
         expect(emphasis.isConnected).toBe(false);
+      }),
+  );
+
+  it.effect("puts one citation in the place of the source and its markup", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({
+        body: "Blah [*see* [[Note|shown]] and ==this== @alpha] blah.",
+      });
+      const el = section(
+        '<p>Blah [<em>see</em> <a class="internal-link" data-href="Note" aria-label="Note">shown</a> and <mark data-highlight="">this</mark> @alpha] blah.</p>',
+      );
+
+      h.process(el, h.ctx);
+
+      const formatted = `«[*see* [[Note|shown]] and <span class="mark">this</span> @${ALPHA_KEY}]»`;
+      expect(h.renders.in(el)).toEqual([rendered(formatted).content]);
+      expect([...el.querySelector("p")!.children]).toEqual([
+        el.querySelector(`.${themeHook.citation}`),
+      ]);
+    }),
+  );
+
+  it.effect(
+    "leaves a click on a link in a citation to Obsidian while Citations open as links",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({
+          body: "Blah [see [[Note]] @alpha].",
+          formatCitations: async () => [
+            {
+              content: [
+                {
+                  t: "Link",
+                  c: [
+                    ["", ["wikilink"], []],
+                    [{ t: "Str", c: "Note" }],
+                    ["Note", ""],
+                  ],
+                },
+              ],
+              citations: [],
+            },
+          ],
+          overrides: { "citation.open-as-links": true },
+        });
+        yield* h.read("note.md");
+        const el = section(
+          '<p>Blah [see <a class="internal-link" data-href="Note">Note</a> @alpha].</p>',
+        );
+        h.process(el, h.viewedCtx(el));
+
+        const reachedObsidian: boolean[] = [];
+        el.addEventListener("click", (event) => {
+          reachedObsidian.push(!event.defaultPrevented);
+          event.preventDefault();
+        });
+        const link = el.querySelector<HTMLElement>(
+          `.${themeHook.citation} a.internal-link.is-unresolved`,
+        )!;
+        link.click();
+        expect(reachedObsidian).toEqual([true]);
+        expect(h.opened).toEqual([]);
+        link.parentElement!.click();
+        expect(h.opened).toEqual([["alpha", false]]);
       }),
   );
 

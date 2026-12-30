@@ -18,3 +18,12 @@
 .zt-citations-small-caps {
   font-variant: small-caps;
 }
+
+:where(.zt-citations-highlight) {
+  background-color: var(--zt-highlight, var(--highlight-background));
+  color: var(--text-normal);
+}
+
+:where(.zt-citations-highlight) .internal-link {
+  color: var(--text-normal);
+}

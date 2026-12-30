@@ -62,7 +62,7 @@ import {
   noteProfileFailure,
   documentPresentation,
 } from "#obsidian/pandoc/document-presentation.ts";
-import { holdsNote } from "#obsidian/pandoc/inline-content.tsx";
+import { holds } from "#obsidian/pandoc/inline-content.tsx";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
 import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
 import { shiftedStart } from "#worker/citation-index/citation-anchors.ts";
@@ -391,7 +391,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
             ? null
             : yield* renders.readCitations(sources, items, { presentation });
         const entrySerials =
-          rendered?.some(({ content }) => holdsNote(content)) ?? false;
+          rendered?.some(({ content }) => holds(content, "Note")) ?? false;
         const serials =
           presented.kind === "read" && entrySerials
             ? yield* readSerials(presented.items, works, {
@@ -403,7 +403,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
         if (rendered?.length === citations.length) {
           rendered.forEach((text, index) => {
             const { identity, start, complete } = citations[index]!;
-            if (!complete) return;
+            if (!complete || holds(text.content, "Image")) return;
             const occurrence: FormattedOccurrence = {
               start,
               text,

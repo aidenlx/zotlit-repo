@@ -22,6 +22,7 @@ vi.mock("obsidian", async (importOriginal) => {
       create: () => ({
         file: { path: "note.md" },
         app: {
+          metadataCache: { getFirstLinkpathDest: () => null },
           workspace: {
             trigger: (event: string, link: Record<string, unknown>) =>
               hoverLinks.push([event, link]),
@@ -481,6 +482,49 @@ describe("citekeyEditorExtension citation widgets", () => {
 
     expect(requests).toEqual([]);
     expect(opened).toEqual([["doe2024", "tab"]]);
+  });
+
+  it("keeps the citation drawn under a click on a note link in it", async () => {
+    const source = "[see [[Note]] @doe2024]";
+    using view = await viewOf(
+      source,
+      new Map([
+        [
+          source,
+          occurrences({
+            content: [
+              {
+                t: "Link",
+                c: [
+                  ["", ["wikilink"], []],
+                  [{ t: "Str", c: "Note" }],
+                  ["Note", ""],
+                ],
+              },
+            ],
+            citations: [],
+          }),
+        ],
+      ]),
+    );
+    const drawn = view.dom.querySelector<HTMLElement>(
+      `.${themeHook.citation}`,
+    )!;
+    // happy-dom fetches the address of a clicked link.
+    document.body.addEventListener("click", (event) => event.preventDefault(), {
+      once: true,
+    });
+    const press = (target: Element) => {
+      for (const type of ["mousedown", "click"])
+        target.dispatchEvent(
+          new MouseEvent(type, { bubbles: true, cancelable: true }),
+        );
+      return view.state.selection.main.head;
+    };
+
+    expect(press(drawn.querySelector("a.internal-link")!)).toBe(0);
+    expect(drawn.isConnected).toBe(true);
+    expect(press(drawn)).not.toBe(0);
   });
 });
 

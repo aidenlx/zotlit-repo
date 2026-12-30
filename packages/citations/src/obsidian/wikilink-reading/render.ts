@@ -6,21 +6,17 @@ import type {
   RunMember,
   WikilinkCitation,
 } from "@zotlit/plugin-kernel/wikilink-citation.ts";
+import { linktextTitle } from "@zotlit/plugin-kernel/worker/linktext.ts";
 
 import { showCitation } from "#obsidian/citation-text/present.ts";
-import { unmountInlineContent } from "#obsidian/pandoc/inline-content.tsx";
+import {
+  hasInlineContent,
+  unmountInlineContent,
+} from "#obsidian/pandoc/inline-content.tsx";
 
 const INTERNAL_LINK = "a.internal-link";
 
 const ALIAS_MARKER = "aria-label";
-
-function breadcrumb(linktext: string): string {
-  return linktext
-    .split("#")
-    .filter((segment) => segment !== "")
-    .join(" > ")
-    .trim();
-}
 
 export type WikilinkCitationOf = (linktext: string) => WikilinkCitation | null;
 
@@ -112,10 +108,12 @@ function citationLinktext(
   renderedAnchors: ReadonlySet<HTMLAnchorElement> | undefined,
 ): string | null {
   if (renderedAnchors?.has(anchor)) return null;
+  const outer = anchor.parentElement?.closest(`.${themeHook.citation}`);
+  if (outer && hasInlineContent(outer)) return null;
   const linktext = anchor.dataset["href"];
   if (linktext === undefined) return null;
   if (anchor.hasAttribute(ALIAS_MARKER)) return null;
-  if (anchor.textContent !== breadcrumb(linktext)) return null;
+  if (anchor.textContent !== linktextTitle(linktext)) return null;
   return linktext;
 }
 

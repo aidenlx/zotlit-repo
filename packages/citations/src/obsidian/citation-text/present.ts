@@ -4,6 +4,7 @@ import type {
   ProfilePresentationFailure,
   ProfilesLoadFailure,
 } from "#obsidian/pandoc/document-presentation.ts";
+import type { InlineContentProps } from "#obsidian/pandoc/inline-content.tsx";
 
 import type { SectionRange } from "@zotlit/obsidian-kit/reading-view.ts";
 import type { CitationSource } from "@zotlit/plugin-kernel/citation-source.ts";
@@ -233,7 +234,7 @@ export function sectionCoordinates(
 export function showCitation(
   element: Element,
   content: PresentedCitation | string,
-  links: "render" | "suppress" = "render",
+  links: InlineContentProps["links"] = "render",
 ): void {
   if (typeof content === "string") {
     element.replaceChildren(content);
@@ -249,10 +250,16 @@ export function showCitation(
 export function citationElement(
   doc: Document,
   content: PresentedCitation | string,
-  themeClasses: readonly string[] = [],
+  {
+    themeClasses = [],
+    links,
+  }: {
+    themeClasses?: readonly string[];
+    links?: InlineContentProps["links"];
+  } = {},
 ): HTMLElement {
   const element = doc.win.createSpan();
   element.classList.add(themeHook.citation, ...themeClasses);
-  showCitation(element, content);
+  showCitation(element, content, links);
   return element;
 }

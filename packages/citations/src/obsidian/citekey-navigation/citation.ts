@@ -91,6 +91,16 @@ export function markCitationClick(
   if (cursor) element.classList.add(...CLICK_CURSOR_CLASSES());
 }
 
+export function isInnerLinkEvent(event: Event, element: Element): boolean {
+  return isInInnerLink(event.target, element);
+}
+
+function isInInnerLink(target: EventTarget | null, element: Element): boolean {
+  if (!(target instanceof Element)) return false;
+  const link = target.closest("a");
+  return link !== null && link !== element && element.contains(link);
+}
+
 export function attachCitationHover(
   element: HTMLElement,
   navigation: CitationNavigation,
@@ -163,6 +173,7 @@ function navigate(
   element: HTMLElement,
   navigation: CitationNavigation,
 ): void {
+  if (isInnerLinkEvent(event, element)) return;
   const { works, where } = navigation;
   const surface = where.surface;
   const intent = navigationIntent(
@@ -347,8 +358,13 @@ function hoverResult(
 ): { intent: ShownHoverIntent; target: CitationHoverTarget } | null {
   const { works, where } = hover;
   const surface = where.surface;
+  if (isInnerLinkEvent(event, element)) return null;
   const relatedTarget = event.relatedTarget;
-  if (relatedTarget instanceof Node && element.contains(relatedTarget)) {
+  if (
+    relatedTarget instanceof Node &&
+    element.contains(relatedTarget) &&
+    !isInInnerLink(relatedTarget, element)
+  ) {
     return null;
   }
 

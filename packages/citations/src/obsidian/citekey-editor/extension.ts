@@ -78,6 +78,7 @@ import {
   citationClickIntent,
   citationHoverIntent,
   hoverGesture,
+  isInnerLinkEvent,
   markCitationClick,
   mouseGesture,
   navigationIntent,
@@ -206,7 +207,7 @@ export function citekeyEditorExtension(
           return;
         }
         const element = citationElementAt(event);
-        if (element !== null) {
+        if (element !== null && !isInnerLinkEvent(event, element)) {
           this.#editClick = {
             from: view.posAtDOM(element),
             x: event.clientX,
@@ -539,11 +540,19 @@ class CitationWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
-    const element = citationElement(view.dom.ownerDocument, this.#content, [
-      themeHook.citationKey,
-      ...this.#themeClasses,
-      ...(this.#footnote ? [FOOTNOTE_WIDGET_CLASS] : []),
-    ]);
+    const { app } = view.state.field(editorInfoField);
+    const element = citationElement(view.dom.ownerDocument, this.#content, {
+      themeClasses: [
+        themeHook.citationKey,
+        ...this.#themeClasses,
+        ...(this.#footnote ? [FOOTNOTE_WIDGET_CLASS] : []),
+      ],
+      links: {
+        isUnresolved: (linkpath) =>
+          app.metadataCache.getFirstLinkpathDest(linkpath, this.#sourcePath) ===
+          null,
+      },
+    });
     const navigation = this.#navigation(view);
     renderedCitationWidgets.set(element, {
       source: this.#source,
@@ -590,8 +599,10 @@ class CitationWidget extends WidgetType {
       return true;
     }
     const mouse = event as MouseEvent;
+    const element = citationElementAt(mouse);
     return (
       mouse.button !== 0 ||
+      (element !== null && isInnerLinkEvent(mouse, element)) ||
       citationClickIntent(
         mouseGesture(mouse, "click", {
           surface: "editor",
