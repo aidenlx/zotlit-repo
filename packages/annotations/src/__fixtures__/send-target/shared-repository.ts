@@ -2,6 +2,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { Effect, Layer, Stream } from "effect";
 
+import { cloneByCopy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { layerFakeFetch } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -66,7 +67,7 @@ export const sharedRepositoryOver = Effect.fnUntraced(function* (options: {
     logLevel: null,
   };
   const file = yield* Layer.build(
-    layerSource({ initial: config }).pipe(
+    layerSource({ clone: cloneByCopy, initial: config }).pipe(
       Layer.provideMerge(NodeFileSystem.layer),
     ),
   );

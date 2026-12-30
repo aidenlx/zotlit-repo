@@ -26,6 +26,8 @@ import { getSchemaVersions, SUPPORTED_SCHEMA_VERSIONS } from "@zotlit/db";
 import type { ZoteroDatabase, ZoteroSchemaVersions } from "@zotlit/db";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import type { CloneMethod } from "@zotlit/obsidian-desktop/clone-file.ts";
+import { refusalFacts } from "@zotlit/obsidian-desktop/clone-file.ts";
 import {
   ZOTERO_DB_FILENAME,
   ZOTERO_WAL_FILENAME,
@@ -129,9 +131,7 @@ export interface SourcePorts {
   }) => Effect.Effect<unknown, DbUnavailable, FileSystem.FileSystem>;
 }
 
-const defaultPorts: SourcePorts = {
-  prepareRead: (mode, path, fingerprint) =>
-    prepareRead(mode, path, { fingerprint }),
+const defaultPorts: Omit<SourcePorts, "prepareRead"> = {
   snapshotSource,
   createClient: (uri, onCorruption) =>
     connectClient(watchCorruption(new DatabaseSync(uri), onCorruption)),
@@ -140,6 +140,8 @@ const defaultPorts: SourcePorts = {
 };
 
 export interface SourceOptions {
+  clone: CloneMethod;
+  snapshotOwner?: string;
   ports?: Partial<SourcePorts>;
   initial?: FileReadsConfig | null;
   deferOpen?: boolean;
@@ -170,9 +172,15 @@ const checkOf = (requests: ReadonlyArray<RefreshRequest>): RefreshCheck =>
   strongestCheck(requests.map(({ check }) => check));
 
 export function layerSource(
-  options?: SourceOptions,
+  options: SourceOptions,
 ): Layer.Layer<Connection, never, FileSystem.FileSystem> {
-  const ports: SourcePorts = { ...defaultPorts, ...options?.ports };
+  const { clone, snapshotOwner: owner } = options;
+  const ports: SourcePorts = {
+    ...defaultPorts,
+    prepareRead: (mode, path, fingerprint) =>
+      prepareRead(mode, path, { clone, owner, fingerprint }),
+    ...options.ports,
+  };
 
   return Layer.effect(Connection)(
     Effect.gen(function* () {
@@ -205,7 +213,9 @@ export function layerSource(
         missingDbSignalled: false,
         servedCloneFailed: false,
       });
-      const loggedFallbacks = yield* Ref.make(new Set<ReadFallbackReason>());
+      const loggedFallbacks = yield* Ref.make(
+        new Set<ReadFallbackReason["reason"]>(),
+      );
       const mainWatcherScope = yield* Ref.make<Scope.Closeable | null>(null);
       const walWatcherScope = yield* Ref.make<Scope.Closeable | null>(null);
       let watchedFile: string | null = null;
@@ -219,7 +229,7 @@ export function layerSource(
       const checkedClone = yield* Ref.make<string | null>(null);
       const firstSettled = yield* Deferred.make<void>();
       const held = yield* Ref.make(
-        Boolean(options?.initial && options.deferOpen),
+        Boolean(options.initial && options.deferOpen),
       );
 
       const closeWatcherScopes = Effect.gen(function* () {
@@ -336,18 +346,24 @@ export function layerSource(
       const logReadFallback = Effect.fnUntraced(function* (
         prepared: PreparedRead,
       ) {
-        if (!prepared.fallbackReason) return;
-        const fresh = yield* Ref.modify(loggedFallbacks, (logged) => {
-          if (logged.has(prepared.fallbackReason!)) return [false, logged];
-          const next = new Set(logged);
-          next.add(prepared.fallbackReason!);
-          return [true, next];
+        const { fallbackReason, effectiveMode } = prepared;
+        if (!fallbackReason) return;
+        const { reason } = fallbackReason;
+        const fresh = yield* Ref.modify(loggedFallbacks, (logged) =>
+          logged.has(reason)
+            ? [false, logged]
+            : [true, new Set(logged).add(reason)],
+        );
+        if (!fresh) return;
+        const clone =
+          fallbackReason.reason === "wal-not-replayed"
+            ? fallbackReason.clone
+            : fallbackReason;
+        yield* logWarning("Database read mode fell back", {
+          reason,
+          clone: clone && refusalFacts(clone),
+          effectiveMode,
         });
-        if (fresh)
-          yield* logWarning("Database read mode fell back", {
-            fallbackReason: prepared.fallbackReason,
-            effectiveMode: prepared.effectiveMode,
-          });
       });
 
       const openClient = Effect.fnUntraced(function* (
@@ -912,7 +928,7 @@ export function layerSource(
       yield* Stream.fromQueue(damagedReads).pipe(
         Stream.runForEach((path) =>
           checkDamagedClone(path).pipe(
-            Effect.ensuring(options?.onDamageChecked?.() ?? Effect.void),
+            Effect.ensuring(options.onDamageChecked?.() ?? Effect.void),
           ),
         ),
         Effect.forkIn(lifetime, { startImmediately: true }),
@@ -952,7 +968,7 @@ export function layerSource(
         }
       });
 
-      if (options?.initial) yield* configure(options.initial);
+      if (options.initial) yield* configure(options.initial);
 
       return Connection.of({
         borrow: Effect.andThen(Deferred.await(firstSettled), clients.borrow),

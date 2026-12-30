@@ -7,6 +7,7 @@ import type { PackContents } from "@zotlit/scripts/shell/pack-build";
 import type { TreeBuild } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { citeprocEntry } from "./citeproc.ts";
+import { nativeAddonEntries } from "./native-addon.ts";
 import {
   PDF_OUTLINE_NOTICE,
   PDF_OUTLINE_RUNTIME,
@@ -48,19 +49,22 @@ export interface ResourcePackOptions {
 export async function resourcePackContents(
   options: ResourcePackOptions,
 ): Promise<PackContents> {
-  const tokenizer = await searchTokenizerEntries(options.pins, {
-    tree: options.tree,
+  const { pins, tree } = options;
+  const tokenizer = await searchTokenizerEntries(pins, {
+    tree,
     packageDir: options.searchTokenizer,
   });
-  const citeproc = await citeprocEntry(options.pins, options.citeproc);
-  const outline = await pdfOutlineEntries(options.pins, options.pdfOutline);
+  const addon = await nativeAddonEntries(pins, tree);
+  const built = [tokenizer, addon].filter(({ sources }) => sources.length > 0);
+  const citeproc = await citeprocEntry(pins, options.citeproc);
+  const outline = await pdfOutlineEntries(pins, options.pdfOutline);
   return {
     notice: [
       PDF_OUTLINE_NOTICE,
-      ...(tokenizer.sources.length > 0
+      ...(built.length > 0
         ? [
             "The Resource Pack redistributes the binaries below under their own licences.",
-            tokenizer.notice,
+            ...built.map(({ notice }) => notice),
           ]
         : []),
       await rustNotice(tokenizer.sources),
@@ -70,7 +74,7 @@ export async function resourcePackContents(
       ...MOBILE_FIRST.flatMap((first) =>
         options.zotlit.filter(({ name }) => name === first),
       ),
-      ...tokenizer.sources,
+      ...built.flatMap(({ sources }) => sources),
       citeproc.source,
       ...outline,
       ...options.zotlit.filter(({ name }) => !MOBILE_FIRST.includes(name)),

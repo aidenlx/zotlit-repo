@@ -14,6 +14,9 @@ import { basename, join, resolve } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
+import type { PinnedFile } from "@zotlit/config/pinned-file";
+import { copyPinnedFiles } from "@zotlit/config/pinned-file";
+
 import type { Requirements } from "./requirements.ts";
 import {
   elfRequirements,
@@ -33,6 +36,7 @@ type Target =
 type LinuxTarget = Extract<Target, `${string}-linux-gnu`>;
 
 type Toolchain = {
+  nodeApi: { headers: PinnedFile[] };
   rustup: { version: string; sha256: Record<LinuxTarget, string> };
   linux: {
     image: string;
@@ -63,6 +67,8 @@ const TARGETS: readonly Target[] = [
   "x86_64-unknown-linux-gnu",
 ];
 const ENTRY = "sqlite3_zotlit_init";
+const ADDON_FILE = "native.node";
+const ADDON_ENTRY = "napi_register_module_v1";
 const arch = (target: Target) =>
   target.startsWith("aarch64") ? "arm64" : "x64";
 const packageRoot = resolve(import.meta.dirname, "..");
@@ -124,18 +130,49 @@ function cargo(build: Build, env: NodeJS.ProcessEnv): string {
   return join(build.work, "target", build.target, "release");
 }
 
+const darwinEnvironment: NodeJS.ProcessEnv = {
+  ...process.env,
+  MACOSX_DEPLOYMENT_TARGET: toolchain.macos.deploymentTarget,
+};
+
 function buildDarwin(build: Build): void {
-  const env = {
-    ...process.env,
-    MACOSX_DEPLOYMENT_TARGET: toolchain.macos.deploymentTarget,
-    RUSTFLAGS: "-C force-unwind-tables=no",
-  };
-  const archive = join(cargo(build, env), "libzotlit_search_tokenizer.a");
+  const archive = join(
+    cargo(build, {
+      ...darwinEnvironment,
+      RUSTFLAGS: "-C force-unwind-tables=no",
+    }),
+    "libzotlit_search_tokenizer.a",
+  );
+  linkDarwin(build, ENTRY, ["c/extension.c", archive]);
+}
+
+function buildAddon(build: Build): void {
+  linkDarwin(build, ADDON_ENTRY, [
+    resolve(packageRoot, "../native/c/addon.c"),
+    "-Wl,-undefined,dynamic_lookup",
+  ]);
+  const host = output("nm", ["-m", "-u", build.library])
+    .split("\n")
+    .filter((line) => line.includes("(dynamically looked up)"))
+    .map((line) => line.trim().split(/\s+/u)[2] ?? "");
+  const unexpected = host.filter((symbol) => !symbol.startsWith("_napi_"));
+  expect(
+    host.length > 0 && unexpected.length === 0,
+    `The addon needs more of Electron than Node-API: ${unexpected.join(", ")}`,
+  );
+}
+
+function linkDarwin(
+  { target, headers, library }: Build,
+  entry: string,
+  inputs: readonly string[],
+): void {
+  const architecture = target.startsWith("aarch64") ? "arm64" : "x86_64";
   run(
     "cc",
     [
       "-arch",
-      build.target.startsWith("aarch64") ? "arm64" : "x86_64",
+      architecture,
       "-O2",
       "-Wall",
       "-Wextra",
@@ -143,23 +180,27 @@ function buildDarwin(build: Build): void {
       "-dynamiclib",
       "-fno-unwind-tables",
       "-fno-asynchronous-unwind-tables",
-      `-I${build.headers}`,
-      "c/extension.c",
-      archive,
-      `-Wl,-dead_strip,-exported_symbol,_${ENTRY},-install_name,${basename(build.library)}`,
+      `-I${headers}`,
+      ...inputs,
+      `-Wl,-dead_strip,-exported_symbol,_${entry},-install_name,${basename(library)}`,
       "-o",
-      build.library,
+      library,
     ],
-    { env },
+    { env: darwinEnvironment },
   );
-  run("strip", ["-x", build.library]);
-  run("codesign", ["--force", "--sign", "-", build.library]);
-  const exports = output("nm", ["-gU", build.library]).trim().split("\n");
+  run("strip", ["-x", library]);
+  run("codesign", ["--force", "--sign", "-", library]);
+  const architectures = output("lipo", ["-archs", library]).trim();
   expect(
-    exports.length === 1 && exports[0]?.endsWith(` _${ENTRY}`) === true,
-    `The library exports more than ${ENTRY}: ${exports.join(", ")}`,
+    architectures === architecture,
+    `The library is for ${architectures}, not for ${architecture} alone`,
   );
-  const minimum = output("vtool", ["-show-build", build.library])
+  const exports = output("nm", ["-gU", library]).trim().split("\n");
+  expect(
+    exports.length === 1 && exports[0]?.endsWith(` _${entry}`) === true,
+    `The library exports more than ${entry}: ${exports.join(", ")}`,
+  );
+  const minimum = output("vtool", ["-show-build", library])
     .split("\n")
     .map((line) => line.trim().split(/\s+/u))
     .find(([key]) => key === "minos")?.[1];
@@ -167,21 +208,21 @@ function buildDarwin(build: Build): void {
     minimum === toolchain.macos.deploymentTarget,
     `The library needs macOS ${minimum}, not ${toolchain.macos.deploymentTarget}`,
   );
-  const libraries = output("otool", ["-L", build.library])
+  const libraries = output("otool", ["-L", library])
     .split("\n")
     .slice(1)
     .map((line) => line.trim().split(" (")[0] ?? "")
-    .filter((library) => library !== "" && library !== basename(build.library));
+    .filter((path) => path !== "" && path !== basename(library));
   const unexpected = libraries.filter(
-    (library) => !toolchain.macos.libraries.includes(library),
+    (path) => !toolchain.macos.libraries.includes(path),
   );
   expect(
     libraries.length > 0 && unexpected.length === 0,
     `The library needs libraries beyond macOS itself: ${unexpected.join(", ")}`,
   );
-  run("codesign", ["--verify", "--strict", build.library]);
+  run("codesign", ["--verify", "--strict", library]);
   expect(
-    output("codesign", ["-dv", build.library]).includes("Signature=adhoc"),
+    output("codesign", ["-dv", library]).includes("Signature=adhoc"),
     "The library has no ad-hoc signature",
   );
 }
@@ -343,7 +384,7 @@ function buildLinux(target: LinuxTarget, headers: string, out: string): void {
 
 const options = await yargs(hideBin(process.argv))
   .usage(
-    "build-native: build the Search Tokenizer library of one desktop target and check it",
+    "build-native: build the Search Tokenizer library of one desktop target, and for macOS the ZotLit Native Addon, and check them",
   )
   .option("target", {
     describe: "the Rust target triple",
@@ -351,7 +392,7 @@ const options = await yargs(hideBin(process.argv))
     demandOption: true,
   })
   .option("out", {
-    describe: "the directory that receives the library",
+    describe: "the directory that receives the files",
     type: "string",
     demandOption: true,
   })
@@ -359,10 +400,11 @@ const options = await yargs(hideBin(process.argv))
     [
       "The library is search-tokenizer.<dylib|dll|so> in --out, and it exports only " +
         `${ENTRY}.`,
+      `macOS also gives ${ADDON_FILE}, the ZotLit Native Addon of packages/native. It exports only ${ADDON_ENTRY}, and from Electron it needs only Node-API.`,
       `macOS: deployment target ${toolchain.macos.deploymentTarget}, an ad-hoc signature, and no library beyond ${toolchain.macos.libraries.join(", ")}. It needs the Xcode command line tools.`,
       `Windows: the C runtime linked statically, and no DLL that Electron ${electron.electron} does not import. It needs the Visual Studio C++ tools of the target's architecture.`,
       `Linux: built in Docker in ${toolchain.linux.image}, with no library or symbol version beyond those of Electron ${electron.electron}.`,
-      "The last line gives the SHA-256, the size in bytes and the path of the library.",
+      "The last lines give the SHA-256, the size in bytes and the path of each file.",
     ].join("\n"),
   )
   .strict()
@@ -376,6 +418,7 @@ const extension = target.endsWith("darwin")
     ? "dll"
     : "so";
 const name = `search-tokenizer.${extension}`;
+const files = target.endsWith("darwin") ? [name, ADDON_FILE] : [name];
 const work = mkdtempSync(join(tmpdir(), "search-tokenizer-"));
 try {
   const headers = join(work, "sqlite");
@@ -384,14 +427,25 @@ try {
     buildLinux(target as LinuxTarget, headers, out);
   else {
     const build = { target, work, headers, library: join(work, name) };
-    if (target.endsWith("darwin")) buildDarwin(build);
-    else buildWindows(build);
-    copyFileSync(build.library, join(out, name));
+    if (target.endsWith("darwin")) {
+      buildDarwin(build);
+      const nodeApi = join(work, "node-api");
+      await copyPinnedFiles(toolchain.nodeApi.headers, nodeApi);
+      buildAddon({
+        target,
+        work,
+        headers: nodeApi,
+        library: join(work, ADDON_FILE),
+      });
+    } else buildWindows(build);
+    for (const file of files) copyFileSync(join(work, file), join(out, file));
   }
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
-const bytes = readFileSync(join(out, name));
-console.log(
-  `${createHash("sha256").update(bytes).digest("hex")}  ${bytes.length}  ${join(out, name)}`,
-);
+for (const file of files) {
+  const bytes = readFileSync(join(out, file));
+  console.log(
+    `${createHash("sha256").update(bytes).digest("hex")}  ${bytes.length}  ${join(out, file)}`,
+  );
+}

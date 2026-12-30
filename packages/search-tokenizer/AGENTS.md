@@ -12,6 +12,8 @@ Show each change of the tokens or the record rules in a smoke string of `fixture
 
 ## Build
 
+This pipeline also builds the ZotLit Native Addon of `packages/native`: its two macOS files are binaries of the Tokenizer Build.
+
 Linux needs `libgcc_s.so.1` for `_Unwind_Resume` of the prebuilt `alloc`; Electron needs it too.
 
 A build of one commit gives the same bytes each time on one runner image. Another machine's SDK and C compiler can give other bytes: CI gives the bytes that ship.

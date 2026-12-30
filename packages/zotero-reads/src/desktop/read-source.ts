@@ -16,10 +16,12 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import {
-  reflink,
-  ReflinkUnsupportedError,
-} from "@zotlit/obsidian-desktop/reflink.ts";
+import type {
+  CloneMethod,
+  CloneRefusal,
+  CloneUnsupported,
+} from "@zotlit/obsidian-desktop/clone-file.ts";
+import { cloneFile } from "@zotlit/obsidian-desktop/clone-file.ts";
 import { ZOTERO_DB_READ_TEMP_PREFIX } from "@zotlit/plugin-kernel/constants.ts";
 import {
   isNotFound,
@@ -34,8 +36,6 @@ import type { VerifySnapshot } from "./snapshot-integrity.ts";
 
 import { DbUnavailable } from "#contract/rpc.ts";
 
-const isReflinkUnsupported = Schema.is(ReflinkUnsupportedError);
-
 const CLONE_ATTEMPTS = 3;
 const RETRY_BACKOFF_MS = 25;
 const WAL_HEADER_BYTES = 32;
@@ -48,7 +48,12 @@ const JOURNAL_MAGIC = Buffer.from([
 ]);
 const HASH_BUFFER_BYTES = 64 * 1024;
 
-export type ReadFallbackReason = "reflink-unsupported" | "wal-not-replayed";
+export type ReadFallbackReason =
+  | CloneRefusal
+  | {
+      readonly reason: "wal-not-replayed";
+      readonly clone?: CloneRefusal;
+    };
 
 export interface SqliteUriOptions {
   mode?: "ro";
@@ -180,12 +185,14 @@ export const prepareRead = Effect.fnUntraced(function* (
   configuredMode: ConfiguredReadMode,
   sourcePath: string,
   {
+    clone,
     owner,
     fingerprint = null,
   }: {
+    clone: CloneMethod;
     owner?: string;
     fingerprint?: SourceFingerprint | null;
-  } = {},
+  },
 ): Effect.fn.Return<
   PreparedRead,
   DbUnavailable,
@@ -195,6 +202,7 @@ export const prepareRead = Effect.fnUntraced(function* (
   yield* Effect.addFinalizer(() => pending.cancel);
   yield* Effect.forkDetach(
     acquireRead(configuredMode, sourcePath, {
+      clone,
       owner,
       fingerprint,
     }).pipe(
@@ -243,6 +251,7 @@ const makePendingRead = Effect.fnUntraced(function* () {
 });
 
 interface SnapshotOptions {
+  readonly clone: CloneMethod;
   readonly owner: string | undefined;
   readonly fingerprint: SourceFingerprint | null;
 }
@@ -254,57 +263,51 @@ function acquireRead(
 ): Effect.Effect<AcquiredRead, PrepareReadError, FileSystem.FileSystem> {
   return Effect.gen(function* () {
     if (configuredMode === "immutable") {
-      const fallbackReason = yield* staleWalReason(sourcePath);
+      const walSkipped = yield* skipsWal(sourcePath);
       const acquired = yield* prepareImmutableRead(sourcePath, snapshot);
-      return fallbackReason
-        ? {
-            ...acquired,
-            read: { ...acquired.read, fallbackReason },
-          }
+      return walSkipped
+        ? fellBack(acquired, { reason: "wal-not-replayed" })
         : acquired;
     }
     if (configuredMode === "copy")
       return yield* prepareTempRead("copy", sourcePath, snapshot);
 
-    const cloneFallback =
-      configuredMode === "auto"
-        ? Effect.gen(function* () {
-            const fallbackReason: ReadFallbackReason =
-              (yield* staleWalReason(sourcePath)) ?? "reflink-unsupported";
-            const acquired = yield* prepareTempRead("copy", sourcePath, {
-              ...snapshot,
-              includeWal: false,
-              immutable: true,
-            });
-            return { ...acquired, read: { ...acquired.read, fallbackReason } };
-          })
-        : prepareTempRead("copy", sourcePath, snapshot).pipe(
-            Effect.map((acquired) => ({
-              ...acquired,
-              read: {
-                ...acquired.read,
-                fallbackReason: "reflink-unsupported" as const,
-              },
-            })),
-          );
+    const cloneFallback = Effect.fnUntraced(function* (clone: CloneRefusal) {
+      if (configuredMode === "reflink") {
+        const acquired = yield* prepareTempRead("copy", sourcePath, snapshot);
+        return fellBack(acquired, clone);
+      }
+      const walSkipped = yield* skipsWal(sourcePath);
+      const acquired = yield* prepareTempRead("copy", sourcePath, {
+        ...snapshot,
+        includeWal: false,
+        immutable: true,
+      });
+      return fellBack(
+        acquired,
+        walSkipped ? { reason: "wal-not-replayed", clone } : clone,
+      );
+    });
     return yield* prepareTempRead("reflink", sourcePath, snapshot).pipe(
-      Effect.catchIf(
-        (error) => isReflinkUnsupported(error),
-        () => cloneFallback,
+      Effect.catchTag("CloneUnsupported", ({ refusal }) =>
+        cloneFallback(refusal),
       ),
     );
   });
 }
 
-export const staleWalReason = Effect.fnUntraced(
-  function* (sourcePath: string) {
-    const wal = yield* walGeneration(`${sourcePath}-wal`);
-    return wal.state === "present" || wal.state === "unstable"
-      ? "wal-not-replayed"
-      : undefined;
-  },
-  Effect.mapError((cause) => toDbUnavailable(cause)),
-);
+const fellBack = (
+  acquired: AcquiredRead,
+  fallbackReason: ReadFallbackReason,
+): AcquiredRead => ({
+  ...acquired,
+  read: { ...acquired.read, fallbackReason },
+});
+
+const skipsWal = Effect.fnUntraced(function* (sourcePath: string) {
+  const wal = yield* walGeneration(`${sourcePath}-wal`);
+  return wal.state === "present" || wal.state === "unstable";
+});
 
 const prepareImmutableRead = Effect.fnUntraced(function* (
   sourcePath: string,
@@ -315,14 +318,12 @@ const prepareImmutableRead = Effect.fnUntraced(function* (
     includeWal: false,
     immutable: true,
   }).pipe(
-    Effect.catchIf(
-      (error) => isReflinkUnsupported(error),
-      () =>
-        prepareTempRead("copy", sourcePath, {
-          ...snapshot,
-          includeWal: false,
-          immutable: true,
-        }),
+    Effect.catchTag("CloneUnsupported", () =>
+      prepareTempRead("copy", sourcePath, {
+        ...snapshot,
+        includeWal: false,
+        immutable: true,
+      }),
     ),
   );
 });
@@ -379,7 +380,7 @@ const isSnapshotParentError = Schema.is(SnapshotParentError);
 type PrepareReadError =
   | DbUnavailable
   | ReadSnapshotError
-  | ReflinkUnsupportedError
+  | CloneUnsupported
   | SnapshotParentError
   | PlatformError.PlatformError;
 
@@ -411,6 +412,7 @@ const cloneInto = Effect.fnUntraced(function* (
   {
     parent,
     mode,
+    clone,
     includeWal = true,
     immutable = false,
     owner,
@@ -435,6 +437,7 @@ const cloneInto = Effect.fnUntraced(function* (
       return yield* cloneAttempt(sourcePath, {
         dir,
         mode,
+        clone,
         includeWal,
         immutable,
         known,
@@ -442,15 +445,10 @@ const cloneInto = Effect.fnUntraced(function* (
         Effect.onError(() => removeAttemptDir(dir)),
         Effect.catch((error) =>
           Effect.gen(function* () {
-            const cloneUnsupported =
-              mode === "reflink" && isNativeCloneCapabilityError(error);
             yield* logDebug("Database read snapshot attempt failed", {
               failure: failureFacts(error),
               mode,
-              cloneUnsupported,
             });
-            if (cloneUnsupported)
-              return yield* ReflinkUnsupportedError.make({ cause: error });
             if (isParentWriteFailure(error))
               return yield* SnapshotParentError.make({ parent, cause: error });
             return yield* error;
@@ -486,12 +484,14 @@ const cloneAttempt = Effect.fnUntraced(function* (
   {
     dir,
     mode,
+    clone,
     includeWal,
     immutable,
     known,
   }: {
     dir: string;
     mode: TempReadMode;
+    clone: CloneMethod;
     includeWal: boolean;
     immutable: boolean;
     known: SourceFingerprint | null;
@@ -512,13 +512,15 @@ const cloneAttempt = Effect.fnUntraced(function* (
         journalPath,
         includeWal,
       });
+  const copySource = (from: string, to: string) =>
+    mode === "copy" ? fs.copyFile(from, to) : cloneFile(from, to, clone);
   const observedEffect = Effect.gen(function* () {
     if (!journalIsSafe(before.journal)) return {};
     yield* Effect.all(
       [
-        copySource(mode, sourcePath, path),
+        copySource(sourcePath, path),
         includeWal && before.wal.state !== "absent"
-          ? copySource(mode, walPath, `${path}-wal`)
+          ? copySource(walPath, `${path}-wal`)
           : Effect.void,
       ],
       { concurrency: "unbounded" },
@@ -592,24 +594,6 @@ const PARENT_WRITE_ERRNOS: readonly string[] = ["ENOSPC", "EDQUOT", "EROFS"];
 function isParentWriteFailure(error: unknown): boolean {
   return PARENT_WRITE_ERRNOS.some((code) => isPlatformErrno(error, code));
 }
-
-const copySource = Effect.fnUntraced(function* (
-  mode: TempReadMode,
-  sourcePath: string,
-  targetPath: string,
-) {
-  if (mode === "copy") {
-    const fs = yield* FileSystem.FileSystem;
-    return yield* fs.copyFile(sourcePath, targetPath);
-  }
-  return yield* nodeFileSystemCall("reflink", targetPath, () =>
-    reflink(sourcePath, targetPath),
-  ).pipe(
-    Effect.mapError((error) =>
-      isReflinkUnsupported(error.cause) ? error.cause : error,
-    ),
-  );
-});
 
 export const checkClone = (
   read: PreparedRead,
@@ -999,18 +983,6 @@ export function walGenerationSize(
   wal: WalGeneration | undefined,
 ): `${bigint}` | undefined {
   return wal?.state === "present" ? `${wal.size}` : undefined;
-}
-
-function isNativeCloneCapabilityError(error: unknown): boolean {
-  if (isReflinkUnsupported(error)) return true;
-  if (process.platform !== "darwin" && process.platform !== "linux") {
-    return true;
-  }
-  return (
-    isPlatformErrno(error, "EXDEV") ||
-    isPlatformErrno(error, "ENOTSUP") ||
-    isPlatformErrno(error, "EOPNOTSUPP")
-  );
 }
 
 const removeReadDir = Effect.fnUntraced(function* (path: string) {

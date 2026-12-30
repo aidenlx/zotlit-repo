@@ -5,6 +5,7 @@ import { Effect, FileSystem, Layer, Queue, Stream } from "effect";
 import type { App } from "obsidian";
 import { expect } from "vitest";
 
+import { cloneByCopy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { inProcessClient } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
@@ -30,6 +31,7 @@ it.effect(
       const { service } = yield* readsFixture(
         inProcessClient(
           layerSource({
+            clone: cloneByCopy,
             initial: {
               databasePath: "/missing/zotero.sqlite",
               readMode: "copy",

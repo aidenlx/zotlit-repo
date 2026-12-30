@@ -14,12 +14,13 @@ folder of Obsidian's application data folder: on macOS
 `~/Library/Application Support/obsidian/zotlit/bin/`, on Linux
 `~/.config/obsidian/zotlit/bin/`, on Windows `%APPDATA%\obsidian\zotlit\bin\`.
 The file name is its SHA-256 with `.dylib`, `.so` or `.dll`. Change the file only while Obsidian is closed.
+On macOS, the folder also holds the Native Addon, a `.node` file.
 ZotLit starts no feature without the pack, or with the pack of another
 version: the page `resource-pack-session.md` has these cases.
 
 | Action | Expected result |
 | --- | --- |
-| Remove the `zotlit/bin` folder, turn ZotLit off and on, then open **Settings → ZotLit → Zotero**. | The row says **Ready.** The folder holds one file, named by the SHA-256 of `search-tokenizer-<os>-<arch>` for this computer: its line in `packages/search-tokenizer/libraries/SHA256SUMS`, the Tokenizer Build that the pack carries. |
+| Remove the `zotlit/bin` folder, turn ZotLit off and on, then open **Settings → ZotLit → Zotero**. | The row says **Ready.** The folder holds the search component, named by the SHA-256 of `search-tokenizer-<os>-<arch>` for this computer: its line in `packages/search-tokenizer/libraries/SHA256SUMS`, the Tokenizer Build that the pack carries. |
 | Note the modified time of the file, then close and open the Zotero page, and open a second vault with ZotLit. | The row says ready in both vaults. The file has the same modified time: ZotLit wrote it once. |
 | Close Obsidian. Change one byte of the file (for example `node -e "const f=process.argv[1],b=require('fs').readFileSync(f);b[4096]^=255;require('fs').writeFileSync(f,b)" <file>`), then open the vault. | The row says ready. The file has the bytes of the pack again, with a new modified time. |
 | Write a pack whose entry for this computer holds other bytes, at the version that ZotLit accepts (command A below, with `search-tokenizer-<os>-<arch>` and the version of the pack, `version` in `apps/resources/package.json`). Turn ZotLit off and on, then open the row. | The row says ZotLit Resource Pack is damaged. The notice **Check ZotLit Resource Pack** has the button **Install again**. No new file is in `zotlit/bin`. |

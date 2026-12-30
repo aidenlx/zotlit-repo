@@ -88,6 +88,7 @@ export const workerChannelClient = Effect.fnUntraced(function* (
             ...config,
             snapshotOwner: "worker-channel",
             deferOpen: false,
+            nativeAddon: { kind: "failed", detail: "no addon in this test" },
             logs: logs.port2,
           }),
         ),

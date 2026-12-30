@@ -11,7 +11,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { extname, join, resolve } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
@@ -25,6 +25,7 @@ import {
   checkBuild,
   COMMAND,
   DIGEST,
+  hostAddonTarget,
   hostTarget,
   LOCAL,
   PLACES,
@@ -177,7 +178,7 @@ function reasonMessage(
       const local =
         target === undefined
           ? ""
-          : ` To work before that, build the library of this computer with node packages/search-tokenizer/scripts/build-native.ts --target ${nativeTriple(target)} --out <folder>, then run: ${COMMAND} local <folder>/search-tokenizer.${target.file.split(".").pop()}`;
+          : ` To work before that, build the libraries of this computer with node packages/search-tokenizer/scripts/build-native.ts --target ${nativeTriple(target)} --out <folder>, then run: ${COMMAND} local <folder>/*`;
       return `The store has no Tokenizer Build for the source digest ${digest} (${url(digest)}). Push the branch and open a pull request: the CI workflow builds the Tokenizer Build of its tree and tests with it, and the store gets it when the tree reaches next.${local}`;
     }
     case "damaged":
@@ -300,7 +301,7 @@ export type LocalResult =
 
 export async function placeLocalBuild(
   digest: string,
-  library: string,
+  libraries: readonly string[],
   {
     store,
     places = PLACES,
@@ -316,8 +317,10 @@ export async function placeLocalBuild(
       ok: false,
       message: `The Search Tokenizer has no library for ${process.platform} ${process.arch}.`,
     };
-  if (!existsSync(library))
-    return { ok: false, message: `${library} does not exist.` };
+  const missing = libraries.filter((library) => !existsSync(library));
+  if (missing.length > 0)
+    return { ok: false, message: `${missing.join(", ")} does not exist.` };
+  const addon = hostAddonTarget(target.platform, target.arch);
   const answer = await store.get(digest);
   if (answer.kind === "found")
     return {
@@ -325,11 +328,15 @@ export async function placeLocalBuild(
       message: `The store holds the Tokenizer Build of the source digest ${digest}, and a local build is only for a digest that the store lacks. Run: ${COMMAND}`,
     };
   const temporary = freshDirectory(places.copies, `${digest}.local`);
-  copyFileSync(library, join(temporary, target.file));
-  writeFileSync(
-    join(temporary, SUMS),
-    `${sha256Of(join(temporary, target.file))}  ${target.file}\n`,
-  );
+  const sums = libraries.map((library) => {
+    const { file } =
+      addon !== undefined && extname(library) === extname(addon.file)
+        ? addon
+        : target;
+    copyFileSync(library, join(temporary, file));
+    return `${sha256Of(library)}  ${file}\n`;
+  });
+  writeFileSync(join(temporary, SUMS), sums.join(""));
   writeFileSync(join(temporary, DIGEST), `${digest}\n`);
   writeFileSync(join(temporary, LOCAL), "built on this computer, not by CI\n");
   const copy = join(places.copies, `${digest}.local`);
@@ -348,7 +355,7 @@ const missingBinaries = (build: TokenizerBuild) =>
 function describe(build: TokenizerBuild, folder: string): string[] {
   return build.local
     ? [
-        `A local build of the Search Tokenizer for the source digest ${build.digest} is in ${folder}. It holds ${Object.keys(build.sha256).join(", ")}, so the tests that read ${missingBinaries(build).join(", ")} fail on this computer until the store holds the Tokenizer Build of this digest, and the release check refuses it.`,
+        `A local build for the source digest ${build.digest} is in ${folder}. It holds ${Object.keys(build.sha256).join(", ")}, so the tests that read ${missingBinaries(build).join(", ")} fail on this computer until the store holds the Tokenizer Build of this digest, and the release check refuses it.`,
       ]
     : [
         `The Tokenizer Build of the source digest ${build.digest} is in ${folder}: ${build.run ?? "no run"} at ${build.revision ?? "no revision"}.`,
@@ -358,7 +365,7 @@ function describe(build: TokenizerBuild, folder: string): string[] {
 if (import.meta.main)
   await yargs(hideBin(process.argv))
     .usage(
-      "tokenizer-build: put the Tokenizer Build of this tree (the Search Tokenizer libraries and the SQLite Engine) in packages/search-tokenizer/libraries/",
+      "tokenizer-build: put the Tokenizer Build of this tree (the Search Tokenizer libraries, the SQLite Engine and the ZotLit Native Addon) in packages/search-tokenizer/libraries/",
     )
     .command(
       "$0",
@@ -379,18 +386,22 @@ if (import.meta.main)
       },
     )
     .command(
-      "local <library>",
-      "use a library built on this computer as the Tokenizer Build of this tree, for a source digest that the store lacks",
+      "local <libraries..>",
+      "use the libraries built on this computer as the Tokenizer Build of this tree, for a source digest that the store lacks",
       (command) =>
-        command.positional("library", {
-          describe: "the library that build-native.ts wrote for this computer",
+        command.positional("libraries", {
+          describe:
+            "the files that build-native.ts wrote for this computer: the Search Tokenizer, and the Native Addon (.node)",
           type: "string",
+          array: true,
           demandOption: true,
         }),
-      async ({ library }) => {
-        const result = await placeLocalBuild(sourceDigest(), resolve(library), {
-          store: githubStore(),
-        });
+      async ({ libraries }) => {
+        const result = await placeLocalBuild(
+          sourceDigest(),
+          libraries.map((library) => resolve(library)),
+          { store: githubStore() },
+        );
         if (result.ok)
           for (const line of describe(result.build, PLACES.folder))
             console.log(line);
@@ -402,10 +413,10 @@ if (import.meta.main)
     )
     .epilogue(
       [
-        `The store: the assets search-tokenizer-<source digest>.tar.gz of ${STORE}, which only workflow runs on next write. Each holds the seven binaries, ${SUMS}, ${DIGEST}, ${RUN} and ${REVISION}.`,
+        `The store: the assets search-tokenizer-<source digest>.tar.gz of ${STORE}, which only workflow runs on next write. Each holds the ${BINARIES.length} binaries, ${SUMS}, ${DIGEST}, ${RUN} and ${REVISION}.`,
         `${ARTIFACT}=<folder>: when the store lacks the digest, take the Tokenizer Build from <folder>, the artifact search-tokenizer-libraries of this CI run, with the checks of a stored asset.`,
         `The folder gets the files of the asset after each binary passes its SHA-256 in ${SUMS}. A copy of each Tokenizer Build that was got is kept in ${PLACES.copies}, so other worktrees and a branch switch need no network for that digest.`,
-        `A local build holds the library of this computer only and the file ${LOCAL}. The store's build replaces it when the store holds the Tokenizer Build of its digest.`,
+        `A local build holds the libraries of this computer only and the file ${LOCAL}. The store's build replaces it when the store holds the Tokenizer Build of its digest.`,
         "The source digest is the output of packages/search-tokenizer/scripts/source-digest.ts.",
       ].join("\n"),
     )

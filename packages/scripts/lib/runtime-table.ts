@@ -30,7 +30,6 @@ const DESKTOP_RENDERER_NODE_MODULES = [
   "module",
   "node:async_hooks",
   "node:buffer",
-  "node:child_process",
   "node:crypto",
   "node:fs",
   "node:fs/promises",
@@ -53,11 +52,14 @@ const DESKTOP_RENDERER_NODE_MODULES = [
   "node:zlib",
 ];
 
-const NODE_BUILTINS = [
-  ...builtinModules,
-  "original-fs",
-  "original-fs/promises",
-].flatMap((name) => [name, `node:${name}`]);
+export const COMMAND_MODULES: readonly string[] = [
+  "child_process",
+  "node:child_process",
+];
+
+const NODE_BUILTINS = [...builtinModules, "original-fs", "original-fs/promises"]
+  .flatMap((name) => [name, `node:${name}`])
+  .filter((name) => !COMMAND_MODULES.includes(name));
 
 const NODE_CONDITIONS = ["module", "node", "development|production"];
 const BROWSER_CONDITIONS = ["module", "browser", "development|production"];

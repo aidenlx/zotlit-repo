@@ -8,6 +8,7 @@ import { afterAll, assert, beforeEach, describe, expect, vi } from "vitest";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { NativeAddon } from "@zotlit/plugin-services/desktop/native-addon/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
@@ -87,6 +88,12 @@ const hostServices = Layer.mergeAll(
       loadLocalStorage: () => null,
     }),
   ),
+  Layer.mock(NativeAddon, {
+    status: Effect.succeed({
+      kind: "failed" as const,
+      detail: "not on this device",
+    }),
+  }),
   Layer.mock(SearchTokenizer, {
     status: Effect.succeed({
       kind: "failed" as const,

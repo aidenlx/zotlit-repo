@@ -22,8 +22,8 @@ await buildPack({
   packageRoot,
   helpSourceLines: [
     "Each Pack Entry comes from its installed upstream package and must equal its pin: the citation",
-    "module and the outline model from package.json (packEntries), the Search Tokenizer entries from the Tokenizer Build",
-    "in packages/search-tokenizer/libraries/, at the version of this pack.",
+    "module and the outline model from package.json (packEntries), the Search Tokenizer and Native Addon entries",
+    "from the Tokenizer Build in packages/search-tokenizer/libraries/, at the version of this pack.",
     "production also packs the worker scripts, the Lua filter and the Language Packs that the production",
     "build of ZotLit writes to dist/pack-entries/;",
     `development leaves them in the main.js of ZotLit, or with ${ZOTLIT_PACK_SCRIPTS_ENV}=1 packs those of dist/pack-entries-dev/.`,
@@ -31,7 +31,7 @@ await buildPack({
   contents: async (pins, mode) => {
     if (tree.build?.local)
       console.log(
-        `Search Tokenizer: a local build for the source digest ${tree.build.digest}, not for a release`,
+        `Tokenizer Build: a local build for the source digest ${tree.build.digest}, not for a release`,
       );
     return resourcePackContents({
       pins,

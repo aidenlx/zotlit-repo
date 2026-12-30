@@ -355,14 +355,6 @@ tester.run("no-internal-mock", noInternalMock, {
     'vi.mock("third-party")',
     'vi.spyOn(service, "read")',
     'other.mock("./module")',
-    {
-      code: 'vi.mock("@zotlit/obsidian-desktop/reflink.ts", async (importOriginal) => ({ ...(await importOriginal()), reflink: vi.fn() }))',
-      filename: desktopTest,
-    },
-    {
-      code: 'vi.mock(import("./reflink.ts"))',
-      filename: inWorkspace("packages/obsidian-desktop/src/copy.test.ts"),
-    },
   ],
   invalid: [
     'vi.mock("./module")',
@@ -376,10 +368,6 @@ tester.run("no-internal-mock", noInternalMock, {
     {
       code: 'vi.mock("@zotlit/obsidian-desktop/temp-sweep.ts")',
       filename: desktopTest,
-    },
-    {
-      code: 'vi.mock("./reflink.ts")',
-      filename: inWorkspace("packages/zotero-reads/src/desktop/copy.test.ts"),
     },
   ].map((test) => ({
     ...(typeof test === "string" ? { code: test } : test),

@@ -3,6 +3,7 @@ import { layer } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 import {
   mkdtemp,
+  readdir,
   readFile,
   rm,
   stat,
@@ -13,7 +14,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect } from "vitest";
 
+import {
+  clonedBy,
+  refusedClone,
+} from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
+import type { CloneMethod } from "@zotlit/obsidian-desktop/clone-file.ts";
+
+import type { AttachmentCopyItem } from "./copy-attachments.ts";
 import { copyAttachments } from "./copy-attachments.ts";
+
+const copy = (
+  items: readonly AttachmentCopyItem[],
+  clone: CloneMethod = refusedClone,
+) => copyAttachments(items, clone);
+
+const cloneFailing = (code: string) =>
+  clonedBy(() => Promise.reject(Object.assign(new Error(code), { code })));
 
 let dir: string;
 
@@ -34,7 +50,7 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
       const mtime = 1_704_067_200;
       yield* Effect.promise(() => utimes(source, mtime, mtime));
 
-      const copyAttachmentsResult = yield* copyAttachments([
+      const copyAttachmentsResult = yield* copy([
         { source: { kind: "path", path: source }, dest },
       ]);
       expect(copyAttachmentsResult).toEqual({
@@ -51,7 +67,7 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
       expect(destStat.size).toBe(sourceStat.size);
       expect(destStat.mtimeMs).toBe(sourceStat.mtimeMs);
 
-      const secondCopy = yield* copyAttachments([
+      const secondCopy = yield* copy([
         { source: { kind: "path", path: source }, dest },
       ]);
       expect(secondCopy).toEqual({
@@ -73,8 +89,8 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
         yield* Effect.promise(() => utimes(source, mtime, mtime));
         const item = { source: { kind: "path", path: source }, dest } as const;
 
-        yield* copyAttachments([item]);
-        const copyAttachmentsResult = yield* copyAttachments([item]);
+        yield* copy([item]);
+        const copyAttachmentsResult = yield* copy([item]);
         expect(copyAttachmentsResult).toEqual({
           copied: 0,
           skipped: 1,
@@ -91,7 +107,7 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
         const presentDest = join(dir, "present-dest.png");
         yield* Effect.promise(() => writeFile(present, "image"));
 
-        const copyAttachmentsResult = yield* copyAttachments([
+        const copyAttachmentsResult = yield* copy([
           {
             source: { kind: "path", path: join(dir, "missing.png") },
             dest: join(dir, "missing-dest.png"),
@@ -108,6 +124,55 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
       }),
   );
 
+  it.effect("clones a source where the computer can", () =>
+    Effect.gen(function* () {
+      const source = join(dir, "source.png");
+      const dest = join(dir, "dest.png");
+      yield* Effect.promise(() => writeFile(source, "image"));
+
+      yield* copy(
+        [{ source: { kind: "path", path: source }, dest }],
+        clonedBy((_source, target) => writeFile(target, "clone")),
+      );
+      const file = yield* Effect.promise(() => readFile(dest, "utf8"));
+      expect(file).toBe("clone");
+    }),
+  );
+
+  it.effect("copies a source from a volume that cannot clone it", () =>
+    Effect.gen(function* () {
+      const source = join(dir, "source.png");
+      const dest = join(dir, "dest.png");
+      yield* Effect.promise(() => writeFile(source, "image"));
+
+      const result = yield* copy(
+        [{ source: { kind: "path", path: source }, dest }],
+        cloneFailing("EXDEV"),
+      );
+      expect(result.copied).toBe(1);
+      const file = yield* Effect.promise(() => readFile(dest, "utf8"));
+      expect(file).toBe("image");
+    }),
+  );
+
+  it.effect("fails with the error of a clone that the disk stopped", () =>
+    Effect.gen(function* () {
+      const source = join(dir, "source.png");
+      const dest = join(dir, "dest.png");
+      yield* Effect.promise(() => writeFile(source, "image"));
+
+      const error = yield* Effect.flip(
+        copy(
+          [{ source: { kind: "path", path: source }, dest }],
+          cloneFailing("ENOSPC"),
+        ),
+      );
+      expect(error).toMatchObject({ cause: { code: "ENOSPC" } });
+      const files = yield* Effect.promise(() => readdir(dir));
+      expect(files).toEqual(["source.png"]);
+    }),
+  );
+
   it.effect(
     "copies a descriptor source, stamping the destination from the open file",
     () =>
@@ -119,7 +184,7 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
         yield* Effect.promise(() => utimes(source, mtimeSeconds, mtimeSeconds));
         const handle = yield* (yield* FileSystem.FileSystem).open(source);
 
-        const copyAttachmentsResult = yield* copyAttachments([
+        const copyAttachmentsResult = yield* copy([
           { source: { kind: "handle", handle }, dest },
         ]);
         expect(copyAttachmentsResult).toEqual({
@@ -145,7 +210,7 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
         yield* Effect.promise(() => writeFile(source, bytes));
         const handle = yield* (yield* FileSystem.FileSystem).open(source);
 
-        yield* copyAttachments([{ source: { kind: "handle", handle }, dest }]);
+        yield* copy([{ source: { kind: "handle", handle }, dest }]);
         expect(
           (yield* Effect.promise(() => readFile(dest))).equals(bytes),
         ).toBe(true);

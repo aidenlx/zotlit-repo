@@ -40,18 +40,40 @@ export const SQLITE_ENGINE = {
   file: "sqlite-engine.wasm",
 } as const;
 
-export const BINARIES: readonly {
+export interface Binary {
   readonly name: string;
   readonly file: string;
-}[] = [...LIBRARY_TARGETS, SQLITE_ENGINE];
+}
 
-export const hostTarget = (
-  platform: string = process.platform,
-  arch: string = process.arch,
-): LibraryTarget | undefined =>
-  LIBRARY_TARGETS.find(
-    (candidate) => candidate.platform === platform && candidate.arch === arch,
-  );
+export const TOKENIZER_BINARIES: readonly Binary[] = [
+  ...LIBRARY_TARGETS,
+  SQLITE_ENGINE,
+];
+
+export const ADDON_TARGETS: readonly LibraryTarget[] = (
+  ["arm64", "x64"] as const
+).map((arch) => {
+  const name = `native-darwin-${arch}`;
+  return { name, platform: "darwin", arch, file: `${name}.node` };
+});
+
+export const BINARIES: readonly Binary[] = [
+  ...TOKENIZER_BINARIES,
+  ...ADDON_TARGETS,
+];
+
+const targetOf =
+  (targets: readonly LibraryTarget[]) =>
+  (
+    platform: string = process.platform,
+    arch: string = process.arch,
+  ): LibraryTarget | undefined =>
+    targets.find(
+      (candidate) => candidate.platform === platform && candidate.arch === arch,
+    );
+
+export const hostTarget = targetOf(LIBRARY_TARGETS);
+export const hostAddonTarget = targetOf(ADDON_TARGETS);
 
 export const SUMS = "SHA256SUMS";
 export const DIGEST = "SOURCE_DIGEST";
@@ -278,7 +300,7 @@ export function treeBuild({
           build === null
             ? "no Tokenizer Build"
             : build.local
-              ? "a local build of the Search Tokenizer, which has only the library of this computer"
+              ? "a local build, which has only the libraries of this computer"
               : `the Tokenizer Build of the source digest ${build.digest} without it`
         }`,
       );
@@ -286,9 +308,10 @@ export function treeBuild({
   };
 }
 
-export function hostLibrary(): string | null {
-  const target = hostTarget();
-  return target === undefined ? null : treeBuild().find(target.file);
-}
+const hostFile = (target: LibraryTarget | undefined): string | null =>
+  target === undefined ? null : treeBuild().find(target.file);
+
+export const hostLibrary = (): string | null => hostFile(hostTarget());
+export const hostAddon = (): string | null => hostFile(hostAddonTarget());
 
 export const sqliteEngine = (): string => treeBuild().file(SQLITE_ENGINE.file);

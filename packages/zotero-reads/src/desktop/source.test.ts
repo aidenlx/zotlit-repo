@@ -35,6 +35,7 @@ import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
 import { SUPPORTED_SCHEMA_VERSIONS } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
+import { cloneByCopy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import type { CapturedLogs } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
@@ -162,8 +163,13 @@ const fakeWatch = (
 
 const testFileSystem = layerNodeFileSystemWith(() => ({ watch: fakeWatch }));
 
-const testSource = (options?: SourceOptions, fileSystem = testFileSystem) =>
-  layerSource(options).pipe(Layer.provideMerge(fileSystem));
+const testSource = (
+  options: Omit<SourceOptions, "clone">,
+  fileSystem = testFileSystem,
+) =>
+  layerSource({ clone: cloneByCopy, ...options }).pipe(
+    Layer.provideMerge(fileSystem),
+  );
 
 let dir: string;
 let dbPath: string;
@@ -329,7 +335,7 @@ function testPorts() {
       readonly landing?: (read: PreparedRead) => Effect.Effect<void>;
     },
   ) =>
-    prepareRead(mode, path, { fingerprint }).pipe(
+    prepareRead(mode, path, { clone: cloneByCopy, fingerprint }).pipe(
       Effect.tap((read) => Effect.sync(() => reads.push(read))),
       Effect.flatMap((read) =>
         Effect.acquireRelease(Effect.succeed(read), () =>
@@ -518,7 +524,10 @@ const startSource = Effect.fnUntraced(function* (
 function holdRead(ports: ReturnType<typeof testPorts>["ports"]) {
   const held = Deferred.makeUnsafe<void>();
   ports.prepareRead.mockImplementationOnce((mode, path) =>
-    Effect.andThen(Deferred.await(held), prepareRead(mode, path)),
+    Effect.andThen(
+      Deferred.await(held),
+      prepareRead(mode, path, { clone: cloneByCopy }),
+    ),
   );
   return { release: () => Deferred.succeed(held, undefined) };
 }

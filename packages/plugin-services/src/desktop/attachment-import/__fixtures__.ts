@@ -5,6 +5,8 @@ import type { FileSystem } from "effect";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { join } from "node:path";
 
+import { refusedClone } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
+import type { CloneMethod } from "@zotlit/obsidian-desktop/clone-file.ts";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-file-manager.ts";
@@ -18,6 +20,7 @@ import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { AttachmentImport, layerAttachmentImport } from "./service.ts";
 
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
+import { NativeAddon } from "#desktop/native-addon/service.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
 export interface ZoteroLocation {
@@ -50,6 +53,7 @@ export function layerAttachmentImportOver(options: {
   readonly pref: Pick<ZoteroPref["Service"], "current" | "changes">;
   readonly host: HostSources;
   readonly basePath: string;
+  readonly clone?: CloneMethod;
   readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
   readonly graph?: Layer.Layer<GraphBuilt>;
 }): Layer.Layer<AttachmentImport> {
@@ -64,6 +68,9 @@ export function layerAttachmentImportOver(options: {
         layerHost(options.host),
         layerTestObsidianEnv(),
         layerTestVaultDisk({ basePath: options.basePath }),
+        Layer.mock(NativeAddon, {
+          cloneMethod: Effect.succeed(options.clone ?? refusedClone),
+        }),
         options.fileSystem ?? NodeFileSystem.layer,
         options.graph ?? layerBuiltGraph,
       ),
@@ -77,6 +84,7 @@ export interface AttachmentImportFixtureOptions extends ZoteroLocation {
   readonly folderPath?: string | null;
   readonly basePath?: string;
   readonly storage?: MemoryDeviceStorage;
+  readonly clone?: CloneMethod;
   readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
   readonly graph?: Layer.Layer<GraphBuilt>;
 }
@@ -107,6 +115,7 @@ export const attachmentImportFixture = Effect.fn("attachmentImportFixture")(
           fileManager: new MemoryFileManager(),
         },
         basePath: options.basePath ?? "/vault",
+        ...(options.clone ? { clone: options.clone } : {}),
         ...(options.fileSystem ? { fileSystem: options.fileSystem } : {}),
         ...(options.graph ? { graph: options.graph } : {}),
       }),

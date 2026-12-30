@@ -16,7 +16,7 @@ import { join } from "node:path";
 
 import type { ZoneName } from "@zotlit/config/runtime-zones";
 import { TEST_SUPPORT } from "@zotlit/config/runtime-zones";
-import { SOURCE_FILES } from "@zotlit/search-tokenizer/source-digest.ts";
+import { SEARCH_TOKENIZER_FILES } from "@zotlit/search-tokenizer/source-digest.ts";
 
 import { CONTENT_MAPPERS } from "#runtime-boundaries";
 import { moduleFiles } from "#runtime-check";
@@ -309,7 +309,7 @@ export async function repositoryInputs(
     ...(await graph("worker", globSync(MOBILE_WORKER_ROOTS, { cwd: root }))),
   ]);
   const engine = (file: string) =>
-    SOURCE_FILES.some(
+    SEARCH_TOKENIZER_FILES.some(
       (source) => file === source || file.startsWith(`${source}/`),
     );
   const runs = { plugin: mobile, search } as const;

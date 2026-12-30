@@ -142,6 +142,12 @@ describe("the reader of the Tokenizer Build of the tree", () => {
       sha256: sha256(`${ENGINE} of ${treeDigest()}`),
       tokenizerVersion: 3,
     });
+    expect(
+      packPins(MANIFEST, { tree, tokenizerVersion: 3 })["native-darwin-arm64"],
+    ).toEqual({
+      version: "1.0.0",
+      sha256: sha256(`native-darwin-arm64.node of ${treeDigest()}`),
+    });
   });
 
   it("places the local copy of the tree's digest when the folder holds another digest's build, with no network", () => {
@@ -163,7 +169,7 @@ describe("the reader of the Tokenizer Build of the tree", () => {
     expect(tree.build).toMatchObject({ digest: treeDigest(), local: true });
     expect(tree.find(ENGINE)).toBeNull();
     expect(() => tree.file(ENGINE)).toThrow(
-      `${folder} has no ${ENGINE}: it holds a local build of the Search Tokenizer, which has only the library of this computer. Get the Tokenizer Build of this tree with: ${COMMAND}`,
+      `${folder} has no ${ENGINE}: it holds a local build, which has only the libraries of this computer. Get the Tokenizer Build of this tree with: ${COMMAND}`,
     );
   });
 

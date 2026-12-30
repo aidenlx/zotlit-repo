@@ -13,6 +13,7 @@ import { afterAll, describe, expect } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 import type { SearchRequest } from "@zotlit/item-query";
+import { cloneByCopy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
 import {
@@ -293,7 +294,7 @@ describe.skipIf(LIBRARY === null)(
           };
           const local = yield* unitClient(
             layerLocalItemSearch(config),
-            layerSource({ initial: config }).pipe(
+            layerSource({ clone: cloneByCopy, initial: config }).pipe(
               Layer.provideMerge(NodeFileSystem.layer),
             ),
           );

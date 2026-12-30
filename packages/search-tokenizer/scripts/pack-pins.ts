@@ -2,11 +2,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { regex } from "@zotlit/config/regex";
-import type { PackPins } from "@zotlit/resource-pack/pins.ts";
+import type { PackEntryPin, PackPins } from "@zotlit/resource-pack/pins.ts";
 import { parsePackPins } from "@zotlit/resource-pack/pins.ts";
 
-import type { TreeBuild } from "./libraries.ts";
-import { BINARIES, LIBRARIES_DIR, treeBuild } from "./libraries.ts";
+import type { Binary, TreeBuild } from "./libraries.ts";
+import {
+  ADDON_TARGETS,
+  LIBRARIES_DIR,
+  TOKENIZER_BINARIES,
+  treeBuild,
+} from "./libraries.ts";
 
 const VERSION_LINE = regex("^pub const VERSION: u32 = (\\d+);$", "mu");
 
@@ -39,16 +44,22 @@ export function packPins(
   const pins = parsePackPins(manifest);
   const { build } = tree;
   if (build === null) return pins;
-  const pack = packVersion(manifest);
-  return {
-    ...pins,
-    ...Object.fromEntries(
-      BINARIES.flatMap(({ name, file }) => {
+  const version = packVersion(manifest);
+  const pinned = (
+    binaries: readonly Binary[],
+    facts: Pick<PackEntryPin, "tokenizerVersion"> = {},
+  ): PackPins =>
+    Object.fromEntries(
+      binaries.flatMap(({ name, file }) => {
         const sha256 = build.sha256[file];
         return sha256 === undefined
           ? []
-          : [[name, { version: pack, sha256, tokenizerVersion }]];
+          : [[name, { version, sha256, ...facts }]];
       }),
-    ),
+    );
+  return {
+    ...pins,
+    ...pinned(TOKENIZER_BINARIES, { tokenizerVersion }),
+    ...pinned(ADDON_TARGETS),
   };
 }

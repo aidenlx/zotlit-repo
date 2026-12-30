@@ -16,7 +16,6 @@
     "./memory-host.ts",
     "./oxfmt.base.ts",
     "./oxlint-ast.ts",
-    "./oxlint-boundary-adapters.ts",
     "./oxlint-configs.ts",
     "./oxlint-env-reads.ts",
     "./oxlint-host-classes.ts",

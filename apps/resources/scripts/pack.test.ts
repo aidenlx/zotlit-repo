@@ -31,6 +31,7 @@ const SQLITE_BINARY = new TextEncoder().encode("\0asm pretend sqlite");
 const sha256 = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
 
+const MAC_ADDON = new TextEncoder().encode("\xcf\xfa\xed\xfe pretend addon");
 const MAC_LIBRARY = new TextEncoder().encode("\xcf\xfa\xed\xfe pretend dylib");
 const LINUX_LIBRARY = new TextEncoder().encode("\x7fELF pretend so");
 const UNICODE_NOTICE =
@@ -366,6 +367,30 @@ describe("the Search Tokenizer in the Resource Pack", () => {
     expect(text).toContain(
       "https://github.com/aidenlx/zotlit-repo/tree/main/packages/search-tokenizer",
     );
+  });
+
+  it("packs the Native Addon of the Tokenizer Build with no tokenizer version, and with its licence", async () => {
+    await using tokenizer = await installedTokenizer({
+      ...LIBRARIES,
+      "native-darwin-arm64.node": MAC_ADDON,
+    });
+    const pins = pinsOf(tokenizer);
+    const pin = { version: PACK_VERSION, sha256: sha256(MAC_ADDON) };
+    expect(pins["native-darwin-arm64"]).toEqual(pin);
+    const pack = await buildResourcePack({
+      pins,
+      pdfOutline,
+      searchTokenizer: tokenizer.packageDir,
+      tree: tokenizer.tree(),
+    });
+
+    const read = await readPackEntry(bytesRange(pack), {
+      name: "native-darwin-arm64",
+      ...pin,
+    });
+    expect(read.ok && Array.from(read.bytes)).toEqual(Array.from(MAC_ADDON));
+    const text = new TextDecoder().decode(pack);
+    expect(text).toContain("native-darwin-arm64: the Native Addon of ZotLit");
   });
 
   it("packs a local build of the Search Tokenizer", async () => {

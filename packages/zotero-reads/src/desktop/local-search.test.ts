@@ -56,6 +56,7 @@ import {
   writeLocalSearchStep,
   writeLocalUnitStep,
 } from "@zotlit/db/search";
+import { cloneByCopy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { ZOTERO_DB_READ_TEMP_PREFIX } from "@zotlit/plugin-kernel/constants.ts";
@@ -188,7 +189,9 @@ const openReads = (
 ) =>
   Effect.gen(function* () {
     const services = yield* Layer.build(
-      layerSource({ initial: config }).pipe(Layer.provideMerge(fileSystem)),
+      layerSource({ clone: cloneByCopy, initial: config }).pipe(
+        Layer.provideMerge(fileSystem),
+      ),
     );
     return yield* makeInProcessClient({
       snapshotRevision,

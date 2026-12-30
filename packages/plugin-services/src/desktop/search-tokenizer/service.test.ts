@@ -1,3 +1,4 @@
+import type { PackLibraryDevice } from "#desktop/managed-binary/pack-library.ts";
 import type { PackDevicePorts } from "#obsidian/managed-binary/__fixtures__.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
@@ -35,7 +36,6 @@ import { nodeReplicaDriver } from "@zotlit/zotero-reads/desktop/replica-driver-n
 import type { SearchTokenizerFile } from "@zotlit/zotero-reads/desktop/replica-driver-node.ts";
 import { loadSearchTokenizer } from "@zotlit/zotero-reads/desktop/search-tokenizer.ts";
 
-import type { SearchTokenizerDevice } from "./service.ts";
 import { makeSearchTokenizer, SearchTokenizer } from "./service.ts";
 
 import {
@@ -61,7 +61,7 @@ const SHA256 = await sha256Hex(BYTES);
 const root = mkdtempSync(join(tmpdir(), "zotlit-search-tokenizer-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 let devices = 0;
-const thisDevice = (): SearchTokenizerDevice & { readonly folder: string } => {
+const thisDevice = (): PackLibraryDevice & { readonly folder: string } => {
   const folder = join(root, `user-data-${++devices}`, "zotlit", "bin");
   return {
     folder,
@@ -73,7 +73,7 @@ const thisDevice = (): SearchTokenizerDevice & { readonly folder: string } => {
 
 const startTokenizer = (
   ports: PackDevicePorts,
-  device: SearchTokenizerDevice,
+  device: PackLibraryDevice,
   fileSystem: Layer.Layer<FileSystem.FileSystem> = NodeFileSystem.layer,
 ) =>
   Layer.build(
@@ -84,10 +84,7 @@ const startTokenizer = (
 
 const installed = (
   bytes: Uint8Array<ArrayBuffer>,
-  {
-    platform,
-    arch,
-  }: Pick<SearchTokenizerDevice, "platform" | "arch"> = process,
+  { platform, arch }: Pick<PackLibraryDevice, "platform" | "arch"> = process,
 ) =>
   Effect.promise(async () => {
     const entries = { [`search-tokenizer-${platform}-${arch}`]: bytes };
@@ -100,7 +97,7 @@ const installed = (
 
 const statusOf = (
   ports: PackDevicePorts,
-  device: SearchTokenizerDevice,
+  device: PackLibraryDevice,
   fileSystem?: Layer.Layer<FileSystem.FileSystem>,
 ) =>
   Effect.flatMap(

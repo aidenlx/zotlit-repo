@@ -21,6 +21,7 @@ import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { NativeAddon } from "@zotlit/plugin-services/desktop/native-addon/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import {
   layerLibrarySource,
@@ -103,6 +104,7 @@ export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
           FileSystem.FileSystem,
           ZoteroPref,
           SearchTokenizer,
+          NativeAddon,
         ],
       },
       Layer.effect(
@@ -119,6 +121,7 @@ export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
             | Workspace
             | FileSystem.FileSystem
             | SearchTokenizer
+            | NativeAddon
             | GraphBuilt
           >(),
           (context) =>

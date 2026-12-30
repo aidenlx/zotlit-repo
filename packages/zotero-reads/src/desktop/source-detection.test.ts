@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
+import { cloneByCopy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 
 import type { SourceFingerprint } from "./read-source.ts";
@@ -145,7 +146,9 @@ const cloneSequence = (
   fileSystem = layerNodeFileSystemWith(() => ({})),
 ) =>
   Effect.scoped(
-    Effect.map(prepareRead(mode, dbPath), (read) => lastSequence(read.path)),
+    Effect.map(prepareRead(mode, dbPath, { clone: cloneByCopy }), (read) =>
+      lastSequence(read.path),
+    ),
   ).pipe(Effect.provide(fileSystem), TestClock.withLive);
 
 describe.each<WriterForm>(["zotero9", "zotero10"])(

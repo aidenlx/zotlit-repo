@@ -12,6 +12,7 @@ import { afterAll } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 import type { QuerySearch } from "@zotlit/item-query";
+import { cloneByCopy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { FIXTURE_LIBRARY } from "@zotlit/zotero-reads/__fixtures__/full-text-search.ts";
 import { fileConfig } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
@@ -130,7 +131,7 @@ const SOURCES: readonly LiveSource[] = [
       const config = localFile();
       return {
         itemSearch: layerLocalItemSearch(config),
-        connection: layerSource({ initial: config }).pipe(
+        connection: layerSource({ clone: cloneByCopy, initial: config }).pipe(
           Layer.provideMerge(NodeFileSystem.layer),
         ),
         editComment: (comment) => {

@@ -5,7 +5,11 @@ import { constants } from "node:fs";
 import { copyFile, lstat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { reflink } from "@zotlit/obsidian-desktop/reflink.ts";
+import type { CloneMethod } from "@zotlit/obsidian-desktop/clone-file.ts";
+import {
+  cloneFile,
+  refusalFacts,
+} from "@zotlit/obsidian-desktop/clone-file.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { nodeFileSystemCall } from "@zotlit/plugin-kernel/errno.ts";
 
@@ -43,6 +47,7 @@ export type AttachmentCopyFailure =
 
 export const copyAttachments = Effect.fnUntraced(function* (
   items: readonly AttachmentCopyItem[],
+  clone: CloneMethod,
 ): Effect.fn.Return<
   AttachmentCopyResult,
   AttachmentCopyFailure,
@@ -50,15 +55,15 @@ export const copyAttachments = Effect.fnUntraced(function* (
 > {
   const result: AttachmentCopyResult = { copied: 0, skipped: 0, missing: 0 };
   for (const item of items) {
-    result[yield* copyAttachment(item)] += 1;
+    result[yield* copyAttachment(item, clone)] += 1;
   }
   return result;
 });
 
-const copyAttachment = ({
-  source,
-  dest,
-}: AttachmentCopyItem): Effect.Effect<
+const copyAttachment = (
+  { source, dest }: AttachmentCopyItem,
+  clone: CloneMethod,
+): Effect.Effect<
   keyof AttachmentCopyResult,
   AttachmentCopyFailure,
   FileSystem.FileSystem
@@ -70,7 +75,7 @@ const copyAttachment = ({
         ? yield* source.handle.stat
         : yield* fs.stat(source.path);
     if (yield* destMatches(sourceInfo, dest)) return "skipped" as const;
-    yield* writeCopy(source, dest, sourceInfo);
+    yield* writeCopy(dest, { source, sourceInfo, clone });
     return "copied" as const;
   }).pipe(
     Effect.catchReason("PlatformError", "NotFound", (_reason, error) =>
@@ -83,15 +88,22 @@ const copyAttachment = ({
   );
 
 const writeCopy = (
-  source: AttachmentCopySource,
   dest: string,
-  sourceInfo: FileSystem.File.Info,
+  {
+    source,
+    sourceInfo,
+    clone,
+  }: {
+    readonly source: AttachmentCopySource;
+    readonly sourceInfo: FileSystem.File.Info;
+    readonly clone: CloneMethod;
+  },
 ): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const tempPath = join(dirname(dest), `.${randomUUID()}.zotlit-tmp`);
     yield* Effect.gen(function* () {
-      yield* copyIntoTemp(source, tempPath);
+      yield* copyIntoTemp(source, tempPath, clone);
       const times = Option.all([sourceInfo.atime, sourceInfo.mtime]);
       if (Option.isSome(times)) {
         const [atime, mtime] = times.value;
@@ -104,6 +116,7 @@ const writeCopy = (
 const copyIntoTemp = (
   source: AttachmentCopySource,
   tempPath: string,
+  clone: CloneMethod,
 ): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem> => {
   if (source.kind === "handle") {
     return Effect.scoped(
@@ -122,12 +135,16 @@ const copyIntoTemp = (
       }),
     );
   }
-  return nodeFileSystemCall("reflink", source.path, () =>
-    reflink(source.path, tempPath),
-  ).pipe(
-    Effect.catch(() =>
-      nodeFileSystemCall("copyFile", source.path, () =>
-        copyFile(source.path, tempPath, constants.COPYFILE_EXCL),
+  return cloneFile(source.path, tempPath, clone).pipe(
+    Effect.catchTag("CloneUnsupported", ({ refusal }) =>
+      Effect.logDebug("Copied an attachment that could not be cloned").pipe(
+        Effect.annotateLogs(refusalFacts(refusal)),
+        logged,
+        Effect.andThen(
+          nodeFileSystemCall("copyFile", source.path, () =>
+            copyFile(source.path, tempPath, constants.COPYFILE_EXCL),
+          ),
+        ),
       ),
     ),
   );

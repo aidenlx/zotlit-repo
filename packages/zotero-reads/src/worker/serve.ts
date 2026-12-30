@@ -7,6 +7,7 @@ import {
   layerLibraryLogPort,
   makePortLogger,
 } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
+import type { NativeAddonStatus } from "@zotlit/plugin-kernel/worker/native-addon-status.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { Connection } from "./connection.ts";
@@ -24,6 +25,7 @@ export interface ZoteroReadsWorkerHost {
     readonly config: FileReadsConfig;
     readonly snapshotOwner: string;
     readonly deferOpen: boolean;
+    readonly nativeAddon: NativeAddonStatus;
   }) => Layer.Layer<Connection, never, FileSystem.FileSystem>;
   readonly handlers: Pick<HandlersOptions, "queryJobs" | "snapshotRevision">;
   readonly fileSystem: Layer.Layer<FileSystem.FileSystem>;
@@ -42,20 +44,29 @@ export function serveZoteroReads(
       cannotFail(
         "The host sends the initial message that this Worker's schema decodes, in the same build",
       ),
-      Effect.map(({ snapshotOwner, deferOpen, logs, ...config }) => {
-        const level = Ref.makeUnsafe(config.logLevel);
-        return handlersLayer({
-          ...host.handlers,
-          applyLogLevel: (next) => Ref.set(level, next),
-          itemSearch: host.itemSearch(config),
-          pdfTexts: host.pdfTexts(config),
-        }).pipe(
-          Layer.provide(host.connection({ config, snapshotOwner, deferOpen })),
-          Layer.provide(Logger.layer([makePortLogger(logs, level)])),
-          Layer.provide(layerLibraryLogPort),
-          Layer.provide(host.fileSystem),
-        );
-      }),
+      Effect.map(
+        ({ logs, snapshotOwner, deferOpen, nativeAddon, ...config }) => {
+          const level = Ref.makeUnsafe(config.logLevel);
+          return handlersLayer({
+            ...host.handlers,
+            applyLogLevel: (next) => Ref.set(level, next),
+            itemSearch: host.itemSearch(config),
+            pdfTexts: host.pdfTexts(config),
+          }).pipe(
+            Layer.provide(
+              host.connection({
+                config,
+                snapshotOwner,
+                deferOpen,
+                nativeAddon,
+              }),
+            ),
+            Layer.provide(Logger.layer([makePortLogger(logs, level)])),
+            Layer.provide(layerLibraryLogPort),
+            Layer.provide(host.fileSystem),
+          );
+        },
+      ),
     ),
   );
   launchWorker(
