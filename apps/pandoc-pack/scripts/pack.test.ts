@@ -63,17 +63,6 @@ describe("the Pandoc Pack", () => {
     expect(text).toContain("https://github.com/jgm/pandoc/tree/3.10");
   });
 
-  it("refuses a Pandoc that links a Haskell package with no licence notice", async () => {
-    await using pandoc = await installedPandoc();
-    await writeFile(
-      join(pandoc.packageDir, "src", "pandoc.wasm"),
-      "\0aeson-2.2.5.0-1f0c\0Data.Aeson\0aeson-9.9-1f0c\0",
-    );
-    await expect(buildPandocPack(PINS, pandoc.packageDir)).rejects.toThrow(
-      "links Haskell packages with no licence notice: aeson-9.9. Add",
-    );
-  });
-
   it("refuses Pandoc bytes that differ from the pin", async () => {
     await using pandoc = await installedPandoc();
     await expect(

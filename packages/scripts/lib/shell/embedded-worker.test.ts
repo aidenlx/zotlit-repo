@@ -58,8 +58,11 @@ async function workerModule(
       target: "es2025",
     },
   });
-  const load = plugin.load as (this: unknown, id: string) => Promise<string>;
-  return load.call(
+  const load = plugin.load as (
+    this: unknown,
+    id: string,
+  ) => Promise<{ code: string }>;
+  const { code } = await load.call(
     {
       addWatchFile: () => {},
       error: (message: string) => {
@@ -68,6 +71,7 @@ async function workerModule(
     },
     `\0${ID}`,
   );
+  return code;
 }
 
 const exportedValue = (module: string): unknown =>

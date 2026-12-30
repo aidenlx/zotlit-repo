@@ -17,6 +17,7 @@ import {
   missingNotices,
   NOTICES_FILE,
 } from "./bundled-notices.ts";
+import { embeddedModuleIds } from "./embedded-worker.ts";
 import type { PublishedPlugin } from "./plugins.ts";
 import { BUNDLE_PACKAGE_DIR } from "./plugins.ts";
 import { buildPlugin as copyContainer } from "./templates/scripts/build-container.mjs";
@@ -105,11 +106,12 @@ async function stylesheetFiles(entry: string): Promise<string[]> {
 export const packagesOfBuild = async (
   outputs: readonly (Rolldown.OutputChunk | Rolldown.OutputAsset)[],
   tailwindEntry: string,
+  moduleInfo?: Rolldown.GetModuleInfo,
 ): Promise<BundledPackage[]> =>
   bundledPackages([
-    ...outputs.flatMap((output) =>
-      output.type === "chunk" ? output.moduleIds : [],
-    ),
+    ...outputs
+      .flatMap((output) => (output.type === "chunk" ? output.moduleIds : []))
+      .flatMap((id) => [id, ...embeddedModuleIds(moduleInfo?.(id))]),
     ...(await stylesheetFiles(tailwindEntry)),
   ]);
 
@@ -160,6 +162,7 @@ export function obsidianBuildPlugin({
             packages: await packagesOfBuild(
               Object.values(bundle),
               host.tailwindEntry,
+              (id) => this.getModuleInfo(id),
             ),
           },
           decodeAppPackage(packageJson),

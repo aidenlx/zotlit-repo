@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { builtinModules } from "node:module";
 import { dirname, join } from "node:path";
 import { constants, deflateRawSync } from "node:zlib";
-import type { InlineConfig, Plugin } from "vite";
+import type { InlineConfig, Plugin, Rolldown } from "vite";
 import { build, parseSync } from "vite";
 
 import { sqlPlugin } from "@zotlit/config/sql-module";
@@ -50,6 +50,13 @@ export interface ScriptPack {
   readonly dir: string;
   readonly version: string;
 }
+
+const EMBEDDED_MODULE_IDS = "zotlit-embedded-module-ids";
+
+export const embeddedModuleIds = (
+  module: Rolldown.ModuleInfo | null | undefined,
+): readonly string[] =>
+  (module?.meta[EMBEDDED_MODULE_IDS] as string[] | undefined) ?? [];
 
 const GENERATED_ENTRY = "embedded-worker-entry.js";
 
@@ -257,14 +264,21 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
         if (!moduleId.startsWith("\0") && !moduleId.endsWith(GENERATED_ENTRY))
           this.addWatchFile(moduleId);
       }
-      if (options.form === "script") return scriptModule(options, scoped);
+      const meta = {
+        [EMBEDDED_MODULE_IDS]: options.pack ? [] : chunk.moduleIds,
+      };
+      if (options.form === "script")
+        return { code: await scriptModule(options, scoped), meta };
       if (options.form !== "deflated")
-        return `export default ${JSON.stringify(scoped)};`;
+        return { code: `export default ${JSON.stringify(scoped)};`, meta };
       const deflated = deflateRawSync(scoped, {
         level: constants.Z_BEST_COMPRESSION,
         memLevel: 6,
       }).toString("base64");
-      return `export default () => ${JSON.stringify(deflated)};`;
+      return {
+        code: `export default () => ${JSON.stringify(deflated)};`,
+        meta,
+      };
     },
   };
 }
