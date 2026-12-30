@@ -224,6 +224,9 @@ catalogs:
     '@zotlit/pdfjs':
       specifier: https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz
       version: https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz
+    '@zotlit/pristine-zotero':
+      specifier: https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz
+      version: https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz
     '@zotlit/remark-obsidian-parity':
       specifier: https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
       version: https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
@@ -1562,6 +1565,9 @@ importers:
 
   packages/db-testing:
     dependencies:
+      '@zotlit/pristine-zotero':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz
       '@zotlit/zotero-api':
         specifier: workspace:*
         version: link:../zotero-api
@@ -3083,6 +3089,9 @@ importers:
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
+      '@zotlit/pristine-zotero':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../resource-pack
@@ -6736,6 +6745,10 @@ packages:
   '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz':
     resolution: {integrity: sha512-qmmHf2okCw/0qLibYfMtTY+jVCpktQYcVO0U9/2k7nY6DK8Ko1zyB0TYgsquVpWzEfhCsiQhm2ku6LGnq/pMZA==, tarball: https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz}
     version: 6.5.438-zotlit.23
+
+  '@zotlit/pristine-zotero@https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz':
+    resolution: {integrity: sha512-Ec8hg9gS57dbSa4o4rYo97B2l8U1DVZjcUZpgX7jV9aR5IpyDS+s9YzHqHtpYF6yUjpMmhfcirG78ma/3Bvfbg==, tarball: https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz}
+    version: 0.0.0-zotero.11.0
 
   '@zotlit/remark-obsidian-parity@https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz':
     resolution: {integrity: sha512-Wz0CnLUcX3zbjabGJXPBJmg2mlVp2rDeC9ceVjhDcmDWv82ywtlHPus98kuAY5PG8Hu/+niKM1xYECd3IU4jwA==, tarball: https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz}
@@ -12993,6 +13006,8 @@ snapshots:
   '@zotlit/opencc-data@https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz': {}
 
   '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz': {}
+
+  '@zotlit/pristine-zotero@https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz': {}
 
   '@zotlit/remark-obsidian-parity@https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz': {}
 

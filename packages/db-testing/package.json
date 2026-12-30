@@ -16,6 +16,7 @@
     "lint": "oxlint"
   },
   "dependencies": {
+    "@zotlit/pristine-zotero": "catalog:",
     "@zotlit/zotero-api": "workspace:*",
     "@zotlit/zotero-types": "workspace:*"
   },

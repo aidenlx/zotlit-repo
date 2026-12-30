@@ -23,7 +23,7 @@ for (const input of [
   "src/search/unit-limits.ts",
   "../config/sql-module.ts",
   "../db-testing/src/scenario/index.ts",
-  "../scripts/lib/fixture/pristine-zotero.sqlite.gz",
+  "../db-testing/node_modules/@zotlit/pristine-zotero/package.json",
   "node_modules/reylo/package.json",
   "node_modules/tsrs/package.json",
 ])

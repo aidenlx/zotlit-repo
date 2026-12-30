@@ -332,16 +332,16 @@ it.`;
 
 const PRISTINE_TEMPLATE_SECTION = `PRISTINE TEMPLATE
 
-Every build copies packages/scripts/lib/fixture/pristine-zotero.sqlite.gz — a
+Every build copies zotero.sqlite of the package @zotlit/pristine-zotero — a
 Zotero ${DEFAULT_ZOTERO_VERSION} database, created by Zotero itself — and inserts the Fixture Spec's
 rows into the copy, so the Paired Zotero opens a database of its own making.
 The template declares userdata ${PRISTINE_SCHEMA_VERSIONS.userdata} / compatibility ${PRISTINE_SCHEMA_VERSIONS.compatibility}, and a build fails when it
 declares anything else.
 
-The same harvest captures the CSL styles that first run unpacked, as
-packages/scripts/lib/fixture/pristine-styles.json.gz. Every build lays them down
-under zotero-data/styles, so the Citation and References Style picker lists them
-from the moment the Fixture exists, Paired Zotero running or not.
+The package also holds the CSL styles that this first run unpacked. Every build
+lays them down under zotero-data/styles, so the Citation and References Style
+picker lists them from the moment the Fixture exists, Paired Zotero running or
+not.
 
 Beside them the build puts the Spec's INSTALLED_STYLES, the styles a user
 installs in Zotero. Add one in spec.ts with its URL at a commit of
