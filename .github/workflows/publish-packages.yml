@@ -62,6 +62,10 @@ jobs:
             cp "$CHECKED_TARBALL_DIR"/{config,scripts,shared}.tgz packages-tarballs/
           fi
 
+      - name: Pack the packages of upstream code
+        if: ${{ !inputs.scripts-only && !inputs.shared-only }}
+        run: node packages/scripts/scripts/pack-upstream.ts --output packages-tarballs
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push' || inputs.dry-run == false
         with:
