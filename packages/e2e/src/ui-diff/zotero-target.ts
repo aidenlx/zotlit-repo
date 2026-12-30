@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { admitMemoryRun } from "@zotlit/scripts/memory-admission";
-import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { openRdpSession } from "@zotlit/scripts/zotero-rdp";
 import { startZotero } from "@zotlit/scripts/zotero-start";
 
@@ -21,6 +20,11 @@ const VIEWS = [
   { id: "wide", locale: "en-US", width: 1000 },
 ] as const;
 type View = (typeof VIEWS)[number];
+
+const BUILD_SCENES = join(
+  import.meta.dirname,
+  "../../../../apps/zotero/scripts/build-scenes.ts",
+);
 
 const HEIGHT = 900;
 const SCALE = 2;
@@ -173,12 +177,7 @@ export const zoteroTarget: Target = {
     await cp(join(app, "dist-dev/addon"), join(out, "addon"), {
       recursive: true,
     });
-    const repo = await getWorkspaceRoot(import.meta.dirname);
-    await run(
-      ["node", join(repo, "apps/zotero/scripts/build-scenes.ts"), app, out],
-      repo,
-      log,
-    );
+    await run(["node", BUILD_SCENES, app, out], app, log);
   },
   prepare: async () => undefined,
   admit: async () => {

@@ -183,7 +183,6 @@ async function compareScene(
         boxes.push(
           `${label(a)}  box ${a.rect.join(",")} -> ${b.rect.join(",")}`,
         );
-      if (a.style === b.style) continue;
       const sa = da.styles[a.style]!;
       const sb = db.styles[b.style]!;
       const changes: string[] = [];
