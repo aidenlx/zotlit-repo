@@ -1,6 +1,47 @@
 import type { UpstreamPackage } from "#upstream-package";
 
 export const UPSTREAM_PACKAGES: Readonly<Record<string, UpstreamPackage>> = {
+  "opencc-data": {
+    description:
+      "The dictionaries of OpenCC that ZotLit makes its table of Chinese variants from",
+    upstreamByFolder: {
+      opencc: {
+        repository: "BYVoid/OpenCC",
+        commit: "553a89715de7a5dabcd5706b8987179e7fe82eec",
+        paths: [
+          "LICENSE",
+          "data/dictionary/HKVariants.txt",
+          "data/dictionary/STCharacters.txt",
+          "data/dictionary/STPhrases.txt",
+          "data/dictionary/TSCharacters.txt",
+          "data/dictionary/TWVariants.txt",
+        ],
+      },
+    },
+    dataFolders: ["opencc"],
+    pathByImportPrefix: {},
+    entries: [],
+    upstreamPathByPackedFile: {},
+  },
+  "remark-obsidian-parity": {
+    description:
+      "The Markdown cases of remark-obsidian with what Obsidian reads in each, to test the note scanner of ZotLit with",
+    upstreamByFolder: {
+      "remark-obsidian": {
+        repository: "quartz-community/remark-obsidian",
+        commit: "a80395a3d80f351e67a0afdb63b51a604e010c8e",
+        paths: [
+          "LICENSE",
+          "LICENSE-THIRD-PARTY.md",
+          "test/parity/goldens/obsidian.json",
+        ],
+      },
+    },
+    dataFolders: ["remark-obsidian"],
+    pathByImportPrefix: {},
+    entries: [],
+    upstreamPathByPackedFile: {},
+  },
   "zotero-data": {
     description:
       "The schema, client data and test data of Zotero that ZotLit generates code from and tests with",

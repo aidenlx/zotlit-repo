@@ -1,0 +1,21 @@
+@zotlit/remark-obsidian-parity holds files of remark-obsidian, unchanged and at
+their upstream paths. package.json names the commit.
+
+remark-obsidian/
+
+  remark-obsidian (https://github.com/quartz-community/remark-obsidian)
+    Copyright (c) 2026 Quartz Community
+    MIT License: remark-obsidian/LICENSE
+
+  obsidian-footnotes
+  (https://github.com/Comprehensive-Jason/obsidian-footnotes), which some of the
+  cases come from
+    Copyright (c) 2021-2026 Alexis Rondeau, Micha Brugger, Jason Qin, and
+    contributors
+    MIT License: remark-obsidian/LICENSE-THIRD-PARTY.md
+
+  The examples of the CommonMark specification 0.31.2
+  (https://spec.commonmark.org/0.31.2/), which are the cases commonmark/*
+    Copyright (C) 2014-16 John MacFarlane
+    Creative Commons Attribution-ShareAlike 4.0 International:
+    https://creativecommons.org/licenses/by-sa/4.0/
