@@ -43,6 +43,10 @@ export const GENERATED_ARTIFACTS: readonly (readonly GeneratedArtifact[])[] = [
       paths: ["packages/filter-expression/src/generated"],
     },
     {
+      task: "@zotlit/item-query#generate:unicode",
+      paths: ["packages/item-query/src/regexp-unicode.json"],
+    },
+    {
       task: "@zotlit/template-workbench#generate:eta",
       paths: [
         "packages/template-workbench/src/core/language/eta-parser.ts",
@@ -90,8 +94,6 @@ export async function checkGenerated({
 }
 
 export const UNGATED_GENERATORS: Readonly<Record<string, string>> = {
-  "@zotlit/item-query#generate:unicode":
-    "refreshes checked-in tables on demand when Node or regexpp changes",
   "@zotlit/plugin-messages#generate:language-packs":
     "writes generated/, which git ignores; the lint and test tasks build it",
   "@zotlit/reader-messages#generate:language-packs":
