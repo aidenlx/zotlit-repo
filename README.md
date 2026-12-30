@@ -105,10 +105,6 @@ New here? Follow the [first-note lesson →](https://zotlit.com/learn/connect-zo
 > ZotLit can run two local servers, which accept connections only from your computer by default. One receives live updates from the Zotero companion. The other lets AI programs on your computer read your library and the text of your PDFs, and is off until you turn it on. An AI program can send what it reads to its AI provider.
 
 > [!IMPORTANT]
-> **Shell command (macOS only)**
-> On macOS, ZotLit runs the system `cp -c` command to create zero-copy clones of files. A zero-copy clone duplicates a file instantly without using extra disk space — macOS shares the underlying data on disk until one copy is changed. ZotLit uses this for two things: snapshotting the Zotero database so it can be read safely without interfering with Zotero, and importing attachments (PDFs, images) into your vault without doubling disk usage. Node.js does not expose this macOS feature directly, so ZotLit invokes the system `cp` command. No other shell commands are executed.
-
-> [!IMPORTANT]
 > **Third-party project: back up your data**
 > ZotLit is a third-party project, not affiliated with Obsidian or Zotero, and may break when either updates. Back up your vault and Zotero data before using it. The v1 codebase remains on the [`v1` branch](https://github.com/aidenlx/zotlit/tree/v1), with [v1 docs](https://v1.zotlit.com).
 
