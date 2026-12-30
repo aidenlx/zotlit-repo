@@ -36,7 +36,7 @@ const git = (...args: string[]) =>
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { keep: { type: "string" } },
+  options: { folder: { type: "string" }, keep: { type: "string" } },
 });
 const [command, ...names] = positionals;
 
@@ -47,7 +47,7 @@ const modelDirs = () =>
     "--others",
     "--exclude-standard",
     "--",
-    ":(glob)**/models/MANIFEST.md",
+    `:(glob)${values.folder ?? "**/models"}/MANIFEST.md`,
   )
     .split("\n")
     .filter(Boolean)
@@ -320,7 +320,7 @@ try {
   const action = command === undefined ? undefined : commands[command];
   if (action === undefined)
     throw new Error(
-      "Usage: node packages/scripts/scripts/models.ts check [Model ...] [--keep DIR]",
+      "Usage: node packages/scripts/scripts/models.ts check [Model ...] [--folder FOLDER] [--keep DIR]",
     );
   const problems = await action();
   if (problems.length > 0) {

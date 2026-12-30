@@ -74,6 +74,7 @@ const payloadsOf = (
   "form-follows": PLAIN,
   "go-behind": PLAIN,
   "come-back": PLAIN,
+  "host-moved": PLAIN,
   "late-answer": IN_SIGHT,
   "passage-found": [{ told: true }, { told: false }],
   "passage-missing": PLAIN,

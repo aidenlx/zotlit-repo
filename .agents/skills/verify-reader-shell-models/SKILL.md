@@ -22,13 +22,14 @@ A researcher reads a PDF on a phone, in a narrow pane or in a wide pane. The ste
 | NothingTakesTheField, NothingTakesTheQuery, ScrollKeepsTheField | Nothing that I did not ask for takes the field in which I type, and scrolling does not either. |
 | UndoAfterDelete | A mark that I deleted can come back, also after a turn of the phone. |
 | OnePageNumber, PageNumberStays | The page number is on the screen, in one place. |
-| BackOnlyAfterALink, OneBack, BackIsInSight, BackCanBePressed, BackGoesWhenUsed | After a link in the text, Back is in one place where I see it, and it works. It goes after I used it or went elsewhere. |
-| HostBarsComeBack, ReaderBarComesBack, ArrowKeepsItsBar | The bars of Obsidian are out when I ask for them, and in each other tab. Its arrow leaves them out, and a button brings the bar of the reader back. |
+| BackOnlyAfterALink, OneBack, BackIsInSight, BackCanBePressed, BackGoesWhenUsed | After a link in the text, Back is in one place where I see it, and it works. It goes after I used it or went elsewhere, also with an arrow of Obsidian. |
+| HostMoveNeverWaits | An arrow of Obsidian, its key and the swipe from the edge count at once, also while I write. |
+| HostBarsComeBack, ReaderBarComesBack, ArrowKeepsItsBar | The bars of Obsidian are out when I ask for them, and in each other tab. Its arrows leave them out, and a button brings the bar of the reader back. |
 | NeedIsTold, NeedLineIsQuiet | "Needs you" shows when nothing is open, and only then. |
 | PressedLinkNeverWaits, GoingEndsTheLanding | A link that I press in a note opens at once. When I go elsewhere before its passage is found, I stay there. |
 | AnswerClosesNothing | An answer that comes late closes nothing. |
 | FormKeepsTheWork, FormKeepsWhatIsOpen | A turn of the phone or another width of the pane keeps what I have open. The bar of a small form has one place, so of several things it keeps the first. |
-| ClosedStaysClosed, PinnedListReturns, DockedListStays, ListFloatsOnRequest | A list that I closed stays closed. A pinned list goes when it has no room, comes back with the room, and stays when I jump. A list covers the paper only when I open it there. |
+| ClosedStaysClosed, PinnedListReturns, JumpKeepsTheList, DockedListStays, ListFloatsOnRequest | A list that I closed stays closed. A pinned list goes when it has no room and comes back with the room, also when I jumped from it in the meantime. Beside the paper it stays when I jump. A list covers the paper only when I open it there. |
 | TabKeepsWhatIsOpen | Another tab in front, and the way back, change nothing here. |
 
 ## Covered code

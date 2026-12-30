@@ -37,15 +37,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Model checks
+  folders:
+    name: Find the models
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      folders: ${{ steps.find.outputs.folders }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - name: List each folder with a MANIFEST.md
+        id: find
+        shell: bash
+        run: |
+          folders=$(git ls-files ':(glob)**/models/MANIFEST.md' | xargs -n 1 dirname | jq -Rnc '[inputs]')
+          echo "folders=$folders" | tee -a "$GITHUB_OUTPUT"
       - name: Name the covered files that this pull request changes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -62,10 +69,51 @@ jobs:
             while read -r file; do
               echo "::warning file=$file::verify-sync-schedule-models covers this file. The models read no code: check SyncSchedule and LibraryStream against this change, then move the sync commit of the skill."
             done || true
-      - run: mise run models
+
+  model:
+    name: Models in ${{ matrix.folder }}
+    needs: folders
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: ${{ fromJSON(needs.folders.outputs.folders) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - env:
+          FOLDER: ${{ matrix.folder }}
+        run: mise run models -- --folder "$FOLDER"
+
+  replay:
+    name: Models against the code
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --filter "@zotlit/annotations..." --filter "@zotlit/pdf-reader..." --frozen-lockfile --ignore-scripts
       - name: Compare the model UnsentDelivery with the code
         run: node packages/annotations/scripts/replay-unsent-delivery.ts
       - name: Compare the model ReaderShell with the code
         run: node packages/pdf-reader/scripts/replay-reader-shell.ts
+
+  check:
+    name: Model checks
+    needs: [folders, model, replay]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pass only when each part passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ "$RESULTS" = "success success success" ]

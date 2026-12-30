@@ -274,6 +274,12 @@ describe("words in the card", () => {
     expect(effects).toContainEqual({ kind: "save-words" });
   });
 
+  it("an arrow of Obsidian saves them and closes the card", () => {
+    const { state, effects } = step(writing("tight"), { type: "host-moved" });
+    expect(state).toEqual(shellAt("tight"));
+    expect(effects).toContainEqual({ kind: "save-words" });
+  });
+
   it.each(["end-writing", "go-behind"] as const)(
     "%s saves them, and the card stays",
     (event) => {
@@ -339,6 +345,15 @@ describe("an event that nobody pressed", () => {
     const link = from("tight", "link-arrives", "follow-link");
     expect(link).toMatchObject({ passage: "none", back: "near" });
     expect(run(link, found)).toBe(link);
+  });
+
+  it("a passage is given up after an arrow of Obsidian", () => {
+    const waited = ["press-search", "host-moved", "escape"] as const;
+    for (const events of [["host-moved"], waited] as const) {
+      const there = from("tight", "link-arrives", ...events);
+      expect(there.passage).toBe("none");
+      expect(step(there, found)).toEqual({ state: there, effects: [] });
+    }
   });
 
   it("a mark that is deleted in Zotero waits for the writing", () => {
@@ -415,6 +430,18 @@ describe("another form", () => {
     },
   );
 
+  it.each(["go-from-list", "choose-row"] as const)(
+    "a pinned list comes back with the room after %s",
+    (jump) => {
+      const docked = from("roomy", "open-list");
+      for (const size of ["narrow", "tight"] as const) {
+        const there = run(docked, resize(size), "open-list", jump);
+        expect(openThings(there).has("list"), size).toBe(false);
+        expect(run(there, resize("roomy")).sidebar, size).toBe("docked");
+      }
+    },
+  );
+
   it("a turn docks only a bar that is there", () => {
     expect(from("phone", tap, resize("side"))).toEqual(shellAt("side"));
     const away = from("phone", "press-obsidian", resize("side"));
@@ -456,17 +483,26 @@ describe("the edges", () => {
     const near = from("phone", "follow-link", "press-obsidian");
     const far = from("phone", "follow-link", "target-leaves", "press-obsidian");
     for (const state of [near, far]) {
-      const { state: used, effects } = step(state, { type: "go-back" });
+      const { state: used, effects } = step(state, { type: "host-moved" });
       expect(used).toMatchObject({ bar: "away", back: "none" });
       expect(effects).toEqual([]);
       expect(backPlace(run(used, "press-reader-bar"))).toBeNull();
     }
   });
 
-  it("Back beside its target works while the search is open", () => {
+  it("Back goes after an arrow of Obsidian, also where the reader shows none", () => {
+    const far = from("phone", "follow-link", "target-leaves", "press-search");
+    expect(backPlace(far)).toBeNull();
+    expect(run(far, "host-moved", "escape")).toEqual(shellAt("phone"));
+  });
+
+  it("Back beside its target works while a field is open", () => {
     const search = from("tight", "follow-link", "press-search");
-    expect(backPlace(search)).toBe("chip");
-    expect(run(search, "go-back")).toEqual(shellAt("tight"));
+    const card = from("tight", "follow-link", "tap-mark", "target-returns");
+    for (const state of [search, run(card, "start-writing")]) {
+      expect(backPlace(state)).toBe("chip");
+      expect(run(state, "go-back")).toEqual(shellAt("tight"));
+    }
   });
 
   it("hides the bars of Obsidian on a phone in front only", () => {

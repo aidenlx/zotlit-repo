@@ -74,6 +74,7 @@ type OutsideEvent =
         | "form-follows"
         | "go-behind"
         | "come-back"
+        | "host-moved"
         | "passage-missing"
         | "mark-goes"
         | "link-arrives"
@@ -183,8 +184,10 @@ function uncover(state: ShellState, more: readonly Thing[] = []): ShellState {
   return { ...drop(state, new Set([...over, ...more])), chosen: false };
 }
 
-const clear = (state: ShellState) =>
-  isSmall(state) ? leave(state) : uncover(state, ["search"]);
+const clear = (state: ShellState): ShellState => ({
+  ...(isSmall(state) ? leave(state) : uncover(state, ["search"])),
+  kept: state.kept,
+});
 
 const moved = (state: ShellState): ShellState => ({
   ...state,
@@ -194,6 +197,9 @@ const moved = (state: ShellState): ShellState => ({
 });
 
 const jump = (state: ShellState) => moved(clear(state));
+
+const elsewhere = (state: ShellState) =>
+  state.bar === "away" ? moved(state) : jump(state);
 
 const tapped = (state: ShellState): ShellState => ({
   ...state,
@@ -472,9 +478,7 @@ function pressed(state: ShellState, event: ReaderEvent): ShellState {
       return state.passage === "none" ? state : shut(state, "passage");
 
     case "go-back":
-      if (state.back === "none" || state.writing) return state;
-      if (state.bar === "away") return moved(state);
-      return !isPhone(state) || backPlace(state) ? jump(state) : state;
+      return backPlace(state) ? elsewhere(state) : state;
     case "escape":
       return escapeOf(state);
   }
@@ -490,6 +494,8 @@ function after(state: ShellState, event: ShellEvent): ShellState {
       return { ...state, front: false, writing: false, unsaved: false };
     case "come-back":
       return { ...state, front: true };
+    case "host-moved":
+      return elsewhere(state);
     case "target-leaves":
       return state.front && state.back === "near"
         ? { ...state, back: "far" }
