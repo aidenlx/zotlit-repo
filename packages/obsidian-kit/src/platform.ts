@@ -23,7 +23,6 @@ export interface NativeHttpRequest {
   readonly headers: Readonly<Record<string, string>>;
   readonly data?: string;
   readonly responseType: "arraybuffer";
-  readonly disableRedirects: boolean;
   readonly connectTimeout: number;
   readonly readTimeout: number;
 }

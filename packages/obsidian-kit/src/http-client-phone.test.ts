@@ -2,9 +2,8 @@ import type { NativeHttpAnswer, NativeHttpRequest } from "#platform.ts";
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { afterEach, describe, expect, vi } from "vitest";
+import { describe, expect, vi } from "vitest";
 
-import { resetMockPlatform, setMockPlatform } from "#__mocks__/obsidian.ts";
 import { layerPhoneHttpClient } from "#http-client-phone.ts";
 
 const URL = "https://example.com/file";
@@ -30,8 +29,6 @@ const answering = (answer: Partial<NativeHttpAnswer>) =>
   );
 
 const JSON_TYPE = { "Content-Type": "application/json; charset=utf-8" };
-
-afterEach(resetMockPlatform);
 
 describe("layerPhoneHttpClient", () => {
   it.effect("sends through requestUrl when the app has no CapacitorHttp", () =>
@@ -94,32 +91,24 @@ describe("layerPhoneHttpClient", () => {
     }).pipe(Effect.provide(phone(request)));
   });
 
-  it.effect.each([
-    [
-      "follows a redirect on Android only for a caller that asks for it",
-      { isAndroidApp: true },
-      [true, false],
-    ],
-    [
-      "lets iOS follow each redirect, as it opens a connection for each request that does not",
-      { isIosApp: true },
-      [false, false],
-    ],
-  ] as const)("%s", ([, platform, disabled]) => {
-    setMockPlatform(platform);
-    const request = answering({});
-    return Effect.gen(function* () {
-      yield* HttpClient.get(URL);
-      yield* HttpClient.get(URL).pipe(
-        Effect.provideService(FetchHttpClient.RequestInit, {
-          redirect: "follow",
-        }),
-      );
-      expect(request.mock.calls.map(([sent]) => sent.disableRedirects)).toEqual(
-        disabled,
-      );
-    }).pipe(Effect.provide(phone(request)));
-  });
+  it.effect(
+    "turns redirects off for no request, also when a caller does",
+    () => {
+      const request = answering({});
+      return Effect.gen(function* () {
+        yield* HttpClient.get(URL);
+        yield* HttpClient.get(URL).pipe(
+          Effect.provideService(FetchHttpClient.RequestInit, {
+            redirect: "manual",
+          }),
+        );
+        expect(request).toHaveBeenCalledTimes(2);
+        expect(request).not.toHaveBeenCalledWith(
+          expect.objectContaining({ disableRedirects: true }),
+        );
+      }).pipe(Effect.provide(phone(request)));
+    },
+  );
 
   it.effect("fails as a lost network when the time limit ends a request", () =>
     Effect.gen(function* () {

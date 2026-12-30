@@ -1,11 +1,6 @@
-import { Effect, Layer, Option, Predicate } from "effect";
+import { Effect, Layer, Predicate } from "effect";
 import type { HttpClientRequest } from "effect/http";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientError,
-  HttpClientResponse,
-} from "effect/http";
+import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 
 import { bytesOfBase64 } from "@zotlit/plugin-kernel/worker/embedded-text.ts";
 import {
@@ -57,18 +52,13 @@ const isRefusedHead = (error: HttpClientError.HttpClientError) =>
 /**
  * Uses the HTTP stack of the phone, which has no CORS restrictions. It has no
  * cancel: an interruption ends the wait, and the time limit ends a silent transfer.
- * On Android it follows a redirect only for a caller that gives `RequestInit`
- * the value `follow`, as some requests carry the Zotero key. iOS follows each
- * redirect, as `requestUrl` does: there, a request that does not follow one
- * opens a connection of its own, which costs about 0.6 s.
+ * It follows each redirect, as `requestUrl` does, and reads no `redirect` of a
+ * caller: with redirects off, iOS opens a connection for each request.
  */
 function capacitorHttpClient(native: NativeHttp): HttpClient.HttpClient {
   return HttpClient.make(
     Effect.fnUntraced(function* (request, url) {
       const data = yield* textOf(request);
-      const init = yield* Effect.serviceOption(FetchHttpClient.RequestInit);
-      const followsRedirect =
-        Platform.isIosApp || Option.getOrUndefined(init)?.redirect === "follow";
       const send = (method: string, headers: Record<string, string>) =>
         Effect.tryPromise({
           try: async () => {
@@ -78,7 +68,6 @@ function capacitorHttpClient(native: NativeHttp): HttpClient.HttpClient {
               headers,
               ...(data !== undefined && { data }),
               responseType: "arraybuffer",
-              disableRedirects: !followsRedirect,
               connectTimeout: SILENCE_LIMIT_MS,
               readTimeout: SILENCE_LIMIT_MS,
             });
