@@ -50,6 +50,7 @@ export function zoteroFetch(
 export async function waitForBetterBibtex(
   baseUrl: string,
   timeoutMs = 60_000,
+  requestTimeoutMs?: number,
 ): Promise<void> {
   const body = JSON.stringify({
     jsonrpc: "2.0",
@@ -64,6 +65,9 @@ export async function waitForBetterBibtex(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body,
+      ...(requestTimeoutMs === undefined
+        ? {}
+        : { timeoutMs: requestTimeoutMs }),
     }).catch((error: unknown) => error);
     if (reply instanceof Response) {
       if (reply.status === 200) return;
