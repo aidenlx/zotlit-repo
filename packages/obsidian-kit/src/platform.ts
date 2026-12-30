@@ -17,9 +17,34 @@ interface InAppBrowser {
   ) => ListenerHandle | PromiseLike<ListenerHandle>;
 }
 
+export interface NativeHttpRequest {
+  readonly url: string;
+  readonly method: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly data?: string;
+  readonly responseType: "arraybuffer";
+  readonly disableRedirects: boolean;
+  readonly connectTimeout: number;
+  readonly readTimeout: number;
+}
+
+export interface NativeHttpAnswer {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly data: unknown;
+  /** Android sets it for an answer of 400 and above. */
+  readonly error?: boolean;
+}
+
+export interface NativeHttp {
+  readonly request: (options: NativeHttpRequest) => Promise<NativeHttpAnswer>;
+}
+
 export interface AppPage {
   readonly Capacitor?: {
+    readonly isPluginAvailable?: (name: string) => boolean;
     readonly Plugins?: {
+      readonly CapacitorHttp?: NativeHttp;
       readonly Browser?: InAppBrowser;
       readonly Device?: {
         getInfo(): Promise<{ readonly osVersion: string }>;
@@ -70,6 +95,10 @@ const ownFacts = {
   userAgentForSupport: (): string => navigator.userAgent,
   inAppBrowser: (page: AppPage): InAppBrowser | undefined =>
     page.Capacitor?.Plugins?.Browser,
+  nativeHttp: ({ Capacitor }: AppPage): NativeHttp | undefined =>
+    Capacitor?.isPluginAvailable?.("CapacitorHttp")
+      ? Capacitor.Plugins?.CapacitorHttp
+      : undefined,
 };
 
 export const Platform = Object.setPrototypeOf(

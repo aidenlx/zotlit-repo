@@ -9,7 +9,6 @@ import {
 import type { AccountFiles } from "@zotlit/account/core/files.ts";
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
-import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import type {
   AttachmentRef,
   FileSyncSource,
@@ -21,7 +20,6 @@ import { makeWebDav } from "@zotlit/plugin-services/core/attachment-file/webdav.
 import type {
   ZoteroLibraryRef,
   ZoteroStorage,
-  ZoteroStorageTransport,
 } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { makeZoteroStorage } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
@@ -58,15 +56,6 @@ export const zotlitCloudSource = (
       Effect.provideService(HttpClient.HttpClient, http),
     ),
 });
-
-/**
- * How Zotero storage reaches the file host on a phone: Obsidian's requestUrl,
- * as the file host sends no CORS headers.
- */
-export class ZoteroStorageNetwork extends Context.Reference<ZoteroStorageTransport>(
-  "zotlit/attachment-file/ZoteroStorageNetwork",
-  { defaultValue: () => ({ files: requestUrlHttpClient() }) },
-) {}
 
 const notRead = (what: string) =>
   SourceReadFailed.make({
@@ -157,12 +146,6 @@ export const zoteroStorageSource = (
   }),
 });
 
-/** How the WebDAV source reaches the user's server on a phone: Obsidian's requestUrl, as the server sends no CORS headers. */
-export class WebDavNetwork extends Context.Reference<HttpClient.HttpClient>(
-  "zotlit/attachment-file/WebDavNetwork",
-  { defaultValue: () => requestUrlHttpClient() },
-) {}
-
 export const webDavSource = (
   library: LibrarySource["Service"],
   account: WebDavAccount["Service"],
@@ -189,19 +172,23 @@ export const mobileFileSources = Effect.gen(function* () {
   const cloud = yield* CloudFiles;
   const plan = yield* AccountPlan;
   const http = yield* HttpClient.HttpClient;
+  const cloudHttp = yield* Effect.map(
+    Layer.build(layerFileHttpClient),
+    Context.get(HttpClient.HttpClient),
+  );
   const library = yield* LibrarySource;
-  const network = yield* ZoteroStorageNetwork;
-  const storage = yield* makeZoteroStorage(network);
+  const storage = yield* makeZoteroStorage;
   const zotero = zoteroStorageSource(library, storage);
   const account = yield* WebDavAccount;
-  const davNetwork = yield* WebDavNetwork;
-  const webdav = webDavSource(library, account, makeWebDav(davNetwork));
+  const webdav = webDavSource(library, account, makeWebDav(http));
   return Option.match(cloud, {
     onNone: (): FileSyncSource[] => [zotero, webdav],
-    onSome: (files) => [zotero, webdav, zotlitCloudSource(files, plan, http)],
+    onSome: (files) => [
+      zotero,
+      webdav,
+      zotlitCloudSource(files, plan, cloudHttp),
+    ],
   });
 });
 
-export const layerMobileFileSync = layerFileSync(mobileFileSources).pipe(
-  Layer.provide(layerFileHttpClient),
-);
+export const layerMobileFileSync = layerFileSync(mobileFileSources);

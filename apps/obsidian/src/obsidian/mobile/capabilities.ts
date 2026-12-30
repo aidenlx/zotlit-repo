@@ -139,7 +139,13 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       "FileSync",
       {
         provides: [FileSync],
-        requires: [CloudFiles, AccountPlan, LibrarySource, WebDavAccount],
+        requires: [
+          CloudFiles,
+          AccountPlan,
+          LibrarySource,
+          WebDavAccount,
+          HttpClient.HttpClient,
+        ],
       },
       layerMobileFileSync,
     ),

@@ -7,7 +7,7 @@ const NULL_BODY_STATUS: ReadonlySet<number> = new Set([
 export function webResponse(
   status: number,
   headers: Readonly<Record<string, string>>,
-  body: ArrayBuffer,
+  body: BodyInit,
 ): Response {
   return new Response(NULL_BODY_STATUS.has(status) ? null : body, {
     status,

@@ -3,10 +3,11 @@ import { Cause, Effect, Exit, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientError } from "effect/http";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
-import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
 
-import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
-import { layerFakeFetch } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
+import {
+  fakeFetchClient,
+  layerFakeFetch,
+} from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { RATE_LIMIT_DELAYS_SECONDS } from "@zotlit/web-library";
 import {
@@ -79,24 +80,7 @@ function standOf(
     if (init?.redirect === "manual") return response;
     return api.handle(new Request(location, { ...init, redirect: "manual" }));
   };
-  const send = async ({
-    url,
-    method,
-    headers,
-  }: RequestUrlParam): Promise<RequestUrlResponse> => {
-    if (options.offline) throw new Error("net::ERR_INTERNET_DISCONNECTED");
-    const response = await api.handle(new Request(url, { method, headers }));
-    return {
-      status: response.status,
-      headers: Object.fromEntries(response.headers),
-      arrayBuffer: await response.arrayBuffer(),
-      json: undefined,
-      text: "",
-    };
-  };
-  const make = makeZoteroStorage({ files: requestUrlHttpClient(send) }).pipe(
-    Effect.provide(layerFakeFetch(fetch)),
-  );
+  const make = makeZoteroStorage.pipe(Effect.provide(layerFakeFetch(fetch)));
   const access = { apiKey: Redacted.make(KEY), baseUrl: api.baseUrl };
   const sent = () =>
     api.requests.map(({ host, method, path, key }) => ({
@@ -130,7 +114,7 @@ const HEAD = { to: "files", method: "HEAD", file: false, key: "absent" };
 const GET = { to: "files", method: "GET", file: false, key: "absent" };
 
 it.effect(
-  "opens a file in Zotero storage: the key goes to the Web API alone with redirect manual, the file host gets HEAD and one GET with no key, and the md5 matches",
+  "opens a file in Zotero storage: the key goes to the Web API alone and follows no redirect, the file host gets HEAD and one GET with no key and can redirect, and the md5 matches",
   () =>
     Effect.gen(function* () {
       const stand = standOf([{ key: "PDF2STOR" }]);
@@ -161,7 +145,7 @@ it.effect(
         located: [ADDRESS, HEAD],
         sent: [ADDRESS, HEAD, GET],
         bytes: PDF,
-        redirects: ["manual"],
+        redirects: ["manual", "follow", "follow"],
         fileHeaders: [[], []],
       });
     }),
@@ -739,22 +723,25 @@ it.effect(
     Effect.gen(function* () {
       using logs = captureLogRecords();
       const stand = standOf([{ key: "PDF2STOR" }]);
-      const files = HttpClient.make((request) =>
-        Effect.fail(
-          new HttpClientError.HttpClientError({
-            reason: new HttpClientError.InvalidUrlError({
-              request,
-              description: `cannot send ${request.url}`,
-            }),
-          }),
-        ),
+      const api = fakeFetchClient((input, init) =>
+        stand.api.handle(new Request(input, init)),
       );
-      const storage = yield* makeZoteroStorage({ files }).pipe(
-        Effect.provide(
-          layerFakeFetch((input, init) =>
-            stand.api.handle(new Request(input, init)),
-          ),
-        ),
+      const http = HttpClient.make((request) =>
+        request.url.startsWith(FAKE_FILE_HOST)
+          ? Effect.fail(
+              new HttpClientError.HttpClientError({
+                reason: new HttpClientError.InvalidUrlError({
+                  request,
+                  description: `cannot send ${request.url}`,
+                }),
+              }),
+            )
+          : api.execute(request),
+      );
+      const storage = yield* Effect.provideService(
+        makeZoteroStorage,
+        HttpClient.HttpClient,
+        http,
       );
       const exit = yield* Effect.exit(
         storage.locate(stand.access, attachment("PDF2STOR")),

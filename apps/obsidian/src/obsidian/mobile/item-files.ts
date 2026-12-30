@@ -101,7 +101,7 @@ export const isKept = (state: ItemFiles): boolean => {
 };
 
 /**
- * `null` while no byte is counted: Obsidian's `requestUrl` gives an answer only
+ * `null` while no byte is counted: `CapacitorHttp` gives an answer only
  * whole, so a download can run for long with nothing known about its bytes.
  */
 export const percentOf = (download: ItemKeep) =>
