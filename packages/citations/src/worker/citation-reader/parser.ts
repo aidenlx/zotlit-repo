@@ -23,6 +23,8 @@ import {
   VERBATIM,
   VOID,
 } from "./html.ts";
+import type { Macro } from "./latex.ts";
+import { macroDefinition, expandMacro } from "./latex.ts";
 import { rawConTeXt, rawLaTeXBlock, rawLaTeXInline } from "./latex.ts";
 import type { Source } from "./source.ts";
 import { Chunk, rootOffset } from "./source.ts";
@@ -54,6 +56,7 @@ interface State {
   readonly html: string | null;
   readonly divs: number;
 
+  readonly macros: Def<Macro> | null;
   readonly keys: Def<Target> | null;
   readonly headerKeys: Def<string> | null;
   readonly notes: Def<Block[]> | null;
@@ -101,6 +104,7 @@ export class Parser {
     html: null,
     divs: 0,
 
+    macros: null,
     keys: null,
     headerKeys: null,
     notes: null,
@@ -198,6 +202,12 @@ export class Parser {
 
   /** Above zero in a prefix or a suffix: only there does the text itself count. */
   #keep = 0;
+  document(): Block[] {
+    this.#keep++;
+    const result = this.blocks();
+    this.#keep--;
+    return result;
+  }
   #add(out: Inline[], x: Inline): void {
     if (this.#keep > 0 || !isText(x)) push(out, x);
   }
@@ -1031,12 +1041,21 @@ export class Parser {
   #rawTeX(out: Inline[] | null): boolean {
     const end = rawLaTeXInline(this.s, this.i);
     if (end < 0) return false;
-    if (out)
+    if (out) {
+      const raw = this.s.slice(this.i, end);
+      const definition = macroDefinition(raw);
+      if (definition)
+        this.#set({ macros: { ...definition, next: this.st.macros } });
+      const macro =
+        this.st.macros && !definition
+          ? find(this.st.macros, /^\\(\p{L}+)/u.exec(raw)![1]!)
+          : undefined;
       this.#add(out, {
         t: "RawInline",
         format: "tex",
-        c: this.s.slice(this.i, end),
+        c: macro ? expandMacro(raw, macro) : raw,
       });
+    }
     this.i = end;
     return true;
   }

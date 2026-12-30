@@ -1,3 +1,4 @@
+import { deepStrictEqual } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { parseSync, Visitor } from "oxc-parser";
@@ -7,7 +8,9 @@ const { scanCitations } = load("#worker/citation-reader/groups.ts");
 const { readerOptions } = load("#worker/reader.ts");
 import { compare } from "./compare.mjs";
 import { generated } from "./generate.mjs";
-const { pandocCitation } = load("#worker/citation-index/pandoc.ts");
+const { pandocCitation, readWrittenCitation } = load(
+  "#worker/citation-index/pandoc.ts",
+);
 export const BROKEN = [
   ["footnote", "[see [^1] @K]"],
   ["html", "[see <u>x</u> @K]"],
@@ -18,6 +21,37 @@ export const BROKEN = [
   ["math", "[see $x$ @K]"],
   ["semicolon in a highlight of a suffix", "[@K, ==a; b==]"],
 ].map(([name, note]) => ({ cls: "broken", name, note }));
+const { formatPandocCitation } = load("@zotlit/templates/pandoc-citation");
+const { LOCATOR_TERMS } = load("#worker/citation-reader/terms.ts");
+const { pandoc: official } = await import("./truth.mjs");
+const { MARKDOWN_READER } = load("#worker/reader.ts");
+const labels = new Set([
+  ...LOCATOR_TERMS.values(),
+  ...[...LOCATOR_TERMS.keys()].filter((term) => !term.includes(" ")),
+]);
+const affixes = [
+  ["", ""],
+  ['see "a" and “b” ', ', “c” and "d"'],
+  ["*cf.* e.g. Smith ", ", **also** pp. 4--6"],
+  ["cf. p. 2--4 ", ", e.g. https://example.org/path"],
+  ["参见 Müller ", ", 第三章 — étude"],
+];
+for (const label of labels)
+  for (const [prefix, suffix] of affixes) {
+    const text = formatPandocCitation([
+      {
+        citationKey: "k",
+        prefix: prefix || null,
+        suffix: suffix || null,
+        suppressAuthor: false,
+        locator: { label, value: "12" },
+      },
+    ]);
+    const result = await official({ from: MARKDOWN_READER, to: "json" }, text);
+    const [block] = JSON.parse(result.stdout).blocks;
+    deepStrictEqual(readWrittenCitation(text), block.c[0].c[0], text);
+  }
+console.log(labels.size * affixes.length, "written citations matched Pandoc");
 const inputs = new Map();
 function add(name, note) {
   if (typeof note === "string" && note.includes("@"))
@@ -44,14 +78,14 @@ for (const path of execFileSync("git", ["ls-files", "-z"], {
       if (
         statement.type === "ImportDeclaration" &&
         statement.importKind !== "type" &&
-        /\/(?:citation-reader(?:-obsidian)?\/|citation-index\/scan-note\.ts)/.test(
+        /\/(?:citation-reader(?:-obsidian)?\/|citation-index\/(?:scan-note|pandoc)\.ts)/.test(
           statement.source.value,
         )
       )
         throw new Error(`Window imports the citation scanner in ${path}`);
     }
     if (
-      /\b(?:scanPandocCitations|scanNote|scanCitations|citationsOf)\s*\(/.test(
+      /\b(?:scanPandocCitations|scanNote|scanCitations|citationsOf|readWrittenCitation)\s*\(/.test(
         code,
       )
     )

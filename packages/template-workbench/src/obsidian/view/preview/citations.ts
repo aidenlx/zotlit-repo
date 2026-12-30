@@ -3,10 +3,7 @@ import { Effect } from "effect";
 import type { RpcClientError } from "effect/rpc";
 
 import type { ParseError } from "@zotlit/citations/core/citation-parse/client.ts";
-import {
-  generatedCitation,
-  namedCitations,
-} from "@zotlit/citations/core/pandoc/citations.ts";
+import { namedCitations } from "@zotlit/citations/core/pandoc/citations.ts";
 import type { CitationGroup } from "@zotlit/citations/core/pandoc/citations.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
@@ -42,7 +39,7 @@ export interface PreviewCitation extends PresentedCitation, CitationSource {
 }
 interface DraftCitation extends CitationSource {
   display: string | null;
-  pandoc: CitationGroup;
+  pandoc: CitationGroup | null;
   start: number;
   works: (string | null)[];
   links: readonly { target: string; citation: WikilinkCitation }[];
@@ -153,9 +150,7 @@ export const renderDraftCitations = Effect.fn(
       placed.push({
         ...citation,
         display: null,
-        pandoc: citation.parsed.items.map((item) =>
-          generatedCitation(item, item.mode === "author-in-text"),
-        ),
+        pandoc: null,
         start: run[0]!.source.start,
         links: run.map(({ source, citation }) => ({
           target: source.target,
@@ -193,8 +188,14 @@ export const renderDraftCitations = Effect.fn(
     works.every((key) => key !== null && items.has(key)),
   );
   if (complete.length === 0) return { citations: [], diagnostics: [] };
+  const written = complete.flatMap((c) =>
+    c.pandoc === null ? [c.source] : [],
+  );
+  const groups =
+    written.length > 0 ? yield* citationParse.parseWritten(written) : [];
+  let next = 0;
   const sources = complete.map((x, i) =>
-    namedCitations(x.pandoc, x.works, i + 1),
+    namedCitations(x.pandoc ?? groups[next++]!, x.works, i + 1),
   );
   const presentation = { styleId: input.styleId, locale: input.locale };
   const outcome = yield* bibliographyRender.renderCitations(

@@ -16,7 +16,7 @@ import type {
 } from "./worker-host.ts";
 import { startCitationWorker } from "./worker-host.ts";
 
-import { citationBlocks } from "#core/pandoc/citations.ts";
+import { citationBlock } from "#core/pandoc/citations.ts";
 import {
   bibliographyEntries,
   renderedCitations,
@@ -128,7 +128,9 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
       const { citations } = request;
       const blocks = yield* blocksOf((worker) =>
         worker.RenderCitations({
-          blocksJson: citationBlocks(citations),
+          blocksJson: JSON.stringify(
+            citations.map((group) => citationBlock(group)),
+          ),
           ...textsOf(request),
         }),
       );

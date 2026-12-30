@@ -548,6 +548,7 @@ async function recoveringClient(connect: () => PromiseParseConnection) {
                   ? error
                   : ParseFailed.make({ message: String(error) }),
             }),
+          parseWritten: unsupported,
           index: unsupported,
           restore: unsupported,
           records: unsupported,

@@ -14,6 +14,15 @@ import type {
 } from "#worker/citation-reader/ast.ts";
 
 import { regex } from "@zotlit/config/regex";
+
+import { scanCitations } from "#worker/citation-reader/groups.ts";
+import { readerOptions } from "#worker/reader.ts";
+export function readWrittenCitation(text: string): Citation[] {
+  const [group] = scanCitations(text, readerOptions);
+  if (!group || group.start !== 0 || group.end !== text.length)
+    throw new Error("Expected one written citation");
+  return group.items.map(pandocCitation);
+}
 const empty: Attr = ["", [], []];
 export function pandocCitation(x: Omit<CiteItem, "at">): Citation {
   return {
@@ -32,7 +41,7 @@ export function pandocCitation(x: Omit<CiteItem, "at">): Citation {
     citationHash: 0,
   };
 }
-function blocks(xs: ParsedBlock[] = []): Block[] {
+export function blocks(xs: ParsedBlock[] = []): Block[] {
   return xs.flatMap((x) =>
     x.t === "Html"
       ? blocks(x.blocks)

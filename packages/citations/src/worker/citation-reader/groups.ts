@@ -44,7 +44,12 @@ const TRIMMED = new Set([
   "Image",
 ]);
 
+export function readBlocks(text: string, ext: Extensions) {
+  const parser = new Parser(noteSource(text), ext);
+  return new Resolver(parser, parser.document()).resolved;
+}
 class Resolver {
+  readonly resolved: Block[];
   readonly groups: Group[] = [];
   readonly #parser: Parser;
   readonly #seen = new Set<number>();
@@ -53,7 +58,7 @@ class Resolver {
 
   constructor(parser: Parser, blocks: Block[]) {
     this.#parser = parser;
-    this.#blocks(blocks);
+    this.resolved = this.#blocks(blocks);
   }
   #blocks(blocks: Block[]): Block[] {
     return blocks.map((block) => ({

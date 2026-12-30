@@ -61,6 +61,11 @@ const store = { appId: Schema.String };
 const storeError = Schema.Union([ParseError, CitationStoreFailed]);
 
 export const CitationParseRpc = RpcGroup.make(
+  Rpc.make("ParseWritten", {
+    payload: { texts: Keys },
+    success: Schema.String,
+    error: ParseError,
+  }),
   Rpc.make("Parse", {
     payload: {
       path: Schema.String,

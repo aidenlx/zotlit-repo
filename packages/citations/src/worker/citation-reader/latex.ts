@@ -458,3 +458,41 @@ const BOXES = new Set(
     "parbox vbox hbox mbox resizebox scalebox rotatebox reflectbox adjustbox rule centerline textcolor colorbox hypertarget texttt underline textit textbf emph iftoggle",
   ),
 );
+
+export interface Macro {
+  body: string;
+  parameters: number;
+}
+export function macroDefinition(raw: string) {
+  const match =
+    /^\\(?:def|(?:re)?newcommand\*?)\s*\{?\\(\p{L}+)\}?(?:((?:#[1-9])*)|\[([1-9])\])\s*\{([\s\S]*)\}$/u.exec(
+      raw,
+    );
+  if (!match) return null;
+  return {
+    key: match[1]!,
+    value: {
+      body: match[4]!,
+      parameters: match[3] ? Number(match[3]) : match[2]!.length / 2,
+    },
+  };
+}
+export function expandMacro(raw: string, macro: Macro) {
+  const tex = new Tex(raw, 1);
+  const name = tex.name();
+  const args: string[] = [];
+  for (let i = 0; i < macro.parameters; i++) {
+    tex.sp();
+    const start = tex.i;
+    if (!tex.bracedNoSp()) return raw;
+    args.push(raw.slice(start + 1, tex.i - 1));
+  }
+  const tail =
+    macro.parameters === 0 ? raw.slice(name.length + 1) : raw.slice(tex.i);
+  return (
+    macro.body.replaceAll(
+      /#[1-9]/g,
+      (token) => args[Number(token[1]) - 1] ?? token,
+    ) + tail
+  );
+}

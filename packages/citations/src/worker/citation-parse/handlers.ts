@@ -9,6 +9,7 @@ import { CitationParseRpc, ParseError } from "./rpc.ts";
 
 import { documentStream } from "#worker/citation-index/document-chunks.ts";
 import { makeIndexStore } from "#worker/citation-index/index-store.ts";
+import { readWrittenCitation } from "#worker/citation-index/pandoc.ts";
 import {
   deleteCitekeyStore,
   openRebuiltCitekeyStore,
@@ -40,6 +41,11 @@ export const layerParseHandlers = (
         return made;
       });
       return CitationParseRpc.of({
+        ParseWritten: ({ texts }) =>
+          Effect.try({
+            try: () => JSON.stringify(texts.map(readWrittenCitation)),
+            catch: (error) => ParseError.make({ message: String(error) }),
+          }),
         Parse: ({ path, generation, text }) =>
           Effect.try({
             try: () =>

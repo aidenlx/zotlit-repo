@@ -40,19 +40,17 @@ import {
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { formatPandocCitation } from "@zotlit/templates/pandoc-citation";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type {
-  CitationSource,
-  DocumentCitations,
-  FormattedOccurrence,
-} from "./present.ts";
+import type { DocumentCitations, FormattedOccurrence } from "./present.ts";
 import { citationKey, presentedCitationEqual } from "./present.ts";
 
 import { mapsEqual } from "#core/citation-text/maps-equal.ts";
-import { generatedCitation, namedCitations } from "#core/pandoc/citations.ts";
+import { namedCitations } from "#core/pandoc/citations.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
+import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import {
   documentCitationPresentation,
   noteProfileFailure,
@@ -109,6 +107,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
       const metadata = yield* MetadataCache;
       const vault = yield* Vault;
       const workspace = yield* Workspace;
+      const parser = yield* CitationParse;
       const index = yield* CitationIndex;
       const lookup = yield* CitationLookup;
       const notes = yield* NoteIndex;
@@ -317,31 +316,20 @@ export const layerCitationText = (open?: OpenDocuments) =>
           }),
         );
 
-        const placed = [
-          ...literalCitations({
-            body,
-            scanned,
-            occurrences: set.occurrences,
-            works: literal,
-          }),
-          ...wikilinks,
-        ];
-        const citations = placed.flatMap((citation) => {
-          const context = renderContextCitation(citation, works);
-          return context === null ? [] : [context];
-        });
+        const written = [...wikilinks];
         for (const { indexedKey, occurrences } of set.citations) {
           if (indexedKey === null || !works.has(indexedKey)) continue;
           for (const occurrence of occurrences) {
             if (occurrence.kind !== "annotation") continue;
-            citations.push({
+            written.push({
+              works: [indexedKey],
               identity: body.slice(
                 occurrence.position.start.offset,
                 occurrence.position.end.offset,
               ),
               start: occurrence.position.start.offset,
-              renderSource: [
-                generatedCitation({
+              source: formatPandocCitation([
+                {
                   citationKey: indexedKey,
                   prefix: null,
                   suffix: null,
@@ -350,18 +338,31 @@ export const layerCitationText = (open?: OpenDocuments) =>
                     occurrence.pageLabel == null
                       ? null
                       : { label: "p.", value: occurrence.pageLabel },
-                }),
-              ],
-              complete: true,
+                },
+              ]),
             });
           }
         }
-        citations.sort((a, b) => a.start - b.start);
-        const mixed =
-          wikilinks.length > 0 ||
-          set.occurrences.some(
-            (occurrence) => occurrence.kind === "annotation",
+        const placed = literalCitations({
+          body,
+          scanned,
+          occurrences: set.occurrences,
+          works: literal,
+        });
+        const mixed = written.length > 0;
+        if (mixed) {
+          const groups = yield* parser.parseWritten(
+            written.map((citation) => citation.source),
           );
+          written.forEach((citation, i) =>
+            placed.push({ ...citation, pandoc: groups[i]! }),
+          );
+        }
+        const citations = placed.flatMap((citation) => {
+          const context = renderContextCitation(citation, works);
+          return context === null ? [] : [context];
+        });
+        citations.sort((a, b) => a.start - b.start);
         const sources = citations.map(({ renderSource }, index) =>
           mixed
             ? renderSource.map((item) => ({
@@ -523,16 +524,13 @@ export const layerCitationText = (open?: OpenDocuments) =>
               ),
           );
 
-          const citations: PlacedCitation[] = [];
+          const citations: Omit<PlacedCitation, "pandoc">[] = [];
           for (const run of runs) {
             const citation = citationOfRun(run);
             citations.push({
               start: run[0]!.source.position.start.offset,
-              ...citation,
-              pandoc: citation.parsed.items.map((item) =>
-                generatedCitation(item, item.mode === "author-in-text"),
-              ),
-
+              source: citation.source,
+              works: citation.works,
               identity: citationKey(citation),
             });
           }
@@ -673,7 +671,8 @@ interface CitedItem {
   summary: string;
 }
 
-interface PlacedCitation extends CitationSource {
+interface PlacedCitation {
+  source: string;
   pandoc: CitationGroup;
   start: number;
   works: (string | null)[];
@@ -724,11 +723,6 @@ function literalCitations({
         source,
         pandoc: parsed.pandoc,
         identity: citationKey({ source }),
-        keys: keys.map((key) => ({
-          citekey: key.citekey,
-          start: key.start - start,
-          end: key.end - start,
-        })),
         works: keys.map((key) => works.get(key.citekey) ?? null),
       };
     });

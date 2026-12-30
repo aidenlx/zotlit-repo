@@ -1,3 +1,4 @@
+import type { CitationGroup } from "#core/pandoc/citations.ts";
 import type {
   IndexAnswer,
   IndexRequest,
@@ -96,7 +97,13 @@ export interface IndexClient {
   clear(appId: string): Effect.Effect<void, ParseError>;
 }
 
-export interface CitationParseClient extends ParseClient, IndexClient {}
+export interface CitationParseClient extends ParseClient, IndexClient {
+  parseWritten(
+    texts: readonly string[],
+  ): Effect.Effect<readonly CitationGroup[], ParseError>;
+}
+export const decodeWritten = (json: string) =>
+  JSON.parse(json) as readonly CitationGroup[];
 
 export const decodeParseReply = (json: string): ParseReply =>
   JSON.parse(json) as ParseReply;
