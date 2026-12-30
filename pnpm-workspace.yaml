@@ -99,7 +99,7 @@ catalog:
   oxfmt: ^0.83.0
   oxlint: 1.98.0
   playwright-core: 1.65.1
-  preact: 11.0.0-rc.2
+  preact: 11.3.0
   react: ^19.2.0
   react-dom: ^19.2.0
   reylo: 0.13.0

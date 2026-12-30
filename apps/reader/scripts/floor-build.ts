@@ -28,8 +28,8 @@ const ALLOW: readonly AllowedUse[] = [
   {
     api: "Element.prototype.moveBefore",
     module: "preact/dist/preact.mjs",
-    reason: "Preact calls moveBefore only when Element.prototype has it",
-    uses: 1,
+    reason: "Preact calls moveBefore only when the container has it",
+    uses: 2,
   },
   {
     api: "Temporal",
