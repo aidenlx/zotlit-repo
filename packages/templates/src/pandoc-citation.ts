@@ -372,17 +372,12 @@ function authorLocatorSource(locator: PandocLocator | null): string {
   return locator === null ? "" : `{${locator.label} ${locator.value}}`;
 }
 
-/**
- * `content` is the text that `source` masks: the same length, with each span
- * that holds no citation of its own in full. It gives the prefix, the suffix
- * and the locator.
- */
 export function scanPandocCitations(
   source: string,
-  content = source,
+  { affixText = source }: { affixText?: string } = {},
 ): ScannedPandocCitation[] {
   const keys = scanCitationKeys(source);
-  const citations = scanNormalCitations({ source, content }, keys);
+  const citations = scanNormalCitations({ source, affixText }, keys);
   const claimedKeyStarts = new Set(
     citations.flatMap((citation) => citation.items.map((item) => item.start)),
   );
@@ -390,7 +385,7 @@ export function scanPandocCitations(
     if (claimedKeyStarts.has(key.start)) continue;
     const citation = key.suppressAuthor
       ? standaloneCitation(key, "suppress-author")
-      : (readAuthorInTextCitation({ source, content }, key, {
+      : (readAuthorInTextCitation({ source, affixText }, key, {
           keys,
           keyIndex: keyIndex + 1,
           claimedKeyStarts,
@@ -403,7 +398,7 @@ export function scanPandocCitations(
 
 interface ScannedText {
   readonly source: string;
-  readonly content: string;
+  readonly affixText: string;
 }
 
 interface ScannedKey extends PandocTextSpan {
@@ -722,7 +717,7 @@ function parseKeyedSegments(
       key = candidate;
     }
     if (key === undefined) return null;
-    let prefix = text.content.slice(from, key.start);
+    let prefix = text.affixText.slice(from, key.start);
     if (position > 0 && (prefix[0] === " " || prefix[0] === "\t")) {
       prefix = prefix.slice(1);
     }
@@ -769,7 +764,7 @@ function sourceItem(
 }
 
 function parseTrailing(
-  { source, content }: ScannedText,
+  { source, affixText }: ScannedText,
   {
     from,
     to,
@@ -785,13 +780,13 @@ function parseTrailing(
       ? from + 2
       : -1;
   if (locatorOpen < 0) {
-    return { locator: null, suffix: content.slice(from, to) || null };
+    return { locator: null, suffix: affixText.slice(from, to) || null };
   }
   const locatorEnd = readBalanced(source, locatorOpen, {
     rejectWhitespace: false,
   });
   if (locatorEnd === null || locatorEnd > to) return null;
-  const locatorBody = content.slice(locatorOpen + 1, locatorEnd - 1);
+  const locatorBody = affixText.slice(locatorOpen + 1, locatorEnd - 1);
   const split = locatorBody.indexOf(" ");
   if (split <= 0 || split === locatorBody.length - 1) return null;
   return {
@@ -799,7 +794,7 @@ function parseTrailing(
       label: locatorBody.slice(0, split),
       value: locatorBody.slice(split + 1),
     },
-    suffix: content.slice(locatorEnd, to) || null,
+    suffix: affixText.slice(locatorEnd, to) || null,
   };
 }
 

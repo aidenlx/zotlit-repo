@@ -18,6 +18,7 @@ export type { CitationSource } from "@zotlit/plugin-kernel/citation-source.ts";
 
 export interface HeldCitation extends CitationSource {
   works?: readonly string[];
+  markdownPattern?: RegExp;
 }
 
 export function citationKey({
@@ -171,7 +172,7 @@ export function citationContent(
   { formatted }: DocumentCitations,
   at?: CitationCoordinate,
 ): PresentedCitation | null {
-  const occurrences = formatted.get(citationKey(citation));
+  const occurrences = formattedOccurrences(citation, formatted);
   if (occurrences === undefined) return null;
   return occurrenceAt(occurrences, at) ?? occurrences[0]!;
 }
@@ -180,11 +181,26 @@ export function shownCitationContent(
   { citation, at }: ShownCitation,
   { formatted }: DocumentCitations,
 ): PresentedCitation | null {
-  const occurrences = formatted.get(citationKey(citation));
+  const occurrences = formattedOccurrences(citation, formatted);
   if (occurrences === undefined) return null;
   return at === undefined
     ? occurrences[0]!
     : (occurrenceAt(occurrences, at) ?? null);
+}
+
+function formattedOccurrences(
+  citation: HeldCitation,
+  formatted: DocumentCitations["formatted"],
+): readonly FormattedOccurrence[] | undefined {
+  const { markdownPattern } = citation;
+  if (markdownPattern === undefined)
+    return formatted.get(citationKey(citation));
+  const found = [...formatted].flatMap(([source, occurrences]) =>
+    markdownPattern.test(source) ? occurrences : [],
+  );
+  return found.length === 0
+    ? undefined
+    : found.sort((a, b) => a.start - b.start);
 }
 
 function occurrenceAt(
@@ -207,7 +223,7 @@ export function sectionCoordinates(
   if (section === null) return citations.map(() => undefined);
   const counts = new Map<string, number>();
   return citations.map((citation) => {
-    const identity = citationKey(citation);
+    const identity = citation.markdownPattern?.source ?? citationKey(citation);
     const ordinal = counts.get(identity) ?? 0;
     counts.set(identity, ordinal + 1);
     return { kind: "section", ...section, ordinal };
