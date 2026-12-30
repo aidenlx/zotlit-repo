@@ -1,17 +1,26 @@
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect } from "vitest";
 
 import { openRdpSession } from "@zotlit/scripts/zotero-rdp";
 
 import { waitFor } from "./obsidian-cli.ts";
+import { e2eResultsDir } from "./results-dir.ts";
 
 const ALLOWED_REQUEST = { "Zotero-Allowed-Request": "1" } as const;
+
+const ZOTERO_REPLY_TIMEOUT_MS = 30_000;
+
+export class ZoteroNoReplyError extends Error {
+  override name = "ZoteroNoReplyError";
+}
 
 export interface ZoteroRequest {
   method?: string;
   headers?: Record<string, string>;
   body?: string;
+  timeoutMs?: number;
 }
 
 export function zoteroFetch(
@@ -19,16 +28,29 @@ export function zoteroFetch(
   path: string,
   request: ZoteroRequest = {},
 ): Promise<Response> {
-  return fetch(new URL(path, baseUrl), {
-    method: request.method ?? "GET",
+  const url = new URL(path, baseUrl);
+  const method = request.method ?? "GET";
+  const timeoutMs = request.timeoutMs ?? ZOTERO_REPLY_TIMEOUT_MS;
+  const noReply = new AbortController();
+  setTimeout(() => {
+    noReply.abort(
+      new ZoteroNoReplyError(
+        `Zotero sent no reply to ${method} ${url.href} within ${timeoutMs} ms`,
+      ),
+    );
+  }, timeoutMs).unref();
+  return fetch(url, {
+    method,
     headers: { ...ALLOWED_REQUEST, ...request.headers },
     ...(request.body === undefined ? {} : { body: request.body }),
+    signal: noReply.signal,
   });
 }
 
 export async function waitForBetterBibtex(
   baseUrl: string,
   timeoutMs = 60_000,
+  requestTimeoutMs?: number,
 ): Promise<void> {
   const body = JSON.stringify({
     jsonrpc: "2.0",
@@ -43,7 +65,13 @@ export async function waitForBetterBibtex(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body,
-    }).catch((error: unknown) => error);
+      ...(requestTimeoutMs === undefined
+        ? {}
+        : { timeoutMs: requestTimeoutMs }),
+    }).catch((error: unknown) => {
+      if (error instanceof ZoteroNoReplyError) throw error;
+      return error;
+    });
     if (reply instanceof Response) {
       if (reply.status === 200) return;
       last = `${reply.status}`;
@@ -141,11 +169,6 @@ export async function quitZotero(
     const at = entry.indexOf("=");
     env[entry.slice(0, at)] = entry.slice(at + 1);
   }
-  const answers = () =>
-    zoteroFetch(baseUrl, "").then(
-      ({ ok }) => ok,
-      () => false,
-    );
   // Zotero gives no answer while it quits.
   await rdp.json(`(() => {
     setTimeout(() => Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit), 1000);
@@ -159,10 +182,51 @@ export async function quitZotero(
     );
   expect(await waitFor(isGone, 80), "Zotero to quit").toBe(true);
   return async () => {
-    spawn(command!, args, { env, detached: true, stdio: "ignore" }).unref();
-    expect(await waitFor(answers, 240), "Zotero to start").toBe(true);
-    await waitForBetterBibtex(baseUrl);
+    await using output = await open(
+      join(e2eResultsDir(), "zotero-restart.log"),
+      "w",
+    );
+    const zotero = spawn(command!, args, {
+      env,
+      detached: true,
+      stdio: ["ignore", output.fd, output.fd],
+    });
+    zotero.unref();
+    let last = "no answer";
+    const answers = () =>
+      zoteroFetch(baseUrl, "").then(
+        ({ ok, status }) => {
+          last = `${status}`;
+          return ok;
+        },
+        (error: unknown) => {
+          if (error instanceof ZoteroNoReplyError) throw error;
+          last = String(error);
+          return false;
+        },
+      );
+    try {
+      if (!(await waitFor(answers, 240))) {
+        throw new Error(`Zotero did not answer GET ${baseUrl} (last: ${last})`);
+      }
+      await waitForBetterBibtex(baseUrl);
+    } catch (error) {
+      throw new Error(
+        `Restarted Zotero, ${await processState(zotero.pid)}: ${String(error)}`,
+        { cause: error },
+      );
+    }
   };
+}
+
+async function processState(pid: number | undefined): Promise<string> {
+  const read = (file: "stat" | "wchan") =>
+    readFile(`/proc/${pid}/${file}`, "utf8").catch(() => null);
+  const [stat, wchan] = await Promise.all([read("stat"), read("wchan")]);
+  const state = stat?.slice(stat.lastIndexOf(")") + 2).split(" ")[0];
+  return state === undefined
+    ? `pid ${pid} gone`
+    : `pid ${pid} state ${state} wchan ${wchan || "-"}`;
 }
 
 export async function resetAuthorizations(rdp: ZoteroRdp): Promise<void> {
