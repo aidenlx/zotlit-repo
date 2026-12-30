@@ -1,19 +1,20 @@
 import type {} from "#__fixtures__/request-budget-reporter.ts";
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber } from "effect";
+import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import type { TestContext } from "vitest";
 import { afterAll, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import type { HttpPortSend } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 import {
   crossOriginFetch,
-  fakeRequestUrl,
+  fakeHttpClient,
   FakeZoteroApi,
 } from "@zotlit/web-library/fake-zotero-api";
 import {
@@ -103,25 +104,25 @@ const preflightedFetch = (api: FakeZoteroApi) => {
   };
 };
 
-const countedSend = (send: HttpPortSend) => {
+const countInFlight = (client: HttpClient.HttpClient) => {
   let inFlight = 0;
   let mostInFlight = 0;
-  const counted: HttpPortSend = async (request) => {
-    inFlight++;
-    mostInFlight = Math.max(mostInFlight, inFlight);
-    try {
-      await new Promise((resolve) => setImmediate(resolve));
-      return await send(request);
-    } finally {
-      inFlight--;
-    }
-  };
-  return { send: counted, mostInFlight: () => mostInFlight };
+  const http = HttpClient.transformResponse(client, (answer) =>
+    Effect.suspend(() => {
+      inFlight++;
+      mostInFlight = Math.max(mostInFlight, inFlight);
+      return Effect.promise(() => nextTurn()).pipe(
+        Effect.andThen(answer),
+        Effect.ensuring(Effect.sync(() => inFlight--)),
+      );
+    }),
+  );
+  return { http, mostInFlight: () => mostInFlight };
 };
 
 const startHost = (
   host: "desktop" | "Mobile",
-  send: HttpPortSend,
+  http: HttpClient.HttpClient,
   key: string,
 ) =>
   Effect.gen(function* () {
@@ -132,7 +133,7 @@ const startHost = (
     const shared = {
       config: webApiConfig(key),
       spawn: channel.spawn,
-      send,
+      http,
       budgetBytes: 64 * 1024 ** 2,
     };
     if (host === "desktop") {
@@ -178,9 +179,9 @@ for (const host of ["desktop", "Mobile"] as const)
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => vi.unstubAllGlobals()),
         );
-        const counted = countRequestsInWaits(fakeRequestUrl(api));
-        const sent = countedSend(counted.send);
-        const reads = yield* startHost(host, sent.send, key);
+        const counted = countRequestsInWaits(fakeHttpClient(api));
+        const sent = countInFlight(counted.http);
+        const reads = yield* startHost(host, sent.http, key);
         for (const sync of SYNCS) {
           if (sync === "changed sync") workload.advance(WORKLOAD);
           if (sync === "rate-limited sync") {

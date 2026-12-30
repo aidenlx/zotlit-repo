@@ -1,6 +1,10 @@
-import { Layer } from "effect";
-import type { HttpClient } from "effect/http";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Layer } from "effect";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientError,
+  HttpClientResponse,
+} from "effect/http";
 
 import { regex } from "@zotlit/config/regex";
 
@@ -46,28 +50,27 @@ export function layerWebApiFetch(
   );
 }
 
-export function fakeRequestUrl(api: {
+export function fakeHttpClient(api: {
   handle(request: Request): Promise<Response>;
-}): (request: {
-  readonly url: string;
-  readonly method: string;
-  readonly headers: Record<string, string>;
-  readonly body?: string | ArrayBuffer;
-}) => Promise<{
-  status: number;
-  headers: Record<string, string>;
-  arrayBuffer: ArrayBuffer;
-}> {
-  return async ({ url, method, headers, body }) => {
-    const response = await api.handle(
-      new Request(url, { method, headers, body }),
-    );
-    return {
-      status: response.status,
-      headers: Object.fromEntries(response.headers),
-      arrayBuffer: await response.arrayBuffer(),
-    };
-  };
+}): HttpClient.HttpClient {
+  return HttpClient.make((request, url) =>
+    Effect.tryPromise({
+      try: async () =>
+        HttpClientResponse.fromWeb(
+          request,
+          await api.handle(
+            new Request(url, {
+              method: request.method,
+              headers: request.headers,
+            }),
+          ),
+        ),
+      catch: (cause) =>
+        new HttpClientError.HttpClientError({
+          reason: new HttpClientError.TransportError({ request, cause }),
+        }),
+    }),
+  );
 }
 
 const SAFELISTED_RESPONSE_HEADERS = [

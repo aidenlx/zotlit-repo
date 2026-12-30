@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import type { PackDevicePorts } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
+import { fakeHttpClient } from "@zotlit/web-library/fake-zotero-api";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 
 import {
@@ -66,7 +66,7 @@ describe("ZoteroReadsWebWorker", () => {
           config: floorConfig(scenario.key, "https://api.zotero.test"),
           storage: "memory",
           spawn: (url) => floorWorker(url, floorOf(), scenario.api),
-          send: fakeRequestUrl(scenario.api),
+          http: fakeHttpClient(scenario.api),
         });
         yield* reads.Refresh();
         return yield* reads.Libraries({});
@@ -80,7 +80,7 @@ describe("ZoteroReadsWebWorker", () => {
     return yield* Effect.flip(
       service.start({
         config: floorConfig("unusedkey000000000000000", "http://127.0.0.1:9"),
-        send: fakeRequestUrl({ handle: fetch }),
+        http: fakeHttpClient({ handle: fetch }),
       }),
     );
   });

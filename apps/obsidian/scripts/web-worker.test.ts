@@ -37,7 +37,7 @@ import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
 import { checkLoads } from "@zotlit/scripts/shell/worker-loads";
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
-import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
+import { fakeHttpClient } from "@zotlit/web-library/fake-zotero-api";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import {
   requestLibraryChange,
@@ -255,7 +255,7 @@ describe("the Web Worker root of main.js", () => {
                 config: floorConfig(scenario.key, "https://api.zotero.test"),
                 storage: "memory",
                 spawn: (url) => floorWorker(url, floor, scenario.api),
-                send: fakeRequestUrl(scenario.api),
+                http: fakeHttpClient(scenario.api),
               },
             );
             yield* reads.Refresh();
@@ -484,7 +484,7 @@ describe("the Web Worker root of main.js", () => {
               },
               storage: "memory",
               spawn: (url) => floorWorker(url, floorOf(), { handle: fetch }),
-              send: fakeRequestUrl({ handle: fetch }),
+              http: fakeHttpClient({ handle: fetch }),
             },
           );
           yield* reads.Refresh();
@@ -587,7 +587,7 @@ describe("the Web Worker root of main.js", () => {
                 config: floorConfig(scenario.key, "https://api.zotero.test"),
                 storage: "memory",
                 spawn: (url) => floorWorker(url, floor, scenario.api),
-                send: fakeRequestUrl(scenario.api),
+                http: fakeHttpClient(scenario.api),
               },
             );
             yield* reads.Refresh();
@@ -629,7 +629,7 @@ describe("the Web Worker root of main.js", () => {
                 "http://127.0.0.1:9",
               ),
               spawn: (url) => floorWorker(url, floorOf()),
-              send: fakeRequestUrl({ handle: fetch }),
+              http: fakeHttpClient({ handle: fetch }),
             },
           ).pipe(Effect.flatMap((client) => Effect.flip(client.Libraries({})))),
         );
@@ -667,7 +667,7 @@ describe("the Web Worker root of main.js", () => {
                 "http://127.0.0.1:9",
               ),
               spawn: (url) => floorWorker(url, floor),
-              send: fakeRequestUrl({ handle: fetch }),
+              http: fakeHttpClient({ handle: fetch }),
             },
           ).pipe(Effect.flatMap((client) => Effect.flip(client.Libraries({})))),
         );
@@ -712,7 +712,7 @@ describe("the Web Worker root of main.js", () => {
               {
                 config: floorConfig(scenario.key, "https://api.zotero.test"),
                 spawn: (url) => floorWorker(url, floor, scenario.api),
-                send: fakeRequestUrl(scenario.api),
+                http: fakeHttpClient(scenario.api),
               },
             );
             const exit = yield* Effect.exit(reads.Libraries({}));

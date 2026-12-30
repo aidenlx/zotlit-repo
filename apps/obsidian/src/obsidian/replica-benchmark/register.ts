@@ -1,6 +1,7 @@
 import type { Plugin } from "obsidian";
 import { requestUrl } from "obsidian";
 
+import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/development/messages.ts";
@@ -54,6 +55,7 @@ export function registerReplicaBenchmark(
     signal,
     bridge,
     requestUrl,
+    http: requestUrlHttpClient(),
     adapter: plugin.app.vault.adapter,
     dir: `${pluginDir}/replica-benchmark`,
     notice: (text: string) => new BaseNotice(text),

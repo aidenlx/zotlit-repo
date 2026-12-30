@@ -1,5 +1,5 @@
 import { Effect, Layer, Stream } from "effect";
-import { requestUrl } from "obsidian";
+import { HttpClient } from "effect/http";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -32,13 +32,14 @@ export const layerWebReplicaRoot = Layer.effect(
   Effect.gen(function* () {
     const app = yield* ObsidianApp;
     const worker = yield* ZoteroReadsWebWorker;
+    const http = yield* HttpClient.HttpClient;
     const replicaDirectoryOf = Effect.map(
       Effect.promise(() => import("@zotlit/zotero-reads/client/web-worker.ts")),
       ({ replicaDirectory }) => replicaDirectory,
     );
     return ReplicaRoot.of({
       startWeb: Effect.fn("ReplicaRoot.startWeb")(function* (config) {
-        return yield* worker.start({ config, send: requestUrl }).pipe(
+        return yield* worker.start({ config, http }).pipe(
           Effect.map((client): WebStart => ({ kind: "ready", client })),
           Effect.catchTags({
             RequiredPackDamaged: () =>
@@ -80,6 +81,7 @@ export const sharedPorts = Effect.fn("LibrarySource.sharedPorts")(function* (
 ) {
   const app = yield* ObsidianApp;
   const workspace = yield* Workspace;
+  const http = yield* HttpClient.HttpClient;
   return {
     systemLanguage,
     onReadRefused: readRefusalNotice(),
@@ -94,9 +96,14 @@ export const sharedPorts = Effect.fn("LibrarySource.sharedPorts")(function* (
       ),
     }),
     serverSchemaVersion: (baseUrl) =>
-      readServerSchemaVersion(requestUrl, baseUrl),
+      readServerSchemaVersion(baseUrl).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+      ),
     onlineAccess: {
-      read: (access) => readOnlineAccess(requestUrl, access),
+      read: (access) =>
+        readOnlineAccess(access).pipe(
+          Effect.provideService(HttpClient.HttpClient, http),
+        ),
       openKeySettings: Effect.sync(() => {
         window.open(KEY_SETTINGS_URL);
       }),

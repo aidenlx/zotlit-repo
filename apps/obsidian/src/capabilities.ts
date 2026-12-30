@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Layer } from "effect";
+import { HttpClient } from "effect/http";
 import pandocFilter from "virtual:pandoc-filter";
 import pdfOutlineWorker from "virtual:pdf-outline-worker";
 
@@ -59,6 +60,7 @@ export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
           ResourcePackPlatform,
           FileSystem.FileSystem,
           SearchTokenizer,
+          HttpClient.HttpClient,
         ],
       },
       layerDesktopReplicaRoot,
@@ -73,6 +75,7 @@ export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
           Workspace,
           ReplicaRoot,
           ZoteroFileSource,
+          HttpClient.HttpClient,
         ],
       },
       Layer.unwrap(

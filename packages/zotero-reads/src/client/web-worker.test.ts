@@ -12,6 +12,7 @@ import { TestClock } from "effect/testing";
 import { resolveObjectURL } from "node:buffer";
 
 import { regex } from "@zotlit/config/regex";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import type { StartWebWorkerOptions } from "./web-worker.ts";
 import { replicaDirectory, startWebWorker } from "./web-worker.ts";
@@ -21,8 +22,7 @@ import { WORKER_CLOSED } from "#contract/worker-signal.ts";
 
 const WASM = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
 
-const noRequest: StartWebWorkerOptions["send"] = () =>
-  Promise.reject(new Error("This test sends no Web API request"));
+const noRequest = stubService<StartWebWorkerOptions["http"]>("HttpClient", {});
 
 type HostWorker = ReturnType<NonNullable<StartWebWorkerOptions["spawn"]>>;
 
@@ -76,7 +76,7 @@ describe("startWebWorker", () => {
               logLevel: null,
             },
             storage: "memory",
-            send: noRequest,
+            http: noRequest,
             spawn: (url) => {
               spawnedAt = url;
               return standIn;
@@ -150,7 +150,7 @@ describe("the close of a started Web Worker", () => {
               poolDirectory: "/zotlit/close",
               logLevel: null,
             },
-            send: noRequest,
+            http: noRequest,
             spawn: () => {
               const worker = new ClosingWorker();
               Deferred.doneUnsafe(spawned, Exit.succeed(worker));

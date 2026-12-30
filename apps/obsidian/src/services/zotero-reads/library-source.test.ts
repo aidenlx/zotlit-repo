@@ -21,7 +21,7 @@ import {
 import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
-import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
+import { fakeHttpClient } from "@zotlit/web-library/fake-zotero-api";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 
 import {
@@ -113,7 +113,7 @@ describe("the Zotero language through the online library", () => {
               config,
               storage: "memory",
               spawn: (url) => floorWorker(url, floorOf(), scenario.api),
-              send: fakeRequestUrl(scenario.api),
+              http: fakeHttpClient(scenario.api),
             });
             return { kind: "ready", client } satisfies WebStart;
           }, cannotFail("The floor Worker of this test starts"));

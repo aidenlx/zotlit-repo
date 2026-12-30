@@ -1,5 +1,8 @@
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, request } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -140,6 +143,8 @@ export async function startOnlineLibraryApi(
   second.addKey(keys.secondNoAccess, {});
   const server = await startFakeZoteroServer(main, {
     additionalApis: [second],
+    // ZotLit uses no proxy for a loopback name.
+    host: "0.0.0.0",
   });
   return {
     url: server.url,
@@ -152,6 +157,37 @@ export async function startOnlineLibraryApi(
         ({ method }) => method !== "OPTIONS",
       ),
     [Symbol.asyncDispose]: () => server.close(),
+  };
+}
+
+export interface LocalHttpProxy extends AsyncDisposable {
+  readonly address: string;
+  readonly urls: readonly string[];
+}
+
+export async function startHttpProxy(): Promise<LocalHttpProxy> {
+  const urls: string[] = [];
+  const server = createServer((incoming, outgoing) => {
+    const url = incoming.url!;
+    urls.push(url);
+    const { method, headers } = incoming;
+    const onward = request(url, { method, headers }, (answer) => {
+      outgoing.writeHead(answer.statusCode!, answer.headers);
+      answer.pipe(outgoing);
+    });
+    onward.on("error", () => outgoing.destroy());
+    incoming.pipe(onward);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return {
+    address: `127.0.0.1:${(server.address() as AddressInfo).port}`,
+    urls,
+    [Symbol.asyncDispose]: async () => {
+      server.closeAllConnections();
+      server.close();
+      await once(server, "close");
+    },
   };
 }
 
@@ -325,6 +361,27 @@ export async function pickRowOption(
       );
     },
     { name, value },
+  );
+}
+
+export async function typeInRow(
+  vaultId: string,
+  { name, text }: { name: string; text: string },
+): Promise<void> {
+  await obRun(
+    vaultId,
+    async ({ page }, { name, text }) => {
+      const input = await page.until(`the field of ${name}`, () => {
+        const row = page.settingRow(name);
+        return row?.checkVisibility()
+          ? row.querySelector<HTMLInputElement>("input")
+          : null;
+      });
+      input.value = text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.blur();
+    },
+    { name, text },
   );
 }
 

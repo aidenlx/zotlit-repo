@@ -6,11 +6,11 @@ import type {
 import * as BrowserWorker from "@effect/platform-browser/BrowserWorker";
 import type { Scope } from "effect";
 import { Effect, Layer } from "effect";
+import type { HttpClient } from "effect/http";
 import type { RpcClientError } from "effect/rpc";
 import { RpcClient, RpcWorker } from "effect/rpc";
 
 import { layerHostLogPort } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
-import type { HttpPortSend } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import { layerHostHttpPort } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
@@ -52,7 +52,7 @@ export interface StartWebWorkerOptions {
   readonly budgetBytes?: number;
   readonly storage?: "opfs-sahpool" | "memory";
   readonly spawn?: (url: string) => Worker;
-  readonly send: HttpPortSend;
+  readonly http: HttpClient.HttpClient;
 }
 
 export interface StartReplicaWorkerOptions {
@@ -61,7 +61,7 @@ export interface StartReplicaWorkerOptions {
   readonly replicaFolder: string;
   readonly searchTokenizer: ReplicaWorkerInit["searchTokenizer"];
   readonly spawn?: (url: string) => Worker;
-  readonly send: HttpPortSend;
+  readonly http: HttpClient.HttpClient;
 }
 
 const script = (parts: BlobPart[]) =>
@@ -79,7 +79,7 @@ interface WorkerPorts {
 
 const connectWebApiWorker = Effect.fnUntraced(function* (
   spawn: () => Worker,
-  send: HttpPortSend,
+  http: HttpClient.HttpClient,
   initialMessage: (ports: WorkerPorts) => Layer.Layer<RpcWorker.InitialMessage>,
 ): Effect.fn.Return<
   RpcClient.FromGroup<typeof ZoteroReadsWeb, RpcClientError.RpcClientError>,
@@ -96,7 +96,7 @@ const connectWebApiWorker = Effect.fnUntraced(function* (
         malformedMessage: "Ignored a malformed Zotero reads worker log record",
         category: ["zotero-reads"],
       }),
-      layerHostHttpPort(requests.port1, send, ["zotero-reads"]),
+      layerHostHttpPort(requests.port1, http, ["zotero-reads"]),
     ),
   );
   const protocol = yield* Layer.build(
@@ -132,7 +132,7 @@ export const startWebWorker = Effect.fnUntraced(function* (
     budgetBytes = workerMemoryBudgetBytes(),
     storage = "opfs-sahpool",
     spawn = (url) => new Worker(url, { name: WEB_WORKER_NAME }),
-    send,
+    http,
   }: StartWebWorkerOptions,
 ) {
   const floor = yield* script([ready.code.floor]);
@@ -142,7 +142,7 @@ export const startWebWorker = Effect.fnUntraced(function* (
   ]);
   return yield* connectWebApiWorker(
     () => spawn(url),
-    send,
+    http,
     (ports) =>
       RpcWorker.layerInitialMessage(
         WebWorkerInitSchema,
@@ -166,13 +166,13 @@ export const startReplicaWorker = Effect.fnUntraced(function* (
     replicaFolder,
     searchTokenizer,
     spawn = (url) => new Worker(url, { name: REPLICA_WORKER }),
-    send,
+    http,
   }: StartReplicaWorkerOptions,
 ) {
   const url = yield* script([source]);
   return yield* connectWebApiWorker(
     () => spawn(url),
-    send,
+    http,
     (ports) =>
       RpcWorker.layerInitialMessage(
         ReplicaWorkerInitSchema,

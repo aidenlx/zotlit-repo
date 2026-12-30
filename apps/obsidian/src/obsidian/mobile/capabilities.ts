@@ -1,4 +1,5 @@
 import { Effect, Layer } from "effect";
+import { HttpClient } from "effect/http";
 import attachmentStoreWorker from "virtual:attachment-store-worker";
 
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
@@ -72,7 +73,7 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       "ReplicaRoot",
       {
         provides: [ReplicaRoot],
-        requires: [ZoteroReadsWebWorker],
+        requires: [ZoteroReadsWebWorker, HttpClient.HttpClient],
       },
       layerWebReplicaRoot,
     ),
@@ -80,7 +81,13 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       "LibrarySource",
       {
         provides: [LibrarySource],
-        requires: [AccountZotero, ResourcePackPlatform, Workspace, ReplicaRoot],
+        requires: [
+          AccountZotero,
+          ResourcePackPlatform,
+          Workspace,
+          ReplicaRoot,
+          HttpClient.HttpClient,
+        ],
       },
       Layer.unwrap(
         Effect.map(mobileLibrarySourcePorts, (ports) =>

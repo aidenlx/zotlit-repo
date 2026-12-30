@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
+import { fakeHttpClient } from "@zotlit/web-library/fake-zotero-api";
 
 import { serveZoteroReadsReplica } from "./serve-replica.ts";
 
@@ -34,7 +34,7 @@ const startReads = (
       replicaFolder,
       searchTokenizer: null,
       spawn: channel.spawn,
-      send: fakeRequestUrl(api.api),
+      http: fakeHttpClient(api.api),
       budgetBytes,
     });
   });

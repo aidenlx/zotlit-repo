@@ -1,18 +1,17 @@
 import { it } from "@effect/vitest";
-import { Effect, FileSystem, Layer } from "effect";
+import { Context, Effect, FileSystem, Layer } from "effect";
+import { HttpClient } from "effect/http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { requestUrl } from "obsidian";
 import { afterAll, assert, beforeEach, describe, expect, vi } from "vitest";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import type { HttpPortSend } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
+import { fakeHttpClient } from "@zotlit/web-library/fake-zotero-api";
 import type { WebApiFetch } from "@zotlit/web-library/fake-zotero-api";
 import {
   countRequestsInWaits,
@@ -39,10 +38,6 @@ import {
 import { floorWasm } from "#scripts/__fixtures__/floor-worker.ts";
 import { engineDevice } from "#scripts/__fixtures__/pack-pins.ts";
 
-vi.mock("obsidian", async (load) => ({
-  ...(await load<typeof import("obsidian")>()),
-  requestUrl: vi.fn(),
-}));
 vi.mock("virtual:zotero-reads-worker", () => ({
   default: { kind: "inline", text: "" },
 }));
@@ -56,7 +51,6 @@ afterAll(() => rmSync(folders, { recursive: true, force: true }));
 
 beforeEach(() => () => vi.unstubAllGlobals());
 
-const send: HttpPortSend = requestUrl;
 const decodeFetch = globalThis.fetch;
 
 const queryJobs = stubService<QueryJobRunner>("QueryJobRunner", {});
@@ -133,13 +127,12 @@ describe.each(HOSTS)(
         budget: rateLimitedRequests,
       },
     ])(
-      "sends the Web API requests of $sync through Obsidian's requestUrl, as many as its budget, none in a wait, and none through fetch",
+      "sends the Web API requests of $sync through the HttpClient of the host, as many as its budget, none in a wait, and none through fetch",
       ({ rateLimited, budget }) =>
         Effect.gen(function* () {
           const seeded = seededApi(SEED, { userID: 42, username: "reader" });
           if (rateLimited) rateLimitNextSync(seeded.api);
-          const counted = countRequestsInWaits(fakeRequestUrl(seeded.api));
-          vi.mocked(send).mockImplementation(counted.send);
+          const counted = countRequestsInWaits(fakeHttpClient(seeded.api));
           const fetched: string[] = [];
           vi.stubGlobal(
             "fetch",
@@ -155,7 +148,13 @@ describe.each(HOSTS)(
           vi.stubGlobal("Worker", function Worker() {
             return channel.spawn();
           });
-          const replicaRoot = yield* ReplicaRoot;
+          const host = yield* Layer.build(
+            root.pipe(
+              Layer.provide(hostServices),
+              Layer.provide(Layer.succeed(HttpClient.HttpClient, counted.http)),
+            ),
+          );
+          const replicaRoot = Context.get(host, ReplicaRoot);
           const started = yield* replicaRoot.startWeb(
             webApiConfig(seeded.key, {
               poolDirectory: mkdtempSync(join(folders, "vault-")),
@@ -168,25 +167,11 @@ describe.each(HOSTS)(
           const status = yield* started.client.SyncStatus();
           expect(status.problem).toBeNull();
           expect(
-            byMethod(
-              vi
-                .mocked(send)
-                .mock.calls.map(([request]) =>
-                  typeof request === "string"
-                    ? "GET"
-                    : (request.method ?? "GET"),
-                ),
-            ),
-          ).toEqual(budget);
-          expect(
             byMethod(seeded.api.requests.map((request) => request.method)),
           ).toEqual(budget);
           expect(counted.inWaits()).toBe(0);
           expect(fetched).toEqual([]);
-        }).pipe(
-          Effect.provide(root.pipe(Layer.provide(hostServices))),
-          Effect.scoped,
-        ),
+        }).pipe(Effect.scoped),
       30_000,
     );
   },

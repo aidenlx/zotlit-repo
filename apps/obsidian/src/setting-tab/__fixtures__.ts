@@ -34,6 +34,7 @@ import { settingTabHarness } from "@zotlit/plugin-services/__fixtures__/setting-
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+import { ProxySetting } from "@zotlit/plugin-services/desktop/proxy/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
@@ -128,6 +129,7 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(ItemLookup)({}),
   Layer.mock(PackGate)({}),
   Layer.mock(SearchTokenizer)({}),
+  Layer.mock(ProxySetting)({}),
   Layer.mock(AttachmentImport)({}),
   Layer.mock(Customize)({}),
   Layer.mock(TemplateWorkbenchLauncher)({}),

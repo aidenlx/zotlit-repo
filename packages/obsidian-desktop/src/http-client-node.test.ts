@@ -1,18 +1,33 @@
 import { Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
 import type { HttpClientError, HttpMethod } from "effect/http";
-import { HttpBody, HttpClientRequest } from "effect/http";
+import { HttpBody, HttpClient, HttpClientRequest } from "effect/http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { gzipSync } from "node:zlib";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
+import { fakeFetchClient } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
 import { runtimeServices } from "@zotlit/plugin-kernel/effect-services.ts";
-import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
+import {
+  layerZoteroHttp,
+  ZoteroHttp,
+} from "@zotlit/plugin-kernel/zotero-http.ts";
 
-import { layerZoteroHttpNode } from "./zotero-http-node.ts";
+import { layerNodeHttpClient } from "./http-client-node.ts";
+import type { ProxyChoice } from "./proxy.ts";
+
+const NO_PORT = "127.0.0.1:9";
 
 const runtime = ManagedRuntime.make(
-  layerZoteroHttpNode.pipe(
+  layerZoteroHttp.pipe(
+    Layer.provide(
+      layerNodeHttpClient({
+        proxy: Effect.succeed("system"),
+        resolveProxy: async () => `PROXY ${NO_PORT}`,
+        requestUrl: fakeFetchClient(() => Promise.reject(new Error("unused"))),
+      }),
+    ),
     Layer.provideMerge(Layer.succeedContext(runtimeServices)),
   ),
 );
@@ -219,6 +234,29 @@ describe("ZoteroHttp over node:http", () => {
     );
   });
 
+  it("asks for gzip and gives the body unpacked", async () => {
+    const packed = gzipSync('[{"key":"ABCD2345"}]');
+    await using server = await serve((request, response) => {
+      if (request.headers["accept-encoding"] !== "gzip")
+        return void response.writeHead(406).end();
+      response
+        .writeHead(200, {
+          "Content-Encoding": "gzip",
+          "Content-Length": packed.length,
+          "Last-Modified-Version": "7",
+        })
+        .end(packed);
+    });
+
+    const response = await send(server.origin);
+
+    expect(response.text).toBe('[{"key":"ABCD2345"}]');
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      "last-modified-version": "7",
+    });
+    expect(response.headers.has("content-encoding")).toBe(false);
+  });
+
   it("answers a 204 with an empty body", async () => {
     await using server = await serve((_, response) => {
       response.writeHead(204).end();
@@ -296,5 +334,85 @@ describe("ZoteroHttp over node:http", () => {
 
     expect(Exit.hasInterrupts(exit)).toBe(true);
     expect(reached).toBe(false);
+  });
+});
+
+describe("the way of a request", () => {
+  const REMOTE = "http://zotero.example/items";
+
+  const textOf = (
+    url: string,
+    { proxy, system }: { readonly proxy: ProxyChoice; readonly system: string },
+  ) =>
+    Effect.runPromise(
+      Effect.flatMap(
+        Effect.flatMap(HttpClient.HttpClient, (client) => client.get(url)),
+        (response) => response.text,
+      ).pipe(
+        Effect.provide(
+          layerNodeHttpClient({
+            proxy: Effect.succeed(proxy),
+            resolveProxy: async () => system,
+            requestUrl: fakeFetchClient(async () => new Response("requestUrl")),
+          }),
+        ),
+      ),
+    );
+
+  const echo = () =>
+    serve((request, response) => {
+      response.end(`node ${request.url}`);
+    });
+
+  it("goes through the system proxy", async () => {
+    await using proxy = await echo();
+    const system = `PROXY ${new URL(proxy.origin).host}`;
+
+    expect(await textOf(REMOTE, { proxy: "system", system })).toBe(
+      `node ${REMOTE}`,
+    );
+  });
+
+  it.each(["SOCKS5 127.0.0.1:9", `PROXY ${NO_PORT};DIRECT`])(
+    "goes through requestUrl when the system answers %s",
+    async (system) => {
+      expect(await textOf(REMOTE, { proxy: "system", system })).toBe(
+        "requestUrl",
+      );
+    },
+  );
+
+  it("goes through the proxy that the user typed, not through the one of the system", async () => {
+    await using proxy = await echo();
+
+    expect(
+      await textOf(REMOTE, {
+        proxy: { origin: proxy.origin },
+        system: `PROXY ${NO_PORT}`,
+      }),
+    ).toBe(`node ${REMOTE}`);
+  });
+
+  it("goes straight to the server when the user turned the proxy off", async () => {
+    await using server = await echo();
+    const outsideLoopback = `${server.origin.replace("127.0.0.1", "0.0.0.0")}/items`;
+
+    expect(
+      await textOf(outsideLoopback, {
+        proxy: "none",
+        system: `PROXY ${NO_PORT}`,
+      }),
+    ).toBe("node /items");
+  });
+
+  it("goes straight to a server on this computer with a typed proxy", async () => {
+    await using server = await echo();
+
+    expect(
+      await textOf(`${server.origin}/items`, {
+        proxy: { origin: `http://${NO_PORT}` },
+        system: "DIRECT",
+      }),
+    ).toBe("node /items");
   });
 });

@@ -7,7 +7,7 @@ import { describe, expect } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
-import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
+import { fakeHttpClient } from "@zotlit/web-library/fake-zotero-api";
 
 import { startWebWorker } from "./web-worker.ts";
 
@@ -37,7 +37,7 @@ const startReads = (api: ReturnType<typeof seededApi>, budgetBytes?: number) =>
         config: webApiConfig(api.key),
         storage: "memory",
         spawn: channel.spawn,
-        send: fakeRequestUrl(api.api),
+        http: fakeHttpClient(api.api),
         budgetBytes,
       },
     );
