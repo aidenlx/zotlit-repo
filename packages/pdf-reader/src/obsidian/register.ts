@@ -27,7 +27,7 @@ import type {
   SourceResolver,
 } from "@zotlit/reader-api";
 
-import { createPdfEngine, englishStrings } from "#/core/index.ts";
+import { createPdfEngine, englishT } from "#/core/index.ts";
 import { pdfjsBuild } from "#/generated/pdfjs-build.ts";
 import { makeReaderApi } from "#/obsidian/api.ts";
 import { PdfEmbed } from "#/obsidian/embed.ts";
@@ -84,12 +84,6 @@ export interface PdfReaderRegistration {
   addressLinks(address: LinkAddress): () => void;
   readonly api: ReaderApi;
 }
-
-const englishT: ReaderHost["t"] = (key, vars = {}) =>
-  Object.entries(vars).reduce<string>(
-    (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
-    englishStrings[key],
-  );
 
 export function registerPdfReader(
   plugin: Plugin,

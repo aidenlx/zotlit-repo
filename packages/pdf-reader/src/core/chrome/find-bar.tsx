@@ -25,18 +25,12 @@ let panels = 0;
 function countText(host: ReaderHost, find: FindState): string {
   const t = (...args: Parameters<ReaderHost["t"]>) => host.t(...args);
   if (find.phase === "not-found") return t("pdf_reader_find_not_found");
-  const { result } = find;
-  if (!result) return "";
-  if (result.capped) {
-    return t("pdf_reader_find_count_capped", {
-      current: result.current,
-      total: result.total,
-    });
-  }
-  return t(
-    result.total === 1 ? "pdf_reader_find_count_one" : "pdf_reader_find_count",
-    { current: result.current, total: result.total },
-  );
+  if (!find.result) return "";
+  const { current, total, capped } = find.result;
+  return t(capped ? "pdf_reader_find_count_capped" : "pdf_reader_find_count", {
+    current,
+    total,
+  });
 }
 
 export function FindBar(): JSX.Element {

@@ -261,9 +261,8 @@ root and for the places of the shell.
 - The text of the reader is the `pdf_reader_*` keys of `messages/`, read with
   `host.t`. A message with a count may have plural variants in its one key.
 
-**Held by:** the type `ReaderStringKey` for the keys, and review for the
-labels. Plural variants are planned with
-`build(pdf-reader): let a reader message have plural variants`.
+**Held by:** the type `ReaderStringKey` for the keys, `build/gen-strings.ts`
+for the form of a plural message, and review for the labels.
 
 ## Performance
 
