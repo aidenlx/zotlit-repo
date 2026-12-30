@@ -165,7 +165,7 @@ async function installUrlProbe(vaultId: string): Promise<void> {
           return url;
         };
         URL.revokeObjectURL = (url) => {
-          if (images.delete(url)) state.revoked.push(url);
+          if (images.has(url)) state.revoked.push(url);
           return revoke(url);
         };
         helpers.scratch.__zotlitExcerptUrlProbe = state;
