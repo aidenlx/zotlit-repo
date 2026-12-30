@@ -15,6 +15,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
+import { refusedClone } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import { ZOTERO_DB_READ_PARENT_DIRNAME } from "@zotlit/plugin-kernel/constants.ts";
 import { nodeFileSystemCall } from "@zotlit/plugin-kernel/errno.ts";
@@ -126,6 +127,9 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+const prepareCopy = (options: { owner?: string } = {}) =>
+  prepareRead("copy", source, { clone: refusedClone, ...options });
+
 function onAnotherVolume(): void {
   otherVolume.path = dirname(source);
 }
@@ -158,26 +162,24 @@ describe("prepareRead placement", () => {
     const diverted = join(dir, ZOTERO_DB_READ_PARENT_DIRNAME);
     onAnotherVolume();
 
-    await inspectPrepared(prepareRead("copy", source), (prepared) =>
+    await inspectPrepared(prepareCopy(), (prepared) =>
       expect(dirname(dirname(prepared.path))).toBe(diverted),
     );
   });
 
   it("creates the snapshot in the temp folder for a database on its volume", async () => {
-    await inspectPrepared(prepareRead("copy", source), (prepared) =>
+    await inspectPrepared(prepareCopy(), (prepared) =>
       expect(dirname(dirname(prepared.path))).toBe(tmpdir()),
     );
   });
 
   it("names the snapshot dir with this process and the owner it is given", async () => {
-    await inspectPrepared(
-      prepareRead("copy", source, { owner: "0123456789ab" }),
-      (prepared) =>
-        expect(basename(dirname(prepared.path))).toMatch(
-          regex(
-            `^zotlit-db-${RegExp.escape(String(process.pid))}-0123456789ab-[^-]+$`,
-          ),
+    await inspectPrepared(prepareCopy({ owner: "0123456789ab" }), (prepared) =>
+      expect(basename(dirname(prepared.path))).toMatch(
+        regex(
+          `^zotlit-db-${RegExp.escape(String(process.pid))}-0123456789ab-[^-]+$`,
         ),
+      ),
     );
   });
 
@@ -185,9 +187,7 @@ describe("prepareRead placement", () => {
     onAnotherVolume();
     await rm(source);
 
-    await expect(
-      runPrepared(prepareRead("copy", source)),
-    ).rejects.toMatchObject({
+    await expect(runPrepared(prepareCopy())).rejects.toMatchObject({
       _tag: "DbUnavailable",
       message: stringContaining("ENOENT"),
     });
@@ -205,7 +205,7 @@ describe("prepareRead placement", () => {
       await real(from, to, mode);
     };
 
-    await inspectPrepared(prepareRead("copy", source), (prepared) =>
+    await inspectPrepared(prepareCopy(), (prepared) =>
       expect(dirname(dirname(prepared.path))).toBe(tmpdir()),
     );
   });
@@ -215,7 +215,7 @@ describe("prepareRead placement", () => {
     onAnotherVolume();
     mkdirFault.path = preferred;
 
-    await inspectPrepared(prepareRead("copy", source), (prepared) =>
+    await inspectPrepared(prepareCopy(), (prepared) =>
       expect(dirname(dirname(prepared.path))).toBe(tmpdir()),
     );
   });
@@ -237,7 +237,7 @@ describe("prepareRead consistency guard", () => {
     }
     await expect(
       runPrepared(
-        Effect.flatMap(prepareRead("copy", source), (prepared) =>
+        Effect.flatMap(prepareCopy(), (prepared) =>
           checkClone(prepared, verifySnapshotInProcess),
         ),
       ),
@@ -263,7 +263,7 @@ describe("prepareRead consistency guard", () => {
     expect(journal.subarray(0, journalMagic.byteLength)).not.toEqual(
       journalMagic,
     );
-    await inspectPrepared(prepareRead("copy", source), (prepared) => {
+    await inspectPrepared(prepareCopy(), (prepared) => {
       using clone = new DatabaseSync(prepared.path, { readOnly: true });
       expect(clone.prepare("SELECT value FROM entries").get()).toEqual({
         value: "committed",
@@ -282,7 +282,7 @@ describe("prepareRead consistency guard", () => {
       }
     };
 
-    await inspectPrepared(prepareRead("copy", source), (prepared) => {
+    await inspectPrepared(prepareCopy(), (prepared) => {
       using clone = new DatabaseSync(prepared.path, { readOnly: true });
       expect(corrupted).toBe(true);
       expect(clone.prepare("PRAGMA integrity_check").get()).toEqual({
@@ -313,7 +313,7 @@ describe("prepareRead consistency guard", () => {
       if (call === 2) sqlite.exec("ROLLBACK");
     };
 
-    await inspectPrepared(prepareRead("copy", source), (prepared) => {
+    await inspectPrepared(prepareCopy(), (prepared) => {
       using clone = new DatabaseSync(prepared.path, { readOnly: true });
       expect(statSignal.calls).toBeGreaterThanOrEqual(2);
       expect(clone.prepare("SELECT value FROM entries").get()).toEqual({
@@ -341,7 +341,7 @@ describe("prepareRead consistency guard", () => {
       if (call === 4) sqlite.exec("ROLLBACK");
     };
 
-    await inspectPrepared(prepareRead("copy", source), (prepared) => {
+    await inspectPrepared(prepareCopy(), (prepared) => {
       using clone = new DatabaseSync(prepared.path, { readOnly: true });
       expect(statSignal.calls).toBeGreaterThanOrEqual(4);
       expect(clone.prepare("SELECT value FROM entries").get()).toEqual({
@@ -368,7 +368,7 @@ describe("prepareRead consistency guard", () => {
       }
     };
 
-    await inspectPrepared(prepareRead("copy", source), (prepared) => {
+    await inspectPrepared(prepareCopy(), (prepared) => {
       using clone = new DatabaseSync(prepared.path, { readOnly: true });
       expect(clone.prepare("SELECT value FROM entries").get()).toEqual({
         value: "two",
@@ -397,7 +397,7 @@ describe("prepareRead consistency guard", () => {
       }
     };
 
-    await inspectPrepared(prepareRead("copy", source), (prepared) => {
+    await inspectPrepared(prepareCopy(), (prepared) => {
       using clone = new DatabaseSync(prepared.path, { readOnly: true });
       expect(commitInjected).toBe(true);
       expect(clone.prepare("SELECT value FROM entries").get()).toEqual({
@@ -425,7 +425,7 @@ describe("prepareRead consistency guard", () => {
       }
     };
 
-    await inspectPrepared(prepareRead("copy", source), (prepared) => {
+    await inspectPrepared(prepareCopy(), (prepared) => {
       using clone = new DatabaseSync(prepared.path, { readOnly: true });
       expect(clone.prepare("SELECT value FROM entries").get()).toEqual({
         value: "two",
@@ -456,7 +456,7 @@ describe("prepareRead consistency guard", () => {
       }
     };
 
-    await inspectPrepared(prepareRead("copy", source), (prepared) => {
+    await inspectPrepared(prepareCopy(), (prepared) => {
       using clone = new DatabaseSync(prepared.path, { readOnly: true });
       expect(clone.prepare("SELECT value FROM entries").get()).toEqual({
         value: "two",
@@ -479,19 +479,16 @@ describe("prepareRead consistency guard", () => {
       wal: await readFile(`${source}-wal`),
     };
 
-    const after = await inspectPrepared(
-      prepareRead("copy", source),
-      (prepared) => {
-        using clone = new DatabaseSync(prepared.path, { readOnly: true });
-        expect(clone.prepare("SELECT value FROM entries").get()).toEqual({
-          value: "committed in WAL",
-        });
-        return {
-          main: readFile(source),
-          wal: readFile(`${source}-wal`),
-        };
-      },
-    );
+    const after = await inspectPrepared(prepareCopy(), (prepared) => {
+      using clone = new DatabaseSync(prepared.path, { readOnly: true });
+      expect(clone.prepare("SELECT value FROM entries").get()).toEqual({
+        value: "committed in WAL",
+      });
+      return {
+        main: readFile(source),
+        wal: readFile(`${source}-wal`),
+      };
+    });
     expect({
       main: await after.main,
       wal: await after.wal,

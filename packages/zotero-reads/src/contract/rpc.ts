@@ -26,6 +26,7 @@ import type {
   ZoteroDatabaseIdentity,
 } from "@zotlit/db";
 import type { AnnotationPositionRaw } from "@zotlit/db";
+import { NativeAddonStatusSchema } from "@zotlit/plugin-kernel/worker/native-addon-status.ts";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
 import type { LogicalPage } from "@zotlit/shared/document-view";
 import { Count, Md5 } from "@zotlit/zotero-api/object";
@@ -496,6 +497,7 @@ export const WorkerInitSchema = Schema.Struct({
   ...FileReadsConfigSchema.fields,
   snapshotOwner: Schema.String,
   deferOpen: Schema.Boolean,
+  nativeAddon: NativeAddonStatusSchema,
   logs: Transferable.MessagePort,
 });
 

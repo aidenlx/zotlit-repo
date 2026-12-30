@@ -32,6 +32,10 @@ import {
 import { layerLocalServer } from "@zotlit/plugin-services/desktop/local-server/layer.ts";
 import { openLogFileItem } from "@zotlit/plugin-services/desktop/log/open-file.ts";
 import {
+  layerNativeAddon,
+  NativeAddon,
+} from "@zotlit/plugin-services/desktop/native-addon/service.ts";
+import {
   layerProxySetting,
   ProxySetting,
 } from "@zotlit/plugin-services/desktop/proxy/service.ts";
@@ -128,6 +132,14 @@ export const desktopPlatform = defineFeature({
       layerSearchTokenizer,
     ),
     serviceGroup(
+      "NativeAddon",
+      {
+        provides: [NativeAddon],
+        requires: [ResourcePackPlatform, FileSystem.FileSystem],
+      },
+      layerNativeAddon,
+    ),
+    serviceGroup(
       "SearchComponent",
       {
         provides: [SearchComponent],
@@ -139,7 +151,13 @@ export const desktopPlatform = defineFeature({
       "AttachmentImport",
       {
         provides: [AttachmentImport],
-        requires: [FileSystem.FileSystem, VaultDisk, ZoteroPref, LibrarySource],
+        requires: [
+          FileSystem.FileSystem,
+          VaultDisk,
+          ZoteroPref,
+          LibrarySource,
+          NativeAddon,
+        ],
       },
       layerAttachmentImport,
     ),

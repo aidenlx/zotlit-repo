@@ -11,6 +11,7 @@ import { afterAll } from "vitest";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import type { SearchKind } from "@zotlit/item-query";
 import { SEARCH_KINDS } from "@zotlit/item-query";
+import { cloneByCopy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
 import type { Connection } from "./connection.ts";
@@ -83,7 +84,7 @@ const SOURCES: readonly UnitSource[] = [
       const config = localFile();
       return {
         itemSearch: layerLocalItemSearch(config),
-        connection: layerSource({ initial: config }).pipe(
+        connection: layerSource({ clone: cloneByCopy, initial: config }).pipe(
           Layer.provideMerge(NodeFileSystem.layer),
         ),
       };

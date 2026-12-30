@@ -26,7 +26,9 @@ import {
   Workspace,
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
+import type { NativeAddonStatus } from "@zotlit/plugin-kernel/worker/native-addon-status.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { NativeAddon } from "@zotlit/plugin-services/desktop/native-addon/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
 import {
@@ -211,9 +213,15 @@ const workerFixture = Effect.fn("workerFixture")(function* () {
   };
 });
 
-const layerWindow = Layer.merge(
+const NATIVE_ADDON: NativeAddonStatus = {
+  kind: "failed",
+  detail: "not on this device",
+};
+
+const layerWindow = Layer.mergeAll(
   layerBuiltGraph,
   layerDeviceStorageFrom(new MemoryDeviceStorage()),
+  Layer.mock(NativeAddon, { status: Effect.succeed(NATIVE_ADDON) }),
 );
 
 const noSearchTokenizer = SearchTokenizer.of({
@@ -255,6 +263,7 @@ it.effect("starts the worker with the loaded folders of the profile", () =>
       databasePath: dbPath("/research-data"),
       baseAttachmentPath: "/papers",
       deferOpen: true,
+      nativeAddon: NATIVE_ADDON,
     });
     worker.host.layoutReady();
     yield* Queue.take(worker.refreshed);

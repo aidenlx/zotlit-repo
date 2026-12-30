@@ -26,6 +26,7 @@ import { writePendingSearchRecords } from "@zotlit/db/__fixtures__/internals";
 import { computeLastActivity } from "@zotlit/db/__fixtures__/library-reads";
 import { connectClient } from "@zotlit/db/client/node";
 import { followLocalSearchIndex } from "@zotlit/db/search";
+import { cloneByCopy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
@@ -199,7 +200,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         ),
       ).pipe(
         Layer.provide(
-          layerSource({ initial: LOCAL }).pipe(
+          layerSource({ clone: cloneByCopy, initial: LOCAL }).pipe(
             Layer.provideMerge(NodeFileSystem.layer),
           ),
         ),
@@ -308,7 +309,7 @@ const CHILD_SOURCES: readonly (readonly [
     "the local Zotero database",
     FIXTURE_LIBRARY === null,
     () =>
-      layerSource({ initial: CHILD_FILE }).pipe(
+      layerSource({ clone: cloneByCopy, initial: CHILD_FILE }).pipe(
         Layer.provideMerge(NodeFileSystem.layer),
       ),
     layerLocalItemSearch(CHILD_FILE),

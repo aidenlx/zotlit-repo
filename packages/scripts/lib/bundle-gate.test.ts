@@ -423,6 +423,19 @@ describe("checkRequires", () => {
   });
 });
 
+describe("checkRequires on a system command", () => {
+  it.each([
+    ["main.js", RUNTIMES.desktopRenderer],
+    ["worker.js", RUNTIMES.desktopWorker],
+  ])("fails %s that can run one", (file, runtime) => {
+    expect(
+      checkRequires(file, 'require("node:child_process")', runtime).failures,
+    ).toEqual([
+      `${file} requires "node:child_process", and ZotLit runs no system command`,
+    ]);
+  });
+});
+
 describe("checkRequires reads the calls of the code", () => {
   it("skips a require call in a string, and reads one with a comment before its arguments", () => {
     expect(

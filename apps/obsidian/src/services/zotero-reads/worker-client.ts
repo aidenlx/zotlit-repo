@@ -13,6 +13,7 @@ import {
   pdfTextPath,
   replicaFolder,
 } from "@zotlit/plugin-services/desktop/library-source/stored-replica.ts";
+import { NativeAddon } from "@zotlit/plugin-services/desktop/native-addon/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { requiredEntry } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
@@ -116,6 +117,7 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const workspace = yield* Workspace;
   const fs = yield* FileSystem.FileSystem;
   const tokenizer = yield* SearchTokenizer;
+  const nativeAddon = yield* (yield* NativeAddon).status;
   yield* forkAfterGraph(reapReadClones());
   const searchIndexOf = Effect.fnUntraced(function* (
     library: SearchTokenizerFile,
@@ -154,6 +156,7 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const reads = yield* makeWorkerReads(
     Effect.flatMap(source, ({ bytes }) =>
       connectWorker(bytes, Ref.get(config), {
+        nativeAddon,
         reapSnapshots: reapWorkerSnapshots,
         deferOpen: Ref.modify(opening, (state) =>
           state === "ready" ? [false, state] : [true, "held" as const],

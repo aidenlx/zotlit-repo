@@ -1,29 +1,23 @@
+import type { ConfiguredReadMode } from "#contract/rpc.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Effect } from "effect";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-vi.mock("@zotlit/obsidian-desktop/reflink.ts", async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import("@zotlit/obsidian-desktop/reflink.ts")
-    >();
-  return {
-    ...actual,
-    reflink: vi.fn(async () => {
-      throw actual.ReflinkUnsupportedError.make();
-    }),
-  };
-});
+import {
+  NO_ADDON,
+  refusedClone,
+} from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 
+import type { PreparedRead } from "./read-source.ts";
 import { prepareRead } from "./read-source.ts";
 
 function inspectPrepared<A>(
   preparation: ReturnType<typeof prepareRead>,
-  inspect: (prepared: import("./read-source.ts").PreparedRead) => A,
+  inspect: (prepared: PreparedRead) => A,
 ): Promise<A> {
   return Effect.runPromise(
     Effect.scoped(
@@ -31,6 +25,9 @@ function inspectPrepared<A>(
     ).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 }
+
+const prepareRefused = (mode: ConfiguredReadMode, source: string) =>
+  prepareRead(mode, source, { clone: refusedClone });
 
 async function createFixture(): Promise<
   AsyncDisposable & { source: string; sqlite: DatabaseSync }
@@ -62,7 +59,7 @@ describe("reflink fallback reasons", () => {
       INSERT INTO fixture VALUES ('committed in WAL');
     `);
 
-    await inspectPrepared(prepareRead("reflink", source), (prepared) => {
+    await inspectPrepared(prepareRefused("reflink", source), (prepared) => {
       using snapshot = new DatabaseSync(prepared.path, {
         readOnly: true,
       });
@@ -70,7 +67,7 @@ describe("reflink fallback reasons", () => {
       expect(prepared.path).not.toBe(source);
       expect(prepared.effectiveMode).toBe("copy");
       expect(prepared.uriOptions).toEqual({ mode: "ro" });
-      expect(prepared.fallbackReason).toBe("reflink-unsupported");
+      expect(prepared.fallbackReason).toEqual(NO_ADDON);
       expect(snapshot.prepare("SELECT value FROM fixture").get()).toEqual({
         value: "committed in WAL",
       });
@@ -81,15 +78,15 @@ describe("reflink fallback reasons", () => {
     await using fixture = await createFixture();
     const { source } = fixture;
 
-    await inspectPrepared(prepareRead("auto", source), (prepared) => {
+    await inspectPrepared(prepareRefused("auto", source), (prepared) => {
       expect(prepared.path).not.toBe(source);
       expect(prepared.effectiveMode).toBe("immutable");
       expect(prepared.uriOptions).toEqual({ mode: "ro", immutable: true });
-      expect(prepared.fallbackReason).toBe("reflink-unsupported");
+      expect(prepared.fallbackReason).toEqual(NO_ADDON);
     });
   });
 
-  it("names the unreplayed WAL when Auto falls back to Immutable Source", async () => {
+  it("names the unreplayed WAL and the cause of the clone refusal when Auto falls back to Immutable Source", async () => {
     await using fixture = await createFixture();
     const { source, sqlite } = fixture;
     sqlite.exec(`
@@ -99,11 +96,14 @@ describe("reflink fallback reasons", () => {
       INSERT INTO fixture VALUES ('committed in WAL');
     `);
 
-    await inspectPrepared(prepareRead("auto", source), (prepared) => {
+    await inspectPrepared(prepareRefused("auto", source), (prepared) => {
       using snapshot = new DatabaseSync(prepared.path, { readOnly: true });
 
       expect(prepared.effectiveMode).toBe("immutable");
-      expect(prepared.fallbackReason).toBe("wal-not-replayed");
+      expect(prepared.fallbackReason).toEqual({
+        reason: "wal-not-replayed",
+        clone: NO_ADDON,
+      });
       expect(snapshot.prepare("SELECT value FROM fixture").all()).toEqual([]);
     });
   });
@@ -111,17 +111,17 @@ describe("reflink fallback reasons", () => {
   it("reports an unsupported explicit reflink when no WAL is skipped", async () => {
     await using fixture = await createFixture();
     const { source } = fixture;
-    await inspectPrepared(prepareRead("reflink", source), (prepared) => {
+    await inspectPrepared(prepareRefused("reflink", source), (prepared) => {
       expect(prepared.path).not.toBe(source);
       expect(prepared.effectiveMode).toBe("copy");
-      expect(prepared.fallbackReason).toBe("reflink-unsupported");
+      expect(prepared.fallbackReason).toEqual(NO_ADDON);
     });
   });
 
   it("uses a verified main-file copy for an explicit immutable read", async () => {
     await using fixture = await createFixture();
     const { source } = fixture;
-    await inspectPrepared(prepareRead("immutable", source), (prepared) => {
+    await inspectPrepared(prepareRefused("immutable", source), (prepared) => {
       expect(prepared.path).not.toBe(source);
       expect(prepared.effectiveMode).toBe("immutable");
       expect(prepared.uriOptions).toEqual({ mode: "ro", immutable: true });

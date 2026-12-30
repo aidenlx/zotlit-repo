@@ -11,6 +11,7 @@ import { afterAll } from "vitest";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import type { MarksRequest, SearchKind, UnitMarks } from "@zotlit/item-query";
+import { cloneByCopy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { parseSearch } from "@zotlit/shared/search-string";
 
@@ -475,7 +476,9 @@ const marksLocal = (searchIndex: "loaded" | "missing" | null) => {
   const config = localConfig(searchIndex);
   return marksWith(
     layerLocalItemSearch(config),
-    layerSource({ initial: config }).pipe(Layer.provide(NodeFileSystem.layer)),
+    layerSource({ clone: cloneByCopy, initial: config }).pipe(
+      Layer.provide(NodeFileSystem.layer),
+    ),
   );
 };
 

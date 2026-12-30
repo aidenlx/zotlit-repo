@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import {
+  copyFile,
   lstat,
   mkdir,
   mkdtemp,
@@ -15,8 +16,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
+import { clonedBy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
-import { reflink } from "@zotlit/obsidian-desktop/reflink.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import { attachmentImportFixture } from "./__fixtures__.ts";
@@ -47,13 +48,9 @@ const fileSystem = layerNodeFileSystemWith((fs) => ({
     fs.open(path, options).pipe(Effect.tap(() => confirmed("open", path))),
 }));
 
-vi.mock("@zotlit/obsidian-desktop/reflink.ts", async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import("@zotlit/obsidian-desktop/reflink.ts")
-    >();
-  return { ...actual, reflink: vi.fn(actual.reflink) };
-});
+const cloned = vi.fn((source: string, target: string) =>
+  copyFile(source, target),
+);
 
 let dir: string;
 let vaultDir: string;
@@ -69,6 +66,7 @@ function makeService(zoteroDataDir = dataDir) {
     dataDir: zoteroDataDir,
     baseAttachmentPath: baseDir,
     basePath: vaultDir,
+    clone: clonedBy(cloned),
     fileSystem,
   }).pipe(Effect.map(({ service }) => service));
 }
@@ -304,7 +302,7 @@ describe("AttachmentImport copy strategy by origin", () => {
         });
 
         expect(importReport).toMatchObject({ copied: 1 });
-        expect(reflink).not.toHaveBeenCalled();
+        expect(cloned).not.toHaveBeenCalled();
         const fsStepResult = yield* fsStep(() =>
           readFile(join(attachmentsDir, "paper.pdf"), "utf8"),
         );
@@ -313,7 +311,7 @@ describe("AttachmentImport copy strategy by origin", () => {
   );
 
   it.effect(
-    "still reflinks a Zotero-managed source, from its confirmed canonical path",
+    "clones a Zotero-managed source, from its confirmed canonical path",
     () =>
       Effect.gen(function* () {
         const source = join(storageDir, "image.png");
@@ -330,7 +328,7 @@ describe("AttachmentImport copy strategy by origin", () => {
         );
         expect(importSourceResult).toMatchObject({ copied: 1 });
 
-        expect(reflink).toHaveBeenCalledExactlyOnceWith(
+        expect(cloned).toHaveBeenCalledExactlyOnceWith(
           source,
           expect.stringContaining(".zotlit-tmp"),
         );

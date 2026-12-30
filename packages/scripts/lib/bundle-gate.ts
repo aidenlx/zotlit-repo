@@ -18,6 +18,7 @@ import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 import { floorApis } from "@zotlit/plugin-kernel/worker/fills.ts";
 
 import { checkStatedSize } from "#pack-gate";
+import { COMMAND_MODULES } from "#runtime-table";
 import {
   apiOf,
   isGlobalRequire,
@@ -54,9 +55,10 @@ export function checkRequires(
     required,
     failures: required
       .filter((id) => !runtime.modules.includes(id))
-      .map(
-        (id) =>
-          `${file} requires "${id}", which ${runtime.title} does not give`,
+      .map((id) =>
+        COMMAND_MODULES.includes(id)
+          ? `${file} requires "${id}", and ZotLit runs no system command`
+          : `${file} requires "${id}", which ${runtime.title} does not give`,
       ),
   };
 }

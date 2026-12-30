@@ -12,7 +12,6 @@ import {
   isWindowMember,
   resolveSource,
 } from "./oxlint-ast.ts";
-import { isBoundaryAdapter } from "./oxlint-boundary-adapters.ts";
 import { isHostClass } from "./oxlint-host-classes.ts";
 
 type Rule = Parameters<RuleTester["run"]>[1];
@@ -663,13 +662,12 @@ export const noInternalMock: Rule = {
   meta: {
     type: "problem",
     docs: {
-      description:
-        "Rejects a vi.mock or vi.doMock of a repository module other than a boundary adapter listed in oxlint-boundary-adapters.ts.",
+      description: "Rejects a vi.mock or vi.doMock of a repository module.",
     },
     schema: [],
     messages: {
       internalMock:
-        "Run repository modules for real; mock process, network and OS boundaries and assert outputs and effects. A module that holds only a boundary call joins packages/config/oxlint-boundary-adapters.ts.",
+        "Run repository modules for real; mock process, network and OS boundaries and assert outputs and effects. Give the code its boundary as an argument or a service, so that the test can give another.",
     },
   },
   create(context) {
@@ -697,10 +695,9 @@ export const noInternalMock: Rule = {
         if (
           parts.some(
             (part) =>
-              (part.startsWith(".") ||
-                part.startsWith("#") ||
-                part.startsWith("@zotlit/")) &&
-              !isBoundaryAdapter(resolveSource(part, context.filename)),
+              part.startsWith(".") ||
+              part.startsWith("#") ||
+              part.startsWith("@zotlit/"),
           )
         )
           context.report({ node, messageId: "internalMock" });

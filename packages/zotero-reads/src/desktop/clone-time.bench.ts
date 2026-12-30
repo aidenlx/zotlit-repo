@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
+import { cloneMethod } from "@zotlit/obsidian-desktop/clone-file.ts";
+import { hostAddon } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { prepareRead, snapshotSource } from "./read-source.ts";
 async function timed<A>(run: () => Promise<A>): Promise<[number, A]> {
@@ -17,6 +19,13 @@ function quickCheck(path: string): unknown {
   using sqlite = new DatabaseSync(path, { readOnly: true });
   return sqlite.prepare("PRAGMA quick_check").get();
 }
+
+const addon = hostAddon();
+const clone = cloneMethod(
+  addon === null
+    ? { kind: "unsupported-platform", platform: process.platform }
+    : { kind: "ready", library: addon },
+);
 
 export async function sample(source: string, work: string) {
   const dir = await mkdtemp(join(work, "sample-"));
@@ -33,7 +42,10 @@ export async function sample(source: string, work: string) {
     const [prepareReadAutoMs, reflinked] = await timed(() =>
       Effect.runPromise(
         Effect.scoped(
-          Effect.map(prepareRead("auto", source), (read) => read.reflinked),
+          Effect.map(
+            prepareRead("auto", source, { clone }),
+            (read) => read.reflinked,
+          ),
         ).pipe(Effect.provide(layerNodeFileSystemWith(() => ({})))),
       ),
     );

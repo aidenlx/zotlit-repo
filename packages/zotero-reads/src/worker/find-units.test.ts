@@ -29,6 +29,7 @@ import type {
   SearchRequest,
 } from "@zotlit/item-query";
 import { SEARCH_KINDS } from "@zotlit/item-query";
+import { cloneByCopy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { parseSearch } from "@zotlit/shared/search-string";
 
@@ -735,14 +736,18 @@ function localConfig(searchIndex: "loaded" | "missing" | null, more = "") {
 const localLayer = (config: ReturnType<typeof localConfig>) =>
   Layer.provide(
     layerLocalItemSearch(config),
-    layerSource({ initial: config }).pipe(Layer.provide(NodeFileSystem.layer)),
+    layerSource({ clone: cloneByCopy, initial: config }).pipe(
+      Layer.provide(NodeFileSystem.layer),
+    ),
   );
 
 const findLocal = (searchIndex: "loaded" | "missing" | null) => {
   const config = localConfig(searchIndex);
   return findWith(
     layerLocalItemSearch(config),
-    layerSource({ initial: config }).pipe(Layer.provide(NodeFileSystem.layer)),
+    layerSource({ clone: cloneByCopy, initial: config }).pipe(
+      Layer.provide(NodeFileSystem.layer),
+    ),
     "quillon",
   );
 };
@@ -972,7 +977,7 @@ const openLocal = (
     Layer.build(
       layerLocalItemSearch(config, options).pipe(
         Layer.provideMerge(
-          layerSource({ initial: config }).pipe(
+          layerSource({ clone: cloneByCopy, initial: config }).pipe(
             Layer.provide(NodeFileSystem.layer),
           ),
         ),

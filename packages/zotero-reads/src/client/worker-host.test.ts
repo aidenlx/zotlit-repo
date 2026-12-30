@@ -906,7 +906,10 @@ const openConnection = Effect.fnUntraced(function* (
 ) {
   const scope = yield* Scope.make();
   const connection = yield* Scope.provide(
-    connectWorker("", config, { reapSnapshots }).pipe(
+    connectWorker("", config, {
+      nativeAddon: { kind: "failed", detail: "no addon in this test" },
+      reapSnapshots,
+    }).pipe(
       Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
     ),
     scope,

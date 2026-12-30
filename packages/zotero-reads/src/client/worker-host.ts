@@ -23,6 +23,7 @@ import { RpcClient, RpcWorker } from "effect/rpc";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
 import { layerHostLogPort } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
+import type { NativeAddonStatus } from "@zotlit/plugin-kernel/worker/native-addon-status.ts";
 import { failureFacts } from "@zotlit/shared/log-text";
 
 import type { StreamOptions } from "./settle-on-stop.ts";
@@ -116,6 +117,7 @@ export type ReapWorkerSnapshots = (gone: {
 }) => Effect.Effect<unknown, never, FileSystem.FileSystem>;
 
 export interface ConnectWorkerOptions {
+  readonly nativeAddon: NativeAddonStatus;
   readonly reapSnapshots?: ReapWorkerSnapshots;
   readonly deferOpen?: Effect.Effect<boolean>;
 }
@@ -124,9 +126,10 @@ export const connectWorker = Effect.fnUntraced(function* (
   source: BlobPart,
   config: Effect.Effect<FileReadsConfig>,
   {
+    nativeAddon,
     reapSnapshots,
     deferOpen = Effect.succeed(false),
-  }: ConnectWorkerOptions = {},
+  }: ConnectWorkerOptions,
 ): Effect.fn.Return<
   WorkerConnection,
   DbUnavailable,
@@ -221,6 +224,7 @@ export const connectWorker = Effect.fnUntraced(function* (
               ...current,
               snapshotOwner,
               deferOpen: yield* deferOpen,
+              nativeAddon,
               logs: port2,
             };
           }),

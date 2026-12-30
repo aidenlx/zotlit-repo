@@ -78,6 +78,7 @@ import {
 } from "./source.ts";
 
 import { resolvedChanged, ZoteroPref } from "#core/zotero-pref/service.ts";
+import { NativeAddon } from "#desktop/native-addon/service.ts";
 import {
   loadApprovedFolders,
   saveApprovedFolders,
@@ -162,6 +163,7 @@ export type AttachmentImportServices =
   | VaultDisk
   | DeviceStorage
   | FileSystem.FileSystem
+  | NativeAddon
   | GraphBuilt;
 
 interface PendingCopy {
@@ -190,6 +192,7 @@ export const layerAttachmentImport: Layer.Layer<
     const platform = (yield* ObsidianEnv).os;
     const { basePath } = yield* VaultDisk;
     const fs = yield* FileSystem.FileSystem;
+    const nativeAddon = yield* NativeAddon;
     const storage = yield* DeviceStorage;
     const save = (folders: readonly string[]) =>
       saveApprovedFolders(folders).pipe(
@@ -390,8 +393,10 @@ export const layerAttachmentImport: Layer.Layer<
                   Effect.provideService(Vault, vault),
                 );
               }
+              const clone = yield* nativeAddon.cloneMethod;
               const copies = yield* copyAttachments(
                 confirmation.confirmed,
+                clone,
               ).pipe(
                 Effect.mapError((cause) =>
                   AttachmentCopyError.make({

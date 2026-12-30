@@ -11,6 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
+import { cloneByCopy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
 import type { Connection } from "./connection.ts";
@@ -97,7 +98,7 @@ const ENGINES: readonly {
     make: () => {
       const file = desktopFile();
       return {
-        source: layerSource({ initial: file }).pipe(
+        source: layerSource({ clone: cloneByCopy, initial: file }).pipe(
           Layer.provideMerge(NodeFileSystem.layer),
         ),
         itemSearch: layerLocalItemSearch(file),

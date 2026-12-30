@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { PLATFORM_MODULES, RUNTIMES } from "./runtime-table.ts";
+import {
+  COMMAND_MODULES,
+  PLATFORM_MODULES,
+  RUNTIMES,
+} from "./runtime-table.ts";
 import { PUBLISHED_PLUGINS } from "./shell/plugins.ts";
 import { HOST_MODULES } from "./shell/templates/scripts/build.mjs";
 
@@ -14,6 +18,7 @@ describe("RUNTIMES", () => {
         ...platform,
         ...RUNTIMES.mobileRenderer.modules,
         ...RUNTIMES.desktopWorker.modules,
+        ...COMMAND_MODULES,
       ]),
     ).toEqual(new Set(HOST_MODULES));
   });
