@@ -13,10 +13,8 @@ Cloud, mobile or search-index code imports this package.
 `model/net.bin` and `model/tree.bin` come from one training run of
 2026-12-23, made before our private model repository had its first commit. No
 commit can train them again, so this repository owns them as they are, and the
-Pack Entries pin their SHA-256. Some of the training sources forbid commercial
-use, which is why the weights stay in the free desktop plugin. A new model comes
-from the model repository and its publish step, which accepts only sources that
-allow commercial use.
+Pack Entries pin their SHA-256. A new model comes from the model repository and
+its publish step.
 
 ## Using it
 
