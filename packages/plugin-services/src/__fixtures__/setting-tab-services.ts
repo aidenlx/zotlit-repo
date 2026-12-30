@@ -15,6 +15,7 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { LocalServer } from "#core/local-server/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { AttachmentImport } from "#desktop/attachment-import/service.ts";
+import { ProxySetting } from "#desktop/proxy/service.ts";
 import { SearchTokenizer } from "#desktop/search-tokenizer/service.ts";
 import { LibraryScope } from "#obsidian/library-scope/service.ts";
 import { LibrarySource } from "#obsidian/library-source/service.ts";
@@ -68,6 +69,7 @@ export const unimplementedPlatformTabServices = Layer.mergeAll(
   Layer.mock(LocalServer)({}),
   Layer.mock(ItemLookup)({}),
   Layer.mock(SearchTokenizer)({}),
+  Layer.mock(ProxySetting)({}),
   Layer.mock(AttachmentImport)({}),
   Layer.mock(NoteIndex)({}),
   Layer.mock(Vault)({}),

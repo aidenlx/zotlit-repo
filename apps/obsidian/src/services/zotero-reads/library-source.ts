@@ -1,6 +1,6 @@
 import type { ZoteroReadsWebWorker } from "#obsidian/zotero-reads/web-worker-client.ts";
 import { Effect, FileSystem, Layer } from "effect";
-import { requestUrl } from "obsidian";
+import { HttpClient } from "effect/http";
 import workerScript from "virtual:zotero-reads-worker";
 
 import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
@@ -41,6 +41,7 @@ const layerNodeReplicaRoot = Layer.effect(
     const app = yield* ObsidianApp;
     const fs = yield* FileSystem.FileSystem;
     const tokenizer = yield* SearchTokenizer;
+    const http = yield* HttpClient.HttpClient;
     const { required } = yield* ResourcePackPlatform;
     const script = requiredEntry(required, {
       source: workerScript,
@@ -60,7 +61,7 @@ const layerNodeReplicaRoot = Layer.effect(
             config,
             replicaFolder: config.poolDirectory,
             searchTokenizer: search.kind === "ready" ? search.file : null,
-            send: requestUrl,
+            http,
           });
           return { kind: "ready", client } as const;
         },
@@ -117,6 +118,7 @@ export const layerDesktopReplicaRoot = Layer.unwrap(
       | ResourcePackPlatform
       | FileSystem.FileSystem
       | SearchTokenizer
+      | HttpClient.HttpClient
     > =>
       __DEV__ && app.loadLocalStorage(ONLINE_LIBRARY_ROOT_KEY) === "web"
         ? layerWebReplicaRoot

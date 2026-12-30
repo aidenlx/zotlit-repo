@@ -14,7 +14,7 @@ import { runBench, summarize } from "./bench.ts";
 async function input(
   server: URL,
   requestUrl: typeof request,
-): Promise<Omit<BenchInput, "execute"> & { build: unknown }> {
+): Promise<Omit<BenchInput, "execute" | "http"> & { build: unknown }> {
   const asset = (name: string) =>
     requestUrl(new URL(`__fixture/worker/${name}`, server).href);
   const [source, floor, wasm, build] = await Promise.all([
@@ -29,7 +29,6 @@ async function input(
     floor: floor.text,
     wasm: new Uint8Array(wasm.arrayBuffer),
     tokenizerVersion: info.tokenizerVersion,
-    send: requestUrl,
     build: info,
   };
 }
@@ -70,6 +69,7 @@ export async function runBenchmark(
         Effect.promise(() => input(server, host.requestUrl)),
         { signal: host.signal },
       )),
+      http: host.http,
       execute: host.bridge.runPromise,
       signal: host.signal,
     };

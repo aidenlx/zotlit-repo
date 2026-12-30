@@ -1,7 +1,8 @@
 import { Effect, Fiber } from "effect";
+import { HttpClient } from "effect/http";
+import type { HttpClientResponse } from "effect/http";
 import { vi } from "vitest";
 
-import type { HttpPortSend } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import type { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
 
 /**
@@ -26,30 +27,30 @@ export const rateLimitNextSync = (api: FakeZoteroApi) => {
   api.inject({ match: ({ path }) => groups(path), backoff: 10 });
 };
 
-const seconds = (
-  headers: Awaited<ReturnType<HttpPortSend>>["headers"],
+const secondsOf = (
+  { headers }: HttpClientResponse.HttpClientResponse,
   name: string,
-) => {
-  const value = Object.entries(headers).find(
-    ([header]) => header.toLowerCase() === name,
-  )?.[1];
-  return typeof value === "string" ? Number(value) : 0;
-};
+) => Number(headers[name] ?? 0);
 
-export const countRequestsInWaits = (send: HttpPortSend) => {
+export const countRequestsInWaits = (client: HttpClient.HttpClient) => {
   let waitEnds = 0;
   let inWaits = 0;
-  const counted: HttpPortSend = async (request) => {
-    if (performance.now() < waitEnds) inWaits++;
-    const response = await send(request);
-    const wait = Math.max(
-      seconds(response.headers, "backoff"),
-      response.status === 429 ? seconds(response.headers, "retry-after") : 0,
-    );
-    if (wait > 0) waitEnds = Math.max(waitEnds, performance.now() + wait * 1000);
-    return response;
-  };
-  return { send: counted, inWaits: () => inWaits };
+  const http = HttpClient.transformResponse(client, (answer) =>
+    Effect.suspend(() => {
+      if (performance.now() < waitEnds) inWaits++;
+      return Effect.tap(answer, (response) =>
+        Effect.sync(() => {
+          const wait = Math.max(
+            secondsOf(response, "backoff"),
+            response.status === 429 ? secondsOf(response, "retry-after") : 0,
+          );
+          if (wait > 0)
+            waitEnds = Math.max(waitEnds, performance.now() + wait * 1000);
+        }),
+      );
+    }),
+  );
+  return { http, inWaits: () => inWaits };
 };
 
 /**

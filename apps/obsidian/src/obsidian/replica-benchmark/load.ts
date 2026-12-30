@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import type { HttpClient } from "effect/http";
 import type { DataAdapter, requestUrl as request } from "obsidian";
 import digest from "virtual:replica-benchmark-digest";
 
@@ -24,6 +25,7 @@ export type BenchmarkHost = {
   readonly bridge: EffectBridge;
   readonly signal: AbortSignal;
   readonly requestUrl: typeof request;
+  readonly http: HttpClient.HttpClient;
   readonly notice: (text: string) => void;
   readonly adapter: Pick<DataAdapter, "exists" | "mkdir" | "write">;
   readonly dir: string;

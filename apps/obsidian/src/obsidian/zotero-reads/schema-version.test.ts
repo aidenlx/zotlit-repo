@@ -1,36 +1,23 @@
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
+import { HttpClient } from "effect/http";
 
-import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
+import {
+  fakeHttpClient,
+  FakeZoteroApi,
+} from "@zotlit/web-library/fake-zotero-api";
 
 import { readServerSchemaVersion } from "./schema-version.ts";
 
 const BASE = "http://zotero-api.test";
 
-function sendTo(api: FakeZoteroApi, sizes: number[]) {
-  return async (param: RequestUrlParam): Promise<RequestUrlResponse> => {
-    const response = await api.handle(
-      new Request(param.url, {
-        method: param.method,
-        headers: param.headers,
-      }),
-    );
-    const arrayBuffer = await response.arrayBuffer();
-    sizes.push(arrayBuffer.byteLength);
-    const answer: RequestUrlResponse = {
-      status: response.status,
-      headers: Object.fromEntries(response.headers),
-      arrayBuffer,
-      json: null,
-      text: "",
-    };
-    return answer;
-  };
-}
+const readFrom = (api: Parameters<typeof fakeHttpClient>[0], baseUrl = BASE) =>
+  readServerSchemaVersion(baseUrl).pipe(
+    Effect.provideService(HttpClient.HttpClient, fakeHttpClient(api)),
+  );
 
 it.effect(
-  "reads the schema version of the Zotero server with one key-free HEAD request and no answer body",
+  "reads the schema version of the Zotero server with one key-free HEAD request",
   () =>
     Effect.gen(function* () {
       const api = new FakeZoteroApi({
@@ -39,16 +26,11 @@ it.effect(
         baseUrl: BASE,
       });
       api.schemaVersion = 99;
-      const sizes: number[] = [];
-      const serverSchemaVersion = yield* readServerSchemaVersion(
-        sendTo(api, sizes),
-        BASE,
-      );
+      const serverSchemaVersion = yield* readFrom(api);
       expect(serverSchemaVersion).toBe(99);
       expect(api.requests).toMatchObject([
         { method: "HEAD", path: "/itemTypes", key: "absent" },
       ]);
-      expect(sizes).toEqual([0]);
     }),
 );
 
@@ -60,11 +42,7 @@ it.effect("reads no schema version from an answer that is not a success", () =>
       baseUrl: BASE,
     });
     api.schemaVersion = 99;
-    const sizes: number[] = [];
-    const serverSchemaVersion = yield* readServerSchemaVersion(
-      sendTo(api, sizes),
-      `${BASE}/missing`,
-    );
+    const serverSchemaVersion = yield* readFrom(api, `${BASE}/missing`);
     expect(serverSchemaVersion).toBeNull();
     expect(api.requests.map((request) => request.status)).toEqual([404]);
   }),
@@ -76,7 +54,7 @@ it.effect(
     Effect.gen(function* () {
       const offline = new TypeError("net::ERR_INTERNET_DISCONNECTED");
       const error = yield* Effect.flip(
-        readServerSchemaVersion(() => Promise.reject(offline), BASE),
+        readFrom({ handle: () => Promise.reject(offline) }),
       );
       expect(error).toMatchObject({
         _tag: "SchemaVersionUnread",

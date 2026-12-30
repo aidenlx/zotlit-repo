@@ -1,4 +1,5 @@
 import { Cause, Effect, FileSystem, Layer, Option, Stream } from "effect";
+import { HttpClient } from "effect/http";
 import { systemError } from "effect/PlatformError";
 
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
@@ -122,9 +123,14 @@ export const mobileStandIns = [
     ),
   ),
   serviceGroup(
+    "HttpClient",
+    { provides: [HttpClient.HttpClient] },
+    layerRequestUrlHttpClient,
+  ),
+  serviceGroup(
     "ZoteroHttp",
-    { provides: [ZoteroHttp] },
-    layerZoteroHttp.pipe(Layer.provide(layerRequestUrlHttpClient)),
+    { provides: [ZoteroHttp], requires: [HttpClient.HttpClient] },
+    layerZoteroHttp,
   ),
   serviceGroup(
     "LocalServer",

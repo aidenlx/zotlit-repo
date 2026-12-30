@@ -2,9 +2,9 @@ import type { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
 import type { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 import type { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 import { Effect, Layer, Stream } from "effect";
+import type { HttpClient } from "effect/http";
 import type { App } from "obsidian";
 
-import { layerRequestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
@@ -82,7 +82,11 @@ const layerAnnotationsOf = (
 ): Layer.Layer<
   AnnotationRepository | UnsentLibrary,
   never,
-  ZoteroReads | Notifier | TargetOpener | AnnotationViewReveal
+  | HttpClient.HttpClient
+  | ZoteroReads
+  | Notifier
+  | TargetOpener
+  | AnnotationViewReveal
 > =>
   Layer.merge(
     layerOnlineAnnotationRepository(zotero),
@@ -94,5 +98,4 @@ const layerAnnotationsOf = (
         hides: Stream.fromEventListener(window, "visibilitychange"),
       }),
     ),
-    Layer.provide(layerRequestUrlHttpClient),
   );

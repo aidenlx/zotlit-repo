@@ -15,6 +15,7 @@ import type {
 } from "obsidian";
 
 import type { CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
+import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import type { RunningVersion } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type {
@@ -161,7 +162,11 @@ export interface ControlCodec {
   readonly write: (
     key: string,
     value: unknown,
-  ) => Effect.Effect<unknown, SettingsMutationError, SettingTabEnv>;
+  ) => Effect.Effect<
+    unknown,
+    SettingsMutationError | DeviceStorageError,
+    SettingTabEnv
+  >;
 }
 
 export type SettingRows = (

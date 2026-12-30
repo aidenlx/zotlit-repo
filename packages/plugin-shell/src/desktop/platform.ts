@@ -1,14 +1,20 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Effect, FileSystem, Layer, Stream } from "effect";
+import { HttpClient } from "effect/http";
 
-import { layerZoteroHttpNode } from "@zotlit/obsidian-desktop/zotero-http-node.ts";
+import { layerNodeHttpClient } from "@zotlit/obsidian-desktop/http-client-node.ts";
+import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
+import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import {
   VaultDisk,
   VaultDiskOption,
 } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { openSettingsTab } from "@zotlit/obsidian-kit/open-settings.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
+import {
+  layerZoteroHttp,
+  ZoteroHttp,
+} from "@zotlit/plugin-kernel/zotero-http.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -25,6 +31,14 @@ import {
 } from "@zotlit/plugin-services/desktop/database/settings-rows.ts";
 import { layerLocalServer } from "@zotlit/plugin-services/desktop/local-server/layer.ts";
 import { openLogFileItem } from "@zotlit/plugin-services/desktop/log/open-file.ts";
+import {
+  layerProxySetting,
+  ProxySetting,
+} from "@zotlit/plugin-services/desktop/proxy/service.ts";
+import {
+  proxyControl,
+  proxyItems,
+} from "@zotlit/plugin-services/desktop/proxy/settings-rows.ts";
 import { layerSearchComponent } from "@zotlit/plugin-services/desktop/search-tokenizer/search-component.ts";
 import {
   layerSearchTokenizer,
@@ -73,7 +87,30 @@ export const desktopPlatform = defineFeature({
       { provides: [ZoteroPref], requires: [FileSystem.FileSystem] },
       layerZoteroPref.pipe(Layer.provide(layerZoteroPrefFiles)),
     ),
-    serviceGroup("ZoteroHttp", { provides: [ZoteroHttp] }, layerZoteroHttpNode),
+    serviceGroup(
+      "ProxySetting",
+      { provides: [ProxySetting] },
+      layerProxySetting,
+    ),
+    serviceGroup(
+      "HttpClient",
+      { provides: [HttpClient.HttpClient], requires: [ProxySetting] },
+      Layer.unwrap(
+        Effect.map(ProxySetting, (proxy) =>
+          layerNodeHttpClient({
+            proxy: proxy.choice,
+            resolveProxy: (url) =>
+              requireElectronRemote().session.defaultSession.resolveProxy(url),
+            requestUrl: requestUrlHttpClient(),
+          }),
+        ),
+      ),
+    ),
+    serviceGroup(
+      "ZoteroHttp",
+      { provides: [ZoteroHttp], requires: [HttpClient.HttpClient] },
+      layerZoteroHttp,
+    ),
     serviceGroup(
       "LocalServer",
       {
@@ -173,8 +210,10 @@ export const desktopPlatform = defineFeature({
           items: localServerItems(ctx),
         },
       ],
+      [advancedPageSlots.onlineLibrary]: (ctx) => proxyItems(ctx),
       "advanced.log-file": (ctx) => [openLogFileItem(ctx)],
     },
+    controls: [proxyControl],
     rebuild: [
       Effect.map(LocalServer, (server) =>
         Stream.drop(server.effectivePortChanges, 1),

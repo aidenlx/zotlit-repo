@@ -1,8 +1,6 @@
 import { Effect, Redacted } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
-import type { RequestUrl } from "@zotlit/obsidian-kit/http-client.ts";
-import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import type { WebApiAccess } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import type { OnlineAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
 import {
@@ -14,10 +12,14 @@ import { makeClient, ZoteroWebApi } from "@zotlit/zotero-api";
 
 const GROUPS_PER_REQUEST = 100;
 
-export const readOnlineAccess = (
-  send: RequestUrl,
-  { apiKey, baseUrl }: WebApiAccess,
-): Effect.Effect<OnlineAccess | "key-refused", OnlineAccessUnread> =>
+export const readOnlineAccess = ({
+  apiKey,
+  baseUrl,
+}: WebApiAccess): Effect.Effect<
+  OnlineAccess | "key-refused",
+  OnlineAccessUnread,
+  HttpClient.HttpClient
+> =>
   Effect.gen(function* () {
     const { webApi } = yield* makeClient(ZoteroWebApi, {
       baseUrl,
@@ -50,5 +52,4 @@ export const readOnlineAccess = (
         cause: error,
       }),
     ),
-    Effect.provideService(HttpClient.HttpClient, requestUrlHttpClient(send)),
   );

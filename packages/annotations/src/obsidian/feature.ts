@@ -1,4 +1,5 @@
 import { Effect, Layer } from "effect";
+import { HttpClient } from "effect/http";
 
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
@@ -107,6 +108,7 @@ export const annotations = defineFeature({
       {
         provides: [AnnotationRepository, UnsentLibrary],
         requires: [
+          HttpClient.HttpClient,
           ExcerptImageService,
           LibrarySource,
           ZoteroReads,

@@ -2,7 +2,7 @@
   "name": "@zotlit/obsidian-desktop",
   "version": "0.0.0",
   "private": true,
-  "description": "The desktop-only helpers of the ZotLit plugins, which need Node or Electron: file URLs, reflink copies, temp sweeps, content hashes, the Electron dialogs, and the Zotero loopback client over Node HTTP",
+  "description": "The desktop-only helpers of the ZotLit plugins, which need Node or Electron: file URLs, reflink copies, temp sweeps, content hashes, the Electron dialogs, and the HTTP client over Node",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "imports": {

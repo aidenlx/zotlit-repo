@@ -8,7 +8,7 @@ import { describe, expect } from "vitest";
 import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
-import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
+import { fakeHttpClient } from "@zotlit/web-library/fake-zotero-api";
 
 import type { QueryJobRunner } from "./handlers.ts";
 import { layerFullTextItemSearch } from "./item-search.ts";
@@ -189,7 +189,7 @@ const startReads = Effect.fnUntraced(function* (
       config: webApiConfig(seeded.key),
       storage: "memory",
       spawn: wire.spawn,
-      send: fakeRequestUrl(seeded.api),
+      http: fakeHttpClient(seeded.api),
     },
   );
   return { reads, wire };

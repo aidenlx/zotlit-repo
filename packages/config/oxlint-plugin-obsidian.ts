@@ -41,7 +41,7 @@ rules["no-global-this"] = reportOnly(rules["no-global-this"]!);
 const restrictedGlobals: Record<string, string> = {
   app: "Avoid using the global app object. Instead use the reference provided by your plugin instance.",
   fetch:
-    "For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/device-grant/transport.ts`. It uses fetch with CORS. For other Obsidian requests, use `layerRequestUrlHttpClient` from `@zotlit/obsidian-kit/http-client.ts`. It sends them through Obsidian's `requestUrl`. In a Worker, use `layerPortHttpClient` from `@zotlit/plugin-kernel/worker/http-port.ts`. It sends them through the window.",
+    "For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/device-grant/transport.ts`. It uses fetch with CORS. For other Obsidian requests, take `HttpClient` from the Layer graph, which each platform provides. In a Worker, use `layerPortHttpClient` from `@zotlit/plugin-kernel/worker/http-port.ts`. It sends them through the window.",
   localStorage:
     "Use DeviceStorage from @zotlit/obsidian-kit/obsidian-device-storage.ts in a service, or `App#saveLocalStorage` / `App#loadLocalStorage`; they keep the data of each vault apart, and the window's localStorage is shared by all vaults. For data that all vaults share, use allVaultsStorage of the same module with a key prefix.",
 };

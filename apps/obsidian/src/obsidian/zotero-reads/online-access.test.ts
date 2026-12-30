@@ -1,8 +1,12 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
+import { HttpClient } from "effect/http";
 
 import type { OnlineAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
-import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
+import {
+  fakeHttpClient,
+  FakeZoteroApi,
+} from "@zotlit/web-library/fake-zotero-api";
 
 import { readOnlineAccess } from "./online-access.ts";
 
@@ -14,6 +18,11 @@ const ADMINS_ONLY = 8;
 const OWN_ADMINS_ONLY = 9;
 
 type KeyAccess = Parameters<FakeZoteroApi["addKey"]>[1];
+
+const readFrom = (api: Parameters<typeof fakeHttpClient>[0]) =>
+  readOnlineAccess({ apiKey: Redacted.make(KEY), baseUrl: BASE }).pipe(
+    Effect.provideService(HttpClient.HttpClient, fakeHttpClient(api)),
+  );
 
 const zotero = (groupIDs = [OPEN_GROUP, ADMINS_ONLY, OWN_ADMINS_ONLY]) => {
   const api = new FakeZoteroApi({
@@ -45,19 +54,7 @@ const zotero = (groupIDs = [OPEN_GROUP, ADMINS_ONLY, OWN_ADMINS_ONLY]) => {
         fileEditing: "members",
       },
     });
-  const read = readOnlineAccess(
-    async ({ url, method, headers }) => {
-      const answer = await api.handle(new Request(url, { method, headers }));
-      return {
-        status: answer.status,
-        headers: Object.fromEntries(answer.headers),
-        arrayBuffer: await answer.arrayBuffer(),
-        json: null,
-        text: "",
-      };
-    },
-    { apiKey: Redacted.make(KEY), baseUrl: BASE },
-  );
+  const read = readFrom(api);
   return { api, read };
 };
 
@@ -123,10 +120,7 @@ it.effect("tells a refused key from an answer that did not come", () =>
     const refused = yield* zotero().read;
     expect(refused).toBe("key-refused");
     const offline = yield* Effect.flip(
-      readOnlineAccess(() => Promise.reject(new TypeError()), {
-        apiKey: Redacted.make(KEY),
-        baseUrl: BASE,
-      }),
+      readFrom({ handle: () => Promise.reject(new TypeError()) }),
     );
     expect(offline).toMatchObject({
       _tag: "OnlineAccessUnread",

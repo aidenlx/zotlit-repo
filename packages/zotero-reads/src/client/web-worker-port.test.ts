@@ -10,7 +10,7 @@ import { afterAll, beforeEach, describe, expect, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
-import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
+import { fakeHttpClient } from "@zotlit/web-library/fake-zotero-api";
 
 import { startReplicaWorker, startWebWorker } from "./web-worker.ts";
 
@@ -45,7 +45,7 @@ const ROOTS = [
             config: webApiConfig(seeded.key),
             storage: "memory",
             spawn: channel.spawn,
-            send: fakeRequestUrl(seeded.api),
+            http: fakeHttpClient(seeded.api),
           },
         );
       }),
@@ -61,7 +61,7 @@ const ROOTS = [
           replicaFolder: mkdtempSync(join(folders, "vault-")),
           searchTokenizer: null,
           spawn: channel.spawn,
-          send: fakeRequestUrl(seeded.api),
+          http: fakeHttpClient(seeded.api),
         });
       }),
   },

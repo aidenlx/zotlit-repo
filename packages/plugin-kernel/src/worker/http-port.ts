@@ -9,8 +9,13 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import type { HttpClientRequest } from "effect/http";
-import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
+import type { HttpMethod } from "effect/http";
+import {
+  HttpClient,
+  HttpClientError,
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/http";
 
 import { withLogCategory } from "#worker/effect-log-category.ts";
 import { sentHeaders, webResponse } from "#worker/web-response.ts";
@@ -39,20 +44,6 @@ export const HttpPortAnswerSchema = Schema.Union([
   Schema.TaggedStruct("ended", { id: Schema.Int }),
 ]);
 export type HttpPortAnswer = typeof HttpPortAnswerSchema.Type;
-
-export interface HttpPortSendResponse {
-  readonly status: number;
-  /** Obsidian 1.15.1 on desktop gives `set-cookie` as an array and joins each other repeated header with ", ". */
-  readonly headers: Readonly<Record<string, string | readonly string[]>>;
-  readonly arrayBuffer: ArrayBuffer;
-}
-
-export type HttpPortSend = (request: {
-  readonly url: string;
-  readonly method: string;
-  readonly headers: Record<string, string>;
-  readonly throw: false;
-}) => Promise<HttpPortSendResponse>;
 
 export interface HttpMessagePort {
   onmessage: ((event: MessageEvent) => void) | null;
@@ -194,20 +185,37 @@ export const layerPortHttpClient = (
 
 const decodeRequest = Schema.decodeUnknownOption(HttpPortRequestSchema);
 
-const sent = (send: HttpPortSend, { url, method, headers }: SentRequest) =>
-  Effect.tryPromise({
-    try: () => send({ url, method, headers, throw: false }),
-    catch: (cause) => (Error.isError(cause) ? cause.name : typeof cause),
-  }).pipe(Effect.result);
+const nameOf = ({ reason }: HttpClientError.HttpClientError): string =>
+  Error.isError(reason.cause) ? reason.cause.name : reason._tag;
+
+const sent = (
+  http: HttpClient.HttpClient,
+  { url, method, headers }: SentRequest,
+) =>
+  http
+    .execute(
+      HttpClientRequest.make(method as HttpMethod.HttpMethod)(url, { headers }),
+    )
+    .pipe(
+      Effect.flatMap((answered) =>
+        Effect.map(answered.arrayBuffer, (body) => ({
+          status: answered.status,
+          headers: { ...answered.headers },
+          body,
+        })),
+      ),
+      Effect.mapError((error) => nameOf(error)),
+      Effect.result,
+    );
 
 /**
- * Serves the requests of `layerPortHttpClient` with `send`. The body of an
- * answer moves to the Worker, not a copy. A request that the Worker cancelled
- * runs to its end, and only its end crosses the port.
+ * Serves the requests of `layerPortHttpClient` with the client of the window.
+ * The body of an answer moves to the Worker, not a copy. A request that the
+ * Worker cancelled runs to its end, and only its end crosses the port.
  */
 export const layerHostHttpPort = (
   port: HttpMessagePort,
-  send: HttpPortSend,
+  http: HttpClient.HttpClient,
   category: readonly [string, ...string[]],
 ): Layer.Layer<never> =>
   Layer.effectDiscard(
@@ -237,7 +245,7 @@ export const layerHostHttpPort = (
           }).pipe(Effect.ensuring(Queue.end(requests))),
       );
       const serve = (request: SentRequest) =>
-        Effect.map(sent(send, request), (result) => {
+        Effect.map(sent(http, request), (result) => {
           const { id } = request;
           running.delete(id);
           if (cancelled.delete(id))
@@ -254,21 +262,9 @@ export const layerHostHttpPort = (
               } satisfies HttpPortAnswer,
               [],
             );
-          const { status, headers, arrayBuffer } = result.success;
           port.postMessage(
-            {
-              _tag: "answer",
-              id,
-              status,
-              headers: Object.fromEntries(
-                Object.entries(headers).map(([name, value]) => [
-                  name,
-                  typeof value === "string" ? value : value.join(", "),
-                ]),
-              ),
-              body: arrayBuffer,
-            } satisfies HttpPortAnswer,
-            [arrayBuffer],
+            { _tag: "answer", id, ...result.success } satisfies HttpPortAnswer,
+            [result.success.body],
           );
         });
       yield* Stream.fromQueue(requests).pipe(

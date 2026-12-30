@@ -1,9 +1,9 @@
 import type { Effect } from "effect";
 import { Exit, Redacted, Scope } from "effect";
 import { SecureRandom } from "effect/crypto";
+import type { HttpClient } from "effect/http";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
-import type { HttpPortSend } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import { delay as wait } from "@zotlit/shared/async";
 import type {
   ReadSample,
@@ -35,7 +35,7 @@ export interface BenchInput {
   readonly floor: string;
   readonly wasm: Uint8Array<ArrayBuffer>;
   readonly tokenizerVersion: number;
-  readonly send: HttpPortSend;
+  readonly http: HttpClient.HttpClient;
 }
 
 export interface StorageUse {
@@ -160,7 +160,7 @@ export async function startBenchWorker(
             new Worker(url, {
               name: "ZotLit replica benchmark",
             }),
-          send: input.send,
+          http: input.http,
           config: {
             source: "web-api",
             apiKey: Redacted.make(input.account?.apiKey ?? BENCH_KEY),
