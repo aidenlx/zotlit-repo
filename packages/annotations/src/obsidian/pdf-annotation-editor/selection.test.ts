@@ -473,35 +473,40 @@ it("keeps the open comment editor of an Annotation deleted in Zotero, and asks a
   );
 });
 
-it("keeps the open comment editor while a mark that the user keeps gets its new key", async () => {
+it("keeps the open comment editor each time a mark that the user keeps gets a new key", async () => {
   await using h = await setup([PARAGRAPH, WORD]);
   click(h.page.div, ON_WORD);
   const popup = h.popup()!;
   commentField(popup.hoverEl)!.click();
   const editor = commentView(popup.hoverEl)!;
-  h.zotero.eraseInZotero("WRDS2222");
-  await h.repository.refresh("RGRPDF24");
-  type(editor, "worth");
-  await h.adjustRepositoryClock("1 second");
-  await vi.waitFor(() =>
-    expect(current(h.surface).unsent.get("WRDS2222")).toMatchObject({
-      kind: "deleted-in-zotero",
-    }),
-  );
-  await h.repository.retryWrite("WRDS2222");
 
-  await h.adjustRepositoryClock("1 second");
-  await vi.waitFor(() => expect(h.zotero.added()).toHaveLength(1));
-  const { key: kept } = h.zotero.added()[0]!;
-  await vi.waitFor(() =>
-    expect(current(h.surface).floating).toMatchObject({ key: kept }),
-  );
-  expect(commentView(popup.hoverEl)).toBe(editor);
+  let key = "WRDS2222";
+  for (const words of ["worth", " quoting"]) {
+    h.zotero.eraseInZotero(key);
+    await h.repository.refresh("RGRPDF24");
+    type(editor, words);
+    await h.adjustRepositoryClock("1 second");
+    await vi.waitFor(() =>
+      expect(current(h.surface).unsent.get(key)).toMatchObject({
+        kind: "deleted-in-zotero",
+      }),
+    );
+    await h.repository.retryWrite(key);
 
-  type(editor, " quoting");
+    await h.adjustRepositoryClock("1 second");
+    await vi.waitFor(() => expect(h.zotero.added()).toHaveLength(1));
+    key = h.zotero.added()[0]!.key;
+    await vi.waitFor(() =>
+      expect(current(h.surface).floating).toMatchObject({ key }),
+    );
+    expect(commentView(popup.hoverEl)).toBe(editor);
+    await h.repository.refresh("RGRPDF24");
+  }
+
+  type(editor, " twice");
   await h.adjustRepositoryClock("1 second");
   await vi.waitFor(() =>
-    expect(h.zotero.at(kept)?.comment).toBe("worth quoting"),
+    expect(h.zotero.at(key)?.comment).toBe("worth quoting twice"),
   );
 });
 
@@ -617,6 +622,27 @@ it("keeps the comment's Write Conflict through a later conflict on the Quoted Te
     conflict: { write: "comment" },
   });
   expect(conflict()).not.toBeNull();
+});
+
+it("keeps the buttons of a question in place when a read changes the color of its mark", async () => {
+  await using h = await setup([PARAGRAPH, COMMENTED]);
+  h.zotero.changeInZotero("WRDS2222", { comment: "<p>theirs</p>" });
+  h.repository.editTextField("comment", "WRDS2222", "<p>mine</p>");
+  await h.repository.submitTextField("comment", "WRDS2222");
+  await h.arrived();
+  h.selection.select("WRDS2222");
+  const popup = h.popup()!;
+  const button = popup.hoverEl.querySelector(
+    `.${themeHook.annotConflict} button`,
+  );
+  expect(button).not.toBeNull();
+
+  h.zotero.changeInZotero("WRDS2222", { color: "#ff6666" });
+  await h.repository.refresh("RGRPDF24");
+  await h.arrived();
+
+  expect(current(h.surface).records[1]).toMatchObject({ color: "#ff6666" });
+  expect(popup.hoverEl.contains(button)).toBe(true);
 });
 
 it("asks the question again when the user saves from a comment field that Zotero's change waits behind", async () => {

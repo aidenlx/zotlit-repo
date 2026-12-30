@@ -90,7 +90,7 @@ const noticesOf = Effect.fnUntraced(function* ({ service }: Online) {
 const POST = { match: ({ method }: { method: string }) => method === "POST" };
 
 describe("the unsent annotations go to Zotero", () => {
-  it.effect("when the network comes back", () =>
+  it.effect("as soon as the network comes back", () =>
     Effect.gen(function* () {
       const online = yield* open();
       const { service, zotero, sender, disk } = online;
@@ -119,9 +119,11 @@ describe("the unsent annotations go to Zotero", () => {
       expect(zotero.writes()).toEqual([]);
 
       zotero.network.connected = true;
+      const back = yield* Clock.currentTimeMillis;
       yield* online.wake;
       yield* allSent(online);
 
+      expect((yield* Clock.currentTimeMillis) - back).toBeLessThan(10_000);
       expect(itemOf(online, key)).toMatchObject({
         parentItem: PDF,
         annotationType: "highlight",
@@ -194,6 +196,26 @@ describe("the unsent annotations go to Zotero", () => {
           annotationText: DRAFT.text,
         });
       }),
+  );
+
+  it.effect("after a restart, only once ZotLit knows the access", () =>
+    Effect.gen(function* () {
+      const disk = deviceDisk();
+      const first = yield* open({ disk });
+      const { zotero } = first;
+      zotero.network.connected = false;
+      yield* first.service.patchComment(NOTE, "mine");
+      yield* first.close;
+      zotero.network.connected = true;
+
+      const online = yield* open({ disk, zotero, knownAccess: null });
+      yield* TestClock.adjust("1 minute");
+      expect(disk.records()).toMatchObject([{ key: NOTE }]);
+      expect(zotero.writes()).toEqual([]);
+
+      yield* online.onlineLibrary.checkAccess;
+      yield* until(() => itemOf(online, NOTE)?.annotationComment === "mine");
+    }),
   );
 
   it.effect("one second after the last change", () =>
