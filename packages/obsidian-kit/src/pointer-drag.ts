@@ -8,8 +8,8 @@ export interface PointerDrag {
   handle: HTMLElement;
   cursor: string;
   controller: AbortController;
-  move: (delta: number) => void;
-  drop: (delta: number) => void;
+  move: (delta: number, atMs: number) => void;
+  drop: (delta: number, atMs: number) => void;
   end: () => void;
 }
 
@@ -31,6 +31,7 @@ export function pointerDrag({
   const { pointerId } = press;
   const origin = at(press);
   let delta = 0;
+  let atMs = 0;
   let moved = false;
   let frame = 0;
   try {
@@ -72,10 +73,11 @@ export function pointerDrag({
       if (at(event) !== origin) moved = true;
       if (!moved) return;
       delta = at(event) - origin;
+      atMs = event.timeStamp;
       if (frame !== 0) return;
       frame = win.requestAnimationFrame(() => {
         frame = 0;
-        move(delta);
+        move(delta, atMs);
       });
     },
     options,
@@ -87,7 +89,7 @@ export function pointerDrag({
       if (moved) {
         win.cancelAnimationFrame(frame);
         frame = 0;
-        drop(delta);
+        drop(delta, event.timeStamp);
       }
       controller.abort();
     },

@@ -136,6 +136,26 @@
       ]
     },
     {
+      "name": "sheet",
+      "type": "registry:component",
+      "title": "Sheet",
+      "description": "Use on a phone for a panel that rises from the lower edge and is not a popover; PinnedPopover and Chooser.Popup already open as one there.",
+      "files": [
+        {
+          "path": "src/components/sheet.tsx",
+          "type": "registry:component"
+        },
+        {
+          "path": "src/components/sheet-drag.ts",
+          "type": "registry:component"
+        },
+        {
+          "path": "src/components/sheet.css",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
       "name": "sidebar-toolbar",
       "type": "registry:component",
       "title": "SidebarToolbar",
