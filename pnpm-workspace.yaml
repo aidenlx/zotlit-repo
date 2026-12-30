@@ -25,6 +25,7 @@ catalog:
   "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz"
   "@zotlit/pdfjs": "https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz"
   "@zotlit/opencc-data": "https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz"
+  "@zotlit/pristine-zotero": "https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz"
   "@zotlit/remark-obsidian-parity": "https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz"
   "@zotlit/zotero-data": "https://packages.zotlit.com/zotero-data/a55265facb3d8e48d0db89ffeae5e7c8457bf8b2.tgz"
   "@zotlit/zotero-pdf-structure": "https://packages.zotlit.com/zotero-pdf-structure/458710b29e8ae68d6aed19bb0fd9b6ee73ff1b98.tgz"

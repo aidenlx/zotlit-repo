@@ -28,11 +28,7 @@
       "outputLogs": "errors-only"
     },
     "test": {
-      "tags": ["ci-shard-4"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/packages/scripts/lib/fixture/pristine-zotero.sqlite.gz"
-      ]
+      "tags": ["ci-shard-4"]
     }
   }
 }

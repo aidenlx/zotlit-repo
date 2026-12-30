@@ -1,9 +1,8 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { gunzipSync } from "node:zlib";
 
 import { seedScenario } from "./seed.ts";
 
@@ -104,7 +103,11 @@ export function openLayoutDatabase(layout: ScenarioLayout): DatabaseSync {
 }
 
 function readPristine(): Buffer {
-  return (pristineBytes ??= gunzipSync(readFileSync(pristineTemplatePath())));
+  return (pristineBytes ??= readFileSync(
+    createRequire(import.meta.url).resolve(
+      "@zotlit/pristine-zotero/zotero.sqlite",
+    ),
+  ));
 }
 
 function toLowestLayout(sqlite: DatabaseSync): void {
@@ -116,18 +119,4 @@ function toLowestLayout(sqlite: DatabaseSync): void {
   );
   stamp.run(LOWEST_VERSIONS.userdata, "userdata");
   stamp.run(LOWEST_VERSIONS.compatibility, "compatibility");
-}
-
-function pristineTemplatePath(): string {
-  const packageRoot = dirname(
-    createRequire(import.meta.url).resolve("@zotlit/db-testing/package.json"),
-  );
-  return join(
-    packageRoot,
-    "..",
-    "scripts",
-    "lib",
-    "fixture",
-    "pristine-zotero.sqlite.gz",
-  );
 }

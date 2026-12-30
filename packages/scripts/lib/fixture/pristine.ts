@@ -1,7 +1,7 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, cp } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { gunzipSync } from "node:zlib";
 
 import { DEFAULT_ZOTERO_VERSION } from "./paired-zotero.ts";
 
@@ -10,44 +10,20 @@ export const PRISTINE_SCHEMA_VERSIONS = {
   compatibility: 9,
 } as const;
 
-const PRISTINE_TEMPLATE_PATH = join(
-  import.meta.dirname,
-  "pristine-zotero.sqlite.gz",
+const PRISTINE_ZOTERO = dirname(
+  createRequire(import.meta.url).resolve(
+    "@zotlit/pristine-zotero/package.json",
+  ),
 );
 
-export async function writePristineDatabase(
-  databasePath: string,
-): Promise<void> {
-  const compressed = await readFile(PRISTINE_TEMPLATE_PATH).catch(() => {
-    throw new Error(`no pristine template at ${PRISTINE_TEMPLATE_PATH}.`);
-  });
-  await writeFile(databasePath, gunzipSync(compressed));
+export function writePristineDatabase(databasePath: string): Promise<void> {
+  return copyFile(join(PRISTINE_ZOTERO, "zotero.sqlite"), databasePath);
 }
 
-const PRISTINE_STYLES_PATH = join(
-  import.meta.dirname,
-  "pristine-styles.json.gz",
-);
-
-const STYLES_DIR = "styles";
-
-export async function writePristineStyles(dataDir: string): Promise<void> {
-  const compressed = await readFile(PRISTINE_STYLES_PATH).catch(() => {
-    throw new Error(`no pristine styles at ${PRISTINE_STYLES_PATH}.`);
+export function writePristineStyles(dataDir: string): Promise<void> {
+  return cp(join(PRISTINE_ZOTERO, "styles"), join(dataDir, "styles"), {
+    recursive: true,
   });
-  const styles = readStyleArchive(compressed);
-  for (const [name, xml] of Object.entries(styles)) {
-    const path = join(dataDir, STYLES_DIR, ...name.split("/"));
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, xml);
-  }
-}
-
-function readStyleArchive(compressed: Buffer): Record<string, string> {
-  return JSON.parse(gunzipSync(compressed).toString("utf8")) as Record<
-    string,
-    string
-  >;
 }
 
 export interface SchemaVersions {
