@@ -62,7 +62,9 @@ describe("evalAsync", () => {
 
 describe("openRdpSession", () => {
   async function fakeZotero(onEvaluate: (socket: Socket) => void) {
+    const ended = Promise.withResolvers<void>();
     const server = createServer((socket) => {
+      socket.on("close", () => ended.resolve());
       const send = (packet: object): void => {
         const json = JSON.stringify(packet);
         socket.write(`${Buffer.byteLength(json)}:${json}`);
@@ -86,6 +88,7 @@ describe("openRdpSession", () => {
     );
     return {
       port: (server.address() as AddressInfo).port,
+      ended: ended.promise,
       [Symbol.dispose]() {
         server.close();
       },
@@ -107,6 +110,17 @@ describe("openRdpSession", () => {
 
     await expect(session.evaluate("1")).rejects.toThrow(
       "Zotero closed the RDP connection",
+    );
+  });
+
+  it("fails an evaluation on a session that is already disposed", async () => {
+    using zotero = await fakeZotero(() => {});
+    const session = await openRdpSession(zotero.port, { timeoutMs: 1000 });
+    session[Symbol.dispose]();
+    await zotero.ended;
+
+    await expect(session.evaluate("1")).rejects.toThrow(
+      "the RDP connection to Zotero is closed",
     );
   });
 });
