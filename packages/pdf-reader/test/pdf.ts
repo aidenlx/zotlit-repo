@@ -46,6 +46,31 @@ export function pagesPdf(
   return buildPdf(objects);
 }
 
+export interface PdfLine {
+  readonly text: string;
+  readonly size: number;
+}
+
+export function linesPdf(pages: readonly (readonly PdfLine[])[]): Uint8Array {
+  const kids = pages.map((_, index) => `${3 + index * 2} 0 R`);
+  return buildPdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${pages.length} >>`,
+    ...pages.flatMap((lines, index) => {
+      const content = lines
+        .map(
+          ({ text, size }, line) =>
+            `BT /F1 ${size} Tf 72 ${600 - 14 * line} Td (${text}) Tj ET`,
+        )
+        .join("\n");
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${4 + index * 2} 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>`,
+        `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+      ];
+    }),
+  ]);
+}
+
 export function bookPdf(pages: number, padding: number): Uint8Array {
   const leaves = 20;
   const nodes = Math.ceil(pages / leaves);
