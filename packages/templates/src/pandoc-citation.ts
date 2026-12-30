@@ -8,10 +8,13 @@ import { assertCitationItems } from "./citation-items.ts";
 const SIMPLE_KEY_SOURCE =
   "[\\p{L}\\p{N}_*](?:[\\p{L}\\p{N}_]|[:.#$%&+?<>~/-](?=[\\p{L}\\p{N}_])|[:/](?=/))*";
 
-const CITEKEY = regex(
-  `(?<![\\p{L}\\p{N}.])(?<suppress>-)?@(?:(?<key>${SIMPLE_KEY_SOURCE})|\\{)`,
-  "gu",
-);
+const FIRST_KEY = regex(`^@(?:(${SIMPLE_KEY_SOURCE})|\\{([^{}\\s]+)[}])`, "u");
+export function firstCitationKey(text: string) {
+  const match = FIRST_KEY.exec(text);
+  return match
+    ? { start: 0, end: match[0].length, citationKey: match[1] ?? match[2]! }
+    : null;
+}
 
 const WHOLE_SIMPLE_KEY =
   /^[\p{L}\p{N}_*](?:[\p{L}\p{N}_]|[:.#$%&+?<>~/-](?=[\p{L}\p{N}_])|[:/](?=\/))*$/u;
@@ -110,34 +113,42 @@ export function formatPandocCitation(
   for (const { item, itemIndex } of keyed) {
     assertSafeItemProperties(item, itemIndex);
   }
-  const source = formatKeyedCitation(keyed, form);
-  assertFormattedSource(
-    source,
-    keyed,
-    form === "prefer-author-in-text" &&
-      keyed[0]!.item.prefix === null &&
-      !keyed[0]!.item.suppressAuthor,
-  );
-  return source;
+  return formatKeyedCitation(keyed, form);
 }
 
-export function rewriteScannedPandocCitation(
-  citation: ScannedPandocCitation,
-  keys: readonly (string | null)[],
-): string {
-  const keyed = citation.items.flatMap((item, itemIndex) => {
-    const citationKey = keys[itemIndex];
-    return citationKey == null
-      ? []
-      : [{ item: { ...item, citationKey }, itemIndex }];
+export function writtenCitation(
+  items: readonly PandocCitationItem[],
+  form: PandocCitationForm,
+) {
+  const source = formatPandocCitation(items, form);
+  const author = source.startsWith("@");
+  let offset = 0;
+  const written = items.flatMap((item, i): ScannedPandocCitationItem[] => {
+    if (item.citationKey === null) return [];
+    const token = encodeKey(item.citationKey, i);
+    const at = source.indexOf(token, offset);
+    offset = at + token.length;
+    return [
+      {
+        ...item,
+        citationKey: item.citationKey,
+        start: at - Number(item.suppressAuthor),
+        end: offset,
+        mode: item.suppressAuthor
+          ? "suppress-author"
+          : author && at === 0
+            ? "author-in-text"
+            : "normal",
+      },
+    ];
   });
-  if (keyed.length === 0) return "";
-  return formatKeyedCitation(
-    keyed,
-    citation.mode === "author-in-text" && keyed[0]!.itemIndex === 0
-      ? "prefer-author-in-text"
-      : "normal",
-  );
+  const parsed: ScannedPandocCitation = {
+    start: 0,
+    end: source.length,
+    items: written,
+    mode: author ? "author-in-text" : "normal",
+  };
+  return { source, parsed };
 }
 
 function formatKeyedCitation(
@@ -198,29 +209,19 @@ function assertSafeItemProperties(
   if (value === "" || /[\r\n]/u.test(value)) {
     throw unsafeLocator("locator.value", itemIndex);
   }
-  const [labelProbe] = scanPandocCitations(`[@probe, {${label} value}]`);
-  if (labelProbe?.items[0]?.locator?.label !== label) {
-    throw unsafeLocator("locator.label", itemIndex);
-  }
-  const [valueProbe] = scanPandocCitations(`[@probe, {p. ${value}}]`);
-  if (valueProbe?.items[0]?.locator?.value !== value) {
-    throw unsafeLocator("locator.value", itemIndex);
-  }
+  if (/[{};[\]@]/u.test(label)) throw unsafeLocator("locator.label", itemIndex);
+  if (/[{};[\]@]/u.test(value)) throw unsafeLocator("locator.value", itemIndex);
 }
 
-function isSafeAffix(value: string, property: "prefix" | "suffix"): boolean {
-  const source =
-    property === "prefix" ? `[${value}@probe]` : `[@probe${value}]`;
-  const [citation] = scanPandocCitations(source);
-  const item = citation?.items[0];
-  return (
-    citation !== undefined &&
-    citation.start === 0 &&
-    citation.end === source.length &&
-    citation.items.length === 1 &&
-    (property === "prefix" ? item?.prefix : item?.suffix) ===
-      (value === "" ? null : value)
-  );
+function isSafeAffix(value: string, property: "prefix" | "suffix") {
+  if (/[\r\n;@]/u.test(value)) return false;
+  if (property === "prefix" && /[\p{L}\p{N}.]$/u.test(value)) return false;
+  let depth = 0;
+  for (const ch of value) {
+    if (ch === "[") depth++;
+    if (ch === "]" && --depth < 0) return false;
+  }
+  return depth === 0;
 }
 
 function unsafeAffix(
@@ -242,70 +243,6 @@ function unsafeLocator(
     "unsafe-locator",
     `Citation Item ${itemIndex + 1} has a ${property} Pandoc cannot preserve`,
     { itemIndex, property },
-  );
-}
-
-function assertFormattedSource(
-  source: string,
-  keyed: readonly { item: PandocCitationItem; itemIndex: number }[],
-  authorInText: boolean,
-): void {
-  const [citation, ...extra] = scanPandocCitations(source);
-  const expectedMode = authorInText ? "author-in-text" : "normal";
-  const complete =
-    citation !== undefined &&
-    extra.length === 0 &&
-    citation.start === 0 &&
-    citation.end === source.length &&
-    citation.mode === expectedMode &&
-    citation.items.length === keyed.length;
-  const itemsMatch =
-    complete &&
-    citation.items.every((actual, position) => {
-      const expected = keyed[position]!.item;
-      const mode =
-        authorInText && position === 0
-          ? "author-in-text"
-          : expected.suppressAuthor
-            ? "suppress-author"
-            : "normal";
-      return (
-        actual.citationKey === expected.citationKey &&
-        actual.mode === mode &&
-        actual.suppressAuthor === expected.suppressAuthor &&
-        actual.prefix === (expected.prefix || null) &&
-        actual.suffix === (expected.suffix || null) &&
-        sameLocator(actual.locator, expected.locator)
-      );
-    });
-  if (itemsMatch) return;
-
-  const affected = keyed.find(
-    ({ item }) => item.prefix !== null || item.suffix !== null,
-  );
-  if (affected?.item.prefix !== null && affected?.item.prefix !== undefined) {
-    throw unsafeAffix("prefix", affected.itemIndex);
-  }
-  if (affected?.item.suffix !== null && affected?.item.suffix !== undefined) {
-    throw unsafeAffix("suffix", affected.itemIndex);
-  }
-  throw new PandocCitationError(
-    "formatter-invariant",
-    "Formatted Pandoc Citation did not round-trip through the shared scanner",
-    { property: "items" },
-  );
-}
-
-function sameLocator(
-  actual: PandocLocator | null,
-  expected: PandocLocator | null,
-): boolean {
-  return (
-    actual === expected ||
-    (actual !== null &&
-      expected !== null &&
-      actual.label === expected.label &&
-      actual.value === expected.value)
   );
 }
 
@@ -370,518 +307,4 @@ function locatorSource(locator: PandocLocator | null): string {
 
 function authorLocatorSource(locator: PandocLocator | null): string {
   return locator === null ? "" : `{${locator.label} ${locator.value}}`;
-}
-
-export function scanPandocCitations(
-  source: string,
-  {
-    affixOf = (from, to) => source.slice(from, to),
-  }: { affixOf?: (from: number, to: number) => string } = {},
-): ScannedPandocCitation[] {
-  const keys = scanCitationKeys(source);
-  const citations = scanNormalCitations({ source, affixOf }, keys);
-  const claimedKeyStarts = new Set(
-    citations.flatMap((citation) => citation.items.map((item) => item.start)),
-  );
-  for (const [keyIndex, key] of keys.entries()) {
-    if (claimedKeyStarts.has(key.start)) continue;
-    const citation = key.suppressAuthor
-      ? standaloneCitation(key, "suppress-author")
-      : (readAuthorInTextCitation({ source, affixOf }, key, {
-          keys,
-          keyIndex: keyIndex + 1,
-          claimedKeyStarts,
-        }) ?? standaloneCitation(key, "author-in-text"));
-    citations.push(citation);
-    for (const item of citation.items) claimedKeyStarts.add(item.start);
-  }
-  return citations.sort((a, b) => a.start - b.start);
-}
-
-interface ScannedText {
-  readonly source: string;
-  readonly affixOf: (from: number, to: number) => string;
-}
-
-interface ScannedKey extends PandocTextSpan {
-  readonly citationKey: string;
-  readonly suppressAuthor: boolean;
-}
-
-function scanCitationKeys(source: string): ScannedKey[] {
-  const exclusions = [
-    noteReferenceSpans(source),
-    codeSpanSpans(source),
-    linkedBracketSpans(source),
-  ].map((spans) => ({ spans, index: 0 }));
-  const found: ScannedKey[] = [];
-  CITEKEY.lastIndex = 0;
-  for (let match = CITEKEY.exec(source); match; match = CITEKEY.exec(source)) {
-    const { suppress, key } = match.groups;
-    const start = match.index;
-    const keyStart = start + (suppress ? 2 : 1);
-    if (key !== undefined) {
-      found.push({
-        citationKey: key,
-        start,
-        end: keyStart + key.length,
-        suppressAuthor: Boolean(suppress),
-      });
-      continue;
-    }
-    const balanced = readBalanced(source, keyStart, {
-      rejectWhitespace: true,
-    });
-    if (balanced === null) {
-      CITEKEY.lastIndex = keyStart;
-      continue;
-    }
-    found.push({
-      citationKey: source.slice(keyStart + 1, balanced - 1),
-      start,
-      end: balanced,
-      suppressAuthor: Boolean(suppress),
-    });
-    CITEKEY.lastIndex = balanced;
-  }
-  return found.filter(
-    (key) =>
-      !exclusions.some((cursor) => {
-        while (
-          cursor.index < cursor.spans.length &&
-          cursor.spans[cursor.index]!.end <= key.start
-        ) {
-          cursor.index += 1;
-        }
-        const span = cursor.spans[cursor.index];
-        return span !== undefined && span.start <= key.start;
-      }),
-  );
-}
-
-function scanNormalCitations(
-  text: ScannedText,
-  keys: readonly ScannedKey[],
-): ScannedPandocCitation[] {
-  const { source } = text;
-  const citations: ScannedPandocCitation[] = [];
-  const authorInTextOpens = new Set<number>();
-  for (const key of keys) {
-    if (key.suppressAuthor) continue;
-    let open = key.end;
-    while (source[open] === " " || source[open] === "\t") open += 1;
-    if (open > key.end && source[open] === "[") authorInTextOpens.add(open);
-  }
-  let keyIndex = 0;
-  for (
-    let open = source.indexOf("[");
-    open >= 0;
-    open = source.indexOf("[", open + 1)
-  ) {
-    if (authorInTextOpens.has(open)) continue;
-    const bounds = opensInlineNote(source, open)
-      ? null
-      : readBracket(source, open);
-    if (bounds === null || opensTrailer(source, bounds.end)) continue;
-    while (
-      keyIndex < keys.length &&
-      keys[keyIndex]!.start < bounds.contentStart
-    ) {
-      keyIndex += 1;
-    }
-    const items = parseKeyedSegments(text, {
-      contentStart: bounds.contentStart,
-      contentEnd: bounds.contentEnd,
-      separators: bounds.separators,
-      keys,
-      keyIndex,
-    });
-    if (items === null) continue;
-    citations.push({
-      start: open,
-      end: bounds.end,
-      mode: "normal",
-      items,
-    });
-    open = bounds.end - 1;
-  }
-  return citations;
-}
-
-function standaloneCitation(
-  key: ScannedKey,
-  mode: "author-in-text" | "suppress-author",
-): ScannedPandocCitation {
-  return {
-    start: key.start,
-    end: key.end,
-    mode,
-    items: [
-      sourceItem(key, {
-        mode,
-        prefix: null,
-        suffix: null,
-        locator: null,
-      }),
-    ],
-  };
-}
-
-function readAuthorInTextCitation(
-  text: ScannedText,
-  firstKey: ScannedKey,
-  {
-    keys,
-    keyIndex: firstKeyIndex,
-    claimedKeyStarts,
-  }: {
-    keys: readonly ScannedKey[];
-    keyIndex: number;
-    claimedKeyStarts: ReadonlySet<number>;
-  },
-): ScannedPandocCitation | null {
-  const { source } = text;
-  let open = firstKey.end;
-  while (source[open] === " " || source[open] === "\t") open += 1;
-  if (open === firstKey.end || source[open] !== "[") return null;
-  const bounds = readBracket(source, open);
-  if (bounds === null || opensTrailer(source, bounds.end)) return null;
-
-  const bracketKeys: ScannedKey[] = [];
-  for (let keyIndex = firstKeyIndex; keyIndex < keys.length; keyIndex += 1) {
-    const key = keys[keyIndex]!;
-    if (key.start >= bounds.contentEnd) break;
-    if (
-      key.start >= bounds.contentStart &&
-      key.end <= bounds.contentEnd &&
-      !claimedKeyStarts.has(key.start)
-    ) {
-      bracketKeys.push(key);
-    }
-  }
-  const segmentBounds = segmentRanges(bounds);
-  let bracketKeyIndex = 0;
-  const firstKeyedSegment = segmentBounds.findIndex(({ from, to }) => {
-    while (bracketKeyIndex < bracketKeys.length) {
-      const key = bracketKeys[bracketKeyIndex]!;
-      if (key.start >= to) break;
-      bracketKeyIndex += 1;
-      if (key.start >= from && key.end <= to) return true;
-    }
-    return false;
-  });
-  const firstTrailingEnd =
-    firstKeyedSegment < 0
-      ? bounds.contentEnd
-      : firstKeyedSegment === 0
-        ? bounds.contentStart
-        : segmentBounds[firstKeyedSegment - 1]!.to;
-  const firstTrailing = parseTrailing(text, {
-    from: bounds.contentStart,
-    to: firstTrailingEnd,
-    authorInText: true,
-  });
-  if (firstTrailing === null) return null;
-
-  const laterFrom =
-    firstKeyedSegment < 0
-      ? bounds.contentEnd
-      : segmentBounds[firstKeyedSegment]!.from;
-  const laterContentStart =
-    source[laterFrom] === " " || source[laterFrom] === "\t"
-      ? laterFrom + 1
-      : laterFrom;
-  const laterSeparators = bounds.separators.filter(
-    (separator) => separator >= laterFrom,
-  );
-  const later =
-    firstKeyedSegment < 0
-      ? []
-      : parseKeyedSegments(text, {
-          contentStart: laterContentStart,
-          contentEnd: bounds.contentEnd,
-          separators: laterSeparators,
-          keys: bracketKeys,
-        });
-  if (later === null) return null;
-  return {
-    start: firstKey.start,
-    end: bounds.end,
-    mode: "author-in-text",
-    items: [
-      sourceItem(firstKey, {
-        mode: "author-in-text",
-        prefix: null,
-        suffix: firstTrailing.suffix,
-        locator: firstTrailing.locator,
-      }),
-      ...later,
-    ],
-  };
-}
-
-function linkedBracketSpans(source: string): PandocTextSpan[] {
-  const spans: PandocTextSpan[] = [];
-  for (
-    let open = source.indexOf("[");
-    open >= 0;
-    open = source.indexOf("[", open + 1)
-  ) {
-    const bounds = readBracket(source, open);
-    if (bounds !== null && opensTrailer(source, bounds.end)) {
-      spans.push({ start: open, end: bounds.end });
-      open = bounds.end - 1;
-    }
-  }
-  return spans;
-}
-
-interface BracketBounds {
-  readonly contentStart: number;
-  readonly contentEnd: number;
-  readonly end: number;
-  readonly separators: readonly number[];
-}
-
-function readBracket(source: string, open: number): BracketBounds | null {
-  const separators: number[] = [];
-  let squareDepth = 1;
-  for (let at = open + 1; at < source.length; at += 1) {
-    const char = source[at]!;
-    if (char === "\n" || char === "\r") return null;
-    if (char === "`") {
-      const end = readCodeSpan(source, at);
-      if (end !== null) at = end - 1;
-      continue;
-    }
-    if (char === "{" && source[at - 1] === "@") {
-      const end = readBalanced(source, at, { rejectWhitespace: false });
-      if (end !== null) at = end - 1;
-      continue;
-    }
-    if (char === "[") {
-      squareDepth += 1;
-      continue;
-    }
-    if (char === "]" && (squareDepth -= 1) === 0) {
-      return {
-        contentStart: open + 1,
-        contentEnd: at,
-        end: at + 1,
-        separators,
-      };
-    }
-    if (char === ";" && squareDepth === 1) separators.push(at);
-  }
-  return null;
-}
-
-function segmentRanges({
-  contentStart,
-  contentEnd,
-  separators,
-}: BracketBounds): { from: number; to: number }[] {
-  const ranges: { from: number; to: number }[] = [];
-  let from = contentStart;
-  for (const to of [...separators, contentEnd]) {
-    ranges.push({ from, to });
-    from = to + 1;
-  }
-  return ranges;
-}
-
-function parseKeyedSegments(
-  text: ScannedText,
-  {
-    contentStart,
-    contentEnd,
-    separators,
-    keys,
-    keyIndex: firstKeyIndex = 0,
-  }: {
-    contentStart: number;
-    contentEnd: number;
-    separators: readonly number[];
-    keys: readonly ScannedKey[];
-    keyIndex?: number;
-  },
-): ScannedPandocCitationItem[] | null {
-  const items: ScannedPandocCitationItem[] = [];
-  let keyIndex = firstKeyIndex;
-  let from = contentStart;
-  for (const [position, to] of [...separators, contentEnd].entries()) {
-    let key: ScannedKey | undefined;
-    while (keyIndex < keys.length && keys[keyIndex]!.start < to) {
-      const candidate = keys[keyIndex]!;
-      keyIndex += 1;
-      if (candidate.start < from || candidate.end > to) continue;
-      if (key !== undefined) return null;
-      key = candidate;
-    }
-    if (key === undefined) return null;
-    let prefix = text.affixOf(from, key.start);
-    if (position > 0 && (prefix[0] === " " || prefix[0] === "\t")) {
-      prefix = prefix.slice(1);
-    }
-    const trailing = parseTrailing(text, {
-      from: key.end,
-      to,
-      authorInText: false,
-    });
-    if (trailing === null) return null;
-    items.push(
-      sourceItem(key, {
-        mode: key.suppressAuthor ? "suppress-author" : "normal",
-        prefix: prefix === "" ? null : prefix,
-        suffix: trailing.suffix,
-        locator: trailing.locator,
-      }),
-    );
-    from = to + 1;
-  }
-  return items;
-}
-
-function sourceItem(
-  key: ScannedKey,
-  {
-    mode,
-    prefix,
-    suffix,
-    locator,
-  }: {
-    mode: PandocCitationMode;
-    prefix: string | null;
-    suffix: string | null;
-    locator: PandocLocator | null;
-  },
-): ScannedPandocCitationItem {
-  return {
-    ...key,
-    mode,
-    prefix,
-    suffix,
-    locator,
-  };
-}
-
-function parseTrailing(
-  { source, affixOf }: ScannedText,
-  {
-    from,
-    to,
-    authorInText,
-  }: { from: number; to: number; authorInText: boolean },
-): { locator: PandocLocator | null; suffix: string | null } | null {
-  const raw = source.slice(from, to);
-  const locatorOpen = authorInText
-    ? raw.startsWith("{")
-      ? from
-      : -1
-    : raw.startsWith(", {")
-      ? from + 2
-      : -1;
-  if (locatorOpen < 0) {
-    return { locator: null, suffix: affixOf(from, to) || null };
-  }
-  const locatorEnd = readBalanced(source, locatorOpen, {
-    rejectWhitespace: false,
-  });
-  if (locatorEnd === null || locatorEnd > to) return null;
-  const locatorBody = affixOf(locatorOpen + 1, locatorEnd - 1);
-  const split = locatorBody.indexOf(" ");
-  if (split <= 0 || split === locatorBody.length - 1) return null;
-  return {
-    locator: {
-      label: locatorBody.slice(0, split),
-      value: locatorBody.slice(split + 1),
-    },
-    suffix: affixOf(locatorEnd, to) || null,
-  };
-}
-
-function readBalanced(
-  source: string,
-  open: number,
-  { rejectWhitespace }: { rejectWhitespace: boolean },
-): number | null {
-  let depth = 0;
-  for (let at = open; at < source.length; at += 1) {
-    const char = source[at]!;
-    if (rejectWhitespace && /\s/u.test(char)) return null;
-    if (char === "{") depth += 1;
-    if (char === "}" && (depth -= 1) === 0) return at + 1;
-  }
-  return null;
-}
-
-function noteReferenceSpans(source: string): PandocTextSpan[] {
-  const spans: PandocTextSpan[] = [];
-  for (
-    let open = source.indexOf("[^");
-    open >= 0;
-    open = source.indexOf("[^", open + 2)
-  ) {
-    for (let at = open + 2; at < source.length; at += 1) {
-      const char = source[at]!;
-      if (/\s|\^|\[/u.test(char)) break;
-      if (char !== "]") continue;
-      if (at > open + 2) spans.push({ start: open, end: at + 1 });
-      break;
-    }
-  }
-  return spans;
-}
-
-function codeSpanSpans(source: string): PandocTextSpan[] {
-  const spans: PandocTextSpan[] = [];
-  for (
-    let open = source.indexOf("`");
-    open >= 0;
-    open = source.indexOf("`", open)
-  ) {
-    const end = readCodeSpan(source, open);
-    if (end === null) {
-      open += 1;
-      continue;
-    }
-    spans.push({ start: open, end });
-    open = end;
-  }
-  return spans;
-}
-
-function readCodeSpan(source: string, open: number): number | null {
-  if (isBackslashEscaped(source, open)) return null;
-  let content = open;
-  while (source[content] === "`") content += 1;
-  const ticks = content - open;
-  for (let at = content; at < source.length; at += 1) {
-    if (source[at] !== "`") continue;
-    let end = at;
-    while (source[end] === "`") end += 1;
-    if (end - at === ticks) return end;
-    at = end - 1;
-  }
-  return null;
-}
-
-function opensInlineNote(source: string, open: number): boolean {
-  return source[open - 1] === "^" && !isBackslashEscaped(source, open - 1);
-}
-
-function isBackslashEscaped(source: string, at: number): boolean {
-  let firstBackslash = at;
-  while (source[firstBackslash - 1] === "\\") firstBackslash -= 1;
-  return (at - firstBackslash) % 2 === 1;
-}
-
-const TRAILERS = { "(": ")", "[": "]", "{": "}" } as const;
-
-function opensTrailer(source: string, at: number): boolean {
-  const closer = TRAILERS[source[at] as keyof typeof TRAILERS];
-  if (!closer) return false;
-  const lineEnd = source.indexOf("\n", at);
-  const closeAt = source.indexOf(closer, at + 1);
-  return closeAt >= 0 && (lineEnd < 0 || closeAt < lineEnd);
 }

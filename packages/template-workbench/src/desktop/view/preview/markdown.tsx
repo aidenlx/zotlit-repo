@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { citationElement } from "@zotlit/citations/obsidian/citation-text/present.ts";
 import {
   replaceCitations,
-  sectionCitations,
+  placeCitations,
 } from "@zotlit/citations/obsidian/citekey-reading/render.ts";
 import { renderCitationRuns } from "@zotlit/citations/obsidian/wikilink-reading/render.ts";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
@@ -215,7 +215,7 @@ export function presentCitations(
 ): void {
   const literal = formatted.filter(({ links }) => links.length === 0);
   let next = 0;
-  const citations = sectionCitations(target);
+  const citations = placeCitations(target, literal);
   const matches = citations.map(({ source }) => {
     const index = literal.findIndex(
       (entry, index) => index >= next && entry.source === source,

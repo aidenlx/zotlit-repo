@@ -3,7 +3,7 @@
 // A method returns false or null and restores the state when Pandoc's parser fails.
 import { decodeHTMLStrict } from "entities/decode";
 
-import type { Block, CiteItem, Inline } from "./ast.ts";
+import type { Attr, Block, CiteItem, Inline } from "./ast.ts";
 import { push, trim } from "./ast.ts";
 import {
   isAlnum,
@@ -26,17 +26,11 @@ import {
 import { rawConTeXt, rawLaTeXBlock, rawLaTeXInline } from "./latex.ts";
 import type { Source } from "./source.ts";
 import { Chunk, rootOffset } from "./source.ts";
-import { gridRows, splitByWidths } from "./table-text.ts";
 import { ABBREVIATIONS, SCHEMES } from "./tables.ts";
 
 export interface Extensions {
-  bareUris: boolean;
-  exampleLists: boolean;
-  blankBeforeBlockquote: boolean;
-  titleBlock: boolean;
-  yamlBlock: boolean;
-  simpleTables: boolean;
-  multilineTables: boolean;
+  autolink_bare_uris: boolean;
+  blank_before_blockquote: boolean;
 }
 
 interface Def<T> {
@@ -45,16 +39,22 @@ interface Def<T> {
   readonly next: Def<T> | null;
 }
 
+interface Target {
+  url: string;
+  title?: string;
+  attr?: Attr;
+}
 interface State {
+  noteNum: number;
+  inNote: boolean;
   readonly links: boolean;
   readonly breaks: boolean;
   readonly inList: boolean;
   readonly quote: 0 | 1 | 2;
   readonly html: string | null;
   readonly divs: number;
-  readonly examples: Def<number> | null;
-  readonly nextExample: number;
-  readonly keys: Def<string> | null;
+
+  readonly keys: Def<Target> | null;
   readonly headerKeys: Def<string> | null;
   readonly notes: Def<Block[]> | null;
 }
@@ -93,13 +93,14 @@ export class Parser {
   i = 0;
   st: State = {
     links: true,
+    noteNum: 0,
+    inNote: false,
     breaks: true,
     inList: false,
     quote: 0,
     html: null,
     divs: 0,
-    examples: null,
-    nextExample: 1,
+
     keys: null,
     headerKeys: null,
     notes: null,
@@ -116,14 +117,15 @@ export class Parser {
     this.ext = ext;
   }
 
-  target(key: string): string | undefined {
-    return find(this.st.keys, key) ?? find(this.st.headerKeys, key);
+  target(key: string): Target | undefined {
+    const header = find(this.st.headerKeys, key);
+    return (
+      find(this.st.keys, key) ??
+      (header === undefined ? undefined : { url: header })
+    );
   }
   noteBlocks(ref: string): Block[] | undefined {
     return find(this.st.notes, ref);
-  }
-  example(label: string): number | undefined {
-    return find(this.st.examples, label);
   }
 
   /**
@@ -134,7 +136,14 @@ export class Parser {
     Source,
     Map<
       number,
-      { value: unknown; end: number; strSrc: Source | null; strAt: number }
+      {
+        value: unknown;
+        before: number;
+        after: number;
+        end: number;
+        strSrc: Source | null;
+        strAt: number;
+      }
     >
   >();
   #once<T>(kind: number, f: () => T | null): T | null {
@@ -144,7 +153,6 @@ export class Parser {
     let memo = src.failed;
     if (
       !memo ||
-      memo.examples !== st.examples ||
       memo.html !== st.html ||
       memo.divs !== st.divs ||
       memo.inList !== st.inList ||
@@ -152,7 +160,7 @@ export class Parser {
     )
       src.failed = memo = {
         at: new Set(),
-        examples: st.examples,
+
         html: st.html,
         divs: st.divs,
         inList: st.inList,
@@ -162,7 +170,8 @@ export class Parser {
     if (memo.at.has(key)) return null;
     let entries = this.#successes.get(src);
     const saved = entries?.get(key);
-    if (saved && kind !== 1) {
+    if (saved && kind !== 1 && saved.before === st.noteNum) {
+      this.#set({ noteNum: saved.after });
       this.i = saved.end;
       this.strSrc = saved.strSrc;
       this.strAt = saved.strAt;
@@ -177,6 +186,8 @@ export class Parser {
       }
       entries.set(key, {
         value: got,
+        before: st.noteNum,
+        after: this.st.noteNum,
         end: this.i,
         strSrc: this.strSrc,
         strAt: this.strAt,
@@ -421,17 +432,17 @@ export class Parser {
   // ---- attributes
 
   /** The classes of an attribute list, or null. */
-  attributes(): string[] | null {
+  attributes(): Attr | null {
     if (this.#code_() !== LC) return null;
     return this.#attempt(() => {
       this.i++;
       if (!this.#spnl()) return null;
-      const classes: string[] = [];
+      const classes: Attr = ["", [], []];
       while (this.#attribute(classes)) if (!this.#spnl()) return null;
       if (this.#code_() !== RC) return null;
       this.i++;
       return classes;
-    }) as string[] | null;
+    }) as Attr | null;
   }
   #identifier(): string | null {
     if (!isLetter(this.#point())) return null;
@@ -447,9 +458,10 @@ export class Parser {
     }
     return this.s.slice(from, this.i);
   }
-  #attribute(classes: string[]): boolean {
+  #attribute(classes: Attr): boolean {
     const c = this.#code_();
     if (c === DASH) {
+      classes[1].push("unnumbered");
       this.i++;
       return true;
     }
@@ -464,7 +476,10 @@ export class Parser {
           break;
         this.i += d > 0xffff ? 2 : 1;
       }
-      if (this.i > from) return true;
+      if (this.i > from) {
+        classes[0] = this.s.slice(from, this.i);
+        return true;
+      }
       this.i = from - 1;
       return false;
     }
@@ -475,12 +490,12 @@ export class Parser {
         this.i--;
         return false;
       }
-      classes.push(name);
+      classes[1].push(name);
       return true;
     }
     return this.#keyVal(classes);
   }
-  #keyVal(classes: string[]): boolean {
+  #keyVal(classes: Attr): boolean {
     return this.#attempt(() => {
       const key = this.#identifier();
       if (key === null || this.#code_() !== 61) return false;
@@ -489,7 +504,10 @@ export class Parser {
         this.#enclosed(DQ) ??
         this.#enclosed(SQ) ??
         (this.#string('""') || this.#string("''") ? "" : this.#bareValue());
-      if (key === "class") classes.push(...value.split(/\s+/).filter(Boolean));
+      if (key === "class")
+        classes[1].push(...value.split(/\s+/).filter(Boolean));
+      else if (key === "id") classes[0] = value;
+      else classes[2].push([key, value]);
       return true;
     }) as boolean;
   }
@@ -608,7 +626,7 @@ export class Parser {
           this.#rawTeX(out);
         break;
       case AT:
-        ok = this.cite(out) || (this.ext.exampleLists && this.#exampleRef(out));
+        ok = this.cite(out);
         break;
       case DQ:
       case SQ:
@@ -629,7 +647,7 @@ export class Parser {
     }
     return (
       ok ||
-      (this.ext.bareUris && this.#bareURL(out)) ||
+      (this.ext.autolink_bare_uris && this.#bareURL(out)) ||
       this.#str(out) ||
       this.#symbol(out)
     );
@@ -663,7 +681,7 @@ export class Parser {
     const { st } = this;
     if (st.inList && this.#looks(() => this.#listStart())) return true;
     if (
-      !this.ext.blankBeforeBlockquote &&
+      !this.ext.blank_before_blockquote &&
       this.#looks(() => this.#quoteStart())
     )
       return true;
@@ -725,16 +743,33 @@ export class Parser {
           i++;
       text += this.s.slice(start, i);
     }
+    const pos = this.i;
     const raw = this.#code_() === LC && this.#rawAttribute();
-    if (!raw) this.attributes();
-    if (out) this.#add(out, { t: raw ? "RawInline" : "Code", c: text.trim() });
+    const attr = raw ? null : this.attributes();
+    if (out)
+      this.#add(
+        out,
+        raw
+          ? {
+              t: "RawInline",
+              format: this.s
+                .slice(pos, this.i)
+                .split("=")[1]!
+                .slice(0, -1)
+                .trim(),
+              c: text.trim(),
+            }
+          : { t: "Code", ...(attr && { attr }), c: text.trim() },
+      );
     return true;
   }
 
   #math(out: Inline[] | null): boolean {
-    const text = this.#mathWith("$$") ?? this.#mathWith("$");
+    const display = this.#mathWith("$$");
+    const text = display ?? this.#mathWith("$");
     if (text === null) return false;
-    if (out) this.#add(out, { t: "Math", c: text.trim() });
+    if (out)
+      this.#add(out, { t: "Math", display: display !== null, c: text.trim() });
     if (this.#code_() === SQ || this.#code_() === 0x2019) {
       const c = this.#point(this.i + 1);
       if (!(isSpace(c) || isPunctuation(c)) || c < 0) {
@@ -996,7 +1031,12 @@ export class Parser {
   #rawTeX(out: Inline[] | null): boolean {
     const end = rawLaTeXInline(this.s, this.i);
     if (end < 0) return false;
-    if (out) this.#add(out, { t: "RawInline", c: this.s.slice(this.i, end) });
+    if (out)
+      this.#add(out, {
+        t: "RawInline",
+        format: "tex",
+        c: this.s.slice(this.i, end),
+      });
     this.i = end;
     return true;
   }
@@ -1089,7 +1129,8 @@ export class Parser {
   #note(out: Inline[]): boolean {
     const ref = this.#noteMarker();
     if (ref === null) return false;
-    out.push({ t: "NoteRef", ref });
+    this.#set({ noteNum: this.st.noteNum + 1 });
+    out.push({ t: "NoteRef", ref, noteNum: this.st.noteNum });
     return true;
   }
 
@@ -1126,7 +1167,7 @@ export class Parser {
   }
   readonly #labels = new Map<
     string,
-    { xs: Inline[]; strSrc: Source | null; strAt: number }
+    { delta: number; xs: Inline[]; strSrc: Source | null; strAt: number }
   >();
 
   #content(from: number, to: number): Inline[] {
@@ -1137,11 +1178,14 @@ export class Parser {
     const key = [
       rootOffset(src, from),
       rootOffset(src, to - 1),
+      this.strSrc === null,
       st.links,
       st.quote,
       st.html,
       st.inList,
       st.divs,
+      /[@^]/.test(sub.s) ? st.noteNum : 0,
+      st.inNote,
       st.breaks,
       this.#keep > 0,
     ].join(":");
@@ -1149,10 +1193,16 @@ export class Parser {
     if (saved) {
       this.strSrc = saved.strSrc;
       this.strAt = saved.strAt;
+      this.#set({ noteNum: st.noteNum + saved.delta });
       return saved.xs;
     }
     const xs = this.within(sub, false, () => this.inlines());
-    this.#labels.set(key, { xs, strSrc: this.strSrc, strAt: this.strAt });
+    this.#labels.set(key, {
+      delta: this.st.noteNum - st.noteNum,
+      xs,
+      strSrc: this.strSrc,
+      strAt: this.strAt,
+    });
     return xs;
   }
 
@@ -1169,9 +1219,9 @@ export class Parser {
       )
         return false;
       const { quote } = this.st;
-      this.#set({ quote: 0 });
+      this.#set({ quote: 0, noteNum: this.st.noteNum + 1, inNote: true });
       const inlines = this.#content(from + 2, to - 1);
-      this.#set({ quote });
+      this.#set({ quote, inNote: false });
       out.push({ t: "Note", c: [{ t: "Para", inlines }] });
       return true;
     }) as boolean;
@@ -1186,7 +1236,7 @@ export class Parser {
       const xs = this.#content(from + 1, to - 1);
       const classes = this.attributes();
       if (classes === null) return false;
-      this.#add(out, { t: spanType(classes), c: xs });
+      this.#add(out, { t: spanType(classes[1]), attr: classes, c: xs });
       return true;
     }) as boolean;
   }
@@ -1254,8 +1304,13 @@ export class Parser {
   ): boolean {
     const url = this.#source();
     if (url !== null) {
-      this.attributes();
-      this.#add(out, { t: image ? "Image" : "Link", c: xs, url });
+      const attr = this.attributes();
+      this.#add(out, {
+        t: image ? "Image" : "Link",
+        c: xs,
+        ...url,
+        ...(attr && { attr }),
+      });
       return true;
     }
     out.push(this.#referenceLink(label, xs, image));
@@ -1270,42 +1325,40 @@ export class Parser {
     let second: { from: number; to: number } | null = null;
     if (this.#code_() === LB && !this.#looks(() => this.#normalCite()))
       second = this.#reference();
-    // Pandoc reads its text here. Only the place of its last word matters, for notAfterString.
     if (second) this.#content(second.from + 1, second.to - 1);
-    this.attributes();
+
+    const attr = this.attributes();
     const { s } = this;
     const raw = second === null ? "" : s.slice(second.from, second.to);
     const key = toKey(
       raw === "" || raw === "[]" ? s.slice(label.from, label.to) : raw,
     );
-    // Pandoc reads the fallback at once. Its text cannot change what follows, so it is read when it is needed, in the same state.
-    const { st, src } = this;
-    const keep = this.#keep;
-    const fallback = () => {
-      const parser = new Parser(src, this.ext);
-      parser.st = st;
-      parser.#keep = keep;
-      const out: Inline[] = [];
-      const add = (from: number, to: number) =>
-        parser
-          .within(parser.#sub(from, to), true, () => parser.inlines())
-          .forEach((x) => parser.#add(out, x));
-      parser.#add(out, STR(image ? "!" : "["));
-      add(image ? label.from : label.from + 1, image ? label.to : label.to - 1);
-      if (!image) parser.#add(out, STR("]"));
-      if (space) parser.#add(out, { t: "Space" });
-      if (second) add(second.from, second.to);
-      return out;
-    };
-    return { t: "Ref", image, key, label: xs, fallback };
+    const { strAt, strSrc } = this;
+    this.strSrc = null;
+    const rawLabel = second ? this.#content(second.from, second.to) : [];
+    this.strSrc = null;
+    const content = this.#content(
+      image ? label.from : label.from + 1,
+      image ? label.to : label.to - 1,
+    );
+    this.strAt = strAt;
+    this.strSrc = strSrc;
+    const fallback = (): Inline[] => [
+      STR(image ? "!" : "["),
+      ...content,
+      ...(image ? [] : [STR("]")]),
+      ...(space ? [{ t: "Space" as const }] : []),
+      ...rawLabel,
+    ];
+    return { t: "Ref", image, key, label: xs, fallback, ...(attr && { attr }) };
   }
 
   /** `(url "title")`: gives the url. */
-  #source(): string | null {
+  #source(): { url: string; title: string } | null {
     if (this.#code_() !== LP) return null;
     return this.#once(3, () => this.#target_());
   }
-  #target_(): string | null {
+  #target_(): { url: string; title: string } | null {
     return this.#attempt(() => {
       this.i++;
       this.#skipSpaces();
@@ -1322,12 +1375,15 @@ export class Parser {
           this.i += url.length;
         } else url = this.#sourceURL();
       }
-      this.#linkTitle();
+      const start = this.i;
+      const title = this.#linkTitle()
+        ? this.s.slice(start, this.i).trim().slice(1, -1)
+        : "";
       this.#skipSpaces();
       if (this.#code_() !== RP) return null;
       this.i++;
-      return url;
-    }) as string | null;
+      return { url, title };
+    }) as { url: string; title: string } | null;
   }
   #linkTitle(): boolean {
     return this.#attempt(
@@ -1398,7 +1454,12 @@ export class Parser {
       ) === null
     )
       return false;
-    if (out) this.#add(out, { t: "RawInline", c: this.s.slice(from, this.i) });
+    if (out)
+      this.#add(out, {
+        t: "RawInline",
+        format: "html",
+        c: this.s.slice(from, this.i),
+      });
     return true;
   }
   #spanHtml(out: Inline[]): boolean {
@@ -1411,6 +1472,11 @@ export class Parser {
       )
         if (!this.inline(xs)) return false;
       this.#add(out, {
+        attr: [
+          tag.attrs.get("id") ?? "",
+          (tag.attrs.get("class") ?? "").split(/\s+/).filter(Boolean),
+          [...tag.attrs].filter(([key]) => key !== "class" && key !== "id"),
+        ],
         t: spanType(
           (tag.attrs.get("class") ?? "").split(/\s+/).filter(Boolean),
         ),
@@ -1439,9 +1505,10 @@ export class Parser {
         this.i++;
       }
       const url = this.s.slice(from, this.i++);
-      this.attributes();
+      const attr: Attr = this.attributes() ?? ["", [uri ? "uri" : "email"], []];
       this.#add(out, {
         t: "Link",
+        attr,
         c: [STR(url)],
         url: uri
           ? url
@@ -1462,6 +1529,7 @@ export class Parser {
     const url = this.s.slice(from, this.i);
     this.#add(out, {
       t: "Link",
+      attr: ["", [uri ? "uri" : "email"], []],
       c: [STR(url)],
       url: uri
         ? url
@@ -1575,10 +1643,19 @@ export class Parser {
 
   cite(out: Inline[]): boolean {
     const c = this.#code_();
-    if (c !== LB) return this.#textualCite(out);
+    const state = this.st;
+    if (!state.inNote) this.#set({ noteNum: state.noteNum + 1 });
+    if (c !== LB) {
+      if (this.#textualCite(out)) return true;
+      this.st = state;
+      return false;
+    }
     const from = this.i;
     const items = this.#normalCite();
-    if (items === null) return false;
+    if (items === null) {
+      this.st = state;
+      return false;
+    }
     out.push(this.#citeNode(items, from));
     return true;
   }
@@ -1600,12 +1677,10 @@ export class Parser {
     const from = this.i;
     const key = this.#citeKey();
     if (key === null) return false;
-    if (find(this.st.examples, key.key) !== undefined) {
-      this.i = from;
-      return false;
-    }
+
     const first: CiteItem = {
       id: key.key,
+      noteNum: this.st.noteNum,
       mode: key.suppress ? "suppress-author" : "author-in-text",
       at: rootOffset(this.src, key.at),
       end: rootOffset(this.src, this.i - 1) + 1,
@@ -1631,6 +1706,7 @@ export class Parser {
     if (cs) {
       const raw = this.s.slice(after, this.i);
       const bracket = raw.trimStart();
+      this.#set({ noteNum: first.noteNum });
       node.braced = {
         cite: this.#citeNode(cs, from, `@${key.key} ${raw}`),
         key: toKey(bracket),
@@ -1746,6 +1822,7 @@ export class Parser {
       if (suffix === null) return null;
       return {
         id: key.key,
+        noteNum: this.st.noteNum,
         mode: key.suppress ? "suppress-author" : "normal",
         at,
         end,
@@ -1771,16 +1848,6 @@ export class Parser {
       some = true;
     const rest = trim(xs);
     return hasSpace && some ? [{ t: "Space" }, ...rest] : rest;
-  }
-
-  #exampleRef(out: Inline[]): boolean {
-    const m = /^@(?:[\p{L}\p{N}]|[_-](?=[\p{L}\p{N}]))*/u.exec(
-      this.s.slice(this.i, this.i + 400),
-    )!;
-    this.i += m[0].length;
-    const n = find(this.st.examples, m[0].slice(1));
-    this.#add(out, STR(n === undefined ? m[0] : String(n)));
-    return true;
   }
 
   // ---- blocks
@@ -1833,16 +1900,9 @@ export class Parser {
       case 126:
         if (this.#codeBlockFenced()) return CODE;
         break;
-      case DASH:
-        if (this.ext.yamlBlock && this.#yamlBlock()) return EMPTY;
-        break;
     }
     if (c === 42 || c === 43 || c === DASH) {
-      const list = this.#list(
-        "BulletList",
-        () => this.#bulletListStart(),
-        false,
-      );
+      const list = this.#list("BulletList", () => this.#bulletListStart());
       if (list) return list;
     }
     if (c === LT) {
@@ -1902,7 +1962,7 @@ export class Parser {
       this.i++;
       if (this.#blanklines() > 0) return true;
       if (
-        !this.ext.blankBeforeBlockquote &&
+        !this.ext.blank_before_blockquote &&
         this.#looks(() => this.#blockQuote())
       )
         return true;
@@ -2132,34 +2192,18 @@ export class Parser {
     return this.#attempt(() => {
       if (this.#code_() === NL) this.i++;
       if (!this.#skipNonindentSpaces()) return null;
-      const m =
-        /^(\(?)(?:(\d*@(?:[\p{L}\p{N}]|[_-](?=[\p{L}\p{N}]))*)|(#)|(\d+)|([a-z]+)|([A-Z]+))([.)])/u.exec(
-          this.s.slice(this.i, this.i + 300),
-        );
+      const m = /^(\(?)(?:(#)|(\d+)|([a-z]+)|([A-Z]+))([.)])/u.exec(
+        this.s.slice(this.i, this.i + 300),
+      );
       if (!m) return null;
-      const [all, open, example, hash, digits, lower, upper, close] = m;
+      const [all, open, hash, digits, lower, upper, close] = m;
       if (/^p\. \d/.test(this.s.slice(this.i, this.i + 4))) return null;
       if (open && close === ".") return null;
       const delim = close === "." ? "Period" : open ? "TwoParens" : "OneParen";
       const letters = lower ?? upper;
       let kinds: { kind: string; start: number }[];
-      if (example !== undefined) {
-        if (!this.ext.exampleLists) return null;
-        const number = /^\d+/.exec(example)?.[0];
-        const label = example.slice(example.indexOf("@") + 1);
-        if (number) this.#set({ nextExample: Number(number) });
-        const known = find(this.st.examples, label);
-        const start = known ?? this.st.nextExample;
-        if (known === undefined)
-          this.#set({
-            nextExample: start + 1,
-            examples:
-              label === ""
-                ? this.st.examples
-                : { key: label, value: start, next: this.st.examples },
-          });
-        kinds = [{ kind: `Example ${delim}`, start }];
-      } else if (hash !== undefined)
+
+      if (hash !== undefined)
         kinds = [
           { kind: `Default ${close === "." ? "Default" : delim}`, start: 1 },
         ];
@@ -2237,13 +2281,13 @@ export class Parser {
   }
 
   /** listItem: takes the lines of one item, and reads them as a text of their own. */
-  #listItem(start: () => unknown, fourSpaces: boolean): Block | null {
+  #listItem(start: () => unknown): Block | null {
     return this.#attempt(() => {
       const { inList } = this.st;
       this.#set({ inList: true });
       const from = this.i;
       if (!start()) return null;
-      const indent = fourSpaces ? 4 : this.#column(this.i) - this.#column(from);
+      const indent = this.#column(this.i) - this.#column(from);
       const chunk = new Chunk(this.src);
       const take = (): boolean => {
         const line = this.#line();
@@ -2317,13 +2361,9 @@ export class Parser {
       return { t: "Item", blocks };
     }) as Block | null;
   }
-  #list(t: string, start: () => unknown, fourSpaces: boolean): Block | null {
+  #list(t: string, start: () => unknown): Block | null {
     const items: Block[] = [];
-    for (
-      let item = this.#listItem(start, fourSpaces);
-      item;
-      item = this.#listItem(start, fourSpaces)
-    )
+    for (let item = this.#listItem(start); item; item = this.#listItem(start))
       items.push(item);
     return items.length === 0 ? null : { t, blocks: items };
   }
@@ -2333,11 +2373,7 @@ export class Parser {
     if (first === null) return null;
     const { kind, start } = first as { kind: string; start: number };
     if (this.st.inList && start !== 1) return null;
-    return this.#list(
-      "OrderedList",
-      () => this.#orderedListStart(kind),
-      kind.startsWith("Example"),
-    );
+    return this.#list("OrderedList", () => this.#orderedListStart(kind));
   }
 
   #definitionList(): Block | null {
@@ -2367,11 +2403,7 @@ export class Parser {
             .done(this.src.depth, 1, this.#column(line.from));
           const term = this.within(src, true, () => this.inlines());
           this.#blanklines();
-          const list = this.#list(
-            "Definition",
-            () => this.#defListStart(),
-            false,
-          );
+          const list = this.#list("Definition", () => this.#defListStart());
           this.#blanklines();
           return list && [{ t: "Term", inlines: term }, list];
         });
@@ -2436,11 +2468,15 @@ export class Parser {
       chunk.text("\n\n", this.i - 1);
       this.#blanklines();
       this.#keep++;
+      this.#set({ inNote: true });
       const blocks = this.within(chunk.done(this.src.depth, 1, col), true, () =>
         this.blocks(),
       );
       this.#keep--;
-      this.#set({ notes: { key: ref, value: blocks, next: this.st.notes } });
+      this.#set({
+        inNote: false,
+        notes: { key: ref, value: blocks, next: this.st.notes },
+      });
       return true;
     }) as boolean;
   }
@@ -2497,13 +2533,20 @@ export class Parser {
         }
         url = words.join(" ");
       }
-      this.#referenceTitle();
-      this.#attempt(() => (gap(), this.attributes()));
+      const pos = this.i;
+      const title = this.#referenceTitle()
+        ? this.s.slice(pos, this.i).trim().slice(1, -1)
+        : "";
+      const attr = this.#attempt(() => (gap(), this.attributes()));
       if (this.#blanklines() === 0) return false;
       this.#set({
         keys: {
           key: toKey(this.s.slice(label.from, label.to)),
-          value: url,
+          value: {
+            url,
+            title,
+            ...(attr !== false && attr !== null && { attr }),
+          },
           next: this.st.keys,
         },
       });
@@ -2691,45 +2734,6 @@ export class Parser {
     }) as Block | null;
   }
 
-  #yamlBlock(): boolean {
-    return this.#attempt(() => {
-      if (
-        !this.#string("---") ||
-        !this.#blankline() ||
-        this.#blankAt(this.i) >= 0
-      )
-        return false;
-      const from = this.i;
-      for (;;) {
-        const at = this.i;
-        if ((this.#string("---") || this.#string("...")) && this.#blankline()) {
-          // Pandoc reads the lines as YAML, and an object it must be. The first line that is no comment tells.
-          const first = this.s
-            .slice(from, at)
-            .split("\n")
-            .find((l) => l.trim() !== "" && !l.startsWith("#"));
-          if (
-            first !== undefined &&
-            !/^(?:"[^"]*"|'[^']*'|[^\s:#][^:]*):(?:\s|$)/.test(first)
-          )
-            return false;
-          this.#blanklines();
-          return true;
-        }
-        this.i = at;
-        if (this.#line() === null) return false;
-      }
-    }) as boolean;
-  }
-  titleBlock(): void {
-    if (!this.ext.titleBlock || this.#code_() !== 37) return;
-    for (let k = 0; k < 3 && this.#code_() === 37; k++) {
-      this.#line();
-      while (this.#code_() === SP && this.#blankAt(this.i) < 0) this.#line();
-    }
-    this.#blanklines();
-  }
-
   // ---- tables
 
   #pipeSrc: Source | null = null;
@@ -2765,14 +2769,8 @@ export class Parser {
     return this.#attempt(() => {
       const blocks: Block[] = [];
       let caption = this.#tableCaption();
-      const cells =
-        this.#pipeTable() ??
-        (this.ext.multilineTables ? this.#dashTable(true, false) : null) ??
-        (this.ext.simpleTables
-          ? (this.#dashTable(false, true) ?? this.#dashTable(false, false))
-          : null) ??
-        (this.ext.multilineTables ? this.#dashTable(true, true) : null) ??
-        this.#gridTable();
+      const cells = this.#pipeTable();
+
       if (cells === null) return null;
       this.#blanklines();
       caption ??= this.#tableCaption();
@@ -2863,136 +2861,6 @@ export class Parser {
           .slice(0, columns)
           .map(({ from, to }) => this.#cell(this.#trimmed(from, to))),
       );
-    }) as Block[] | null;
-  }
-
-  #dashes(): number[] | null {
-    const m = /^ {0,3}(?! )(?:-+ *)+\n/.exec(
-      this.s.slice(this.i, this.s.indexOf("\n", this.i) + 1),
-    );
-    if (!m) return null;
-    this.i += m[0].length;
-    const indices = [/^ */.exec(m[0])![0].length];
-    for (const [run] of m[0].matchAll(/-+ */g))
-      indices.push(indices.at(-1)! + run.length);
-    return indices;
-  }
-  /** simpleTable and multilineTable: columns under a line of dashes. */
-  #dashTable(multiline: boolean, headless: boolean): Block[] | null {
-    return this.#attempt(() => {
-      const heads: { from: number; to: number }[] = [];
-      if (multiline && !headless) {
-        if (this.#dashes() === null || this.#blankAt(this.i) >= 0) return null;
-        while (!this.#looks(() => this.#dashes())) {
-          const line = this.#line();
-          if (line === null) return null;
-          heads.push(line);
-        }
-        if (heads.length === 0) return null;
-      } else if (!headless) {
-        const line = this.#line();
-        if (line === null) return null;
-        heads.push(line);
-      }
-      const indices = this.#dashes();
-      if (indices === null) return null;
-      if (headless && this.s.indexOf("\n", this.i) < 0) return null;
-      const cells: Block[] = [];
-      const cut = indices.slice(0, -1);
-      const row = (lines: { from: number; to: number }[]) => {
-        const parts = lines.map(({ from, to }) =>
-          splitByWidths(this.s.slice(from, to), cut)
-            .slice(1)
-            .map(([a, b]) => ({ from: from + a, to: from + b })),
-        );
-        for (let c = 0; c < cut.length; c++) {
-          const chunk = new Chunk(this.src);
-          for (const part of parts) {
-            let { from, to } = part[c] ?? { from: 0, to: 0 };
-            while (from < to && isSpace(this.#code_(from))) from++;
-            while (to > from && isSpace(this.#code_(to - 1))) to--;
-            chunk.slice(from, to);
-            if (multiline) chunk.text("\n", to);
-          }
-          cells.push(this.#cell(chunk.done(this.src.depth + 1)));
-        }
-      };
-      if (heads.length > 0) row(heads);
-      const footer = () =>
-        this.#attempt(
-          () => this.#dashes() !== null && (this.#blanklines(), true),
-        ) as boolean;
-      const blank = () =>
-        this.#blanklines() > 0 ||
-        (this.st.divs > 0 && this.#looks(() => this.#divFenceEnd()));
-      let rows = 0;
-      for (;;) {
-        const lines: { from: number; to: number }[] = [];
-        while (!this.#looks(blank) && !this.#looks(footer)) {
-          const line = this.#line();
-          if (line === null) break;
-          lines.push(line);
-          if (!multiline) break;
-        }
-        if (lines.length === 0) break;
-        rows++;
-        row(lines);
-        if (multiline && this.#blanklines() === 0) break;
-      }
-      if (rows === 0) return null;
-      if (!(footer() || (!multiline && !headless && blank()))) return null;
-      return cells;
-    }) as Block[] | null;
-  }
-
-  #gridTable(): Block[] | null {
-    let k = this.i;
-    while (k < this.i + 3 && this.#code_(k) === SP) k++;
-    if (this.#code_(k) !== 43) return null;
-    const indent = k - this.i;
-    return this.#attempt(() => {
-      const lines: { from: number; to: number }[] = [];
-      for (;;) {
-        const at = this.i;
-        if (
-          !this.#gobbleSpaces(indent) ||
-          (this.#code_() !== 43 && this.#code_() !== 124)
-        ) {
-          this.i = at;
-          break;
-        }
-        const line = this.#line();
-        if (line === null) break;
-        lines.push(line);
-      }
-      const cells = gridRows(
-        lines.map(({ from, to }) => this.s.slice(from, to)),
-      );
-      if (cells === null) return null;
-      this.#blanklines();
-      return cells.map((cell) => {
-        const parts = cell.map(({ row, from, to }) => {
-          const line = lines[row]!;
-          const end =
-            line.from +
-            from +
-            this.s.slice(line.from + from, line.from + to).trimEnd().length;
-          return { from: line.from + from, to: end };
-        });
-        const lead = parts.every(
-          ({ from, to }) => from === to || this.#code_(from) === SP,
-        );
-        const chunk = new Chunk(this.src);
-        for (const { from, to } of parts)
-          chunk.slice(lead && from < to ? from + 1 : from, to).text("\n", to);
-        chunk.text("\n", parts.at(-1)?.to ?? 0);
-        return {
-          t: "Cell",
-          blocks: this.within(chunk.done(this.src.depth), true, () =>
-            this.blocks(),
-          ),
-        };
-      });
     }) as Block[] | null;
   }
 }

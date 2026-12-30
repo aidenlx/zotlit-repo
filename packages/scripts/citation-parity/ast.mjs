@@ -124,6 +124,7 @@ export function groupsOf(doc) {
       found.push({
         raw: squash(canon(text, false)),
         items: cs.map((c) => ({
+          citation: c,
           id: c.citationId,
           mode: MODE[c.citationMode.t],
           prefix: c.citationPrefix,

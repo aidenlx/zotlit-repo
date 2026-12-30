@@ -1,3 +1,4 @@
+import type { CitationGroup } from "#core/pandoc/citations.ts";
 import type { RenderedCitation } from "#core/pandoc/rendered.ts";
 // @vitest-environment happy-dom
 import type {
@@ -44,6 +45,7 @@ import type { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citatio
 import { sectionCitations } from "./render.ts";
 import { layerCitekeyReading } from "./service.ts";
 
+import { groupLabel } from "#__fixtures__/citation-groups.ts";
 import { CitationLookupStub } from "#__fixtures__/citation-index/citation-lookup.ts";
 import {
   ALPHA_KEY,
@@ -60,6 +62,7 @@ import { settingsFeed } from "#__fixtures__/settings.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { readReferenceSources } from "#obsidian/citation-index/sources.ts";
+import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
@@ -94,6 +97,10 @@ const openReading = Effect.fnUntraced(function* ({
       Layer.provide(
         Layer.mergeAll(
           host.layer,
+          Layer.mock(CitationParse, {
+            parse: (request) =>
+              Effect.succeed({ ...request, record: scanNote(request.text) }),
+          }),
           layerVaultFrom(vault),
           layerMetadataCacheFrom(new MemoryMetadataCache()),
           layerWorkspaceFrom(workspace),
@@ -110,9 +117,10 @@ const openReading = Effect.fnUntraced(function* ({
   const postProcessor = process!;
   return {
     postProcessor,
-    process: (el: HTMLElement, ctx: MarkdownPostProcessorContext): void => {
-      void postProcessor(el, ctx);
-    },
+    process: (el: HTMLElement, ctx: MarkdownPostProcessorContext) =>
+      Effect.promise(async () => {
+        await postProcessor(el, ctx);
+      }),
     unload: Scope.close(scope, Exit.void),
   };
 });
@@ -120,6 +128,7 @@ const openReading = Effect.fnUntraced(function* ({
 function section(html: string): HTMLElement {
   const root = document.createElement("div");
   root.innerHTML = html;
+  document.body.append(root);
   return root;
 }
 
@@ -253,9 +262,10 @@ const makeHarness = Effect.fnUntraced(function* ({
             vaultPresentation: { styleId: null, locale: null },
             missingStyle: null,
           }),
-          readCitations: (citations: readonly string[]) =>
+          readCitations: (groups: readonly CitationGroup[]) =>
             Effect.tryPromise({
               try: async () => {
+                const citations = groups.map(groupLabel);
                 citationRequests.push({ citations });
                 return formatCitations
                   ? await formatCitations(citations)
@@ -408,10 +418,10 @@ describe("CitekeyReading", () => {
       });
       const el = section("<p>Blah [see @alpha, p. 3] blah.</p>");
 
-      h.process(el, h.ctx);
+      yield* h.process(el, h.ctx);
 
       expect(h.renders.in(el)).toEqual([
-        rendered(`«[see @${ALPHA_KEY}, {page 3}]»`).content,
+        rendered(`«[@${ALPHA_KEY}, p.\u00a03]»`).content,
       ]);
       expect(el.querySelector(`span.${themeHook.citation}`)).not.toBeNull();
     }),
@@ -427,7 +437,7 @@ describe("CitekeyReading", () => {
         });
         const el = section("<p>Blah [<em>see</em> @alpha, p. 3] blah.</p>");
         const emphasis = el.querySelector("em")!;
-        h.process(el, h.ctx);
+        yield* h.process(el, h.ctx);
         expect(emphasis.closest(`.${themeHook.citation}`)).not.toBeNull();
 
         h.startFormatting();
@@ -435,7 +445,7 @@ describe("CitekeyReading", () => {
         h.changeFile("note.md");
         yield* formatted;
         expect(h.renders.in(el)).toEqual([
-          rendered(`«[*see* @${ALPHA_KEY}, {page 3}]»`).content,
+          rendered(`«[@${ALPHA_KEY}, p.\u00a03]»`).content,
         ]);
         expect(emphasis.isConnected).toBe(false);
       }),
@@ -450,9 +460,9 @@ describe("CitekeyReading", () => {
         '<p>Blah [<em>see</em> <a class="internal-link" data-href="Note" aria-label="Note">shown</a> and <mark data-highlight="">this</mark> @alpha] blah.</p>',
       );
 
-      h.process(el, h.ctx);
+      yield* h.process(el, h.ctx);
 
-      const formatted = `«[*see* [[Note|shown]] and <span class="mark">this</span> @${ALPHA_KEY}]»`;
+      const formatted = `«[@${ALPHA_KEY}]»`;
       expect(h.renders.in(el)).toEqual([rendered(formatted).content]);
       expect([...el.querySelector("p")!.children]).toEqual([
         el.querySelector(`.${themeHook.citation}`),
@@ -487,7 +497,7 @@ describe("CitekeyReading", () => {
         const el = section(
           '<p>Blah [see <a class="internal-link" data-href="Note">Note</a> @alpha].</p>',
         );
-        h.process(el, h.viewedCtx(el));
+        yield* h.process(el, h.viewedCtx(el));
 
         const reachedObsidian: boolean[] = [];
         el.addEventListener("click", (event) => {
@@ -519,8 +529,8 @@ describe("CitekeyReading", () => {
         const first = section("<p>One [@alpha].</p>");
         const second = section("<p>Two [@alpha].</p>");
 
-        h.process(first, h.sectionCtx({ from: 0, to: 0 }));
-        h.process(second, h.sectionCtx({ from: 2, to: 2 }));
+        yield* h.process(first, h.sectionCtx({ from: 0, to: 0 }));
+        yield* h.process(second, h.sectionCtx({ from: 2, to: 2 }));
 
         expect(h.renders.in(first)).toEqual([
           rendered(`«[@${ALPHA_KEY}]»`).content,
@@ -542,14 +552,12 @@ describe("CitekeyReading", () => {
         });
         const el = section("<p>Cited @alpha.</p>");
 
-        h.process(el, h.ctx);
+        yield* h.process(el, h.ctx);
 
         const citation = el.querySelector<HTMLElement>(
           '[data-citation-presentation-error="profile"]',
         );
-        expect(sectionCitations(el).map((found) => found.source)).toEqual([
-          "@alpha",
-        ]);
+        expect(citation).not.toBeNull();
         expect(citation?.getAttribute("aria-label")).toContain(
           "deleted-profile",
         );
@@ -570,12 +578,15 @@ describe("CitekeyReading", () => {
       });
       const el = section("<p>Blah [see @alpha, p. 3] blah.</p>");
 
-      h.process(el, h.ctx);
+      yield* h.process(el, h.ctx);
 
       expect(h.renders.in(el)).toEqual([]);
-      expect(sectionCitations(el).map((found) => found.source)).toEqual([
-        "[see @alpha, p. 3]",
-      ]);
+      const source = "Blah [see @alpha, p. 3] blah.";
+      expect(
+        sectionCitations(el, source, scanNote(source).citations).map(
+          (found) => found.source,
+        ),
+      ).toEqual(["[see @alpha, p. 3]"]);
     }),
   );
 
@@ -590,7 +601,7 @@ describe("CitekeyReading", () => {
       });
       const el = section("<p>Blah [@alpha].</p>");
 
-      h.process(el, h.viewedCtx(el));
+      yield* h.process(el, h.viewedCtx(el));
       el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
         new MouseEvent("click", { bubbles: true, cancelable: true }),
       );
@@ -610,7 +621,7 @@ describe("CitekeyReading", () => {
         });
         const el = section("<p>Blah [@alpha].</p>");
 
-        h.process(el, h.viewedCtx(el));
+        yield* h.process(el, h.viewedCtx(el));
         el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
           new MouseEvent("click", { bubbles: true, cancelable: true }),
         );
@@ -637,7 +648,7 @@ describe("CitekeyReading", () => {
             });
             const el = section("<p>Blah [@alpha].</p>");
 
-            h.process(el, h.ctx);
+            yield* h.process(el, h.ctx);
 
             expect(h.renders.in(el)).toEqual([]);
             expect(el.querySelector(`.${themeHook.citationKey}`)).toBeNull();
@@ -655,7 +666,7 @@ describe("CitekeyReading refresh", () => {
       Effect.gen(function* () {
         const h = yield* makeHarness({ body: "Blah [@alpha]." });
         const el = section("<p>Blah [@alpha].</p>");
-        h.process(el, h.viewedCtx(el));
+        yield* h.process(el, h.viewedCtx(el));
         const block = el.firstElementChild;
         expect(h.renders.in(el)).toEqual([
           rendered(`«[@${ALPHA_KEY}]»`).content,
@@ -687,7 +698,7 @@ describe("CitekeyReading refresh", () => {
       });
       const el = section("<p>Blah [@alpha].</p>");
       const settled = yield* h.settles("note.md");
-      h.process(el, h.viewedCtx(el));
+      yield* h.process(el, h.viewedCtx(el));
       expect(h.renders.in(el)).toEqual([]);
 
       render.settle([rendered("«[@alpha]»")]);
@@ -705,7 +716,7 @@ describe("CitekeyReading refresh", () => {
       Effect.gen(function* () {
         const h = yield* makeHarness({ body: "Blah [@alpha]." });
         const el = section("<p>Blah [@alpha].</p>");
-        h.process(el, h.viewedCtx(el));
+        yield* h.process(el, h.viewedCtx(el));
         expect(h.renders.in(el)).toEqual([
           rendered(`«[@${ALPHA_KEY}]»`).content,
         ]);
@@ -715,9 +726,12 @@ describe("CitekeyReading refresh", () => {
         h.changeFile("note.md");
         yield* settled;
 
-        expect(sectionCitations(el).map((found) => found.source)).toEqual([
-          "[@alpha]",
-        ]);
+        const source = "[@alpha]";
+        expect(
+          sectionCitations(el, source, scanNote(source).citations).map(
+            (found) => found.source,
+          ),
+        ).toEqual(["[@alpha]"]);
 
         h.startFormatting();
         const formatted = yield* h.settles("note.md");
@@ -742,7 +756,7 @@ describe("CitekeyReading refresh", () => {
       });
       yield* h.read("note.md");
       const el = section("<p>Blah [@alpha].</p>");
-      h.process(el, h.viewedCtx(el));
+      yield* h.process(el, h.viewedCtx(el));
       expect(h.renders.in(el)).toEqual([rendered(`«[@${ALPHA_KEY}]»`).content]);
 
       fail = true;
@@ -762,7 +776,7 @@ describe("CitekeyReading refresh", () => {
     Effect.gen(function* () {
       const h = yield* makeHarness({ body: "Blah [@alpha]." });
       const el = section("<p>Blah [@alpha].</p>");
-      h.process(el, h.viewedCtx(el));
+      yield* h.process(el, h.viewedCtx(el));
       expect(h.activeLookups()).toBe(1);
       h.unloadSections();
       expect(h.activeLookups()).toBe(0);

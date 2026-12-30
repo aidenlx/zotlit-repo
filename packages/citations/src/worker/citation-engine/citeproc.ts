@@ -1,4 +1,3 @@
-import { MARKDOWN_READER } from "#worker/reader.ts";
 type RenderExport = (...slots: number[]) => number;
 
 interface CiteprocExports extends WebAssembly.Exports {
@@ -18,7 +17,7 @@ export type CiteprocAnswer =
 export interface Citeproc {
   bibliography(items: string, style: Text, locale: Text): CiteprocAnswer;
   citations(
-    markdown: string,
+    blocksJson: string,
     items: string,
     style: Text,
     locale: Text,
@@ -70,6 +69,6 @@ export async function loadCiteproc(
 
   return {
     bibliography: (...texts) => call(renderBibliography, texts),
-    citations: (...texts) => call(renderCitations, [...texts, MARKDOWN_READER]),
+    citations: (...texts) => call(renderCitations, texts),
   };
 }

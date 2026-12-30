@@ -3,30 +3,12 @@ import type {
   CitationSource,
   KeyStateOf,
 } from "#obsidian/citation-text/present.ts";
+import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 
-import { scanPandocCitations } from "@zotlit/templates/pandoc-citation";
 import type { PandocTextSpan as TextSpan } from "@zotlit/templates/pandoc-citation";
-
-import { maskWikilinks } from "#obsidian/citation-index/scan.ts";
 
 export interface CitekeyMark extends TextSpan {
   citekey: string;
-}
-
-const EXCLUDED_CLASSES: ReadonlySet<string> = new Set([
-  "hmd-codeblock",
-  "hmd-indented-code",
-  "HyperMD-codeblock",
-  "inline-code",
-  "math",
-  "math-block",
-  "comment",
-  "hmd-frontmatter",
-  "url",
-]);
-
-export function isExcludedTokenClass(classes: string): boolean {
-  return classes.split(" ").some((name) => EXCLUDED_CLASSES.has(name));
 }
 
 const FOOTNOTE_CLASS = "footref";
@@ -37,22 +19,14 @@ export function isFootnoteTokenClass(classes: string): boolean {
 
 export const FOOTNOTE_WIDGET_CLASS = `cm-${FOOTNOTE_CLASS}`;
 
-export function citekeyMarks(
-  text: string,
-  isExcluded: (span: TextSpan) => boolean,
-): CitekeyMark[] {
-  const marks: CitekeyMark[] = [];
-  for (const citation of scanPandocCitations(maskWikilinks(text))) {
-    for (const item of citation.items) {
-      const span = {
-        start: item.suppressAuthor ? item.start + 1 : item.start,
-        end: item.end,
-      };
-      if (isExcluded(span)) continue;
-      marks.push({ ...span, citekey: item.citationKey });
-    }
-  }
-  return marks;
+export function citekeyMarks(groups: readonly CitationRange[]): CitekeyMark[] {
+  return groups.flatMap((group) =>
+    group.keys.map((key) => ({
+      citekey: key.citekey,
+      start: group.start + key.start + Number(group.source[key.start] === "-"),
+      end: group.start + key.end,
+    })),
+  );
 }
 
 export interface StatedCitekeyMark extends CitekeyMark {
@@ -70,25 +44,18 @@ export interface CitationRange extends TextSpan, CitationSource {}
 
 export function citationRanges(
   text: string,
-  isExcluded: (span: TextSpan) => boolean,
+  groups: NoteScanRecord["citations"],
 ): CitationRange[] {
-  const found: CitationRange[] = [];
-  for (const { start, end, items } of scanPandocCitations(
-    maskWikilinks(text),
-  )) {
-    if (items.some(isExcluded)) continue;
-    found.push({
-      start,
-      end,
-      source: text.slice(start, end),
-      keys: items.map((item) => ({
-        citekey: item.citationKey,
-        start: item.start - start,
-        end: item.end - start,
-      })),
-    });
-  }
-  return found;
+  return groups.map(({ start, end, keys }) => ({
+    start,
+    end,
+    source: text.slice(start, end),
+    keys: keys.map((key) => ({
+      ...key,
+      start: key.start - start,
+      end: key.end - start,
+    })),
+  }));
 }
 
 export function marksOutside(

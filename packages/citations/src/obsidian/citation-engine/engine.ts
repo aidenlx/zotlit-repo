@@ -1,3 +1,4 @@
+import type { CitationGroup } from "#core/pandoc/citations.ts";
 import type {
   BibliographyEntry,
   RenderedCitation,
@@ -15,6 +16,7 @@ import type {
 } from "./worker-host.ts";
 import { startCitationWorker } from "./worker-host.ts";
 
+import { citationBlocks } from "#core/pandoc/citations.ts";
 import {
   bibliographyEntries,
   renderedCitations,
@@ -32,7 +34,7 @@ export interface FormatRequest {
 }
 
 export interface CitationsRequest extends FormatRequest {
-  readonly citations: readonly string[];
+  readonly citations: readonly CitationGroup[];
 }
 
 export interface CitationEngineApi<E> {
@@ -126,7 +128,7 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
       const { citations } = request;
       const blocks = yield* blocksOf((worker) =>
         worker.RenderCitations({
-          markdown: citations.join("\n\n"),
+          blocksJson: citationBlocks(citations),
           ...textsOf(request),
         }),
       );

@@ -52,14 +52,6 @@ const conformance: {
       wikilinks: [
         {
           kind: "wikilink",
-          raw: "Note",
-          position: {
-            start: { line: 1, col: 2, offset: 8 },
-            end: { line: 1, col: 10, offset: 16 },
-          },
-        },
-        {
-          kind: "wikilink",
           raw: "After",
           position: {
             start: { line: 3, col: 0, offset: 18 },
@@ -74,14 +66,6 @@ const conformance: {
     text: "> [!note]\n> $$x\n> [[Note]]\n\n[[After]]",
     record: {
       wikilinks: [
-        {
-          kind: "wikilink",
-          raw: "Note",
-          position: {
-            start: { line: 2, col: 2, offset: 18 },
-            end: { line: 2, col: 10, offset: 26 },
-          },
-        },
         {
           kind: "wikilink",
           raw: "After",
@@ -199,14 +183,6 @@ const conformance: {
     text: "> $$x\n> [[Note]]\n\n[[After]]",
     record: {
       wikilinks: [
-        {
-          kind: "wikilink",
-          raw: "Note",
-          position: {
-            start: { line: 1, col: 2, offset: 8 },
-            end: { line: 1, col: 10, offset: 16 },
-          },
-        },
         {
           kind: "wikilink",
           raw: "After",

@@ -101,9 +101,17 @@ export const exportCitedDocument = Effect.fn("exportCitedDocument")(function* (
   );
 
   const input = new ParsedNote(request.markdown, record).exportInput();
+  const front = record.ranges.find((range) => range.kind === "front-matter");
   const preparing = yield* engineCall(() =>
     ports.engine.prepareDocument({
       markdown: input.markdown,
+      ...(front
+        ? {
+            properties: request.markdown
+              .slice(3, front.to)
+              .replace(/--- *$/, ""),
+          }
+        : {}),
       resolveMap: {
         citations: Object.fromEntries(wikilinked),
         selectedLiterals: Object.fromEntries(input.literalKeys),

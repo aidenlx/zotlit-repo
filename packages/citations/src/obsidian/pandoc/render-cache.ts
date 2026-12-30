@@ -1,3 +1,4 @@
+import type { CitationGroup } from "#core/pandoc/citations.ts";
 import type {
   BibliographyEntry,
   RenderedCitation,
@@ -62,7 +63,7 @@ export class BibliographyRender extends Context.Service<
       presentation?: RenderPresentation,
     ): Effect.Effect<BibliographyRenderOutcome, never>;
     renderCitations(
-      citations: readonly string[],
+      citations: readonly CitationGroup[],
       items: readonly CslItemData[],
       presentation?: RenderPresentation,
     ): Effect.Effect<CitationRenderOutcome, never>;
@@ -71,7 +72,7 @@ export class BibliographyRender extends Context.Service<
       options?: ReadOptions,
     ): Effect.Effect<BibliographyRenderResult | null, RenderReadError>;
     readCitations(
-      citations: readonly string[],
+      citations: readonly CitationGroup[],
       items: readonly CslItemData[],
       options?: ReadOptions,
     ): Effect.Effect<readonly RenderedCitation[] | null, RenderReadError>;

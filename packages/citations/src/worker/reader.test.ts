@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { expect, it } from "vitest";
 
 import { scanCitations } from "./citation-reader/groups.ts";
-import { readerOptions } from "./reader-options.ts";
+import { readerOptions } from "./reader.ts";
 
 function pure(source: string) {
   return (

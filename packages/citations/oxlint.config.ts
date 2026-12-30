@@ -7,9 +7,7 @@ import {
   pluginCodeRules,
   pluginCodeSettings,
   runtimeImports,
-  scanPattern,
 } from "@zotlit/config/oxlint-plugin-code";
-import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const SERVICES = [
   "src/*/annotation-popover/**",
@@ -48,16 +46,6 @@ export default defineConfig({
       "src/obsidian/citation-index/lookup-service.ts",
       "src/worker/citation-parse/handlers.ts",
     ]),
-    {
-      // The editor decoration scans the open document itself, as the parse worker does.
-      files: ["src/obsidian/citekey-editor/decorate.ts"],
-      rules: {
-        "no-restricted-imports": [
-          "error",
-          restrictImports(runtimeImports, { allow: [scanPattern] }),
-        ],
-      },
-    },
     ...pluginCodeOverrides({
       services: SERVICES,
     }),

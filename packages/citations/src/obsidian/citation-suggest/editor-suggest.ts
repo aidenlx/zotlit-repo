@@ -33,7 +33,7 @@ import type { SearchSession } from "@zotlit/plugin-services/obsidian/item-lookup
 import { renderSuggestion as renderSearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/render-hit.ts";
 import { DEFAULT_LIMIT } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
-import { scanPandocCitations } from "@zotlit/templates/pandoc-citation";
+import { firstCitationKey } from "@zotlit/templates/pandoc-citation";
 
 import { CitedItemsAnswer, markCited } from "./cited-items.ts";
 import type { CitationSuggestDeps } from "./register.ts";
@@ -143,7 +143,7 @@ export class CitationEditorSuggest extends EditorSuggest<SearchRow> {
     this.#lookupController = controller;
     this.#query = context.query;
     const source = `@${context.query}`;
-    const key = scanPandocCitations(source)[0]?.items[0];
+    const key = firstCitationKey(source);
     if (key?.start === 0 && source.slice(key.end).trimStart().startsWith(",")) {
       const answer = valueOr(
         await this.#deps.bridge.runPromiseExit(
@@ -409,9 +409,9 @@ export async function resolveCitationInsert(
       if (!item)
         return { kind: "notice", message: m.notice_protocol_item_not_found() };
 
-      return yield* Effect.try({
-        try: (): CitationInsertOutcome => {
-          const rendered = deps.citationTemplate.renderCitation(
+      return yield* Effect.tryPromise({
+        try: async (): Promise<CitationInsertOutcome> => {
+          const rendered = await deps.citationTemplate.renderCitation(
             [{ citationKey, item }],
             variant,
           );
@@ -451,7 +451,7 @@ export function resolveCitationTrigger(
   if (bracketMatch) {
     const raw = bracketMatch[1] ?? "";
     const source = `@${raw}`;
-    const key = scanPandocCitations(source)[0]?.items[0];
+    const key = firstCitationKey(source);
     if (
       key?.start === 0 &&
       source.slice(key.end).trimStart().startsWith(",") &&

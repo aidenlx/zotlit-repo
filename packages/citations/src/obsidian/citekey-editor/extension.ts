@@ -14,13 +14,16 @@ import type {
   HoverPreferences,
   NavigationPane,
 } from "#obsidian/citekey-navigation/index.ts";
-import {
-  lineClassNodeProp,
-  syntaxTree,
-  tokenClassNodeProp,
-} from "@codemirror/language";
+import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
+import { syntaxTree, tokenClassNodeProp } from "@codemirror/language";
 import type { EditorState, Extension } from "@codemirror/state";
-import { Prec, RangeSetBuilder, StateEffect } from "@codemirror/state";
+import {
+  ChangeSet,
+  StateField,
+  Prec,
+  RangeSetBuilder,
+  StateEffect,
+} from "@codemirror/state";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import {
   Decoration,
@@ -29,7 +32,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { Effect } from "effect";
-import type { Workspace } from "obsidian";
+import type { TFile, Workspace } from "obsidian";
 import { editorInfoField, livePreviewState } from "obsidian";
 
 import {
@@ -54,7 +57,6 @@ import {
   citationRanges,
   citekeyMarks,
   FOOTNOTE_WIDGET_CLASS,
-  isExcludedTokenClass,
   isFootnoteTokenClass,
   marksOutside,
   stateCitekeyMarks,
@@ -91,6 +93,11 @@ export type OpenCitekey = (citekey: string, pane: NavigationPane) => void;
 export type ResolveCitekey = (citekey: string) => CitekeyResolution | null;
 
 export interface CitekeyEditorHandlers {
+  parse: (
+    text: string,
+    generation: number,
+    file: TFile | null,
+  ) => Promise<NoteScanRecord["citations"]>;
   open: OpenCitekey;
   workspace: Pick<Workspace, "trigger">;
   showPopover: (request: CitationHoverRequest) => void;
@@ -134,8 +141,47 @@ function markDecorations(
 interface CitekeyDecorations {
   marks: DecorationSet;
   widgets: DecorationSet;
+  multiline: DecorationSet;
   citekeys: readonly string[];
 }
+
+export const scanned = StateEffect.define<readonly CitationRange[]>();
+
+export function mapGroups(
+  groups: readonly CitationRange[],
+  changes: ChangeSet,
+) {
+  if (changes.empty) return groups;
+  return groups.flatMap((group) => {
+    if (changes.touchesRange(group.start, group.end) !== false) return [];
+    return [
+      {
+        ...group,
+        start: changes.mapPos(group.start, 1),
+        end: changes.mapPos(group.end, -1),
+      },
+    ];
+  });
+}
+
+export const citationGroups = StateField.define<readonly CitationRange[]>({
+  create: () => [],
+  update(groups, tr) {
+    for (const effect of tr.effects)
+      if (effect.is(scanned)) return effect.value;
+    return mapGroups(groups, tr.changes);
+  },
+});
+const multilineChanged = StateEffect.define<DecorationSet>();
+const multiline = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    for (const effect of tr.effects)
+      if (effect.is(multilineChanged)) return effect.value;
+    return value.map(tr.changes);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
 
 export function citekeyEditorExtension(
   handlers: CitekeyEditorHandlers,
@@ -147,14 +193,49 @@ export function citekeyEditorExtension(
       #editClick: { from: number; x: number; y: number } | null = null;
       readonly #lookup;
 
+      #changes: ChangeSet | null = null;
+      #waiting = false;
+      #closed = false;
+      #generation = 0;
+      #request(view: EditorView) {
+        if (this.#changes) {
+          this.#waiting = true;
+          return;
+        }
+        const { doc } = view.state;
+        const text = doc.toString();
+        this.#changes = ChangeSet.empty(doc.length);
+        void handlers
+          .parse(
+            text,
+            ++this.#generation,
+            view.state.field(editorInfoField, false)?.file ?? null,
+          )
+          .then((groups) => {
+            if (this.#closed || !this.#changes) return;
+            const mapped = mapGroups(
+              citationRanges(text, groups),
+              this.#changes,
+            );
+            view.dispatch({ effects: scanned.of(mapped) });
+          })
+          .finally(() => {
+            this.#changes = null;
+            if (!this.#closed && this.#waiting) {
+              this.#waiting = false;
+              this.#request(view);
+            }
+          });
+      }
       constructor(view: EditorView) {
         this.#lookup = new EditorLookup(handlers.observeLookup, () => {
           view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
         });
-        this.#rebuild(view);
+        this.#request(view);
       }
 
       destroy(): void {
+        this.#closed = true;
         this.#lookup[Symbol.dispose]();
       }
 
@@ -162,7 +243,18 @@ export function citekeyEditorExtension(
         heldResolution(this.#lookup.current?.value ?? null, citekey);
 
       update(update: ViewUpdate): void {
-        if (update.docChanged) this.#editClick = null;
+        if (update.docChanged) {
+          this.#editClick = null;
+          if (this.#changes)
+            this.#changes = this.#changes.compose(update.changes);
+          this.#request(update.view);
+        }
+        if (
+          update.transactions.some((tr) =>
+            tr.effects.some((e) => e.is(multilineChanged)),
+          )
+        )
+          return;
         const tree = syntaxTree(update.state);
         if (
           tree.length < update.view.viewport.to ||
@@ -183,7 +275,10 @@ export function citekeyEditorExtension(
           tree !== syntaxTree(update.startState) ||
           livePreviewOf(update.state) !== livePreviewOf(update.startState) ||
           update.transactions.some((tr) =>
-            tr.effects.some((effect) => effect.is(citekeyDecorationsChanged)),
+            tr.effects.some(
+              (effect) =>
+                effect.is(citekeyDecorationsChanged) || effect.is(scanned),
+            ),
           )
         ) {
           this.#rebuild(update.view);
@@ -413,6 +508,13 @@ export function citekeyEditorExtension(
         });
         this.decorations = built.marks;
         this.widgets = built.widgets;
+        if (built.multiline.size > 0 || view.state.field(multiline).size > 0) {
+          const state = view.state;
+          queueMicrotask(() => {
+            if (!this.#closed && view.state === state)
+              view.dispatch({ effects: multilineChanged.of(built.multiline) });
+          });
+        }
         this.#lookup.set({ citekeys: built.citekeys });
       }
     },
@@ -422,6 +524,8 @@ export function citekeyEditorExtension(
         const widgets = (view: EditorView): DecorationSet =>
           view.plugin(plugin)?.widgets ?? Decoration.none;
         return [
+          citationGroups,
+          multiline,
           EditorView.atomicRanges.of(widgets),
           Prec.high(EditorView.decorations.of(widgets)),
         ];
@@ -637,70 +741,70 @@ function buildDecorations(
   const marksOf = CITEKEY_MARKS[handlers.navigationEnabled() ? "open" : "edit"];
   const selection = view.hasFocus ? state.selection.ranges : [];
   const visibleCitekeys = new Set<string>();
-  let lastLineFrom = -1;
-  for (const range of view.visibleRanges) {
-    for (let pos = range.from; pos <= range.to;) {
-      const line = state.doc.lineAt(pos);
-      pos = line.to + 1;
-      if (line.from === lastLineFrom) continue;
-      lastLineFrom = line.from;
-
-      const isRuledOut = (span: { start: number; end: number }): boolean =>
-        isExcluded(state, line.from + span.start, line.from + span.end);
-
-      const replaced: CitationRange[] = [];
-      const placed: PlacedDecoration[] = [];
-      if (edited !== null) {
-        for (const citation of citationRanges(line.text, isRuledOut)) {
-          for (const { citekey } of citation.keys) {
-            visibleCitekeys.add(citekey);
-          }
-          const from = line.from + citation.start;
-          const to = line.from + citation.end;
-          if (overlapsSelection(selection, from, to)) continue;
-          const widget = citationWidget({
-            citation,
-            start: from,
-            edited,
-            handlers,
-            footnote: statesFootnoteTreatment(state, from, to),
-          });
-          if (widget === null) continue;
-          replaced.push(citation);
-          placed.push({
-            from,
-            to,
-            decoration: Decoration.replace({ widget }),
-            replaces: true,
-          });
-        }
+  const multi = new RangeSetBuilder<Decoration>();
+  const groups = state
+    .field(citationGroups)
+    .filter((group) =>
+      view.visibleRanges.some(
+        (r) => r.from <= group.end && r.to >= group.start,
+      ),
+    );
+  const replaced: CitationRange[] = [];
+  const placed: PlacedDecoration[] = [];
+  if (edited !== null) {
+    for (const citation of groups) {
+      for (const { citekey } of citation.keys) {
+        visibleCitekeys.add(citekey);
       }
-
-      const stated = stateCitekeyMarks(
-        marksOutside(citekeyMarks(line.text, isRuledOut), replaced),
-        (citekey) => {
-          visibleCitekeys.add(citekey);
-          return citekeyState(resolveCitekey(citekey));
-        },
-      );
-      for (const mark of stated) {
-        placed.push({
-          from: line.from + mark.start,
-          to: line.from + mark.end,
-          decoration: marksOf[mark.state],
-          replaces: false,
-        });
-      }
-
-      placed.sort((a, b) => a.from - b.from);
-      for (const { from, to, decoration, replaces } of placed) {
-        (replaces ? widgets : marks).add(from, to, decoration);
-      }
+      const from = citation.start;
+      const to = citation.end;
+      if (overlapsSelection(selection, from, to)) continue;
+      const widget = citationWidget({
+        citation,
+        start: from,
+        edited,
+        handlers,
+        footnote: statesFootnoteTreatment(state, from, to),
+      });
+      if (widget === null) continue;
+      replaced.push(citation);
+      placed.push({
+        from,
+        to,
+        decoration: Decoration.replace({ widget }),
+        replaces: true,
+      });
     }
+  }
+
+  const stated = stateCitekeyMarks(
+    marksOutside(citekeyMarks(groups), replaced),
+    (citekey) => {
+      visibleCitekeys.add(citekey);
+      return citekeyState(resolveCitekey(citekey));
+    },
+  );
+  for (const mark of stated) {
+    placed.push({
+      from: mark.start,
+      to: mark.end,
+      decoration: marksOf[mark.state],
+      replaces: false,
+    });
+  }
+
+  placed.sort((a, b) => a.from - b.from);
+  for (const { from, to, decoration, replaces } of placed) {
+    (replaces ? (state.doc.lineAt(from).to < to ? multi : widgets) : marks).add(
+      from,
+      to,
+      decoration,
+    );
   }
   return {
     marks: marks.finish(),
     widgets: widgets.finish(),
+    multiline: multi.finish(),
     citekeys: [...visibleCitekeys],
   };
 }
@@ -773,14 +877,11 @@ function editorModeOf(view: EditorView): EditorMode {
 }
 
 export function citekeyAtPos(state: EditorState, pos: number): string | null {
-  const line = state.doc.lineAt(pos);
-  const from = line.from;
-  for (const mark of citekeyMarks(line.text, (span) =>
-    isExcluded(state, from + span.start, from + span.end),
-  )) {
-    if (pos >= from + mark.start && pos <= from + mark.end) {
-      return mark.citekey;
-    }
+  const groups = state.field(citationGroups, false) ?? [];
+  for (const group of groups) {
+    if (pos < group.start || pos > group.end) continue;
+    for (const mark of citekeyMarks([group]))
+      if (pos >= mark.start && pos <= mark.end) return mark.citekey;
   }
   return null;
 }
@@ -806,23 +907,4 @@ function statesFootnoteTreatment(
     },
   });
   return inside && !wrapped;
-}
-
-function isExcluded(state: EditorState, from: number, to: number): boolean {
-  let excluded = false;
-  syntaxTree(state).iterate({
-    from,
-    to,
-    enter(node) {
-      if (excluded) return false;
-      const classes =
-        node.type.prop(tokenClassNodeProp) ?? node.type.prop(lineClassNodeProp);
-      if (classes !== undefined && isExcludedTokenClass(classes)) {
-        excluded = true;
-        return false;
-      }
-      return true;
-    },
-  });
-  return excluded;
 }

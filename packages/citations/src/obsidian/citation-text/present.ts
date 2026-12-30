@@ -19,7 +19,6 @@ export type { CitationSource } from "@zotlit/plugin-kernel/citation-source.ts";
 
 export interface HeldCitation extends CitationSource {
   works?: readonly string[];
-  markdownPattern?: RegExp;
 }
 
 export function citationKey({
@@ -193,15 +192,7 @@ function formattedOccurrences(
   citation: HeldCitation,
   formatted: DocumentCitations["formatted"],
 ): readonly FormattedOccurrence[] | undefined {
-  const { markdownPattern } = citation;
-  if (markdownPattern === undefined)
-    return formatted.get(citationKey(citation));
-  const found = [...formatted].flatMap(([source, occurrences]) =>
-    markdownPattern.test(source) ? occurrences : [],
-  );
-  return found.length === 0
-    ? undefined
-    : found.sort((a, b) => a.start - b.start);
+  return formatted.get(citationKey(citation));
 }
 
 function occurrenceAt(
@@ -224,7 +215,7 @@ export function sectionCoordinates(
   if (section === null) return citations.map(() => undefined);
   const counts = new Map<string, number>();
   return citations.map((citation) => {
-    const identity = citation.markdownPattern?.source ?? citationKey(citation);
+    const identity = citationKey(citation);
     const ordinal = counts.get(identity) ?? 0;
     counts.set(identity, ordinal + 1);
     return { kind: "section", ...section, ordinal };

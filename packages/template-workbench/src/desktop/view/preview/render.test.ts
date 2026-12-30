@@ -415,7 +415,7 @@ frontmatter: []
       { t: "Str", c: "(Rougier 2014)" },
     ]);
     expect(fixture.renderCitations).toHaveBeenLastCalledWith(
-      ["[@MAIN2345]"],
+      [[expect.objectContaining({ citationId: "MAIN2345" })]],
       [expect.objectContaining({ id: "MAIN2345", title: "Better figures" })],
       { styleId: "author-date", locale: null },
     );
@@ -437,7 +437,7 @@ frontmatter: []
     expect(result.diagnostics).toEqual([]);
     expect(parse(result.frontmatterBlock!)).not.toHaveProperty("zotlit-csl");
     expect(fixture.renderCitations).toHaveBeenCalledWith(
-      ["[@MAIN2345]"],
+      [[expect.objectContaining({ citationId: "MAIN2345" })]],
       expect.any(Array),
       { styleId: "author-date", locale: null },
     );
@@ -461,7 +461,7 @@ frontmatter: []
     });
     expect(result.diagnostics).toEqual([]);
     expect(fixture.renderCitations).toHaveBeenCalledWith(
-      ["[@MAIN2345]"],
+      [[expect.objectContaining({ citationId: "MAIN2345" })]],
       expect.any(Array),
       { styleId: "numeric", locale: "de-DE" },
     );
@@ -644,6 +644,8 @@ describe("retained output metadata", () => {
         start: 11,
         source: "First note",
         links: [],
+        display: null,
+        keys: [],
         serials: [],
         text: { content: [], citations: [] },
       },
@@ -653,6 +655,8 @@ describe("retained output metadata", () => {
         start: 16,
         source: "First highlight",
         links: [],
+        display: null,
+        keys: [],
         serials: [],
         text: { content: [], citations: [] },
       },
@@ -671,6 +675,8 @@ describe("retained output metadata", () => {
           start: 14,
           source: "New highlight",
           links: [],
+          display: null,
+          keys: [],
           serials: [],
           text: { content: [], citations: [] },
         },
@@ -687,6 +693,8 @@ describe("retained output metadata", () => {
           start: 11,
           source: "First note",
           links: [],
+          display: null,
+          keys: [],
           serials: [],
           text: { content: [], citations: [] },
         },
@@ -699,6 +707,8 @@ describe("retained output metadata", () => {
           start: 14,
           source: "New highlight",
           links: [],
+          display: null,
+          keys: [],
           serials: [],
           text: { content: [], citations: [] },
         },
@@ -719,6 +729,8 @@ describe("retained output metadata", () => {
           start: 9,
           source: "New note",
           links: [],
+          display: null,
+          keys: [],
           serials: [],
           text: { content: [], citations: [] },
         },
@@ -736,6 +748,8 @@ describe("retained output metadata", () => {
           start: 9,
           source: "New note",
           links: [],
+          display: null,
+          keys: [],
           serials: [],
           text: { content: [], citations: [] },
         },
@@ -748,6 +762,8 @@ describe("retained output metadata", () => {
           start: 16,
           source: "First highlight",
           links: [],
+          display: null,
+          keys: [],
           serials: [],
           text: { content: [], citations: [] },
         },

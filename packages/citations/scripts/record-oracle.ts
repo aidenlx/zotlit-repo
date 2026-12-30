@@ -51,6 +51,19 @@ function officialBlocks(oracleCase: OracleCase): OracleCase["blocks"] {
 
 const recorded = oracle.cases.map((oracleCase) => ({
   ...oracleCase,
+  ...(oracleCase.citations === undefined
+    ? {}
+    : {
+        input: (
+          JSON.parse(
+            pandoc.convert({
+              options: { from: MARKDOWN_READER, to: "json" },
+              stdin: oracleCase.citations.join("\n\n"),
+              files: {},
+            }).stdout,
+          ) as Pandoc
+        ).blocks,
+      }),
   blocks: officialBlocks(oracleCase),
 }));
 const text = JSON.stringify({ ...oracle, cases: recorded });

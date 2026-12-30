@@ -13,7 +13,7 @@ export interface Source {
   /** Where the parsers of brackets failed, in this state of the parser. */
   failed?: {
     readonly at: Set<number>;
-    readonly examples: unknown;
+
     readonly html: string | null;
     readonly divs: number;
     readonly inList: boolean;

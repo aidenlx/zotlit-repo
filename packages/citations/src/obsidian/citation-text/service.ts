@@ -1,4 +1,5 @@
 import type { OpenDocuments } from "#core/citation-text/open-documents.ts";
+import type { CitationGroup } from "#core/pandoc/citations.ts";
 import type {
   Citation,
   CitationOccurrence,
@@ -39,11 +40,6 @@ import {
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import {
-  formatPandocCitation,
-  scanPandocCitations,
-} from "@zotlit/templates/pandoc-citation";
-import type { ScannedPandocCitation } from "@zotlit/templates/pandoc-citation";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type {
@@ -54,8 +50,8 @@ import type {
 import { citationKey, presentedCitationEqual } from "./present.ts";
 
 import { mapsEqual } from "#core/citation-text/maps-equal.ts";
+import { generatedCitation, namedCitations } from "#core/pandoc/citations.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
-import { renderParsedCitation } from "#obsidian/citation-index/parsed-note.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
 import {
   documentCitationPresentation,
@@ -344,8 +340,8 @@ export const layerCitationText = (open?: OpenDocuments) =>
                 occurrence.position.end.offset,
               ),
               start: occurrence.position.start.offset,
-              renderSource: formatPandocCitation([
-                {
+              renderSource: [
+                generatedCitation({
                   citationKey: indexedKey,
                   prefix: null,
                   suffix: null,
@@ -354,14 +350,26 @@ export const layerCitationText = (open?: OpenDocuments) =>
                     occurrence.pageLabel == null
                       ? null
                       : { label: "p.", value: occurrence.pageLabel },
-                },
-              ]),
+                }),
+              ],
               complete: true,
             });
           }
         }
         citations.sort((a, b) => a.start - b.start);
-        const sources = citations.map(({ renderSource }) => renderSource);
+        const mixed =
+          wikilinks.length > 0 ||
+          set.occurrences.some(
+            (occurrence) => occurrence.kind === "annotation",
+          );
+        const sources = citations.map(({ renderSource }, index) =>
+          mixed
+            ? renderSource.map((item) => ({
+                ...item,
+                citationNoteNum: index + 1,
+              }))
+            : renderSource,
+        );
         const items = [...works].map(([indexedKey, { csl }]) => ({
           ...csl,
           id: indexedKey,
@@ -521,7 +529,10 @@ export const layerCitationText = (open?: OpenDocuments) =>
             citations.push({
               start: run[0]!.source.position.start.offset,
               ...citation,
-              parsed: scanPandocCitations(citation.source)[0]!,
+              pandoc: citation.parsed.items.map((item) =>
+                generatedCitation(item, item.mode === "author-in-text"),
+              ),
+
               identity: citationKey(citation),
             });
           }
@@ -663,7 +674,7 @@ interface CitedItem {
 }
 
 interface PlacedCitation extends CitationSource {
-  parsed: ScannedPandocCitation;
+  pandoc: CitationGroup;
   start: number;
   works: (string | null)[];
   identity: string;
@@ -672,7 +683,7 @@ interface PlacedCitation extends CitationSource {
 interface RenderContextCitation {
   identity: string;
   start: number;
-  renderSource: string;
+  renderSource: CitationGroup;
   complete: boolean;
 }
 
@@ -711,7 +722,7 @@ function literalCitations({
       return {
         start,
         source,
-        parsed,
+        pandoc: parsed.pandoc,
         identity: citationKey({ source }),
         keys: keys.map((key) => ({
           citekey: key.citekey,
@@ -735,7 +746,7 @@ function renderContextCitation(
   return {
     identity: citation.identity,
     start: citation.start,
-    renderSource: renderParsedCitation(citation.parsed, ids),
+    renderSource: namedCitations(citation.pandoc, ids),
     complete: ids.every((id) => id !== null),
   };
 }

@@ -1,9 +1,14 @@
 // @vitest-environment happy-dom
+import { scanNote } from "#worker/citation-index/scan-note.ts";
+function sectionCitations(root: HTMLElement, text = root.textContent ?? "") {
+  return placeGroups(root, text, scanNote(text).citations);
+}
+
 import { describe, expect, it } from "vitest";
 
 import { lookupForWorks } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
-import { replaceCitations, sectionCitations } from "./render.ts";
+import { replaceCitations, sectionCitations as placeGroups } from "./render.ts";
 
 import { rendered } from "#__fixtures__/citation-text.ts";
 import {
@@ -39,16 +44,18 @@ describe("sectionCitations", () => {
         "<p>text <code>@inline</code> and " +
         '<span class="math">@math</span> and @real</p>',
     );
-    expect(sectionCitations(root).map((citation) => citation.source)).toEqual([
-      "@real",
-    ]);
+    expect(
+      sectionCitations(root, "`@inline` $@math$ and @real").map(
+        (citation) => citation.source,
+      ),
+    ).toEqual(["@real"]);
   });
 
   it("leaves a wikilink to Obsidian", () => {
     const root = section(
       '<p><a class="internal-link" href="#">@doe2024</a> and @doe2024</p>',
     );
-    expect(sectionCitations(root)).toHaveLength(1);
+    expect(sectionCitations(root, "[[@doe2024]] and @doe2024")).toHaveLength(1);
   });
 
   it.each<[markdown: string, html: string, fits?: boolean]>([
@@ -86,7 +93,10 @@ describe("sectionCitations", () => {
       '[see <mark data-highlight="">a <em>b</em></mark> and <mark data-highlight="red">c</mark> @a]',
     ],
   ])("matches %s with its rendered nodes %s", (markdown, html, fits = true) => {
-    const [citation] = sectionCitations(section(`<p>Blah ${html}.</p>`));
+    const [citation] = sectionCitations(
+      section(`<p>Blah ${html}.</p>`),
+      markdown,
+    );
     const formatted = new Map([
       [markdown, [{ start: 0, text: rendered(markdown), serials: [] }]],
     ]);
@@ -99,19 +109,18 @@ describe("sectionCitations", () => {
     const root = section(
       '<p>[see <span class="internal-embed">Note</span> @a] and [@b<sup class="footnote-ref">1</sup>]</p>',
     );
-    expect(sectionCitations(root).map(({ source }) => source)).toEqual([
-      "@a",
-      "@b",
-    ]);
+    expect(sectionCitations(root, "[see ![[Note]] @a] and [@b[^1]]")).toEqual(
+      [],
+    );
   });
 
   it("reads the citations of nested elements in the order of the note", () => {
     const root = section("<p><em>[@a]</em> and [@b] and <em>@c</em></p>");
-    expect(sectionCitations(root).map(({ source }) => source)).toEqual([
-      "[@a]",
-      "[@b]",
-      "@c",
-    ]);
+    expect(
+      sectionCitations(root, "*[@a]* and [@b] and *@c*").map(
+        ({ source }) => source,
+      ),
+    ).toEqual(["[@a]", "[@b]", "@c"]);
   });
 
   it("keeps each key at its offset within the citation's own source", () => {
@@ -180,4 +189,21 @@ describe("replaceCitations", () => {
       "@b",
     ]);
   });
+});
+
+it.each([
+  ["| h |\n|---|\n| [@b] |", "<table><tr><td>[@b]</td></tr></table>"],
+  ["> [!note]\n> [@b]", '<div class="callout"><p>[@b]</p></div>'],
+  ["- [@b]", "<ul><li>[@b]</li></ul>"],
+  ["[see *this* @b]", "<p>[see <em>this</em> @b]</p>"],
+])("places a worker group in %s", (source, html) => {
+  const root = section(html);
+  const node = document.createTextNode("formatted");
+  replaceCitations(sectionCitations(root, source), () => node);
+  expect(root.contains(node)).toBe(true);
+});
+it("leaves an indexed HTML block alone", () => {
+  const source = "<div>[@b]</div>";
+  expect(scanNote(source).citations).toHaveLength(1);
+  expect(sectionCitations(section(source), source)).toEqual([]);
 });

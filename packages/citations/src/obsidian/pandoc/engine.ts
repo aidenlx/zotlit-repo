@@ -32,6 +32,7 @@ export interface ResolveMap {
 }
 
 export interface PrepareRequest {
+  properties?: string;
   markdown: string;
   resolveMap: ResolveMap;
 }
@@ -74,9 +75,13 @@ export class PandocExportEngine implements ExportEngine {
 
   async prepareDocument({
     markdown,
+    properties: yaml,
     resolveMap,
   }: PrepareRequest): Promise<PreparedDocument> {
-    const properties = getFrontMatterInfo(markdown);
+    const properties =
+      yaml === undefined
+        ? getFrontMatterInfo(markdown)
+        : { exists: true, contentStart: 0, frontmatter: yaml };
     const metadataFiles: Record<string, string> = properties.exists
       ? { [PROPERTIES_FILE]: properties.frontmatter }
       : {};

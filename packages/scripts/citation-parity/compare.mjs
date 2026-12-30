@@ -1,4 +1,6 @@
 // Compares the groups of a candidate with those of Pandoc.
+import { isDeepStrictEqual } from "node:util";
+
 import { canon, squash } from "./ast.mjs";
 import { locators, truth } from "./truth.mjs";
 
@@ -104,6 +106,10 @@ function diff(t, got, { source, wanted }) {
     }
     g.items.forEach((x, j) => {
       const y = mine.items[j];
+      if (!isDeepStrictEqual(x.citation, y.citation))
+        for (const key of Object.keys(x.citation))
+          if (!isDeepStrictEqual(x.citation[key], y.citation[key]))
+            add(key, x.citation[key], y.citation[key]);
       for (const side of ["prefix", "suffix"]) {
         const v = y[side];
         if (v === undefined) continue;

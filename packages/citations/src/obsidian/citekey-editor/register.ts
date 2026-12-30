@@ -24,6 +24,8 @@ import { CitekeyEditor, citekeyTreatment } from "./service.ts";
 import { citationSettings } from "#core/citation-index/settings.ts";
 import { AnnotationPopover } from "#obsidian/annotation-popover/service.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
+import { CitationIndex } from "#obsidian/citation-index/service.ts";
+import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import {
@@ -53,7 +55,27 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
       hover: hoverPreferences(citationSettings.defaults),
     };
     const extensions: Extension[] = [];
+    const parser = yield* CitationParse;
+    const index = yield* CitationIndex;
     const extension = citekeyEditorExtension({
+      parse: (text, generation, file) =>
+        bridge.runPromise(
+          Effect.gen(function* () {
+            if (file && generation === 1) {
+              const saved = yield* index
+                .getCitationDocument(file)
+                .pipe(Effect.option);
+              if (saved._tag === "Some" && saved.value.source === text)
+                return saved.value.citations;
+            }
+            const reply = yield* parser.parse({
+              path: file?.path ?? "",
+              text,
+              generation,
+            });
+            return reply.record.citations;
+          }).pipe(Effect.orElseSucceed(() => [])),
+        ),
       workspace: workspaceTrigger(workspace, run),
       open: (citekey, pane) =>
         bridge.runAndForget(editor.openCitekey(citekey, pane)),

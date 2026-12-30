@@ -241,7 +241,7 @@ describe("Note Preview fidelity against the real create path", () => {
     });
     expect(draft.filename).toBe("Better figures");
     expect(fixture.renderCitations).toHaveBeenCalledWith(
-      ["[@MAIN2345]"],
+      [[expect.objectContaining({ citationId: "MAIN2345" })]],
       expect.any(Array),
       { styleId: "author-date", locale: null },
     );

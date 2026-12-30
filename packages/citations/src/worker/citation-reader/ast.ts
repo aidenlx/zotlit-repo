@@ -1,6 +1,7 @@
 export type Mode = "normal" | "suppress-author" | "author-in-text";
 
 export interface CiteItem {
+  readonly noteNum: number;
   readonly id: string;
   readonly mode: Mode;
   /** Offset in the note of the `@`. */
@@ -10,8 +11,15 @@ export interface CiteItem {
   readonly suffix: Inline[];
 }
 
+export type Attr = [string, string[], [string, string][]];
 export type Inline =
-  | { t: "Str" | "Code" | "Math" | "RawInline"; c: string }
+  | {
+      t: "Str" | "Code" | "Math" | "RawInline";
+      c: string;
+      attr?: Attr;
+      format?: string;
+      display?: boolean;
+    }
   | { t: "Space" | "SoftBreak" | "LineBreak" }
   | {
       t:
@@ -26,15 +34,25 @@ export type Inline =
         | "SmallCaps"
         | "Mark"
         | "Span";
+      joined?: boolean;
+      attr?: Attr;
       c: Inline[];
     }
-  | { t: "Link" | "Image"; c: Inline[]; url: string; wiki?: boolean }
+  | {
+      t: "Link" | "Image";
+      c: Inline[];
+      url: string;
+      wiki?: boolean;
+      attr?: Attr;
+      title?: string;
+    }
   | { t: "Note"; c: Block[] }
   | { t: "Cite"; items: CiteItem[]; raw: string; start: number; end: number }
   // What Pandoc decides at the end of the document (runF), when all definitions are known.
-  | { t: "NoteRef"; ref: string }
+  | { t: "NoteRef"; noteNum: number; ref: string }
   | {
       t: "Ref";
+      attr?: Attr;
       image: boolean;
       key: string;
       label: Inline[];
@@ -81,11 +99,15 @@ export function push(out: Inline[], x: Inline): void {
     }
     if (x.t === last.t && JOINS.has(x.t)) {
       const c = [...(last as { c: Inline[] }).c];
-      for (const y of (x as { c: Inline[] }).c) push(c, y);
-      out[out.length - 1] = { t: x.t, c } as Inline;
+      c.push(...(x as { c: Inline[] }).c);
+      out[out.length - 1] = { t: x.t, c, joined: true } as Inline;
       return;
     }
-    if (isBlank(x) && isBlank(last)) {
+    if (
+      isBlank(x) &&
+      isBlank(last) &&
+      !(x.t === "LineBreak" && last.t === "LineBreak")
+    ) {
       if (x.t === "LineBreak" || (x.t === "SoftBreak" && last.t === "Space"))
         out[out.length - 1] = x;
       return;

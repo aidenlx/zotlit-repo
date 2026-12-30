@@ -3,9 +3,10 @@ import type { CitationRunItem } from "#worker/citation-fragment.ts";
 import {
   formatPandocCitation,
   PandocCitationError,
-  scanPandocCitations,
+  writtenCitation,
 } from "@zotlit/templates/pandoc-citation";
 import type {
+  ScannedPandocCitation,
   PandocCitationForm,
   PandocCitationItem,
 } from "@zotlit/templates/pandoc-citation";
@@ -83,20 +84,22 @@ export interface RunMember<T> {
 
 export interface RunCitationSource extends CitationSource {
   works: string[];
+  parsed: ScannedPandocCitation;
 }
 
 export function citationOfRun<T>(
   run: readonly RunMember<T>[],
 ): RunCitationSource {
   const items = run.map(({ citation }) => citation.item);
-  const source = formatPandocCitation(
+  const { source, parsed } = writtenCitation(
     items.map(pandocItem),
     pandocForm(items[0]!),
   );
-  const [citation] = scanPandocCitations(source);
+
   return {
     source,
-    keys: citation!.items.map(({ citationKey, start, end }) => ({
+    parsed,
+    keys: parsed.items.map(({ citationKey, start, end }) => ({
       citekey: citationKey,
       start,
       end,

@@ -9,6 +9,10 @@ import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { addCitekeyEditorActions } from "./actions.ts";
+import { citationRanges } from "./decorate.ts";
+import { citationGroups } from "./extension.ts";
+
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 const ALL_COMMAND_IDS = [
   "open-citekey",
@@ -20,7 +24,13 @@ const ALL_COMMAND_IDS = [
 function editorAt(doc: string, head: number): Editor {
   return stubService<Editor>("Editor", {
     cm: stubService<Editor["cm"]>("EditorView", {
-      state: EditorState.create({ doc, selection: { anchor: head } }),
+      state: EditorState.create({
+        doc,
+        extensions: citationGroups.init(() =>
+          citationRanges(doc, scanNote(doc).citations),
+        ),
+        selection: { anchor: head },
+      }),
     }),
   });
 }

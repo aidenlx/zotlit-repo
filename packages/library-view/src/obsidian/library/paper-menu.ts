@@ -1,6 +1,7 @@
 import { Effect, Layer } from "effect";
 
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import type { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { citationTemplateOf } from "@zotlit/notes/obsidian/note-feature/citation-template.ts";
 import type { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import type { Template } from "@zotlit/notes/obsidian/template/service.ts";
@@ -27,7 +28,9 @@ export const layerPaperMenu = Layer.effect(
     const opener = yield* TargetOpener;
     const { opens } = yield* LibraryViewHost;
     const bridge = yield* scopedBridge;
-    const templates = yield* Effect.context<Template | Profile>();
+    const templates = yield* Effect.context<
+      Template | Profile | CitationParse
+    >();
     const citationTemplate = citationTemplateOf(bridge, templates);
     const trigger = workspaceTrigger(workspace, bridge.runSync);
     return PaperMenu.of({

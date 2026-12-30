@@ -63,31 +63,31 @@
     "scannerRevision": 2,
     "note": "citation-markup.md",
     "input": "9df117881f4c9cb9d9e532e89e1faf9d75d072fdd4dc77732f913e2fd277ca8a",
-    "record": "f9cdc41a70bc73cf43c2d5f696771e2e02908108c893744eb233c9c0fcc8b264"
+    "record": "ba5f6f53d25ec8503af94a0a8e6186d445189d698c0abdbdce0190afcb0b9da9"
   },
   {
     "scannerRevision": 2,
     "note": "containers.md",
     "input": "a6b730b54286ae1e748769d11c176c8c2008691b125bb6a8000846dd8ad419c7",
-    "record": "63b06897402dd53b3a747a6faa3c6ee2f0d0258353a8cbc014db17b1e63797af"
+    "record": "820ecbf34bee2b3a9cc60f5c43eedee4dd5fd70c7c67f66ac698cbce7a7b295e"
   },
   {
     "scannerRevision": 2,
     "note": "hidden-regions.md",
     "input": "df55d783bc05fe77ce7dc18450808e57134f9efcd0e414af62bcc82e9a1cd64c",
-    "record": "67d9a3dcea53fdc7502d35b057a9f97680ddfe40dd7965b579cb34197ab1eaa4"
+    "record": "099719df3bd65f8c8b2eec8357a291fade06f25e32a10165f4f0b24851ef1176"
   },
   {
     "scannerRevision": 2,
     "note": "links-and-escapes.md",
     "input": "ae99608b402118b1d4d8eddf26c219bac5008e3a9037c7baac6e87ebbf38d2e6",
-    "record": "792b7834605d844e69155005db84038b0fd2090a7c2cb9be19b0568a3171b743"
+    "record": "37f57dedce55d90694589b700b211deeede4ccfa76de34ffacf9a3b700c04cb9"
   },
   {
     "scannerRevision": 2,
     "note": "pandoc-citations.md",
     "input": "6aa73cec61eb4343807f906c079120a0b6888a3e5c9f88883b3959eb880d748e",
-    "record": "fd48985b5e9be712b97c7a3c5b7aede1cfd52a0e4442550c13ca24865765ae3f"
+    "record": "666885e711d9a388aa0f0220b70afec473610e45d61a6449a23a1f053fb9ef95"
   },
   {
     "scannerRevision": 2,
@@ -99,64 +99,10 @@
     "scannerRevision": 2,
     "note": "@zotlit/remark-obsidian-parity",
     "input": "1137714391e9c23d93bba25724fb3eab47f0546ff823c6e0a645681a7ee7d2f8",
-    "record": "3def99eedd72af87d572f31c7f1348b36999358b08b717f2127e9b0500d1d32a"
+    "record": "b245ce7098530f5dd788c2c1ffdd71f288b8eda3f59bdcc158f0a8c5247b124e"
   },
   {
     "scannerRevision": 2,
-    "note": "citation-fragments.ts",
-    "input": "6c7069b035fa160244a1b1422b72f61840d6a597c7572cb4855c2bc08684be74",
-    "record": "5ed8733ec5d48c172d0a0e7d251ecc088d1a09ee4a5a07dd32bc47cc5e883a58"
-  },
-  {
-    "scannerRevision": 3,
-    "note": "annotation-links.md",
-    "input": "df8e2c57d2374bea62a3c99a564070ed1ede8a5d77a7fb462142347b99318bbb",
-    "record": "173b3d47733585e57f9fa3fd25309679183a6c56d4451c9e5cbef3a024dc0180"
-  },
-  {
-    "scannerRevision": 3,
-    "note": "citation-markup.md",
-    "input": "9df117881f4c9cb9d9e532e89e1faf9d75d072fdd4dc77732f913e2fd277ca8a",
-    "record": "25e7a305a0c716dffa58f3831d704e2baaa51d8c36e1c646161696f9778d3241"
-  },
-  {
-    "scannerRevision": 3,
-    "note": "containers.md",
-    "input": "a6b730b54286ae1e748769d11c176c8c2008691b125bb6a8000846dd8ad419c7",
-    "record": "9f885511224d7a56fac0edbbc7f3f815b99d795e9663b640e364f428e9c9b09c"
-  },
-  {
-    "scannerRevision": 3,
-    "note": "hidden-regions.md",
-    "input": "df55d783bc05fe77ce7dc18450808e57134f9efcd0e414af62bcc82e9a1cd64c",
-    "record": "9e54c0a396a01c2fb28b12c71f94ae8959cf21fd941643a96037c116654c8a34"
-  },
-  {
-    "scannerRevision": 3,
-    "note": "links-and-escapes.md",
-    "input": "ae99608b402118b1d4d8eddf26c219bac5008e3a9037c7baac6e87ebbf38d2e6",
-    "record": "3eef446ba7275c2764358d58ec870c23c877200b837eccb88f09a08c73996a51"
-  },
-  {
-    "scannerRevision": 3,
-    "note": "pandoc-citations.md",
-    "input": "6aa73cec61eb4343807f906c079120a0b6888a3e5c9f88883b3959eb880d748e",
-    "record": "c8ebe29d7f74622fa543c7b44cfc91313e6d9788859dfbec8bf667da31b3b470"
-  },
-  {
-    "scannerRevision": 3,
-    "note": "wikilinks.md",
-    "input": "c5a2277394b603276b8c3306f10252457bfa557a3fd35dea04ce5c52ef271732",
-    "record": "32cededde42bcadfd0c200716ece74ea6bd7279cb1b3d2edf71c938ff62d2f56"
-  },
-  {
-    "scannerRevision": 3,
-    "note": "@zotlit/remark-obsidian-parity",
-    "input": "1137714391e9c23d93bba25724fb3eab47f0546ff823c6e0a645681a7ee7d2f8",
-    "record": "3def99eedd72af87d572f31c7f1348b36999358b08b717f2127e9b0500d1d32a"
-  },
-  {
-    "scannerRevision": 3,
     "note": "citation-fragments.ts",
     "input": "6c7069b035fa160244a1b1422b72f61840d6a597c7572cb4855c2bc08684be74",
     "record": "5ed8733ec5d48c172d0a0e7d251ecc088d1a09ee4a5a07dd32bc47cc5e883a58"

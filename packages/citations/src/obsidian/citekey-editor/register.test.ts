@@ -17,6 +17,8 @@ import { CitekeyEditor } from "./service.ts";
 import { settingsFeed } from "#__fixtures__/settings.ts";
 import { AnnotationPopover } from "#obsidian/annotation-popover/service.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
+import { CitationIndex } from "#obsidian/citation-index/service.ts";
+import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 
@@ -46,6 +48,8 @@ const openExtension = Effect.fnUntraced(function* (
       Layer.provide(
         Layer.mergeAll(
           host.layer,
+          Layer.mock(CitationParse, {}),
+          Layer.mock(CitationIndex, {}),
           layerWorkspaceFrom(workspace),
           settings.layer,
           Layer.mock(CitekeyEditor, {}),

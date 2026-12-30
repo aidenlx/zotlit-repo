@@ -42,7 +42,8 @@ export function citationDigest(
     text.slice(start.offset, end.offset);
   const parts: (readonly [number, string])[] = [
     ...record.citations.map(
-      ({ start, end }) => [start, `c${text.slice(start, end)}`] as const,
+      ({ start, end, pandoc }) =>
+        [start, `c${text.slice(start, end)}${JSON.stringify(pandoc)}`] as const,
     ),
     ...record.wikilinks.map(({ position }, index) => {
       const previous = record.wikilinks[index - 1]?.position.end.offset;

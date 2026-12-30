@@ -1,18 +1,5 @@
 import type { HeldCitation } from "#obsidian/citation-text/present.ts";
-
-import { dynamicRegExp } from "@zotlit/config/regex";
-import { scanPandocCitations } from "@zotlit/templates/pandoc-citation";
-
-const EXCLUDED_SELECTOR =
-  "code, pre, a, .math, mjx-container, .frontmatter, .metadata-container";
-
-const EMPHASIS_SELECTOR = "em, strong, del";
-
-const MARKUP_SELECTOR = `${EMPHASIS_SELECTOR}, mark, code, .math, a.external-link, a.internal-link`;
-
-const MARKUP = "\uFFFC";
-const BOUNDARY = "\n";
-
+import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 interface TextPoint {
   node: Text;
   offset: number;
@@ -23,99 +10,99 @@ export interface SectionCitation extends HeldCitation {
   to: TextPoint;
 }
 
-export function sectionCitations(root: HTMLElement): SectionCitation[] {
-  if (root.closest(EXCLUDED_SELECTOR)) return [];
-  return elementCitations(root).sort((a, b) => order(a.from, b.from));
+const excluded =
+  "pre, mjx-container, .frontmatter, .metadata-container, .internal-embed, .footnote-ref, img";
+const blocks = "p, li, td, th, blockquote, div, h1, h2, h3, h4, h5, h6";
+
+function normalize(text: string) {
+  return text
+    .replaceAll(/\s/g, "")
+    .replaceAll(/[“”]/g, '"')
+    .replaceAll(/[‘’]/g, "'")
+    .replaceAll("–", "--")
+    .replaceAll("—", "---")
+    .replaceAll("…", "...");
 }
 
-function order(a: TextPoint, b: TextPoint): number {
-  if (a.node === b.node) return a.offset - b.offset;
-  const position = a.node.compareDocumentPosition(b.node);
-  return (position & Node.DOCUMENT_POSITION_FOLLOWING) === 0 ? 1 : -1;
-}
-
-interface Piece {
-  child: Node;
-  start: number;
-  end: number;
-}
-
-function elementCitations(element: Element): SectionCitation[] {
-  const found: SectionCitation[] = [];
-  const pieces: Piece[] = [];
-  let text = "";
-  for (const child of element.childNodes) {
-    const start = text.length;
-    if (child.nodeType === Node.TEXT_NODE) text += (child as Text).data;
-    else if (child.nodeType === Node.ELEMENT_NODE) {
-      const inner = child as Element;
-      const own = inner.matches(EXCLUDED_SELECTOR)
-        ? []
-        : elementCitations(inner);
-      found.push(...own);
-      text +=
-        own.length === 0 && inner.matches(MARKUP_SELECTOR) ? MARKUP : BOUNDARY;
-    }
-    pieces.push({ child, start, end: text.length });
-  }
-  for (const { start, end, items } of scanPandocCitations(text)) {
-    const within = pieces.filter(
-      (piece) => piece.end > start && piece.start < end,
-    );
-    const first = within[0]!;
-    const last = within.at(-1)!;
-    found.push({
-      from: { node: first.child as Text, offset: start - first.start },
-      to: { node: last.child as Text, offset: end - last.start },
-      source: text.slice(start, end),
-      markdownPattern:
-        within.length === 1
-          ? undefined
-          : dynamicRegExp(
-              "the Markdown that can stand behind the rendered nodes",
-              `^${within
-                .map(({ child, start: at }) =>
-                  child.nodeType === Node.TEXT_NODE
-                    ? RegExp.escape(
-                        (child as Text).data.slice(
-                          Math.max(0, start - at),
-                          end - at,
-                        ),
-                      )
-                    : markdownOf(child),
-                )
-                .join("")}$`,
-              "u",
-            ),
-      keys: items.map((item) => ({
-        citekey: item.citationKey,
-        start: item.start - start,
-        end: item.end - start,
+export function sectionCitations(
+  root: HTMLElement,
+  source: string,
+  groups: NoteScanRecord["citations"],
+): SectionCitation[] {
+  return placeCitations(
+    root,
+    groups
+      .toSorted((a, b) => a.start - b.start)
+      .map((group) => ({
+        source: source.slice(group.start, group.end),
+        display: group.display,
+        keys: group.keys.map((key) => ({
+          ...key,
+          start: key.start - group.start,
+          end: key.end - group.start,
+        })),
       })),
+  );
+}
+export function placeCitations(
+  root: HTMLElement,
+  groups: readonly (HeldCitation & { display: string | null | undefined })[],
+): SectionCitation[] {
+  if (root.closest(excluded) || groups.length === 0) return [];
+  const points: TextPoint[] = [];
+  let text = "";
+  function visit(node: Node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const part = node as Text;
+      for (let offset = 0; offset < part.length; offset++) {
+        const ch = part.data[offset]!;
+        const chars = /[\s“”‘’–—…]/.test(ch) ? normalize(ch) : ch;
+        text += chars;
+        for (let i = 0; i < chars.length; i++)
+          points.push({ node: part, offset });
+      }
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const el = node as Element;
+    if (el.matches(`${excluded}, .math`)) {
+      text += el.matches(".math") ? "\uFFFC" : "\0";
+      points.length++;
+      return;
+    }
+    const block = el.matches(blocks);
+    if (block) {
+      text += "\0";
+      points.length++;
+    }
+    for (const child of el.childNodes) visit(child);
+    if (block) {
+      text += "\0";
+      points.length++;
+    }
+  }
+  visit(root);
+  let at = 0;
+  const found: SectionCitation[] = [];
+  for (const group of groups) {
+    if (group.display == null) continue;
+    const target = normalize(group.display);
+    let index = text.indexOf(target, at);
+    while (index >= 0 && points[index]?.node.parentElement?.closest("a,code"))
+      index = text.indexOf(target, index + 1);
+    if (index < 0) continue;
+    const from = points[index];
+    const last = points[index + target.length - 1];
+    if (!from || !last) continue;
+    at = index + target.length;
+    found.push({
+      source: group.source,
+      from,
+      to: { node: last.node, offset: last.offset + 1 },
+      keys: group.keys,
     });
   }
   return found;
-}
-
-function markdownOf(node: Node): string {
-  if (node.nodeType !== Node.ELEMENT_NODE)
-    return RegExp.escape(node.textContent ?? "");
-  const element = node as Element;
-  if (element.matches(".math")) return String.raw`\$+[^$]+\$+`;
-  const text = [...element.childNodes].map(markdownOf).join("");
-  if (element.matches("code")) return `\`+ ?${text} ?\`+`;
-  if (element.matches("mark"))
-    return String.raw`==\p{Extended_Pictographic}?${text}==`;
-  if (element.matches("a.internal-link")) {
-    const linktext = RegExp.escape(element.getAttribute("data-href") ?? "");
-    const alias = element.hasAttribute("aria-label")
-      ? String.raw`\\?\|\s*${text}\s*`
-      : "";
-    return String.raw`(?:\[\[\s*${linktext}\s*${alias}\]\]|\[${text}\]\(.*?\))`;
-  }
-  if (element.matches("a"))
-    return String.raw`(?:\[${text}\]\(.*?\)|<?${text}>?)`;
-  return element.matches(EMPHASIS_SELECTOR) ? `[*_~]+${text}[*_~]+` : text;
 }
 
 export type FormatCitation = (
@@ -130,6 +117,18 @@ export function replaceCitations(
 ): void {
   for (let index = citations.length - 1; index >= 0; index -= 1) {
     const citation = citations[index]!;
+    if (citation.from.node.parentNode !== citation.to.node.parentNode) {
+      const range = citation.from.node.ownerDocument.createRange();
+      range.setStart(citation.from.node, citation.from.offset);
+      range.setEnd(citation.to.node, citation.to.offset);
+      const nodes = [...range.cloneContents().childNodes];
+      const formatted = format(citation, index, nodes);
+      if (formatted) {
+        range.deleteContents();
+        range.insertNode(formatted);
+      }
+      continue;
+    }
     const renderedNodes = splitOutRenderedNodes(citation);
     const parent = renderedNodes[0]!.parentNode!;
     const after = renderedNodes.at(-1)!.nextSibling;

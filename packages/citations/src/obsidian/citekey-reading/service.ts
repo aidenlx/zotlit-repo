@@ -8,6 +8,7 @@ import type {
   CitationNavigation,
   HoverPreferences,
 } from "#obsidian/citekey-navigation/index.ts";
+import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 import { Effect, Layer } from "effect";
 import type { MarkdownPostProcessorContext } from "obsidian";
 import { MarkdownRenderChild, setTooltip } from "obsidian";
@@ -45,6 +46,7 @@ import { replaceCitations, sectionCitations } from "./render.ts";
 
 import { citationSettings } from "#core/citation-index/settings.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
+import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import {
   citationContent,
@@ -335,13 +337,41 @@ export const layerCitekeyReading = Layer.effectDiscard(
       }
     };
 
-    const process = (
+    const parser = yield* CitationParse;
+    let generation = 0;
+    let last:
+      | { text: string; pending: Promise<NoteScanRecord | null> }
+      | undefined;
+    const process = async (
       el: HTMLElement,
       ctx: MarkdownPostProcessorContext,
-    ): void => {
+    ): Promise<void> => {
       if (isDraftMarkdown(el)) return;
       if (active !== true) return;
-      const citations = sectionCitations(el);
+      const info = ctx.getSectionInfo(el);
+      const range = sectionRange(ctx, el);
+      if (!info || !range || !info.text.includes("@")) return;
+      const { text } = info;
+      if (last?.text !== text) {
+        const pending = bridge.runPromise(
+          parser
+            .parse({ path: ctx.sourcePath, generation: ++generation, text })
+            .pipe(
+              Effect.map((reply) => reply.record),
+              Effect.orElseSucceed(() => null),
+            ),
+        );
+        last = { text, pending };
+      }
+      const record = await last.pending;
+      if (!el.isConnected || !record || !active) return;
+      const citations = sectionCitations(
+        el,
+        text,
+        record.citations.filter(
+          (group) => group.start >= range.from && group.end <= range.to,
+        ),
+      );
       if (citations.length === 0) return;
       const file = run(vault.getFileByPath(ctx.sourcePath));
       if (!file) return;

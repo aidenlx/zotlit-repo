@@ -2,6 +2,8 @@ import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { expect } from "vitest";
 
+import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
+import { scanNote } from "@zotlit/citations/worker/citation-index/scan-note.ts";
 import type { CiteRef } from "@zotlit/db";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
@@ -23,6 +25,10 @@ async function openTemplate(
   const stack = new AsyncDisposableStack();
   const runtime = buildRuntime(
     Layer.mergeAll(
+      Layer.mock(CitationParse, {
+        parse: (request) =>
+          Effect.succeed({ ...request, record: scanNote(request.text) }),
+      }),
       Layer.mock(Template, {
         ...templatesReady(),
         renderCitation: (refs, variant) =>
@@ -39,7 +45,7 @@ async function openTemplate(
   await runtime.context();
   const template = citationTemplateOf(
     effectBridge(runtime),
-    runtime.runSync(Effect.context<Template | Profile>()),
+    runtime.runSync(Effect.context<Template | Profile | CitationParse>()),
   );
   return { template, dispose: () => stack.disposeAsync() };
 }
@@ -53,11 +59,11 @@ it.effect("renders the main and the alt Citation Variant", () =>
     );
     try {
       const refs = [{ citationKey: "smith2024" }];
-      expect(handle.template.renderCitation(refs, "main")).toEqual({
+      expect(await handle.template.renderCitation(refs, "main")).toEqual({
         kind: "text",
         text: "[@smith2024]",
       });
-      expect(handle.template.renderCitation(refs, "alt")).toEqual({
+      expect(await handle.template.renderCitation(refs, "alt")).toEqual({
         kind: "text",
         text: "@smith2024",
       });
@@ -80,14 +86,14 @@ it.effect(
       });
       try {
         const refs = [{ citationKey: "smith2024" }];
-        expect(handle.template.renderCitation(refs, "main")).toEqual({
+        expect(await handle.template.renderCitation(refs, "main")).toEqual({
           kind: "inert",
           message: "The Citation Template is inert",
         });
         fault = broken;
-        expect(() => handle.template.renderCitation(refs, "main")).toThrow(
-          broken,
-        );
+        await expect(
+          handle.template.renderCitation(refs, "main"),
+        ).rejects.toThrow(broken);
       } finally {
         await handle.dispose();
       }

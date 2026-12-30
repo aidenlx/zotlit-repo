@@ -1,3 +1,4 @@
+import type { CitationGroup } from "#core/pandoc/citations.ts";
 import type {
   CslStyleRequest,
   ResolvedCslStyle,
@@ -200,7 +201,7 @@ export const layerBibliographyRender = Layer.effect(
     );
     const runCitations = Effect.fn("BibliographyRender.runCitations")(
       function* (
-        citations: readonly string[],
+        citations: readonly CitationGroup[],
         items: readonly CslItemData[],
         style: RenderStyle,
       ) {
@@ -318,7 +319,7 @@ function renderKey({
   request: CslStyleRequest;
   style: RenderStyle;
   items: readonly CslItemData[];
-  citations?: readonly string[];
+  citations?: readonly CitationGroup[];
 }): string {
   return hashKey([
     request.styleId ?? "",

@@ -170,6 +170,7 @@ describe("citationOfRun", () => {
     expect(citationOfRun([member(WANG_LINK)])).toEqual({
       source: "[@wang2020]",
       keys: anything(),
+      parsed: anything(),
       works: [WANG.indexedKey],
     });
   });

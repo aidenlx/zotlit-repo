@@ -4,10 +4,10 @@ import { parseSync, Visitor } from "oxc-parser";
 
 import { load } from "./load.mjs";
 const { scanCitations } = load("#worker/citation-reader/groups.ts");
-const { readerOptions } = load("#worker/reader-options.ts");
+const { readerOptions } = load("#worker/reader.ts");
 import { compare } from "./compare.mjs";
 import { generated } from "./generate.mjs";
-import { pandoc } from "./pandoc-inlines.mjs";
+const { pandocCitation } = load("#worker/citation-index/pandoc.ts");
 export const BROKEN = [
   ["footnote", "[see [^1] @K]"],
   ["html", "[see <u>x</u> @K]"],
@@ -34,6 +34,29 @@ for (const path of execFileSync("git", ["ls-files", "-z"], {
     )
   )
     throw new Error(`Duplicate Markdown reader in ${path}`);
+  if (
+    /^(?:apps|packages)\/[^/]+\/src\//.test(path) &&
+    /\.tsx?$/.test(path) &&
+    !/(?:\/worker\/|\/__fixtures__\/|\.(?:test|bench)\.tsx?$)/.test(path)
+  ) {
+    const code = readFileSync(path, "utf8");
+    for (const statement of parseSync(path, code).program.body) {
+      if (
+        statement.type === "ImportDeclaration" &&
+        statement.importKind !== "type" &&
+        /\/(?:citation-reader(?:-obsidian)?\/|citation-index\/scan-note\.ts)/.test(
+          statement.source.value,
+        )
+      )
+        throw new Error(`Window imports the citation scanner in ${path}`);
+    }
+    if (
+      /\b(?:scanPandocCitations|scanNote|scanCitations|citationsOf)\s*\(/.test(
+        code,
+      )
+    )
+      throw new Error(`Window calls the citation scanner in ${path}`);
+  }
   if (path.endsWith(".md") && /fixture|corpus|vault|docs-walks/.test(path))
     add(path, readFileSync(path, "utf8"));
   if (
@@ -62,6 +85,11 @@ for (const { name, note } of [
 ])
   add(name, note);
 for (const note of [
+  '[see [text]{#ref .blue lang=en} and [link](url "title"){.link} @key, pp. 2-3]',
+  "[see `x`{.js} `y`{=html} $z$ $$u$$ @key]",
+  "[see [^n] @key]\n\n[^n]: First paragraph.\n\n    Second *paragraph*.",
+  "[see [@inner, p. 2] @outer, “also”] @next",
+  '[see [link][id] @K]\n\n[id]: url "title" {.ref}',
   "@smith. Text",
   "https://medium.com/@user/x",
   "% [@title]\n",
@@ -75,11 +103,15 @@ const scan = (texts) =>
   texts.map((text) =>
     scanCitations(text, readerOptions).map((g) => ({
       ...g,
-      items: g.items.map((i) => ({
-        ...i,
-        prefix: { inlines: i.prefix.map(pandoc) },
-        suffix: { inlines: i.suffix.map(pandoc) },
-      })),
+      items: g.items.map((i) => {
+        const citation = pandocCitation(i);
+        return {
+          ...i,
+          citation,
+          prefix: { inlines: citation.citationPrefix },
+          suffix: { inlines: citation.citationSuffix },
+        };
+      }),
     })),
   );
 const results = await compare({ input: "mapped", scan }, [...inputs.values()]);

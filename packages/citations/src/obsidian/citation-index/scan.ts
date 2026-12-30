@@ -31,30 +31,3 @@ export function occurrencesEqual(
     );
   });
 }
-
-export function maskWikilinks(text: string): string {
-  const body = text.split("");
-  for (let at = 0; at < body.length; at += 1) {
-    if (body[at] === "\\") {
-      at += 1;
-    } else if (body[at] === "[" && body[at + 1] === "[") {
-      at = maskWikilink(body, at);
-    }
-  }
-  return body.join("");
-}
-
-function mask(body: string[], from: number, to: number): void {
-  for (let at = from; at < to; at += 1) {
-    if (body[at] !== "\n") body[at] = " ";
-  }
-}
-
-function maskWikilink(body: string[], open: number): number {
-  for (let at = open + 2; at < body.length - 1 && body[at] !== "\n"; at += 1) {
-    if (body[at] !== "]" || body[at + 1] !== "]") continue;
-    mask(body, open, at + 2);
-    return at + 1;
-  }
-  return open + 1;
-}

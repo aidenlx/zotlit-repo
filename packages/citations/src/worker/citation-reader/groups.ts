@@ -5,9 +5,11 @@ import type { Locator } from "./locator.ts";
 import { parseLocator } from "./locator.ts";
 import type { Extensions } from "./parser.ts";
 import { Parser } from "./parser.ts";
+import type { Source } from "./source.ts";
 import { noteSource } from "./source.ts";
 
 export interface GroupItem {
+  readonly noteNum: number;
   readonly id: string;
   readonly mode: Mode;
   /** Offset of the `@`. */
@@ -24,8 +26,11 @@ export interface Group {
 }
 
 export function scanCitations(note: string, ext: Extensions): Group[] {
-  const parser = new Parser(noteSource(note), ext);
-  parser.titleBlock();
+  return citationsOf(noteSource(note), ext);
+}
+export function citationsOf(source: Source, ext: Extensions): Group[] {
+  const parser = new Parser(source, ext);
+
   return new Resolver(parser, parser.blocks()).groups;
 }
 
@@ -43,6 +48,7 @@ class Resolver {
   readonly groups: Group[] = [];
   readonly #parser: Parser;
   readonly #seen = new Set<number>();
+  #number: number | undefined;
   #inNote = false;
 
   constructor(parser: Parser, blocks: Block[]) {
@@ -62,7 +68,7 @@ class Resolver {
     for (const x of xs) this.#inline(x, out);
     return out;
   }
-  #group(items: CiteItem[], start: number, end: number): void {
+  #group(items: CiteItem[], start: number, end: number): CiteItem[] {
     const { groups } = this;
     const seen = this.#seen;
     const at = groups.length;
@@ -70,12 +76,14 @@ class Resolver {
     seen.add(start);
     // A group comes before the groups inside its own prefixes and suffixes.
     if (fresh) groups.push(null!);
+
     const done = items.map((item) => {
       const prefix = trim(this.#inlines(item.prefix));
       const all = this.#inlines(item.suffix);
       const suffix = all[0]?.t === "Space" ? [all[0], ...trim(all)] : trim(all);
       return {
         id: item.id,
+        noteNum: this.#number ?? item.noteNum,
         mode: item.mode,
         start: item.at,
         end: item.end,
@@ -85,19 +93,18 @@ class Resolver {
       };
     });
     if (fresh) groups[at] = { start, end, items: done };
+    return done.map((i) => ({ ...i, at: i.start }));
   }
   #inline(x: Inline, out: Inline[]): void {
     switch (x.t) {
       case "Cite":
-        this.#group(x.items, x.start, x.end);
-        push(out, x);
+        const items = this.#group(x.items, x.start, x.end);
+        push(out, { ...x, items });
         return;
       case "TextCite": {
         const { braced } = x;
         if (!braced) {
-          const example = this.#parser.example(x.key);
-          if (example === undefined) this.#inline(x.plain, out);
-          else push(out, { t: "Str", c: String(example) });
+          this.#inline(x.plain, out);
         } else if (this.#parser.target(braced.key) === undefined)
           this.#inline(braced.cite, out);
         else {
@@ -106,7 +113,7 @@ class Resolver {
           push(out, {
             t: "Link",
             c: this.#inlines(braced.label()),
-            url: this.#parser.target(braced.key)!,
+            ...this.#parser.target(braced.key)!,
           });
         }
         return;
@@ -115,21 +122,32 @@ class Resolver {
         const note = this.#inNote ? undefined : this.#parser.noteBlocks(x.ref);
         if (note === undefined) push(out, { t: "Str", c: `[^${x.ref}]` });
         else {
+          this.#number = x.noteNum;
           this.#inNote = true;
           push(out, { t: "Note", c: this.#blocks(note) });
           this.#inNote = false;
+          this.#number = undefined;
         }
         return;
       }
       case "Ref": {
-        const url = this.#parser.target(x.key);
-        if (url === undefined)
+        const target = this.#parser.target(x.key);
+        if (target === undefined)
           for (const y of x.fallback()) this.#inline(y, out);
         else
           push(out, {
             t: x.image ? "Image" : "Link",
             c: this.#inlines(x.label),
-            url,
+            ...target,
+            ...(x.attr && {
+              attr: target.attr
+                ? [
+                    x.attr[0] || target.attr[0],
+                    [...new Set([...x.attr[1], ...target.attr[1]])],
+                    [...x.attr[2], ...target.attr[2]],
+                  ]
+                : x.attr,
+            }),
           });
         return;
       }
@@ -140,7 +158,11 @@ class Resolver {
         if ("c" in x && typeof x.c !== "string")
           push(out, {
             ...x,
-            c: TRIMMED.has(x.t) ? trim(this.#inlines(x.c)) : this.#inlines(x.c),
+            c: TRIMMED.has(x.t)
+              ? trim(this.#inlines(x.c))
+              : "joined" in x && x.joined
+                ? x.c.flatMap((y) => this.#inlines([y]))
+                : this.#inlines(x.c),
           } as Inline);
         else push(out, x);
     }

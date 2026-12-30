@@ -2,58 +2,51 @@ import type { CitationKeyState } from "#obsidian/citation-text/present.ts";
 import { describe, expect, it } from "vitest";
 
 import {
-  citationRanges,
-  citekeyMarks,
-  isExcludedTokenClass,
+  citationRanges as ranges,
+  citekeyMarks as marks,
   isFootnoteTokenClass,
   marksOutside,
   stateCitekeyMarks,
 } from "./decorate.ts";
 
-const never = (): boolean => false;
+import { scanNote } from "#worker/citation-index/scan-note.ts";
+const citationRanges = (text: string) => ranges(text, scanNote(text).citations);
+const citekeyMarks = (text: string) => marks(citationRanges(text));
 
 describe("citekeyMarks", () => {
   it("marks a bare citekey without its surrounding text", () => {
-    expect(citekeyMarks("See @doe2024 for more.", never)).toEqual([
+    expect(citekeyMarks("See @doe2024 for more.")).toEqual([
       { start: 4, end: 12, citekey: "doe2024" },
     ]);
   });
 
   it("marks every key of a citation cluster on its own", () => {
-    expect(citekeyMarks("[see @a, p. 3; @b]", never)).toEqual([
+    expect(citekeyMarks("[see @a, p. 3; @b]")).toEqual([
       { start: 5, end: 7, citekey: "a" },
       { start: 15, end: 17, citekey: "b" },
     ]);
   });
 
   it("leaves the author-suppression dash outside the mark", () => {
-    expect(citekeyMarks("[-@doe2024]", never)).toEqual([
+    expect(citekeyMarks("[-@doe2024]")).toEqual([
       { start: 2, end: 10, citekey: "doe2024" },
     ]);
   });
 
   it("marks a braced key up to its closing brace", () => {
-    expect(citekeyMarks("@{https://example.com/paper}", never)).toEqual([
+    expect(citekeyMarks("@{https://example.com/paper}")).toEqual([
       { start: 0, end: 28, citekey: "https://example.com/paper" },
     ]);
   });
 
   it("finds nothing in an email address", () => {
-    expect(citekeyMarks("write to me@example.com today", never)).toEqual([]);
-  });
-
-  it("skips a span the editor rules out", () => {
-    const marks = citekeyMarks(
-      "@kept and @dropped",
-      (span) => span.start === 10,
-    );
-    expect(marks).toEqual([{ start: 0, end: 5, citekey: "kept" }]);
+    expect(citekeyMarks("write to me@example.com today")).toEqual([]);
   });
 });
 
 describe("stateCitekeyMarks", () => {
   it("attaches resolution state per mark, keeping their spans and citekeys", () => {
-    const marks = citekeyMarks("[see @a, p. 3; @b; @c]", never);
+    const marks = citekeyMarks("[see @a, p. 3; @b; @c]");
     const states = new Map<string, CitationKeyState>([
       ["a", "resolved"],
       ["b", "missing"],
@@ -66,22 +59,6 @@ describe("stateCitekeyMarks", () => {
         { start: 19, end: 21, citekey: "c", state: "ambiguous" },
       ],
     );
-  });
-});
-
-describe("isExcludedTokenClass", () => {
-  it("rules out code, math, comments, frontmatter, and URLs", () => {
-    expect(isExcludedTokenClass("hmd-codeblock")).toBe(true);
-    expect(isExcludedTokenClass("formatting formatting-code inline-code")).toBe(
-      true,
-    );
-    expect(isExcludedTokenClass("math")).toBe(true);
-    expect(isExcludedTokenClass("comment formatting comment-start")).toBe(true);
-    expect(isExcludedTokenClass("hmd-frontmatter")).toBe(true);
-    expect(isExcludedTokenClass("url")).toBe(true);
-    expect(
-      isExcludedTokenClass("HyperMD-codeblock HyperMD-codeblock-begin"),
-    ).toBe(true);
   });
 });
 
@@ -100,14 +77,14 @@ describe("isFootnoteTokenClass", () => {
 describe("citationRanges", () => {
   it("reads a cluster whole and a bare key on its own", () => {
     expect(
-      citationRanges("Blah [see @a, p. 3; @b] and @c.", never).map(
+      citationRanges("Blah [see @a, p. 3; @b] and @c.").map(
         (citation) => citation.source,
       ),
     ).toEqual(["[see @a, p. 3; @b]", "@c"]);
   });
 
   it("keeps each key at its offset within the citation's own source", () => {
-    expect(citationRanges("x [see @a; @b] y", never)).toEqual([
+    expect(citationRanges("x [see @a; @b] y")).toEqual([
       {
         start: 2,
         end: 14,
@@ -122,32 +99,24 @@ describe("citationRanges", () => {
 
   it("takes the author-suppression dash into the citation", () => {
     expect(
-      citationRanges("-@doe2024 said so.", never).map(
-        (citation) => citation.source,
-      ),
+      citationRanges("-@doe2024 said so.").map((citation) => citation.source),
     ).toEqual(["-@doe2024"]);
   });
 
   it("reads a citation with code in its prefix, and none whose key is in code", () => {
     const text = "[`grep` in @a] and `[@b]`";
-    const code = [
-      { start: 1, end: 7 },
-      { start: 19, end: 25 },
-    ];
-    expect(
-      citationRanges(text, (span) =>
-        code.some(({ start, end }) => start < span.end && end > span.start),
-      ).map((citation) => citation.source),
-    ).toEqual(["[`grep` in @a]"]);
+    expect(citationRanges(text).map((c) => c.source)).toEqual([
+      "[`grep` in @a]",
+    ]);
   });
 
   it("reads no citation inside a wikilink or an embed", () => {
     expect(
-      citationRanges("[[@a]], ![[@b]], and [@c]", never).map(
+      citationRanges("[[@a]], ![[@b]], and [@c]").map(
         (citation) => citation.source,
       ),
     ).toEqual(["[@c]"]);
-    expect(citekeyMarks("[[@a|A]] and @c", never)).toEqual([
+    expect(citekeyMarks("[[@a|A]] and @c")).toEqual([
       { start: 13, end: 15, citekey: "c" },
     ]);
   });
@@ -157,8 +126,8 @@ describe("marksOutside", () => {
   const line = "[see @a; @b] and @c";
 
   it("drops the marks a replaced citation covers", () => {
-    const [cluster] = citationRanges(line, never);
-    expect(marksOutside(citekeyMarks(line, never), [cluster!])).toEqual([
+    const [cluster] = citationRanges(line);
+    expect(marksOutside(citekeyMarks(line), [cluster!])).toEqual([
       { start: 17, end: 19, citekey: "c" },
     ]);
   });

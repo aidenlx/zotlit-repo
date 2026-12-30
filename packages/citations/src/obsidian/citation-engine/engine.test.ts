@@ -15,6 +15,7 @@ import {
 } from "#__fixtures__/citation-engine.ts";
 import { layerCitationEngineHandlers } from "#worker/citation-engine/handlers.ts";
 import { CitationEngineRpc } from "#worker/citation-engine/rpc.ts";
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 const ANN = { family: "Zeta", given: "Ann" };
 const BOB = { family: "Adams", given: "Bob" };
@@ -171,7 +172,9 @@ layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
       Effect.fnUntraced(function* () {
         const engine = yield* Engine;
         const rendered = yield* engine.citations({
-          citations: ["[see @zeta20, p. 3; -@adams18]", "@adams18"],
+          citations: ["[see @zeta20, p. 3; -@adams18]", "@adams18"].map(
+            (source) => scanNote(source).citations[0]?.pandoc ?? [],
+          ),
           items: ITEMS,
           style: DEFAULT,
         });
@@ -196,7 +199,9 @@ layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
         const texts = (selected: CitationStyle) =>
           engine
             .citations({
-              citations: ["[@zeta20]", "[@adams18]", "[@zeta20]"],
+              citations: ["[@zeta20]", "[@adams18]", "[@zeta20]"].map(
+                (source) => scanNote(source).citations[0]?.pandoc ?? [],
+              ),
               items: ITEMS,
               style: selected,
             })
@@ -217,7 +222,9 @@ layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
       Effect.fnUntraced(function* () {
         const engine = yield* Engine;
         const rendered = yield* engine.citations({
-          citations: ["[@zeta20]", "@adams18"],
+          citations: ["[@zeta20]", "@adams18"].map(
+            (source) => scanNote(source).citations[0]?.pandoc ?? [],
+          ),
           items: ITEMS,
           style: NOTE,
         });
@@ -236,7 +243,9 @@ layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
       Effect.fnUntraced(function* () {
         const engine = yield* Engine;
         const [rendered] = yield* engine.citations({
-          citations: ["[@zeta20]"],
+          citations: ["[@zeta20]"].map(
+            (source) => scanNote(source).citations[0]?.pandoc ?? [],
+          ),
           items: [{ ...ZETA, author: [ANN, BOB] }],
           style: DEFAULT,
           locale: "de-DE",
@@ -248,17 +257,27 @@ layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
     it.effect(
       "refuses an answer that does not cover each citation",
       Effect.fnUntraced(function* () {
-        const engine = yield* Engine;
+        const engine = yield* makeInProcessCitationEngine({
+          spawn: () =>
+            spawnWithHandlers(
+              layerCitationEngineHandlers(async () => ({
+                bibliography: () => ({ kind: "answer", json: '{"blocks":[]}' }),
+                citations: () => ({ kind: "answer", json: '{"blocks":[]}' }),
+              })),
+            ),
+        });
         const error = yield* engine
           .citations({
-            citations: ["[@zeta20]", ""],
+            citations: ["[@zeta20]", "@adams18"].map(
+              (source) => scanNote(source).citations[0]?.pandoc ?? [],
+            ),
             items: ITEMS,
             style: DEFAULT,
           })
           .pipe(Effect.flip);
         expect(error).toMatchObject({
           kind: "refused",
-          message: "Pandoc formatted 1 of 2 citations",
+          message: "Pandoc formatted 0 of 2 citations",
         });
       }),
     );
