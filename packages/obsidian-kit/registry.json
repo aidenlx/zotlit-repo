@@ -123,7 +123,7 @@
       "name": "pinned-popover",
       "type": "registry:component",
       "title": "PinnedPopover",
-      "description": "Use for a panel anchored to an element that stays open through focus changes; menu and chooser-menu surfaces with a show, hide and toggle handle. On a phone it is a modal Sheet.",
+      "description": "Use for a panel anchored to an element that stays open through focus changes; menu and chooser-menu surfaces with a show, hide and toggle handle.",
       "files": [
         {
           "path": "src/components/pinned-popover.tsx",
@@ -139,7 +139,7 @@
       "name": "sheet",
       "type": "registry:component",
       "title": "Sheet",
-      "description": "Use on a phone for a panel that rises from the lower edge and stands at the detents closed, half or full; modal dims the app behind it, and SheetHeader gives a row with back, title and SheetButton actions. PinnedPopover and Chooser.Popup open as one on a phone by themselves.",
+      "description": "Use on a phone for a panel that rises from the lower edge and is not a popover; PinnedPopover and Chooser.Popup already open as one there.",
       "files": [
         {
           "path": "src/components/sheet.tsx",
