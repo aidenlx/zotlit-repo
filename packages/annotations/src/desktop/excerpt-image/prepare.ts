@@ -29,18 +29,20 @@ import type {} from "@zotlit/plugin-services/core/attachment-import/settings.ts"
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 
-import { excerptAssetIdentity } from "./key.ts";
 import type { PublicationGate } from "./materialize.ts";
 import {
   excerptAssetIdentities,
-  isOwnedExcerptAssetPath,
   makePublicationGate,
   materializeExcerpt,
   retainExcerpt,
 } from "./materialize.ts";
 import { replaceExcerpts } from "./replace.ts";
 
-import { excerptAssetIdentityOf } from "#obsidian/excerpt-image/contract.ts";
+import {
+  excerptAssetIdentity,
+  excerptAssetIdentityOf,
+  isOwnedExcerptAssetPath,
+} from "#obsidian/excerpt-image/contract.ts";
 import {
   cardExcerpt,
   excerptMarkdownLink,

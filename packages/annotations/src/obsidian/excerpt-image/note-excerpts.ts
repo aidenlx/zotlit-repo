@@ -10,11 +10,20 @@ import type { TFile } from "obsidian";
 import type { Annotation, TemplateLink } from "@zotlit/db";
 import { annotationHasCacheImage } from "@zotlit/db/domain";
 import { markdownLinker } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import type { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import type { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { syntheticFile } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
+import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
+import { excerptAssetIdentity } from "#obsidian/excerpt-image/contract.ts";
 import { ExcerptPreparation } from "#obsidian/excerpt-image/preparation.ts";
+import {
+  isExcerptOf,
+  referencedExcerpts,
+} from "#obsidian/excerpt-image/references.ts";
 
 export type MaterializedExcerpt =
   | {
@@ -89,15 +98,44 @@ export function cardExcerpt(
   };
 }
 
+const keepPreviousExcerpts = Effect.fnUntraced(function* (
+  candidates: NoteExcerpts["candidates"],
+  previousNote: TFile,
+) {
+  const previous = yield* referencedExcerpts(previousNote);
+  for (const candidate of candidates.values()) {
+    const { indexedKey, parentKey, groupID } = candidate.annotation;
+    const attachmentKey = formatIndexedKey(parentKey, groupID);
+    const annotation = {
+      annotationKey: indexedKey,
+      identities: [excerptAssetIdentity(attachmentKey, indexedKey)],
+    };
+    const path = previous.paths.find((path) =>
+      isExcerptOf(annotation, previous, path),
+    );
+    if (path) candidate.result = { kind: "retained", path };
+  }
+});
+
 export const layerExcerptsWithoutFiles = Layer.effect(
   ExcerptPreparation,
-  Effect.map(excerptMarkdownLink, (markdownLinkFrom) =>
-    ExcerptPreparation.of({
-      forNote: Effect.fn("ExcerptPreparation.forNote")(({ notePath }) =>
-        Effect.sync(() => ({
-          ...noteExcerpts(markdownLinkFrom(notePath)),
-          prepare: Effect.void,
-        })),
+  Effect.gen(function* () {
+    const markdownLinkFrom = yield* excerptMarkdownLink;
+    const context = yield* Effect.context<MetadataCache | Vault | Workspace>();
+    return ExcerptPreparation.of({
+      forNote: Effect.fn("ExcerptPreparation.forNote")(
+        ({ notePath, previousNote }) =>
+          Effect.sync(() => {
+            const { candidates, ...excerpts } = noteExcerpts(
+              markdownLinkFrom(notePath),
+            );
+            const prepare = previousNote
+              ? keepPreviousExcerpts(candidates, previousNote).pipe(
+                  Effect.provideContext(context),
+                )
+              : Effect.void;
+            return { ...excerpts, prepare };
+          }),
       ),
       forCard: Effect.fn("ExcerptPreparation.forCard")(
         ({ annotation, notePath, sourceLink }) =>
@@ -109,8 +147,8 @@ export const layerExcerptsWithoutFiles = Layer.effect(
             }),
           ),
       ),
-    }),
-  ),
+    });
+  }),
 );
 
 function createExcerptLink(
