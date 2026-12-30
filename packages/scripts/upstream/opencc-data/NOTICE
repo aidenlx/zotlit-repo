@@ -1,0 +1,8 @@
+@zotlit/opencc-data holds files of OpenCC, unchanged and at their upstream
+paths. package.json names the commit.
+
+opencc/
+
+  OpenCC (https://github.com/BYVoid/OpenCC)
+    Copyright BYVoid and the OpenCC contributors
+    Apache License, Version 2.0: opencc/LICENSE
