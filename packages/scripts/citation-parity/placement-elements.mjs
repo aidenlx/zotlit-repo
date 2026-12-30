@@ -13,57 +13,60 @@ const own = (surface, elements) =>
 const stable = (html) =>
   html.replaceAll(/((?:fn|fnref)-[\d-]+)-[\da-f]{16}/g, "$1-0");
 
-// The word that names each block of a note.
-const blocks = ({ text }) =>
+// The words that name the blocks of a note.
+const blocks = (text) =>
   text.match(/q(?:before|after|textual|between|around|prefix|equal|note)\b/g) ??
   [];
 
-/** Pairs the elements of a note with those of its labelled copy, and joins the surfaces that gave the same element. */
-function elementsOf(title, recorded, copy) {
+/** Pairs the elements of a note with those of its labelled copy, and joins the surfaces that gave the same element. The result is null when
+ * a render came too early or twice, so the two do not pair or a block is missing. */
+function elementsOf(note, recorded, copy) {
   const merged = new Map();
   for (const [surface, all] of Object.entries(recorded)) {
     const plain = own(surface, all);
     const labelled = own(surface, copy[surface]);
-    const name = `${title} on ${surface}`;
+    const seen = plain.map(({ text }) => blocks(text));
     if (
       plain.length !== labelled.length ||
-      plain.some(
-        (element, at) => blocks(element).join() !== blocks(labelled[at]).join(),
+      seen.some(
+        (found, at) => found.join() !== blocks(labelled[at].text).join(),
       )
     )
-      throw new Error(`The two renders of ${name} differ in their elements`);
-    plain.forEach(({ html, text, parents, section }, at) => {
+      return null;
+    // A widget does not hold the definition of its footnote.
+    const wanted = blocks(note).filter(
+      (block) => surface !== "live" || block !== "qnote",
+    );
+    if (wanted.some((block) => !seen.flat().includes(block))) return null;
+    for (const [at, { html, text, parents, section }] of plain.entries()) {
       const expected = labelled[at].text;
       if (!text.includes("@")) {
-        if (/ZZ\d+ZZ/.test(expected))
-          throw new Error(`A label stands for no citation: ${name}`);
-        return;
+        if (/ZZ\d+ZZ/.test(expected)) return null;
+        continue;
       }
       const element = { html: stable(html), parents, section, expected };
       const key = JSON.stringify(element);
       const known = merged.get(key);
       if (known) known.surfaces.push(surface);
       else merged.set(key, { surfaces: [surface], ...element });
-    });
+    }
   }
   return [...merged.values()];
 }
 
-/** The `PlacementCorpus` of `packages/citations/src/__fixtures__/placement/corpus.ts`. */
-export const corpusOf = ({ cases, cited, found, obsidian }) => ({
-  obsidian,
-  cases: cases.map(({ kind, container, note, written }, i) => ({
-    kind,
-    container,
-    note,
-    citations: cited[i].map((id) => ({ id, ...written[id] })),
-    elements: elementsOf(
-      `${kind} in ${container}`,
-      found[`note-${i}`],
-      found[`label-${i}`],
-    ),
-  })),
-});
+/** The elements of each case by its index, from `found`, which gives the recorded surfaces of a note by its name. A case that needs another
+ * recording has none. */
+export const pairedCases = (cases, found) =>
+  new Map(
+    cases.flatMap(({ note }, i) => {
+      const elements = elementsOf(
+        note,
+        found[`note-${i}`],
+        found[`label-${i}`],
+      );
+      return elements === null ? [] : [[i, elements]];
+    }),
+  );
 
 export function packed(corpus) {
   const json = Buffer.from(JSON.stringify(corpus));
