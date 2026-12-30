@@ -529,3 +529,25 @@ it("shows the saved tags of a card from the moment its tag draft goes", async ()
   await layout.read;
   expect(shownLater).toEqual([]);
 });
+
+it("shows a comment that changed in Zotero once the user refreshes the view", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { service, zotero } = await repositoryOver(stack, [
+    annotation("WRDS2222", "highlight", {
+      pageIndex: 0,
+      rects: [[0, 0, 9, 9]],
+    }),
+  ]);
+  const { layout } = layoutOver(service);
+  await layout.showRows([
+    { annotationKey: "WRDS2222", attachmentKey: "RGRPDF24" },
+  ]);
+  const comments = () =>
+    layout.store.getState().annotations?.map(({ comment }) => comment);
+  expect(comments()).toEqual([null]);
+
+  zotero.changeInZotero("WRDS2222", { comment: "changed in Zotero" });
+  await layout.refresh();
+
+  expect(comments()).toEqual(["changed in Zotero"]);
+});
