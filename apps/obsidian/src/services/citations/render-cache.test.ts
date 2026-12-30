@@ -34,6 +34,7 @@ import {
 import type { CitationRenderOutcome } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import type { Inlines } from "@zotlit/citations/worker/citation-engine/ast.ts";
 import { CitationEngineError } from "@zotlit/citations/worker/citation-engine/rpc.ts";
+import { scanNote } from "@zotlit/citations/worker/citation-index/scan-note.ts";
 import type { CslItemData } from "@zotlit/db";
 import { profileRuntimeOf } from "@zotlit/notes/__fixtures__/profile.ts";
 import { createTemplateHost } from "@zotlit/notes/__fixtures__/template.ts";
@@ -389,7 +390,7 @@ class EngineStub {
     if (this.fails) return Promise.reject(new Error("no"));
     return Promise.resolve(
       request.citations.map((source) => ({
-        content: inlines(`cite for ${source}`),
+        content: inlines(`cite for ${source[0]!.citationMode.t}`),
         citations: [],
       })),
     );
@@ -860,7 +861,7 @@ describe("BibliographyRenderCache", () => {
                 .runPromise(h.cache.readBibliography(items))
                 .then((value) => value?.entries)
             : h.cache.bridge.runPromise(
-                h.cache.readCitations(["[@alpha]"], items),
+                h.cache.readCitations(["[@alpha]"].map(citationGroup), items),
               );
         };
         const first = read("Old title");
@@ -891,7 +892,9 @@ describe("BibliographyRenderCache", () => {
                 h.cache.readBibliography([item("alpha")]),
               )
             : h.cache.bridge.runPromise(
-                h.cache.readCitations(["[@alpha]"], [item("alpha")]),
+                h.cache.readCitations(["[@alpha]"].map(citationGroup), [
+                  item("alpha"),
+                ]),
               );
         yield* Effect.promise(async () => await read());
         h.db.notifyChanged();
@@ -1045,7 +1048,9 @@ describe("BibliographyRenderCache", () => {
         yield* Effect.promise(() =>
           expect(
             cache.bridge.runPromise(
-              cache.renderCitations(["[@alpha]"], [item("alpha")]),
+              cache.renderCitations(["[@alpha]"].map(citationGroup), [
+                item("alpha"),
+              ]),
             ),
           ).resolves.toEqual({ kind: "unavailable", reason: "style-missing" }),
         );
@@ -1096,12 +1101,16 @@ describe("BibliographyRenderCache", () => {
 
       yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
       yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.renderCitations(["[@alpha]"], items)),
+        cache.bridge.runPromise(
+          cache.renderCitations(["[@alpha]"].map(citationGroup), items),
+        ),
       );
       harness.bridge.runSync(settings.update({ "citation.locale": "de-DE" }));
       yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
       yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.renderCitations(["[@alpha]"], items)),
+        cache.bridge.runPromise(
+          cache.renderCitations(["[@alpha]"].map(citationGroup), items),
+        ),
       );
       harness.bridge.runSync(settings.update({ "citation.locale": "de-DE" }));
 
@@ -1248,10 +1257,16 @@ describe("BibliographyRenderCache citations", () => {
       const [first, second] = yield* Effect.promise(() =>
         Promise.all([
           cache.bridge.runPromise(
-            cache.renderCitations(["[@alpha]", "@alpha"], items),
+            cache.renderCitations(
+              ["[@alpha]", "@alpha"].map(citationGroup),
+              items,
+            ),
           ),
           cache.bridge.runPromise(
-            cache.renderCitations(["[@alpha]", "@alpha"], items),
+            cache.renderCitations(
+              ["[@alpha]", "@alpha"].map(citationGroup),
+              items,
+            ),
           ),
         ]),
       );
@@ -1262,8 +1277,8 @@ describe("BibliographyRenderCache citations", () => {
       if (first.kind !== "held" || second.kind !== "held") return;
       expect(first.record.value).toBe(second.record.value);
       expect(first.record.value.map((citation) => citation.content)).toEqual([
-        inlines("cite for [@alpha]"),
-        inlines("cite for @alpha"),
+        inlines("cite for NormalCitation"),
+        inlines("cite for AuthorInText"),
       ]);
     }),
   );
@@ -1274,10 +1289,14 @@ describe("BibliographyRenderCache citations", () => {
       const { cache, engine } = harness;
 
       yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.renderCitations(["[@alpha]"], items)),
+        cache.bridge.runPromise(
+          cache.renderCitations(["[@alpha]"].map(citationGroup), items),
+        ),
       );
       yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.renderCitations(["@alpha"], items)),
+        cache.bridge.runPromise(
+          cache.renderCitations(["@alpha"].map(citationGroup), items),
+        ),
       );
 
       expect(engine.citationRequests).toHaveLength(2);
@@ -1290,7 +1309,9 @@ describe("BibliographyRenderCache citations", () => {
       const { cache, engine, settings } = harness;
 
       yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.renderCitations(["[@alpha]"], items)),
+        cache.bridge.runPromise(
+          cache.renderCitations(["[@alpha]"].map(citationGroup), items),
+        ),
       );
       harness.bridge.runSync(
         updateDefaultLiteratureNoteProfileBindings(settings, {
@@ -1298,7 +1319,9 @@ describe("BibliographyRenderCache citations", () => {
         }),
       );
       const changed = yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.renderCitations(["[@alpha]"], items)),
+        cache.bridge.runPromise(
+          cache.renderCitations(["[@alpha]"].map(citationGroup), items),
+        ),
       );
 
       expect(changed).toEqual({
@@ -1330,7 +1353,9 @@ describe("BibliographyRenderCache citations", () => {
       engine.fails = true;
       yield* Effect.promise(() =>
         expect(
-          cache.bridge.runPromise(cache.renderCitations(["[@alpha]"], items)),
+          cache.bridge.runPromise(
+            cache.renderCitations(["[@alpha]"].map(citationGroup), items),
+          ),
         ).resolves.toEqual({
           kind: "unavailable",
           reason: "failed",
@@ -1339,7 +1364,9 @@ describe("BibliographyRenderCache citations", () => {
       engine.fails = false;
       db.notifyChanged();
       const renderCitationsResult = yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.renderCitations(["[@alpha]"], items)),
+        cache.bridge.runPromise(
+          cache.renderCitations(["[@alpha]"].map(citationGroup), items),
+        ),
       );
       expect(citationValue(renderCitationsResult)).not.toBeNull();
 
@@ -1361,3 +1388,7 @@ const harnessOf = Effect.fnUntraced(function* (
     ),
   );
 });
+
+function citationGroup(text: string) {
+  return scanNote(text).citations[0]!.pandoc;
+}
