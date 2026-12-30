@@ -355,7 +355,7 @@ function rows(
   return out;
 }
 
-function TreePane({ tree }: { tree: LibraryTree }) {
+export function TreePane({ tree }: { tree: LibraryTree }) {
   const libraries = useTreeState((s) => s.libraries);
   const node = useTreeState((s) => s.node);
   const expanded = useTreeState((s) => s.expanded);

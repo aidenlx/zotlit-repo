@@ -20,6 +20,7 @@ import { useUniqueId } from "@zotlit/ui";
 import type { LibraryNode, ReadingStateFacet } from "./document.ts";
 import type { LibraryTree } from "./library-tree.tsx";
 import { FACET_LABELS, nodeIcon, nodeLabel } from "./library-tree.tsx";
+import { ScopeSheet } from "./scope-sheet.tsx";
 import { TreeModelProvider, useTreeState } from "./tree-model.ts";
 
 import { TextAction } from "#obsidian/library/text-action.tsx";
@@ -39,6 +40,7 @@ export interface LibraryHeadingHost {
   search: HeaderSearch;
   clearFilters: () => void;
   syncProgress: Atom.Atom<string | null> | null;
+  phone: boolean;
 }
 
 export function renderHeading(el: HTMLElement, host: LibraryHeadingHost): Root {
@@ -80,7 +82,7 @@ const SEPARATOR = (
 );
 
 function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
-  const { tree, query, search } = host;
+  const { tree, query, search, phone } = host;
   const libraries = useTreeState((s) => s.libraries);
   const node = useTreeState((s) => s.node);
   const unread = useTreeState((s) => s.unread);
@@ -123,15 +125,33 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
       className="zt:@container zt:flex zt:flex-col zt:gap-(--size-4-2) zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:ps-(--zt-query-toolbar-inset-start) zt:pe-(--zt-query-toolbar-inset-end) zt:pt-(--size-4-3) zt:pb-(--size-4-3) zt:group-data-zotero-missing:hidden"
     >
       <div className="zt:flex zt:items-center zt:gap-(--size-4-3)">
-        <span
-          aria-hidden="true"
-          data-library-heading-icon={searching ? "search" : nodeIcon(node)}
-          className="zt:flex zt:size-7 zt:shrink-0 zt:items-center zt:justify-center zt:rounded-(--radius-m) zt:bg-(--interactive-accent)/12 zt:text-(--text-accent)"
+        {!phone && (
+          <span
+            aria-hidden="true"
+            data-library-heading-icon={searching ? "search" : nodeIcon(node)}
+            className="zt:flex zt:size-7 zt:shrink-0 zt:items-center zt:justify-center zt:rounded-(--radius-m) zt:bg-(--interactive-accent)/12 zt:text-(--text-accent)"
+          >
+            <Icon name={searching ? "search" : nodeIcon(node)} size="m" />
+          </span>
+        )}
+        <div
+          className={cn(
+            "zt:flex zt:min-w-0 zt:flex-1 zt:flex-col",
+            phone && "zt:gap-(--size-2-2)",
+          )}
         >
-          <Icon name={searching ? "search" : nodeIcon(node)} size="m" />
-        </span>
-        <div className="zt:flex zt:min-w-0 zt:flex-1 zt:flex-col">
-          {crumbs.length > 0 && (
+          {phone && (
+            <ScopeSheet
+              tree={tree}
+              icon={searching && everywhere ? "library" : nodeIcon(node)}
+              label={
+                searching && everywhere
+                  ? m.library_view_heading_everywhere()
+                  : nodeLabel(libraries, node)
+              }
+            />
+          )}
+          {!phone && crumbs.length > 0 && (
             <div
               data-library-heading-path=""
               className="zt:truncate zt:text-xs zt:text-muted-foreground"
@@ -144,14 +164,16 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
               ))}
             </div>
           )}
-          <div
-            role="heading"
-            aria-level={2}
-            data-library-header=""
-            className="zt:m-0 zt:truncate zt:text-(length:--font-ui-medium) zt:leading-(--line-height-tight) zt:font-(--font-semibold) zt:text-(--text-normal)"
-          >
-            {searchTitle ?? name}
-          </div>
+          {(!phone || searching) && (
+            <div
+              role="heading"
+              aria-level={2}
+              data-library-header=""
+              className="zt:m-0 zt:truncate zt:text-(length:--font-ui-medium) zt:leading-(--line-height-tight) zt:font-(--font-semibold) zt:text-(--text-normal)"
+            >
+              {searchTitle ?? name}
+            </div>
+          )}
           <div
             className="zt:flex zt:min-h-[1lh] zt:flex-wrap zt:items-center zt:gap-x-(--size-4-2) zt:text-(length:--font-ui-small) zt:text-muted-foreground"
             data-library-header-count=""
@@ -168,7 +190,10 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
         <div
           role="toolbar"
           aria-labelledby={toolsId}
-          className="zt:flex zt:shrink-0 zt:items-center zt:gap-(--size-2-1) zt:self-start"
+          className={cn(
+            "zt:flex zt:shrink-0 zt:items-center zt:gap-(--size-2-1) zt:self-start",
+            phone && "zt:min-h-(--input-height)",
+          )}
         >
           <span id={toolsId} className="zt:sr-only">
             {m.library_view_heading_tools()}
