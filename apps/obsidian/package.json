@@ -3,6 +3,7 @@
   "version": "2.3.0-beta.0",
   "private": true,
   "description": "Your Zotero research desk. Browse and query your library, read and annotate PDFs, take literature notes, cite as you write, and export to Word with a formatted reference list.",
+  "license": "AGPL-3.0-or-later",
   "author": "AidenLx",
   "type": "module",
   "imports": {

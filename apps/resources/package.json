@@ -3,6 +3,7 @@
   "version": "2.3.0-beta.0",
   "private": true,
   "description": "Data files for ZotLit: the search component for item search, the SQLite engine and the outline model. ZotLit reads them when the pack is installed.",
+  "license": "AGPL-3.0-or-later",
   "author": "AidenLx",
   "type": "module",
   "exports": {

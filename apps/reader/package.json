@@ -3,6 +3,7 @@
   "version": "1.0.0-beta.0",
   "private": true,
   "description": "Read your PDFs in the ZotLit PDF Reader: link to a selection, embed and preview pages, and place PDFs on a canvas.",
+  "license": "AGPL-3.0-or-later",
   "author": "AidenLx",
   "type": "module",
   "imports": {

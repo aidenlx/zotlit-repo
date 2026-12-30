@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The Obsidian layer of the ZotLit plugins: capability tags over Obsidian's API, shared components, and view and workspace helpers that load on desktop and mobile",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "imports": {
     "#*": "./src/*"

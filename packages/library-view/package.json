@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The Library View of the ZotLit Obsidian plugins: the Library Tree, the Item list, the Reading Card, the Welcome View banner above it and the Release check that opens it, and the quick switcher",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "imports": {
     "#*": "./src/*"

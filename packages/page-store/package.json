@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "A SQLite VFS for the SQLite Engine that keeps each database file as rows of compressed chunks in a row store, such as the SQLite storage of a Cloudflare Durable Object",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
   "imports": {

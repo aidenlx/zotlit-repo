@@ -8,6 +8,7 @@ export interface WorkspacePackage {
   readonly name: string;
   /** The folder of its package.json, relative to the workspace root. */
   readonly dir: string;
+  readonly license?: string | undefined;
   /** Each workspace package that a dependency field of its package.json names. */
   readonly dependencies: readonly string[];
   /** It exports from src/obsidian/feature.ts a value made with the defineFeature of @zotlit/plugin-shell (packages/plugin-shell/AGENTS.md). */
@@ -16,6 +17,7 @@ export interface WorkspacePackage {
 
 interface Manifest {
   readonly name: string;
+  readonly license?: string;
   readonly [field: string]: unknown;
 }
 
@@ -63,6 +65,7 @@ export function readWorkspacePackages(root: string): WorkspacePackage[] {
     return {
       name: manifest.name,
       dir: relative(root, dir),
+      license: manifest.license,
       dependencies,
       feature:
         dependencies.includes(PLUGIN_SHELL) &&

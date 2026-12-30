@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Zotero SQLite database layer for reading Zotero libraries",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
   "imports": {

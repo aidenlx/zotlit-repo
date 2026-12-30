@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The reader feature of ZotLit Reader: the ZotLit PDF Reader mounted on the plugin shell, with no Zotero",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "imports": {
     "#*": "./src/*"

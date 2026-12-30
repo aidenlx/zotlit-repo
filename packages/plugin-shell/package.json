@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The host shell every ZotLit Obsidian plugin is built on: the plugin class and its lifecycle, the runtime that builds the Layer graph from the features a host composes, start-up failure handling, the platform services as a feature, and the setting tab shell",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "imports": {
     "#*": "./src/*"

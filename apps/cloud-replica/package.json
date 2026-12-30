@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The Cloud Replica: a Cloudflare Worker script with one Durable Object class that keeps a copy of the Zotero library of one account, syncs it from the Zotero Web API and answers ZotLit Query on it",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "imports": {
     "#scripts/*": "./scripts/*",

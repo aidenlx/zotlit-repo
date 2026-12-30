@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The Search Tokenizer: the Rust source and C shim of the SQLite full-text tokenizer, the builds of its desktop libraries and of the SQLite Engine, and the Tokenizer Build of a tree",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "exports": {
     "./chinese-variants.json": "./src/chinese-variants.json",

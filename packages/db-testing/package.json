@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Zotero SQLite fixtures for the tests of @zotlit/db and its consumers",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
   "exports": {

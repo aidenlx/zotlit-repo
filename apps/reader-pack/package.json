@@ -3,6 +3,7 @@
   "version": "1.0.0-beta.0",
   "private": true,
   "description": "The PDF engine and the languages of ZotLit Reader. ZotLit Reader reads them when the pack is installed.",
+  "license": "AGPL-3.0-or-later",
   "author": "AidenLx",
   "type": "module",
   "exports": {
