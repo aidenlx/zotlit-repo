@@ -61,7 +61,7 @@ ZotLit's annotation tools come with ZotLit Reader: ZotLit adds them to the
 Reader's view. Before you start a ZotLit release, check these items:
 
 - [ ] A ZotLit release that has no overlay on Obsidian's PDF view waits until the community directory lists ZotLit Reader.
-- [ ] ZotLit and ZotLit Reader connect only when both are built with the same `READER_API` (`packages/reader-api/src/connect.ts`). A release of one that changes `READER_API` ships together with a release of the other.
+- [ ] ZotLit and ZotLit Reader connect when they have the same major of `READER_API` (`packages/reader-api/src/connect.ts`) and the minor of ZotLit is not higher than the Reader's. A ZotLit release with a higher minor waits until ZotLit Reader with that minor is released. For a new major, release both together.
 
 The release order is: a ZotLit Reader beta on BRAT, then the community
 directory listing of ZotLit Reader, then that ZotLit release.

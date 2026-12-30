@@ -11,7 +11,7 @@ The state in which ZotLit Reader, not Obsidian's built-in PDF view, opens each P
 _Avoid_: override, hijack
 
 **Reader API**:
-The versioned contract through which another plugin, the client, extends ZotLit Reader's view: the client asks with the version it is built with, and ZotLit Reader accepts when its own version is the same or refuses and names the plugin to update. ZotLit is the one client the product ships; the exchange of request and answer is the handshake.
+The versioned contract through which another plugin, the client, extends ZotLit Reader's view: the client asks with the version it is built with, and ZotLit Reader accepts when the major is the same and the client's minor is not higher than its own, or refuses and names the plugin to update. ZotLit is the one client the product ships; the exchange of request and answer is the handshake.
 _Avoid_: plugin API (Obsidian's `plugin.api`, which only the handshake makes stable), interop API, reader SDK
 
 **Contract probe**:

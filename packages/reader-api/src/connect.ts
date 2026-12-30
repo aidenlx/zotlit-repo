@@ -52,12 +52,11 @@ export function answerConnect(
   const answer = (...data: unknown[]) => {
     const request = data[0] as ConnectRequest;
     const majorsAhead = request.major - READER_API.major;
-    const ahead =
-      majorsAhead === 0 ? request.minor - READER_API.minor : majorsAhead;
-    if (ahead === 0) request.accept(api);
+    if (majorsAhead === 0 && request.minor <= READER_API.minor)
+      request.accept(api);
     else {
       options.onRefuse?.(request);
-      request.refuse({ outdated: ahead > 0 ? "reader" : "client" });
+      request.refuse({ outdated: majorsAhead < 0 ? "client" : "reader" });
     }
   };
   const connect = workspace.on(CONNECT_EVENT, answer);
