@@ -390,7 +390,8 @@ function ChooserSession({ children }: { children: ReactNode }) {
       if (
         !(field instanceof HTMLInputElement) ||
         !["text", "search"].includes(field.type) ||
-        !popupRef.current?.contains(field)
+        !popupRef.current?.contains(field) ||
+        field.dataset.slot === "tags-input-input"
       )
         return;
       field.closest<HTMLElement>("[data-chooser-page]")?.focus();

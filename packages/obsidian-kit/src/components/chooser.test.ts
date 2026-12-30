@@ -3,8 +3,10 @@ import type { App } from "obsidian";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { ReactNode } from "react";
-import { createElement as h } from "react";
+import { createElement as h, useState } from "react";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+
+import { TagsInput } from "@zotlit/ui";
 
 import type { ChooserRow } from "./chooser-logic.ts";
 import { chooserRowKey } from "./chooser-logic.ts";
@@ -290,6 +292,69 @@ it("on a phone, a page holds a list with its own search, Back returns to every r
   );
   expect(dialog().getAttribute("aria-label")).toBe("Display");
   expect(options()).toEqual(["sort"]);
+});
+
+it("on a phone, Enter in the tags field of a page adds each tag and keeps the focus", async () => {
+  setMockPlatform({ isPhone: true });
+  onTestFinished(resetMockPlatform);
+  const app = editorApp();
+  let tags: readonly string[] = [];
+  function OpenFilter() {
+    const { openPage } = useChooserPage();
+    return h("button", {
+      "data-open-filter": "",
+      onClick: () => openPage("filter"),
+    });
+  }
+  function Tags() {
+    const [value, setValue] = useState<string[]>([]);
+    tags = value;
+    return h(TagsInput.Root, {
+      value,
+      onValueChange: setValue,
+      children: h(TagsInput.Input),
+    });
+  }
+  host = document.body.appendChild(document.createElement("div"));
+  render(
+    h(AppContext, {
+      value: app,
+      children: h(Chooser, {
+        value: [],
+        onValueChange: () => {},
+        children: [
+          h(Chooser.Trigger, { key: "trigger" }, "Display"),
+          h(Chooser.Popup, {
+            key: "popup",
+            children: [
+              h(OpenFilter, { key: "open" }),
+              h(Chooser.Page, { key: "page", children: () => h(Tags) }),
+            ],
+          }),
+        ],
+      }),
+    }),
+    host,
+  );
+  await act(() => host!.querySelector("button")!.click());
+  await act(() =>
+    document.querySelector<HTMLElement>("[data-open-filter]")!.click(),
+  );
+  const input = document.querySelector<HTMLInputElement>(
+    "[data-chooser-page] input",
+  )!;
+  input.focus();
+  for (const added of [["method"], ["method", "theory"]]) {
+    await act(() => {
+      input.value = added.at(-1)!;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => {
+      pressTop(app, { key: "Enter" }, input);
+    });
+    expect(tags).toEqual(added);
+    expect(document.activeElement).toBe(input);
+  }
 });
 
 function pressKey(scope: unknown, key: string): unknown {
