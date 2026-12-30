@@ -19,6 +19,47 @@ export interface ReaderLogRecord {
   readonly fields: Readonly<Record<string, unknown>>;
 }
 
+export type PopoverRect = Pick<DOMRect, "left" | "top" | "right" | "bottom">;
+
+export interface PopoverArea {
+  /** The popover stands in the window of this element, and gives the focus back to it. */
+  readonly owner: HTMLElement;
+  /** In the viewport of that window. The host reads it each time it places the popover. */
+  rect(): PopoverRect;
+}
+
+/** Gives the place of the popover in the viewport, from its size in CSS pixels. */
+export type PopoverPlace = (popover: {
+  readonly anchor: PopoverRect;
+  readonly width: number;
+  readonly height: number;
+}) => { readonly left: number; readonly top: number };
+
+/** `back` is the Back button or gesture of Android, and `outside` a press outside the popover. */
+export type PopoverCloseReason = "escape" | "back" | "outside";
+
+interface PopoverContent {
+  readonly body: HTMLElement;
+  readonly initialFocus?: boolean;
+  /** Answer `true` to keep the popover open. */
+  readonly onCloseRequest?: (reason: PopoverCloseReason) => boolean;
+  /** Runs once, also after `hide()`. */
+  readonly onHidden?: () => void;
+}
+
+/** With no `place`, the host puts the popover at the edge of its element. */
+export type PopoverRequest = PopoverContent &
+  (
+    | { readonly anchor: HTMLElement; readonly place?: PopoverPlace }
+    | { readonly anchor: PopoverArea; readonly place: PopoverPlace }
+  );
+
+export interface PopoverHandle {
+  /** Call it when the anchor moved, such as after a scroll. */
+  reposition(): void;
+  hide(): void;
+}
+
 export interface ReaderHost {
   t(
     key: ReaderStringKey,
@@ -27,6 +68,7 @@ export interface ReaderHost {
   dateTime(iso: string): string;
   icon(element: HTMLElement, name: string): void;
   menu(at: MouseEvent | HTMLElement, items: readonly MenuItem[]): void;
+  popover(request: PopoverRequest): PopoverHandle;
   copy(text: string): Promise<void>;
   link(subpath: string, alias: string): string | null;
   /** The links also open in Obsidian's own PDF view, which knows no passage: they get its `selection` or `annotation` too. */

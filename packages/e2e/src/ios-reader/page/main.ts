@@ -2,6 +2,7 @@ import type { MenuItem, PdfReader, ReaderHost } from "@zotlit/pdf-reader";
 import { createPdfEngine, englishT, mountReader } from "@zotlit/pdf-reader";
 import "@zotlit/pdf-reader/styles.css";
 import { TEST_PDFJS_DATA } from "@zotlit/pdf-reader/test/pdfjs-data";
+import { plainPopover } from "@zotlit/pdf-reader/test/popover";
 
 export interface RecordedEvent {
   readonly type: string;
@@ -97,6 +98,7 @@ function pageHost(
     menu: (_at, items) => {
       menus.push(items);
     },
+    popover: plainPopover,
     copy: async (text) => {
       copied.push(text);
     },

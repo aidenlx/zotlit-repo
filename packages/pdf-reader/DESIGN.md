@@ -66,8 +66,6 @@ with `feat(pdf-reader): model the shell as one state machine`.
 
 **Planned members of `ReaderHost`:**
 
-- The pop-over, with
-  `refactor(obsidian-kit): give the pop-over of Obsidian one base for both plugins`.
 - The sheet, with
   `refactor(ui): share the drag of a sheet between both plugins`.
 - The step of Back, with
@@ -232,15 +230,16 @@ that adds a control.
 ## Elevation & Depth
 
 - A floating surface is **Obsidian's own pop-over**, reached through
-  `ReaderHost`. It replaces a pop-over of a library, the HTML `popover`
+  `ReaderHost.popover`. It replaces a pop-over of a library, the HTML `popover`
   attribute and an absolutely placed box of our own.
 - On a narrow form a panel is a **sheet** with Obsidian's sheet look.
 - A menu is Obsidian's `Menu`, through `ReaderHost.menu`. A dialog is
   Obsidian's `Modal`, which the host opens.
 
-**Held by:** `zotlit-obsidian/no-html-popover` for the attribute, and review
-for the rest. The pop-over and the sheet are planned members of `ReaderHost`:
-the list under "Layers" names the pull requests.
+**Held by:** `zotlit-obsidian/no-html-popover` for the attribute,
+`src/obsidian/popover.test.ts` for the pop-over that `ReaderHost.popover` opens
+in Obsidian, and review for the rest. The sheet is a planned member of
+`ReaderHost`: the list under "Layers" names the pull request.
 
 ## Components
 

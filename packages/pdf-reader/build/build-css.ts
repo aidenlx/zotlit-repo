@@ -167,6 +167,7 @@ const parts = [
   await readFile(join(stylesDir, "viewer.css"), "utf8"),
   await readFile(join(stylesDir, "obsidian-reset.css"), "utf8"),
   await readFile(join(packageRoot, "src/obsidian/embed.css"), "utf8"),
+  await readFile(join(packageRoot, "src/obsidian/popover.css"), "utf8"),
 ];
 await mkdir(dirname(target), { recursive: true });
 await writeFile(target, parts.join("\n"));

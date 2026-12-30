@@ -133,7 +133,7 @@ const config = {
         "build/*.ts",
         // build/build-css.ts reads these from disk.
         "src/core/styles/*.css",
-        "src/obsidian/embed.css",
+        "src/obsidian/*.css",
       ],
     },
     "packages/scripts": {

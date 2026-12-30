@@ -1,9 +1,15 @@
-import type { MenuItem, ReaderHost } from "#/core/index.ts";
+import type {
+  MenuItem,
+  PopoverHandle,
+  PopoverRequest,
+  ReaderHost,
+} from "#/core/index.ts";
 import type { ReaderLayer } from "#/obsidian/layer.ts";
 import type { ElectronWindow, PluginApp } from "#/obsidian/private.ts";
 import type { App } from "obsidian";
 import { Menu, setIcon, TExternalFile } from "obsidian";
 
+import { PinnedHoverPopover } from "@zotlit/obsidian-kit/pinned-hover-popover.ts";
 import type { WordCutter } from "@zotlit/pdf-structure";
 import type { ShownPdf } from "@zotlit/reader-api";
 import {
@@ -57,6 +63,37 @@ function showMenu(at: MouseEvent | HTMLElement, items: readonly MenuItem[]) {
   showBelow(menu, at);
 }
 
+function showPopover(
+  app: App,
+  { anchor, place, ...content }: PopoverRequest,
+): PopoverHandle {
+  const popover = new PinnedHoverPopover({
+    app,
+    parent: { hoverPopover: null },
+    anchor,
+    ...content,
+    classes: ["zpr-popover"],
+    placement: place && {
+      place: (hoverEl) => {
+        // Obsidian's own place and height limit would change the size that is measured here.
+        hoverEl.removeAttribute("style");
+        const { left, top } = place({
+          anchor:
+            "rect" in anchor ? anchor.rect() : anchor.getBoundingClientRect(),
+          width: hoverEl.offsetWidth,
+          height: hoverEl.offsetHeight,
+        });
+        hoverEl.setCssProps({ left: `${left}px`, top: `${top}px` });
+      },
+    },
+  });
+  popover.showNow();
+  return {
+    reposition: () => popover.position(),
+    hide: () => popover.hide(),
+  };
+}
+
 /** The Android WebView has no dictionary of Chinese words, and this plugin can have one. */
 function hanCutter(app: App): WordCutter | undefined {
   const patch = (app as PluginApp).plugins.plugins["cm-chs-patch"] as
@@ -83,6 +120,7 @@ export function obsidianHost(
     dateTime: layer.dateTime,
     icon: (element, name) => setIcon(element, name),
     menu: showMenu,
+    popover: (request) => showPopover(app, request),
     copy: (text) => target.element.win.navigator.clipboard.writeText(text),
     link: (subpath, alias) => {
       if (!vaultFile) {
