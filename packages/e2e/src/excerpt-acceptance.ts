@@ -150,16 +150,22 @@ async function installUrlProbe(vaultId: string): Promise<void> {
           created: [] as string[],
           revoked: [] as string[],
         };
-        const others = new Set<string>();
+        const images = new Set(
+          helpers
+            .windowDocuments()
+            .flatMap((doc) => Array.from(doc.images, (image) => image.src))
+            .filter((src) => src.startsWith("blob:")),
+        );
         URL.createObjectURL = (blob) => {
           const url = create(blob);
-          if (blob instanceof Blob && blob.type.startsWith("image/"))
+          if (blob instanceof Blob && blob.type.startsWith("image/")) {
             state.created.push(url);
-          else others.add(url);
+            images.add(url);
+          }
           return url;
         };
         URL.revokeObjectURL = (url) => {
-          if (!others.delete(url)) state.revoked.push(url);
+          if (images.delete(url)) state.revoked.push(url);
           return revoke(url);
         };
         helpers.scratch.__zotlitExcerptUrlProbe = state;
