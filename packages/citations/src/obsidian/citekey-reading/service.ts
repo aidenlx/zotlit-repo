@@ -86,6 +86,7 @@ interface PlacedCitation {
 }
 
 interface HeldSection {
+  footnotes: boolean;
   citations: readonly SectionCitation[];
   lookup: CitationLookupObservation;
   placed: PlacedCitation[];
@@ -246,6 +247,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
       ctx: MarkdownPostProcessorContext,
       {
         citations,
+        footnotes,
         lookup,
         placed,
         text,
@@ -267,7 +269,9 @@ export const layerCitekeyReading = Layer.effectDiscard(
         citekeyState(heldResolution(answer, citekey));
       const stateOf =
         text === null ? snapshotState : literalKeyStateOf(text.value);
-      const coordinates = sectionCoordinates(citations, sectionRange(ctx, el));
+      const coordinates = footnotes
+        ? citations.map(({ start }) => ({ kind: "offset" as const, start }))
+        : sectionCoordinates(citations, sectionRange(ctx, el));
       const place = (
         citation: SectionCitation,
         index: number,
@@ -360,7 +364,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
       ctx.addChild(child);
       const info = ctx.getSectionInfo(el);
       const footnotes =
-        el.closest(".footnotes") ?? el.querySelector(".footnotes");
+        (el.closest(".footnotes") ?? el.querySelector(".footnotes")) !== null;
       const range = info && !footnotes ? sectionRange(ctx, el) : null;
       const view = info
         ? null
@@ -388,7 +392,13 @@ export const layerCitekeyReading = Layer.effectDiscard(
       if (discarded || !record || !active) return;
       const citations = sectionCitations(
         el,
-        { markdown: text, from: range?.from },
+        {
+          markdown: text,
+          from: range?.from,
+          footnoteCitationIndices: footnotes
+            ? (record.footnoteCitationIndices ?? [])
+            : undefined,
+        },
         range
           ? record.citations.filter(
               (group) => group.start >= range.from && group.end <= range.to,
@@ -399,7 +409,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
       let rewrite: Effect.Effect<void> = Effect.void;
       const lookup = run(citationLookup.observe(() => run(rewrite)));
       child.onunload = () => lookup[Symbol.dispose]();
-      const held: HeldSection = { citations, lookup, placed: [] };
+      const held: HeldSection = { citations, footnotes, lookup, placed: [] };
       rewrite = Effect.gen(function* () {
         if (active !== true) return;
         const text = yield* citationText.peek(ctx.sourcePath);

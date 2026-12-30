@@ -6,6 +6,7 @@ interface TextPoint {
 }
 
 export interface SectionCitation extends HeldCitation {
+  start: number;
   from: TextPoint;
   to: TextPoint;
 }
@@ -27,27 +28,29 @@ function normalize(text: string) {
 interface SectionSource {
   markdown: string;
   from?: number | undefined;
+  footnoteCitationIndices?: readonly number[] | undefined;
 }
 
 export function sectionCitations(
   root: HTMLElement,
-  { markdown, from }: SectionSource,
+  { markdown, from, footnoteCitationIndices }: SectionSource,
   groups: NoteScanRecord["citations"],
 ): SectionCitation[] {
+  const ordered = footnoteCitationIndices
+    ? footnoteCitationIndices.map((index) => groups[index]!)
+    : groups.toSorted((a, b) => a.start - b.start);
   return placeCitations(
     root,
-    groups
-      .toSorted((a, b) => a.start - b.start)
-      .map((group) => ({
-        start: group.start,
-        source: markdown.slice(group.start, group.end),
-        display: group.display,
-        keys: group.keys.map((key) => ({
-          ...key,
-          start: key.start - group.start,
-          end: key.end - group.start,
-        })),
+    ordered.map((group) => ({
+      start: group.start,
+      source: markdown.slice(group.start, group.end),
+      display: group.display,
+      keys: group.keys.map((key) => ({
+        ...key,
+        start: key.start - group.start,
+        end: key.end - group.start,
       })),
+    })),
     { markdown, from },
   );
 }
@@ -119,6 +122,7 @@ export function placeCitations(
     if (!from || !last) continue;
     at = index + target.length;
     found.push({
+      start: group.start,
       source: group.source,
       from,
       to: { node: last.node, offset: last.offset + 1 },

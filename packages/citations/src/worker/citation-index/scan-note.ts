@@ -47,6 +47,7 @@ export interface AnnotationOccurrence extends AnnotationLink {
 }
 
 export interface NoteScanRecord {
+  footnoteCitationIndices?: number[];
   ranges: (
     | {
         kind: "comment" | "text-dollar" | "front-matter" | "math";
@@ -652,6 +653,8 @@ export function scanNote(text: string): NoteScanRecord {
       mode: items[0]!.mode,
       items,
     };
+    if (group.inFootnote)
+      (record.footnoteCitationIndices ??= []).push(record.citations.length);
     record.citations.push({
       ...citation,
       pandoc: group.items.map(pandocCitation),

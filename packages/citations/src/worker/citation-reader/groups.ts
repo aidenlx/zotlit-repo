@@ -20,6 +20,7 @@ export interface GroupItem {
   readonly locator: Locator | null;
 }
 export interface Group {
+  readonly inFootnote?: true;
   readonly start: number;
   readonly end: number;
   readonly items: GroupItem[];
@@ -55,6 +56,7 @@ class Resolver {
   readonly #seen = new Set<number>();
   #number: number | undefined;
   #inNote = false;
+  #inlineNoteDepth = 0;
 
   constructor(parser: Parser, blocks: Block[]) {
     this.#parser = parser;
@@ -76,7 +78,14 @@ class Resolver {
     const done: GroupItem[] = [];
     if (!this.#seen.has(start)) {
       this.#seen.add(start);
-      this.groups.push({ start, end, items: done });
+      this.groups.push({
+        start,
+        end,
+        items: done,
+        ...((this.#inNote || this.#inlineNoteDepth > 0) && {
+          inFootnote: true as const,
+        }),
+      });
     }
     for (const item of items) {
       const prefix = trim(this.#inlines(item.prefix));
@@ -152,7 +161,9 @@ class Resolver {
         return;
       }
       case "Note":
+        this.#inlineNoteDepth++;
         push(out, { t: "Note", c: this.#blocks(x.c) });
+        this.#inlineNoteDepth--;
         return;
       default:
         if ("c" in x && typeof x.c !== "string")

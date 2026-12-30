@@ -478,6 +478,38 @@ describe("CitekeyReading", () => {
     );
   }
 
+  for (const embedded of [false, true]) {
+    it.effect(
+      `formats footnotes in reference order after a repeated body citation (embedded: ${embedded})`,
+      () =>
+        Effect.gen(function* () {
+          const body =
+            "Body [@alpha].\n\nFoot[^1] then ^[Inline [@alpha]].\n\n[^1]: Note body [@alpha, p. 9].";
+          const h = yield* makeHarness({
+            body,
+            renderText: (_, index) => `occurrence ${index}`,
+          });
+          const el = section(`<section class="footnotes"><hr><ol>
+          <li data-footnote-id="fn-1"><p>Note body [@alpha, p. 9].<a class="footnote-backref">↩︎</a></p></li>
+          <li data-footnote-id="fn-2"><p>Inline [@alpha]<a class="footnote-backref">↩︎</a></p></li>
+        </ol></section>`);
+          if (embedded)
+            section(
+              '<div class="internal-embed"></div>',
+            ).firstElementChild!.append(el);
+          const end = body.split("\n").length;
+          yield* h.process(el, h.sectionCtx({ from: end, to: end }));
+          const [definition, inline] = el.querySelectorAll("li");
+          expect(h.renders.in(definition!)).toEqual([
+            rendered("occurrence 2").content,
+          ]);
+          expect(h.renders.in(inline!)).toEqual([
+            rendered("occurrence 1").content,
+          ]);
+        }),
+    );
+  }
+
   it.effect("puts the engine's formatted citation in the source's place", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
