@@ -35,9 +35,7 @@ export default class ReaderProbePlugin extends Plugin {
   }[] = [];
 
   readonly asked: string[] = [];
-  /** What the press on the probe's tool does. */
   toolFails: "throws" | "rejects" | null = null;
-  /** The window of each mount of a content node, and each unmount. */
   readonly nodes: ("main" | "popout" | "unmounted")[] = [];
 
   readonly resolver: SourceResolver = {
@@ -80,7 +78,6 @@ export default class ReaderProbePlugin extends Plugin {
     },
   };
 
-  /** One contribution of each kind. */
   contribute(reader: PdfReader): void {
     const yellow = { value: "#ffd400", name: "Yellow" };
     const target = { pageIndex: 1, rects: [[72, 380, 300, 400]] } as const;

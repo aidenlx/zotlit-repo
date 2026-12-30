@@ -206,7 +206,6 @@ export interface PdfReader extends Disposable {
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
   readonly textSelection: ReaderTextSelection | null;
-  /** What the extensions and the reader itself contributed to this reader. */
   readonly contributed: Observable<Contributed>;
   whenReady(): Promise<ReaderDocument | null>;
   settled(): Promise<void>;

@@ -20,7 +20,6 @@ interface RegistrationOptions {
   readonly onEnd: () => void;
 }
 
-/** What one contribution holds: the nodes that are mounted, and the searches that run. */
 export class Registration {
   readonly #options: RegistrationOptions;
   readonly #searches = new Set<Fiber.Fiber<unknown, unknown>>();
@@ -73,7 +72,6 @@ export class Registration {
     return settleIn(scope, answer, { interrupted: null, signal });
   }
 
-  /** `offer` gives the next value. A node that is not in it goes. */
   renew(offer: () => void): void {
     const last = this.#nodes;
     this.#stopSearches();
@@ -84,8 +82,7 @@ export class Registration {
     for (const [node, drawn] of last) if (!this.#nodes.has(node)) drawn.close();
   }
 
-  /** The reader closes the contribution, and tells the extension. */
-  close(closed: () => unknown): void {
+  dismiss(closed: () => unknown): void {
     if (!this.#live) return;
     this.end();
     this.fence.run(this.#phase("closed"), closed);

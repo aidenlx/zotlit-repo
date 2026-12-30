@@ -821,7 +821,7 @@ export abstract class EditorSuggest<T> {
 
 const openSuggests: PopoverSuggest<never>[] = [];
 
-/** Presses Back on Android. Obsidian gives it to what opened last. */
+/** Obsidian gives Back to what opened last. */
 export function pressBack(): void {
   openSuggests.at(-1)?.onHistoryBack();
 }

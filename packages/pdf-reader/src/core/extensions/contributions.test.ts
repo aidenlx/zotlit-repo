@@ -45,7 +45,6 @@ function openReader(kind: SurfaceKind = "view") {
   return {
     contributed: atoms.contributed,
     reports,
-    /** As `ExtensionHost` does it: a failure takes back all that the extension contributed. */
     extension: (id: string) => {
       const fence = new Fence({
         extension: id,
@@ -82,7 +81,6 @@ const searchIn = (
   signal = new AbortController().signal,
 ) => search.at(-1)!.value.search(QUERY, signal);
 
-/** What the reader calls of the extension that came last, by the name that `oneOfEach` gives it. */
 const CALLS: Record<string, (from: Contributed) => unknown> = {
   highlight: ({ tools }) => tools.at(-1)!.value[0]!.press(true),
   open: ({ commands }) => commands.at(-1)!.value[0]!.run(FROM),

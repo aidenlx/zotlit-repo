@@ -2,13 +2,11 @@ import type { ReaderHost } from "#/core/host.ts";
 import * as Predicate from "effect/Predicate";
 
 interface FenceOptions {
-  /** Null for the callbacks of the reader itself. */
   readonly extension: string | null;
   readonly report: ReaderHost["report"];
   readonly onFailure: () => void;
 }
 
-/** Keeps the errors of the callbacks of one extension away from the reader. */
 export class Fence {
   readonly #options: FenceOptions;
   #live = true;

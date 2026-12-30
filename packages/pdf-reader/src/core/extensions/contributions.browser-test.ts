@@ -49,7 +49,7 @@ interface Failure {
   readonly disposed: number;
 }
 
-/** `onBlur` runs in the unmount, as the `onBlur` of Preact does for a focused field. The browser sends no blur in the hidden window of this test. */
+/** The browser sends no blur in the hidden window of this test, so the unmount calls `onBlur`. */
 function fieldNode(
   name: string,
   log: string[],
@@ -75,14 +75,12 @@ const nodesOf = (reader: PdfReader, extension: string) => [
   ),
 ];
 
-/** Mounts a node as a view of the reader does. */
 function show(reader: PdfReader, content: ContentNode | null): void {
   const place = reader.root.ownerDocument.createElement("div");
   reader.root.append(place);
   content?.mount(place);
 }
 
-/** Gives the reader as an extension with this id gets it. */
 function extend({ extensions }: Mounted, id: string): PdfReader {
   const readers: PdfReader[] = [];
   extensions.add(
@@ -146,7 +144,6 @@ function content(engine: PdfEngine): ContributionsReport["content"] {
   };
 }
 
-/** The view moves while the user types, and the extension closes its tab when the field loses the focus. */
 function disposedByItsBlur(
   engine: PdfEngine,
 ): ContributionsReport["disposedByItsBlur"] {

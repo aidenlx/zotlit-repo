@@ -1,13 +1,9 @@
-/** In milliseconds. For this time after a touch, a browser can send mouse events of its own. */
-const TOUCH_ECHO = 800;
-/** In CSS pixels. */
-const MOUSE_SLOP = 1;
+const TOUCH_ECHO_MS = 800;
+const MOUSE_SLOP_PX = 1;
 
 export interface InputKind {
-  /** What the user points with. A pen counts as a finger. */
   readonly kind: "finger" | "mouse";
   readonly mouseAt: { readonly x: number; readonly y: number } | null;
-  /** The `timeStamp` of the last touch. */
   readonly touchedAt: number;
 }
 
@@ -16,8 +12,8 @@ type Pointed = Pick<
   "pointerType" | "clientX" | "clientY" | "buttons" | "timeStamp"
 > & {
   readonly type: "pointerdown" | "pointermove";
-  /** The pointer is over a control of the reader, or the steps of the chosen words are open. */
-  readonly keepsSize: boolean;
+  readonly onControl: boolean;
+  readonly stripOpen: boolean;
 };
 
 export const inputAt = (touchScreen: boolean): InputKind => ({
@@ -26,11 +22,11 @@ export const inputAt = (touchScreen: boolean): InputKind => ({
   touchedAt: -Infinity,
 });
 
-/** Only a mouse that moves changes the kind to a mouse. No control changes its size under the pointer. */
 export function pointed(input: InputKind, event: Pointed): InputKind {
   const { type, pointerType, clientX: x, clientY: y, timeStamp } = event;
+  const keepsSize = event.onControl || event.stripOpen;
   if (pointerType !== "mouse") {
-    const pressed = type === "pointerdown" && !event.keepsSize;
+    const pressed = type === "pointerdown" && !keepsSize;
     return {
       ...input,
       kind: pressed ? "finger" : input.kind,
@@ -40,15 +36,16 @@ export function pointed(input: InputKind, event: Pointed): InputKind {
   if (
     type === "pointerdown" ||
     event.buttons !== 0 ||
-    timeStamp - input.touchedAt < TOUCH_ECHO
+    timeStamp - input.touchedAt < TOUCH_ECHO_MS
   )
     return input;
   const { mouseAt } = input;
   const moved =
-    mouseAt !== null && Math.hypot(x - mouseAt.x, y - mouseAt.y) > MOUSE_SLOP;
+    mouseAt !== null &&
+    Math.hypot(x - mouseAt.x, y - mouseAt.y) > MOUSE_SLOP_PX;
   return {
     ...input,
-    kind: moved && !event.keepsSize ? "mouse" : input.kind,
+    kind: moved && !keepsSize ? "mouse" : input.kind,
     mouseAt: { x, y },
   };
 }

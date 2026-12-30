@@ -20,7 +20,6 @@ import { Registration } from "#/core/extensions/registration.ts";
 interface ContributionsOptions {
   readonly kind: SurfaceKind;
   readonly atoms: ReaderAtoms;
-  /** Closes with the open document. */
   readonly documentScope: () => Scope.Scope | null;
 }
 
@@ -31,7 +30,6 @@ const INERT: Contribution<unknown> = {
   [Symbol.dispose]: () => {},
 };
 
-/** The registries of one reader. A view reads what they hold from `contributedAtom`. */
 export class Contributions implements Disposable {
   readonly #options: ContributionsOptions;
   readonly #registrations = new Set<Registration>();
@@ -40,7 +38,6 @@ export class Contributions implements Disposable {
     this.#options = options;
   }
 
-  /** The `contribute` of one extension, or of the reader itself. */
   by(fence: Fence): PdfReader["contribute"] {
     return (kind, value, { kinds = DEFAULT_KINDS } = {}) =>
       fence.live && kinds.includes(this.#options.kind)
@@ -48,7 +45,6 @@ export class Contributions implements Disposable {
         : INERT;
   }
 
-  /** Takes back all that came with this fence. */
   release(fence: Fence): void {
     for (const own of [...this.#registrations].reverse())
       if (own.fence === fence) own.end();
@@ -183,7 +179,7 @@ const DRAW: { readonly [K in ContributionKind]: Draw<K> } = {
     target: card.target,
     body:
       "mount" in card.body ? own.node(card.body) : drawMessage(card.body, own),
-    closed: () => own.close(() => card.closed()),
+    closed: () => own.dismiss(() => card.closed()),
   }),
   "sidebar-tab": (tab, own) => ({ ...tab, content: own.node(tab.content) }),
   need: ({ needs, text, action }, own) => ({

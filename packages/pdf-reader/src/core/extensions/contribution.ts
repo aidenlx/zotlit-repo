@@ -156,14 +156,13 @@ export interface Contribution<T> extends Disposable {
 export type ContributionKind = keyof ReaderContributions;
 
 export interface DrawnSearch extends Omit<SearchProvider, "search"> {
-  /** Null when the answer came too late: the query, the document or the provider changed. */
+  /** Null when the query, the document or the provider is gone. */
   search(
     query: SearchQuery,
     signal: AbortSignal,
   ): Promise<readonly SearchRow[] | null>;
 }
 
-/** The callbacks answer nothing: the reader takes the errors and the promises. */
 export type Drawn<T> = T extends ContentNode
   ? ContentNode
   : T extends (...args: infer A) => void | Promise<void>
@@ -173,9 +172,9 @@ export type Drawn<T> = T extends ContentNode
       : T;
 
 /**
- * What a view of the reader draws. A callback in it never throws, and does
- * nothing once its contribution is gone. A `ContentNode` in it makes the
- * container of the extension inside the element that the view gives.
+ * A callback in it never throws, and does nothing once its contribution is
+ * gone. A `ContentNode` in it makes the container of the extension inside the
+ * element that the view gives.
  */
 export type DrawnContributions = {
   readonly [K in ContributionKind]: K extends "search"

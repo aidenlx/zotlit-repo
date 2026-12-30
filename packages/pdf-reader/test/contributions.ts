@@ -21,7 +21,6 @@ export const CONTRIBUTION_KINDS = [
 const TARGET = { pageIndex: 0, rects: [[10, 10, 90, 20]] } as const;
 const YELLOW = { value: "#ffd400", name: "Yellow" };
 
-/** One contribution of each kind. `called` hears each callback that the reader calls. */
 export function oneOfEach(
   called: (name: string) => void | Promise<void>,
   node: ContentNode,
@@ -138,7 +137,6 @@ export function contributeEach(
   };
 }
 
-/** How many contributions of the extension each kind holds. */
 export function countsOf(
   reader: Pick<PdfReader, "contributed">,
   extension: string,

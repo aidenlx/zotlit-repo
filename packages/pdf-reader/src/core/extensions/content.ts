@@ -7,7 +7,6 @@ interface Mount {
   unmount: (() => void) | null;
 }
 
-/** The content node of an extension, as a view of the reader mounts it. */
 export class DrawnNode implements ContentNode {
   readonly #node: ContentNode;
   readonly #fence: Fence;
@@ -32,7 +31,6 @@ export class DrawnNode implements ContentNode {
     };
   }
 
-  /** The place is in the document of another window now. */
   windowMigrated(): void {
     const mount = this.#mount;
     if (!mount) return;

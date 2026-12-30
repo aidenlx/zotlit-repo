@@ -257,7 +257,6 @@ export class ExtensionHost<H> {
     }) as PdfReader;
   }
 
-  /** Removes all that the extension added to this reader. */
   #retire(entry: Entry<H>): void {
     const { fence, instance } = entry;
     if (!fence.live) return;

@@ -63,7 +63,7 @@ export interface PopoverHandle {
 
 /** In CSS pixels from the lower edge of the window. */
 export interface LowerEdge {
-  /** What the bars of the host, the safe area or the keyboard cover. */
+  /** What a bar of the host or the keyboard covers. */
   readonly covered: number;
   /** The keyboard alone. 0 while it is closed. */
   readonly keyboard: number;

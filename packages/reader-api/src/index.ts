@@ -433,7 +433,7 @@ export interface ReaderTextSelection extends Observable<TextSelectionState> {
  * container in the new document.
  */
 export interface ContentNode {
-  /** The reader mounts a node in one place at a time. */
+  /** In one contribution, the reader mounts a node in one place at a time. */
   mount(container: HTMLElement): () => void;
 }
 
@@ -455,7 +455,7 @@ export interface ReaderTool {
   readonly name: string;
   /** Why the tool is not available now. Null when it is. */
   readonly blocked: string | null;
-  /** The CSS color that the tool marks with. Null for a tool with no color. */
+  /** The CSS color that the tool marks with. */
   readonly color: string | null;
   readonly pressed: boolean;
   /** The body of the tool's panel, such as its colors and sizes. */
@@ -498,7 +498,6 @@ export interface SelectionAction {
   run(words: SelectedText): void | Promise<void>;
 }
 
-/** The marks that the selected words can get. */
 export interface ReadyMarks {
   readonly kind: "ready";
   /** In the order of the keys 1 to 8. */
@@ -627,9 +626,8 @@ export interface ContributeOptions {
 }
 
 /**
- * The hold of an extension on what it contributed. Its dispose takes the
- * contribution back. After that, and after the reader took the contribution
- * away, `replace` does nothing.
+ * Its dispose takes the contribution back. After that, and after the reader
+ * took the contribution away, `replace` does nothing.
  */
 export interface Contribution<T> extends Disposable {
   /** Gives the whole value again. A `ContentNode` that is in the new value too stays mounted. */

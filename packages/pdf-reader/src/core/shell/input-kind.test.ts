@@ -11,7 +11,8 @@ const event = (over: Partial<Pointed>): Pointed => ({
   clientY: 0,
   buttons: 0,
   timeStamp: 0,
-  keepsSize: false,
+  onControl: false,
+  stripOpen: false,
   ...over,
 });
 const press = (over: Partial<Pointed> = {}) =>
@@ -55,10 +56,13 @@ it("does not take a mouse that stands still or drags for a mouse that moves", ()
   expect(kindAfter(true, event({}), drag)).toBe("finger");
 });
 
-it("waits while the pointer is over a control", () => {
-  const over = event({ clientX: 40, timeStamp: 100, keepsSize: true });
-  expect(kindAfter(true, event({}), over)).toBe("finger");
-  const off = event({ clientX: 90, timeStamp: 200 });
-  expect(kindAfter(true, event({}), over, off)).toBe("mouse");
-  expect(kindAfter(false, press({ keepsSize: true }))).toBe("mouse");
-});
+it.each([{ onControl: true }, { stripOpen: true }])(
+  "waits while the pointer is over a control, or while the strip is open: %o",
+  (held) => {
+    const over = event({ clientX: 40, timeStamp: 100, ...held });
+    expect(kindAfter(true, event({}), over)).toBe("finger");
+    const off = event({ clientX: 90, timeStamp: 200 });
+    expect(kindAfter(true, event({}), over, off)).toBe("mouse");
+    expect(kindAfter(false, press(held))).toBe("mouse");
+  },
+);

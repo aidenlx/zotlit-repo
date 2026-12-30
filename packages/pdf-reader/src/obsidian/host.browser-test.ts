@@ -24,7 +24,6 @@ export interface HostReport {
     readonly backs: number;
   };
   readonly back: {
-    /** The scopes that take keys while the reader holds Back. */
     readonly scopes: number;
     readonly presses: number;
     readonly pressesAfterRelease: number;
@@ -90,7 +89,7 @@ export async function run(): Promise<HostReport> {
       atRest,
       typing,
       heard,
-      boxesLeft: document.querySelectorAll(".zpr-lower-edge").length,
+      boxesLeft: document.querySelectorAll(".zpr-lower-edge-probe").length,
     },
     desktop: {
       platform: desktop.platform,

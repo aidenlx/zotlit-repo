@@ -6,7 +6,6 @@ const pressedTools = ({ tools }: Contributed) =>
     value.filter((tool) => tool.pressed).map(({ id }) => ({ extension, id })),
   );
 
-/** What closes in the shell when a contribution that is open goes away. */
 export function eventsOfRemoval(
   before: Contributed,
   after: Contributed,
@@ -22,9 +21,7 @@ export function eventsOfRemoval(
   const card = before.card.at(-1);
   if (card && after.card.length === 0) {
     if ("mount" in card.value.body)
-      // The writing ends first: `mark-goes` waits for the end of it.
       events.push({ type: "end-writing" }, { type: "mark-goes" });
-    // A message with Undo has no end of its own.
     else events.push({ type: "message-ends" }, { type: "close-message" });
   }
   if (before.need.length > 0 && after.need.length === 0)
