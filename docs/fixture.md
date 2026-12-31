@@ -493,7 +493,9 @@ node packages/scripts/scripts/fixture.ts --help
 
 ## Write to a data fork
 
-For a check that needs database writes, use a named copy of the built Zotero data. Linked files outside the data directory keep their original paths; use the fork for database and copied-asset writes.
+A guest of `/obsidian-debug` builds its own Fixture at each start, and Docker removes it at the end: write to the guest's `databasePath` (from [Read the active Zotero paths](../.agents/skills/obsidian-debug/gotchas.md#read-the-active-zotero-paths)) and skip the fork.
+
+For a check that needs database writes in a host check, use a named copy of the built Zotero data. Linked files outside the data directory keep their original paths; use the fork for database and copied-asset writes.
 
 1. Build the Fixture if needed with `pnpm fixture`, then create the fork:
 
@@ -503,7 +505,7 @@ For a check that needs database writes, use a named copy of the built Zotero dat
 
    The command prints the absolute `.scratch/acceptance-fixture/forks/scan-check` path.
 
-2. Hold a Desktop Slot for the app check as `/obsidian-debug` describes. `zoteroPref` is an Effect service, so read it through the plugin's bridge. Read and save the current Device Override (`packages/scripts/scripts/obsidian-vault.ts check` reports whether ZotLit reads the Fixture):
+2. Hold a Desktop Slot for the app check as the host check of `/obsidian-debug` describes. `zoteroPref` is an Effect service, so read it through the plugin's bridge. Read and save the current Device Override:
 
    ```sh
    packages/scripts/scripts/obsidian-cli.ts --code '{const s=app.plugins.plugins.zotlit.services;s.bridge.runSync(s.zoteroPref.current).dataDirOverride}' vault=<id>

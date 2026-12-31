@@ -1,23 +1,24 @@
 ---
 name: obsidian-debug
-description: Drive the running desktop Obsidian to build, reload, evaluate and screenshot the plugin. Use to check a plugin change in the real app, to find why something looks wrong at runtime, or to inspect the Obsidian of an e2e journey's Run Container.
+description: Drive Obsidian in a Run Container to evaluate, probe and screenshot the plugin. Use to check a plugin change in the real app, to find why something looks wrong at runtime, or to inspect the Obsidian of a held e2e run.
 ---
 
 # Debug Loop
 
-Drive the running Obsidian app to verify plugin changes. The DOM is the source of truth.
+Drive the Obsidian of a Run Container to verify plugin changes. The DOM is the source of truth.
+
+The Run Container is a Docker guest with its own Obsidian on its own display. It takes no
+Desktop Slot and keeps the host's Obsidian, the maintainer's own app, out of the check.
 
 **Phone or emulator** — use [obsidian-debug-mobile](../obsidian-debug-mobile/SKILL.md).
 
-**E2E journey** — to write or debug a journey, hold its Run Container as [Inspect a held run](../../../packages/e2e/AGENTS.md#inspect-a-held-run) says.
-Run each call in [Loop](#loop) and [DevTools](devtools.md) as
-`docker exec <container> node packages/scripts/scripts/<script> …`, with `<container>` and
-`<id>` from `held.json`. The guest's Obsidian serves CDP already and takes no Desktop Slot: skip
-Vault setup, the hold in Loop, and Teardown.
+**Host check** — when a problem shows only in the host's Obsidian and a Run Container does not
+reproduce it, follow [host.md](host.md).
 
 **UI comparison** — when a change touches plugin UI classes or kit components, run
 `pnpm ui-diff <base-ref-or-worktree>` and read its report (`--help` has the steps, scenes and exit
-codes). A claim about how a control renders needs a capture or a computed style.
+codes). It captures in the host's Obsidian, so it is a host check: follow [host.md](host.md). A claim
+about how a control renders needs a capture or a computed style.
 
 **DevTools** — when the CLI cannot show it (DOM and CSS internals, network, profiles,
 breakpoints, popout or settings windows, the main process), follow [devtools.md](devtools.md).
@@ -25,79 +26,67 @@ breakpoints, popout or settings windows, the main process), follow [devtools.md]
 **Driving state** — to change an app config, a ZotLit setting or the Fixture database, read
 [Driving state](gotchas.md#driving-state).
 
-On desktop, make every Obsidian CLI call through `packages/scripts/scripts/obsidian-cli.ts`
-(written `obsidian-cli.ts` below), from the repo root: the `obsidian` binary can miss the end
-of a reply on macOS and wait until killed. Its sibling `obsidian-vault.ts` manages the
-Development Vault.
+## Start a guest
 
-## Vault setup, once per worktree
+Pick the guest that reaches the state:
 
-1. Run `obsidian-cli.ts version`. It must print Obsidian's version.
-2. Read `obsidian-cli.ts --help`, `obsidian-vault.ts --help`, and the
-   `<command> --help` of each vault command before you use it.
-3. Run `obsidian-vault.ts check`. Vault setup is complete when the command succeeds. Follow its
-   recovery instructions when it fails.
-4. Build the plugins, then use the live `open` command to prepare this worktree's Development Vault:
+- **Fixture vault** — `mise run walk start`, or `mise run walk start --paired` to also start
+  Zotero on the same library. `/verify-zotlit-plugin` (Launch and Doctor) has the ready line and
+  the exit codes.
+- **A journey's state, or a Vault Case** — hold a run of the journey that reaches it, as
+  [Inspect a held run](../../../packages/e2e/AGENTS.md#inspect-a-held-run) says.
+  `rg -- --vault-case packages/e2e/src` lists the journeys that open a Vault Case.
 
-```bash
-pnpm exec turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/reader
-```
+The guest is ready when you have two literal values:
 
-It copies ZotLit and the reader into the vault. It works on a fresh worktree, because Turborepo runs
-the generators of both bundles first.
+- `<container>`: `container` of `.scratch/walk/current.json`, or of `held.json` for a held run.
+- `<id>`: `vault` of `.scratch/walk/current.json`, or the vault id of `held.json`.
 
-The live `open` command installs the Resource Pack, the Reader Pack and the Pandoc Pack disabled, the
-state that they work in. ZotLit starts no feature without the Resource Pack, and ZotLit Reader none
-without the Reader Pack.
-
-An edit to the Fixture Spec or its committed vault-page assets changes the next Fixture build, not
-the open Development Vault. Run the live `open` command before you look for those changes.
+The guest builds the plugins and the Fixture from the files of its start. After a code edit or a
+Fixture Spec edit, `mise run walk stop` (or delete `held.json` and let the run end), then start a
+new guest.
 
 ## Loop
 
-Run Vault setup first, then take the host desktop’s Exclusive Hold for the walk: wrap it in `pnpm desktop-slot run -- …` (a
-script of the walk, or `sleep 86400` as a background task while you make the calls);
-`pnpm desktop-slot --help` has the exit codes. When the hold ends with exit 76,
-report that the walk yielded, and hold the slot again after that run. End the walk with
-`pnpm desktop-slot status`, which prints each holder as `pid <pid> (<command>) in <worktree>`,
-then `pnpm desktop-slot evict <pid>` with the pid of the line that names this worktree; a script of
-the walk ends by itself.
+Run every call in the guest, from the guest's worktree, through
+`packages/scripts/scripts/obsidian-cli.ts` (written `obsidian-cli.ts` below):
 
-Write each call as one plain command with literal values, `vault=<id>` first: `<id>` is the vault
-ID `obsidian-vault.ts id` prints, typed out.
-Confirm the vault: `--code 'app.vault.adapter.basePath'` must print the Development Vault path that
-`obsidian-vault.ts open --help` gives as its default, which `data.json` edits also target.
+```bash
+docker exec <container> node packages/scripts/scripts/obsidian-cli.ts vault=<id> …
+```
 
-1. **Build** — the command of Vault setup step 4. Prefix it with `ZT_VAULT_CASE=<case>` to copy
-   into a Vault Case vault, such as `upgrader`. Hot Reload loads each bundle the moment it lands,
-   so check the base build before the first rebuild.
-2. **Reload** — `obsidian-cli.ts vault=<id> plugin:reload id=zotlit`. A leaf or embed open across
-   the reload keeps the old build's DOM: run `leaf.rebuildView()` on each ZotLit leaf or the note
-   holding the embed, or open a fresh one.
-3. **Open** — `obsidian-cli.ts vault=<id> command id=zotlit:<cmd>` (`commands filter=zotlit` lists
+Write each call as one plain command with literal values, every `--` option before `vault=<id>`:
+after it, the CLI reads `--code` as a command name. Read `obsidian-cli.ts --help` before the first
+call.
+
+1. **Confirm** — `obsidian-cli.ts --code 'app.vault.getName()' vault=<id>` prints
+   `e2e-fixture-vault-worktree` (`e2e-paired-vault-worktree` in a paired walk), and
+   `--code 'app.plugins.plugins.zotlit?.manifest.version ?? null'` prints a version, not `null`.
+2. **Open** — `obsidian-cli.ts vault=<id> command id=zotlit:<cmd>` (`commands filter=zotlit` lists
    them), or `--code` to mount a view in a specific split.
-4. **Probe** — `obsidian-cli.ts --no-throttle --code '…' vault=<id>` with `getComputedStyle(el)` /
+3. **Probe** — `obsidian-cli.ts --no-throttle --code '…' vault=<id>` with `getComputedStyle(el)` /
    `el.getBoundingClientRect()` to assert what rendered. It is the only way to catch a state that
    expires on its own — a flash class is gone by the time the capture lands. Keep a secret out of
    `--code` and `--js`: Obsidian writes the code of each `eval` to its `obsidian.log`.
    Read a secret in the page with `app.secretStorage.getSecret(<id>)`.
-5. **Screenshot** — `--no-throttle --shot <file> --selector <css>` for the surface under test, or
-   `dev:screenshot path=<abs>` (absolute path required) for the whole window. Save inside the
-   workspace. Answer a colour question — a fade, a blend, a border — with `--sample`, not by eye.
-6. **Errors** — `obsidian-cli.ts vault=<id> dev:errors` / `dev:console`.
+4. **Screenshot** — `--no-throttle --shot /results/<name>.png --selector <css>` for the surface
+   under test, or `dev:screenshot path=/results/<name>.png` for the whole window. `/results` of the
+   guest is the folder `results` of `.scratch/walk/current.json`, or the held run's evidence folder:
+   read the PNG there. Answer a colour question — a fade, a blend, a border — with
+   `--sample`, not by eye.
+5. **Errors** — `obsidian-cli.ts vault=<id> dev:errors` / `dev:console`.
+
+For the whole display, OS input or windows, use `scrot`, `xdotool` or `xwininfo` in the guest.
 
 ## Teardown
 
-After you release the hold, close what the check opened, in this order:
-
-1. `pnpm fixture stop` — closes a Paired Zotero that `pnpm fixture open` left running.
-2. `obsidian-vault.ts remove --purge` — removes the Development Vault.
+`mise run walk stop`, or delete `held.json` for a held run. Docker removes the container.
 
 ## Gotchas
 
 Read [gotchas.md](gotchas.md) before a probe that sends input, needs focus, drives a menu or a
-CodeMirror editor, times a run in a hidden window, reads the active Zotero paths, or points the
-plugin at another data directory (a data fork, a Stress Build).
+CodeMirror editor, times a run, reads the active Zotero paths, or points the plugin at another
+data directory (a data fork, a Stress Build).
 
 - **Settings land in their own window.** `app.setting.open()` renders into a separate Electron
   window by default since 1.13.4, and `--code`, `dev:dom`, and `dev:screenshot` address the main
@@ -108,5 +97,5 @@ plugin at another data directory (a data fork, a Stress Build).
   prints its settled value, and several statements with `await` print only what they `return`. Hold the
   leaf from `getLeaf(...)` and `revealLeaf(it)` in the same call; re-querying `getLeavesOfType(...)`
   after an async `setViewState` races and returns `[]`.
-- **Stale screenshots.** A capture right after reload or `revealLeaf` may show old DOM. When it
-  disagrees with a `--code` DOM or computed-style query, the query wins; re-shoot. A DevTools window over Obsidian can steal the capture: close it.
+- **Stale screenshots.** A capture right after a reload or `revealLeaf` may show old DOM. When it
+  disagrees with a `--code` DOM or computed-style query, the query wins; re-shoot.

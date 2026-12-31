@@ -11,8 +11,8 @@ beside each case.
    intended vault-relative paths.
 2. Add required Zotero data to `packages/scripts/lib/fixture/spec.ts`.
 3. State the page's cases and how to run them in its entry in `docs/fixture.md`.
-4. Rebuild with `pnpm fixture` and exercise the page in the Fixture Vault. For
-   the Development Vault, follow `/obsidian-debug` to synchronize the new pages.
+4. Exercise the page in the Fixture Vault of a new guest of `/obsidian-debug`: each
+   guest builds the Fixture from the files of its start.
 
 ## Review
 
