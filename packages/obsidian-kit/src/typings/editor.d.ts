@@ -11,6 +11,21 @@ declare module "obsidian" {
     containerEl?: HTMLElement;
   }
 
+  interface LivePreviewWidget {
+    rows?: LivePreviewTableCell[][];
+    /** Draws a dirty cell from its text and unloads what it held. */
+    rerenderCell?(cell: LivePreviewTableCell): void;
+    clazz?: string;
+    /** An editor update replaces a callout whose text differs from the text in the note. */
+    text?: string;
+    child?: {
+      previewMode?: { renderer: { rerender(full: boolean): void } };
+    };
+  }
+  interface LivePreviewTableCell {
+    dirty: boolean;
+  }
+
   interface ClickableToken {
     type: string;
     text: string;

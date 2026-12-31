@@ -1,3 +1,4 @@
+import { EditorState } from "@codemirror/state";
 import type {
   App,
   Command,
@@ -528,6 +529,7 @@ export class View extends Component {
 }
 
 export class MarkdownView extends View {
+  editor = { cm: { state: EditorState.create(), dispatch(): void {} } };
   previewMode = {
     rerender(_full?: boolean): void {},
   };

@@ -1,5 +1,10 @@
+import { EditorView } from "@codemirror/view";
 import { Effect } from "effect";
-import type { MarkdownPostProcessorContext, MarkdownView } from "obsidian";
+import type {
+  LivePreviewWidget,
+  MarkdownPostProcessorContext,
+  MarkdownView,
+} from "obsidian";
 import { MarkdownRenderChild } from "obsidian";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -43,8 +48,29 @@ function lineStart(text: string, line: number): number {
 }
 
 export function rerenderReadingViews(views: readonly MarkdownView[]): number {
-  for (const view of views) view.previewMode.rerender(true);
+  for (const view of views) {
+    view.previewMode.rerender(true);
+    rerenderLivePreviewBlocks(view.editor.cm);
+  }
   return views.length;
+}
+
+/** The reading renderer also draws these blocks, and Obsidian keeps each one until its text changes. */
+function rerenderLivePreviewBlocks(cm: EditorView): void {
+  for (const source of cm.state.facet(EditorView.decorations)) {
+    const decorations = typeof source === "function" ? source(cm) : source;
+    for (const cursor = decorations.iter(); cursor.value; cursor.next()) {
+      const { widget } = cursor.value.spec as { widget?: LivePreviewWidget };
+      if (widget === undefined) continue;
+      for (const cell of widget.rows?.flat() ?? []) {
+        cell.dirty = true;
+        widget.rerenderCell?.(cell);
+      }
+      widget.child?.previewMode?.renderer.rerender(true);
+      if (widget.clazz === "cm-callout") widget.text = "";
+    }
+  }
+  cm.dispatch({});
 }
 
 interface LiveSection {

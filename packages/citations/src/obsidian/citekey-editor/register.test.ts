@@ -175,4 +175,21 @@ describe("CitekeyEditor redraw", () => {
       expect(redraws()).toEqual([2, 1]);
     }),
   );
+
+  it.effect(
+    "clears the citation of an annotation link when formatting goes off",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* openExtension({
+          "citation.annotation-citations": true,
+          "citation.render-annotation-citations": true,
+        });
+        const note = h.openEditor();
+
+        h.settings.update({ "citation.show-formatted": false });
+        expect(
+          note.effects.some((effect) => effect.is(citekeyDecorationsChanged)),
+        ).toBe(true);
+      }),
+  );
 });
