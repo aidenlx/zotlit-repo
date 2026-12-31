@@ -4,6 +4,8 @@ import { Keymap } from "obsidian";
 
 import { composing } from "@zotlit/ui/ime.ts";
 
+import { isFit } from "#/core/state/zoom.ts";
+
 const TEXT_ENTRY = "input, textarea, select, [contenteditable]";
 
 function inTextEntry(event: KeyboardEvent): boolean {
@@ -23,8 +25,8 @@ function commandOf(
   switch (event.key) {
     case "ArrowLeft":
     case "ArrowRight": {
-      const fit = state.zoom === "page-width" || state.zoom === "page-height";
-      if (!fit || !plain(event) || inTextEntry(event)) return null;
+      if (!isFit(state.zoom) || !plain(event) || inTextEntry(event))
+        return null;
       return event.key === "ArrowLeft" ? "previous-page" : "next-page";
     }
     case "Escape":

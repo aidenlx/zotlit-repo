@@ -20,6 +20,10 @@ export function zoomOf(value: string | undefined, scale: number): ReaderZoom {
     : scale;
 }
 
+export function isFit(zoom: ReaderZoom): boolean {
+  return zoom === "page-width" || zoom === "page-fit" || zoom === "page-height";
+}
+
 export function stepped(scale: number, direction: 1 | -1): number {
   const next =
     direction > 0
