@@ -32,7 +32,12 @@ export interface WalkthroughEditorSuggest {
   trigger(editor: Editor, file: TFile, cursor: EditorPosition): void;
 }
 export type WalkthroughApp = PageApp & {
-  internalPlugins: { plugins: { sync: { enabled: boolean } } };
+  internalPlugins: {
+    plugins: {
+      sync: { enabled: boolean };
+      graph: { enabled: boolean; enable(): Promise<void>; disable(): void };
+    };
+  };
   plugins: { plugins: { zotlit: { settingTab: ShellSettingTab } } };
   workspace: { editorSuggest: WalkthroughEditorSuggest };
   vault: {

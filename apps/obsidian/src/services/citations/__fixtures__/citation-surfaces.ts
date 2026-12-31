@@ -1,4 +1,4 @@
-import "@zotlit/citations/__fixtures__/dom-parser.ts";
+import { stubParseXmlAsStandalone } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { missingStyleChanges, renderInvalidated } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
@@ -92,6 +92,8 @@ import {
 } from "./citation-surface-mocks.ts";
 import type { CitedWork } from "./citation-surface-mocks.ts";
 import { fixedLoad, readyChanges } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
+
+stubParseXmlAsStandalone();
 
 export const TIMEOUT = 60_000;
 

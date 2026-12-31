@@ -23,7 +23,6 @@ export default defineConfig(
           test: {
             name: "pandoc",
             include: ["src/**/*.pandoc.test.ts"],
-            environment: "happy-dom",
           },
         },
       ],

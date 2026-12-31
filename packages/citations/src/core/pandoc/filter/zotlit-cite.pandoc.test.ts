@@ -15,6 +15,7 @@ import { RESOLVE_MAP_FILE } from "@zotlit/pandoc-pack/worker/protocol.ts";
 import { CITATION_FRAGMENT_FIXTURES } from "@zotlit/plugin-kernel/__fixtures__/citation-fragments.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
+import { stubParseXmlAsStandalone } from "#__fixtures__/pandoc/csl-xml.ts";
 import { runFileEffect } from "#__fixtures__/pandoc/file-effects.ts";
 import {
   materializeCslStyle,
@@ -39,6 +40,8 @@ import {
   CLI_FILTER,
   SANDBOX_FILTER,
 } from "#core/pandoc/filter/__fixtures__.ts";
+
+stubParseXmlAsStandalone();
 
 const pandocBin = process.env.PANDOC_BIN ?? "pandoc";
 const noPandoc =

@@ -6,6 +6,8 @@ import type {
   GraphOptions,
 } from "obsidian";
 
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+
 export const NATIVE_DEFAULT_OPTIONS: GraphOptions = {
   showTags: false,
   showOrphans: true,
@@ -15,8 +17,19 @@ export function isColorGroups(value: unknown): value is GraphColorGroup[] {
   return Array.isArray(value);
 }
 
+const noChildren: ArrayLike<Element> = [];
+
+function rowsEl(): HTMLElement {
+  return stubService<HTMLElement>("HTMLElement", {
+    children: noChildren as HTMLCollection,
+    createEl: ((tag: string) =>
+      stubService<HTMLElement>(tag, {})) as HTMLElement["createEl"],
+    prepend: () => {},
+  });
+}
+
 export class FakeControlSection implements GraphControlSection {
-  readonly childrenEl: HTMLElement = createDiv();
+  readonly childrenEl = rowsEl();
   readonly optionListeners: Record<string, GraphOptionListener> = {};
   natives = 0;
 
@@ -42,7 +55,11 @@ export class FakeControlSection implements GraphControlSection {
 }
 
 export class FakeColorGroupSection implements GraphColorGroupSection {
-  readonly childrenEl: HTMLElement = createDiv();
+  readonly childrenEl = stubService<HTMLElement>("HTMLElement", {
+    append: () => {},
+    createDiv: () =>
+      stubService<HTMLDivElement>("HTMLDivElement", { remove: () => {} }),
+  });
   #groups: GraphColorGroup[] = [];
 
   getColoredQueries(): GraphColorGroup[] {
@@ -51,10 +68,5 @@ export class FakeColorGroupSection implements GraphColorGroupSection {
 
   setColorQueries(queries: GraphColorGroup[]): void {
     this.#groups = queries.map((group) => ({ ...group }));
-    this.childrenEl.replaceChildren();
-    this.childrenEl.createDiv("graph-color-groups-container");
-    this.childrenEl.createDiv("graph-color-button-container", (el) => {
-      el.createEl("button", { text: "New group" });
-    });
   }
 }

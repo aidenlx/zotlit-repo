@@ -790,6 +790,7 @@ interface HoverScenario {
   linkSettings?: LinkSettings;
   mod?: boolean;
   crossToUrl?: boolean;
+  excerpt?: boolean;
 }
 
 async function hover({
@@ -799,6 +800,7 @@ async function hover({
   linkSettings = {},
   mod = false,
   crossToUrl = false,
+  excerpt = false,
 }: HoverScenario): Promise<HoverOutcome> {
   const note = noteWith(url);
   const reply = await obRun(
@@ -817,6 +819,7 @@ async function hover({
         hoverMeta,
         hoverCtrl,
         unavailableText,
+        hasExcerpt,
         crossUrl,
         crossMeta,
         crossCtrl,
@@ -892,6 +895,11 @@ async function hover({
               img.complete &&
               img.naturalWidth > 0,
           );
+        if (hasExcerpt)
+          await until(
+            painted,
+            () => `The Excerpt Image never drew: ${content()?.innerHTML}`,
+          );
         const colored = content()!.querySelector<HTMLElement>(
           '[style*="--zt-annot-color"]',
         );
@@ -944,6 +952,7 @@ async function hover({
       hoverMeta: mod,
       hoverCtrl: mod,
       unavailableText: run.m.annotation_popover_unavailable(),
+      hasExcerpt: excerpt,
       crossUrl: crossToUrl,
       crossMeta: mod,
       crossCtrl: mod,
@@ -1327,6 +1336,16 @@ describe.skipIf(!reachable)("Annotation links", () => {
       expect(outcome.text).toContain(
         run.m.annot_view_page({ page: FIRST_PAGE.pageLabel }),
       );
+    }, 120000);
+
+    it("with its Excerpt Image", async () => {
+      const outcome = await hover({
+        url: durableLink(SECOND_PAGE.key, SECOND_PAGE.pageLabel),
+        gesture: "reading",
+        excerpt: true,
+      });
+
+      expect(outcome).toMatchObject({ popover: true, image: true });
     }, 120000);
 
     it("with its comment", async () => {

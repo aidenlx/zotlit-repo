@@ -1,4 +1,4 @@
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ItemView, MarkdownView } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import {
   PANDOC_PACK_ID,
 } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
+import { getFixtureLayout } from "@zotlit/scripts/fixture";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { anyString } from "@zotlit/shared/__fixtures__/matchers";
 
@@ -227,6 +228,23 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       }),
     );
     expect(missing).toMatchObject({ errors: [{ code: "style-missing" }] });
+
+    const cutShortId = "https://example.invalid/cut-short";
+    const cutShort = join(
+      getFixtureLayout(fixture).dataDir,
+      "styles/cut-short.csl",
+    );
+    cleanup.defer(() => rm(cutShort, { force: true }));
+    await writeFile(
+      cutShort,
+      `<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0"><info><id>${cutShortId}</id></info><bibliography><layout><text value="x"/>`,
+    );
+    const unreadable: unknown = JSON.parse(
+      await cliCommand(vaultId, "zotlit:csl", {
+        args: { style: cutShortId },
+      }),
+    );
+    expect(unreadable).toMatchObject({ errors: [{ code: "style-invalid" }] });
   });
 
   it("names ZotLit Pandoc Pack for an export without it, then exports a draft as HTML after its install, with the destination following the chosen format", async () => {
@@ -913,6 +931,399 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     });
   });
 
+  it("opens the notes of cited works from Reading view and Live Preview", async () => {
+    const outcome = await obRun(
+      vaultId,
+      async ({ app: host, page }) => {
+        const app = host as WalkthroughApp;
+        const { until } = page;
+        await using cleanup = new AsyncDisposableStack();
+        const tab = app.plugins.plugins.zotlit.settingTab;
+        for (const [key, value] of [
+          ["citation.wikilink-citations", true],
+          ["citation.open-as-links", false],
+        ] as const) {
+          const previous = tab.getControlValue(key);
+          cleanup.defer(() => tab.setControlValue(key, previous));
+          await tab.setControlValue(key, value);
+        }
+        const literatureNote = async (citekey: string, zoteroKey: string) =>
+          cleanup.adopt(
+            await app.vault.create(
+              `${citekey}.md`,
+              `---\nzotero-key: ${zoteroKey}\n---\nA literature note.\n`,
+            ),
+            (file) => app.vault.delete(file),
+          );
+        const rougier = await literatureNote("rougier2014", "DMRGRART");
+        const ioannidis = await literatureNote("ioannidis2005", "DMIANART");
+        const linked = cleanup.adopt(
+          await app.vault.create("Linked in a citation.md", "A linked note.\n"),
+          (file) => app.vault.delete(file),
+        );
+        const note = cleanup.adopt(
+          await app.vault.create(
+            "Citation gestures.md",
+            [
+              "One [@rougier2014].",
+              "Two [@rougier2014; @ioannidis2005].",
+              `Linked [see [[${linked.basename}]] @rougier2014].`,
+              `Note [[${rougier.basename}]].`,
+              "End",
+            ].join("\n\n"),
+          ),
+          (file) => app.vault.delete(file),
+        );
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
+          leaf.detach(),
+        );
+        const show = async (mode: "preview" | "source") => {
+          await leaf.setViewState({
+            type: "markdown",
+            state: { file: note.path, mode, source: false },
+            active: true,
+          });
+          app.workspace.setActiveLeaf(leaf, { focus: true });
+          await page.activateLeafWindow(leaf);
+        };
+        const view = () => leaf.view as MarkdownView;
+        const paragraph = (start: string) =>
+          [
+            ...view().contentEl.querySelectorAll<HTMLElement>(
+              view().getMode() === "preview"
+                ? ".markdown-preview-view p"
+                : ".cm-line",
+            ),
+          ].find((el) => el.textContent.startsWith(start));
+        const drawn = (start: string, click: string, selector = "") =>
+          until(`the citation of the paragraph ${start}`, () =>
+            paragraph(start)?.querySelector<HTMLElement>(
+              `[data-zt-click="${click}"] ${selector}`.trim(),
+            ),
+          );
+
+        const names = new Map([
+          [rougier.path, "rougier"],
+          [ioannidis.path, "ioannidis"],
+          [linked.path, "linked"],
+        ]);
+        let opened: string[] = [];
+        const opens = app.workspace.on("file-open", (file) => {
+          if (file && file !== note) opened.push(names.get(file.path)!);
+        });
+        cleanup.defer(() => app.workspace.offref(opens));
+        const cdp = (
+          require("@electron/remote") as WalkthroughRemote
+        ).getCurrentWebContents().debugger;
+        const click = async (el: HTMLElement, mod = false) => {
+          el.scrollIntoView({ block: "center", behavior: "instant" });
+          const box = el.getClientRects()[0]!;
+          for (const type of ["mousePressed", "mouseReleased"])
+            await cdp.sendCommand("Input.dispatchMouseEvent", {
+              type,
+              x: box.x + box.width / 2,
+              y: box.y + box.height / 2,
+              button: "left",
+              clickCount: 1,
+              modifiers: mod ? (process.platform === "darwin" ? 4 : 2) : 0,
+            });
+        };
+        const openedByPlainClick: string[] = [];
+        const clickInPlace = async (el: HTMLElement) => {
+          const { workspace } = app;
+          const openLinkText = workspace.openLinkText.bind(workspace);
+          using _ = {
+            [Symbol.dispose]: () =>
+              Reflect.deleteProperty(workspace, "openLinkText"),
+          };
+          workspace.openLinkText = (linktext, ...rest) => {
+            openedByPlainClick.push(linktext);
+            return openLinkText(linktext, ...rest);
+          };
+          await click(el);
+        };
+        const followed = async (mode: "preview" | "source") => {
+          await until("a cited note to open", () => opened.length > 0);
+          const result = opened;
+          const active = app.workspace.getMostRecentLeaf()!;
+          if (active !== leaf) active.detach();
+          await show(mode);
+          opened = [];
+          return result;
+        };
+
+        const offered: string[][] = [];
+        const menus = app.workspace.on(
+          "zotlit:cited-works-menu",
+          (_menu, { works }) => {
+            offered.push(works.map(({ citekey }) => citekey));
+          },
+        );
+        cleanup.defer(() => app.workspace.offref(menus));
+
+        await show("preview");
+        await clickInPlace(await drawn("Two", "none"));
+        await clickInPlace(await drawn("Note", "none"));
+        await click(await drawn("Note", "none"), true);
+        const wikilink = await followed("preview");
+
+        const two = await drawn("Two", "none");
+        const menu = await page.menu("cited works", () => click(two, true));
+        menu.press(menu.rows[1]!.label);
+        const chosen = await followed("preview");
+
+        await click(await drawn("Linked", "none", "a.internal-link"), true);
+        const inner = await followed("preview");
+
+        await tab.setControlValue("citation.open-as-links", true);
+        await click(await drawn("One", "open"));
+        const asLinks = await followed("preview");
+        await tab.setControlValue("citation.open-as-links", false);
+
+        await show("source");
+        const { editor } = view();
+        const toEnd = () => {
+          editor.setCursor({ line: 8, ch: 3 });
+          editor.focus();
+        };
+        toEnd();
+        await clickInPlace(await drawn("Note", "edit"));
+        await until(
+          "the caret in the wikilink",
+          () => editor.getCursor().line === 6,
+        );
+        toEnd();
+        await click(await drawn("Note", "edit"), true);
+        const editorWikilink = await followed("source");
+        toEnd();
+        await click(await drawn("Linked", "edit", "a.internal-link"));
+        const editorInner = await followed("source");
+
+        return {
+          offered,
+          openedByPlainClick,
+          reading: { wikilink, chosen, inner, asLinks },
+          editor: { wikilink: editorWikilink, inner: editorInner },
+        };
+      },
+      undefined,
+      { timeoutMs: 90_000 },
+    );
+
+    expect(outcome).toEqual({
+      offered: [["rougier2014", "ioannidis2005"]],
+      openedByPlainClick: [],
+      reading: {
+        wikilink: ["rougier"],
+        chosen: ["ioannidis"],
+        inner: ["linked"],
+        asLinks: ["rougier"],
+      },
+      editor: { wikilink: ["rougier"], inner: ["linked"] },
+    });
+  });
+
+  it("previews a cited work where the pointer rests on its citation", async () => {
+    const previews = await obRun(
+      vaultId,
+      async ({ app: host, page }) => {
+        const app = host as WalkthroughApp;
+        const { until } = page;
+        await using cleanup = new AsyncDisposableStack();
+        const tab = app.plugins.plugins.zotlit.settingTab;
+        for (const [key, value] of [
+          ["citation.wikilink-citations", true],
+          ["citation.hover-action", "popover"],
+        ] as const) {
+          const previous = tab.getControlValue(key);
+          cleanup.defer(() => tab.setControlValue(key, previous));
+          await tab.setControlValue(key, value);
+        }
+        const rougier = cleanup.adopt(
+          await app.vault.create(
+            "rougier2014.md",
+            "---\nzotero-key: DMRGRART\n---\nA literature note.\n",
+          ),
+          (file) => app.vault.delete(file),
+        );
+        const note = cleanup.adopt(
+          await app.vault.create(
+            "Citation previews.md",
+            `One [@rougier2014].\n\nNote [[${rougier.basename}]].\n\nEnd`,
+          ),
+          (file) => app.vault.delete(file),
+        );
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
+          leaf.detach(),
+        );
+        const show = async (state: { mode: string; source: boolean }) => {
+          await leaf.setViewState({
+            type: "markdown",
+            state: { file: note.path, ...state },
+            active: true,
+          });
+          app.workspace.setActiveLeaf(leaf, { focus: true });
+          const view = leaf.view as MarkdownView;
+          if (state.mode === "source")
+            view.editor.setCursor({ line: 4, ch: 3 });
+          return view;
+        };
+        const drawn = (view: MarkdownView, selector: string) =>
+          until(`the drawn citation ${selector}`, () =>
+            [...view.contentEl.querySelectorAll<HTMLElement>(selector)].find(
+              (el) => el.checkVisibility(),
+            ),
+          );
+        const preview = async <T>(
+          view: MarkdownView,
+          el: HTMLElement,
+          read: (popover: HTMLElement) => T | null | undefined,
+        ) => {
+          const box = el.getClientRects()[0]!;
+          el.dispatchEvent(
+            new MouseEvent("mouseover", {
+              clientX: box.x + box.width / 2,
+              clientY: box.y + box.height / 2,
+              bubbles: true,
+              ctrlKey: true,
+              metaKey: true,
+              view: el.ownerDocument.defaultView,
+            }),
+          );
+          const shown = await until("the preview of the cited work", () => {
+            const hoverEl = view.hoverPopover?.hoverEl;
+            return hoverEl?.isConnected ? read(hoverEl) : null;
+          });
+          view.hoverPopover?.hide();
+          await until(
+            "the preview to close",
+            () => !view.hoverPopover?.hoverEl.isConnected,
+          );
+          return shown;
+        };
+        const citekeys = (popover: HTMLElement) => {
+          const blocks = [
+            ...popover.querySelectorAll<HTMLElement>(
+              "[data-citation-popover-block]",
+            ),
+          ].map((block) => block.dataset.citationPopoverBlock);
+          return blocks.length > 0 ? blocks : null;
+        };
+
+        const reading = await show({ mode: "preview", source: false });
+        const readingWikilink = await preview(
+          reading,
+          await drawn(reading, "a.internal-link[data-zt-click]"),
+          citekeys,
+        );
+        const live = await show({ mode: "source", source: false });
+        const liveWikilink = await preview(
+          live,
+          await drawn(live, "[draggable][data-zt-click]"),
+          citekeys,
+        );
+        const source = await show({ mode: "source", source: true });
+        const sourceCitekey = await preview(
+          source,
+          await drawn(source, ".cm-content .zt-citation-key"),
+          citekeys,
+        );
+        const asked: string[] = [];
+        const hovers = app.workspace.on("hover-link", (link) => {
+          const { source, linktext } = link as typeof link & {
+            source: string;
+            linktext: string;
+          };
+          if (source === "zotlit-citekey" && linktext === rougier.path)
+            asked.push("rougier2014");
+        });
+        cleanup.defer(() => app.workspace.offref(hovers));
+        await tab.setControlValue("citation.hover-action", "page-preview");
+        const paged = await show({ mode: "preview", source: false });
+        const pagePreview = await preview(
+          paged,
+          await drawn(paged, ".zt-citation"),
+          () => asked.at(-1),
+        );
+        return { readingWikilink, liveWikilink, sourceCitekey, pagePreview };
+      },
+      undefined,
+      { timeoutMs: 90_000 },
+    );
+
+    expect(previews).toEqual({
+      readingWikilink: ["rougier2014"],
+      liveWikilink: ["rougier2014"],
+      sourceCitekey: ["rougier2014"],
+      pagePreview: "rougier2014",
+    });
+  });
+
+  it("adds a group for literature notes, in the color of the theme, to the groups of the graph view", async () => {
+    const m = await import("@zotlit/plugin-messages/messages.ts");
+    const groups = await obRun(
+      vaultId,
+      async ({ app: host, page }, { addGroup }) => {
+        const app = host as WalkthroughApp;
+        const { press, until } = page;
+        await using cleanup = new AsyncDisposableStack();
+        const { graph } = app.internalPlugins.plugins;
+        if (!graph.enabled) {
+          await graph.enable();
+          cleanup.defer(() => graph.disable());
+        }
+        document.body.style.setProperty(
+          "--zt-graph-literature-note-color",
+          "#123456",
+        );
+        cleanup.defer(() => {
+          document.body.style.removeProperty(
+            "--zt-graph-literature-note-color",
+          );
+        });
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
+          leaf.detach(),
+        );
+        await leaf.setViewState({ type: "graph", active: true });
+        const control = (selector: string) =>
+          leaf.view.containerEl.querySelector<HTMLElement>(selector);
+        control(".graph-controls.is-close .mod-open")?.click();
+        const section = ".mod-color-groups";
+        press(control(`${section} .tree-item-self`), "Groups section");
+        for (const matches of [
+          () => true,
+          (button: HTMLElement) => button.textContent === addGroup,
+        ]) {
+          const button = await until("a button of the Groups section", () =>
+            [
+              ...leaf.view.containerEl.querySelectorAll<HTMLElement>(
+                `${section} button`,
+              ),
+            ].find(matches),
+          );
+          button.click();
+        }
+        return until("both groups", () => {
+          const { options } = leaf.view.getState() as {
+            options: {
+              colorGroups: { query: string; color: { rgb: number } }[];
+            };
+          };
+          return options.colorGroups.length > 1 && options.colorGroups;
+        });
+      },
+      { addGroup: m.graph_citations_add_literature_notes_group() },
+      { timeoutMs: 60_000 },
+    );
+
+    expect(groups).toHaveLength(2);
+    expect(groups[0]).toMatchObject({ query: "" });
+    expect(groups[1]).toEqual({
+      query: '["zotero-key"]',
+      color: { a: 1, rgb: 0x123456 },
+    });
+  });
+
   it("keeps citation suggestions for full words and inserts from both pickers", async () => {
     await obRunUntil(
       vaultId,
@@ -1101,8 +1512,26 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           "Modal citation inserted",
         );
         const inserted = editor.getValue();
+        editor.setCursor(editor.offsetToPos(inserted.length));
+        app.commands.executeCommandById("zotlit:insert-citation");
+        const reopened = await page.until("the citation modal again", () =>
+          activeDocument.querySelector<HTMLInputElement>(".prompt-input"),
+        );
+        reopened.value = "findings";
+        reopened.dispatchEvent(new Event("input", { bubbles: true }));
+        await page.until("the work as the highlighted suggestion", () =>
+          activeDocument.querySelector(
+            '.prompt-results .is-selected[data-indexed-key="DMIANART"], .prompt-results .is-selected [data-indexed-key="DMIANART"]',
+          ),
+        );
+        page.input.sendKey("Enter", { modifiers: ["shift"] });
+        await page.until(
+          "the alternate citation",
+          () => editor.getValue().length > inserted.length,
+        );
+        const alternate = editor.getValue().slice(inserted.length).trim();
         await (leaf.view as MarkdownView).save();
-        return { results, inline, inserted, key, fast, composed };
+        return { results, inline, inserted, alternate, key, fast, composed };
       },
       undefined,
     );
@@ -1133,6 +1562,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     );
     expect(results.inline).toContain(`@${results.key}`);
     expect(results.inserted.split(`@${results.key}`)).toHaveLength(3);
+    expect(results.alternate).toBe(`@${results.key}`);
   });
 
   it("keeps the citation suggester closed while entering a page locator", async () => {

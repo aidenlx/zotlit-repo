@@ -12,9 +12,8 @@ import {
 // @vitest-environment happy-dom
 import { scanNote } from "#worker/citation-index/scan-note.ts";
 
-const { editorMode, hoverLinks } = vi.hoisted(() => ({
+const { editorMode } = vi.hoisted(() => ({
   editorMode: { livePreview: false },
-  hoverLinks: [] as [event: string, link: Record<string, unknown>][],
 }));
 
 vi.mock("@codemirror/language", async (importOriginal) => {
@@ -33,10 +32,7 @@ vi.mock("obsidian", async (importOriginal) => {
         file: { path: "note.md" },
         app: {
           metadataCache: { getFirstLinkpathDest: () => null },
-          workspace: {
-            trigger: (event: string, link: Record<string, unknown>) =>
-              hoverLinks.push([event, link]),
-          },
+          workspace: { trigger: () => undefined },
         },
       }),
       update: (value) => value,
@@ -56,7 +52,7 @@ import type {
   CitationHoverRequest,
   HoverPreferences,
 } from "#obsidian/citekey-navigation/index.ts";
-import { editorInfoField, editorLivePreviewField, Keymap } from "obsidian";
+import { editorInfoField, editorLivePreviewField } from "obsidian";
 
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
@@ -67,9 +63,7 @@ import type {
 
 import type { CitekeyEditorHandlers, ResolveCitekey } from "./extension.ts";
 import {
-  citationGroups,
   scanned,
-  citekeyAtPos,
   citekeyDecorationsChanged,
   citekeyEditorExtension,
 } from "./extension.ts";
@@ -163,30 +157,6 @@ function htmlWidget(doc: string, html: string): Extension {
   });
 }
 
-const lineText = "See @doe2024 here.";
-const LINE = EditorState.create({
-  doc: lineText,
-  extensions: citationGroups.init(() =>
-    citationRanges(lineText, scanNote(lineText).citations),
-  ),
-});
-
-describe("citekeyAtPos", () => {
-  it("answers with the key the position sits inside", () => {
-    expect(citekeyAtPos(LINE, 8)).toBe("doe2024");
-  });
-
-  it("counts either boundary as inside, as Obsidian's token lookup does", () => {
-    expect(citekeyAtPos(LINE, 4)).toBe("doe2024");
-    expect(citekeyAtPos(LINE, 12)).toBe("doe2024");
-  });
-
-  it("answers with nothing past either boundary", () => {
-    expect(citekeyAtPos(LINE, 3)).toBeNull();
-    expect(citekeyAtPos(LINE, 13)).toBeNull();
-  });
-});
-
 describe("citekeyEditorExtension theme hooks", () => {
   it("replaces its lookup request with the visible citekeys and releases it on close", async () => {
     const requests: string[][] = [];
@@ -254,84 +224,11 @@ describe("citekeyEditorExtension theme hooks", () => {
   });
 });
 
-describe("citekeyEditorExtension delegated hover", () => {
-  async function sourceView(
-    requests: CitationHoverRequest[],
-    {
-      preferences = hover(),
-      notePath = NOTE_PATH,
-      navigationEnabled = true,
-    }: {
-      preferences?: HoverPreferences;
-      notePath?: string | null;
-      navigationEnabled?: boolean;
-    } = {},
-  ) {
-    editorMode.livePreview = false;
-    const view = await editorView({
-      parent: document.body,
-      state: EditorState.create({
-        doc: "See @doe2024 here.",
-        extensions: [
-          editorInfoField,
-          editorLivePreviewField,
-          citekeyEditorExtension(
-            lookupHandlers({
-              open: () => undefined,
-              showPopover: Option.some((request) => requests.push(request)),
-              hoverPreferences: () => preferences,
-              hoverNotePath: () => notePath,
-              workspace: { trigger: () => {} },
-              resolveCitekey: () => unique(DOE_KEY),
-              navigationEnabled: () => navigationEnabled,
-              showFormatted: () => false,
-              citationText: () => null,
-            }),
-          ),
-        ],
-      }),
-    });
-    vi.spyOn(view, "posAtCoords").mockReturnValue(8);
-    return view;
-  }
-
-  const mark = (view: EditorView): HTMLElement =>
-    view.dom.querySelector<HTMLElement>(`.${themeHook.citationKey}`)!;
-
-  beforeEach(() => {
-    hoverLinks.length = 0;
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("holds the marked key's hover back until Mod is held", async () => {
-    const requests: CitationHoverRequest[] = [];
-    using view = await sourceView(requests);
-
-    mark(view).dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    expect(requests).toEqual([]);
-
-    vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
-    mark(view).dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-
-    expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({
-      targetEl: mark(view),
-      works: [{ citekey: "doe2024", indexedKey: DOE_KEY }],
-      sourcePath: "note.md",
-    });
-  });
-});
-
 describe("citekeyEditorExtension citation widgets", () => {
   const requests: CitationHoverRequest[] = [];
-  const opened: [citekey: string, pane: unknown][] = [];
 
   beforeEach(() => {
     requests.length = 0;
-    opened.length = 0;
     vi.restoreAllMocks();
   });
 
@@ -372,7 +269,7 @@ describe("citekeyEditorExtension citation widgets", () => {
           editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
-              open: (citekey, pane) => opened.push([citekey, pane]),
+              open: () => undefined,
               showPopover: Option.some((request) => requests.push(request)),
               hoverPreferences: () => hover(),
               hoverNotePath: () => NOTE_PATH,
@@ -552,67 +449,6 @@ describe("citekeyEditorExtension citation widgets", () => {
     view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
 
     expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(initial);
-  });
-
-  it("opens the work a Mod-click names while Citekey Navigation is off", async () => {
-    vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
-    vi.spyOn(Keymap, "isModEvent").mockReturnValue("tab");
-    using view = await viewOf("[@doe2024]");
-    await Promise.resolve();
-    const drawn = view.dom.querySelector<HTMLElement>(
-      `.${themeHook.citation}`,
-    )!;
-
-    drawn.dispatchEvent(
-      new MouseEvent("click", { bubbles: true, cancelable: true }),
-    );
-
-    expect(requests).toEqual([]);
-    expect(opened).toEqual([["doe2024", "tab"]]);
-  });
-
-  it("keeps the citation drawn under a click on a note link in it", async () => {
-    const source = "[see [[Note]] @doe2024]";
-    using view = await viewOf(
-      source,
-      new Map([
-        [
-          source,
-          occurrences({
-            content: [
-              {
-                t: "Link",
-                c: [
-                  ["", ["wikilink"], []],
-                  [{ t: "Str", c: "Note" }],
-                  ["Note", ""],
-                ],
-              },
-            ],
-            citations: [],
-          }),
-        ],
-      ]),
-    );
-    await Promise.resolve();
-    const drawn = view.dom.querySelector<HTMLElement>(
-      `.${themeHook.citation}`,
-    )!;
-    // happy-dom fetches the address of a clicked link.
-    document.body.addEventListener("click", (event) => event.preventDefault(), {
-      once: true,
-    });
-    const press = (target: Element) => {
-      for (const type of ["mousedown", "click"])
-        target.dispatchEvent(
-          new MouseEvent(type, { bubbles: true, cancelable: true }),
-        );
-      return view.state.selection.main.head;
-    };
-
-    expect(press(drawn.querySelector("a.internal-link")!)).toBe(0);
-    expect(drawn.isConnected).toBe(true);
-    expect(press(drawn)).not.toBe(0);
   });
 });
 

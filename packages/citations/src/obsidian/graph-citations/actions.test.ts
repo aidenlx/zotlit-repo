@@ -11,7 +11,6 @@ import type {
 import { TFile } from "obsidian";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-// @vitest-environment happy-dom
 import {
   createMockPlugin,
   Keymap,
@@ -69,7 +68,7 @@ function setup(options: FixtureOptions = {}) {
   });
   const app = stubService<App>("App", {
     workspace,
-    lastEvent: new KeyboardEvent("keydown"),
+    lastEvent: stubService<KeyboardEvent>("KeyboardEvent", {}),
     internalPlugins: {
       getEnabledPluginById: (id: string) =>
         id === "graph" && (options.graphEnabled ?? true) ? {} : null,

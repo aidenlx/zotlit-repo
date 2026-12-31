@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import type { Attr, Inline, Inlines } from "#worker/citation-engine/ast.ts";
 import { describe, expect, it } from "vitest";
 
@@ -124,12 +123,6 @@ describe("toCopiedBibliography", () => {
   });
 });
 
-function paragraphs(html: string): HTMLElement[] {
-  const holder = document.createElement("div");
-  holder.innerHTML = html;
-  return [...holder.children] as HTMLElement[];
-}
-
 describe("toCopiedBibliography rich HTML", () => {
   it("writes one paragraph per entry and nothing above them", () => {
     const { html } = toCopiedBibliography([
@@ -144,9 +137,7 @@ describe("toCopiedBibliography rich HTML", () => {
         ...words(". Harbour Press."),
       ]),
     ]);
-    const rendered = paragraphs(html);
 
-    expect(rendered.map((p) => p.tagName)).toEqual(["P", "P"]);
     expect(html).toBe(
       "<p>Rivers, A. (2020). <em>Field notes</em>. Harbour Press.</p>\n<p>Stone, B. (2018). <em>Tidal margins</em>. Harbour Press.</p>",
     );
@@ -184,13 +175,9 @@ describe("toCopiedBibliography rich HTML", () => {
         link("https://doi.org/10.1000/182", "https://doi.org/10.1000/182"),
       ]),
     ]);
-    const [rendered] = paragraphs(html);
 
     expect(html).toBe(
       '<p>Rivers, A. <em>H</em><sub>2</sub>O at 10<sup>3</sup> m, <span style="font-variant: small-caps;">ii</span>. <a href="https://doi.org/10.1000/182">https://doi.org/10.1000/182</a></p>',
-    );
-    expect(rendered!.querySelector("a")?.getAttribute("href")).toBe(
-      "https://doi.org/10.1000/182",
     );
   });
 
@@ -201,10 +188,7 @@ describe("toCopiedBibliography rich HTML", () => {
         ...words(" Field notes."),
       ]),
     ]);
-    const [rendered] = paragraphs(html);
-    const semantic = rendered!.querySelector("span")!;
 
-    expect(semantic.getAttributeNames()).toEqual(["style"]);
     expect(html).toBe(
       '<p><span style="font-variant: small-caps;">ii</span> Field notes.</p>',
     );
@@ -220,11 +204,7 @@ describe("toCopiedBibliography rich HTML", () => {
         link("Rivers, A.", "mailto:rivers@example.org"),
       ]),
     ]);
-    const [rendered] = paragraphs(html);
 
-    expect(
-      [...rendered!.querySelectorAll("a")].map((a) => a.getAttribute("href")),
-    ).toEqual(["mailto:rivers@example.org"]);
     expect(html).toBe(
       '<p>Field notes, Tidal margins, <a href="mailto:rivers@example.org">Rivers, A.</a></p>',
     );
@@ -235,7 +215,6 @@ describe("toCopiedBibliography rich HTML", () => {
       entry(words("Rivers, A. <script>alert(1)</script> & Co.")),
     ]);
 
-    expect(html).not.toContain("<script>");
     expect(html).toBe(
       "<p>Rivers, A. &lt;script&gt;alert(1)&lt;/script&gt; &amp; Co.</p>",
     );
