@@ -3,22 +3,6 @@ import { expect, it } from "vitest";
 import type { ReaderDiagnosticSource } from "./reader-diagnostic.ts";
 import { readerDiagnostic, readerText } from "./reader-diagnostic.ts";
 
-const SYNTAX_FORMS = ["!", "(", "a name", "a string"];
-
-function syntaxFault(
-  excerpt?: ReaderDiagnosticSource["excerpt"],
-): ReaderDiagnosticSource {
-  return {
-    code: "invalid-filter",
-    message: `Found end of filter where the filter takes ${SYNTAX_FORMS.join(", ")}.`,
-    hint: `Use ${SYNTAX_FORMS.join(", ")}.`,
-    found: "end of filter",
-    expected: SYNTAX_FORMS,
-    suggestions: [],
-    ...(excerpt && { excerpt }),
-  } as ReaderDiagnosticSource;
-}
-
 function shown(source: ReaderDiagnosticSource): string[] {
   const { excerpt } = readerDiagnostic(source);
   if (!excerpt) return [];
@@ -42,10 +26,13 @@ it("puts the caret under the fault after a quoted string, in the shown text", ()
 
 it("puts one caret at the end of the filter where the fault is its end", () => {
   const before = 'tags.contains("figure") && place !=';
-  expect(shown(syntaxFault({ before, at: "", after: "" }))).toEqual([
-    before,
-    `${" ".repeat(before.length)}^`,
-  ]);
+  const source = {
+    code: "invalid-filter",
+    message: "The text ends too early.",
+    hint: "",
+    excerpt: { before, at: "", after: "" },
+  };
+  expect(shown(source)).toEqual([before, `${" ".repeat(before.length)}^`]);
 });
 
 it("shows only the line of the text that holds the fault", () => {
@@ -63,24 +50,6 @@ it("shows only the line of the text that holds the fault", () => {
   ).toEqual(["&& nope > 1", "   ^^^^"]);
 });
 
-it("names the forms a syntax error lacks once", () => {
-  expect(readerDiagnostic(syntaxFault()).sentence).toBe(
-    "Found end of filter where the filter takes !, (, a name, a string.",
-  );
-});
-
-it("gives the correction of a syntax error after its message", () => {
-  expect(
-    readerDiagnostic({
-      ...syntaxFault(),
-      hint: "Try: a && b",
-      suggestions: ["a && b"],
-    }).sentence,
-  ).toBe(
-    "Found end of filter where the filter takes !, (, a name, a string. Try: a && b",
-  );
-});
-
 it("keeps a hint that adds to the message", () => {
   expect(
     readerDiagnostic({
@@ -88,7 +57,6 @@ it("keeps a hint that adds to the message", () => {
       message:
         "Argument 1 of contains is number; contains takes a string there.",
       hint: "Call contains(value: string).",
-      expected: ["a string"],
       suggestions: [],
     }).sentence,
   ).toBe(
@@ -109,25 +77,9 @@ it("names every correction ZotLit Query gives, after the sentence", () => {
       code: "unknown-field",
       message: "year is not a field of Items.",
       hint: "Choose a matching field, such as date.year.",
-      expected: [],
       suggestions: ["date.year", "issueDate.year", "filingDate.year"],
     }),
   ).toBe(
     "year is not a field of Items. Choose a matching field, such as date.year. Possible corrections: date.year, issueDate.year, filingDate.year.",
-  );
-});
-
-it("keeps a hint that names a form only in part of the message", () => {
-  expect(
-    readerDiagnostic({
-      code: "unknown-formula",
-      message:
-        'formula.foobar reads the Formula "foobar", which the request does not define.',
-      hint: "Read a Formula of the request: formula.foo.",
-      expected: ["foo"],
-      suggestions: [],
-    }).sentence,
-  ).toBe(
-    'formula.foobar reads the Formula "foobar", which the request does not define. Read a Formula of the request: formula.foo.',
   );
 });

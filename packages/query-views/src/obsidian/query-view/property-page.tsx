@@ -10,6 +10,7 @@ import {
 import type { ChooserPageMenuItem } from "@zotlit/obsidian-kit/components/chooser.tsx";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { syntaxForms } from "@zotlit/obsidian-kit/query-fault-text.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PlacedFault } from "@zotlit/template-workbench/core/language/index.ts";
@@ -51,14 +52,6 @@ export interface FormulaCheck {
   readonly fault?: PlacedFault;
 }
 
-export const SYNTAX_WORDS: ReadonlyMap<string, () => string> = new Map([
-  ["a name", m.query_view_formula_takes_name],
-  ["a number", m.query_view_formula_takes_number],
-  ["a string", m.query_view_formula_takes_text],
-  ["a regular expression", m.query_view_formula_takes_regexp],
-  ["end of filter", m.query_view_formula_takes_end],
-]);
-
 export function formulaCheck(
   text: string,
   run: FormulaRunFault | null,
@@ -70,9 +63,7 @@ export function formulaCheck(
     };
   const { error } = parseExpression(text);
   if (error) {
-    const expected = error.expected
-      .map((word) => SYNTAX_WORDS.get(word)?.() ?? word)
-      .join(", ");
+    const expected = syntaxForms(error.expected);
     const issue =
       error.found === null
         ? m.query_view_formula_syntax_end({ expected })

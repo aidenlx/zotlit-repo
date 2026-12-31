@@ -1,7 +1,7 @@
 import { Predicate, Schema } from "effect";
 
 import type { QueryDataset } from "./dataset.ts";
-import type { Diagnostic } from "./diagnose.ts";
+import type { FaultDiagnostic } from "./diagnose.ts";
 import { diagnose } from "./diagnose.ts";
 import type { ItemQueryFault, Span } from "./fault.ts";
 import type { FormulaDiagnostics, QueryContext } from "./request.ts";
@@ -80,7 +80,7 @@ export class ItemQueryError extends Schema.TaggedError<
     ),
   ),
 }) {
-  #diagnostic: Diagnostic<ItemQueryErrorCode> | undefined;
+  #diagnostic: FaultDiagnostic | undefined;
 
   get code(): ItemQueryErrorCode {
     return this.diagnostic.code;
@@ -92,7 +92,7 @@ export class ItemQueryError extends Schema.TaggedError<
     return this.diagnostic.hint;
   }
 
-  get diagnostic(): Diagnostic<ItemQueryErrorCode> {
+  get diagnostic(): FaultDiagnostic {
     this.#diagnostic ??= diagnose(this.fault, this.argumentText ?? "", {
       ...this.location,
       dataset: this.dataset,

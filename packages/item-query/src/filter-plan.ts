@@ -8,6 +8,7 @@ import type { BinaryOperator, ExpressionNode } from "@zotlit/filter-expression";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type {
+  ArgumentProblem,
   Callee,
   FaultedFormulaRead,
   Fault,
@@ -200,8 +201,6 @@ class Invalid extends Error {
   }
 }
 
-const quote = (text: string): string => JSON.stringify(text);
-
 export interface FilterRegistry<Item, Needs = FieldNeeds> {
   readonly field: (name: string) => FilterField<Item, Needs> | undefined;
   readonly emptinessField?: FilterRegistry<Item, Needs>["field"];
@@ -390,11 +389,7 @@ const arity = (
 const argumentType = <Item>(
   callee: Callee,
   args: readonly FilterNode<Item>[],
-  wrong: {
-    readonly index: number;
-    readonly found: string;
-    readonly expected: string;
-  },
+  wrong: { readonly index: number; readonly problem: ArgumentProblem },
 ): Extract<Fault, { readonly kind: "argument-type" }> => ({
   kind: "argument-type",
   callee,
@@ -505,17 +500,18 @@ function isDefinite(
 function mismatch<Item>(
   definition: Pick<FunctionDefinition, "parameters" | "optional" | "rest">,
   args: readonly FilterNode<Item>[],
-): { index: number; found: string; expected: string } | null {
+): { index: number; problem: ArgumentProblem } | null {
   for (const [index, arg] of args.entries()) {
     const parameter = parameterAt(definition, index);
     if (!parameter) continue;
     if (isDefinite(arg.valueType) && !takesType(parameter, arg.valueType)) {
       return {
         index,
-        found: `a ${arg.valueType}`,
-        expected: parameterTypes(parameter)
-          .map((type) => `a ${type}`)
-          .join(" or "),
+        problem: {
+          kind: "type",
+          found: arg.valueType,
+          takes: parameterTypes(parameter),
+        },
       };
     }
     if (
@@ -526,8 +522,11 @@ function mismatch<Item>(
     ) {
       return {
         index,
-        found: quote(arg.value),
-        expected: `one of ${parameter.values.map(quote).join(", ")}`,
+        problem: {
+          kind: "value",
+          found: arg.value,
+          values: parameter.values,
+        },
       };
     }
     if (
@@ -536,12 +535,15 @@ function mismatch<Item>(
       typeof arg.value === "string"
     ) {
       const length = searchTextLength(arg.value, parameter.search);
-      const after = parameter.search === "folded" ? " after fold" : "";
       if (length > MAX_SEARCH_TEXT_LENGTH)
         return {
           index,
-          found: `a text of ${length} UTF-16 code units${after}`,
-          expected: `a text of at most ${MAX_SEARCH_TEXT_LENGTH} UTF-16 code units${after}`,
+          problem: {
+            kind: "length",
+            found: length,
+            limit: MAX_SEARCH_TEXT_LENGTH,
+            folded: parameter.search === "folded",
+          },
         };
     }
   }

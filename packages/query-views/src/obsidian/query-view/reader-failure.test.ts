@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { planItemFilter } from "@zotlit/item-query";
+import { planItemFilter, REPORTED_FAULT } from "@zotlit/item-query";
 
 import type { LibraryRead } from "./reader-failure.ts";
 import { readerFailure, readerFailureText } from "./reader-failure.ts";
@@ -42,12 +42,12 @@ describe("the reader text of a failed Query View", () => {
     },
   );
 
-  it.each(["query-memory-limit", "query-time-limit"] as const)(
-    "gives %s the text of the query",
-    (code) => {
-      expect(readerFailure(code, READS.ready)).toEqual({ kind: "query-text" });
-    },
-  );
+  it.each([
+    ["query-memory-limit", "query_fault_memory"],
+    ["query-time-limit", "query_fault_time"],
+  ] as const)("gives %s its recovery", (code, key) => {
+    expect(readerFailure(code, READS.ready)).toEqual({ kind: "message", key });
+  });
 
   it("hides the envelope of an internal failure and shows the envelope of a query fault", () => {
     expect(readerFailure("query-failed", READS.ready)).toEqual({
@@ -71,7 +71,33 @@ describe("the reader text of a failed Query View", () => {
     expect("code" in planned && planned.code).toBe("unbound-context");
     if (!("code" in planned)) return;
     expect(planned.hint).toContain("zotlit:query");
-    expect(readerFailureText(planned, READS.ready)).toBe(planned.message);
+    expect(readerFailureText(planned, READS.ready)).toBe(
+      "Nothing here gives a value for this.item.",
+    );
+  });
+
+  it("points a filter that reads a missing formula to the control that adds one", () => {
+    expect(
+      readerFailureText(
+        {
+          code: "unknown-formula",
+          message: "ENVELOPE-MESSAGE",
+          hint: "ENVELOPE-HINT",
+          [REPORTED_FAULT]: {
+            fault: {
+              kind: "unknown",
+              role: "formula",
+              name: "year",
+              at: { from: 0, to: 12 },
+            },
+            customPrefix: "",
+          },
+        },
+        READS.ready,
+      ),
+    ).toBe(
+      "This view has no formula named year. Select Add formula to create it.",
+    );
   });
 
   it("gives the field names of a correction in shell form, not the shell argument", () => {
@@ -79,13 +105,13 @@ describe("the reader text of a failed Query View", () => {
       {
         code: "unknown-field",
         message: "ENVELOPE-MESSAGE",
-        hint: `Try: fields='["title","date"]'`,
+        hint: "",
         suggestions: [`fields='["title","date"]'`],
         location: { argument: "fields" },
       },
       READS.ready,
     );
-    expect(text).toBe("ENVELOPE-MESSAGE Try: title, date");
+    expect(text).toBe("ENVELOPE-MESSAGE Possible corrections: title, date.");
   });
 
   it.each([`"x='hello'"`, `"a=b"`])(
@@ -96,8 +122,8 @@ describe("the reader text of a failed Query View", () => {
       );
       expect("code" in planned && planned.code).toBe("invalid-filter");
       if (!("code" in planned)) return;
-      expect(readerFailureText(planned, READS.ready)).toBe(
-        `${planned.message} Try: title == ${literal} && date.year > 2000`,
+      expect(readerFailureText(planned, READS.ready)).toContain(
+        `Possible corrections: title == ${literal} && date.year > 2000.`,
       );
     },
   );
@@ -107,12 +133,12 @@ describe("the reader text of a failed Query View", () => {
       {
         code: "unsortable-field",
         message: "ENVELOPE-MESSAGE",
-        hint: `Try: sort='[{"field":"date","direction":"desc"}]'`,
+        hint: "",
         suggestions: [`sort='[{"field":"date","direction":"desc"}]'`],
         location: { argument: "sort" },
       },
       READS.ready,
     );
-    expect(text).toBe("ENVELOPE-MESSAGE Try: date");
+    expect(text).toBe("ENVELOPE-MESSAGE Possible corrections: date.");
   });
 });

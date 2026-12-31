@@ -29,7 +29,6 @@ import type {
 } from "./request.ts";
 import type { RowSearch, SearchColumn } from "./search-matches.ts";
 
-export const FORMULA_FAULT = Symbol("formulaFault");
 export const FORMULA_SEGMENT = "formula";
 
 export const FORMULA_NAME = regex("^[A-Za-z_][A-Za-z0-9_]*$");
@@ -378,13 +377,7 @@ export function planFormulas(
             ] as const,
         ),
         ...undefinedColumns,
-      ].map(
-        ([name, error]) =>
-          [
-            name,
-            { ...error.diagnostic, [FORMULA_FAULT]: error.fault },
-          ] as const,
-      ),
+      ].map(([name, error]) => [name, error.diagnostic] as const),
     );
 
   const column: FormulaPlanner["column"] = (index) => {
