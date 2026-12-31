@@ -157,7 +157,7 @@ export const mobileStandIns = [
         stored: Effect.fn("ExcerptImageService.stored")(() =>
           Effect.succeed(null),
         ),
-        key: Effect.fn("ExcerptImageService.key")(() => Effect.succeed("")),
+        key: () => "",
         operation: Effect.fn("ExcerptImageService.operation")(() =>
           Effect.succeed({
             resolve: Effect.fn("ExcerptImageOperation.resolve")(() =>
