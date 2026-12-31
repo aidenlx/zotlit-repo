@@ -97,6 +97,11 @@ tester.run("no-obsidian-class", noObsidianClass, {
         { messageId: "obsidianClass", data: { name: "clickable-icon" } },
       ],
     },
+    {
+      code: '<button className="mod-cta" />',
+      options: [{ reader: true }],
+      errors: [{ messageId: "readerClass", data: { name: "mod-cta" } }],
+    },
   ],
 });
 

@@ -142,7 +142,7 @@ export default defineConfig({
     {
       files: ["src/core/**/*.tsx"],
       rules: {
-        "zotlit-css/no-obsidian-class": "error",
+        "zotlit-css/no-obsidian-class": ["error", { reader: true }],
         "zotlit-css/no-setting-in-react": "error",
       },
     },

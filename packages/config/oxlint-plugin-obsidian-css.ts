@@ -45,10 +45,22 @@ export const noObsidianClass: Rule = {
     messages: {
       obsidianClass:
         'Draw "{{name}}" with zt: utilities over Obsidian\'s variables, or use the wrapper in packages/obsidian-kit/src/components/obsidian/ (see the obsidian-css skill).',
+      readerClass:
+        'Draw "{{name}}" with zpr: utilities over Obsidian\'s variables ("Choose a control" in packages/pdf-reader/DESIGN.md).',
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: { reader: { type: "boolean" } },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
+    const { reader = false } = (context.options[0] ?? {}) as {
+      reader?: boolean;
+    };
+    const messageId = reader ? "readerClass" : "obsidianClass";
     const check = (node: Node, text: string) => {
       for (const name of text.split(/\s+/))
         if (
@@ -57,7 +69,7 @@ export const noObsidianClass: Rule = {
             widgetPrefixes.some((prefix) => name.startsWith(prefix))) &&
             inClassList(node))
         )
-          context.report({ node, messageId: "obsidianClass", data: { name } });
+          context.report({ node, messageId, data: { name } });
     };
     return {
       Literal(node) {
