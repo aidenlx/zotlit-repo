@@ -192,6 +192,7 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
           aria-labelledby={toolsId}
           className={cn(
             "zt:flex zt:shrink-0 zt:items-center zt:gap-(--size-2-1) zt:self-start",
+            ICON_ONLY_TOUCH_BOX(),
             phone && "zt:min-h-(--input-height)",
           )}
         >
@@ -237,9 +238,15 @@ function onActivate(act: () => void) {
   };
 }
 
+const ICON_ONLY_TOUCH_BOX = lazyClasses(() =>
+  cn(
+    "zt:tablet:@max-xl:[&>button]:min-h-(--touch-size-m) zt:tablet:@max-xl:[&>button]:min-w-(--touch-size-m) zt:tablet:@max-xl:[&>button]:justify-center",
+  ),
+);
+
 const CHIP = lazyClasses(() =>
   cn(
-    "zt:inline-flex zt:max-w-full zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:border-(length:--border-width) zt:border-(--interactive-accent)/40 zt:bg-(--interactive-accent)/12 zt:py-(--size-2-1) zt:ps-(--size-4-2) zt:pe-(--size-2-2) zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:outline-hidden zt:group-data-mobile/root:min-h-(--touch-size-xs) zt:hover:bg-(--interactive-accent)/22 zt:focus-visible:shadow-focus",
+    "zt:inline-flex zt:max-w-full zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:border-(length:--border-width) zt:border-(--interactive-accent)/40 zt:bg-(--interactive-accent)/12 zt:py-(--size-2-1) zt:ps-(--size-4-2) zt:pe-(--size-2-2) zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:outline-hidden zt:group-data-mobile/root:min-h-(--touch-size-xs) zt:tablet:min-h-(--zt-chip-height) zt:hover:bg-(--interactive-accent)/22 zt:focus-visible:shadow-focus",
   ),
 );
 
@@ -300,7 +307,7 @@ function FilterChips({
       role="group"
       aria-labelledby={id}
       data-library-filters=""
-      className="zt:flex zt:flex-wrap zt:items-center zt:gap-(--size-2-3)"
+      className="zt:flex zt:flex-wrap zt:items-center zt:gap-(--size-2-3) zt:tablet:gap-(--zt-chip-gap)"
     >
       <span id={id} className="zt:sr-only">
         {m.library_view_heading_filters()}

@@ -427,7 +427,7 @@ export function TreePane({ tree }: { tree: LibraryTree }) {
                 data-library-expand={row.expanded === null ? undefined : ""}
                 data-collapsed={row.expanded === false ? "" : undefined}
                 className={cn(
-                  "zt:flex zt:size-(--size-4-4) zt:shrink-0 zt:items-center zt:justify-center zt:text-faint zt:group-data-mobile/root:h-(--touch-size-s) zt:group-data-mobile/root:w-(--touch-size-xs)",
+                  "zt:flex zt:size-(--size-4-4) zt:shrink-0 zt:items-center zt:justify-center zt:text-faint zt:group-data-mobile/root:h-(--touch-size-s) zt:group-data-mobile/root:w-(--touch-size-xs) zt:tablet:h-(--zt-tree-row-height) zt:tablet:w-(--touch-size-m)",
                   row.expanded === null && "zt:invisible",
                 )}
                 onClick={(event) => {
@@ -513,7 +513,7 @@ function Facets({ tree }: { tree: LibraryTree }) {
       <span id={headingId} className="zt:sr-only">
         {m.library_view_facets_label()}
       </span>
-      <div className="zt:flex zt:flex-wrap zt:gap-(--size-2-2) zt:px-(--size-4-2)">
+      <div className="zt:flex zt:flex-wrap zt:gap-(--size-2-2) zt:tablet:gap-(--zt-chip-gap) zt:px-(--size-4-2)">
         {READING_STATE_FACETS.map((facet) => (
           <div
             key={facet}
