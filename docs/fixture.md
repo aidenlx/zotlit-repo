@@ -434,6 +434,9 @@ The Fixture starts from the package `@zotlit/pristine-zotero`: the database and 
 To raise the release, make two pull requests, because a package is published only from `next`.
 
 1. In the first pull request, set the release in `packages/scripts/upstream/pristine-zotero/zotero.json`, and add its two checksums to `packages/e2e/container/Dockerfile`. After the merge, the workflow **Publish the pristine Zotero data** starts that Zotero in the Run Container image and uploads the package to `https://packages.zotlit.com/pristine-zotero/<commit SHA>.tgz`.
+
+   The image build also starts that Zotero with the pinned Better BibTeX. Before the merge, build the package on this computer as shown below. If the build stops with "Better BibTeX was not ready", set `PINNED_BETTER_BIBTEX_VERSION` and `BETTER_BIBTEX_SHA256` in `packages/scripts/lib/fixture/paired-zotero.ts` to a Better BibTeX release that supports that Zotero, in the same pull request. If there is no such release yet, stay on the current Zotero until there is one.
+
 2. In the second pull request, set that address in the catalog of `pnpm-workspace.yaml`, run `pnpm install`, and change these declarations:
 
    | Declaration                 | File                                            |

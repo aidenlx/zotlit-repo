@@ -1,8 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
-mkdir -m 700 "$HOME"
-git config --global --add safe.directory "$PWD"
+make_home() {
+  mkdir -m 700 "$HOME"
+  git config --global --add safe.directory "$PWD"
+  mkdir -p "$HOME/.cache/zotlit" /pnpm-store/pinned-files
+  ln -s /pnpm-store/pinned-files "$HOME/.cache/zotlit/pinned-files"
+}
+make_home
 
 step=source
 host_results=${ZOTLIT_E2E_HOST_RESULTS:-$ZOTLIT_E2E_RESULTS}
@@ -29,7 +34,7 @@ trap 'code=$?
   ln -s /turbo-cache .turbo/cache
   git init -q
   # Supply the copied files to Turbo and the bundle freshness check.
-  git add -f --pathspec-from-file=/tmp/files --pathspec-file-nul
+  git -c core.compression=0 add -f --pathspec-from-file=/tmp/files --pathspec-file-nul
   # The system trash refuses a file on the worktree volume, so the vaults in .scratch live on the container's own file system.
   mkdir /workspace/.scratch
   ln -s /workspace/.scratch .scratch
@@ -99,9 +104,9 @@ reset_guest() {
     kill -KILL "${pids[@]}" 2>/dev/null || true
   fi
   rm -rf "$HOME" "$XDG_RUNTIME_DIR" /workspace/.scratch
-  mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
+  make_home
+  mkdir -m 700 "$XDG_RUNTIME_DIR"
   mkdir /workspace/.scratch
-  git config --global --add safe.directory "$PWD"
 }
 
 failed=0

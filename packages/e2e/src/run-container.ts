@@ -72,6 +72,10 @@ The guest keeps node_modules in a volume of this worktree, zotlit-e2e-worktree-<
 
 The guests of all worktrees share one Turbo cache in the volume zotlit-e2e-turbo-<arch>-u<uid>, so a new worktree restores each build whose inputs another worktree built before. Turbo keeps it below the cacheMaxSize and cacheMaxAge of turbo.json. The hook and \`pnpm e2e:gc\` keep it. To reset it, run \`docker volume rm zotlit-e2e-turbo-${process.arch}-u${process.getuid?.() ?? 1000}\` while no run is live.
 
+The volume zotlit-e2e-pnpm-<arch>-u<uid> holds what each guest would download or compile again: the packages, the pinned files of the Fixture by their SHA-256, and the compile cache of Node. To reset it, run \`docker volume rm zotlit-e2e-pnpm-${process.arch}-u${process.getuid?.() ?? 1000}\` while no run is live.
+
+The image holds Zotero, Better BibTeX and the translators that their first start installs, which the Fixture copies. To build them again, run \`docker image rm $(pnpm --silent e2e --image-tag)\` and \`docker builder prune --all\`, which also clears the unused build cache of other projects.
+
 Set ${HOLD_ENV}=1 to inspect the guest while you write a journey. After each case and its afterEach hooks, the run writes ${HOLD_FILE} to the evidence folder and waits until you delete it. The file names the case, its state, the container, the open vault ids, and the Paired Zotero debugger port (null in the desktop project). \`docker exec <container> <command>\` runs in the guest copy of the worktree with the guest's display and Obsidian CLI socket; /results is the evidence folder.
 
 Set ${VNC_ENV}=<port> to watch over VNC at 127.0.0.1. Evidence goes to .scratch/e2e-results or the folder named in ${E2E_RESULTS_ENV}.

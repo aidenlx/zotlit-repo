@@ -1,7 +1,7 @@
 import { copyFile, cp } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 
 import { DEFAULT_ZOTERO_VERSION } from "./paired-zotero.ts";
 
@@ -24,6 +24,29 @@ export function writePristineStyles(dataDir: string): Promise<void> {
   return cp(join(PRISTINE_ZOTERO, "styles"), join(dataDir, "styles"), {
     recursive: true,
   });
+}
+
+/**
+ * Better BibTeX waits for Zotero to install all its bundled files while
+ * `translatorCache` does not hold the translators of Better BibTeX.
+ */
+export async function writeFirstStart(dataDir: string): Promise<void> {
+  const firstStart = process.env.ZOTERO_FIRST_START;
+  if (!firstStart) return;
+  // Zotero reads each translator again whose time is not the one in translatorCache.
+  await cp(join(firstStart, "translators"), join(dataDir, "translators"), {
+    recursive: true,
+    preserveTimestamps: true,
+  });
+  using db = new DatabaseSync(join(dataDir, "zotero.sqlite"));
+  db.prepare("attach ? as firstStart").run(
+    join(firstStart, "first-start.sqlite"),
+  );
+  db.exec(`begin;
+    delete from main.translatorCache;
+    insert into main.translatorCache select * from firstStart.translatorCache;
+    replace into main.version select * from firstStart.version;
+    commit;`);
 }
 
 export interface SchemaVersions {

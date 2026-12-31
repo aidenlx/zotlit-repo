@@ -15,6 +15,7 @@
       "dependsOn": ["$TURBO_EXTENDS$", "@zotlit/pdf-reader#generate"],
       "env": ["ANNOTATION_SUGGESTER_ENABLED"],
       "passThroughEnv": [
+        "NODE_COMPILE_CACHE",
         "ZOTLIT_E2E_RESULTS",
         "ZOTLIT_E2E_REQUIRED",
         "ZOTLIT_E2E_PERFORMANCE",
@@ -29,6 +30,7 @@
         "XDG_RUNTIME_DIR",
         "LIBGL_ALWAYS_SOFTWARE",
         "ZOTERO_APP",
+        "ZOTERO_FIRST_START",
         "BETTER_BIBTEX_XPI"
       ]
     }
