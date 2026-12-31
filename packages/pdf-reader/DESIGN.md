@@ -24,8 +24,8 @@ they share parts without a class and never a styled component.
 
 Each section ends with what holds its rules. "Planned with" names the pull
 request that adds a check or a module that does not exist yet. Until it
-merges, review holds the rule. The sidebar and the pop-ups in `src/core/` are
-older than this file. Write new chrome by these rules, and replace old chrome
+merges, review holds the rule. The pop-ups in `src/core/` are older than this
+file. Write new chrome by these rules, and replace old chrome
 instead of extending it.
 
 ## Overview
@@ -126,9 +126,10 @@ reads them from `contributedAtom`. These lifecycle rules apply to both:
 
 **Held by:** `src/obsidian/contract.test.ts` for the types of the contract, and
 `src/core/extensions/contributions.test.ts` for rules 1, 2, 4, 6, 7, 8, 10 and
-11; `src/core/shell/shell.test.ts` for rule 9; and the model `ReaderShell` for
-the order of Escape in rule 5. The reader draws no card and no message yet. Rule
-3 and the keys of a text field in rule 5 are planned with
+11; `src/core/chrome/sidebar/list.test.ts` for rule 3 in a sidebar tab;
+`src/core/shell/shell.test.ts` for rule 9; and the model `ReaderShell` for the
+order of Escape in rule 5. The reader draws no card and no message yet. Rule 3
+in a card and the keys of a text field in rule 5 are planned with
 `feat(annotations): read and write an annotation on one card`, and the wait of a
 message comes with the first message that the reader draws. Each pull request
 that adds a member to the contract extends the Contract probe.
@@ -309,8 +310,10 @@ that adds a control.
   the shell: a pop-over of Obsidian takes the keys of the paper and closes at a
   press on it. It has the look of the pop-over from the same theme surface.
 - On a phone a panel is a **sheet** with Obsidian's sheet look, reached through
-  `ReaderHost.sheet`. The narrow form of a computer has no sheet: its panel
-  stands over the bar and is never wider than its pane.
+  `ReaderHost.sheet`. That sheet is as wide as the window, so in a narrow pane
+  of a computer or a tablet the list of pages and contents stands in a sheet
+  inside the pane (`src/core/chrome/pane-sheet.ts`), with the same pull, the
+  same Close and the same way back of the focus.
 - `src/core/chrome/panel.tsx` frames both: the name, the visible Close, the free
   height, and the hide before the content goes, which lets the host give the
   focus back. Escape in the page panel gives it to the paper, as **Go** does, so
@@ -325,8 +328,9 @@ that adds a control.
 
 **Held by:** `zotlit-obsidian/no-html-popover` for the attribute,
 `src/obsidian/popover.test.ts` for the pop-over that `ReaderHost.popover` opens
-in Obsidian, `src/obsidian/sheet.test.ts` for the sheet, and review for the
-rest.
+in Obsidian, `src/obsidian/sheet.test.ts` for the sheet of a phone,
+`src/core/chrome/sidebar/list.test.ts` for the sheet in a pane, and review for
+the rest.
 
 ## Components
 

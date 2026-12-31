@@ -310,7 +310,7 @@ async function thumbnailStopped(
   await within("settled", reader.settled());
   const wide = reader.state.get().scale;
   const fitted = stateWhere(reader, ({ scale }) => scale < wide);
-  reader.set({ sidebar: { open: true, panel: "outline" } });
+  reader.set({ sidebar: { open: true, panel: "outline", place: "beside" } });
   await within("the fit to the open sidebar", fitted);
   await within("settled after the fit", reader.settled());
   await within(

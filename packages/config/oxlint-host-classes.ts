@@ -25,6 +25,15 @@ export const obsidianHostClasses = [
   "is-closing",
   "search-input-container",
   "search-input-clear-button",
+  "tree-item-self",
+  "tree-item-icon",
+  "tree-item-inner",
+  "tree-item-flair-outer",
+  "tree-item-flair",
+  "is-clickable",
+  "mod-collapsible",
+  "collapse-icon",
+  "is-collapsed",
 ];
 
 /** isHostClass leaves these out: a test reads the state itself. */

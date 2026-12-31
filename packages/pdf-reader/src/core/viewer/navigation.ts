@@ -93,6 +93,8 @@ interface Landing {
 }
 
 const SEARCHING_NOTICE_DELAY = "400 millis";
+/** From the upper edge of the pane, as a part of its height. */
+const READING_LINE = 0.35;
 
 interface ResolvedDestination {
   readonly explicit: readonly unknown[];
@@ -342,6 +344,24 @@ export class Navigation {
     this.#place.scroll("navigate", () =>
       bringIntoView(this.#options.scroller, element, { paper, panel }),
     );
+  }
+
+  /** pdf.js keeps the upper edge of the pane, and the eye is lower. */
+  #keepReadingLine(change: () => void): void {
+    const { scroller, viewer } = this.#options;
+    const pane = scroller.getBoundingClientRect();
+    const eye = pane.top + pane.height * READING_LINE;
+    const page = viewer
+      .visiblePages()
+      .map(({ div }) => ({ div, box: div.getBoundingClientRect() }))
+      .find(({ box }) => box.top <= eye && box.bottom > eye);
+    const atTop = scroller.scrollTop === 0;
+    change();
+    if (!page || atTop) return;
+    const { div, box } = page;
+    const now = div.getBoundingClientRect();
+    const line = now.top + ((eye - box.top) / box.height) * now.height;
+    scroller.scrollTop += line - eye;
   }
 
   scale(): number {

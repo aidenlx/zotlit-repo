@@ -25,14 +25,13 @@ const trial = async () => {
   return report;
 };
 
-it("reopens a file at its page with its spread, keeps the tab and width of the list, the theme and the page labels for every view, resets the zoom to fit width, and saves the position of a scroll while the view stays open", async () => {
+it("reopens a file at its page with its spread, keeps a pinned list open with its tab and width, the theme and the page labels for every view, resets the zoom to fit width, and saves the position of a scroll while the view stays open", async () => {
   const report = await trial();
 
-  const list = { panel: "outline", width: 220 };
-  const sidebar = { ...list, open: false };
+  const sidebar = { panel: "outline", width: 220, open: true, place: "beside" };
   expect(report.before).toMatchObject({
     spread: "odd",
-    sidebar: { ...list, open: true },
+    sidebar,
     zoom: 1.5,
     scale: 1.5,
     themed: true,

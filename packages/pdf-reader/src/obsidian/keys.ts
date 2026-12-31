@@ -8,7 +8,7 @@ import { isFit } from "#/core/state/zoom.ts";
 
 const TEXT_ENTRY = "input, textarea, select, [contenteditable]";
 const OWN_ARROWS =
-  "[role='toolbar'], [role='separator'], [data-zpr-part='tool-grip']";
+  "[data-zpr-part='sidebar'], [role='toolbar'], [role='separator'], [data-zpr-part='tool-grip']";
 
 function isInside(event: KeyboardEvent, selector: string): boolean {
   const target = event.targetNode;

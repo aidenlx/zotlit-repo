@@ -1,366 +1,122 @@
+import type { ChromeModel } from "#/core/chrome/model.ts";
 /** @jsxImportSource preact */
-import type { OutlineNode } from "#/core/chrome/model.ts";
 import { useAtomValue } from "@effect/atom-react";
 import type { JSX } from "preact";
+import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
-import { Icon } from "./controls.tsx";
-import { SidebarHandle } from "./ui/split-handle.tsx";
+import { HeaderButton } from "./native/header-button.tsx";
+import { IconButton } from "./native/icon-button.tsx";
 
-import { pageText, useChrome } from "#/core/chrome/model.ts";
-import { scrollNearest } from "#/core/subpath/apply.ts";
+import { useChrome } from "#/core/chrome/model.ts";
+import { hasListIn } from "#/core/shell/list-tabs.ts";
+import { isSmall } from "#/core/shell/state.ts";
 
-function Thumbnail(props: {
-  readonly pageIndex: number;
-  readonly label: string;
-  readonly current: boolean;
-  readonly ratio: number;
-  readonly root: HTMLElement | null;
-}): JSX.Element {
-  const { host, actions, pageTheme } = useChrome();
-  const theme = useAtomValue(pageTheme);
-  const item = useRef<HTMLAnchorElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [painted, setPainted] = useState(false);
-  useLayoutEffect(() => {
-    const element = item.current;
-    const target = canvas.current;
-    const View = element?.ownerDocument.defaultView?.IntersectionObserver;
-    if (!element || !target || !View) return;
-    const lifetime = new AbortController();
-    const observer = new View(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        observer.disconnect();
-        actions
-          .renderThumbnail(props.pageIndex, target, {
-            signal: lifetime.signal,
-            theme,
-          })
-          .then(
-            () => {
-              if (!lifetime.signal.aborted) setPainted(true);
-            },
-            () => {},
-          );
-      },
-      { root: props.root },
-    );
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-      lifetime.abort();
-    };
-  }, [actions, props.pageIndex, props.root, theme]);
-  const current = props.current;
+type ListModule = typeof import("./sidebar/list.tsx");
+
+let loaded: ListModule | null = null;
+
+/** The list loads when it first opens, and not with the first PDF. */
+function useList(open: boolean): ListModule | null {
+  const [, draw] = useState(loaded);
   useEffect(() => {
-    if (current && item.current && props.root) {
-      scrollNearest(props.root, item.current);
-    }
-  }, [current, props.root]);
-  const page = props.pageIndex + 1;
-  return (
-    <a
-      ref={item}
-      href={`#page=${page}`}
-      data-zpr-control=""
-      data-zpr-part="thumbnail"
-      data-page-number={page}
-      data-current={props.current ? "" : undefined}
-      aria-label={host.t("pdf_reader_page", { page: props.label })}
-      aria-current={props.current ? "page" : undefined}
-      className="zpr:group zpr:flex zpr:flex-col zpr:items-center zpr:gap-1 zpr:py-2 zpr:text-xs zpr:text-muted zpr:no-underline zpr:data-current:text-foreground zpr:focus-visible:outline-2 zpr:focus-visible:outline-accent"
-      onClick={(event) => {
-        event.preventDefault();
-        actions.goToPage(props.pageIndex);
-      }}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        actions.showMenu(
-          { kind: "thumbnail", pageIndex: props.pageIndex },
-          event,
-        );
-      }}
-    >
-      <canvas
-        ref={canvas}
-        data-painted={painted ? "" : undefined}
-        style={{ "--zpr-thumbnail-ratio": String(props.ratio) }}
-        className="zpr:aspect-(--zpr-thumbnail-ratio) zpr:w-(--zpr-thumbnail-width) zpr:rounded-sm zpr:border zpr:border-dashed zpr:border-border zpr:bg-paper zpr:data-painted:aspect-auto zpr:data-painted:border-solid zpr:data-painted:shadow-thumbnail zpr:group-hover:border-accent zpr:group-data-current:border-2 zpr:group-data-current:border-accent"
-      />
-      <span>{props.label}</span>
-    </a>
-  );
-}
-
-function Thumbnails(): JSX.Element | null {
-  const { state, labels, document } = useChrome();
-  const { pageCount, pageIndex, showPageLabels } = useAtomValue(state);
-  const pageLabels = useAtomValue(labels);
-  const current = useAtomValue(document);
-  const list = useRef<HTMLDivElement>(null);
-  const [ratio, setRatio] = useState(612 / 792);
-  const [root, setRoot] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => setRoot(list.current), []);
-  useEffect(() => {
-    if (!current) return;
+    if (!open || loaded) return;
     let live = true;
-    void current.page(0).then((page) => {
-      if (!live || !page) return;
-      const viewport = page.getViewport({ scale: 1 });
-      setRatio(viewport.width / viewport.height);
+    void import("./sidebar/list.tsx").then((module) => {
+      loaded = module;
+      if (live) draw(module);
     });
     return () => {
       live = false;
     };
-  }, [current]);
-  if (!current) return null;
-  return (
-    <div
-      ref={list}
-      data-zpr-part="thumbnails"
-      className="zpr:flex zpr:min-h-0 zpr:flex-1 zpr:flex-col zpr:items-center zpr:overflow-y-auto zpr:p-2 zpr:pb-[calc(--spacing(2)+var(--zpr-lower-room,0px))]"
-    >
-      {Array.from({ length: pageCount }, (_, index) => (
-        <Thumbnail
-          key={`${current.key}:${index}`}
-          pageIndex={index}
-          label={pageText(pageLabels, showPageLabels, index)}
-          current={index === pageIndex}
-          ratio={ratio}
-          root={root}
-        />
-      ))}
-    </div>
-  );
+  }, [open]);
+  return loaded;
 }
 
-interface OutlineEntry {
-  readonly node: OutlineNode;
-  readonly path: string;
+function press(
+  { registry, listFocus, actions }: ChromeModel,
+  { open, button }: { open: boolean; button: HTMLButtonElement },
+): void {
+  if (!open && button.matches(":focus-visible")) registry.set(listFocus, true);
+  actions.send({ type: open ? "close-list" : "open-list" });
 }
 
-function OutlineItem(props: {
-  readonly node: OutlineNode;
-  readonly path: string;
-  readonly active: string | null;
-  readonly expanded: ReadonlySet<string>;
-  readonly onToggle: (path: string) => void;
-  readonly onActivate: (path: string) => void;
-}): JSX.Element {
-  const { host, actions, labels, state } = useChrome();
-  const pageLabels = useAtomValue(labels);
-  const { showPageLabels } = useAtomValue(state);
-  const { node, path } = props;
-  const [pageIndex, setPageIndex] = useState<number | null>(null);
-  const row = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (node.dest === null || node.dest === "") return;
-    let live = true;
-    void actions.pageOf(node.dest).then((index) => {
-      if (live) setPageIndex(index);
-    });
-    return () => {
-      live = false;
-    };
-  }, [actions, node.dest]);
-  const active = props.active === path;
-  useEffect(() => {
-    const element = row.current;
-    const list = element?.closest<HTMLElement>("[data-zpr-part='outline']");
-    if (active && element && list) scrollNearest(list, element);
-  }, [active]);
-  const open = props.expanded.has(path);
-  const children = node.items.length > 0;
-  const press = () => {
-    props.onActivate(path);
-    if (node.url) actions.openUrl(node.url);
-    else if (node.action) actions.runAction(node.action);
-    else if (node.dest !== null && node.dest !== "")
-      actions.goToDestination(node.dest);
-    else if (children) props.onToggle(path);
+/** The button of a wide pane: in the header of the view, and at the corner of the paper with no header in sight. */
+function ListButton(): JSX.Element | null {
+  const model = useChrome();
+  const { host, shell, listRoom, listButtonPlace } = model;
+  const { sidebar } = useAtomValue(shell);
+  const { header } = useAtomValue(listRoom);
+  const open = sidebar !== "closed";
+  const button = {
+    icon: "lucide-notebook-tabs",
+    label: host.t(open ? "pdf_reader_hide_sidebar" : "pdf_reader_show_sidebar"),
+    part: "list-button",
+    expanded: open,
   };
-  return (
-    <li>
-      <div
-        ref={row}
-        data-zpr-part="outline-item"
-        data-active={active ? "" : undefined}
-        className="zpr:flex zpr:items-center zpr:gap-1 zpr:rounded-sm zpr:px-1 zpr:py-0.5 zpr:text-sm zpr:text-muted zpr:hover:bg-hover zpr:hover:text-foreground zpr:data-active:bg-active zpr:data-active:text-foreground"
-        onContextMenu={(event) => {
-          event.preventDefault();
-          if (node.dest === null || node.dest === "") return;
-          const at = event;
-          void actions.sectionSubpath(node.dest).then((subpath) => {
-            if (subpath) {
-              actions.showMenu(
-                { kind: "outline", title: node.title, subpath },
-                at,
-              );
-            }
-          });
-        }}
-      >
-        <span className="zpr:w-4 zpr:shrink-0">
-          {children && (
-            <button
-              type="button"
-              data-zpr-control=""
-              aria-expanded={open}
-              aria-label={host.t(
-                open
-                  ? "pdf_reader_collapse_section"
-                  : "pdf_reader_expand_section",
-              )}
-              className="zpr:flex zpr:items-center zpr:rounded-icon zpr:text-icon zpr:cursor-(--cursor,default) zpr:hover:text-icon-hover"
-              onClick={() => props.onToggle(path)}
-            >
-              <Icon
-                name={open ? "lucide-chevron-down" : "lucide-chevron-right"}
-              />
-            </button>
-          )}
-        </span>
-        <button
-          type="button"
-          data-zpr-control=""
-          data-bold={node.bold ? "" : undefined}
-          data-italic={node.italic ? "" : undefined}
-          className="zpr:min-w-0 zpr:flex-1 zpr:truncate zpr:text-left zpr:cursor-(--cursor,default) zpr:data-bold:font-bold zpr:data-italic:italic"
-          onClick={press}
-        >
-          {node.title}
-        </button>
-        {pageIndex !== null && (
-          <span className="zpr:shrink-0 zpr:text-xs zpr:text-muted">
-            {pageText(pageLabels, showPageLabels, pageIndex)}
-          </span>
-        )}
-      </div>
-      {children && open && (
-        <ul className="zpr:ps-4">
-          {node.items.map((child, index) => (
-            <OutlineItem
-              key={`${path}.${index}`}
-              {...props}
-              node={child}
-              path={`${path}.${index}`}
-            />
-          ))}
-        </ul>
-      )}
-    </li>
-  );
-}
-
-function flatten(nodes: readonly OutlineNode[], prefix = ""): OutlineEntry[] {
-  return nodes.flatMap((node, index) => {
-    const path = prefix ? `${prefix}.${index}` : String(index);
-    return [{ node, path }, ...flatten(node.items, path)];
-  });
-}
-
-function parents(path: string): string[] {
-  const parts = path.split(".");
-  return parts
-    .slice(0, -1)
-    .map((_, index) => parts.slice(0, index + 1).join("."));
-}
-
-function Outline(): JSX.Element | null {
-  const { host, actions, outline, reveal, state, registry } = useChrome();
-  const shown = useAtomValue(outline);
-  const nodes = "items" in shown ? shown.items : null;
-  const revealed = useAtomValue(reveal);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [active, setActive] = useState<string | null>(null);
-  useEffect(() => {
-    if (!revealed || !nodes) return;
-    let live = true;
-    const { pageIndex } = registry.get(state);
-    const entries = flatten(nodes).filter(
-      (entry) => entry.node.dest != null && entry.node.dest !== "",
+  if (header && listButtonPlace)
+    return createPortal(
+      <HeaderButton
+        {...button}
+        onClick={(pressed) => press(model, { open, button: pressed })}
+      />,
+      listButtonPlace,
     );
-    void Promise.all(
-      entries.map((entry) => actions.pageOf(entry.node.dest!)),
-    ).then((pages) => {
-      if (!live) return;
-      let best: string | null = null;
-      for (let page = pageIndex; page >= 0 && best === null; page--) {
-        const index = pages.indexOf(page);
-        if (index >= 0) best = entries[index]!.path;
-      }
-      if (best !== null) {
-        setExpanded((before) => new Set([...before, ...parents(best)]));
-        setActive(best);
-      }
-      registry.set(reveal, false);
-    });
-    return () => {
-      live = false;
-    };
-  }, [actions, nodes, registry, reveal, revealed, state]);
-  if (!nodes) return null;
+  if (open) return null;
   return (
-    <div
-      data-zpr-part="outline"
-      className="zpr:min-h-0 zpr:flex-1 zpr:overflow-y-auto zpr:p-2 zpr:pb-[calc(--spacing(2)+var(--zpr-lower-room,0px))]"
-    >
-      {shown.kind === "offered" && (
-        <p className="zpr:px-1 zpr:pb-2 zpr:text-xs zpr:text-muted">
-          {host.t("pdf_reader_outline_from_text")}
-        </p>
-      )}
-      <ul>
-        {nodes.map((node, index) => (
-          <OutlineItem
-            key={String(index)}
-            node={node}
-            path={String(index)}
-            active={active}
-            expanded={expanded}
-            onActivate={setActive}
-            onToggle={(path) =>
-              setExpanded((before) => {
-                const next = new Set(before);
-                if (!next.delete(path)) next.add(path);
-                return next;
-              })
-            }
-          />
-        ))}
-      </ul>
+    <div className="zpr:absolute zpr:start-2 zpr:top-2 zpr:z-10 zpr:rounded-md zpr:border zpr:border-border zpr:bg-bar zpr:p-0.5 zpr:shadow-md">
+      <IconButton
+        {...button}
+        onClick={(pressed) => press(model, { open, button: pressed })}
+      />
     </div>
   );
 }
 
-export function Sidebar(): JSX.Element {
-  const { state, kind, actions } = useChrome();
-  const { sidebar } = useAtomValue(state);
-  const [dragged, setDragged] = useState<number | null>(null);
-  const width = dragged ?? sidebar.width;
-  const resizable = kind === "view";
+export function Sidebar(): JSX.Element | null {
+  const { kind, host, shell, state } = useChrome();
+  const at = useAtomValue(shell);
+  const { width } = useAtomValue(state).sidebar;
+  const inPane =
+    at.sidebar !== "closed" || (at.panel === "list" && !host.platform.phone);
+  const list = useList(inPane);
+  if (!hasListIn(kind)) return null;
   return (
-    <div
-      data-zpr-part="sidebar"
-      data-open={sidebar.open ? "" : undefined}
-      data-panel={sidebar.panel}
-      hidden={!sidebar.open}
-      style={{ "--zpr-sidebar-width": `${width}px` }}
-      className="zpr:relative zpr:flex zpr:w-(--zpr-sidebar-width) zpr:max-w-1/2 zpr:shrink-0 zpr:flex-col zpr:border-e zpr:border-border zpr:bg-bar zpr:text-foreground"
-    >
-      {sidebar.open && sidebar.panel === "thumbnails" && <Thumbnails />}
-      {sidebar.open && sidebar.panel === "outline" && <Outline />}
-      {sidebar.open && resizable && (
-        <SidebarHandle
-          width={width}
-          onDrag={setDragged}
-          onResized={(resized) => {
-            actions.set({ sidebar: { width: resized } });
-            setDragged(null);
-          }}
+    <>
+      {!isSmall(at) && <ListButton />}
+      {inPane && list && <list.List />}
+      {!list && at.sidebar === "docked" && (
+        <div
+          style={{ "--zpr-sidebar-width": `${width}px` }}
+          className="zpr:w-(--zpr-sidebar-width) zpr:max-w-1/2 zpr:shrink-0 zpr:border-e zpr:border-border zpr:bg-bar"
         />
       )}
-    </div>
+    </>
+  );
+}
+
+/** The way to the list in the small forms. On a phone the list is a sheet of the host. */
+export function Browse(): JSX.Element {
+  const model = useChrome();
+  const { host, shell } = model;
+  const open = useAtomValue(shell).panel === "list";
+  const inSheet = open && host.platform.phone;
+  const list = useList(open);
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!inSheet || !list || !button.current) return;
+    const sheet = list.openListSheet(model, button.current);
+    return () => sheet[Symbol.dispose]();
+  }, [inSheet, list, model]);
+  return (
+    <IconButton
+      icon="lucide-notebook-tabs"
+      label={host.t("pdf_reader_browse")}
+      part="browse"
+      popup="dialog"
+      expanded={open}
+      buttonRef={button}
+      onClick={(pressed) => press(model, { open, button: pressed })}
+    />
   );
 }

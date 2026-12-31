@@ -1,7 +1,7 @@
 import type { ReaderHost } from "#/core/host.ts";
 import type { ShellEvent } from "#/core/shell/machine.ts";
 import type { ToolInHand } from "#/core/shell/removal.ts";
-import type { ShellState } from "#/core/shell/state.ts";
+import type { ListWish, ShellState } from "#/core/shell/state.ts";
 import type { ReaderAtoms } from "#/core/state/atoms.ts";
 import type { PutDownRequest } from "#/core/types.ts";
 
@@ -13,6 +13,7 @@ import { shellAt } from "#/core/shell/state.ts";
 interface ShellOptions {
   readonly host: Pick<ReaderHost, "platform" | "holdBack">;
   readonly atoms: ReaderAtoms;
+  readonly list: ListWish | undefined;
   readonly dropSelection: () => void;
   readonly stepped: () => void;
 }
@@ -25,10 +26,10 @@ export class Shell implements Disposable {
 
   constructor(options: ShellOptions) {
     this.#options = options;
-    const { host, atoms } = options;
+    const { host, atoms, list } = options;
     atoms.write(
       atoms.shellAtom,
-      shellAt(host.platform.phone ? "phone" : "roomy"),
+      shellAt(host.platform.phone ? "phone" : "tight", list),
     );
     this.#stopRegistry = atoms.contributed.subscribe((after, before) => {
       for (const event of eventsOfRemoval(before, after, this.#hand))

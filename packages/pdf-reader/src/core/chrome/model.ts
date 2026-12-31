@@ -3,7 +3,7 @@ import type { Contributed, PageRects } from "#/core/extensions/contribution.ts";
 import type { SearchResults } from "#/core/find/find.ts";
 import type { ListChoices } from "#/core/find/list.ts";
 import type { Piece } from "#/core/find/page-text.ts";
-import type { ReaderHost } from "#/core/host.ts";
+import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { SearchDisplay } from "#/core/persist/settings.ts";
 import type { BarPlace } from "#/core/shell/edge.ts";
 import type { Sides } from "#/core/shell/free-area.ts";
@@ -11,11 +11,15 @@ import type { ShellEvent } from "#/core/shell/machine.ts";
 import type { ToolInHand } from "#/core/shell/removal.ts";
 import type { ShellState } from "#/core/shell/state.ts";
 import type { OfferedTool, Tools, ToolWords } from "#/core/shell/tools.ts";
+import type { ListRoom } from "#/core/state/atoms.ts";
+import type { ContentsAtoms } from "#/core/state/contents.ts";
 import type { ShownOutline } from "#/core/state/outline.ts";
 import type { PassageNotice } from "#/core/subpath/passage.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type {
   ContextTarget,
+  PageBox,
+  PdfRect,
   ReaderCommand,
   ReaderIntent,
   ReaderState,
@@ -36,6 +40,12 @@ export interface OutlineNode {
   readonly url: string | null;
   readonly action: string | null;
   readonly items: readonly OutlineNode[];
+}
+
+export interface ThumbnailPage {
+  /** The width of the page by its height. */
+  readonly ratio: number;
+  toBox(rect: PdfRect): PageBox;
 }
 
 export interface SearchActions {
@@ -65,14 +75,22 @@ export interface ChromeActions extends SearchActions {
   goToDestination(dest: string | readonly unknown[]): void;
   openUrl(url: string): void;
   runAction(action: string): void;
-  revealOutline(): void;
-  pageOf(dest: string | readonly unknown[]): Promise<number | null>;
-  sectionSubpath(dest: string | readonly unknown[]): Promise<string | null>;
+  /** Asks the document once for each outline. */
+  placeSections(): void;
+  /** The items, and then what the reader and its extensions have for the entry. */
+  showSectionMenu(
+    node: OutlineNode | null,
+    at: MouseEvent | HTMLElement,
+    items: readonly MenuItem[],
+  ): Promise<void>;
   renderThumbnail(
     pageIndex: number,
     canvas: HTMLCanvasElement,
     options: { readonly signal: AbortSignal; readonly theme: PageTheme },
-  ): Promise<void>;
+  ): Promise<ThumbnailPage | null>;
+  /** While the list is open, asked before the shell for each Escape. `true`: it used the key. */
+  onEscape(used: () => boolean): () => void;
+  focusPaper(): void;
   submitPassword(password: Redacted.Redacted<string>): void;
   cancelPassword(): void;
   loadAnyway(): void;
@@ -92,7 +110,10 @@ export interface ChromeModel {
   readonly document: Atom.Atom<ReaderDocument | null>;
   readonly outline: Atom.Atom<ShownOutline>;
   readonly labels: Atom.Atom<readonly string[] | null>;
-  readonly reveal: Atom.Writable<boolean>;
+  readonly listRoom: Atom.Atom<ListRoom>;
+  readonly listFocus: Atom.Writable<boolean>;
+  readonly contents: ContentsAtoms;
+  readonly listButtonPlace: HTMLElement | undefined;
   readonly pageTheme: Atom.Atom<PageTheme>;
   readonly passage: Atom.Atom<PassageNotice | null>;
   readonly progress: Atom.Atom<PaperProgress | null>;

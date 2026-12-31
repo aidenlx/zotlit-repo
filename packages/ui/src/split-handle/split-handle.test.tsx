@@ -10,29 +10,42 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 
 import { SplitHandle } from "./split-handle.tsx";
 
-let changed: number[] = [];
+let changed: (number | null)[] = [];
 let committed: number[] = [];
 let keysOutside: string[] = [];
+let takeBack: (() => void) | null = null;
 beforeEach(() => {
+  takeBack = null;
   changed = [];
   committed = [];
   keysOutside = [];
 });
 afterEach(cleanup);
 
-function Panel() {
-  const [value, setValue] = useState(200);
+function Panel(props: {
+  readonly dir?: "ltr" | "rtl";
+  readonly value?: number;
+}) {
+  const [value, setValue] = useState(props.value ?? 200);
   return (
-    <div onKeyDown={(event) => keysOutside.push(event.key)}>
+    <div
+      dir={props.dir}
+      style={{ direction: props.dir }}
+      onKeyDown={(event) => keysOutside.push(event.key)}
+    >
       <SplitHandle
         aria-label="Resize"
         value={value}
         min={140}
         step={16}
-        measure={() => ({ zeroX: 30, max: 380 })}
+        doublePressValue={280}
+        measure={() => ({ zeroX: props.dir === "rtl" ? 430 : 30, max: 380 })}
         onValueChange={(next) => {
           changed.push(next);
-          setValue(next);
+          if (next !== null) setValue(next);
+        }}
+        onPull={(next) => {
+          takeBack = next;
         }}
         onValueCommitted={(next) => {
           committed.push(next);
@@ -70,6 +83,14 @@ it("commits the value of its own key and lets no other listener have that key", 
   expect(keysOutside).toEqual(["Escape"]);
 });
 
+it("steps from the width that is seen when the value is larger than the room", () => {
+  render(<Panel value={500} />);
+  act(() => handle().focus());
+  expect(range()).toEqual(["140", "380", "380"]);
+  fireEvent.keyDown(handle(), { key: "ArrowLeft" });
+  expect(committed).toEqual([364]);
+});
+
 it.each(["pointerUp", "pointerCancel"] as const)(
   "follows the pointer from the press and commits the last value once on %s",
   (end) => {
@@ -90,4 +111,29 @@ it("commits nothing for a press with no move", () => {
   fireEvent.pointerDown(handle(), { pointerId: 1, clientX: 230 });
   fireEvent.pointerUp(handle(), { clientX: 230 });
   expect(committed).toEqual([]);
+});
+
+it("widens towards the end of the line in a right-to-left layout", () => {
+  render(<Panel dir="rtl" />);
+  fireEvent.pointerDown(handle(), { pointerId: 1, clientX: 230 });
+  fireEvent.pointerMove(handle(), { clientX: 190 });
+  fireEvent.pointerUp(handle(), { clientX: 190 });
+  expect([changed, committed]).toEqual([[240], [240]]);
+});
+
+it("takes a pull back, and hears the pointer no more until the next press", () => {
+  render(<Panel />);
+  fireEvent.pointerDown(handle(), { pointerId: 1, clientX: 230 });
+  fireEvent.pointerMove(handle(), { clientX: 300 });
+  act(() => takeBack!());
+  expect(takeBack).toBeNull();
+  fireEvent.pointerMove(handle(), { clientX: 310 });
+  fireEvent.pointerUp(handle(), { clientX: 310 });
+  expect([changed, committed]).toEqual([[270, null], []]);
+});
+
+it("commits the first value on a double press", () => {
+  render(<Panel />);
+  fireEvent(handle(), new MouseEvent("dblclick", { bubbles: true }));
+  expect(committed).toEqual([280]);
 });

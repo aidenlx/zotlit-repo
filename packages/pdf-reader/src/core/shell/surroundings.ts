@@ -1,16 +1,17 @@
 import type { LowerEdge, ReaderHost } from "#/core/host.ts";
+import type { ListWant } from "#/core/shell/dock-place.ts";
 import type { Turn } from "#/core/shell/form.ts";
 import type { Sides } from "#/core/shell/free-area.ts";
 import type { InputKind } from "#/core/shell/input-kind.ts";
 import type { Shell } from "#/core/shell/shell.ts";
+import type { ListRoom } from "#/core/state/atoms.ts";
 import type { SurfaceKind } from "#/core/types.ts";
 
+import { fitsBeside } from "#/core/shell/dock-place.ts";
 import { sizeOf, turnOf } from "#/core/shell/form.ts";
 import { freeArea } from "#/core/shell/free-area.ts";
 import { inputAt, pointed } from "#/core/shell/input-kind.ts";
 import { clientFrame } from "#/core/viewer/client-frame.ts";
-
-const MIN_PAPER_BESIDE_LIST_PX = 540;
 
 const NO_SIDES = { left: 0, top: 0, right: 0, bottom: 0 };
 
@@ -20,7 +21,9 @@ interface SurroundingsOptions {
   readonly root: HTMLElement;
   readonly scroller: HTMLElement;
   readonly shell: Shell;
-  readonly listWidth: () => number;
+  readonly list: () => ListWant;
+  readonly headerPlace: HTMLElement | undefined;
+  readonly onListRoom: (room: ListRoom) => void;
   readonly edgeChanged: () => void;
   readonly signal: AbortSignal;
 }
@@ -49,6 +52,12 @@ export class Surroundings implements Disposable {
     this.connect();
   }
 
+  readonly #onContentBlur = (event: Event): void => {
+    const { currentTarget, relatedTarget } = event as FocusEvent;
+    if (!(currentTarget as Element).contains(relatedTarget as Node | null))
+      this.measure();
+  };
+
   connect(): void {
     this.#stop?.();
     const { host, root } = this.#options;
@@ -69,7 +78,7 @@ export class Surroundings implements Disposable {
   }
 
   measure(): void {
-    const { host, root, shell, listWidth } = this.#options;
+    const { host, root, shell, list, headerPlace, onListRoom } = this.#options;
     const { clientWidth: width, clientHeight: height } = root;
     if (width === 0) {
       shell.send({ type: "go-behind" });
@@ -80,12 +89,18 @@ export class Surroundings implements Disposable {
       : null;
     this.#keepClear();
     shell.send({ type: "come-back" });
+    const wanted = list();
+    onListRoom({
+      beside: fitsBeside(width, { ...wanted, place: "beside" }),
+      header: headerPlace !== undefined && headerPlace.offsetParent !== null,
+    });
+    if (this.#waitsForContent()) return;
     shell.send({
       type: "resize",
       size: sizeOf({
         width,
         phone: this.#turn,
-        fitsList: width - listWidth() >= MIN_PAPER_BESIDE_LIST_PX,
+        fitsList: fitsBeside(width, wanted),
       }),
     });
   }
@@ -127,6 +142,16 @@ export class Surroundings implements Disposable {
   #readEdge(edge = this.#options.host.lowerEdge.get()): void {
     this.#edge = edge;
     this.#options.root.toggleAttribute("data-zpr-keyboard", edge.keyboard > 0);
+  }
+
+  /** A list with the focus in the content of an extension stays as it is until the focus leaves it. */
+  #waitsForContent(): boolean {
+    const { root } = this.#options;
+    const content = root.querySelector(
+      "[data-zpr-part='sidebar'] [data-zpr-extension]:focus-within",
+    );
+    content?.addEventListener("focusout", this.#onContentBlur);
+    return content !== null;
   }
 
   /** Only a view keeps its place in the window: an embed scrolls with its note. */

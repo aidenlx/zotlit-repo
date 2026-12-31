@@ -4,6 +4,7 @@ import type {
   ChromeModel,
   OutlineNode,
   SearchActions,
+  ThumbnailPage,
 } from "#/core/chrome/model.ts";
 import type { Held } from "#/core/document/lifetime.ts";
 import type { AttachContext } from "#/core/extensions/host.ts";
@@ -11,12 +12,14 @@ import type { Hit, Place } from "#/core/find/hits.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { Chapter } from "#/core/shell/progress.ts";
 import type { ShownOutline } from "#/core/state/outline.ts";
+import type { ListWish } from "#/core/shell/state.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
 import type { PlaceLink } from "#/core/subpath/quoted.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type {
   ContextTarget,
   MountOptions,
+  PdfRect,
   PdfReader,
   ReaderCommand,
   ReaderExtension,
@@ -32,6 +35,8 @@ import type {
   ScaleEvent,
 } from "#/core/viewer/viewer.ts";
 import * as Effect from "effect/Effect";
+
+import { composing } from "@zotlit/ui/ime.ts";
 
 import { showPopup } from "./annotations/popup.tsx";
 import type { ChromeElements } from "./chrome/root.tsx";
@@ -94,11 +99,20 @@ import {
   writeThemed,
 } from "#/core/persist/settings.ts";
 import { ReaderSelection } from "#/core/selection/text-selection.ts";
+import { placeOf } from "#/core/shell/contents.ts";
+import { firstListWidth } from "#/core/shell/dock-place.ts";
+import {
+  hasListIn,
+  listTabs,
+  openTab,
+  tabAtKey,
+} from "#/core/shell/list-tabs.ts";
 import { Shell } from "#/core/shell/shell.ts";
 import { isAtRest } from "#/core/shell/state.ts";
 import { Surroundings } from "#/core/shell/surroundings.ts";
 import { Tools } from "#/core/shell/tools.ts";
 import { makeReaderAtoms } from "#/core/state/atoms.ts";
+import { untouchedContents } from "#/core/state/contents.ts";
 import { displayRows } from "#/core/state/display.ts";
 import { offeredNodes, unreadOutline } from "#/core/state/outline.ts";
 import { intended, opened, scaled } from "#/core/state/transitions.ts";
@@ -108,13 +122,15 @@ import { placeLink, quotedLayers, quotedRects } from "#/core/subpath/quoted.ts";
 import { plainPage, readPaper, samePageTheme } from "#/core/theme/theme.ts";
 import { chaptersReader } from "#/core/viewer/chapters.ts";
 import { Navigation } from "#/core/viewer/navigation.ts";
-import { PageRegistry } from "#/core/viewer/pages.ts";
+import { boxIn, PageRegistry } from "#/core/viewer/pages.ts";
 import { Progress } from "#/core/viewer/progress.ts";
 import { createViewer, hasStarted, isPainted } from "#/core/viewer/viewer.ts";
 
 const CLICK_SLOP = 5;
 const DOUBLE_CLICK = { ms: 500, px: CLICK_SLOP };
 const DOUBLE_TAP = { ms: 300, px: 30 };
+
+const TEXT_ENTRY = "input, textarea, select, [contenteditable]";
 
 interface NativeSelection {
   readonly text: string;
@@ -223,6 +239,11 @@ class Reader<H> {
   #pane = "";
   #window: Window | null;
   #followed: ReaderState;
+  #listKept: boolean;
+  /** The last one is asked first. */
+  readonly #escapes: (() => boolean)[] = [];
+  /** The entries whose places the reader asked for. */
+  #placed: unknown = null;
   #disposed = false;
 
   constructor(element: HTMLElement, options: MountOptions<H>) {
@@ -239,10 +260,12 @@ class Reader<H> {
     this.#root.dataset.zprPart = "root";
     this.#root.dataset.zprKind = options.kind;
     element.append(this.#root);
-    this.#restoreSettings();
+    const list = this.#restoreSettings();
+    this.#listKept = list?.kept ?? false;
     this.#shell = new Shell({
       host: this.#host,
       atoms: this.#atoms,
+      list,
       dropSelection: () => void this.#selection?.clear(),
       stepped: () => this.#shellStepped(),
     });
@@ -352,7 +375,14 @@ class Reader<H> {
       root: this.#root,
       scroller: this.#chrome.scroller,
       shell: this.#shell,
-      listWidth: () => this.#atoms.state.get().sidebar.width,
+      list: () => this.#atoms.state.get().sidebar,
+      headerPlace: options.listButtonPlace,
+      onListRoom: (room) => {
+        const { registry, listRoomAtom } = this.#atoms;
+        const { beside, header } = registry.get(listRoomAtom);
+        if (beside !== room.beside || header !== room.header)
+          this.#atoms.write(listRoomAtom, room);
+      },
       edgeChanged: () => this.#followPane(),
       signal: this.#viewer.signal,
     });
@@ -448,20 +478,25 @@ class Reader<H> {
     return [viewer, pages];
   }
 
-  #restoreSettings(): void {
+  #restoreSettings(): ListWish | undefined {
     const host = this.#host;
     const find = readFindOptions(host);
-    const sidebar = this.#options.kind === "view" ? readSidebar(host) : null;
+    const stored = this.#options.kind === "view" ? readSidebar(host) : null;
     const showPageLabels = readPageLabels(host);
     const display = readSearchDisplay(host);
     if (display) this.#atoms.write(this.#atoms.searchDisplayAtom, display);
     this.#atoms.update((state) =>
       intended(state, {
-        ...(sidebar ? { sidebar } : {}),
+        sidebar: stored ?? {
+          width: firstListWidth(host.platform.touchScreen),
+        },
         ...(find ? { find } : {}),
         showPageLabels,
       }),
     );
+    return stored
+      ? { pin: stored.place !== "over", kept: stored.open }
+      : undefined;
   }
 
   #chromeModel(): ChromeModel {
@@ -476,7 +511,10 @@ class Reader<H> {
       document: atoms.documentAtom,
       outline: atoms.outlineAtom,
       labels: atoms.labelsAtom,
-      reveal: atoms.revealAtom,
+      listRoom: atoms.listRoomAtom,
+      listFocus: atoms.listFocusAtom,
+      contents: atoms.contents,
+      listButtonPlace: this.#options.listButtonPlace,
       pageTheme: atoms.pageThemeAtom,
       passage: atoms.passageAtom,
       progress: atoms.progressAtom,
@@ -501,17 +539,22 @@ class Reader<H> {
         bindProgressVariable: (element) => this.#progress.bindVariable(element),
         paperInView: () => this.#surroundings.paperInView(),
         focusPaper: () => this.#focusWithoutRing(),
-        goToDestination: (dest) => this.#navigation.goToDestination(dest),
+        goToDestination: (dest) => this.#goFromList(dest),
         openUrl: (url) => this.#host.openExternal(url),
-        runAction: (action) => this.#navigation.runAction(action),
-        revealOutline: () => {
-          this.#set({ sidebar: { open: true, panel: "outline" } });
-          atoms.write(atoms.revealAtom, true);
+        runAction: (action) => {
+          this.#shell.send({ type: "go-from-list" });
+          this.#navigation.runAction(action);
         },
-        pageOf: (dest) => this.#pageOf(dest),
-        sectionSubpath: (dest) => this.#sectionSubpath(dest),
+        placeSections: () => this.#placeSections(),
+        showSectionMenu: (node, at, items) =>
+          this.#showSectionMenu(node, at, items),
         renderThumbnail: (pageIndex, canvas, options) =>
           this.#renderThumbnail(pageIndex, canvas, options),
+        onEscape: (used) => {
+          this.#escapes.push(used);
+          return () => this.#escapes.splice(this.#escapes.indexOf(used), 1);
+        },
+        focusPaper: () => this.#focusPaper(),
         submitPassword: (password) => this.#lifetime.submitPassword(password),
         cancelPassword: () => this.#lifetime.cancelPassword(),
         loadAnyway: () => this.#lifetime.loadAnyway(),
@@ -519,7 +562,7 @@ class Reader<H> {
         send: (event) => this.#shell.send(event),
         ...this.#searchActions(),
         openAgain: () => this.#reload(),
-        showMenu: (target, at) => this.#showMenu([target], at, null),
+        showMenu: (target, at) => this.#showMenu([target], at),
       },
     };
   }
@@ -695,6 +738,46 @@ class Reader<H> {
         capture: true,
       },
     );
+    if (hasListIn(this.#options.kind))
+      this.#root.addEventListener("keydown", (event) => this.#tabKey(event), {
+        signal,
+      });
+  }
+
+  /** The letter of a tab opens the list on it, and closes the list that shows it. */
+  #tabKey(event: KeyboardEvent): void {
+    const { ctrlKey, metaKey, altKey, shiftKey } = event;
+    if (ctrlKey || metaKey || altKey || shiftKey || composing(event)) return;
+    if ((event.target as Element).closest(TEXT_ENTRY)) return;
+    const tabs = listTabs(this.#atoms.contributed.get());
+    const tab = tabAtKey(tabs, event.key);
+    if (!tab) return;
+    event.preventDefault();
+    const { open, panel } = this.#atoms.state.get().sidebar;
+    if (open && openTab(tabs, panel) === tab) {
+      this.#focusPaper();
+      this.#set({ sidebar: { open: false } });
+    } else {
+      this.#atoms.write(this.#atoms.listFocusAtom, true);
+      this.#set({ sidebar: { open: true, panel: tab.panel } });
+    }
+  }
+
+  #focusPaper(): void {
+    this.#chrome.scroller.focus({ preventScroll: true });
+  }
+
+  #leaveList(): boolean {
+    const list = this.#root.querySelector("[data-zpr-part='sidebar']");
+    if (!list?.contains(list.ownerDocument.activeElement)) return false;
+    this.#focusPaper();
+    return true;
+  }
+
+  #goFromList(dest: string | readonly unknown[]): void {
+    if (this.#disposed) return;
+    this.#shell.send({ type: "go-from-list" });
+    this.#navigation.goToDestination(dest);
   }
 
   #focusWithoutRing(): void {
@@ -739,7 +822,7 @@ class Reader<H> {
           this.#shell.send({ type: "choose-words" });
       },
       openContextMenu: (event) => this.#contextMenu(event),
-      showMenu: (target, at) => this.#showMenu([target], at, null),
+      showMenu: (target, at) => this.#showMenu([target], at),
     });
   }
 
@@ -800,7 +883,10 @@ class Reader<H> {
   ): void {
     const held = this.#lifetime.current;
     const view = this.#pageAt(target);
-    if (!held || !view) return;
+    if (!held || !view) {
+      this.#tapPaper(touch);
+      return;
+    }
     const focused = view.div.ownerDocument.activeElement;
     const flow = Effect.gen({ self: this }, function* () {
       const annotation = yield* Effect.promise(() =>
@@ -998,7 +1084,7 @@ class Reader<H> {
       if (targets.length === 0) {
         targets.push({ kind: "page", pageIndex, point });
       }
-      this.#showMenu(targets, event, quote);
+      this.#showMenu(targets, event, { quote });
     });
     forkIn(
       held.scope,
@@ -1053,13 +1139,19 @@ class Reader<H> {
   #showMenu(
     targets: readonly ContextTarget[],
     at: MouseEvent | HTMLElement,
-    annotationQuote: string | null,
+    {
+      quote = null,
+      first = [],
+    }: {
+      readonly quote?: string | null;
+      readonly first?: readonly MenuItem[];
+    } = {},
   ): void {
     if (this.#disposed) return;
     const source = this.#menuSource();
-    const items: MenuItem[] = [];
+    const items = [...first];
     for (const target of targets) {
-      items.push(...builtInItems(source, target, annotationQuote));
+      items.push(...builtInItems(source, target, quote));
     }
     for (const target of targets) {
       items.push(...this.#extensions.contextMenu(target));
@@ -1067,8 +1159,45 @@ class Reader<H> {
     if (items.length > 0) this.#host.menu(at, items);
   }
 
-  async #pageOf(dest: string | readonly unknown[]): Promise<number | null> {
-    return (await this.#navigation.destination(dest))?.pageIndex ?? null;
+  #placeSections(): void {
+    const { registry, contents } = this.#atoms;
+    const held = this.#lifetime.current;
+    const sections = registry.get(contents.sections);
+    if (!held || sections === this.#placed) return;
+    this.#placed = sections;
+    const places = Effect.forEach(
+      sections,
+      ({ node: { dest } }) =>
+        Effect.promise(async () => {
+          if (dest === null || dest === "") return null;
+          const at = await this.#navigation.destination(dest);
+          return at && placeOf(at.pageIndex, at.explicit);
+        }),
+      { concurrency: 16 },
+    );
+    forkIn(
+      held.scope,
+      places.pipe(
+        Effect.map((found) => {
+          if (sections === this.#placed)
+            this.#atoms.write(contents.places, found);
+        }),
+      ),
+    );
+  }
+
+  async #showSectionMenu(
+    node: OutlineNode | null,
+    at: MouseEvent | HTMLElement,
+    items: readonly MenuItem[],
+  ): Promise<void> {
+    const dest = node?.dest ?? "";
+    const subpath = dest === "" ? null : await this.#sectionSubpath(dest);
+    const targets: ContextTarget[] =
+      node && subpath !== null
+        ? [{ kind: "outline", title: node.title, subpath }]
+        : [];
+    this.#showMenu(targets, at, { first: items });
   }
 
   async #sectionSubpath(
@@ -1100,15 +1229,15 @@ class Reader<H> {
     pageIndex: number,
     canvas: HTMLCanvasElement,
     options: { readonly signal: AbortSignal; readonly theme: PageTheme },
-  ): Promise<void> {
+  ): Promise<ThumbnailPage | null> {
     const { signal, theme } = options;
     const held = this.#lifetime.current;
-    if (!held) return Promise.resolve();
+    if (!held) return Promise.resolve(null);
     const render = Effect.gen(function* () {
       const page = yield* Effect.promise(() =>
         held.lease.document.page(pageIndex),
       );
-      if (!page) return;
+      if (!page) return null;
       const natural = page.getViewport({ scale: 1 });
       const window = canvas.ownerDocument.defaultView;
       const ratio = window?.devicePixelRatio ?? 1;
@@ -1131,6 +1260,10 @@ class Reader<H> {
       canvas.width = drawn.width;
       canvas.height = drawn.height;
       canvas.getContext("2d")!.drawImage(drawn, 0, 0);
+      return {
+        ratio: natural.width / natural.height,
+        toBox: (rect: PdfRect) => boxIn(natural, rect),
+      };
     });
     return joinIn(held.scope, render, { signal });
   }
@@ -1202,7 +1335,11 @@ class Reader<H> {
     this.#find.reset();
     this.#atoms.setOutline(unreadOutline);
     this.#atoms.write(this.#atoms.labelsAtom, null);
-    this.#atoms.write(this.#atoms.revealAtom, false);
+    const { places, seen, view } = this.#atoms.contents;
+    this.#placed = null;
+    this.#atoms.write(places, null);
+    this.#atoms.write(seen, null);
+    this.#atoms.write(view, untouchedContents);
   }
 
   #reload(): void {
@@ -1249,6 +1386,12 @@ class Reader<H> {
       this.#shell.send({ type: find.open ? "close-panel" : "press-search" });
     if ((intent.sidebar?.open ?? sidebar.open) !== sidebar.open)
       this.#shell.send({ type: sidebar.open ? "close-list" : "open-list" });
+    if (intent.sidebar?.place === "over")
+      this.#shell.send({ type: "unpin-list" });
+    if (intent.sidebar?.place === "beside") {
+      this.#surroundings.measure();
+      this.#shell.send({ type: "pin-list" });
+    }
     this.#follow();
     this.#navigation.set({ spread: intent.spread, zoom });
   }
@@ -1267,8 +1410,16 @@ class Reader<H> {
         writeFindOptions(host, after.find);
       }
     }
-    if (before.sidebar !== after.sidebar && this.#options.kind === "view") {
-      writeSidebar(host, after.sidebar);
+    const { kept } = this.#shell.state;
+    if (before.sidebar !== after.sidebar || kept !== this.#listKept) {
+      this.#listKept = kept;
+      if (this.#options.kind === "view")
+        writeSidebar(host, { ...after.sidebar, open: kept });
+      if (
+        before.sidebar.width !== after.sidebar.width ||
+        before.sidebar.place !== after.sidebar.place
+      )
+        this.#surroundings.measure();
     }
     if (before.themed !== after.themed) this.#themeChanged();
     if (before.spread !== after.spread && this.#navigation.shown) this.#keep();
@@ -1312,7 +1463,9 @@ class Reader<H> {
       case "escape":
         return (
           this.#tools.cancelPull() ||
+          this.#escapes.toReversed().some((used) => used()) ||
           this.#shell.send({ type: "escape" }) ||
+          this.#leaveList() ||
           this.#navigation.clearHighlight()
         );
       case "find":

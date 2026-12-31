@@ -77,7 +77,7 @@ async function firstVisit(
     spread: "odd",
     themed: true,
     showPageLabels: false,
-    sidebar: { open: true, panel: "outline", width: 220 },
+    sidebar: { open: true, panel: "outline", width: 220, place: "beside" },
   });
   reader.set({ zoom: 1.5 });
   await within(

@@ -5,6 +5,7 @@ import type { FindState, ReaderState } from "#/core/types.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { MIN_LIST_PX } from "#/core/shell/dock-place.ts";
 import { EDGES } from "#/core/shell/edge.ts";
 
 type StorageHost = Pick<ReaderHost, "storage">;
@@ -17,11 +18,14 @@ const PAGE_LABELS_KEY = "page-labels";
 const TOOL_KEY = "tool";
 const TOOL_BAR_KEY = "tool-bar";
 
-export const MIN_SIDEBAR_WIDTH = 140;
-
 const Sidebar = Schema.Struct({
-  panel: Schema.Literals(["thumbnails", "outline"]),
+  panel: Schema.Union([
+    Schema.Literals(["thumbnails", "outline"]),
+    Schema.TemplateLiteral([Schema.String, ":", Schema.String]),
+  ]),
   width: Schema.Finite,
+  place: Schema.NullOr(Schema.Literals(["beside", "over"])),
+  open: Schema.Boolean,
 });
 
 const FindOptions = Schema.Struct({
@@ -58,17 +62,19 @@ function read<A>(
   );
 }
 
-type SidebarSettings = Pick<ReaderState["sidebar"], "panel" | "width">;
+/** `open`: the person wants the list, also while the pane has no room for it. */
+type SidebarSettings = ReaderState["sidebar"];
 
 export function readSidebar(host: StorageHost): SidebarSettings | null {
-  return read(host, SIDEBAR_KEY, Sidebar);
+  const stored = read(host, SIDEBAR_KEY, Sidebar);
+  return stored && { ...stored, width: Math.max(MIN_LIST_PX, stored.width) };
 }
 
 export function writeSidebar(
   host: StorageHost,
-  { panel, width }: SidebarSettings,
+  { panel, width, place, open }: SidebarSettings,
 ): void {
-  host.storage.set(SIDEBAR_KEY, { panel, width });
+  host.storage.set(SIDEBAR_KEY, { panel, width, place, open });
 }
 
 export function readFindOptions(host: ReaderHost): FindOptions | null {

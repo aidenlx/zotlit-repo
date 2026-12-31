@@ -8,8 +8,10 @@ import { Display } from "./display.tsx";
 import { More } from "./more.tsx";
 import { PageRow } from "./page-panel.tsx";
 import { SearchButton, SearchList, SearchPanel, SearchRow } from "./search.tsx";
+import { Browse } from "./sidebar.tsx";
 import { ToolBar, ToolRow, ToolsButton } from "./tools.tsx";
 
+import { hasListIn } from "#/core/shell/list-tabs.ts";
 import { isSmall, openThings } from "#/core/shell/state.ts";
 
 export interface ShellPlace {
@@ -39,6 +41,12 @@ interface OpenParts {
 
 /** In the order in which they stand: down the rail, and along the bar to its end. */
 const BUTTONS: readonly ShellButton[] = [
+  {
+    id: "browse",
+    Button: Browse,
+    end: "start",
+    stands: ({ kind, state }) => hasListIn(kind) && isSmall(state),
+  },
   {
     id: "tools",
     Button: ToolsButton,
