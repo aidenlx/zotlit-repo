@@ -2120,6 +2120,29 @@
               ]
             }
           }
+        },
+        {
+          "name": "readerLink",
+          "optional": false,
+          "type": {
+            "kind": "helper",
+            "name": "readerLink",
+            "signature": "(alias?: string) => string | null",
+            "filter": "reader_link",
+            "value": {
+              "kind": "union",
+              "options": [
+                {
+                  "kind": "primitive",
+                  "type": "string"
+                },
+                {
+                  "kind": "primitive",
+                  "type": "null"
+                }
+              ]
+            }
+          }
         }
       ]
     },

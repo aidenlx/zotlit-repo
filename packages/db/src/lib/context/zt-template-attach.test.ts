@@ -68,6 +68,42 @@ describe("attachmentToTemplateData", () => {
     expect(result.backlink).toBe("zotero://open/groups/42/items/XYZ789");
   });
 
+  it.each([
+    [
+      "a stored file",
+      { path: "storage:paper.pdf", linkMode: 0 },
+      "[paper.pdf](obsidian://zotlit/open-in-reader?attachment-key=ATCH2345)",
+    ],
+    [
+      "a file of a group library",
+      {
+        path: "storage:paper.pdf",
+        linkMode: 1,
+        indexedKey: "ATCH2345g42",
+        groupID: 42,
+      },
+      "[paper.pdf](obsidian://zotlit/open-in-reader?attachment-key=ATCH2345g42)",
+    ],
+    [
+      "a file with brackets in its name",
+      { path: "storage:paper [v2].pdf", linkMode: 0 },
+      "[paper (v2).pdf](obsidian://zotlit/open-in-reader?attachment-key=ATCH2345)",
+    ],
+    ["a linked URL", { path: "https://example.com/a", linkMode: 3 }, null],
+  ] as const)("writes the reader link of %s", (_name, row, expected) => {
+    const { readerLink } = attachmentToTemplateData(makeAttachment(row));
+    expect(readerLink()).toBe(expected);
+  });
+
+  it("writes the reader link with the display text of the template", () => {
+    const { readerLink } = attachmentToTemplateData(
+      makeAttachment({ path: "storage:paper.pdf", linkMode: 0 }),
+    );
+    expect(readerLink("Open *PDF*")).toBe(
+      "[Open *PDF*](obsidian://zotlit/open-in-reader?attachment-key=ATCH2345)",
+    );
+  });
+
   it("normalizes an empty-string contentType to null", () => {
     const result = attachmentToTemplateData(
       makeAttachment({ contentType: "" }),
