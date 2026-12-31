@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { ViewerReport } from "./viewer.browser-test.ts";
+import type { ViewerReport } from "./__fixtures__/viewer.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,7 @@ it.skipIf(!testElectron)(
   "paints pages with their text layer, keeps the canvas of a page larger than page 1 within the limit, keeps extension layers across wipes, and names each page change's cause",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "viewer.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/viewer.browser.ts"),
       name: "pdfReaderViewerTrial",
       marker: "PDF_READER_VIEWER_RESULT",
       plugins: [binaryAssets],

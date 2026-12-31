@@ -37,7 +37,7 @@ Preconditions:
 
 **Journey (finished run).**
 
-- **Run.** Run `ZOTLIT_DESKTOP_WAIT=60m ZOTLIT_E2E_RESULTS="$PWD/.scratch/open-pdf-on-android" pnpm e2e:mobile src/mobile/open-attachment.mobile.ts -t "Open an attachment on Android"`. It builds the plugin of the worktree, waits for the emulator, and drives Obsidian there. The journey takes about two minutes after the wait.
+- **Run.** Run `ZOTLIT_DESKTOP_WAIT=60m ZOTLIT_E2E_RESULTS="$PWD/.scratch/open-pdf-on-android" pnpm e2e:mobile src/mobile/open-attachment.mobile.e2e.ts -t "Open an attachment on Android"`. It builds the plugin of the worktree, waits for the emulator, and drives Obsidian there. The journey takes about two minutes after the wait.
 - **Proof.** The evidence folder holds `results.json` with `"success": true` and `"numPassedTests": 2`. Read the screenshots too: `open-attachment-signed-out.png` shows the notice, `open-attachment-page-1.png` the page, and `open-attachment-not-in-cloud.png` the message for the missing file. `open-attachment-marks.png` shows the marks, `open-attachment-mark-comment.png` the whole comment in the popup, `open-attachment-marks-synced.png` the marks after a sync, and `open-attachment-mark-bare.png` a selected mark with no popup. `open-attachment-keep-row-menu-cloud.png`, `open-attachment-keep-row-menu-downloaded.png` and `open-attachment-keep-pane-menu.png` show the menus, and `open-attachment-keep-list-marks.png` the two marks side by side.
 - **Versions.** `android.json` holds the versions of Android, the WebView and Obsidian. Report them with the result.
 - **Evidence.** In the evidence folder, write a `report.md` with the counts, the versions and an image link such as `![page 1](./open-attachment-page-1.png)` for each screenshot. Run there `gh pr-artifact publish <pull request> report.md --repo aidenlx/zotlit-repo --name 'Android evidence' --attach ./open-attachment-page-1.png`, with one `--attach` for each screenshot, and link the artifact on the pull request. The artifact is public, as the repository is.
@@ -47,7 +47,7 @@ Preconditions:
 - Exit 75 means that the run got no emulator in time. Report it as blocked, not as a failure.
 - The journey starts its own stand-ins of ZotLit Cloud and the Zotero Web API.
 - `open-attachment-page-1.png` can still show the loading card: page 1 shows before the whole file is there.
-- The journey signs in with a code. The sign-in page itself is part of `account.mobile.ts`, which needs the servers of ZotLit Cloud.
+- The journey signs in with a code. The sign-in page itself is part of `account.mobile.e2e.ts`, which needs the servers of ZotLit Cloud.
 - On Android `hover` and `dblclick` fail with a clear message: a phone has no hover pointer and `rightclick` is a long press.
 - When another app is in front, walk verbs fail and name it; during sign-in the in-app browser (Custom Tab) is in front. Run `mise run walk press Back` to return to Obsidian, then continue.
 - A change that no walk or journey reaches needs a hold of the emulator: `/obsidian-debug-mobile`.

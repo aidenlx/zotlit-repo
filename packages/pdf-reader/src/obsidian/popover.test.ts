@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { PopoverReport } from "./popover.browser-test.ts";
+import type { PopoverReport } from "./__fixtures__/popover.browser.ts";
 
 import {
   binaryAssets,
@@ -12,7 +12,7 @@ import {
   readerAlias,
 } from "#test/vite.ts";
 
-const entry = resolve(import.meta.dirname, "popover.browser-test.ts");
+const entry = resolve(import.meta.dirname, "__fixtures__/popover.browser.ts");
 
 it.skipIf(!testElectron)(
   "stands where the reader places it, follows its area, stays open when the reader refuses to close it, and gives the focus back once closed",

@@ -7,7 +7,7 @@ import { e2eResultsDir } from "./src/results-dir.ts";
 export default defineConfig({
   oxc: pageTransform,
   test: {
-    include: ["src/docs-walks/**/*.walk.ts"],
+    include: ["src/docs-walks/**/*.walk.e2e.ts"],
     globalSetup: ["./src/docs-walks/docs-walk-setup.ts"],
     reporters: ["./src/reporter.ts", "json"],
     outputFile: { json: join(e2eResultsDir(), "results.json") },

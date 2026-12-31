@@ -7,8 +7,7 @@ const LOGTAPE_MODULE = "@logtape/logtape";
 const KERNEL_PACKAGE = "@zotlit/plugin-kernel/";
 const KERNEL_SOURCE = `${sep}plugin-kernel${sep}src${sep}`;
 
-const TEST_FILE =
-  /\.(?:test|browser-test|bench)\.tsx?$|[\\/]__fixtures__[\\/]/u;
+const TEST_FILE = /\.(?:test|bench)\.tsx?$|[\\/]__fixtures__[\\/]/u;
 
 const CONSOLE_SINKS = [
   `${KERNEL_SOURCE}log-console.ts`,

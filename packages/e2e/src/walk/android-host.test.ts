@@ -33,7 +33,7 @@ describe("the process groups that stop ends", () => {
     start,
     command,
   });
-  const walk = "node vitest run src/mobile/walk.mobile.ts";
+  const walk = "node vitest run src/mobile/walk.mobile.e2e.ts";
   const group = { id: 500, leaderStart: "Thu Dec 17 00:24:49 2026" };
 
   it("takes the recorded group, also after its leader ended", () => {

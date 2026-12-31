@@ -18,7 +18,7 @@ import { fixturePdf } from "#test/fixtures.ts";
 import { fixtureSource, mountFixture } from "#test/reader.ts";
 
 const packageFiles = import.meta.glob<string>(
-  "../../node_modules/@zotlit/pdfjs/dist/{cmaps/*.bcmap,standard_fonts/*.{pfb,ttf}}",
+  "../../../node_modules/@zotlit/pdfjs/dist/{cmaps/*.bcmap,standard_fonts/*.{pfb,ttf}}",
   { eager: true, query: "?inline", import: "default" },
 );
 const FOLDERS: Readonly<Record<string, string>> = {
@@ -49,7 +49,7 @@ class PackageFiles {
     PackageFiles.requests.push(filename);
     const file =
       packageFiles[
-        `../../node_modules/@zotlit/pdfjs/dist/${FOLDERS[kind]}/${filename}`
+        `../../../node_modules/@zotlit/pdfjs/dist/${FOLDERS[kind]}/${filename}`
       ];
     if (file === undefined) throw new Error(`No PDF.js ${kind} ${filename}`);
     return Promise.resolve(inlineBytes(file));

@@ -10,7 +10,7 @@ it.skipIf(!testElectron)(
   "keeps the unsent annotations in Chromium IndexedDB",
   async () => {
     const report = await runInElectron({
-      entry: resolve(import.meta.dirname, "store.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/store.browser.ts"),
       name: "unsentStoreTrial",
       marker: "UNSENT_STORE_RESULT",
     });

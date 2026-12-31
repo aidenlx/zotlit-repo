@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
 
-import type { RefreshReport } from "./refresh.browser-test.ts";
+import type { RefreshReport } from "./__fixtures__/refresh.browser.ts";
 
 import {
   runInElectron,
@@ -31,7 +31,7 @@ it.skipIf(!testElectron)(
   "refreshes, restarts, evicts, and clears over Chromium's IndexedDB",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "refresh.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/refresh.browser.ts"),
       name: "excerptRefreshTrial",
       marker: "EXCERPT_REFRESH_RESULT",
       alias: ALIAS,

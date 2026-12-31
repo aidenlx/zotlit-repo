@@ -62,7 +62,7 @@ interface UnitOrder {
 }
 
 const TEST_SUPPORT =
-  /\.(?:test|bench|browser-test)\.tsx?$|\/__fixtures__(?:\/|\.tsx?$)|\/__mocks__\//;
+  /\.(?:test|bench)\.tsx?$|\/__fixtures__(?:\/|\.tsx?$)|\/__mocks__\//;
 
 /** The unit of a file below src/ (src/<layer>/<unit>/…), "" for a file of the composition (src/<layer>/<file>), or null outside the layers. */
 function unitOf(root: string, path: string): string | null {

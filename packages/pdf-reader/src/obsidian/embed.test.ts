@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { EmbedReport } from "./embed.browser-test.ts";
+import type { EmbedReport } from "./__fixtures__/embed.browser.ts";
 
 import {
   binaryAssets,
@@ -12,7 +12,7 @@ import {
   readerAlias,
 } from "#test/vite.ts";
 
-const entry = resolve(import.meta.dirname, "embed.browser-test.ts");
+const entry = resolve(import.meta.dirname, "__fixtures__/embed.browser.ts");
 
 it.skipIf(!testElectron)(
   "paints a static embed, stops the paint and its render task when the embed unloads during the render, disposes a document that loads just before the embed unloads, and says why it shows no page for a large PDF on Obsidian Mobile",

@@ -20,7 +20,7 @@ it.skipIf(!testElectron)(
     const result = await runInElectron({
       entry: fileURLToPath(
         new URL(
-          "../../../packages/plugin-services/src/worker/attachment-file/attachment-store-opfs.browser-test.ts",
+          "../../../packages/plugin-services/src/worker/attachment-file/__fixtures__/attachment-store-opfs.browser.ts",
           import.meta.url,
         ),
       ),

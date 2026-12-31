@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { SpaceUnderClose } from "./covered-bottom.browser-test.ts";
+import type { SpaceUnderClose } from "./__fixtures__/covered-bottom.browser.ts";
 
 import {
   binaryAssets,
@@ -17,7 +17,7 @@ it.skipIf(!testElectron)(
   async () => {
     const entry = resolve(
       import.meta.dirname,
-      "covered-bottom.browser-test.ts",
+      "__fixtures__/covered-bottom.browser.ts",
     );
     const spaces = (await runInElectron({
       entry,

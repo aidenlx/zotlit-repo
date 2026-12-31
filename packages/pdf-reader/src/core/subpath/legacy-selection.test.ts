@@ -9,7 +9,7 @@ import {
 } from "@zotlit/scripts/obsidian-runtime";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import type { LegacySelectionReport } from "./legacy-selection.browser-test.ts";
+import type { LegacySelectionReport } from "./__fixtures__/legacy-selection.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -25,7 +25,10 @@ it.skipIf(!testElectron)(
       throw new Error(missingObsidianRuntime(obsidianPdfJs));
     }
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "legacy-selection.browser-test.ts"),
+      entry: resolve(
+        import.meta.dirname,
+        "__fixtures__/legacy-selection.browser.ts",
+      ),
       name: "pdfReaderLegacySelectionTrial",
       marker: "PDF_READER_LEGACY_SELECTION_RESULT",
       plugins: [binaryAssets],

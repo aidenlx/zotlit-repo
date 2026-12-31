@@ -87,7 +87,6 @@ export const researchTextUi = {
 
 export const secretTestFiles = [
   "**/*.test.{ts,tsx}",
-  "**/*.browser-test.ts",
   "**/*.bench.ts",
   "**/__fixtures__/**",
   "**/__fixtures__.ts",

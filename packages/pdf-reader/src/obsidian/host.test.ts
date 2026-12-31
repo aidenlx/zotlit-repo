@@ -8,7 +8,7 @@ import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ShownPdf } from "@zotlit/reader-api";
 
-import type { HostReport } from "./host.browser-test.ts";
+import type { HostReport } from "./__fixtures__/host.browser.ts";
 
 import { obsidianHost } from "#/obsidian/host.ts";
 import { TEST_PLATFORM } from "#test/data.ts";
@@ -65,7 +65,7 @@ it("links a PDF of the vault by its file, and a PDF outside the vault only by th
 it.skipIf(!testElectron)(
   "tells what covers the lower edge of a phone, a tablet and a desktop, and holds one step of Back on a phone",
   async () => {
-    const entry = resolve(import.meta.dirname, "host.browser-test.ts");
+    const entry = resolve(import.meta.dirname, "__fixtures__/host.browser.ts");
     const report = (await runInElectron({
       entry,
       name: "pdfReaderHostTrial",

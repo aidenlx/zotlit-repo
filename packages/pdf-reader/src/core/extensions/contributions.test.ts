@@ -18,7 +18,7 @@ import { describe, expect, it, onTestFailed, vi } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { ContributionsReport } from "./contributions.browser-test.ts";
+import type { ContributionsReport } from "./__fixtures__/contributions.browser.ts";
 
 import { Contributions } from "#/core/extensions/contributions.ts";
 import { Fence } from "#/core/extensions/fence.ts";
@@ -582,7 +582,10 @@ it.skipIf(!testElectron)(
   "mounts a content node in the window of the reader, saves what was typed in it before it goes, and removes all of an extension that fails",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "contributions.browser-test.ts"),
+      entry: resolve(
+        import.meta.dirname,
+        "__fixtures__/contributions.browser.ts",
+      ),
       name: "pdfReaderContributionsTrial",
       marker: "PDF_READER_CONTRIBUTIONS_RESULT",
       plugins: [binaryAssets],

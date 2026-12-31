@@ -163,7 +163,7 @@ export default defineConfig({
     },
     {
       files: ["src/**/*.{ts,tsx}"],
-      excludeFiles: ["src/**/*.test.{ts,tsx}", "src/**/*.browser-test.ts"],
+      excludeFiles: ["src/**/*.test.{ts,tsx}", "src/**/__fixtures__/**"],
       rules: {
         "zotlit-css/no-raw-inset": "error",
         "zotlit-reader/no-raw-color": "error",
@@ -195,7 +195,7 @@ export default defineConfig({
     },
     {
       files: ["src/core/**/*.{ts,tsx}"],
-      excludeFiles: ["src/**/*.test.{ts,tsx}", "src/**/*.browser-test.ts"],
+      excludeFiles: ["src/**/*.test.{ts,tsx}", "src/**/__fixtures__/**"],
       rules: { "zotlit-reader/class-token": "error" },
     },
     {
@@ -208,7 +208,7 @@ export default defineConfig({
       files: ["src/core/**/*.{ts,tsx}"],
       excludeFiles: [
         "**/*.test.ts",
-        "**/*.browser-test.ts",
+        "**/__fixtures__/**",
         // The scheduler runs each flow on readerServices.
         "src/core/internal/scheduler.ts",
         // DocumentLifetime owns the document Scopes and the public waiters that live across them.

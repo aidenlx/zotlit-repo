@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { SheetReport } from "./sheet.browser-test.ts";
+import type { SheetReport } from "./__fixtures__/sheet.browser.ts";
 
 import {
   binaryAssets,
@@ -12,7 +12,7 @@ import {
   readerAlias,
 } from "#test/vite.ts";
 
-const entry = resolve(import.meta.dirname, "sheet.browser-test.ts");
+const entry = resolve(import.meta.dirname, "__fixtures__/sheet.browser.ts");
 
 it.skipIf(!testElectron)(
   "stands where a pull leaves it, stays open when the reader refuses to close it, and tells the reader what closed it",

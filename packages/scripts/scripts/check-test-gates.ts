@@ -54,6 +54,10 @@ const vitestProjects: VitestProject[] = [];
 const packageFiles = gitFiles.filter((file) =>
   regex("^(?:apps|packages)/[^/]+/package\\.json$").test(file),
 );
+const JOURNEY_SCRIPTS: Record<string, string[]> = {
+  "packages/e2e/package.json": ["e2e", "docs-walk", "mobile", "ios-reader"],
+  "apps/obsidian/package.json": ["measure:phone-search"],
+};
 const extensions = ["ts", "mts", "cts", "js", "mjs", "cjs"];
 
 interface ViteConfigApi {
@@ -248,9 +252,9 @@ for (const file of ["package.json", ...packageFiles]) {
       ? [manifest.scripts?.["test:eval-runtime"]]
       : [
           manifest.scripts?.test,
-          ...(file === "packages/e2e/package.json"
-            ? [manifest.scripts?.e2e]
-            : []),
+          ...(JOURNEY_SCRIPTS[file] ?? []).map(
+            (name) => manifest.scripts?.[name],
+          ),
         ];
   for (const command of commands) {
     if (!command) continue;
@@ -260,6 +264,7 @@ for (const file of ["package.json", ...packageFiles]) {
         .split(regex("\\s+"))
         .map((word) => word.replace(regex("^['\"]|['\"]$", "g"), ""));
       const cwd = join(root, dirname(file));
+      if (words[0] === "turbo") continue;
       if (words[0] === "vitest" && words[1] === "run")
         await collectVitest(cwd, words.slice(2));
       else if (words[0] === "node" && words.includes("--test")) {

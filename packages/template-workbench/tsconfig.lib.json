@@ -41,7 +41,6 @@
     "./node_modules",
     "./src/**/*.test.ts",
     "./src/**/*.test.tsx",
-    "./src/**/*.browser-test.ts",
     "./src/**/__fixtures__/**",
     "./src/**/__mocks__/**",
     "./src/core/data-tree/test-records.ts",

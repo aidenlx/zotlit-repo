@@ -58,7 +58,7 @@ if (obsidian.version !== OBSIDIAN_RUNTIME_VERSION)
     `packages/scripts/lib/obsidian-variables.json lists Obsidian ${obsidian.version}, not ${OBSIDIAN_RUNTIME_VERSION}: run node packages/scripts/scripts/obsidian-variables.ts`,
   );
 const inObsidian =
-  /^(?:apps\/(?!zotero\/)|packages\/)[^/]+\/src\/(?!.*(?:__fixtures__|\.(?:browser-)?test\.)).*\.(?:css|tsx?)$/;
+  /^(?:apps\/(?!zotero\/)|packages\/)[^/]+\/src\/(?!.*(?:__fixtures__|\.test\.)).*\.(?:css|tsx?)$/;
 const obsidianSources = tracked
   .filter((file) => inObsidian.test(file))
   .map((path) => ({ path, text: read(path) }));

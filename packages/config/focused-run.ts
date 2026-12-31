@@ -117,12 +117,12 @@ To inspect the app, hold the run with ZOTLIT_E2E_HOLD=1.`,
 };
 export const ANDROID_JOURNEYS: JourneyRunner = {
   command: "pnpm e2e:mobile",
-  instead: 'pnpm e2e:mobile src/mobile/<journey>.mobile.ts -t "<case>"',
+  instead: 'pnpm e2e:mobile src/mobile/<journey>.mobile.e2e.ts -t "<case>"',
 };
 export const IOS_READER_JOURNEYS: JourneyRunner = {
   command: "pnpm --filter @zotlit/e2e ios-reader",
   instead:
-    'pnpm --filter @zotlit/e2e ios-reader src/ios-reader/<area>.ios.ts -t "<case>"',
+    'pnpm --filter @zotlit/e2e ios-reader src/ios-reader/<area>.ios.e2e.ts -t "<case>"',
 };
 
 export interface JourneySelection {

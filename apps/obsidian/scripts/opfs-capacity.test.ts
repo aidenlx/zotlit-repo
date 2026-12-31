@@ -16,7 +16,7 @@ it.skipIf(!testElectron)(
     const result = await runInElectron({
       entry: fileURLToPath(
         new URL(
-          "../../../packages/sqlite/src/opfs-capacity.browser-test.ts",
+          "../../../packages/sqlite/src/__fixtures__/opfs-capacity.browser.ts",
           import.meta.url,
         ),
       ),

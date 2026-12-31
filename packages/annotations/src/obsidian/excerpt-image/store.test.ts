@@ -10,7 +10,7 @@ it.skipIf(!testElectron)(
   "persists and bounds derived images in Chromium IndexedDB",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "store.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/store.browser.ts"),
       name: "excerptStoreTrial",
       marker: "EXCERPT_STORE_RESULT",
     })) as string[];

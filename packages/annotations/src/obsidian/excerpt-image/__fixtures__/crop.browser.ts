@@ -6,11 +6,11 @@ import type { PdfEngine } from "@zotlit/pdf-reader";
 import { TEST_PDFJS_DATA } from "@zotlit/pdf-reader/test/pdfjs-data";
 import type { FixtureExcerptCase } from "@zotlit/scripts/fixture/spec";
 
-import type { ExcerptRequest } from "./contract.ts";
+import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import type {
   ExcerptRendererDiagnosticSnapshot,
   ExcerptRendererLoads,
-} from "./renderer.ts";
+} from "#obsidian/excerpt-image/renderer.ts";
 
 import { layerExcerptFiles } from "#__fixtures__/excerpt-image/files.ts";
 import { ExcerptRendererFixture } from "#__fixtures__/excerpt-image/renderer.ts";

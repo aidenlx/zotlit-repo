@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { SubpathReport } from "./subpath.browser-test.ts";
+import type { SubpathReport } from "./__fixtures__/subpath.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,7 @@ it.skipIf(!testElectron)(
   "reads Obsidian's subpath grammar, lands each target with its highlight, keeps the last navigate before ready, and answers superseded to a navigate that a later navigate interrupts during its destination lookup or its search close",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "subpath.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/subpath.browser.ts"),
       name: "pdfReaderSubpathTrial",
       marker: "PDF_READER_SUBPATH_RESULT",
       plugins: [binaryAssets],

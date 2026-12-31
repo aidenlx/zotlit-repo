@@ -1,4 +1,4 @@
-import { loadSqliteWasm } from "./sqlite-wasm.ts";
+import { loadSqliteWasm } from "#sqlite-wasm.ts";
 
 function failure(run: () => unknown) {
   try {

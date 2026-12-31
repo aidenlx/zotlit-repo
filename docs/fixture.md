@@ -406,7 +406,7 @@ Name a Vault Case on a Paired Run:
 pnpm fixture open --vault-case upgrader
 ```
 
-A Paired Run loads ZotLit once in the `docs` vault to point it at the Fixture, and that load saves a settings file. A walk that teaches the first launch disables ZotLit, deletes `.obsidian/plugins/zotlit/data.json`, and enables ZotLit again, as `connect-zotero-to-obsidian.walk.ts` does; the Device Overrides stay set. Open the case with:
+A Paired Run loads ZotLit once in the `docs` vault to point it at the Fixture, and that load saves a settings file. A walk that teaches the first launch disables ZotLit, deletes `.obsidian/plugins/zotlit/data.json`, and enables ZotLit again, as `connect-zotero-to-obsidian.walk.e2e.ts` does; the Device Overrides stay set. Open the case with:
 
 ```sh
 pnpm fixture open --vault-case docs --local-api

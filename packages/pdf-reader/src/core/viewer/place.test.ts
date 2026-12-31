@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { PlaceReport } from "./place.browser-test.ts";
+import type { PlaceReport } from "./__fixtures__/place.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,7 @@ it.skipIf(!testElectron)(
   "stays at the page of a link that is wider than the pages beside it, also while the pane changes its width, and fits that page",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "place.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/place.browser.ts"),
       name: "pdfReaderPlaceTrial",
       marker: "PDF_READER_PLACE_RESULT",
       plugins: [binaryAssets],

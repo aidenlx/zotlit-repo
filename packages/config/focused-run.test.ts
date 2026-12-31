@@ -97,7 +97,7 @@ it("takes a journey run as focused when it names one file and a case, or is held
 });
 
 it("takes an Android run as focused when it names a journey file and a case, and names its own command", () => {
-  const files = ["src/mobile/query-block.mobile.ts"];
+  const files = ["src/mobile/query-block.mobile.e2e.ts"];
   assert.equal(
     unfocusedJourneyRun(ANDROID_JOURNEYS, { files, testName: /CSV/ }),
     undefined,

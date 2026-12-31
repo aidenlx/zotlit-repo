@@ -15,7 +15,7 @@ export interface FirstPage {
 }
 
 const papers = import.meta.glob<string>(
-  "../../../../scripts/lib/fixture/assets/rougier-2014/rougier-2014.pdf",
+  "../../../../../scripts/lib/fixture/assets/rougier-2014/rougier-2014.pdf",
   { eager: true, query: "?inline", import: "default" },
 );
 

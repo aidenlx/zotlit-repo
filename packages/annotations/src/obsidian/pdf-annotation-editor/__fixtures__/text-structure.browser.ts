@@ -6,7 +6,7 @@ import { TEST_PDFJS_DATA } from "@zotlit/pdf-reader/test/pdfjs-data";
 import { PdfTextStructure } from "@zotlit/pdf-structure";
 import { getDocument } from "@zotlit/pdfjs/lib";
 
-import { readerPageSource } from "./text-structure.ts";
+import { readerPageSource } from "#obsidian/pdf-annotation-editor/text-structure.ts";
 
 declare const __TEXT_STRUCTURE_TRIAL__: {
   readonly pdfs: Readonly<Record<TrialPdf, string>>;
