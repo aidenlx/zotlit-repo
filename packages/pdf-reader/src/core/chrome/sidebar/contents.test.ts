@@ -41,7 +41,7 @@ it.skipIf(!testElectron)(
       takenBack: expect.stringContaining("This PDF has no contents") as string,
       offeredAgain: ROWS,
       closed: true,
-      errors: [],
+      thrown: [],
     });
   },
   150_000,

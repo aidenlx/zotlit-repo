@@ -35,7 +35,7 @@ export interface ContentsReport {
     readonly takenBack: string | null;
     readonly offeredAgain: readonly string[];
     readonly closed: boolean;
-    readonly errors: readonly string[];
+    readonly thrown: readonly string[];
   };
   readonly menu: {
     readonly open: Readonly<Record<string, boolean>>;
@@ -74,8 +74,11 @@ async function openContents(mounted: Mounted): Promise<PdfReader> {
 async function outlineChanges(
   engine: PdfEngine,
 ): Promise<ContentsReport["outlineChanges"]> {
-  const errors: string[] = [];
-  const onError = ({ message }: ErrorEvent) => errors.push(message);
+  const thrown: string[] = [];
+  // The notice of the browser about a ResizeObserver loop has no error.
+  const onError = ({ error, message }: ErrorEvent) => {
+    if (error) thrown.push(message);
+  };
   window.addEventListener("error", onError);
   using mounted = mountAt(engine, PANE);
   const reader = await openContents(mounted);
@@ -119,7 +122,7 @@ async function outlineChanges(
     takenBack,
     offeredAgain,
     closed: partsIn(reader.root, "sidebar").length === 0,
-    errors,
+    thrown,
   };
 }
 
