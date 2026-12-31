@@ -51,6 +51,19 @@ export interface LifetimeReport {
     readonly reports: readonly string[];
   };
   readonly hiddenThumbnails: ThumbnailReport;
+  readonly covered: CoverReport;
+  readonly closedWhileCovered: {
+    readonly open: number;
+    readonly closed: number;
+  };
+}
+
+interface CoverReport {
+  readonly whileCovered: readonly string[];
+  readonly firstDrawn: string | null;
+  readonly pageIndex: number;
+  readonly waitingAfterDraw: readonly string[];
+  readonly observersAfterDraw: number;
 }
 
 interface ThumbnailReport {
@@ -374,6 +387,137 @@ async function thumbnailStopped(
   };
 }
 
+function countObservers(): Disposable & { on(element: Element): number } {
+  const Native = window.IntersectionObserver;
+  const targets = new Map<IntersectionObserver, Element>();
+  window.IntersectionObserver = class extends Native {
+    override observe(target: Element): void {
+      targets.set(this, target);
+      super.observe(target);
+    }
+    override disconnect(): void {
+      targets.delete(this);
+      super.disconnect();
+    }
+  };
+  return {
+    on: (element) =>
+      [...targets.values()].filter((target) => target === element).length,
+    [Symbol.dispose]: () => {
+      window.IntersectionObserver = Native;
+    },
+  };
+}
+
+function visibilityTold(element: HTMLElement): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const observer = new IntersectionObserver(() => {
+    observer.disconnect();
+    requestAnimationFrame(() => resolve());
+  });
+  observer.observe(element);
+  return promise;
+}
+
+/** The layout waits for page 1, and the reader opens at page 3, so `waiting` can come before the layout ends. */
+async function coveredAtLayout(engine: PdfEngine) {
+  const pageOne = Promise.withResolvers<void>();
+  const layout = Promise.withResolvers<void>();
+  const events: string[] = [];
+  const mounted = mountFixture(
+    {
+      load: async (...args) => {
+        const document = await engine.load(...args);
+        const { proxy } = document;
+        const getPage = proxy.getPage.bind(proxy);
+        proxy.getPage = async (number) => {
+          if (number === 1) {
+            proxy.getPage = getPage;
+            cover();
+            layout.resolve();
+            await pageOne.promise;
+          }
+          return getPage(number);
+        };
+        return document;
+      },
+      [Symbol.dispose]: () => {},
+    },
+    {
+      source: fixtureSource("pdf-reader/navigation.pdf"),
+      subpath: "#page=3",
+    },
+  );
+  const { reader, element } = mounted;
+  const cover = () => {
+    element.style.display = "none";
+  };
+  reader.on("waiting", ({ pageIndex }) => events.push(`waiting ${pageIndex}`));
+  reader.on("page-rendered", ({ page }) =>
+    events.push(`drawn ${page.pageIndex}`),
+  );
+  await within("the layout", layout.promise);
+  return {
+    mounted,
+    events,
+    cover,
+    show: () => {
+      element.style.display = "";
+    },
+    layOut: () => pageOne.resolve(),
+  };
+}
+
+async function coveredBeforeFirstDraw(engine: PdfEngine): Promise<CoverReport> {
+  using observers = countObservers();
+  const { mounted, events, cover, show, layOut } =
+    await coveredAtLayout(engine);
+  using _mounted = mounted;
+  const { reader, element } = mounted;
+  const waits = () => answered(nextEvent(reader, "waiting"), () => "waiting");
+  await waits();
+  show();
+  await visibilityTold(element);
+  const again = waits();
+  cover();
+  await again;
+  const ready = reader.whenReady();
+  layOut();
+  await within("the layout under the cover", ready);
+  const whileCovered = [...events];
+  const drawn = nextEvent(reader, "page-rendered");
+  show();
+  await answered(drawn, () => "drawn");
+  await within("settled", reader.settled());
+  const observersAfterDraw = observers.on(reader.root);
+  const beforeLastCover = events.length;
+  cover();
+  await visibilityTold(element);
+  await frame();
+  return {
+    whileCovered,
+    firstDrawn: events[whileCovered.length] ?? null,
+    pageIndex: reader.state.get().pageIndex,
+    waitingAfterDraw: events
+      .slice(beforeLastCover)
+      .filter((event) => event.startsWith("waiting")),
+    observersAfterDraw,
+  };
+}
+
+async function closedWhileCovered(
+  engine: PdfEngine,
+): Promise<LifetimeReport["closedWhileCovered"]> {
+  using observers = countObservers();
+  const { mounted } = await coveredAtLayout(engine);
+  const { reader } = mounted;
+  await answered(nextEvent(reader, "waiting"), () => "waiting");
+  const open = observers.on(reader.root);
+  mounted[Symbol.dispose]();
+  await frame();
+  return { open, closed: observers.on(reader.root) };
+}
+
 export async function run(): Promise<LifetimeReport> {
   installStyles();
   using engine = testEngine();
@@ -393,5 +537,7 @@ export async function run(): Promise<LifetimeReport> {
     hiddenThumbnails: await thumbnailStopped(engine, (reader) =>
       reader.set({ sidebar: { panel: "outline" } }),
     ),
+    covered: await coveredBeforeFirstDraw(engine),
+    closedWhileCovered: await closedWhileCovered(engine),
   };
 }

@@ -36,7 +36,7 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
-  "answers the waiters of a document that becomes ready, fails, is disposed or reloads, records its open and close at debug, disposes a document that loads just before a reload, stops the load, a render wait and the annotation popup of a document that reloads during them, and cancels the render of a thumbnail that hides and starts no render for the thumbnails that hide with it",
+  "answers the waiters of a document that becomes ready, fails, is disposed or reloads, records its open and close at debug, disposes a document that loads just before a reload, stops the load, a render wait and the annotation popup of a document that reloads during them, and cancels the render of a thumbnail that hides and starts no render for the thumbnails that hide with it, and tells each time that it holds the first page of a document that is covered before it draws one, but not after it drew one or closed",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "lifetime.browser-test.ts"),
@@ -97,6 +97,14 @@ it.skipIf(!testElectron)(
     );
     expect(report.hiddenThumbnails.painted).toBe(0);
     expect(report.hiddenThumbnails.scales.map(Number.isFinite)).toEqual([true]);
+    expect(report.covered).toEqual({
+      whileCovered: ["waiting 2", "waiting 2"],
+      firstDrawn: "drawn 2",
+      pageIndex: 2,
+      waitingAfterDraw: [],
+      observersAfterDraw: 0,
+    });
+    expect(report.closedWhileCovered).toEqual({ open: 1, closed: 0 });
   },
   120_000,
 );
