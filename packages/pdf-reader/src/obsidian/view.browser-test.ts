@@ -10,9 +10,12 @@ import type { WorkspaceLeaf } from "obsidian";
 import type { SourceResolver } from "@zotlit/reader-api";
 
 import { initialReaderState } from "#/core/state/atoms.ts";
-import { sourceViewCreator } from "#/obsidian/source-view.ts";
+import {
+  LOADING_SHOWN_AFTER_MS,
+  sourceViewCreator,
+} from "#/obsidian/source-view.ts";
 import { viewCreator } from "#/obsidian/view.ts";
-import { within } from "#test/reader.ts";
+import { observeFor, within } from "#test/reader.ts";
 import { recordWaiter } from "#test/records.ts";
 
 export interface ViewStateReport {
@@ -672,25 +675,16 @@ function cardShot(view: { readonly contentEl: HTMLElement }): CardShot {
   return { phase: card.dataset.phase ?? null, visible: card.isShown() };
 }
 
-function cardShown(view: { readonly contentEl: HTMLElement }): Promise<void> {
-  const card = statusCard(view);
-  const { promise, resolve } = Promise.withResolvers<void>();
-  const observer = new MutationObserver(() => {
-    if (card.isShown()) resolve();
-  });
-  observer.observe(card, { attributeFilter: ["style"] });
-  return within("the loading card", promise).finally(() =>
-    observer.disconnect(),
-  );
-}
-
 async function loading(): Promise<LoadingReport> {
   const slow = restoreHarness({ draws: false });
   const answer = Promise.withResolvers<DocumentSource>();
   slow.addResolver({ owner: "cloud", resolve: () => answer.promise });
   const slowView = (await slow.open({ source: SAVED })).view;
   const opened = cardShot(slowView);
-  await cardShown(slowView);
+  await observeFor(
+    LOADING_SHOWN_AFTER_MS,
+    "the view shows its loading card after its delay",
+  );
   const waited = cardShot(slowView);
   const slowStep = slow.step("answered");
   answer.resolve(ownedSource("paper.pdf"));

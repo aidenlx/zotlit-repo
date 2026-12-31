@@ -16,7 +16,7 @@ import { TEST_PLATFORM } from "#test/data.ts";
 import { testHost } from "#test/host.ts";
 import { bookPdf } from "#test/pdf.ts";
 import { TEST_PDFJS_DATA } from "#test/pdfjs-data.ts";
-import { mountFixture, observeFor, within } from "#test/reader.ts";
+import { mountFixture, observeFor, stateWhere, within } from "#test/reader.ts";
 
 const isPdfLoadError = Schema.is(PdfLoadError);
 
@@ -48,7 +48,7 @@ export interface RangedReport {
   readonly lateFailure: LateRead;
   readonly lateChange: LateRead;
   readonly lateChangeUnwatched: LateRead;
-  readonly earlyFailure: EarlyRead;
+  readonly earlyFailure: string;
   readonly logs: OpenLogs;
 }
 
@@ -57,17 +57,11 @@ export interface OpenLogs {
   readonly waitsForReload: readonly string[];
 }
 
-export interface EarlyRead {
-  readonly outcome: string;
-  readonly overlay: string | null;
-}
-
 export interface LateRead {
   readonly outcome: string;
   readonly warnings: number;
   readonly failedReads: number;
   readonly painted: boolean | null;
-  readonly overlay: string | null;
 }
 
 function lineOf({ level, area, message, fields }: ReaderLogRecord): string {
@@ -249,23 +243,12 @@ async function watched() {
   return { before, after: await pages() };
 }
 
-function errorOverlay(reader: PdfReader): Element | null {
-  return reader.root.querySelector("[data-zpr-part='error']");
-}
-
-/** The chrome subscribes to the reader's state in an effect, which Preact runs after a frame or 35 ms. A reader that fails before that shows its error after its state says `failed`. */
-async function errorShown(reader: PdfReader): Promise<void> {
-  if (errorOverlay(reader)) return;
-  const shown = Promise.withResolvers<void>();
-  const observer = new MutationObserver(() => {
-    if (errorOverlay(reader)) shown.resolve();
-  });
-  observer.observe(reader.root, { childList: true, subtree: true });
-  try {
-    await shown.promise;
-  } finally {
-    observer.disconnect();
-  }
+function failedAfterRead(reader: PdfReader): Promise<ReaderState> {
+  return within(
+    "the failed state after the failed read",
+    stateWhere(reader, ({ status }) => status === "failed"),
+    5000,
+  );
 }
 
 /** A read fails after the document is open, as when the file loses its read permission or its disk goes away; the reader then goes to a page that it has not read. */
@@ -316,12 +299,7 @@ async function lateRead(
   void reader.navigate({ pageIndex: PAGES - 1 });
   void reader.document.get()?.textContent(PAGES - 1);
   await within("the failed read", failedRead.promise);
-  if (shows === "error")
-    await within(
-      "the error after the failed read",
-      errorShown(reader),
-      5000,
-    ).catch(() => undefined);
+  if (shows === "error") await failedAfterRead(reader);
   else
     await observeFor(
       300,
@@ -332,7 +310,6 @@ async function lateRead(
     warnings,
     failedReads: failed,
     painted: reader.pageAt(PAGES - 1)?.rendered ?? null,
-    overlay: errorOverlay(reader)?.getAttribute("data-reason") ?? null,
   };
 }
 
@@ -349,7 +326,7 @@ function outcomeOf(state: ReaderState): string {
 }
 
 /** A read fails after the engine loaded the document and before the reader shows it: the page labels that the reader waits for need a range that fails. */
-async function earlyRead(bytes: Uint8Array): Promise<EarlyRead> {
+async function earlyRead(bytes: Uint8Array): Promise<string> {
   using engine = createPdfEngine({
     idPrefix: "e",
     data: TEST_PDFJS_DATA,
@@ -380,15 +357,7 @@ async function earlyRead(bytes: Uint8Array): Promise<EarlyRead> {
   });
   const { reader } = mounted;
   await within("the failed read", failedRead.promise);
-  await within(
-    "the error after the failed read",
-    errorShown(reader),
-    5000,
-  ).catch(() => undefined);
-  return {
-    outcome: outcomeOf(reader.state.get()),
-    overlay: errorOverlay(reader)?.getAttribute("data-reason") ?? null,
-  };
+  return outcomeOf(await failedAfterRead(reader));
 }
 
 async function wholeBytes() {

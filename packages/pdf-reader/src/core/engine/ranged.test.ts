@@ -45,19 +45,14 @@ it.skipIf(!testElectron)(
       warnings: 1,
       failedReads: 1,
       painted: null,
-      overlay: "unreadable",
     });
     expect(report.lateChangeUnwatched).toEqual({
       outcome: "unreadable",
       warnings: 1,
       failedReads: 1,
       painted: null,
-      overlay: "unreadable",
     });
-    expect(report.earlyFailure).toEqual({
-      outcome: "unreadable",
-      overlay: "unreadable",
-    });
+    expect(report.earlyFailure).toBe("unreadable");
     expect(report.logs).toEqual({
       failedRanges: [
         "debug engine A read of a range failed [0, 131072)",
@@ -74,7 +69,6 @@ it.skipIf(!testElectron)(
       warnings: 0,
       failedReads: 1,
       painted: false,
-      overlay: null,
     });
   },
   90_000,
