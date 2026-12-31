@@ -45,13 +45,14 @@ const FIGURE = {
   newTitle: "Dune vegetation survey, revised",
 };
 const FIGURES = { id: "fIgUrEsPrOf3", name: "Figures" };
-const desktopImagePath = (annotation: string) =>
+const desktopImageName = (annotation: string) =>
   `zotlit-excerpt-${createHash("sha256")
     .update(JSON.stringify(["zotero", "user", FIGURE.pdf, annotation]))
     .digest("hex")}-${"a".repeat(64)}.png`;
-const IMAGE_NOT_SYNCED = desktopImagePath(FIGURE.annotationNotSynced);
+const IMAGE_NOT_SYNCED = desktopImageName(FIGURE.annotationNotSynced);
+const DESKTOP_IMAGE_NAME = desktopImageName(FIGURE.annotation);
 const DESKTOP_IMAGE = {
-  path: desktopImagePath(FIGURE.annotation),
+  path: `assets/${DESKTOP_IMAGE_NAME}`,
   base64:
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
 };
@@ -80,7 +81,7 @@ zotlit-profile: ${FIGURES.name} (${FIGURES.id})
 
 %%zt-managed%%
 Figures of ${FIGURE.title}
-![[${DESKTOP_IMAGE.path}]]
+![[${DESKTOP_IMAGE_NAME}]]
 ![[${IMAGE_NOT_SYNCED}]]
 
 %%/zt-managed%%
@@ -373,6 +374,7 @@ describe("Literature notes on Android", () => {
     await inObsidian(
       async ({ app }, { path, note, profile, image }) => {
         await app.vault.create("templates/zotlit-profile.figures.md", profile);
+        await app.vault.createFolder("assets");
         await app.vault.createBinary(
           image.path,
           Uint8Array.from(atob(image.base64), (byte) => byte.charCodeAt(0))
@@ -421,7 +423,7 @@ describe("Literature notes on Android", () => {
     await capture("updated");
     expect(updated).toContain(`title: ${FIGURE.newTitle}\n`);
     expect(updated).toContain(
-      `![[${DESKTOP_IMAGE.path}]]\n![[${IMAGE_NOT_SYNCED}]]\n`,
+      `![[${DESKTOP_IMAGE_NAME}]]\n![[${IMAGE_NOT_SYNCED}]]\n`,
     );
     expect(updated).toContain("# My heading\n");
     expect(updated).toContain(OWN_WORDS);
