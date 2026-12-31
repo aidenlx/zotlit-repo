@@ -16,6 +16,7 @@ import type { ProjectionJson } from "@zotlit/item-query";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { isoDateText } from "@zotlit/obsidian-kit/date-text.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { tapTooltip } from "@zotlit/obsidian-kit/tap-tooltip.ts";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -504,7 +505,8 @@ export function VaultEditCell(props: VaultCellProps) {
             REST(),
             type === "number" && "zt:justify-end",
             checkbox && value.note && "zt:justify-center",
-            managed && "zt:group-hover/vault:pe-4",
+            managed &&
+              "zt:group-hover/vault:pe-4 zt:[.is-mobile_&]:pe-[calc(var(--icon-xs)+var(--size-4-3))]",
             editing && "zt:invisible",
           )}
           aria-hidden={editing || undefined}
@@ -534,8 +536,9 @@ export function VaultEditCell(props: VaultCellProps) {
         {managed && (
           <span
             data-query-vault-managed=""
-            className="zt:invisible zt:absolute zt:inset-y-0 zt:end-0 zt:flex zt:items-center zt:px-2 zt:text-(--text-faint) zt:group-hover/vault:visible"
+            className="zt:invisible zt:absolute zt:inset-y-0 zt:end-0 zt:flex zt:items-center zt:px-2 zt:text-(--text-faint) zt:group-hover/vault:visible zt:[.is-mobile_&]:visible"
             {...tooltipAttrs(m.query_view_vault_managed())}
+            {...tapTooltip(m.query_view_vault_managed())}
           >
             <Icon name="lock" size="xs" />
           </span>

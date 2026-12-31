@@ -130,7 +130,7 @@ export function TagSelector({ tree }: { tree: LibraryTree }) {
           </div>
         )}
       </div>
-      <div className="zt:flex zt:max-h-56 zt:flex-wrap zt:content-start zt:gap-(--size-2-2) zt:overflow-y-auto zt:p-(--size-2-1) zt:px-(--size-4-2)">
+      <div className="zt:flex zt:max-h-56 zt:flex-wrap zt:content-start zt:gap-(--size-2-2) zt:tablet:gap-(--zt-chip-gap) zt:overflow-y-auto zt:p-(--size-2-1) zt:px-(--size-4-2)">
         {shown.map((name, index) => (
           <div
             key={name}
@@ -152,7 +152,7 @@ export function TagSelector({ tree }: { tree: LibraryTree }) {
         {chips !== null && chips.more > 0 && (
           <TextAction
             data-library-tags-more=""
-            className="zt:px-(--size-2-2) zt:py-(--size-2-1) zt:text-(length:--font-ui-smaller) zt:group-data-mobile/root:min-h-(--touch-size-xs)"
+            className="zt:px-(--size-2-2) zt:py-(--size-2-1) zt:text-(length:--font-ui-smaller) zt:group-data-mobile/root:min-h-(--touch-size-xs) zt:tablet:min-h-(--zt-chip-height)"
             onActivate={() => setLimit(limit + TAG_PAGE)}
           >
             {m.library_view_tags_more({ count: chips.more })}

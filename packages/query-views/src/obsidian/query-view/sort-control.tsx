@@ -14,6 +14,7 @@ import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { Select } from "@zotlit/obsidian-kit/components/select.tsx";
 import type { SelectOption } from "@zotlit/obsidian-kit/components/select.tsx";
+import { TOUCH_BOX_NARROW } from "@zotlit/obsidian-kit/touch.ts";
 import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -134,7 +135,7 @@ export function RemoveButton({
   return (
     <button
       type="button"
-      className={cn(iconButton(), "zt:shrink-0")}
+      className={cn(iconButton(), TOUCH_BOX_NARROW(), "zt:shrink-0")}
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
@@ -166,7 +167,10 @@ function EmptySortRow({
   return (
     <div className={sortRowsClass()}>
       <div data-sort-empty="" className={sortRowClass()}>
-        <span aria-hidden="true" className="zt:opacity-50">
+        <span
+          aria-hidden="true"
+          className="zt:flex zt:shrink-0 zt:justify-center zt:opacity-50 zt:tablet:min-w-(--touch-size-xs)"
+        >
           <GripIcon />
         </span>
         <JoinedSelects

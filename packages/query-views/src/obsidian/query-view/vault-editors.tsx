@@ -854,7 +854,7 @@ function ListEditor({
           <span
             role="button"
             data-query-vault-chip-remove=""
-            className="zt:flex zt:shrink-0 zt:cursor-(--cursor) zt:text-(--text-faint) zt:hover:text-(--text-normal)"
+            className="zt:flex zt:shrink-0 zt:cursor-(--cursor) zt:text-(--text-faint) zt:hover:text-(--text-normal) zt:tablet:relative zt:tablet:-me-(--size-2-2) zt:tablet:min-w-(--touch-size-xs) zt:tablet:justify-center zt:tablet:after:absolute zt:tablet:after:inset-x-0 zt:tablet:after:inset-y-[min(0px,calc((100%-var(--bases-table-row-height))/2))] zt:tablet:after:content-['']"
             {...tooltipAttrs(m.query_view_vault_remove_item({ item }))}
             onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => {

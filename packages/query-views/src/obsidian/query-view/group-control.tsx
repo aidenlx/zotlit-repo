@@ -198,7 +198,12 @@ function GroupNamesSection({
   const [open, setOpen] = useState(false);
   return (
     <PopoverSection data-group-names="">
-      <Disclosure variant="heading" open={open} onOpenChange={setOpen}>
+      <Disclosure
+        variant="heading"
+        open={open}
+        onOpenChange={setOpen}
+        className="zt:tablet:min-h-(--zt-popover-row-height) zt:tablet:items-center"
+      >
         {m.query_view_group_names()}
       </Disclosure>
       {open &&
@@ -284,7 +289,7 @@ function ManualOrder({
               data-group-row={group.value ?? ""}
               {...row}
               className={cn(
-                "zt:flex zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-sm zt:text-foreground zt:[corner-shape:var(--corner-shape)] zt:hover:bg-muted",
+                "zt:flex zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-sm zt:text-foreground zt:[corner-shape:var(--corner-shape)] zt:hover:bg-muted zt:tablet:min-h-(--zt-popover-row-height) zt:tablet:py-0",
                 row.className,
               )}
             >

@@ -39,7 +39,7 @@ export function ColumnPropertyPopover({
       <Chooser.Popup
         anchor={anchor}
         handle={popup}
-        className="zt:[max-height:min(--spacing(120),calc(100vh_-_--spacing(2)))] zt:min-w-60"
+        className="zt:[max-height:var(--zt-popover-max-height)] zt:min-w-60"
         data-query-column-popover=""
       >
         <Chooser.Page>

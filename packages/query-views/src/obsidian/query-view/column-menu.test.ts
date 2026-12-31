@@ -19,6 +19,7 @@ const BASE: ColumnMenuInput = {
   count: 3,
   rtl: false,
   sized: false,
+  touch: false,
   can: ALL,
   sortable: true,
   sort: [],
@@ -65,6 +66,18 @@ describe("columnMenuEntries", () => {
       "move-right (disabled)",
       "reset-width",
     ]);
+  });
+
+  it("leads to the resize handle only on a touch screen, and where the host saves a width", () => {
+    expect(read({ touch: true })[1]).toEqual([
+      "move-left",
+      "move-right",
+      "resize",
+      "reset-width (disabled)",
+    ]);
+    expect(
+      read({ touch: true, can: { ...ALL, columnWidth: false } })[1],
+    ).toEqual(["move-left", "move-right"]);
   });
 
   it("disables the sorts of a column ZotLit Query cannot sort by, but still clears a sort it holds", () => {

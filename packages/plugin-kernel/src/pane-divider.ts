@@ -7,17 +7,18 @@ export const paneDivider = cva(
     "zt:transition-[background-color,border-color,opacity] zt:duration-200 zt:ease-divider",
     "zt:hover:border-(--divider-color-hover) zt:hover:bg-(--divider-color-hover)",
     "zt:focus-visible:border-(--divider-color-hover) zt:focus-visible:bg-(--divider-color-hover)",
+    "zt:tablet:after:absolute zt:tablet:after:content-['']",
     "zt:[&.is-active:not(:hover),&[data-dragging]:not(:hover)]:border-(--color-accent) zt:[&.is-active:not(:hover),&[data-dragging]:not(:hover)]:bg-(--color-accent)",
   ],
   {
     variants: {
       edge: {
         start:
-          "zt:w-(--divider-width-hover) zt:cursor-col-resize zt:border-s-(length:--divider-width)",
-        end: "zt:w-(--divider-width-hover) zt:cursor-col-resize zt:border-e-(length:--divider-width)",
-        top: "zt:h-(--divider-width-hover) zt:cursor-row-resize zt:border-t-(length:--divider-width)",
+          "zt:tablet:after:-inset-x-3 zt:tablet:after:inset-y-0 zt:w-(--divider-width-hover) zt:cursor-col-resize zt:border-s-(length:--divider-width)",
+        end: "zt:tablet:after:-inset-x-3 zt:tablet:after:inset-y-0 zt:w-(--divider-width-hover) zt:cursor-col-resize zt:border-e-(length:--divider-width)",
+        top: "zt:tablet:after:inset-x-0 zt:tablet:after:-inset-y-3 zt:h-(--divider-width-hover) zt:cursor-row-resize zt:border-t-(length:--divider-width)",
         bottom:
-          "zt:h-(--divider-width-hover) zt:cursor-row-resize zt:border-b-(length:--divider-width)",
+          "zt:tablet:after:inset-x-0 zt:tablet:after:-inset-y-3 zt:h-(--divider-width-hover) zt:cursor-row-resize zt:border-b-(length:--divider-width)",
       },
       flow: {
         overlay: "zt:absolute",

@@ -20,6 +20,7 @@ import {
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { phoneStore } from "@zotlit/obsidian-kit/phone-store.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
+import { keepFocusAboveKeyboard } from "@zotlit/obsidian-kit/sheet-host.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -730,6 +731,7 @@ export class LibraryView extends ItemView {
         this.#cardHeight?.apply();
       }),
     );
+    this.tree.register(keepFocusAboveKeyboard(treeEl));
     return {
       pane: treePane,
       el: treeEl,

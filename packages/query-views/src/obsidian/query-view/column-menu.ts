@@ -16,6 +16,7 @@ export type ColumnMenuAction =
   | "group"
   | "move-left"
   | "move-right"
+  | "resize"
   | "reset-width"
   | "sort-asc"
   | "sort-desc"
@@ -36,6 +37,7 @@ export interface ColumnMenuInput {
   readonly count: number;
   readonly rtl: boolean;
   readonly sized: boolean;
+  readonly touch: boolean;
   readonly can: Pick<
     QueryViewCapabilities,
     "properties" | "group" | "columnWidth" | "propertyPages"
@@ -44,15 +46,6 @@ export interface ColumnMenuInput {
   readonly sort: readonly QueryFileSort[];
   readonly groupBy: QueryFileSort | undefined;
   readonly grouping: string | null;
-}
-
-export function columnHeaderGestures(mobile: boolean): {
-  click: "menu" | "sort";
-  contextMenu: "menu" | null;
-} {
-  return mobile
-    ? { click: "menu", contextMenu: null }
-    : { click: "sort", contextMenu: "menu" };
 }
 
 const SORT_DIRECTION = {
@@ -109,6 +102,7 @@ export function columnMenuEdit({
       return {
         sort: headerSort(view.sort ?? [], path, SORT_DIRECTION[action]),
       };
+    case "resize":
     case "edit-property":
     case "edit-formula":
       return null;
@@ -134,6 +128,7 @@ export function columnMenuEntries(input: ColumnMenuInput): ColumnMenuEntry[][] {
     [
       { action: "move-left", disabled: rtl ? atEnd : atStart },
       { action: "move-right", disabled: rtl ? atStart : atEnd },
+      can.columnWidth && input.touch && { action: "resize" },
       can.columnWidth && { action: "reset-width", disabled: !input.sized },
     ],
     [

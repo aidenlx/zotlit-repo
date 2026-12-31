@@ -10,7 +10,9 @@ import {
 } from "@zotlit/annotations/obsidian/annot-view/store.ts";
 import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { tapTooltip } from "@zotlit/obsidian-kit/tap-tooltip.ts";
+import { TOUCH_MARK } from "@zotlit/obsidian-kit/touch.ts";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import type { FoldedText } from "@zotlit/shared/search-fold";
 import { searchFold } from "@zotlit/shared/search-fold";
 
@@ -221,9 +223,13 @@ function CellContentPart({ model }: { model: CellContentModel }) {
     return (
       <span
         role="img"
-        className="zt:inline-flex zt:items-center zt:align-middle zt:text-(--text-error)"
+        className={cn(
+          "zt:inline-flex zt:items-center zt:align-middle zt:text-(--text-error)",
+          TOUCH_MARK(),
+        )}
         data-query-error={model.code}
         {...tooltipAttrs(model.message)}
+        {...tapTooltip(model.message)}
       >
         <Icon name="alert-triangle" size="xs" />
       </span>

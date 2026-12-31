@@ -125,10 +125,14 @@ const filterRow = lazyClasses(() =>
   ),
 );
 const filterLook = lazyClasses((): MatchLook => ({
-  button: ghostButton()({ variant: "toolbar" }),
+  button: cn(
+    ghostButton()({ variant: "toolbar" }),
+    "zt:tablet:min-h-(--zt-popover-row-height)",
+  ),
   fieldset: cn(
     "zt:@container/filter zt:m-0 zt:flex zt:min-w-0 zt:flex-col zt:border-0 zt:p-0 zt:text-sm",
     "zt:[--icon-size:var(--icon-s)] zt:[--icon-stroke:var(--icon-s-stroke-width)]",
+    "zt:tablet:[&_.clickable-icon]:min-h-(--touch-size-m) zt:tablet:[&_.clickable-icon]:min-w-9",
   ),
   group: cn(
     "zt:flex zt:w-full zt:min-w-0 zt:flex-col zt:gap-(--size-2-3)",
@@ -145,7 +149,10 @@ const filterLook = lazyClasses((): MatchLook => ({
     "zt:m-0 zt:flex zt:list-none zt:flex-col zt:gap-(--size-2-3) zt:p-0",
   ),
   row: filterRow(),
-  handle: matchRowHandle(),
+  handle: cn(
+    matchRowHandle(),
+    "zt:tablet:min-w-(--touch-size-xs) zt:tablet:justify-center zt:tablet:opacity-100",
+  ),
   conjunction: cn(
     "zt:flex zt:min-h-(--input-height) zt:items-center zt:justify-end zt:text-end zt:text-sm zt:[overflow-wrap:anywhere]",
     "zt:@max-sm/filter:min-h-0 zt:@max-sm/filter:justify-start zt:@max-sm/filter:text-start",
