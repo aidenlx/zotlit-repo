@@ -10,6 +10,7 @@ import {
   SAMPLE_ITEMS,
 } from "#core/render/index.ts";
 import { ANNOTATION_LIST_PROFILE_SOURCE } from "#core/render/test-profiles.ts";
+import { workbenchDiagnoses } from "#obsidian/workbench-ui/problems.ts";
 
 const render = livePreview();
 
@@ -226,6 +227,30 @@ describe("a Profile over the Sample Items", () => {
     ).diagnostics[0]!;
     expect(several.engine).toEqual(single.engine);
     expect(several.callSite).toBeUndefined();
+  });
+
+  it("keeps a selected problem after an edit above the failing call", async () => {
+    const call = "{% render 'venue-line' %}";
+    const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
+      "filename:",
+      [
+        "partials:",
+        "  - name: venue-line",
+        "    language: liquid",
+        "    source: '{{ zt.title | pandoc_cite }}'",
+        "filename:",
+      ].join("\n"),
+    ).replace("# {{ zt.title }}", call);
+    const edited = source.replace(call, `A new line.\n${call}`);
+    const before = await render(source, SAMPLE_ITEMS[0]!);
+    const after = await render(edited, SAMPLE_ITEMS[0]!);
+    expect(before.diagnostics[0]!.callSite?.from).toBe(source.indexOf(call));
+    expect(after.diagnostics[0]!.callSite?.from).toBe(edited.indexOf(call));
+
+    const [selected] = workbenchDiagnoses([], before.diagnostics);
+    expect(
+      workbenchDiagnoses([], after.diagnostics).map(({ id }) => id),
+    ).toEqual([selected!.id]);
   });
 
   it("keeps the note preview when a broken format is never called", async () => {
