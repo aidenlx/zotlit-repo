@@ -2,7 +2,6 @@ import type { PopupQuestion } from "#obsidian/annotation-repository/notices.ts";
 import { Effect } from "effect";
 import type { HoverParent } from "obsidian";
 import type { ReactNode } from "react";
-import { createElement, Fragment } from "react";
 
 import { keyboardHeight } from "@zotlit/obsidian-kit/keyboard-height.ts";
 import { hasActiveMenu } from "@zotlit/obsidian-kit/menu.ts";
@@ -15,10 +14,10 @@ import { windowOf } from "@zotlit/ui/window-of.ts";
 
 import type { PopupVariantKind } from "./mark-popup-plan.ts";
 import {
-  planCover,
-  planFieldScroll,
+  holdRefreshWhileCovered,
+  scrollOncePerField,
   planPopup,
-  popupContentKey,
+  keyContentByMark,
   popupVariantOf,
 } from "./mark-popup-plan.ts";
 import type { PopupAnchor, Span } from "./mark-popup.tsx";
@@ -54,8 +53,8 @@ export class MarkPopupHost implements Disposable {
   readonly #deps;
   readonly #surfaces = new DisposableStack();
   #popup: MarkPopup | null = null;
-  #changedWhileCovered = false;
-  #scrolledFor: string | null = null;
+  readonly #refreshes = holdRefreshWhileCovered();
+  readonly #scrollsToField = scrollOncePerField();
 
   constructor(deps: MarkPopupHostDeps) {
     this.#deps = deps;
@@ -119,14 +118,12 @@ export class MarkPopupHost implements Disposable {
     const popup = this.#popup;
     const keyboard = keyboardHeight(doc());
     const pages = pagesEl();
-    const { scrolls, scrolledFor } = planFieldScroll(state, {
+    const scrolls = this.#scrollsToField(state, {
       isOpen: popup !== null,
       keyboard,
       pagesBottom: () => pages?.getBoundingClientRect().bottom ?? null,
-      scrolledFor: this.#scrolledFor,
       viewHeight: pages ? windowOf(pages).innerHeight : 0,
     });
-    this.#scrolledFor = scrolledFor;
     if (!scrolls || !popup || !pages || drawsNoPopup(state.floating)) return;
     const text = variants[state.floating.kind].text();
     if (text) {
@@ -160,11 +157,7 @@ export class MarkPopupHost implements Disposable {
     if (!variant && !this.#popup) return;
     const covered = !this.#deps.shown();
     this.#popup?.hoverEl.toggleAttribute("data-zt-covered", covered);
-    const { refresh, waits } = planCover(this.#changedWhileCovered, {
-      covered,
-      refresh: options.refresh,
-    });
-    this.#changedWhileCovered = waits;
+    const refresh = this.#refreshes({ covered, refresh: options.refresh });
     if (covered) return;
     const plan = planPopup(state, {
       anchor: variant?.anchor() ?? null,
@@ -216,7 +209,7 @@ export class MarkPopupHost implements Disposable {
     if (drawsNoPopup(floating)) return undefined;
     const view = this.#deps.variants[floating.kind].render(content);
     if (view === undefined) return undefined;
-    return createElement(Fragment, { key: popupContentKey(state) }, view);
+    return keyContentByMark(state, view);
   }
 
   #hide(): void {

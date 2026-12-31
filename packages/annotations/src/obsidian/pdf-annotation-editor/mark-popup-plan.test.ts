@@ -4,10 +4,10 @@ import { expect, it } from "vitest";
 import type { SelectedText } from "@zotlit/pdf-structure";
 
 import {
-  planCover,
-  planFieldScroll,
+  holdRefreshWhileCovered,
+  scrollOncePerField,
   planPopup,
-  popupContentKey,
+  keyContentByMark,
   popupVariantOf,
 } from "./mark-popup-plan.ts";
 import type { Transition } from "./reader-surface-state.ts";
@@ -93,15 +93,12 @@ it("opens at the anchor, follows it, and hides once the anchor left the view", (
 });
 
 it("draws a change that came while another tab covered the PDF once, when the PDF is back", () => {
-  const covered = planCover(false, { covered: true, refresh: true });
-  expect(covered.refresh).toBe(false);
+  const refreshes = holdRefreshWhileCovered();
+  expect(refreshes({ covered: true, refresh: true })).toBe(false);
+  expect(refreshes({ covered: true, refresh: false })).toBe(false);
 
-  const scrolled = planCover(covered.waits, { covered: true, refresh: false });
-  const back = planCover(scrolled.waits, { covered: false, refresh: false });
-  expect(back.refresh).toBe(true);
-  expect(
-    planCover(back.waits, { covered: false, refresh: false }).refresh,
-  ).toBe(false);
+  expect(refreshes({ covered: false, refresh: false })).toBe(true);
+  expect(refreshes({ covered: false, refresh: false })).toBe(false);
 });
 
 it("keeps an open field while the keyboard of a phone covers its mark, and hides it once the keyboard closes", () => {
@@ -144,40 +141,30 @@ it("hides the popup of a new highlight while its selection is adjusted, also wit
 });
 
 it("starts the next new highlight with empty fields, and keeps the fields of the one that is typed in", () => {
-  const first = popupContentKey(after(capture()));
-  expect(
-    popupContentKey(after(capture(), setCommenting(true), typeComment("a"))),
-  ).toBe(first);
-  expect(popupContentKey(after(capture("NEWMARK3")))).not.toBe(first);
-  expect(popupContentKey(after(selectMark("WORD2222")))).not.toBe(first);
+  const keyOf = (...steps: readonly Transition[]) =>
+    keyContentByMark(after(...steps), null).key;
+  const first = keyOf(capture());
+  expect(keyOf(capture(), setCommenting(true), typeComment("a"))).toBe(first);
+  expect(keyOf(capture("NEWMARK3"))).not.toBe(first);
+  expect(keyOf(selectMark("WORD2222"))).not.toBe(first);
 });
 
 it("scrolls one time to the text of an open field, once the pages end above the keyboard", () => {
   const commenting = after(selectMark("WORD2222"), setCommenting(true));
+  const tagging = after(selectMark("WORD2222"), setTagging(true));
   const view = {
     isOpen: true,
     keyboard: 263,
     pagesBottom: () => 537,
-    scrolledFor: null,
     viewHeight: 800,
   };
+  const scrolls = scrollOncePerField();
 
-  expect(
-    planFieldScroll(commenting, { ...view, pagesBottom: () => 800 }),
-  ).toEqual({ scrolls: false, scrolledFor: null });
-  const { scrolls, scrolledFor } = planFieldScroll(commenting, view);
-  expect(scrolls).toBe(true);
-  expect(planFieldScroll(commenting, { ...view, scrolledFor })).toEqual({
-    scrolls: false,
-    scrolledFor,
-  });
-  expect(
-    planFieldScroll(after(selectMark("WORD2222"), setTagging(true)), {
-      ...view,
-      scrolledFor,
-    }).scrolls,
-  ).toBe(true);
-  expect(
-    planFieldScroll(commenting, { ...view, keyboard: 0, scrolledFor }),
-  ).toEqual({ scrolls: false, scrolledFor: null });
+  expect(scrolls(commenting, { ...view, pagesBottom: () => 800 })).toBe(false);
+  expect(scrolls(commenting, view)).toBe(true);
+  expect(scrolls(commenting, view)).toBe(false);
+  expect(scrolls(tagging, view)).toBe(true);
+
+  expect(scrolls(tagging, { ...view, keyboard: 0 })).toBe(false);
+  expect(scrolls(tagging, view)).toBe(true);
 });

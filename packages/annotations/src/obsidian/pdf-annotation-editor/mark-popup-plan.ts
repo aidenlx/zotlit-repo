@@ -1,3 +1,6 @@
+import type { ReactElement, ReactNode } from "react";
+import { createElement, Fragment } from "react";
+
 import type { PopupAnchor } from "./mark-popup.tsx";
 import type { ReaderSurfaceState } from "./reader-surface-state.ts";
 import {
@@ -19,14 +22,16 @@ export function popupVariantOf({
   return floating.quiet || adjusts ? null : "selected";
 }
 
-export function planCover(
-  waits: boolean,
-  { covered, refresh }: { covered: boolean; refresh: boolean },
-): { readonly refresh: boolean; readonly waits: boolean } {
-  const due = waits || refresh;
-  return covered
-    ? { refresh: false, waits: due }
-    : { refresh: due, waits: false };
+export function holdRefreshWhileCovered(): (view: {
+  covered: boolean;
+  refresh: boolean;
+}) => boolean {
+  let held = false;
+  return ({ covered, refresh }) => {
+    const due = held || refresh;
+    held = covered && due;
+    return due && !covered;
+  };
 }
 
 export type PopupPlan =
@@ -65,10 +70,14 @@ export function planPopup(
     : { kind: "hide" };
 }
 
-export function popupContentKey(state: ReaderSurfaceState): string {
+export function keyContentByMark(
+  state: ReaderSurfaceState,
+  view: ReactNode,
+): ReactElement {
   const { kind, markId } = selectFloatingHead(state);
   const { floating } = state;
-  return `${kind}:${floating.kind === "create" ? floating.key : markId}`;
+  const of = floating.kind === "create" ? floating.key : markId;
+  return createElement(Fragment, { key: `${kind}:${of}` }, view);
 }
 
 function openField(state: ReaderSurfaceState): string | null {
@@ -77,30 +86,26 @@ function openField(state: ReaderSurfaceState): string | null {
   return `${tagging ? "tags" : "comment"} of ${kind} ${markId}`;
 }
 
-export function planFieldScroll(
+export function scrollOncePerField(): (
   state: ReaderSurfaceState,
-  {
-    isOpen,
-    keyboard,
-    pagesBottom,
-    scrolledFor,
-    viewHeight,
-  }: {
+  view: {
     isOpen: boolean;
     keyboard: number;
     pagesBottom: () => number | null;
-    scrolledFor: string | null;
     viewHeight: number;
   },
-): { readonly scrolls: boolean; readonly scrolledFor: string | null } {
-  const field = isOpen && keyboard > 0 ? openField(state) : null;
-  if (field === null || field === scrolledFor)
-    return { scrolls: false, scrolledFor: field };
-  const bottom = pagesBottom();
-  const keyboardMoves = bottom === null || bottom > viewHeight - keyboard + 1;
-  return keyboardMoves
-    ? { scrolls: false, scrolledFor }
-    : { scrolls: true, scrolledFor: field };
+) => boolean {
+  let scrolledFor: string | null = null;
+  return (state, { isOpen, keyboard, pagesBottom, viewHeight }) => {
+    const field = isOpen && keyboard > 0 ? openField(state) : null;
+    if (field === null) scrolledFor = null;
+    if (field === scrolledFor) return false;
+    const bottom = pagesBottom();
+    const keyboardMoves = bottom === null || bottom > viewHeight - keyboard + 1;
+    if (keyboardMoves) return false;
+    scrolledFor = field;
+    return true;
+  };
 }
 
 function holdsField(state: ReaderSurfaceState): boolean {
