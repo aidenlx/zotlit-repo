@@ -165,6 +165,7 @@ export interface SiteCheckResult {
 export function checkSite(input: SiteCheckInput): SiteCheckResult {
   const { pairBranch, source, base, head, pluginVersion } = input;
   const { manifest } = source;
+  const line = source.kind === "pair" ? source.line.manifest : manifest;
   const pair =
     pairBranch === undefined
       ? undefined
@@ -175,9 +176,15 @@ export function checkSite(input: SiteCheckInput): SiteCheckResult {
     for (const name of manifest[key]) {
       if (head[key].has(name)) continue;
       if (!base[key].has(name)) {
-        notes.push(
-          `The site reads the ${noun} ${name}, and the base already lacks it in ${file}, so this pull request did not remove it. If another pull request removed it, the zotlit-site pair of that pull request fixes the site.`,
-        );
+        if (line[key].includes(name)) {
+          notes.push(
+            `The site reads the ${noun} ${name}, and the base already lacks it in ${file}, so this pull request did not remove it. If another pull request removed it, the zotlit-site pair of that pull request fixes the site.`,
+          );
+        } else {
+          failures.push(
+            `The pair reads the ${noun} ${name}, and neither the base nor the merge result has it in ${file}. Add the name to the pull request, or stop reading it in the pair and run this check again after the build of the pair.`,
+          );
+        }
         continue;
       }
       failures.push(

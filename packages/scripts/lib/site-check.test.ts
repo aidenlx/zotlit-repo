@@ -146,6 +146,34 @@ describe("checkSite", () => {
         ],
       });
     });
+
+    it("gives a note when the pair and the line read it and the base already lacks it", () => {
+      const source: ManifestSource = { ...line, kind: "pair", line };
+      expect(check({ source, base: without, head: without })).toEqual({
+        failures: [],
+        notes: [
+          expect.stringContaining(
+            `reads the template field ${name}, and the base already lacks it`,
+          ),
+        ],
+      });
+    });
+
+    it("fails when only the pair reads it and neither the base nor the merge result provides it", () => {
+      const source: ManifestSource = {
+        ...line,
+        kind: "pair",
+        line: { ...line, manifest: { ...manifest, templateFields: left } },
+      };
+      expect(check({ source, base: without, head: without })).toEqual({
+        failures: [
+          expect.stringContaining(
+            `The pair reads the template field ${name}, and neither the base nor the merge result has it`,
+          ),
+        ],
+        notes: [],
+      });
+    });
   });
 
   it("fails a raised plugin version that has no changelog page", () => {

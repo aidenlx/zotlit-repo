@@ -21,7 +21,7 @@ const PLUGIN_PACKAGE = "apps/obsidian/package.json";
 
 const argv = await yargs(hideBin(process.argv))
   .usage(
-    `$0 --base-dir <dir> --branch <name> --base <line> [--fork]\n\nFail when a pull request breaks the site: the site manifest lists a name that the base provides and the merge result does not, or the pull request raises the version of the Obsidian plugin and the site has no changelog page for it.`,
+    `$0 --base-dir <dir> --branch <name> --base <line> [--fork]\n\nFail when a pull request breaks the site: the site manifest lists a name that the base provides and the merge result does not, the pair reads a new name that the merge result does not provide, or the pull request raises the version of the Obsidian plugin and the site has no changelog page for it.`,
   )
   .option("base-dir", {
     describe: "root of a checkout of the base",
@@ -45,7 +45,7 @@ const argv = await yargs(hideBin(process.argv))
     default: false,
   })
   .epilogue(
-    `Run it from the root of the merge result of the pull request: the check reads the names that the merge result provides from there. A name that the base already lacks gives a note. It tries each manifest ${LIVE_FETCH.attempts} times; a manifest that does not answer fails the check, and a 404 of a Preview means that the pull request has no pair.`,
+    `Run it from the root of the merge result of the pull request: the check reads the names that the merge result provides from there. A name that the base already lacks gives a note when the manifest of the line reads it. It tries each manifest ${LIVE_FETCH.attempts} times; a manifest that does not answer fails the check, and a 404 of a Preview means that the pull request has no pair.`,
   )
   .strict()
   .version(false)
