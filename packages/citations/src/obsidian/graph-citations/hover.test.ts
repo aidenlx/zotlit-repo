@@ -43,6 +43,7 @@ function hoveredGraph(action: HoverAction) {
           id: `anchor ${++anchors}`,
           style: stubService<CSSStyleDeclaration>("anchor style", {}),
           remove: () => {},
+          contains: () => false,
         }),
     }),
     nodeLookup: { [NOTE]: { x: 10, y: 20 }, [OTHER_NOTE]: { x: 30, y: 40 } },
@@ -99,9 +100,15 @@ function hoveredGraph(action: HoverAction) {
     },
     () => NO_ADDITIONS,
   );
+  const canvas = stubService<HTMLCanvasElement>("graph canvas", {});
   return {
     targets,
     engine,
+    obsidianPoll: () => {
+      const popover = engine.hoverPopover!;
+      popover.onTarget = popover.targetEl!.contains(canvas);
+      popover.transition();
+    },
     enter: (id: string) =>
       renderer.onNodeHover(
         stubService<PointerEvent>("pointer event", { pointerType: "mouse" }),
@@ -136,5 +143,18 @@ describe("Graph node hovers", () => {
 
     expect(graph.engine.hoverPopover === preview).toBe(true);
     expect(preview.state).toBe(PopoverState.Shown);
+  });
+
+  it("keeps the popover shown through each poll until the pointer leaves its node", () => {
+    using graph = hoveredGraph("popover");
+    graph.enter(NOTE);
+    const popover = graph.engine.hoverPopover!;
+    graph.obsidianPoll();
+    expect(popover.state).toBe(PopoverState.Shown);
+
+    graph.leave();
+    graph.obsidianPoll();
+
+    expect(popover.state).toBe(PopoverState.Hiding);
   });
 });
