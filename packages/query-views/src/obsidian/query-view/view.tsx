@@ -93,8 +93,8 @@ import { CoverageText, useNoReading } from "./coverage-text.tsx";
 import type { QueryViewRevision } from "./datasets.ts";
 import { datasetSpec, grouping, revisionAffectsRows } from "./datasets.ts";
 import { DelayedAction } from "./delayed-action.ts";
+import { DisplayMenu } from "./display-menu.tsx";
 import { FilterButton } from "./filter-popover.tsx";
-import { GroupEditor } from "./group-control.tsx";
 import {
   ANNOTATIONS_LAYOUT,
   annotationsLayoutOptions,
@@ -106,11 +106,9 @@ import { MatchList } from "./matches-cell.tsx";
 import {
   defaultsOf,
   givesAnswers,
-  groupsOf,
   isSearchUnsaved,
   phaseOf,
   QueryTaskProvider,
-  rankedOf,
   recordsOf,
   shownView,
   useQueryViewState,
@@ -123,7 +121,6 @@ import {
 } from "./model.ts";
 import { PapersLayout } from "./papers-layout.tsx";
 import { PropertiesMenu } from "./properties-menu.tsx";
-import { groupOptions } from "./properties.ts";
 import type { ShownChange } from "./query-file-document.ts";
 import { QueryFileDocument } from "./query-file-document.ts";
 import type { QueryFileText } from "./query-file-text.ts";
@@ -143,7 +140,7 @@ import {
   shownRows,
 } from "./results.ts";
 import type { LayoutRows } from "./rows.ts";
-import { layoutRows, nameableGroups } from "./rows.ts";
+import { layoutRows } from "./rows.ts";
 import {
   FindRow,
   SearchButton,
@@ -151,18 +148,16 @@ import {
   useFindBar,
   useSearchBar,
 } from "./search-control.tsx";
-import { SortEditor } from "./sort-control.tsx";
+import { GroupPanel, SortPanel, useViewSort } from "./sort-group-panels.tsx";
 import type { ChildQuery } from "./table-layout.tsx";
 import { TableLayout } from "./table-layout.tsx";
 import type { LiteratureNotes, VaultHost } from "./table-notes.ts";
 import type { ResultTable } from "./table.ts";
 import { resultTable } from "./table.ts";
 import { queryToolbarControls } from "./toolbar.ts";
-import { useVaultPropertyNames, vaultText } from "./vault-cell.tsx";
-import { viewSortOptions } from "./vault-sort.ts";
+import { vaultText } from "./vault-cell.tsx";
 import { ViewMenu } from "./view-menu.tsx";
 import {
-  ordersByRelevance,
   unusedNoteText,
   usedGroupBy,
   useViewProperties,
@@ -1559,53 +1554,32 @@ export function SaveAsButton({ view }: { view: QueryView }) {
 }
 
 export function SortButton({ view }: { view: QueryView }) {
-  const current = useQueryViewState(view, shownView);
-  const { literatureNotes } = view.tableDeps;
-  const names = useVaultPropertyNames(literatureNotes);
-  const properties = useViewProperties(view, names);
-  const ranked = useQueryViewState(view, rankedOf);
+  const sort = useViewSort(view);
   useQueryViewState(view, defaultsOf);
-  if (!current || !properties) return null;
-  const sort = current.sort ?? [];
-  const set = view.setByResearcher(current).sort;
-  const labelOf = (path: string) => properties.entry(path).label;
-  const bestMatchFirst = !ranked && ordersByRelevance(current);
+  if (!sort) return null;
+  const set = view.setByResearcher(sort.current).sort;
   return (
     <ToolbarPopover
       icon="arrow-up-down"
       label={
-        bestMatchFirst
+        sort.bestMatchFirst
           ? m.query_view_sort_best_match_label()
           : m.query_view_sort()
       }
       active={set.length > 0}
       count={set.length}
       hook="sort"
-      {...(ranked && { off: m.query_view_sort_ranked() })}
+      {...(sort.ranked && { off: m.query_view_sort_ranked() })}
     >
-      <SortEditor
-        value={sort}
-        bestMatchFirst={bestMatchFirst}
-        options={viewSortOptions(current.from, names, {
-          labelOf,
-          typeOf: (name) => literatureNotes.propertyType(name),
-        })}
-        unused={properties.unused.sort}
-        labelOf={labelOf}
-        onChange={(next) =>
-          view.document.editView({ sort: next.length > 0 ? next : undefined })
-        }
-      />
+      <SortPanel view={view} />
     </ToolbarPopover>
   );
 }
 
 function GroupButton({ view }: { view: QueryView }) {
   const current = useQueryViewState(view, shownView);
-  const groups = useQueryViewState(view, groupsOf);
-  const properties = useViewProperties(view);
   const [open, setOpen] = useState(false);
-  if (!current || !properties) return null;
+  if (!current) return null;
   return (
     <ToolbarPopover
       icon="layout-list"
@@ -1615,24 +1589,7 @@ function GroupButton({ view }: { view: QueryView }) {
       onOpen={() => setOpen(true)}
       onClose={() => setOpen(false)}
     >
-      <GroupEditor
-        value={{ groupBy: current.groupBy, groupOrder: current.groupOrder }}
-        options={groupOptions(
-          current.from,
-          (path) => properties.entry(path).label,
-        )}
-        unused={properties.unused.groupBy !== null}
-        labelOf={(path) => properties.entry(path).label}
-        groups={groups}
-        onChange={(next) =>
-          view.document.editView({
-            groupBy: next.groupBy,
-            groupOrder: next.groupOrder,
-          })
-        }
-        nameable={open ? nameableGroups(current, groups) : []}
-        onName={(group, name) => view.document.nameGroup(group, name)}
-      />
+      <GroupPanel view={view} naming={open} />
     </ToolbarPopover>
   );
 }
@@ -1645,6 +1602,7 @@ function QueryViewBody({ view }: { view: QueryView }) {
   const controls = queryToolbarControls(view.can, {
     openFile: view.openFile !== undefined,
     saveAs: view.saveAs !== undefined,
+    layout: Platform.isPhone ? "phone" : "full",
   });
   const has = (control: Parameters<typeof controls.includes>[0]) =>
     controls.includes(control);
@@ -1663,11 +1621,12 @@ function QueryViewBody({ view }: { view: QueryView }) {
             {m.query_view_toolbar_label()}
           </span>
           {has("view") && <ViewMenu view={view} />}
-          <ResultsMenu view={view} find={find} />
-          <SortButton view={view} />
+          {has("results") && <ResultsMenu view={view} find={find} />}
+          {has("sort") && <SortButton view={view} />}
           {has("group") && <GroupButton view={view} />}
           {has("filter") && <FilterButton view={view} />}
           {has("properties") && <PropertiesMenu view={view} />}
+          {has("display") && <DisplayMenu view={view} find={find} />}
           {has("search") && <SearchButton view={view} bar={search} />}
           {has("open-file") && <OpenFileButton view={view} />}
           {has("save-as") && <SaveAsButton view={view} />}

@@ -345,15 +345,23 @@ export function MatchEditor<Row extends LabelledRow>({
   vocabulary,
   disabled = false,
   look = NO_LOOK,
+  draft,
+  onDraft,
 }: {
   value: MatchFilter | undefined;
   onChange: (next: MatchTree | undefined) => boolean;
   vocabulary: MatchVocabulary<Row>;
   disabled?: boolean;
   look?: MatchLook;
+  draft?: ConditionGroup<Row>;
+  onDraft?: (next: ConditionGroup<Row>) => void;
 }) {
   const [root, setRootState] = useState<ConditionGroup<Row>>(() =>
-    fromFilter(value, vocabulary),
+    draft &&
+    fitsVocabulary(draft, vocabulary) &&
+    storesFilter(draft, value, vocabulary)
+      ? draft
+      : fromFilter(value, vocabulary),
   );
   const shown = useRef(root);
   function setRoot(next: ConditionGroup<Row>) {
@@ -379,6 +387,7 @@ export function MatchEditor<Row extends LabelledRow>({
   function change(next: ConditionGroup<Row>) {
     const settled = settle(next, vocabulary);
     setRoot(settled);
+    onDraft?.(settled);
     const { filter } = storedFilter(settled, vocabulary);
     if (JSON.stringify(filter) === JSON.stringify(value)) return;
     if (!onChange(filter)) setRoot(fromFilter(value, vocabulary));

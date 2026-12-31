@@ -31,6 +31,7 @@ import {
   NO_MATCH_DATA,
 } from "@zotlit/template-workbench/obsidian/workbench-ui/index.tsx";
 import type {
+  FilterDraft,
   FilterField,
   FilterValues,
   MatchFilter,
@@ -169,6 +170,8 @@ const filterLook = lazyClasses((): MatchLook => ({
   ),
 }));
 
+export type FilterDrafts = Map<FilterSection, FilterDraft>;
+
 export interface FilterEditorProps {
   run: ViewRun;
   dataset: QueryFileDataset;
@@ -183,6 +186,7 @@ export interface FilterEditorProps {
   vaultType?: (name: string) => VaultPropertyType;
   expressions?: (dataset: QueryFileDataset) => ExpressionVocabulary;
   searchWords?: boolean;
+  drafts?: FilterDrafts;
   onChange: (section: FilterSection, next: MatchTree | undefined) => boolean;
 }
 
@@ -200,6 +204,7 @@ export function FilterEditor({
   vaultType,
   expressions = (of) => expressionVocabulary({ dataset: of, properties }),
   searchWords = false,
+  drafts,
   onChange,
 }: FilterEditorProps) {
   const app = useObsidianApp();
@@ -273,6 +278,8 @@ export function FilterEditor({
         look={filterLook()}
         value={value}
         vocabulary={vocabulary(section)}
+        draft={drafts?.get(section)}
+        onDraft={(next) => drafts?.set(section, next)}
         onChange={(next) => onChange(section, next)}
       />
     );
@@ -286,7 +293,11 @@ export function FilterEditor({
               section={section}
               heading={heading}
               count={conditionCount(value)}
-              initiallyOpen={section === "view" || value !== undefined}
+              initiallyOpen={
+                section === "view" ||
+                value !== undefined ||
+                drafts?.has(section) === true
+              }
             >
               {body(section, value)}
             </FoldSection>
@@ -361,7 +372,21 @@ function conditionCount(tree: MatchFilter | undefined): number {
       });
 }
 
-export function FilterButton({ view }: { view: QueryView }) {
+export function useFilterCount(view: QueryView): number {
+  const file = useQueryViewState(view, shownFile);
+  const saved = useQueryViewState(view, savedView);
+  return conditionCount(file?.filters) + conditionCount(saved?.filters);
+}
+
+export function FilterPanel({
+  view,
+  reading = true,
+  drafts,
+}: {
+  view: QueryView;
+  reading?: boolean;
+  drafts?: FilterDrafts;
+}) {
   const file = useQueryViewState(view, shownFile);
   const saved = useQueryViewState(view, savedView);
   const filterIssue = useQueryViewState(
@@ -377,40 +402,51 @@ export function FilterButton({ view }: { view: QueryView }) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `vaultVersion` reads the types again
     [names, literatureNotes, properties, vaultVersion],
   );
-  const [open, setOpen] = useState(false);
-  const read = useAtomValue(valuesForFilter(open));
+  const read = useAtomValue(valuesForFilter(reading));
   const values = Option.getOrElse(AsyncResult.value(read), () => NO_VALUES);
   const expressions = useFilterExpressions(view, properties, {
-    reading: open,
+    reading,
     vaultNames: names,
   });
+  if (!file || !saved) return null;
+  return (
+    <FilterEditor
+      run={view.run}
+      dataset={saved.from ?? "annotations"}
+      allViewsDataset={allViewsDataset(file)}
+      allViews={file.filters}
+      thisView={saved.filters}
+      values={values}
+      issue={filterIssue}
+      properties={properties}
+      vaultFields={vaultFields}
+      vaultType={(name) => literatureNotes.propertyType(name)}
+      expressions={expressions}
+      searchWords={searchHasWord(saved.search)}
+      drafts={drafts}
+      onChange={(section, next) => view.document.setFilters(section, next)}
+    />
+  );
+}
+
+export function FilterButton({ view }: { view: QueryView }) {
+  const file = useQueryViewState(view, shownFile);
+  const saved = useQueryViewState(view, savedView);
+  const count = useFilterCount(view);
+  const [open, setOpen] = useState(false);
   if (!file || !saved) return null;
   return (
     <ToolbarPopover
       icon="list-filter"
       label={m.query_view_filter()}
       active={file.filters !== undefined || saved.filters !== undefined}
-      count={conditionCount(file.filters) + conditionCount(saved.filters)}
+      count={count}
       hook="filter"
       className="zt:w-[min(--spacing(130),calc(100vw_-_var(--size-4-8)))] zt:max-w-none"
       onOpen={() => setOpen(true)}
       onClose={() => setOpen(false)}
     >
-      <FilterEditor
-        run={view.run}
-        dataset={saved.from ?? "annotations"}
-        allViewsDataset={allViewsDataset(file)}
-        allViews={file.filters}
-        thisView={saved.filters}
-        values={values}
-        issue={filterIssue}
-        properties={properties}
-        vaultFields={vaultFields}
-        vaultType={(name) => literatureNotes.propertyType(name)}
-        expressions={expressions}
-        searchWords={searchHasWord(saved.search)}
-        onChange={(section, next) => view.document.setFilters(section, next)}
-      />
+      <FilterPanel view={view} reading={open} />
     </ToolbarPopover>
   );
 }

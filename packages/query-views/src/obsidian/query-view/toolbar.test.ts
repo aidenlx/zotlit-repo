@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { queryToolbarControls } from "./toolbar.ts";
+import { displayPages, queryToolbarControls } from "./toolbar.ts";
 import type { QueryViewCapabilities } from "./view.tsx";
 
 const all: QueryViewCapabilities = {
@@ -15,9 +15,21 @@ const all: QueryViewCapabilities = {
 };
 
 it("offers every file control in a full Query View and only Results, Sort and Save as query file in a display-only host", () => {
-  expect(queryToolbarControls(all, { openFile: false, saveAs: false })).toEqual(
-    ["view", "results", "sort", "group", "filter", "properties", "search"],
-  );
+  expect(
+    queryToolbarControls(all, {
+      openFile: false,
+      saveAs: false,
+      layout: "full",
+    }),
+  ).toEqual([
+    "view",
+    "results",
+    "sort",
+    "group",
+    "filter",
+    "properties",
+    "search",
+  ]);
   expect(
     queryToolbarControls(
       {
@@ -30,7 +42,22 @@ it("offers every file control in a full Query View and only Results, Sort and Sa
         propertyPages: false,
         search: false,
       },
-      { openFile: false, saveAs: true },
+      { openFile: false, saveAs: true, layout: "full" },
     ),
   ).toEqual(["results", "sort", "save-as"]);
+});
+
+it("keeps the view switcher, Display, search and the file actions on a phone, and lists the other controls in Display", () => {
+  expect(
+    queryToolbarControls(all, {
+      openFile: true,
+      saveAs: true,
+      layout: "phone",
+    }),
+  ).toEqual(["view", "display", "search", "open-file", "save-as"]);
+  expect(displayPages(all)).toEqual([
+    ["filter"],
+    ["sort", "group", "properties"],
+    ["results"],
+  ]);
 });
