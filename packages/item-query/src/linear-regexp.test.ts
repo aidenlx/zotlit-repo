@@ -13,6 +13,7 @@ import {
 
 import { linearRegExp, regexpRule, PROGRAM_LIMIT } from "#linear-regexp.ts";
 import { meteredSearches, textCompares } from "#regexp-runtime.ts";
+import tables from "#regexp-unicode.json" with { type: "json" };
 
 const REASON = "a pattern of the differential test of linearRegExp";
 
@@ -318,7 +319,90 @@ test("limits Unicode expansion even before a long program reaches RE2", () => {
   expect(accepted(v8(`[${letters}]`, "iu")).test("字")).toBe(true);
 });
 
-describe("character sets equal the host's on every code point", () => {
+async function ucd<T>(path: string): Promise<T> {
+  const data = (await import(
+    `@unicode/unicode-${tables.unicode}.0/${path}/code-points.mjs`
+  )) as { default: T };
+  return data.default;
+}
+
+async function foldClasses(unicode: boolean): Promise<number[][]> {
+  const mappings = (path: string) => ucd<Map<number, number>>(path);
+  const common = await mappings("Case_Folding/C");
+  const simple = await mappings("Case_Folding/S");
+  const upper = await mappings("Simple_Case_Mapping/Uppercase");
+  const special = await mappings("Special_Casing/Uppercase");
+  function ecmaScriptCanonicalize(point: number): number {
+    if (unicode) return common.get(point) ?? simple.get(point) ?? point;
+    const mapped = special.has(point) ? point : (upper.get(point) ?? point);
+    return mapped > 0xffff || (point > 0x7f && mapped <= 0x7f) ? point : mapped;
+  }
+  const classes = Map.groupBy(
+    Array.from({ length: unicode ? 0x110000 : 0x10000 }, (_, point) => point),
+    ecmaScriptCanonicalize,
+  );
+  return [...classes.values()]
+    .filter((members) => members.length > 1)
+    .toSorted(([a = 0], [b = 0]) => a - b);
+}
+
+function replaceRuns(text: string, matches: (point: number) => boolean) {
+  let out = "";
+  let running = false;
+  for (const char of text) {
+    const matched = matches(char.codePointAt(0) ?? 0);
+    if (!matched) out += char;
+    else if (!running) out += "#";
+    running = matched;
+  }
+  return out;
+}
+
+type Matches = (
+  caseVariants: readonly number[],
+  named: ReadonlySet<number>,
+) => boolean;
+const inside: Matches = (caseVariants, named) =>
+  caseVariants.some((point) => named.has(point));
+const outside: Matches = (caseVariants, named) =>
+  caseVariants.some((point) => !named.has(point));
+
+const PROPERTIES: [
+  source: string,
+  flags: string,
+  path: string,
+  matches: Matches,
+][] = [
+  ["\\p{L}", "u", "General_Category/Letter", inside],
+  ["\\p{gc=Letter}", "u", "General_Category/Letter", inside],
+  ["\\p{Gr_Base}", "u", "Binary_Property/Grapheme_Base", inside],
+  ["\\P{scx=Hira}", "u", "Script_Extensions/Hiragana", outside],
+  ["\\p{space}", "u", "Binary_Property/White_Space", inside],
+  ["\\p{Lu}", "iu", "General_Category/Uppercase_Letter", inside],
+  ["\\P{Ll}", "iu", "General_Category/Lowercase_Letter", outside],
+  ["\\p{Script=Han}", "u", "Script/Han", inside],
+  ["\\p{Script_Extensions=Latin}", "u", "Script_Extensions/Latin", inside],
+  [
+    "\\p{Emoji_Presentation}",
+    "u",
+    "Binary_Property/Emoji_Presentation",
+    inside,
+  ],
+  [
+    "[^\\p{N}a-z]",
+    "iu",
+    "General_Category/Number",
+    (caseVariants, named) =>
+      !caseVariants.some(
+        (point) => named.has(point) || (point >= 0x61 && point <= 0x7a),
+      ),
+  ],
+];
+
+const hostHasTheUnicodeOfTheTables =
+  process.versions.unicode === tables.unicode;
+
+describe("character sets on every code point", () => {
   const units = Array.from({ length: 0x10 }, (_, block) =>
     String.fromCharCode(
       ...Array.from({ length: 0x1000 }, (_, low) => block * 0x1000 + low),
@@ -333,6 +417,13 @@ describe("character sets equal the host's on every code point", () => {
     ),
   ).join("");
 
+  function expectHostSet(source: string, flags: string, haystack: string) {
+    const original = v8(`(?:${source})+`, `${flags}g`);
+    expect(haystack.replace(accepted(original), "#")).toBe(
+      haystack.replace(original, "#"),
+    );
+  }
+
   test.each([
     [".", ""],
     [".", "s"],
@@ -341,11 +432,8 @@ describe("character sets equal the host's on every code point", () => {
     ["\\w", "i"],
     ["\\W", "i"],
     ["[^\\s\\d]", "i"],
-  ])("/%s/%s over each code unit", (source, flags) => {
-    const original = v8(`(?:${source})+`, `${flags}g`);
-    expect(units.replace(accepted(original), "#")).toBe(
-      units.replace(original, "#"),
-    );
+  ])("/%s/%s equals the host's on each code unit", (source, flags) => {
+    expectHostSet(source, flags, units);
   });
 
   test.each([
@@ -355,23 +443,36 @@ describe("character sets equal the host's on every code point", () => {
     ["\\S", "u"],
     ["\\w", "iu"],
     ["\\W", "iu"],
-    ["\\p{L}", "u"],
-    ["\\p{gc=Letter}", "u"],
-    ["\\p{Gr_Base}", "u"],
-    ["\\P{scx=Hira}", "u"],
-    ["\\p{space}", "u"],
-    ["\\p{Lu}", "iu"],
-    ["\\P{Ll}", "iu"],
-    ["\\p{Script=Han}", "u"],
-    ["\\p{Script_Extensions=Latin}", "u"],
-    ["\\p{Emoji_Presentation}", "u"],
-    ["[^\\p{N}a-z]", "iu"],
-  ])("/%s/%s over each code point", (source, flags) => {
-    const original = v8(`(?:${source})+`, `${flags}g`);
-    expect(points.replace(accepted(original), "#")).toBe(
-      points.replace(original, "#"),
-    );
+  ])("/%s/%s equals the host's on each code point", (source, flags) => {
+    expectHostSet(source, flags, points);
   });
+
+  test.for(PROPERTIES)(
+    "/%s/%s holds the code points of the Unicode data",
+    async ([source, flags, path, matches]) => {
+      const named = new Set(await ucd<number[]>(path));
+      const caseVariants = new Map(
+        flags.includes("i")
+          ? (await foldClasses(true)).flatMap((members) =>
+              members.map((member) => [member, members]),
+            )
+          : [],
+      );
+      const linear = accepted(v8(`(?:${source})+`, `${flags}g`));
+      expect(points.replace(linear, "#")).toBe(
+        replaceRuns(points, (point) =>
+          matches(caseVariants.get(point) ?? [point], named),
+        ),
+      );
+    },
+  );
+
+  test.runIf(hostHasTheUnicodeOfTheTables).each(PROPERTIES)(
+    "/%s/%s equals the host's on each code point",
+    (source, flags) => {
+      expectHostSet(source, flags, points);
+    },
+  );
 
   function escape(point: number, unicode: boolean): string {
     const hex = point.toString(16);
@@ -402,13 +503,15 @@ describe("character sets equal the host's on every code point", () => {
     return classes;
   }
 
-  test.each([
+  const FOLDS: [flags: string, unicode: boolean][] = [
     ["i", false],
     ["iu", true],
-  ])(
-    "the i flag of /.../%s folds each code point as the host does",
-    (flags, unicode) => {
-      const classes = v8Classes(unicode);
+  ];
+
+  test.each(FOLDS)(
+    "the i flag of /.../%s folds each code point by the Unicode data",
+    async (flags, unicode) => {
+      const classes = await foldClasses(unicode);
       const haystack = unicode ? points : units;
       for (const members of classes) {
         const first = accepted(
@@ -421,15 +524,22 @@ describe("character sets equal the host's on every code point", () => {
         const chosen = classes.filter(
           (members) => ((Math.min(...members) >> bit) & 1) === 1,
         );
-        const source = `[${chosen
-          .flat()
+        const folded = new Set(chosen.flat());
+        const source = `[${[...folded]
           .map((point) => escape(point, unicode))
           .join("")}]+`;
-        const original = v8(source, `${flags}g`);
-        expect(haystack.replace(accepted(original), "#"), `bit ${bit}`).toBe(
-          haystack.replace(original, "#"),
+        const linear = accepted(v8(source, `${flags}g`));
+        expect(haystack.replace(linear, "#"), `bit ${bit}`).toBe(
+          replaceRuns(haystack, (point) => folded.has(point)),
         );
       }
+    },
+  );
+
+  test.runIf(hostHasTheUnicodeOfTheTables).each(FOLDS)(
+    "the host folds /.../%s by the Unicode data",
+    async (_flags, unicode) => {
+      expect(v8Classes(unicode)).toEqual(await foldClasses(unicode));
     },
   );
 });
