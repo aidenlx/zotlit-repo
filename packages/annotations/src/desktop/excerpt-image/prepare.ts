@@ -172,7 +172,8 @@ function imagesOfNote(
             [excerptAssetIdentity(attachment.indexedKey, a.indexedKey)],
             null,
           );
-          if (image) candidate.result = { kind: "kept", path: image.path };
+          const linkpath = image && previous.linkpathByPath.get(image.path);
+          if (linkpath) candidate.result = { kind: "kept", linkpath };
           return;
         }
         const position = parseAnnotationPosition(
@@ -217,8 +218,11 @@ function imagesOfNote(
           candidate.result =
             (yield* retain(identities, request.zoteroPngPath)) ??
             candidate.result;
-        if (candidate.result.kind !== "saved") return;
+        if (!("path" in candidate.result)) return;
         const { path } = candidate.result;
+        const linkpath = previous.linkpathByPath.get(path);
+        if (linkpath) candidate.previousLink = { linkpath };
+        if (candidate.result.kind !== "saved") return;
         for (const previousPath of previous.paths)
           if (
             isOwnedExcerptAssetPath(previousPath, identities) &&
