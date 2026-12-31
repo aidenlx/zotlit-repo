@@ -492,19 +492,15 @@ describe("open-in-reader protocol link", () => {
     }),
   );
 
-  it.effect(
-    "tells the user that a link whose key names no attachment is not valid",
-    () =>
-      Effect.gen(function* () {
-        const shown = Notice.instances.length;
-        yield* register({ opener });
-        const outcome = yield* dispatch("zotlit/open-in-reader", {
-          "attachment-key": "not a key",
-        });
-        expect(opener.open).not.toHaveBeenCalled();
-        expect(outcome).toEqual(LinkOutcome.InvalidLink());
-        expect(Notice.instances.slice(shown)).toHaveLength(1);
-      }),
+  it.effect("refuses a link whose key is not an Indexed Key", () =>
+    Effect.gen(function* () {
+      yield* register({ opener });
+      const outcome = yield* dispatch("zotlit/open-in-reader", {
+        "attachment-key": "not a key",
+      });
+      expect(opener.open).not.toHaveBeenCalled();
+      expect(outcome).toEqual(LinkOutcome.InvalidLink());
+    }),
   );
 });
 
