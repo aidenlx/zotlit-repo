@@ -22,10 +22,6 @@ gh api --paginate repos/aidenlx/zotlit-repo/issues/<parent>/sub_issues \
 
 To count open blockers on one issue directly: `gh api repos/aidenlx/zotlit-repo/issues/<n> --jq .issue_dependencies_summary.blocked_by` (0 means startable).
 
-## Test failures
-
-`test-failure` marks an issue for a failing test or a CI error, from any run. When you file one, add it beside the type label (`bug` or `ticket`). `gh issue list --label test-failure` lists the known failures: read that list first, and add your evidence to the open issue of the same failure.
-
 ## Ticket updates
 
 A ticket gets one progress comment when its pull request merges — what changed, the merge SHA, the tests run, the review findings with their outcomes, open points with their exits — and is closed right after. Comments and assignees otherwise wait for that point.
