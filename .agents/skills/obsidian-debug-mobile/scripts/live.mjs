@@ -106,7 +106,7 @@ export async function connect(device) {
     const send = async () => {
       await evaluate("(" + watchTouches + ")(all, " + cornerOnScreen + ")");
       await (android ? touchAndroid : touchIos)(now, fingers);
-      const report = await evaluate("(" + reportTouches + ")(" + TOUCH_SEEN_MS + ")", SYSTEM_SECONDS).catch((error) => ({ noAnswer: error.message }));
+      const report = await evaluate("(" + reportTouches + ")(" + fingers.length + ", " + TOUCH_SEEN_MS + ")", SYSTEM_SECONDS).catch((error) => ({ noAnswer: error.message }));
       const problem = unseenTouch(fingers, report);
       if (problem) throw new Error("STOP: " + problem + ". Send nothing more, and find out what is on the screen");
     };
@@ -447,10 +447,10 @@ function watchTouches(all, cornerOf) {
   }
 }
 
-async function reportTouches(limit) {
+async function reportTouches(sent, limit) {
   const touches = globalThis.zotlitTouches;
   if (!touches) return { pageLoadedAgain: true };
-  for (const end = performance.now() + limit; touches.fingersDown.length === 0 && performance.now() < end; ) await new Promise((next) => setTimeout(next, 50));
+  for (const end = performance.now() + limit; touches.fingersDown.length < sent && performance.now() < end; ) await new Promise((next) => setTimeout(next, 50));
   touches.stop.abort();
   delete globalThis.zotlitTouches;
   return { fingersDown: touches.fingersDown };

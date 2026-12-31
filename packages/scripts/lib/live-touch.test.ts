@@ -39,7 +39,7 @@ interface Job {
 
 async function fakeIphoneSe(
   visibility: "visible" | "hidden",
-  touchOffsetY?: number | "unseen",
+  { fingersSeen = 2, offsetY = 0 } = {},
 ) {
   const stack = new AsyncDisposableStack();
   const dir = stack.use(mkdtempDisposableSync(join(tmpdir(), "zt-live-")));
@@ -74,7 +74,7 @@ async function fakeIphoneSe(
       getPropertyValue: (name: string) => insets[name] ?? "",
     }),
   });
-  const see = ([, x, y]: Job["fingers"][number][number], offsetY: number) =>
+  const see = ([, x, y]: Job["fingers"][number][number]) =>
     view.dispatchEvent(
       Object.assign(new Event("pointerdown"), {
         clientX: x * innerWidth,
@@ -88,8 +88,8 @@ async function fakeIphoneSe(
       return { code: 0, line: value };
     }
     jobs.push(job);
-    if (job.do === "touch" && touchOffsetY !== "unseen")
-      for (const finger of job.fingers) see(finger[0]!, touchOffsetY ?? 0);
+    if (job.do === "touch")
+      for (const finger of job.fingers.slice(0, fingersSeen)) see(finger[0]!);
     const refused = job.name === "Clock" ? [0.5, 0.01] : undefined;
     return {
       touched: refused === undefined,
@@ -212,16 +212,27 @@ describe("live.mjs on an iPhone", () => {
 
 describe("live.mjs after a touch", () => {
   it.each([
-    ["the page did not see it", "unseen", "the page did not see the touch"],
-    ["the page saw it at another place", 9, "at 180, 309"],
-  ] as const)("stops when %s", async (_, touchOffsetY, message) => {
-    await using it = await fakeIphoneSe("visible", touchOffsetY);
+    [
+      "the page did not see it",
+      { fingersSeen: 0 },
+      "the page did not see the touch",
+    ],
+    ["the page saw it at another place", { offsetY: 9 }, "at 180, 309"],
+  ] as const)("stops when %s", async (_, page, message) => {
+    await using it = await fakeIphoneSe("visible", page);
     await expect(it.phone.tap([180, 300])).rejects.toThrow(message);
     expect(it.jobs).toHaveLength(1);
   });
 
+  it("stops when the page saw only one of two fingers", async () => {
+    await using it = await fakeIphoneSe("visible", { fingersSeen: 1 });
+    await expect(
+      it.phone.touch([[0, 180, 200]], [[0, 180, 400]]),
+    ).rejects.toThrow("the page did not see the touch at 180, 400");
+  });
+
   it("takes a touch that the page saw some pixels away", async () => {
-    await using it = await fakeIphoneSe("visible", 8);
+    await using it = await fakeIphoneSe("visible", { offsetY: 8 });
     await it.phone.touch([[0, 180, 200]], [[0, 180, 400]]);
     expect(it.jobs).toHaveLength(1);
   });

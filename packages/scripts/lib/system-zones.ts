@@ -198,15 +198,16 @@ export function unseenTouch(
   const touch = `the touch at ${places(sent)}`;
   if ("noAnswer" in report)
     return `the page gave no answer after ${touch} (${report.noAnswer})`;
-  if (report.fingersDown.length === 0)
-    return `the page did not see ${touch}: it went to a native part or to another app`;
-  const astray = report.fingersDown.filter(
-    ([x, y]) =>
-      !sent.some(
-        ([sentX, sentY]) => Math.hypot(x - sentX, y - sentY) <= TOUCH_TOLERANCE,
-      ),
-  );
-  return astray.length > 0
-    ? `the page saw ${touch} at ${places(astray)}`
+  const astray = [...report.fingersDown];
+  const unseen = sent.filter(([sentX, sentY]) => {
+    const index = astray.findIndex(
+      ([x, y]) => Math.hypot(x - sentX, y - sentY) <= TOUCH_TOLERANCE,
+    );
+    if (index !== -1) astray.splice(index, 1);
+    return index === -1;
+  });
+  if (astray.length > 0) return `the page saw ${touch} at ${places(astray)}`;
+  return unseen.length > 0
+    ? `the page did not see the touch at ${places(unseen)}: it went to a native part or to another app`
     : undefined;
 }

@@ -79,7 +79,7 @@ Measured on an iPad 10 (iPadOS 27.3) on 2026-12-31, with drags of the lower righ
 
 A page knows neither what is on the screen nor where the system takes a touch first. On 2027-01-01 a script dragged on the Pixel 7a from 14 px above the lower edge. Android went to the Home Screen. The page in the background still gave the box of each button, so the next 3 drags and 3 taps went to the Home Screen of the owner. The end of that hold got no answer from the page, and the test vault stayed on the phone.
 
-So `live.mjs` reads the system before each input. When it refuses, it throws, and the message names what is in front, or the zone and its source. After a touch at a point or at `{ css }`, it reads that the page saw the finger go down within 8 px of that point, and throws `STOP` when not. Let each of these errors end the script: a caught one leaves the script in front of an unknown screen. After a refusal, choose another point, further inside the page. `live.mjs` does not move the point, because the touch would hit another target.
+So `live.mjs` reads the system before each input. When it refuses, it throws, and the message names what is in front, or the zone and its source. After a touch at a point or at `{ css }`, it reads that the page saw each finger go down within 8 px of its point, and throws `STOP` when not. Let each of these errors end the script: a caught one leaves the script in front of an unknown screen. After a refusal, choose another point, further inside the page. `live.mjs` does not move the point, because the touch would hit another target.
 
 | | Obsidian is in front when | A tap or a long press keeps out of | A drag begins and ends outside |
 | --- | --- | --- | --- |
