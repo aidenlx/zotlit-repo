@@ -53,6 +53,7 @@ import {
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notifier.ts";
+import { useIsPhone } from "@zotlit/obsidian-kit/phone-store.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import {
   correctionsText,
@@ -1599,10 +1600,11 @@ function QueryViewBody({ view }: { view: QueryView }) {
   const find = useFindBar();
   const shows = useQueryViewState(view, bodyShows);
   const toolbarName = useUniqueId();
+  const isPhone = useIsPhone();
   const controls = queryToolbarControls(view.can, {
     openFile: view.openFile !== undefined,
     saveAs: view.saveAs !== undefined,
-    layout: Platform.isPhone ? "phone" : "full",
+    layout: isPhone ? "phone" : "full",
   });
   const has = (control: Parameters<typeof controls.includes>[0]) =>
     controls.includes(control);
