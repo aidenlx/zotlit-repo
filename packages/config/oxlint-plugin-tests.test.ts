@@ -213,8 +213,8 @@ tester.run("no-markup-assertion", noMarkupAssertion, {
       'expect(root.querySelector(".zt-code-pane")).toBeNull()',
       'expect(root.querySelectorAll("li.is-selected")).toHaveLength(1)',
       'expect(el.closest(`[class~="is-open"]`)).not.toBeNull()',
-      'expect(el.matches(".is-active")).toBe(true)',
-      'expect(root.querySelector(".tree-item-self")?.textContent).toBe("A")',
+      'expect(el.matches(".is-selected")).toBe(true)',
+      'expect(root.querySelector(".zt-code-title")?.textContent).toBe("A")',
       'expect(root.querySelector("." + CODE_PANE_CLASS)).toBeNull()',
       "expect(root.querySelector(`.${CODE_PANE_CLASS}`)).toBeNull()",
       `const pane = root.querySelector(".zt-code-pane");

@@ -522,6 +522,8 @@ async function extension(engine: PdfEngine): Promise<ListReport["extension"]> {
   await goTo("floating");
   reader.set({ sidebar: { place: "beside" } });
   await goTo("docked");
+  reader.set({ sidebar: { place: "over" } });
+  await goTo("floating");
   field.focus();
   mounted.element.style.width = "460px";
   await frame();
@@ -529,9 +531,6 @@ async function extension(engine: PdfEngine): Promise<ListReport["extension"]> {
   await frame();
   const placeWhileWriting = seen(reader).at;
   field.blur();
-  await until("the small form", () => seen(reader).at !== "docked");
-  const browse = partsIn(reader.root, "browse")[0];
-  if (seen(reader).at === null) browse!.click();
   await goTo("sheet");
   return {
     mounts,

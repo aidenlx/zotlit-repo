@@ -48,12 +48,12 @@ it.skipIf(!testElectron)(
     expect(wide.found).toEqual(["Methods", "Analyse"]);
     expect(wide.foundParts).toEqual(["Analyse"]);
     expect(wide.searchCleared).toMatchObject({ at: "docked", query: "" });
-    expect(wide.left).toEqual({ at: "docked", focus: "viewer" });
+    expect(wide.left).toEqual({ at: "docked", focus: "scroller" });
     expect(wide.unpinned.at).toBe("floating");
     expect(wide.widerAgain).toBe(true);
     expect(wide.overAfterPress).toEqual({
       at: null,
-      focus: "viewer",
+      focus: "scroller",
       pageIndex: 0,
     });
     expect(wide.cornerButton).toBe(true);
@@ -114,8 +114,8 @@ it.skipIf(!testElectron)(
       mounts: 1,
       unmounts: 0,
       forms: ["wide", "narrow"],
-      places: ["docked", "floating", "docked", "sheet"],
-      placeWhileWriting: "docked",
+      places: ["docked", "floating", "docked", "floating", "sheet"],
+      placeWhileWriting: "floating",
       text: "a note",
     });
   },

@@ -464,7 +464,9 @@ async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
   ];
   const wide = reader.state.get().scale;
   const fitted = stateWhere(reader, ({ scale }) => scale < wide);
-  reader.set({ sidebar: { open: true, panel: "outline", place: "beside" } });
+  reader.set({
+    sidebar: { open: true, panel: "outline", place: "beside", width: 220 },
+  });
   await within("the fit to the open sidebar", fitted);
   reader.offerOutline([
     { title: "Introduction", pageIndex: 0, top: null, items: [] },

@@ -425,6 +425,8 @@ class Reader<H> {
     this.#stopTheme =
       this.#host.watchTheme?.(() => this.#themeChanged()) ?? (() => {});
     this.#observeResize();
+    // A kept list takes its room before the first page gets its width and its place.
+    if (this.#root.clientWidth > 0) this.#surroundings.measure();
     this.#lifetime.open();
   }
 

@@ -84,15 +84,17 @@ export function Contents(props: {
     if (row && list.current) followInSight(list.current, row);
   }, [here]);
   const searches = words !== "";
-  useEffect(() => {
-    if (!searches) return;
-    return actions.onEscape(() => {
-      const { current: input } = field;
-      if (input.ownerDocument.activeElement !== input) return false;
-      change({ query: "" });
-      return true;
-    });
-  }, [actions, change, searches]);
+  useEffect(
+    () =>
+      actions.onEscape(() => {
+        const focused = list.current?.ownerDocument.activeElement;
+        if (!focused || focused !== field.current) return false;
+        if (registry.get(contents.view).query === "") return false;
+        change({ query: "" });
+        return true;
+      }),
+    [actions, change, contents, registry],
+  );
   useLayoutEffect(() => {
     if (wanted === null) return;
     setWanted(null);
