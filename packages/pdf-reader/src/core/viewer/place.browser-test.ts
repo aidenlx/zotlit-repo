@@ -6,6 +6,7 @@ import {
   frame,
   installStyles,
   mountFixture,
+  nextEvent,
   observeFor,
   testEngine,
   topEdge,
@@ -22,6 +23,7 @@ export interface PlaceReport {
   readonly jump: Landing;
   readonly narrowed: Landing;
   readonly widened: Landing;
+  readonly openedOutside: Readonly<Record<"atOnce" | "later", Landing>>;
 }
 
 /** Page 2 is wider than the pages beside it. */
@@ -92,6 +94,33 @@ async function resized(
   return await landingOf(reader);
 }
 
+/** Obsidian can take the section of an embed out of its note at any time, also just before the first jump of the reader. */
+async function openedOutside(
+  engine: PdfEngine,
+  putBack: "atOnce" | "later",
+): Promise<Landing> {
+  using mounted = mountFixture(engine, {
+    source: mixedSource(),
+    kind: "embed",
+    subpath: "#page=2",
+  });
+  const { reader, element } = mounted;
+  const out = nextEvent(reader, "document", () => {
+    element.remove();
+    return true;
+  });
+  await within("out of the note", out);
+  await within("ready", reader.whenReady());
+  if (putBack === "later") {
+    // The first frame has a layout without the reader, so its resize observer hears of both moves.
+    await frame();
+    await frame();
+  }
+  document.body.append(element);
+  if (putBack === "atOnce") reader.reattached();
+  return await landingOf(reader);
+}
+
 export async function run(): Promise<PlaceReport> {
   installStyles();
   using engine = testEngine();
@@ -99,5 +128,9 @@ export async function run(): Promise<PlaceReport> {
     jump: await jump(engine),
     narrowed: await resized(engine, 960, 330),
     widened: await resized(engine, 330, 960),
+    openedOutside: {
+      atOnce: await openedOutside(engine, "atOnce"),
+      later: await openedOutside(engine, "later"),
+    },
   };
 }

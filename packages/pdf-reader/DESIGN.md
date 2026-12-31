@@ -240,6 +240,13 @@ target is 36 px high, because it stands in the reading area.
   is kept for it, or in a line of its own.
 - An open card or panel fits in the free area, also with the keyboard open.
   Its body scrolls, and its Close and its row of actions stay in view.
+- The text at the upper edge of the view stays there when the layout changes:
+  the pane, the zoom, the spread or the size of a page. The reader keeps the
+  place as a point of the PDF (`src/core/viewer/place.ts`), not as an offset.
+- The reader decides which page is the current one, not pdf.js. The page number
+  and the fit follow it. In one column it is the page with the largest part of
+  its height in view, also when it is wider than the pane. In a spread it is
+  the page that pdf.js takes.
 - Text that is cut off fades out at the cut, so the user sees that there is
   more. A press shows the whole text.
 
@@ -258,7 +265,8 @@ target is 36 px high, because it stands in the reading area.
   together, so its bar covers no line of the page.
 
 **Held by:** `zotlit-css/no-raw-inset` and `pnpm lint:styles` for the safe
-areas, and `src/core/shell/surroundings.test.ts` for the root attributes.
+areas, `src/core/shell/surroundings.test.ts` for the root attributes, and
+`src/core/viewer/place.test.ts` for the current page and the place.
 Review holds the rest.
 
 ## Reach
