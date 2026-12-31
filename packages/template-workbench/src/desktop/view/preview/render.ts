@@ -32,6 +32,7 @@ import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { annotationCitation as renderAnnotationCitation } from "@zotlit/notes/obsidian/template/annotation-render.ts";
 import type { TemplateDataError } from "@zotlit/notes/obsidian/template/data.ts";
 import {
+  readNoteContext,
   readTemplateData,
   readCitationData,
   withSettings,
@@ -474,25 +475,33 @@ const renderPreviewProfileEffect = Effect.fn(
     const dataDeps = { ...deps, dataSettings: profile.settings };
     const indexedKey = request.snapshot.item.indexedKey;
     const sample = request.snapshot.provenance.kind === "sample";
-    const loadRoot = (root: "note" | "filename") =>
-      sample
-        ? Effect.succeed({
-            kind: "data" as const,
-            data: restoreTemplateData(
-              request.snapshot.roots[root],
-              request.snapshot.descriptors[root],
-            ),
-          })
-        : loadTemplateData(dataDeps, indexedKey, root);
-    const [note, filename] = yield* Effect.all(
-      [loadRoot("note"), loadRoot("filename")],
-      { concurrency: "unbounded" },
-    );
+    const restoreRoot = (root: "note" | "filename"): object =>
+      restoreTemplateData(
+        request.snapshot.roots[root],
+        request.snapshot.descriptors[root],
+      );
+    const [note, filename] = sample
+      ? ([
+          {
+            kind: "data",
+            buildContext: () => restoreRoot("note") as NoteTemplateContext,
+          },
+          { kind: "data", data: restoreRoot("filename") },
+        ] as const)
+      : yield* Effect.all(
+          [
+            readNoteContext(indexedKey).pipe(withSettings(profile.settings)),
+            loadTemplateData(dataDeps, indexedKey, "filename"),
+          ],
+          { concurrency: "unbounded" },
+        );
     if (note.kind !== "data" || filename.kind !== "data")
       return yield* PreviewDataUnavailable.make({
         message: "The selected Zotero item is unavailable.",
       });
-    const context = note.data as NoteTemplateContext;
+    const { buildContext } = note;
+    const updating = request.mode === "update";
+    const context = buildContext();
     const composeDeps = { template: deps.templates };
     const diagnostics: RenderDiagnostic[] = [];
     const filenameResult = yield* Effect.exit(
@@ -517,17 +526,16 @@ const renderPreviewProfileEffect = Effect.fn(
       });
     const nowResult = yield* DateTime.now;
     const now = toInstant(nowResult);
-    const composed =
-      request.mode === "update"
-        ? prepareLiteratureNote(composeDeps, { context, document, now })
-        : composeLiteratureNote(composeDeps, {
-            context,
-            itemKey: indexedKey,
-            profile,
-            document,
-            onConflict,
-            now,
-          });
+    const composed = updating
+      ? prepareLiteratureNote({ context, document, now })
+      : composeLiteratureNote(composeDeps, {
+          context,
+          itemKey: indexedKey,
+          profile,
+          document,
+          onConflict,
+          now,
+        });
     const { prepared } = composed;
     const properties: TemplateRenderResult["properties"][number][] = [];
     if (prepared.kind === "document")
@@ -551,10 +559,12 @@ const renderPreviewProfileEffect = Effect.fn(
         });
     });
     const created =
-      composed.outcome === "refused"
-        ? document.renderForCreate(context)
-        : composed.body;
-    const managed = document.renderForUpdate(context);
+      composed.outcome === "composed"
+        ? composed.body
+        : document.renderForCreate(updating ? buildContext() : context);
+    const managed = document.renderForUpdate(
+      updating ? context : buildContext(),
+    );
     const existing = sample
       ? null
       : ((yield* (yield* NoteIndex).getNotesByItemKey(indexedKey))[0] ?? null);
@@ -562,8 +572,7 @@ const renderPreviewProfileEffect = Effect.fn(
     const file = sourcePath
       ? yield* (yield* Vault).getFileByPath(sourcePath)
       : null;
-    const original =
-      request.mode === "update" && file ? yield* readLiveText(file) : null;
+    const original = updating && file ? yield* readLiveText(file) : null;
     let frontmatter: Record<string, unknown>;
     let body: string;
     let frontmatterBlock: string;
@@ -573,7 +582,7 @@ const renderPreviewProfileEffect = Effect.fn(
       ({ frontmatter, body } = previewBaseline(
         original,
         created,
-        request.mode === "update" ? managed : null,
+        updating ? managed : null,
       ));
       applyComposedFrontmatter(composeDeps, frontmatter, {
         context,
@@ -632,8 +641,13 @@ const renderPreviewProfileEffect = Effect.fn(
       );
     }
     const annotationRanges: { from: number; to: number }[] = [];
+    const annotationRoots = new Map(
+      buildContext().annotations.map((root) => [root.indexedKey, root]),
+    );
     let cursor = 0;
-    for (const root of context.annotations) {
+    for (const { indexedKey } of context.annotations) {
+      const root = annotationRoots.get(indexedKey);
+      if (!root) continue;
       const rendered = yield* Effect.exit(
         Effect.sync(() => document.renderAnnotation(root)),
       );

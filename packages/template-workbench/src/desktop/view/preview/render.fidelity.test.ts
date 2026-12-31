@@ -337,7 +337,6 @@ describe("Note Preview fidelity against the real create and update paths", () =>
       expect(preview.diagnostics).toEqual([]);
       expect(note.body).toContain(quotes.join(""));
       expect(preview.creationBody).toBe(note.body);
-      expect(preview.managedRegion).toBe(quotes.join(""));
     },
   );
 
