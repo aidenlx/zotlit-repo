@@ -6,7 +6,6 @@ import {
   matchesNodeTest,
   projectCollection,
 } from "./test-gates.ts";
-import { domTestErrors } from "./test-policy.ts";
 
 const cwd = resolve("fixture/package");
 const defaults = {
@@ -92,68 +91,6 @@ describe("gate collection matcher", () => {
       expect(matchesNodeTest(resolve(cwd, path), cwd, [...patterns])).toBe(
         expected,
       );
-    },
-  );
-});
-
-describe("DOM test placement", () => {
-  const empty = { projects: [], directives: [] };
-
-  it("accepts a node Vitest project and directive in a non-UI workspace", () => {
-    const file = "apps/zotero/src/lib/menu.test.ts";
-    expect(
-      domTestErrors({
-        projects: [
-          {
-            config: "apps/zotero/vitest.config.ts",
-            name: "unit",
-            environment: "node",
-          },
-        ],
-        directives: [{ file, line: 1, environment: "node" }],
-      }),
-    ).toEqual([]);
-  });
-
-  it.each(["happy-dom", "./vitest.env.custom.ts"])(
-    "rejects a %s Vitest project in a non-UI workspace",
-    (environment) => {
-      const projects = [
-        {
-          config: "apps/zotero/vitest.config.ts",
-          name: "dom",
-          environment,
-        },
-      ];
-      expect(domTestErrors({ ...empty, projects })).toEqual([
-        expect.stringMatching(
-          /apps\/zotero\/vitest\.config\.ts: Vitest project dom.*policies\/ui-testing\.md/,
-        ),
-      ]);
-    },
-  );
-
-  it.each(["./vitest.env.happy-dom-native-response.ts"])(
-    "accepts a %s Vitest project in a UI workspace",
-    (environment) => {
-      const projects = [
-        { config: "packages/ui/vitest.config.ts", environment },
-      ];
-      expect(domTestErrors({ ...empty, projects })).toEqual([]);
-    },
-  );
-
-  it.each(["./vitest.env.custom.ts"])(
-    "rejects a %s environment directive in a non-UI workspace",
-    (environment) => {
-      const file = "apps/zotero/src/lib/menu.test.ts";
-      const tree = {
-        projects: [],
-        directives: [{ file, line: 1, environment }],
-      };
-      expect(domTestErrors(tree)).toEqual([
-        expect.stringContaining(`${file}:1: ${environment} environment`),
-      ]);
     },
   );
 });

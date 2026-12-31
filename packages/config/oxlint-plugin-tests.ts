@@ -10,6 +10,7 @@ import {
   importOf,
   isEffectEntry,
   isWindowMember,
+  matchesWorkspaceGlob,
   resolveSource,
 } from "./oxlint-ast.ts";
 import { isHostClass } from "./oxlint-host-classes.ts";
@@ -1069,7 +1070,7 @@ export const noFixedWait: Rule = {
         "Rejects, in a test case, a hook, a helper of the file or a page callback of obRun, obRunUntil or readQueryViewUntil, an await of a promise that a timer resolves (setTimeout, setImmediate, queueMicrotask, requestAnimationFrame, process.nextTick or timers/promises), of page.waitForTimeout of Playwright, of a sleep that a module of the repository exports (delay of @zotlit/shared/async, sleep of zx, pause of the pdf-reader test helpers), of the global sleep of Obsidian (sleep with no binding, or sleep on window, activeWindow, globalThis or self) or of a helper of the file that returns one, and a counted microtask flush or frame: an await of Promise.resolve() or of one requestAnimationFrame beside another one or in a loop that only counts. One await of Promise.resolve() passes, since it runs after the microtasks queued before it, and one frame passes, since the next frame is a browser event; a frame requested inside a frame counts frames. A wait in a loop that leaves on a condition other than its count polls and passes, a wait inside a fake passes, and a timer sleep passes in a file that calls vi.useFakeTimers. A page callback that tests a delay of the product or watches a window in which nothing may happen calls page.observeFor.",
     },
     messages: {
-      wait: "Await the signal of the operation (its promise, an event, a Deferred or a callback of the fake), or poll the asserted value with vi.waitFor, expect.poll, obRunUntil or page.until; a fixed sleep, a counted microtask flush or counted frames pass or fail by timing (policies/test-timing.md).",
+      wait: "Await the signal of the operation: its promise, an event, a Deferred or a callback of the fake. When the operation gives no signal, poll the asserted value with obRunUntil or page.until in a journey, and with vi.waitFor or expect.poll in a Node test, not on a simulated DOM. A fixed sleep, a counted microtask flush or counted frames pass or fail by timing (policies/test-timing.md).",
     },
     schema: [],
   },
@@ -1784,7 +1785,7 @@ export const noMutationObserver: Rule = {
     },
     messages: {
       mutationObserver:
-        "Await a model or store completion signal in Node or obRunUntil in *.e2e.ts instead of MutationObserver; happy-dom weakly retains observer callbacks and drops wakeups on GC.",
+        "Await a model or store completion signal in Node instead of MutationObserver; happy-dom weakly retains observer callbacks and drops wakeups on GC. A MutationObserver in the product fails the same way in a simulated DOM, so prove that behaviour in the running app, with a journey (policies/ui-testing.md).",
     },
     schema: [],
   },
@@ -1816,11 +1817,13 @@ export const noMountedViewTest: Rule = {
     type: "problem",
     docs: {
       description:
-        "Rejects mounting or rendering React or Preact components in test files and test fixtures outside packages/ui and packages/obsidian-kit, also to an HTML string with react-dom/server or preact-render-to-string.",
+        "Rejects mounting or rendering React or Preact components in test files and test fixtures outside packages/ui and packages/obsidian-kit, also to an HTML string with react-dom/server or preact-render-to-string. Rejects super.onOpen() too: onOpen of an Obsidian view is protected, so a test that opens a view does it through a subclass.",
     },
     messages: {
       mountedView:
         "A unit test does not render a view: what a view shows is in its declaration. Test the choice that the view shows through the typed value of the function or store below it, prove a user task in a journey, or delete the test. Rendered component tests belong only in packages/ui and packages/obsidian-kit.",
+      openedView:
+        "A unit test does not open a view: onOpen renders it. Test the store or the function below the view in Node, and prove what the open view does in a journey (policies/ui-testing.md).",
     },
     schema: [],
   },
@@ -1842,6 +1845,15 @@ export const noMountedViewTest: Rule = {
           importsMountingApi(node.source.value)
         )
           found.push({ node });
+      },
+      CallExpression(node) {
+        const { callee } = node;
+        if (
+          callee.type === "MemberExpression" &&
+          callee.object.type === "Super" &&
+          staticName(callee) === "onOpen"
+        )
+          context.report({ node, messageId: "openedView" });
       },
       "Program:exit"() {
         for (const { node } of found)
@@ -2313,16 +2325,73 @@ export const noUiSurfaceAssertion: Rule = {
   },
 };
 
+export function withHeldReports(rule: Rule): Rule {
+  return {
+    ...rule,
+    meta: {
+      ...rule.meta,
+      messages: {
+        ...rule.meta?.messages,
+        raised:
+          "This file has {{now}} reports of this rule and may keep {{held}}. Fix the ones that your change adds; HELD_REPORTS in packages/config/oxlint-test-rules.ts only goes down.",
+        lowered:
+          "This file has {{now}} reports of this rule. Lower its number, {{held}}, in HELD_REPORTS of packages/config/oxlint-test-rules.ts, or take the file out at 0.",
+      },
+      schema: [
+        {
+          type: "object",
+          properties: {
+            held: { type: "object", additionalProperties: { type: "integer" } },
+          },
+          additionalProperties: false,
+        },
+      ],
+    },
+    create(context) {
+      const { held: files = {} } = (context.options[0] ?? {}) as {
+        held?: Record<string, number>;
+      };
+      const held = Object.entries(files).find(([file]) =>
+        matchesWorkspaceGlob(context.filename, [file]),
+      )?.[1];
+      if (held === undefined) return rule.create!(context);
+      const reports: Parameters<Context["report"]>[0][] = [];
+      const visitor = rule.create!(
+        new Proxy({} as Context, {
+          get: (_, key) =>
+            key === "report"
+              ? (report: (typeof reports)[number]) => void reports.push(report)
+              : (Reflect.get(context, key) as unknown),
+        }),
+      );
+      return {
+        ...visitor,
+        "Program:exit"(node) {
+          visitor["Program:exit"]?.(node);
+          const now = reports.length;
+          if (now === held) return;
+          const data = { now, held };
+          if (now < held) context.report({ node, messageId: "lowered", data });
+          else {
+            context.report({ node, messageId: "raised", data });
+            for (const report of reports) context.report(report);
+          }
+        },
+      };
+    },
+  };
+}
+
 export default {
   meta: { name: "zotlit-tests" },
   rules: {
     "no-eval-capture": noEvalCapture,
-    "no-fixed-wait": noFixedWait,
+    "no-fixed-wait": withHeldReports(noFixedWait),
     "no-press-before-stands": noPressBeforeStands,
     "no-class-assertion": noClassAssertion,
     "no-markup-assertion": noMarkupAssertion,
-    "no-mounted-view-test": noMountedViewTest,
-    "no-ui-surface-assertion": noUiSurfaceAssertion,
+    "no-mounted-view-test": withHeldReports(noMountedViewTest),
+    "no-ui-surface-assertion": withHeldReports(noUiSurfaceAssertion),
     "no-mutation-observer": noMutationObserver,
     "no-source-text": noSourceText,
     "no-internal-mock": noInternalMock,
@@ -2334,6 +2403,6 @@ export default {
     "no-raw-menu-item": noRawMenuItem,
     "no-raw-window-focus": noRawWindowFocus,
     "no-test-output": noTestOutput,
-    "no-real-clock": noRealClock,
+    "no-real-clock": withHeldReports(noRealClock),
   },
 };
