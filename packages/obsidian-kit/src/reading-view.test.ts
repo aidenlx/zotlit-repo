@@ -1,7 +1,7 @@
 import type { Extension } from "@codemirror/state";
 import { EditorState } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
-import type { WorkspaceLeaf } from "obsidian";
+import type { EditorRange, WorkspaceLeaf } from "obsidian";
 import { MarkdownView } from "obsidian";
 import { expect, it } from "vitest";
 
@@ -64,16 +64,41 @@ class EmbedBlock extends LivePreviewBlock {
   }
 }
 
-function livePreview(setting: () => string) {
+interface Match {
+  from: number;
+  to: number;
+}
+
+const findMatch = "obsidian-search-match-highlight";
+
+function livePreview(setting: () => string, matches: Match[] = []) {
+  let highlights = matches;
   let blocks: LivePreviewBlock[] = [
     new TableBlock(setting),
     new CalloutBlock(setting()),
     new EmbedBlock(setting),
   ];
   const text = "> [!note] [@doe2024]";
+  const update = () => {
+    blocks = blocks.map((block) =>
+      block instanceof CalloutBlock && block.text !== text
+        ? new CalloutBlock(setting())
+        : block,
+    );
+  };
   const decorations: Extension = EditorView.decorations.of(() =>
     Decoration.set(
-      blocks.map((widget) => Decoration.widget({ widget }).range(0)),
+      [
+        ...highlights.map(({ from, to }) =>
+          Decoration.mark({ class: findMatch }).range(from, to),
+        ),
+        ...blocks.flatMap((widget, line) =>
+          highlights.some(({ from }) => from === line)
+            ? []
+            : [Decoration.widget({ widget }).range(line)],
+        ),
+      ],
+      true,
     ),
   );
   const view = Object.assign(
@@ -81,19 +106,30 @@ function livePreview(setting: () => string) {
     {
       editor: {
         cm: {
-          state: EditorState.create({ extensions: decorations }),
-          dispatch: () => {
-            blocks = blocks.map((block) =>
-              block instanceof CalloutBlock && block.text !== text
-                ? new CalloutBlock(setting())
-                : block,
-            );
-          },
+          state: EditorState.create({ doc: "tce", extensions: decorations }),
+          dispatch: update,
+        },
+        offsetToPos: (ch: number) => ({ line: 0, ch }),
+        addHighlights: (
+          ranges: EditorRange[],
+          style: string,
+          removeExisting = false,
+        ) => {
+          if (style !== findMatch) return;
+          highlights = [
+            ...(removeExisting ? [] : highlights),
+            ...ranges.map(({ from, to }) => ({ from: from.ch, to: to.ch })),
+          ];
+          update();
         },
       },
     },
   );
-  return { view, drawnWith: () => blocks.map((block) => block.drawnWith) };
+  return {
+    view,
+    matches: () => highlights,
+    drawnWith: () => blocks.map((block) => block.drawnWith),
+  };
 }
 
 it("draws the blocks of Live Preview again: table cells, callouts and embedded notes", () => {
@@ -111,4 +147,26 @@ it("draws the blocks of Live Preview again: table cells, callouts and embedded n
     "source",
     "source",
   ]);
+});
+
+it("draws a table and a callout again that hold a match of the open find bar, and keeps the matches", () => {
+  let setting = "formatted";
+  const found = [
+    { from: 0, to: 1 },
+    { from: 1, to: 2 },
+  ];
+  const { view, matches, drawnWith } = livePreview(() => setting, found);
+
+  setting = "source";
+  rerenderReadingViews([view]);
+
+  expect(drawnWith()).toEqual([
+    [
+      ["source", "source"],
+      ["source", "source"],
+    ],
+    "source",
+    "source",
+  ]);
+  expect(matches()).toEqual(found);
 });
