@@ -3,11 +3,7 @@ import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { HttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
-import type {
-  DeviceCodeAnswer,
-  OAuthRateLimited,
-  TokenAnswer,
-} from "@zotlit/cloud-contract";
+import type { DeviceCodeAnswer, TokenAnswer } from "@zotlit/cloud-contract";
 import {
   DEVICE_CODE_GRANT_TYPE,
   OAuthApi,
@@ -105,12 +101,6 @@ const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
 export type OAuthApiClient = HttpApiClient.ForApi<typeof OAuthApi>;
 
-type AnswerDecodeError =
-  | OAuthError
-  | OAuthRateLimited
-  | HttpClientError.HttpClientError
-  | Schema.SchemaError;
-
 const isOAuthError = Schema.is(OAuthError);
 const isSignInEnd = Schema.is(SignInEnd);
 
@@ -122,6 +112,8 @@ const decodeDeviceCode = HttpApiClient.decodeResponse(OAuthApi, {
   group: "oauth",
   endpoint: "deviceCode",
 });
+
+type AnswerDecodeError = Effect.Error<ReturnType<typeof decodeToken>>;
 
 export const isFilled = (
   value: Redacted.Redacted<string> | string | undefined,
