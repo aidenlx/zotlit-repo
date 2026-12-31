@@ -991,6 +991,8 @@ class Reader<H> {
     // Obsidian also tells of the move of a view that was in its new window before the reader opened.
     if (this.#disposed || window === this.#window) return;
     this.#window = window;
+    // What a host surface shows closes in the old window. The first measure in the new one opens it again.
+    this.#shell.send({ type: "go-behind" });
     this.#observeResize();
     this.#surroundings.connect();
     this.#contributions.windowMigrated();
