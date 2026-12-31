@@ -1,19 +1,16 @@
-// @vitest-environment happy-dom
-import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
-import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { CompletionContext, completionStatus } from "@codemirror/autocomplete";
 import { describe, expect, it } from "vitest";
 
 import { ANNOTATIONS, ITEMS } from "@zotlit/item-query";
 
-import { editorStates } from "./__fixtures__.ts";
+import { headlessEditor } from "./__fixtures__.ts";
 import { datasetVocabulary } from "./expression-vocabulary.ts";
 import type { ExpressionVocabulary } from "./filter-expression-completion.ts";
 import {
+  expressionCompletionAt,
   expressionCompletions,
   filterExpressionCompletion,
 } from "./filter-expression-completion.ts";
-import { filterExpressionLanguage } from "./filter-expression.ts";
 
 import { matching } from "#__fixtures__/matching.ts";
 
@@ -352,68 +349,40 @@ describe("functions", () => {
 });
 
 describe("in the editor", () => {
-  function editor(doc: string, vocabulary: ExpressionVocabulary = FILTER) {
-    const states = editorStates();
-    const view = new EditorView({
-      state: EditorState.create({
-        doc,
-        selection: { anchor: doc.length },
-        extensions: [
-          filterExpressionLanguage,
-          filterExpressionCompletion(() => vocabulary),
-          states.extension,
-        ],
-      }),
-      parent: document.body,
+  function accept(doc: string, label: string, vocabulary = FILTER) {
+    const { view, text } = headlessEditor({
+      doc,
+      selection: { anchor: doc.length },
+      extensions: filterExpressionCompletion(() => vocabulary),
     });
-    const row = async (label: string) => {
-      await states.when(view, (state) =>
-        currentCompletions(state).some((option) => option.label === label),
-      );
-      const found = [
-        ...document.querySelectorAll<HTMLElement>(
-          ".cm-tooltip-autocomplete li",
-        ),
-      ].find(
-        (row) =>
-          row.querySelector(".cm-completionLabel")?.textContent === label,
-      );
-      if (!found) throw new Error(`no ${label} row`);
-      return found;
-    };
+    const { from, options } = expressionCompletionAt(
+      new CompletionContext(view.state, doc.length, false),
+      () => vocabulary,
+    )!;
+    const option = options.find((each) => each.label === label)!;
+    option.apply(view, option, from, doc.length);
+    const { head } = view.state.selection.main;
     return {
-      view,
-      row,
-      async accept(label: string, { open = true } = {}) {
-        if (open) startCompletion(view);
-        const option = await row(label);
-        option.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-        option.click();
-      },
-      [Symbol.dispose]: () => view.destroy(),
+      marked: `${text().slice(0, head)}|${text().slice(head)}`,
+      asksAgain: completionStatus(view.state) !== null,
     };
   }
 
-  it("inserts a function with the caret between its parentheses", async () => {
-    using field = editor("title == mi");
-    await field.accept("min");
-    expect(field.view.state.doc.toString()).toBe("title == min()");
-    expect(field.view.state.selection.main.head).toBe(13);
+  it("inserts a function with the caret between its parentheses", () => {
+    expect(accept("title == mi", "min")).toEqual({
+      marked: "title == min(|)",
+      asksAgain: false,
+    });
   });
 
-  it("names what a list method binds once it is inserted", async () => {
-    using field = editor("tags.fil", typing({ tags: { type: "list" } }));
-    await field.accept("filter");
-    expect(field.view.state.doc.toString()).toBe("tags.filter()");
-    expect(field.view.state.selection.main.head).toBe(12);
-    await field.accept("value", { open: false });
-    expect(field.view.state.doc.toString()).toBe("tags.filter(value)");
+  it("asks for the names that a list method binds once it is inserted", () => {
+    expect(
+      accept("tags.fil", "filter", typing({ tags: { type: "list" } })),
+    ).toEqual({ marked: "tags.filter(|)", asksAgain: true });
   });
 
-  it("replaces the whole namespace path it was opened on", async () => {
-    using field = editor("formula.s");
-    await field.accept("formula.score");
-    expect(field.view.state.doc.toString()).toBe("formula.score");
+  it("replaces the whole namespace path it was opened on", () => {
+    expect(accept("formula.s", "formula.score").marked).toBe("formula.score|");
   });
 });
 

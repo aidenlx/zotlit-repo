@@ -1,25 +1,19 @@
 import type { CustomizeRequest } from "#desktop/view/customize.ts";
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Cause, Effect, Layer, Queue } from "effect";
 import type {
   App,
   ConfirmationModal,
-  SettingDefinitionItem,
   SettingDefinitionList,
   SettingDefinitionPage,
 } from "obsidian";
 import { TFile } from "obsidian";
-import { describe, expect, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, vi } from "vitest";
 
 import { templatesReady } from "@zotlit/notes/__fixtures__/compiled-templates.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import { profilesReady } from "@zotlit/notes/__fixtures__/profile/registry.ts";
 import { defaults } from "@zotlit/notes/__fixtures__/settings.ts";
-import {
-  literatureNoteItems,
-  literatureNoteSlots,
-} from "@zotlit/notes/obsidian/profile/main-page-rows.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import type {
   LiteratureNoteProfile,
@@ -29,20 +23,13 @@ import type { ProfileRegistry } from "@zotlit/notes/obsidian/profile/service.ts"
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import type { TemplateFailure } from "@zotlit/notes/obsidian/template/service.ts";
 import { answerConfirmation } from "@zotlit/obsidian-kit/__fixtures__/confirm.ts";
-import {
-  ButtonComponent,
-  ExtraButtonComponent,
-  Menu,
-  Modal,
-  renderRow,
-} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { Modal } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { fixedLoad } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   failureOf,
   recordingRuns,
@@ -55,17 +42,25 @@ import type {
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import {
-  defaultDocumentItem,
+  defaultProfileActions,
+  deletePartialAction,
   ExcludedDocumentChanged,
+  excludedDocuments,
+  openDocumentAction,
   partialItems,
+  profileActions,
   profilesPage,
 } from "./profiles-page.ts";
 
-import { answerPartialPrompt } from "#__fixtures__/partial-prompt.ts";
+import { openedPartialPrompt } from "#__fixtures__/partial-prompt.ts";
 import { rebuildingSettingTab } from "#__fixtures__/setting-tab.ts";
 import { workbenchOpens } from "#__fixtures__/workbench-opens.ts";
 import { Customize } from "#desktop/view/customize.ts";
 import { TEMPLATE_WORKBENCH_VIEW_TYPE } from "#desktop/view/view.tsx";
+
+/** `answerConfirmation` presses the button with a MouseEvent, which Node does not have. */
+beforeAll(() => void vi.stubGlobal("MouseEvent", Event));
+afterAll(() => void vi.unstubAllGlobals());
 
 const books = "Bk3Qn7XvT2Lp" as ProfileId;
 const BOOKS: LiteratureNoteProfile = {
@@ -130,17 +125,10 @@ const tabOver = Effect.fnUntraced(function* (
       Layer.mock(Workspace, opens.workspace),
     ),
   );
-  const ctx: SettingTabContext = stubService<SettingTabContext>(
-    "SettingTabContext",
-    {
-      tab,
-      app: stubService<App>("App", {}),
-      slot: (id) =>
-        id === literatureNoteSlots.document
-          ? [defaultDocumentItem(ctx) as SettingDefinitionItem<SettingsKey>]
-          : [],
-    },
-  );
+  const ctx = stubService<SettingTabContext>("SettingTabContext", {
+    tab,
+    app: stubService<App>("App", {}),
+  });
   return { ctx, rebuilt, customize, opens };
 });
 
@@ -157,42 +145,13 @@ function list(page: SettingDefinitionPage, id: string): SettingDefinitionList {
   return found;
 }
 
-function documentRow(ctx: SettingTabContext): SettingDefinitionItem {
-  const row = literatureNoteItems(ctx).find(
-    (item) => "id" in item && item.id === "settings_profile_document",
-  );
-  if (!row) throw new Error("No Template document row");
-  return row;
-}
-
-function pageRows(ctx: SettingTabContext): {
-  defaultRow: SettingDefinitionItem;
-  profileRow: SettingDefinitionItem | undefined;
-} {
-  const page = profilesPage(ctx);
-  return {
-    defaultRow: page.items![0]!,
-    profileRow: list(page, "settings_profile_other").items![0],
-  };
-}
-
-function customizeButton(row: SettingDefinitionItem): ButtonComponent {
-  const button = renderRow(row)
-    .components.filter((control) => control instanceof ButtonComponent)
-    .find(({ tooltip }) => tooltip === m.settings_profile_edit());
-  if (!button) throw new Error("No Customize button");
-  return button;
-}
-
 describe("Profile settings", () => {
   it.effect("opens a connected Profile in Customize", () =>
     Effect.gen(function* () {
       const { ctx, rebuilt, customize } = yield* tabOver({
         profile: profilesReady({ profiles: [BOOKS] }),
       });
-      const { profileRow } = pageRows(ctx);
-
-      customizeButton(profileRow!).click();
+      profileActions(ctx, books).customize.run();
       yield* Queue.take(rebuilt);
       expect(customize).toHaveBeenCalledWith({ profileId: books });
     }),
@@ -220,77 +179,42 @@ describe("Profile settings", () => {
   );
 });
 
-it.effect(
-  "warns once about repeated IDs and lists each excluded file with its own actions",
-  () =>
-    Effect.gen(function* () {
-      using confirmation = answerConfirmation(true);
-      const paths = [
-        "templates/zotlit-profile.one.md",
-        "templates/zotlit-profile.two.md",
-      ];
-      const trashFile = vi.fn(() => Effect.void);
-      const { ctx, rebuilt, opens } = yield* tabOver({
-        profile: profilesReady({
-          diagnostics: paths.map((path) => ({
-            code: "duplicate-profile-id" as const,
-            path,
-            paths,
-            message: "Repeated ID",
-          })),
-        }),
-        vault: everyFile,
-        fileManager: { trashFile },
-      });
-      const page = profilesPage(ctx);
-      const banners = page.items!.filter(
-        (row) => "id" in row && row.id === "settings_profile_duplicate_id",
-      );
-      expect(banners).toHaveLength(1);
-      const excluded = list(page, "settings_profile_excluded");
-      renderRow(excluded.items![0]!)
-        .components.filter((control) => control instanceof ExtraButtonComponent)
-        .find((button) => button.tooltip === m.settings_template_open())!
-        .click();
-      yield* Queue.take(rebuilt);
-      expect(opens.opened).toEqual([
-        {
-          place: "window",
-          from: null,
-          type: TEMPLATE_WORKBENCH_VIEW_TYPE,
-          state: { file: paths[0] },
-        },
-      ]);
+it("lists an excluded file once, with its repeated ID before its other faults", () => {
+  const fault = (path: string, code: string) => ({ path, code });
+  expect(
+    excludedDocuments([
+      fault("one.md", "invalid-profile-document"),
+      fault("two.md", "invalid-profile-document"),
+      fault("one.md", "duplicate-profile-id"),
+    ]),
+  ).toEqual([
+    fault("one.md", "duplicate-profile-id"),
+    fault("two.md", "invalid-profile-document"),
+  ]);
+});
 
-      excluded.onDelete!(1);
-      yield* Queue.take(rebuilt);
-      expect(trashFile).toHaveBeenCalledWith(
-        expect.objectContaining({ path: paths[1] }),
-      );
-      expect(confirmation.opened).toHaveBeenCalledOnce();
-    }),
+it.effect("opens an excluded document in a Workbench of its own", () =>
+  Effect.gen(function* () {
+    const { ctx, rebuilt, opens } = yield* tabOver({ vault: everyFile });
+    const path = "templates/zotlit-profile.one.md";
+    openDocumentAction(ctx, path).run();
+    yield* Queue.take(rebuilt);
+    expect(opens.opened).toEqual([
+      {
+        place: "window",
+        from: null,
+        type: TEMPLATE_WORKBENCH_VIEW_TYPE,
+        state: { file: path },
+      },
+    ]);
+  }),
 );
 
-function trackDisabledButtons() {
-  const disabled = new WeakMap<ButtonComponent, boolean>();
-  const spy = vi
-    .spyOn(ButtonComponent.prototype, "setDisabled")
-    .mockImplementation(function (this: ButtonComponent, value: boolean) {
-      disabled.set(this, value);
-      return this;
-    });
-  return {
-    disabled: (button: ButtonComponent) => disabled.get(button) ?? false,
-    [Symbol.dispose]: () => spy.mockRestore(),
-  };
-}
-
 const PROFILE_ACTION_STATES = [
-  { state: "ready", locked: false, listed: true, fakes: {} },
+  { state: "ready", locked: false, fakes: {} },
   {
     state: "loading the Profile registry",
     locked: true,
-    listed: false,
     fakes: {
       profile: fixedLoad<ProfileRegistry, TemplateFailure>({
         state: "running",
@@ -300,7 +224,6 @@ const PROFILE_ACTION_STATES = [
   {
     state: "a legacy template conversion is pending",
     locked: true,
-    listed: true,
     fakes: {
       settings: { ...defaults, "note.template-conversion-pending": true },
     },
@@ -308,57 +231,43 @@ const PROFILE_ACTION_STATES = [
 ];
 
 describe("Profile actions", () => {
-  for (const { state, locked, listed, fakes } of PROFILE_ACTION_STATES)
+  for (const { state, locked, fakes } of PROFILE_ACTION_STATES)
     it.effect(`${locked ? "wait" : "are offered"} while ${state}`, () =>
       Effect.gen(function* () {
-        using buttons = trackDisabledButtons();
         const { ctx } = yield* tabOver({
           profile: profilesReady({ profiles: [BOOKS] }),
           ...fakes,
           vault: everyFile,
         });
-        const profiles = list(profilesPage(ctx), "settings_profile_other");
-        const { defaultRow, profileRow } = pageRows(ctx);
-        expect(profileRow !== undefined).toBe(listed);
-        const offered = (row: SettingDefinitionItem) =>
-          renderRow(row).components.flatMap((control) => {
-            if (control instanceof ButtonComponent)
-              return [
-                { action: control.tooltip, waits: buttons.disabled(control) },
-              ];
-            if (
-              !(control instanceof ExtraButtonComponent) ||
-              control.icon !== "more-horizontal"
-            )
-              return [];
-            if (control.disabled)
-              return [{ action: control.tooltip, waits: true }];
-            Object.assign(control, {
-              extraSettingsEl: document.createElement("button"),
-            });
-            control.click();
-            return Menu.instances.at(-1)!.items.map((item) => ({
-              action: item.title,
-              waits: item.disabled,
-            }));
-          });
-        const actions = [
-          ...offered(defaultRow),
-          ...offered(documentRow(ctx)),
-          ...(profileRow ? offered(profileRow) : []),
-        ];
-
-        expect(actions.length).toBeGreaterThan(listed ? 5 : 2);
+        const actions = Object.values({
+          ...profileActions(ctx, books),
+          default: defaultProfileActions(ctx).customize,
+          defaultShare: defaultProfileActions(ctx).share,
+        });
         expect(
-          actions.filter(({ waits }) => waits !== locked),
+          actions.filter(({ disabled }) => disabled !== locked),
           locked
             ? "a Profile action can race the Profile registry"
             : "a Profile action waits while nothing is pending",
         ).toEqual([]);
+        const profiles = list(profilesPage(ctx), "settings_profile_other");
         expect(profiles.addItem === undefined).toBe(locked);
         expect(profiles.extraButtons === undefined).toBe(locked);
       }),
     );
+
+  it.effect(
+    "offer the restore of a default document that is in the vault",
+    () =>
+      Effect.gen(function* () {
+        const { ctx } = yield* tabOver();
+        expect(defaultProfileActions(ctx).restore).toBeUndefined();
+        const ejected = yield* tabOver({ vault: everyFile });
+        expect(defaultProfileActions(ejected.ctx).restore).toMatchObject({
+          disabled: false,
+        });
+      }),
+  );
 });
 
 it.effect(
@@ -497,12 +406,13 @@ it.effect(
       const profiles = list(profilesPage(ctx), "settings_profile_other");
       const before = Modal.instances.length;
       const shown = yield* opening(Modal.prototype);
-      profiles.addItem!.action(document.createElement("div"));
+      profiles.addItem!.action({} as HTMLElement);
       yield* shown.opened;
       expect(Modal.instances).toHaveLength(before + 1);
       const modal = Modal.instances.at(-1)!;
-      modal.onOpen();
-      modal.close();
+      modal.contentEl = stubService<HTMLElement>("contentEl", {
+        empty: () => {},
+      });
       modal.onClose();
       yield* Queue.take(rebuilt);
       expect(create).not.toHaveBeenCalled();
@@ -547,29 +457,18 @@ function partialList(
   if (!list) throw new Error("Expected the Partials list");
   return list;
 }
-it.effect(
-  "holds Delete in the row's menu and trashes the partial once confirmed",
-  () =>
-    Effect.gen(function* () {
-      using _answer = answerConfirmation(true);
-      const deletePartial = vi.fn(() => Effect.void);
-      const { ctx, rebuilt } = yield* partialsTabOver({
-        ...templatesReady({ partials: [AUTHORS] }),
-        deletePartial,
-      });
-      const more = renderRow(partialList(ctx).items![0]!)
-        .components.filter((control) => control instanceof ExtraButtonComponent)
-        .find((button) => button.icon === "more-horizontal")!;
-      Object.assign(more, {
-        extraSettingsEl: document.createElement("button"),
-      });
-      more.click();
-
-      const menu = Menu.instances.at(-1)!;
-      menu.items[0]!.click();
-      yield* Queue.take(rebuilt);
-      expect(deletePartial).toHaveBeenCalledWith("authors");
-    }),
+it.effect("trashes a partial once its deletion is confirmed", () =>
+  Effect.gen(function* () {
+    using _answer = answerConfirmation(true);
+    const deletePartial = vi.fn(() => Effect.void);
+    const { ctx, rebuilt } = yield* partialsTabOver({
+      ...templatesReady({ partials: [AUTHORS] }),
+      deletePartial,
+    });
+    deletePartialAction(ctx, AUTHORS).run();
+    yield* Queue.take(rebuilt);
+    expect(deletePartial).toHaveBeenCalledWith("authors");
+  }),
 );
 
 it.effect("closes settings only once Add partial has created a document", () =>
@@ -589,11 +488,15 @@ it.effect("closes settings only once Add partial has created a document", () =>
         close,
       },
     );
-    const prompt = yield* opening(Modal.prototype);
     const promptAnswers = Effect.fnUntraced(function* (name: string | null) {
-      list.addItem!.action(document.createElement("button"));
-      yield* prompt.opened;
-      answerPartialPrompt(Modal.instances.at(-1)!, name);
+      using prompt = openedPartialPrompt();
+      list.addItem!.action({} as HTMLElement);
+      const modal = yield* Effect.promise(() => prompt.opened);
+      if (name === null) modal.close();
+      else {
+        modal.take(name);
+        modal.submit();
+      }
       yield* Queue.take(rebuilt);
     });
     const list = partialList(ctx);

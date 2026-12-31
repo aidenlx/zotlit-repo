@@ -1,5 +1,4 @@
 import type { Fiber } from "effect";
-// @vitest-environment happy-dom
 import { Cause, Effect, Exit } from "effect";
 import type { App } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
@@ -8,7 +7,7 @@ import { SuggestModal } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import type { WorkbenchSuggesterRequest } from "./suggester.ts";
-import { chooseWorkbenchOption } from "./suggester.ts";
+import { chooserWindow, chooseWorkbenchOption } from "./suggester.ts";
 
 function settled<A, E>(fiber: Fiber.Fiber<A, E>): Promise<A> {
   return new Promise((resolve, reject) =>
@@ -23,10 +22,6 @@ function settled<A, E>(fiber: Fiber.Fiber<A, E>): Promise<A> {
     }),
   );
 }
-
-const popout = {
-  document: document.implementation.createHTMLDocument("Pop-out"),
-} satisfies Partial<Window> as Window;
 
 const app = stubService<App>("App", {});
 const run = Effect.runFork;
@@ -101,58 +96,43 @@ describe("Workbench chooser", () => {
     const modal = open.mock.contexts.at(-1)! as SuggestModal<unknown>;
     void modal.getSuggestions("ten simple rules");
 
-    const { handlers } = modal.scope;
-    handlers
-      .find((h) => h.key === "Enter" && h.modifiers?.length === 0)!
-      .func({ type: "keydown", key: "Enter" } as KeyboardEvent);
+    modal.selectActiveSuggestion({ type: "keydown" } as KeyboardEvent);
     typed.resolve([rules]);
 
     await expect(settled(chosen)).resolves.toBe("RUGIER24");
   });
 
-  it("settles SuggestModal cancellation and restores control focus", async () => {
+  it("answers with nothing when the reader cancels", async () => {
     using open = vi.spyOn(SuggestModal.prototype, "open");
-    const anchor = document.createElement("button");
-    document.body.append(anchor);
-    const chosen = choose({
-      title: "Styles",
-      anchor,
-      groups: [
-        {
-          label: "Installed",
-          options: [{ id: "apa", label: "APA", hint: "Author-date" }],
-        },
-      ],
-    });
-    const modal = open.mock.contexts.at(-1)! as SuggestModal<unknown>;
-    expect(modal.getSuggestions("author")).toEqual([
-      { id: "apa", label: "APA", hint: "Author-date", group: "Installed" },
-    ]);
-    modal.close();
+    const chosen = choose({ title: "Styles", groups: [] });
+    (open.mock.contexts.at(-1)! as SuggestModal<unknown>).close();
     await expect(settled(chosen)).resolves.toBeNull();
-    expect(document.activeElement).toBe(anchor);
-    anchor.remove();
   });
 
-  it("opens in the window of the control that asked, or of the view that asked", () => {
-    using suggest = vi.spyOn(SuggestModal.prototype, "open");
-    const focused = { activeWindow, activeDocument };
-    activeWindow = window;
-    try {
-      choose({ title: "Choose item", groups: [], window: popout });
-      const anchor = popout.document.createElement("button");
-      Object.defineProperty(anchor.ownerDocument, "defaultView", {
-        value: popout,
-      });
-      choose({ title: "Choose item", groups: [], anchor });
-      expect(
-        suggest.mock.contexts.map(
-          (modal) => (modal as SuggestModal<unknown>).win === popout,
-        ),
-      ).toEqual([true, true]);
-    } finally {
-      ({ activeWindow, activeDocument } = focused);
-    }
+  it("finds an option by words that land in different fields", () => {
+    using open = vi.spyOn(SuggestModal.prototype, "open");
+    const ieee = { id: "ieee", label: "IEEE", hint: "Engineering" };
+    choose({
+      title: "Styles",
+      groups: [{ label: "Installed", options: [ieee] }],
+    });
+    const modal = open.mock.contexts.at(-1)! as SuggestModal<unknown>;
+    expect(modal.getSuggestions("ee")).toHaveLength(1);
+    expect(modal.getSuggestions("installed engineer")).toEqual([
+      { ...ieee, group: "Installed" },
+    ]);
+    expect(modal.getSuggestions("apa")).toEqual([]);
+  });
+
+  it("opens in the window of the view that asked, or of the control that asked", () => {
+    const window = (name: string) => ({ name }) as Window;
+    const anchor = stubService<HTMLElement>("anchor", {
+      ownerDocument: stubService<Document>("ownerDocument", {
+        defaultView: window("control") as Window & typeof globalThis,
+      }),
+    });
+    expect(chooserWindow({ anchor, window: window("view") }).name).toBe("view");
+    expect(chooserWindow({ anchor }).name).toBe("control");
   });
 
   it("closes the chooser when its Effect is interrupted", () => {

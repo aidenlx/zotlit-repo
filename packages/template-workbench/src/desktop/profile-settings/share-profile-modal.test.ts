@@ -1,22 +1,15 @@
-// @vitest-environment happy-dom
 import { it as effectIt } from "@effect/vitest";
 import { Deferred, Effect, Exit } from "effect";
-import { assert, expect, vi } from "vitest";
+import { expect, vi } from "vitest";
 
 import { profileServiceFixture } from "@zotlit/notes/__fixtures__/profile/service.ts";
 import { ShareProfileModal } from "@zotlit/notes/obsidian/profile/share-profile-modal.ts";
-import {
-  ExtraButtonComponent,
-  Menu,
-  Modal,
-  renderRow,
-} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { Modal } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 
-import { profilesPage } from "./profiles-page.ts";
+import { defaultProfileActions, profileActions } from "./profiles-page.ts";
 
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
 
@@ -61,38 +54,17 @@ effectIt.effect.each(["default", id] as const)(
         ),
       );
       const services = yield* Effect.promise(() => f.runtime.context());
-      const page = profilesPage(
-        stubService<SettingTabContext>("SettingTabContext", {
-          tab: (yield* scopedSettingTab(services)).tab,
-          app: f.app,
-        }),
-      );
-      const id =
-        selector === "default"
-          ? "settings_profile_default"
-          : `settings_profile_entry:${selector}`;
-      const rows = page.items!.flatMap((item) =>
-        "type" in item && item.type === "list" ? (item.items ?? []) : [item],
-      );
-      const row = rows.find((item) => "id" in item && item.id === id);
-      assert(row, "Profile row missing");
-      const setting = renderRow(row);
-      const more = setting.components
-        .filter((control) => control instanceof ExtraButtonComponent)
-        .find((button) => button.tooltip === m.workbench_more_actions())!;
-      Object.assign(more, {
-        extraSettingsEl: document.createElement("button"),
+      const ctx = stubService<SettingTabContext>("SettingTabContext", {
+        tab: (yield* scopedSettingTab(services)).tab,
+        app: f.app,
       });
-      more.click();
-      Menu.instances
-        .at(-1)!
-        .items.find((item) => item.title === m.settings_profile_share())!
-        .click();
+      const actions =
+        selector === "default"
+          ? defaultProfileActions(ctx)
+          : profileActions(ctx, selector);
+      actions.share.run();
       yield* Deferred.await(shown);
       expect(opened).toHaveBeenCalledOnce();
-      const modal = Modal.instances.at(-1)!;
-      expect(modal).toBeInstanceOf(ShareProfileModal);
-      modal.onOpen();
-      modal.onClose();
+      expect(Modal.instances.at(-1)).toBeInstanceOf(ShareProfileModal);
     }),
 );

@@ -1,5 +1,7 @@
 import { Effect, Schema } from "effect";
 import type {
+  ButtonComponent,
+  ExtraButtonComponent,
   SettingDefinitionItem,
   SettingDefinitionList,
   SettingDefinitionPage,
@@ -89,6 +91,109 @@ function customize(profileId: ProfileId | typeof DEFAULT_PROFILE) {
   return Customize.use((flow) => flow.open({ profileId }));
 }
 
+export interface RowAction {
+  readonly title: string;
+  readonly icon: string;
+  readonly destructive?: boolean;
+  readonly disabled?: boolean;
+  readonly run: () => void;
+}
+
+function showAction<B extends ButtonComponent | ExtraButtonComponent>(
+  button: B,
+  { icon, title, disabled = false, run }: RowAction,
+): B {
+  button.setIcon(icon).setTooltip(title).setDisabled(disabled).onClick(run);
+  return button;
+}
+
+function showMore(
+  button: ExtraButtonComponent,
+  groups: readonly (readonly RowAction[])[],
+): ExtraButtonComponent {
+  return button
+    .setIcon("more-horizontal")
+    .setTooltip(m.workbench_more_actions())
+    .onClick(() => {
+      const menu = new Menu();
+      for (const [at, actions] of groups.entries()) {
+        if (at > 0) menu.addSeparator();
+        for (const { title, icon, destructive, disabled, run } of actions)
+          menu.addItem((item) =>
+            item
+              .setTitle(title)
+              .setIcon(icon)
+              .setWarning(destructive ?? false)
+              .setDisabled(disabled ?? false)
+              .onClick(run),
+          );
+      }
+      showMenuAtButton(menu, button.extraSettingsEl);
+    });
+}
+
+function customizeAction(
+  ctx: SettingTabContext,
+  id: ProfileId | typeof DEFAULT_PROFILE,
+): RowAction {
+  return {
+    title: m.settings_profile_edit(),
+    icon: "pencil",
+    disabled: profileActionsLocked(ctx),
+    run: () => runAction(ctx, customize(id)),
+  };
+}
+
+export function profileActions(ctx: SettingTabContext, id: ProfileId) {
+  const disabled = profileActionsLocked(ctx);
+  return {
+    customize: customizeAction(ctx, id),
+    duplicate: {
+      title: m.settings_profile_duplicate(),
+      icon: "copy",
+      disabled,
+      run: () => runAction(ctx, duplicateProfileToWorkbench(id)),
+    },
+    share: {
+      title: m.settings_profile_share(),
+      icon: "share",
+      disabled,
+      run: () => runAction(ctx, shareProfile(ctx.app, id)),
+    },
+    delete: {
+      title: m.settings_profile_delete(),
+      icon: "trash-2",
+      destructive: true,
+      disabled,
+      run: () => runAction(ctx, deleteProfile(ctx, id)),
+    },
+  } satisfies Record<string, RowAction>;
+}
+
+export function defaultProfileActions(ctx: SettingTabContext) {
+  const disabled = profileActionsLocked(ctx);
+  return {
+    customize: customizeAction(ctx, DEFAULT_PROFILE),
+    share: {
+      title: m.settings_profile_share(),
+      icon: "share",
+      disabled,
+      run: () => runAction(ctx, shareProfile(ctx.app, "default")),
+    },
+    ...(defaultDocumentEjected(ctx)
+      ? {
+          restore: {
+            title: m.settings_profile_document_restore(),
+            icon: "rotate-ccw",
+            destructive: true,
+            disabled,
+            run: () => runAction(ctx, restoreDefaultProfile(ctx)),
+          },
+        }
+      : {}),
+  } satisfies Record<string, RowAction>;
+}
+
 export function profilesPage(
   ctx: SettingTabContext,
 ): SettingDefinitionPage<SettingsControlKey> {
@@ -138,53 +243,37 @@ function profilesList(
       desc: m.settings_profile_match_status({ state: profile.match.state }),
       searchable: false,
       render: (setting) => {
-        setting.addButton((button) =>
-          button
-            .setIcon("pencil")
-            .setTooltip(m.settings_profile_edit())
-            .setDisabled(locked)
-            .onClick(() => runAction(ctx, customize(profile.id))),
-        );
+        const actions = profileActions(ctx, profile.id);
+        setting.addButton((button) => showAction(button, actions.customize));
         setting.addExtraButton((button) =>
-          button
-            .setIcon("more-horizontal")
-            .setTooltip(m.workbench_more_actions())
-            .onClick(() => {
-              const menu = new Menu();
-              menu.addItem((item) =>
-                item
-                  .setTitle(m.settings_profile_duplicate())
-                  .setIcon("copy")
-                  .setDisabled(locked)
-                  .onClick(() =>
-                    runAction(ctx, duplicateProfileToWorkbench(profile.id)),
-                  ),
-              );
-              menu.addItem((item) =>
-                item
-                  .setTitle(m.settings_profile_share())
-                  .setIcon("share")
-                  .setDisabled(locked)
-                  .onClick(() =>
-                    runAction(ctx, shareProfile(ctx.app, profile.id)),
-                  ),
-              );
-              menu.addSeparator();
-              menu.addItem((item) =>
-                item
-                  .setTitle(m.settings_profile_delete())
-                  .setIcon("trash-2")
-                  .setWarning(true)
-                  .setDisabled(locked)
-                  .onClick(() =>
-                    runAction(ctx, deleteProfile(ctx, profile.id)),
-                  ),
-              );
-              showMenuAtButton(menu, button.extraSettingsEl);
-            }),
+          showMore(button, [
+            [actions.duplicate, actions.share],
+            [actions.delete],
+          ]),
         );
       },
     })),
+  };
+}
+
+/** One entry for each excluded document. A repeated ID is the reason to show first. */
+export function excludedDocuments<
+  D extends { readonly path: string; readonly code: string },
+>(diagnostics: readonly D[]): D[] {
+  return [...Map.groupBy(diagnostics, ({ path }) => path).values()].map(
+    (group) =>
+      group.find(({ code }) => code === "duplicate-profile-id") ?? group[0]!,
+  );
+}
+
+export function openDocumentAction(
+  ctx: SettingTabContext,
+  path: string,
+): RowAction {
+  return {
+    title: m.settings_template_open(),
+    icon: "pencil",
+    run: () => runAction(ctx, openDocument(ctx, path)),
   };
 }
 
@@ -193,12 +282,7 @@ function excludedDocumentItems(
 ): SettingDefinitionItem<SettingsControlKey>[] {
   const found = ctx.tab.outcome(Profile);
   if (found.state !== "ready") return [];
-  const diagnostics = [
-    ...Map.groupBy(found.value.diagnostics, ({ path }) => path).values(),
-  ].map(
-    (group) =>
-      group.find(({ code }) => code === "duplicate-profile-id") ?? group[0]!,
-  );
+  const diagnostics = excludedDocuments(found.value.diagnostics);
   if (diagnostics.length === 0) return [];
   return [
     ...(diagnostics.some(({ code }) => code === "duplicate-profile-id")
@@ -234,12 +318,7 @@ function excludedDocumentItems(
         searchable: false,
         render: (setting) => {
           setting.addExtraButton((button) =>
-            button
-              .setIcon("pencil")
-              .setTooltip(m.settings_template_open())
-              .onClick(() =>
-                runAction(ctx, openDocument(ctx, diagnostic.path)),
-              ),
+            showAction(button, openDocumentAction(ctx, diagnostic.path)),
           );
         },
       })),
@@ -343,29 +422,18 @@ function restoreDefaultProfile(ctx: SettingTabContext) {
 export function defaultDocumentItem(
   ctx: SettingTabContext,
 ): SettingDefinitionItem<SettingsControlKey> {
-  const ejected = defaultDocumentEjected(ctx);
   return {
     id: "settings_profile_document",
     name: m.settings_profile_document_name(),
     desc:
       loadText(ctx.tab.outcome(Profile)) ?? m.settings_profile_document_desc(),
     render: (setting) => {
-      if (ejected)
+      const { customize, restore } = defaultProfileActions(ctx);
+      if (restore)
         setting.addButton((button) =>
-          button
-            .setIcon("rotate-ccw")
-            .setTooltip(m.settings_profile_document_restore())
-            .setDisabled(profileActionsLocked(ctx))
-            .setDestructive()
-            .onClick(() => runAction(ctx, restoreDefaultProfile(ctx))),
+          showAction(button, restore).setDestructive(),
         );
-      setting.addButton((button) =>
-        button
-          .setIcon("pencil")
-          .setTooltip(m.settings_profile_edit())
-          .setDisabled(profileActionsLocked(ctx))
-          .onClick(() => runAction(ctx, customize(DEFAULT_PROFILE))),
-      );
+      setting.addButton((button) => showAction(button, customize));
     },
   };
 }
@@ -378,41 +446,13 @@ function defaultProfileItem(
     name: m.settings_profile_default_name(),
     desc: m.settings_profile_default_desc(),
     render: (setting) => {
-      setting.addButton((button) =>
-        button
-          .setIcon("pencil")
-          .setTooltip(m.settings_profile_edit())
-          .setDisabled(profileActionsLocked(ctx))
-          .onClick(() => runAction(ctx, customize(DEFAULT_PROFILE))),
-      );
-
+      const { customize, share, restore } = defaultProfileActions(ctx);
+      setting.addButton((button) => showAction(button, customize));
       setting.addExtraButton((button) =>
-        button
-          .setIcon("more-horizontal")
-          .setTooltip(m.workbench_more_actions())
-          .setDisabled(profileActionsLocked(ctx))
-          .onClick(() => {
-            const menu = new Menu();
-            menu.addItem((item) =>
-              item
-                .setTitle(m.settings_profile_share())
-                .setIcon("share")
-                .onClick(() =>
-                  runAction(ctx, shareProfile(ctx.app, "default")),
-                ),
-            );
-            if (defaultDocumentEjected(ctx)) {
-              menu.addSeparator();
-              menu.addItem((item) =>
-                item
-                  .setTitle(m.settings_profile_document_restore())
-                  .setIcon("rotate-ccw")
-                  .setWarning(true)
-                  .onClick(() => runAction(ctx, restoreDefaultProfile(ctx))),
-              );
-            }
-            showMenuAtButton(menu, button.extraSettingsEl);
-          }),
+        showMore(button, [
+          [share],
+          ...(restore ? [[restore]] : []),
+        ]).setDisabled(profileActionsLocked(ctx)),
       );
     },
   };
@@ -460,26 +500,7 @@ export function partialItems(
               }),
           );
           setting.addExtraButton((button) =>
-            button
-              .setIcon("more-horizontal")
-              .setTooltip(m.workbench_more_actions())
-              .onClick(() => {
-                const menu = new Menu();
-                menu.addItem((item) =>
-                  item
-                    .setTitle(m.settings_partial_delete())
-                    .setIcon("trash-2")
-                    .setWarning(true)
-                    .onClick(
-                      () =>
-                        void ctx.tab.run(
-                          deletePartial(ctx, partial),
-                          m.settings_failed_partial_delete(),
-                        ),
-                    ),
-                );
-                showMenuAtButton(menu, button.extraSettingsEl);
-              }),
+            showMore(button, [[deletePartialAction(ctx, partial)]]),
           );
         },
       })),
@@ -508,10 +529,28 @@ function openPartial(ctx: SettingTabContext, path: string) {
   });
 }
 
-function deletePartial(
+interface PartialDocument {
+  readonly name: string;
+  readonly path: string;
+}
+
+export function deletePartialAction(
   ctx: SettingTabContext,
-  partial: { name: string; path: string },
-) {
+  partial: PartialDocument,
+): RowAction {
+  return {
+    title: m.settings_partial_delete(),
+    icon: "trash-2",
+    destructive: true,
+    run: () =>
+      void ctx.tab.run(
+        deletePartial(ctx, partial),
+        m.settings_failed_partial_delete(),
+      ),
+  };
+}
+
+function deletePartial(ctx: SettingTabContext, partial: PartialDocument) {
   return Effect.gen(function* () {
     const confirmed = yield* awaitConfirm(
       {

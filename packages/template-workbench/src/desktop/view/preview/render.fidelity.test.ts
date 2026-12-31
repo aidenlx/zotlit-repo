@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { Effect } from "effect";
 import type { App } from "obsidian";
 import { describe, expect, it } from "vitest";

@@ -63,58 +63,57 @@ export class NewPartialModal extends Modal {
   readonly #seed: string;
   readonly #decision = Promise.withResolvers<string | null>();
   readonly result = this.#decision.promise;
-  #created = false;
+  #name = "";
 
   constructor(app: App, taken: readonly string[], seed: string) {
     super(app);
     this.#taken = taken;
     this.#seed = seed;
+    this.take(seed);
+    this.setCloseCallback(() => this.#decision.resolve(null));
+  }
+
+  take(typed: string): PartialNameRefusal | null {
+    this.#name = normalizePartialName(typed);
+    return partialNameRefusal(this.#name, this.#taken);
+  }
+
+  submit(): void {
+    if (partialNameRefusal(this.#name, this.#taken)) return;
+    this.#decision.resolve(this.#name);
+    this.close();
   }
 
   override onOpen(): void {
     frameDialog(this);
     this.setTitle(m.partial_new_title());
-    let name = normalizePartialName(this.#seed);
     const input = new TextComponent(
       field(this.contentEl, m.partial_new_name_label()),
     ).setPlaceholder(m.partial_new_name_placeholder());
     const status = note(this.contentEl, { status: true });
-    const submit = () => {
-      if (partialNameRefusal(name, this.#taken)) return;
-      this.#created = true;
-      this.#decision.resolve(name);
-      this.close();
-    };
     const footer = dialogFooter(this);
-    const create = footerButton(
-      footer,
-      m.partial_new_action(),
-      submit,
+    const create = footerButton(footer, m.partial_new_action(), () =>
+      this.submit(),
     ).setCta();
     footerButton(footer, m.modal_cancel(), () => this.close());
     const update = (typed: string) => {
-      name = normalizePartialName(typed);
-      const refusal = partialNameRefusal(name, this.#taken);
+      const refusal = this.take(typed);
       if (refusal)
         status.set(
-          refusalText(refusal, name),
+          refusalText(refusal, this.#name),
           refusal === "empty" ? "muted" : "error",
         );
-      else status.set(m.partial_new_file({ file: partialFilename(name) }));
+      else
+        status.set(m.partial_new_file({ file: partialFilename(this.#name) }));
       create.setDisabled(refusal !== null);
     };
     input.onChange(update);
     input.inputEl.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") submit();
+      if (event.key === "Enter") this.submit();
     });
     input.setValue(this.#seed);
     update(this.#seed);
     input.inputEl.focus();
     input.inputEl.select();
-  }
-
-  override onClose(): void {
-    if (!this.#created) this.#decision.resolve(null);
-    this.contentEl.empty();
   }
 }
