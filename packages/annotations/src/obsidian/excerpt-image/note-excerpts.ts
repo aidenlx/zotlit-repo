@@ -21,6 +21,7 @@ import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 import {
   excerptAssetIdentity,
   isLegacyExcerptAssetPath,
+  isOwnedExcerptAssetPath,
 } from "#obsidian/excerpt-image/contract.ts";
 import { ExcerptPreparation } from "#obsidian/excerpt-image/preparation.ts";
 import {
@@ -35,10 +36,14 @@ export type MaterializedExcerpt =
       outcome: Extract<ExcerptOutcome, { kind: "available" }>;
     }
   | { kind: "retained"; path: string }
+  | { kind: "kept"; path: string }
+  | { kind: "kept-without-file"; linkpath: string }
   | { kind: "unavailable"; reason: "disabled" | "source" | "write" };
 
+type LinkedExcerpt = Exclude<MaterializedExcerpt, { kind: "unavailable" }>;
+
 export type ExcerptMarkdownLink = (
-  file: TFile,
+  excerpt: LinkedExcerpt,
   subpath?: string,
   alias?: string,
 ) => string;
@@ -58,12 +63,17 @@ export interface NoteExcerpts extends Omit<PreparedExcerpts, "prepare"> {
   readonly candidates: ReadonlyMap<string, NoteExcerpt>;
 }
 
+/** From here, Obsidian writes a path unchanged in each of its link formats. */
+const VAULT_ROOT = "";
+
 export const excerptMarkdownLink = Effect.map(
   markdownLinker,
   (link) =>
     (notePath: string): ExcerptMarkdownLink =>
-    (file, subpath, alias) =>
-      link(file, notePath, { subpath, alias }),
+    (excerpt, subpath, alias) =>
+      excerpt.kind === "kept-without-file"
+        ? link(syntheticFile(excerpt.linkpath), VAULT_ROOT, { subpath, alias })
+        : link(syntheticFile(excerpt.path), notePath, { subpath, alias }),
 );
 
 export function noteExcerpts(markdownLink: ExcerptMarkdownLink): NoteExcerpts {
@@ -116,7 +126,16 @@ const keepPreviousExcerpts = Effect.fnUntraced(function* (
     const path =
       previous.paths.find((path) => isExcerptOf(annotation, previous, path)) ??
       previous.paths.find((path) => isLegacyExcerptAssetPath(path, indexedKey));
-    if (path) candidate.result = { kind: "retained", path };
+    if (path) {
+      candidate.result = { kind: "kept", path };
+      continue;
+    }
+    const linkpath = previous.linksWithoutFile.find(
+      (link) =>
+        isOwnedExcerptAssetPath(link, annotation.identities) ||
+        isLegacyExcerptAssetPath(link, indexedKey),
+    );
+    if (linkpath) candidate.result = { kind: "kept-without-file", linkpath };
   }
 });
 
@@ -168,7 +187,7 @@ function createExcerptLink(
           : m.excerpt_image_unavailable();
       return `${explanation}${state.sourceLink ? ` ${state.sourceLink}` : ""}`;
     }
-    const link = markdownLink(syntheticFile(result.path), subpath, alias);
+    const link = markdownLink(result, subpath, alias);
     return embed ? `!${link}` : link;
   };
   return Object.assign(
@@ -183,7 +202,8 @@ function createExcerptLink(
 function summarizeExcerpts(states: Iterable<PreparedExcerpt>): ExcerptSummary {
   const summary: ExcerptSummary = { zotero: 0, unchecked: 0, unavailable: 0 };
   for (const { used, result } of states) {
-    if (!used) continue;
+    if (!used || result.kind === "kept" || result.kind === "kept-without-file")
+      continue;
     if (result.kind === "unavailable") summary.unavailable++;
     else if (result.kind === "retained")
       summary.notRefreshed = (summary.notRefreshed ?? 0) + 1;

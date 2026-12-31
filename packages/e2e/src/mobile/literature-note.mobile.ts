@@ -40,14 +40,18 @@ const FIGURE = {
   item: "LNFGRE22",
   pdf: "LNFGPD22",
   annotation: "LNFGAN22",
+  annotationNotSynced: "LNFGNS22",
   title: "Dune vegetation survey",
   newTitle: "Dune vegetation survey, revised",
 };
 const FIGURES = { id: "fIgUrEsPrOf3", name: "Figures" };
+const desktopImagePath = (annotation: string) =>
+  `zotlit-excerpt-${createHash("sha256")
+    .update(JSON.stringify(["zotero", "user", FIGURE.pdf, annotation]))
+    .digest("hex")}-${"a".repeat(64)}.png`;
+const IMAGE_NOT_SYNCED = desktopImagePath(FIGURE.annotationNotSynced);
 const DESKTOP_IMAGE = {
-  path: `zotlit-excerpt-${createHash("sha256")
-    .update(JSON.stringify(["zotero", "user", FIGURE.pdf, FIGURE.annotation]))
-    .digest("hex")}-${"a".repeat(64)}.png`,
+  path: desktopImagePath(FIGURE.annotation),
   base64:
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
 };
@@ -77,6 +81,7 @@ zotlit-profile: ${FIGURES.name} (${FIGURES.id})
 %%zt-managed%%
 Figures of ${FIGURE.title}
 ![[${DESKTOP_IMAGE.path}]]
+![[${IMAGE_NOT_SYNCED}]]
 
 %%/zt-managed%%
 
@@ -133,24 +138,28 @@ function libraryOf(api: FakeZoteroApi) {
     dateAdded: added,
     dateModified: added,
   });
-  api.user.putItem({
-    key: FIGURE.annotation,
-    itemType: "annotation",
-    parentItem: FIGURE.pdf,
-    annotationType: "image",
-    annotationComment: "",
-    annotationColor: "#ffd400",
-    annotationPageLabel: "2",
-    annotationSortIndex: "00001|000120|00200",
-    annotationPosition: JSON.stringify({
-      pageIndex: 1,
-      rects: [[100, 200, 300, 400]],
-    }),
-    tags: [],
-    relations: {},
-    dateAdded: added,
-    dateModified: added,
-  });
+  for (const [index, key] of [
+    FIGURE.annotation,
+    FIGURE.annotationNotSynced,
+  ].entries())
+    api.user.putItem({
+      key,
+      itemType: "annotation",
+      parentItem: FIGURE.pdf,
+      annotationType: "image",
+      annotationComment: "",
+      annotationColor: "#ffd400",
+      annotationPageLabel: "2",
+      annotationSortIndex: `00001|00012${index}|00200`,
+      annotationPosition: JSON.stringify({
+        pageIndex: 1,
+        rects: [[100, 200, 300, 400]],
+      }),
+      tags: [],
+      relations: {},
+      dateAdded: added,
+      dateModified: added,
+    });
 }
 
 const noteOf = (title: string) => `literatures/${title}.md`;
@@ -356,7 +365,7 @@ describe("Literature notes on Android", () => {
     });
   }, 600_000);
 
-  it("updates a note that desktop wrote after its title changes in Zotero, and keeps the excerpt image of desktop and the words of the user", async ({
+  it("updates a note that desktop wrote after its title changes in Zotero, and keeps the excerpt images of desktop, one without its file on the phone, and the words of the user", async ({
     onTestFailed,
   }) => {
     onTestFailed(() => capture("update-failure"));
@@ -411,7 +420,9 @@ describe("Literature notes on Android", () => {
     });
     await capture("updated");
     expect(updated).toContain(`title: ${FIGURE.newTitle}\n`);
-    expect(updated).toContain(`![[${DESKTOP_IMAGE.path}]]`);
+    expect(updated).toContain(
+      `![[${DESKTOP_IMAGE.path}]]\n![[${IMAGE_NOT_SYNCED}]]\n`,
+    );
     expect(updated).toContain("# My heading\n");
     expect(updated).toContain(OWN_WORDS);
     expect(

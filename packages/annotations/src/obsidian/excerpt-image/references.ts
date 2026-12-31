@@ -52,11 +52,13 @@ function markdownTarget(raw: string): string {
 
 export interface ReferencedExcerpts {
   readonly paths: readonly string[];
+  readonly linksWithoutFile: readonly string[];
   readonly imagePathByAnnotationKey: ReadonlyMap<string, string>;
 }
 
 export const NO_REFERENCED_EXCERPTS: ReferencedExcerpts = {
   paths: [],
+  linksWithoutFile: [],
   imagePathByAnnotationKey: new Map(),
 };
 
@@ -78,9 +80,11 @@ export const referencedExcerpts = Effect.fnUntraced(function* (note: TFile) {
   const content = yield* readLiveText(note);
   const metadata = yield* MetadataCache;
   const paths = new Map<string, string>();
+  const linksWithoutFile: string[] = [];
   for (const link of linkTargets(content)) {
     const target = yield* metadata.firstLinkpathDest(link, note.path);
     if (target) paths.set(link, target.path);
+    else linksWithoutFile.push(link);
   }
   const imagePathByAnnotationKey = new Map<string, string>();
   for (const [annotationKey, link] of excerptLinksByAnnotation(content)) {
@@ -89,6 +93,7 @@ export const referencedExcerpts = Effect.fnUntraced(function* (note: TFile) {
   }
   return {
     paths: [...new Set(paths.values())],
+    linksWithoutFile,
     imagePathByAnnotationKey,
   } satisfies ReferencedExcerpts;
 });

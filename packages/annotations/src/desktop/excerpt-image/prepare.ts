@@ -157,23 +157,22 @@ function imagesOfNote(
       yield* Effect.gen(function* () {
         const attachment = attachments.get(a.parentItemID);
         if (!attachment) return;
-        const retain = Effect.fnUntraced(function* (
+        const retain = (
           identities: readonly string[],
           zoteroPngPath: string | null,
-        ) {
-          candidate.result =
-            (yield* retainExcerpt({
-              annotationKey: a.indexedKey,
-              identities,
-              zoteroPngPath,
-              previous,
-            })) ?? candidate.result;
-        });
+        ) =>
+          retainExcerpt({
+            annotationKey: a.indexedKey,
+            identities,
+            zoteroPngPath,
+            previous,
+          });
         if (dataDir === null) {
-          yield* retain(
+          const image = yield* retain(
             [excerptAssetIdentity(attachment.indexedKey, a.indexedKey)],
             null,
           );
+          if (image) candidate.result = { kind: "kept", path: image.path };
           return;
         }
         const position = parseAnnotationPosition(
@@ -215,7 +214,9 @@ function imagesOfNote(
         }).pipe(skipLogged("Excerpt resolution failed", a.indexedKey));
         const identities = excerptAssetIdentities(request);
         if (candidate.result.kind === "unavailable")
-          yield* retain(identities, request.zoteroPngPath);
+          candidate.result =
+            (yield* retain(identities, request.zoteroPngPath)) ??
+            candidate.result;
         if (candidate.result.kind !== "saved") return;
         const { path } = candidate.result;
         for (const previousPath of previous.paths)

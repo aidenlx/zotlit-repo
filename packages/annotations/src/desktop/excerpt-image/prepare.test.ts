@@ -462,20 +462,27 @@ const updateNote = Effect.fnUntraced(function* (options: {
   });
   const link = prepared.annotationImageLink(annotation)!;
   yield* prepared.prepare;
-  return `!${link()}`;
+  return { text: `!${link()}`, summary: prepared.summary() };
 });
 
 it.effect(
-  "keeps the picture that Zotero on this computer made when the online library updates the note",
+  "keeps the picture that Zotero on this computer made when the online library updates the note, and reports no image",
   () =>
     Effect.gen(function* () {
       const { vault } = yield* vaultOnDisk;
-      const made = yield* updateNote({ vault, text: "", source: "file" });
+      const { text: made } = yield* updateNote({
+        vault,
+        text: "",
+        source: "file",
+      });
       expect(made).toContain("zotlit-excerpt-");
 
       const kept = yield* updateNote({ vault, text: made, source: "web-api" });
 
-      expect(kept).toBe(made);
+      expect(kept).toEqual({
+        text: made,
+        summary: { zotero: 0, unchecked: 0, unavailable: 0 },
+      });
     }).pipe(Effect.scoped),
 );
 
@@ -552,6 +559,6 @@ it.effect(
 
       const kept = yield* updateNote({ vault, text, source: "web-api" });
 
-      expect(kept).toContain(path);
+      expect(kept.text).toContain(path);
     }).pipe(Effect.scoped),
 );

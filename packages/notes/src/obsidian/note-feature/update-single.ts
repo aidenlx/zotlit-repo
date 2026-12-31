@@ -61,9 +61,7 @@ export function updateNoteToast(
   options: { app?: App } = {},
 ): UpdateNoteCopy {
   const diagnosticContent = (diagnostic: NoteOperationDiagnostic) =>
-    options.app
-      ? noteOperationDiagnosticContent(options.app, diagnostic)
-      : noteOperationDiagnosticNotice(diagnostic);
+    noteOperationDiagnosticContent(options.app, diagnostic);
   const error = (failure: unknown) =>
     renderFailureNotice(m.notice_update_note_failed(), failure, options);
   if (scope === "metadata") {
@@ -189,10 +187,10 @@ function createNoteSuccessNotice(
     return options.created(result.file);
   if (
     result.outcome === "refused" &&
-    result.diagnostic.code === "unknown-literature-note-profile" &&
-    options.app
+    (result.diagnostic.code === "unknown-literature-note-profile" ||
+      result.diagnostic.code === "literature-note-template-conversion-required")
   )
-    return profileRecoveryNotice(options.app, result.diagnostic);
+    return noteOperationDiagnosticContent(options.app, result.diagnostic);
   return createNoteNotice(result);
 }
 
@@ -247,12 +245,23 @@ export function noteOperationDiagnosticNotice(
 }
 
 export function noteOperationDiagnosticContent(
-  app: App,
+  recoveryApp: App | undefined,
   diagnostic: NoteOperationDiagnostic,
 ): NoticeMessage {
-  return diagnostic.code === "unknown-literature-note-profile"
-    ? profileRecoveryNotice(app, diagnostic)
-    : noteOperationDiagnosticNotice(diagnostic);
+  switch (diagnostic.code) {
+    case "unknown-literature-note-profile":
+      return recoveryApp
+        ? profileRecoveryNotice(recoveryApp, diagnostic)
+        : m.notice_literature_note_profile_unknown_needs_computer({
+            stamp: diagnostic.stamp,
+          });
+    case "literature-note-template-conversion-required":
+      return recoveryApp
+        ? noteOperationDiagnosticNotice(diagnostic)
+        : m.notice_literature_note_template_conversion_needs_computer();
+    default:
+      return noteOperationDiagnosticNotice(diagnostic);
+  }
 }
 
 export function duplicateLiteratureNoteWarning(
