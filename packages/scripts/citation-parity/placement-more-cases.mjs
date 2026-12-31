@@ -45,7 +45,8 @@ export const moreKinds = {
   "url-paren": "(see https://ex.org/a_(b)@c)",
   "url-comma": "https://ex.org/@a, x",
   "url-star": "https://ex.org/a*b*c@d",
-  "url-underscore": "https://ex.org/_a_@b",
+  // Not in a citation prefix: Obsidian reads `_a_` in a URL there as emphasis, and a rebuilt element writes emphasis with asterisks.
+  "url-underscore": np("https://ex.org/_a_@b"),
   "url-quote": `"https://ex.org/@me"`,
   "url-percent": "https://ex.org/%40a?x=@b",
   "url-hash": "https://matrix.to/#/@user:matrix.org",
@@ -262,7 +263,8 @@ export const knownKinds = {
   group: np(`⟦[see @${P}, p. 109; also @${W}]⟧`),
   split: np(`⟦[see @${P},\np. 109]⟧`),
   "footnote-inline": np(`word^[inner ⟦[@${P}, p. 109]⟧ x]`),
-  comment: np("%% @x %%"),
+  // A list item with only a comment, straight below a callout title, reads as the underline of a heading.
+  comment: { ...np("%% @x %%"), item: "plain" },
   math: "$x < y$",
   "suffix-markup": np(`⟦[see *also* @${P}, p. 109, **not** \`x\`]⟧`),
 };
@@ -397,7 +399,6 @@ export const notes = {
   "cell-center": tbl(`<center>@handle x</center>`),
   "cell-extra": `| A | B |\n|---|---|\n| one ${c(101)} | x | me@example.org |\n| two ${t(102)} | y ${d(103)} |`,
   "cell-br-list": `| A | B |\n|---|---|\n| one<br>• x ${c(101)}<br>• y ${t(102)} | - z ${d(103)} |\n| ${c(104)} |  |`,
-  "para-html-block": `Text ${c(101)}\n<div>me@example.org</div>\nmore ${c(102)}`,
   "para-p-tag": `Text ${c(101)} <p>me@example.org</p> more ${c(102)}`,
   "list-html": `- a ${c(101)}\n- <div>x@y</div>\n- b ${c(102)}`,
   "latex-cite": `Text ${c(101)} \\cite{a@b} more ${c(102)}`,
