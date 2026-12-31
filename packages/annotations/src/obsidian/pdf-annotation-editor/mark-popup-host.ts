@@ -15,6 +15,7 @@ import { windowOf } from "@zotlit/ui/window-of.ts";
 
 import type { PopupVariantKind } from "./mark-popup-plan.ts";
 import {
+  planCover,
   planFieldScroll,
   planPopup,
   popupContentKey,
@@ -159,17 +160,18 @@ export class MarkPopupHost implements Disposable {
     if (!variant && !this.#popup) return;
     const covered = !this.#deps.shown();
     this.#popup?.hoverEl.toggleAttribute("data-zt-covered", covered);
-    if (covered) {
-      this.#changedWhileCovered ||= options.refresh;
-      return;
-    }
+    const { refresh, waits } = planCover(this.#changedWhileCovered, {
+      covered,
+      refresh: options.refresh,
+    });
+    this.#changedWhileCovered = waits;
+    if (covered) return;
     const plan = planPopup(state, {
       anchor: variant?.anchor() ?? null,
       isOpen: this.#popup !== null,
       keyboardOpen: keyboardHeight(this.#deps.doc()) > 0,
-      refresh: options.refresh || this.#changedWhileCovered,
+      refresh,
     });
-    this.#changedWhileCovered = false;
     const head = selectFloatingHead(state);
     if (plan.kind !== "none" && !(plan.kind === "keep" && !plan.refresh))
       Effect.runSyncWith(logServices)(

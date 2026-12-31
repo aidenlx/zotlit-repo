@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import type { SelectedText } from "@zotlit/pdf-structure";
 
 import {
+  planCover,
   planFieldScroll,
   planPopup,
   popupContentKey,
@@ -89,6 +90,18 @@ it("opens at the anchor, follows it, and hides once the anchor left the view", (
   expect(planPopup(state, { ...OPEN, isOpen: false })).toEqual({
     kind: "none",
   });
+});
+
+it("draws a change that came while another tab covered the PDF once, when the PDF is back", () => {
+  const covered = planCover(false, { covered: true, refresh: true });
+  expect(covered.refresh).toBe(false);
+
+  const scrolled = planCover(covered.waits, { covered: true, refresh: false });
+  const back = planCover(scrolled.waits, { covered: false, refresh: false });
+  expect(back.refresh).toBe(true);
+  expect(
+    planCover(back.waits, { covered: false, refresh: false }).refresh,
+  ).toBe(false);
 });
 
 it("keeps an open field while the keyboard of a phone covers its mark, and hides it once the keyboard closes", () => {

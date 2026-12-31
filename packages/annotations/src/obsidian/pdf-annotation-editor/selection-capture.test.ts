@@ -12,7 +12,8 @@ const SCALE = 1.5;
 const PAGE_HEIGHT = 792;
 const PAGE_WIDTH = 612;
 const UPRIGHT = [SCALE, 0, 0, -SCALE, 0, PAGE_HEIGHT * SCALE];
-const QUARTER_TURN = [0, SCALE, SCALE, 0, 0, 0];
+/** A page whose box starts at 24, 36. */
+const QUARTER_TURN = [0, SCALE, SCALE, 0, -36 * SCALE, -24 * SCALE];
 const PAGE: ClientBox = {
   left: 20,
   top: 0,
@@ -48,7 +49,7 @@ it("cuts a box at the edges of the page, and drops one that is off the page", ()
   ]);
 });
 
-it("reads a turned page through the same inverse", () => {
+it("reads a turned page whose box has an origin of its own through the same inverse", () => {
   const page = {
     left: 0,
     top: 0,
@@ -62,7 +63,7 @@ it("reads a turned page through the same inverse", () => {
     bottom: 30 * SCALE,
   };
   expect(rounded(pdfRectsOf(page, QUARTER_TURN, [box]))).toEqual([
-    [10, 20, 30, 40],
+    [34, 56, 54, 76],
   ]);
 });
 

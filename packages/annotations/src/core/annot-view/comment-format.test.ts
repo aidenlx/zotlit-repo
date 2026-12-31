@@ -1,107 +1,35 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 
-import {
-  activeFormats,
-  clearFormatting,
-  toggleFormat,
-} from "./comment-format.ts";
+import { htmlToComment } from "./comment-format.ts";
 
-function sel(marked: string) {
-  const caret = marked.indexOf("|");
-  if (caret >= 0) {
-    return {
-      text: marked.replace("|", ""),
-      selection: { anchor: caret, head: caret },
-    };
-  }
-  const from = marked.indexOf("[");
-  const to = marked.indexOf("]") - 1;
-  return {
-    text: marked.replace("[", "").replace("]", ""),
-    selection: { anchor: from, head: to },
-  };
-}
+describe("htmlToComment", () => {
+  const parse = (html: string) =>
+    new DOMParser().parseFromString(html, "text/html").body;
 
-function mark(edit: { text: string; anchor: number; head: number }) {
-  const { text, anchor, head } = edit;
-  if (anchor === head) return `${text.slice(0, anchor)}|${text.slice(anchor)}`;
-  const from = Math.min(anchor, head);
-  const to = Math.max(anchor, head);
-  return `${text.slice(0, from)}[${text.slice(from, to)}]${text.slice(to)}`;
-}
-
-describe("toggleFormat", () => {
-  it("wraps a plain selection", () => {
-    const { text, selection } = sel("H[2]O");
-    expect(mark(toggleFormat(text, selection, "sub"))).toBe("H<sub>[2]</sub>O");
-  });
-
-  it("removes a format the whole selection carries, splitting the pair", () => {
-    const { text, selection } = sel("<b>ab[c]de</b>");
-    expect(mark(toggleFormat(text, selection, "b"))).toBe(
-      "<b>ab</b>[c]<b>de</b>",
-    );
-  });
-
-  it("extends a pair the selection only partly covers", () => {
-    const { text, selection } = sel("<i>ab[c</i>de]");
-    expect(mark(toggleFormat(text, selection, "i"))).toBe("<i>ab[cde]</i>");
-  });
-
-  it("keeps other formats while adding one", () => {
-    const { text, selection } = sel("[a<i>b</i>]");
-    expect(mark(toggleFormat(text, selection, "b"))).toBe("<b>[a<i>b]</i></b>");
-  });
-
-  it("opens an empty pair at a bare caret", () => {
-    const { text, selection } = sel("x|y");
-    expect(mark(toggleFormat(text, selection, "sup"))).toBe("x<sup>|</sup>y");
-  });
-
-  it("unwraps the pair a caret stands in", () => {
-    const { text, selection } = sel("a<b>b|c</b>d");
-    expect(mark(toggleFormat(text, selection, "b"))).toBe("ab|cd");
-  });
-
-  it("leaves text outside the selection as it was", () => {
-    const { text, selection } = sel("<sub>1</sub> [x] <sup>2</sup>");
-    expect(toggleFormat(text, selection, "i").text).toBe(
-      "<sub>1</sub> <i>x</i> <sup>2</sup>",
-    );
-  });
-});
-
-describe("clearFormatting", () => {
-  it("drops every format in a range", () => {
-    const { text, selection } = sel("<b>a[b<i>c</i>]</b>");
-    expect(mark(clearFormatting(text, selection))).toBe("<b>a</b>[bc]");
-  });
-
-  it("unwraps every pair around a caret", () => {
-    const { text, selection } = sel("<b><i>a|</i></b>b");
-    expect(mark(clearFormatting(text, selection))).toBe("a|b");
-  });
-});
-
-describe("activeFormats", () => {
-  it("finds the format at the first character after a casing expansion", () => {
-    const { text, selection } = sel("İ <b>|book</b>");
-    expect([...activeFormats(text, selection.anchor, selection.head)]).toEqual([
-      "b",
-    ]);
-  });
-
-  it("names formats every selected character carries", () => {
-    const { text, selection } = sel("<b>[a<i>b</i>]</b>");
-    expect([...activeFormats(text, selection.anchor, selection.head)]).toEqual([
-      "b",
-    ]);
-  });
-
-  it("names the pairs a caret stands in", () => {
-    const { text, selection } = sel("<b><sub>a|</sub></b>");
+  it("keeps the four formats and maps strong and em", () => {
     expect(
-      [...activeFormats(text, selection.anchor, selection.head)].sort(),
-    ).toEqual(["b", "sub"]);
+      htmlToComment(
+        parse(
+          '<p>H<sub>2</sub>O is <strong class="x">very</strong> <em>wet</em></p>',
+        ),
+      ),
+    ).toBe("H<sub>2</sub>O is <b>very</b> <i>wet</i>");
+  });
+
+  it("turns breaks and blocks into single line breaks", () => {
+    expect(
+      htmlToComment(
+        parse("<div>one<br>two</div>\n  <p>three</p><ul><li>four</li></ul>"),
+      ),
+    ).toBe("one\ntwo\nthree\nfour");
+  });
+
+  it("drops links, scripts, and whitespace-only pairs", () => {
+    expect(
+      htmlToComment(
+        parse('<a href="x">link</a><script>bad()</script><b> </b>end'),
+      ),
+    ).toBe("link end");
   });
 });

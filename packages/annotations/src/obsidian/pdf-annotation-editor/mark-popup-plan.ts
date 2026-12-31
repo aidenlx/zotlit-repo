@@ -20,6 +20,17 @@ export function popupVariantOf({
   return floating.quiet || adjusts ? null : "selected";
 }
 
+/** Another tab covers the PDF: a change waits, and the popup draws it once the PDF is back. */
+export function planCover(
+  waits: boolean,
+  { covered, refresh }: { covered: boolean; refresh: boolean },
+): { readonly refresh: boolean; readonly waits: boolean } {
+  const due = waits || refresh;
+  return covered
+    ? { refresh: false, waits: due }
+    : { refresh: due, waits: false };
+}
+
 export type PopupPlan =
   | { readonly kind: "none" }
   | { readonly kind: "open"; readonly anchor: PopupAnchor }
