@@ -11,7 +11,7 @@ import type { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-sou
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { askToDiscard } from "./discard-question.ts";
+import { askToDiscard, confirmDiscardIn } from "./discard-question.ts";
 import type { OnlineLibrary } from "./edit-access.ts";
 import { onlineEditAccess, presentOnlineZotero } from "./edit-access.ts";
 import { localEditAccess, presentLocalZotero } from "./local-access.ts";
@@ -91,7 +91,7 @@ const layerAnnotationsOf = (
 > =>
   Layer.merge(
     layerOnlineAnnotationRepository(zotero),
-    layerUnsentLibrary(zotero.present, askToDiscard(app)),
+    layerUnsentLibrary(zotero.present, askToDiscard(confirmDiscardIn(app))),
   ).pipe(
     Layer.provide(layerUnsentSender(zotero.sendTarget)),
     Layer.provide(
