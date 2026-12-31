@@ -26,7 +26,7 @@ export interface SheetReport {
 const REST_TO_AVOID_FLICK_MS = 150;
 
 const OBSIDIAN_STAND_IN_CSS = `
-  body { margin: 0; --view-header-height: 44px; --safe-area-inset-top: 0px;
+  body { margin: 0; --view-header-height: 44px; --touch-size-m: 44px; --safe-area-inset-top: 0px;
     --anim-duration-moderate: 60ms; --anim-motion-swing: linear; }
   .menu { display: flex; flex-direction: column; }
   .menu.mod-sheet { position: fixed; bottom: 0; left: 0; right: 0; }
