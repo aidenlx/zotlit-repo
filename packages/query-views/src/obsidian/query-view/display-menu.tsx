@@ -14,7 +14,7 @@ import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import type { PinnedPopoverHandle } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { FilterDrafts } from "./filter-popover.tsx";
+import { FilterDrafts } from "./filter-drafts.ts";
 import { FilterPanel, useFilterCount } from "./filter-popover.tsx";
 import { defaultsOf, useQueryViewState } from "./model.ts";
 import {
@@ -65,7 +65,7 @@ export function DisplayMenu({
   const shown = useViewOrder(view);
   const conditions = useFilterCount(view);
   useQueryViewState(view, defaultsOf);
-  const [drafts] = useState<FilterDrafts>(() => new Map());
+  const [drafts] = useState(() => new FilterDrafts());
   const popup = useRef<PinnedPopoverHandle>(null);
   if (!sort || !shown) return null;
   const set = view.setByResearcher(sort.current);
