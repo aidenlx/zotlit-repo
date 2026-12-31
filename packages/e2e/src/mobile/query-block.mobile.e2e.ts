@@ -24,6 +24,7 @@ import {
   tap,
   tapElement,
   topActivity,
+  tapsLand,
   waitForDevice,
 } from "./android.ts";
 
@@ -346,11 +347,13 @@ const aboveKeyboard = (field: string) =>
 
 const windowWidth = () => inObsidian(() => innerWidth, undefined);
 
-const untilWide = (width: number) =>
-  waitForDevice(windowWidth, {
+async function untilWide(width: number): Promise<void> {
+  await waitForDevice(windowWidth, {
     ready: (now) => Math.abs(now - width) <= 1,
     what: `the WebView to be ${width} CSS px wide`,
   });
+  await tapsLand();
+}
 
 describe("A Query Block on Android", () => {
   let zotero: FakeZoteroServer;
