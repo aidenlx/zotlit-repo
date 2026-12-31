@@ -20,10 +20,6 @@ const press = (over: Partial<Pointed> = {}) =>
 const kindAfter = (touchScreen: boolean, ...events: readonly Pointed[]) =>
   events.reduce(pointed, inputAt(touchScreen)).kind;
 
-it("starts with a finger on a touch screen and with a mouse elsewhere", () => {
-  expect([kindAfter(true), kindAfter(false)]).toEqual(["finger", "mouse"]);
-});
-
 it("follows a finger or a pen that presses, and a mouse that moves", () => {
   expect(kindAfter(false, press())).toBe("finger");
   expect(kindAfter(false, press({ pointerType: "pen" }))).toBe("finger");
@@ -57,12 +53,16 @@ it("does not take a mouse that stands still or drags for a mouse that moves", ()
 });
 
 it.each([{ onControl: true }, { stripOpen: true }])(
-  "waits while the pointer is over a control, or while the strip is open: %o",
+  "waits while the mouse is over a control, or while the strip is open: %o",
   (held) => {
     const over = event({ clientX: 40, timeStamp: 100, ...held });
     expect(kindAfter(true, event({}), over)).toBe("finger");
     const off = event({ clientX: 90, timeStamp: 200 });
     expect(kindAfter(true, event({}), over, off)).toBe("mouse");
-    expect(kindAfter(false, press(held))).toBe("mouse");
   },
 );
+
+it("follows a finger on the paper while the strip is open, and none on a control", () => {
+  expect(kindAfter(false, press({ stripOpen: true }))).toBe("finger");
+  expect(kindAfter(false, press({ onControl: true }))).toBe("mouse");
+});

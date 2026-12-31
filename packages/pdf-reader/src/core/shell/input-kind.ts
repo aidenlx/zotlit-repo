@@ -24,9 +24,8 @@ export const inputAt = (touchScreen: boolean): InputKind => ({
 
 export function pointed(input: InputKind, event: Pointed): InputKind {
   const { type, pointerType, clientX: x, clientY: y, timeStamp } = event;
-  const keepsSize = event.onControl || event.stripOpen;
   if (pointerType !== "mouse") {
-    const pressed = type === "pointerdown" && !keepsSize;
+    const pressed = type === "pointerdown" && !event.onControl;
     return {
       ...input,
       kind: pressed ? "finger" : input.kind,
@@ -45,7 +44,7 @@ export function pointed(input: InputKind, event: Pointed): InputKind {
     Math.hypot(x - mouseAt.x, y - mouseAt.y) > MOUSE_SLOP_PX;
   return {
     ...input,
-    kind: moved && !keepsSize ? "mouse" : input.kind,
+    kind: moved && !event.onControl && !event.stripOpen ? "mouse" : input.kind,
     mouseAt: { x, y },
   };
 }
