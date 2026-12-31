@@ -9,15 +9,16 @@ body {
 }
 
 .menu.mod-sheet.zt-sheet {
+  --zt-sheet-inset-top: var(--safe-area-inset-top);
   --zt-sheet-header-and-two-rows: calc(3 * var(--touch-size-m));
   --zt-sheet-above: clamp(
     0px,
-    100vh - var(--safe-area-inset-top) - var(--zotlit-keyboard-height, 0px) -
+    100vh - var(--zt-sheet-inset-top) - var(--zotlit-keyboard-height, 0px) -
       var(--zt-sheet-header-and-two-rows),
     var(--view-header-height)
   );
   --zt-sheet-full: calc(
-    100vh - var(--safe-area-inset-top) - var(--zt-sheet-above)
+    100vh - var(--zt-sheet-inset-top) - var(--zt-sheet-above)
   );
   --zt-sheet-below: 0px;
   --zt-sheet-covered: calc(
@@ -36,6 +37,17 @@ body {
     calc(var(--zt-sheet-below) + var(--zt-sheet-drag, 0px))
   );
   will-change: transform;
+}
+
+/* On an iPhone that turns to its side and back, the safe area stays 0, and the
+   place of the native header stays right. */
+@media (orientation: portrait) {
+  .menu.mod-sheet.zt-sheet {
+    --zt-sheet-inset-top: max(
+      var(--safe-area-inset-top),
+      var(--native-header-top, 0px)
+    );
+  }
 }
 
 .zt-sheet :focus {
