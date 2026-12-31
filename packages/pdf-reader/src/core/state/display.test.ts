@@ -45,6 +45,13 @@ describe("displayRows", () => {
     },
   );
 
+  it.each(["narrow", "phone"] as const)(
+    "keeps the way back to one page while two pages stand: %s",
+    (form) => {
+      expect(ids(rowsAt({ spread: "odd" }, { form }))).toContain("pages");
+    },
+  );
+
   it("offers page labels for a file that has them, then what each extension gives", () => {
     const seen: boolean[] = [];
     const offer = (contributionId: number, name: string) => ({

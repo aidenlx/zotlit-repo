@@ -96,7 +96,8 @@ export function displayRows({
       ],
     },
   ];
-  if (form === "wide" || form === "side")
+  // Two pages stay on in a pane that turns narrow, so the way back to one page stays too.
+  if (form === "wide" || form === "side" || spread !== "none")
     rows.push({
       kind: "choice",
       id: "pages",
