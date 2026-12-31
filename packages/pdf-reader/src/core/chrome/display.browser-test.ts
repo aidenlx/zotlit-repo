@@ -39,7 +39,7 @@ export interface DisplayReport {
     readonly leftBehind: boolean;
     readonly inTheNewWindow: boolean;
   };
-  readonly closedByAMove: boolean;
+  readonly closedByATransform: boolean;
   readonly focus: readonly (string | undefined)[];
   readonly goneWithTheReader: boolean;
   readonly phone: {
@@ -165,8 +165,7 @@ async function moved(engine: PdfEngine): Promise<DisplayReport["moved"]> {
   };
 }
 
-/** As a canvas that pans: a transform moves the reader, with no scroll and no resize. */
-async function closedByAMove(engine: PdfEngine): Promise<boolean> {
+async function closedByATransform(engine: PdfEngine): Promise<boolean> {
   using mounted = mountFixture(engine, { source: SOURCE });
   await openDisplay(mounted);
   await observeFor(100, "a panel at rest stays open");
@@ -242,7 +241,7 @@ export async function run(): Promise<DisplayReport> {
     closedBy: await closedBy(engine),
     narrow: await narrow(engine),
     moved: await moved(engine),
-    closedByAMove: await closedByAMove(engine),
+    closedByATransform: await closedByATransform(engine),
     focus: await focusOver(engine),
     goneWithTheReader,
     phone: { inSheet, themed: [before, themed], closed: panel() === null },

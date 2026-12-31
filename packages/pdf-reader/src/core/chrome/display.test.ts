@@ -32,7 +32,7 @@ it.skipIf(!testElectron)(
       closedBy: { escape: true, back: true, outside: true },
       narrow: { pane: [408, 681], panel: [416, 673] },
       moved: { leftBehind: false, inTheNewWindow: true },
-      closedByAMove: true,
+      closedByATransform: true,
       focus: ["display", "display"],
       goneWithTheReader: true,
       phone: { inSheet: true, themed: [false, true], closed: true },
