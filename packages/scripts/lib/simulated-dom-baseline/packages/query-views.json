@@ -1,0 +1,15 @@
+{
+  "cases": {
+    "packages/query-views/src/desktop/annot-view/view.test.ts": 25,
+    "packages/query-views/src/desktop/annotation-suggest/annotation-insert.test.ts": 6,
+    "packages/query-views/src/desktop/annotation-suggest/annotation-suggest.test.ts": 24,
+    "packages/query-views/src/desktop/feature.test.ts": 1,
+    "packages/query-views/src/obsidian/query-view/results-menu.test.ts": 2,
+    "packages/query-views/src/obsidian/query-view/shared-query-file.test.ts": 18,
+    "packages/query-views/src/obsidian/search-input/field-extension.test.ts": 2
+  },
+  "polls": {
+    "packages/query-views/src/desktop/annot-view/view.test.ts": 1,
+    "packages/query-views/src/obsidian/query-view/shared-query-file.test.ts": 12
+  }
+}

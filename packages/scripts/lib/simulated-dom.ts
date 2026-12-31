@@ -1,10 +1,18 @@
+import {
+  globSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import type { CallExpression, Expression, Super } from "oxc-parser";
 import { parseSync, Visitor } from "oxc-parser";
 
 import { regex } from "@zotlit/config/regex";
 
 export const SIMULATED_DOM_BASELINE =
-  "packages/scripts/lib/simulated-dom-baseline.json";
+  "packages/scripts/lib/simulated-dom-baseline";
 
 const primitivePackages = ["packages/ui/", "packages/obsidian-kit/"];
 
@@ -145,7 +153,7 @@ export function simulatedDomCounts(
 
 const LOWER = "pnpm lint:test-gates --lower-baseline";
 const fixes: Record<keyof TestUse, string> = {
-  cases: `Test the choice of the view in Node, through the typed value of the function or store below it, and prove what only the running app does in a journey (policies/ui-testing.md). Only a test of a DOM-output transform takes a new number, by hand in ${SIMULATED_DOM_BASELINE}, and the pull request names the transform.`,
+  cases: `Test the choice of the view in Node, through the typed value of the function or store below it, and prove what only the running app does in a journey (policies/ui-testing.md). Only a test of a DOM-output transform takes a new number, by hand in the file of its workspace in ${SIMULATED_DOM_BASELINE}, and the pull request names the transform.`,
   polls:
     "Await the completion signal of the operation, or prove the behaviour in the running app (policies/test-timing.md, policies/ui-testing.md).",
 };
@@ -189,4 +197,37 @@ export function lowerSimulatedDomBaseline(
       }),
     );
   return { cases: lower("cases"), polls: lower("polls") };
+}
+
+/** Each workspace has its own file, so pull requests of two workspaces change no line beside each other. A workspace without entries has no file. */
+export function readSimulatedDomBaseline(folder: string): SimulatedDomCounts {
+  const baseline: SimulatedDomCounts = { cases: {}, polls: {} };
+  for (const file of globSync("*/*.json", { cwd: folder })) {
+    const { cases, polls } = JSON.parse(
+      readFileSync(join(folder, file), "utf8"),
+    ) as SimulatedDomCounts;
+    Object.assign(baseline.cases, cases);
+    Object.assign(baseline.polls, polls);
+  }
+  return baseline;
+}
+
+export function writeSimulatedDomBaseline(
+  folder: string,
+  baseline: SimulatedDomCounts,
+): void {
+  const workspaces = new Map<string, SimulatedDomCounts>();
+  for (const kind of ["cases", "polls"] as const)
+    for (const file of Object.keys(baseline[kind]).sort()) {
+      const workspace = file.split("/").slice(0, 2).join("/");
+      const own = workspaces.get(workspace) ?? { cases: {}, polls: {} };
+      own[kind][file] = baseline[kind][file]!;
+      workspaces.set(workspace, own);
+    }
+  rmSync(folder, { recursive: true, force: true });
+  for (const [workspace, own] of workspaces) {
+    const file = join(folder, `${workspace}.json`);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `${JSON.stringify(own, null, 2)}\n`);
+  }
 }

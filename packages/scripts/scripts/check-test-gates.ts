@@ -1,12 +1,8 @@
 #!/usr/bin/env node
-import type {
-  SimulatedDomCounts,
-  TestUse,
-  VitestProject,
-} from "#simulated-dom";
+import type { TestUse, VitestProject } from "#simulated-dom";
 import type { CollectionConfig } from "#test-gates";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,10 +15,12 @@ import { regex } from "@zotlit/config/regex";
 import {
   countTestUse,
   lowerSimulatedDomBaseline,
+  readSimulatedDomBaseline,
   SIMULATED_DOM_BASELINE,
   simulatedDomCounts,
   simulatedDomErrors,
   testEnvironment,
+  writeSimulatedDomBaseline,
 } from "#simulated-dom";
 import {
   matchesCollection,
@@ -298,13 +296,11 @@ for (const file of tests) {
     simulated.set(file, countTestUse(file, source));
 }
 const counts = simulatedDomCounts(simulated);
-const baselineFile = join(root, SIMULATED_DOM_BASELINE);
-let baseline = JSON.parse(
-  readFileSync(baselineFile, "utf8"),
-) as SimulatedDomCounts;
+const baselineFolder = join(root, SIMULATED_DOM_BASELINE);
+let baseline = readSimulatedDomBaseline(baselineFolder);
 if (lowerBaseline) {
   baseline = lowerSimulatedDomBaseline(counts, baseline);
-  writeFileSync(baselineFile, `${JSON.stringify(baseline, null, 2)}\n`);
+  writeSimulatedDomBaseline(baselineFolder, baseline);
 }
 console.log(
   `check-test-gates: ${simulated.size} test files run in a simulated DOM, ${Object.keys(counts.cases).length} of them outside packages/ui and packages/obsidian-kit.`,

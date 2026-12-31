@@ -1,12 +1,17 @@
+import { globSync, mkdtempDisposableSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { SimulatedDomCounts } from "./simulated-dom.ts";
 import {
   countTestUse,
   lowerSimulatedDomBaseline,
+  readSimulatedDomBaseline,
   simulatedDomCounts,
   simulatedDomErrors,
   testEnvironment,
+  writeSimulatedDomBaseline,
 } from "./simulated-dom.ts";
 
 const FILE = "packages/notes/src/view.test.ts";
@@ -115,4 +120,22 @@ it("lowers the baseline and raises nothing", () => {
       }),
     ),
   ).toEqual({ cases: { "a.test.ts": 1, "b.test.ts": 2 }, polls: {} });
+});
+
+it("keeps one baseline file for each workspace, and none when every number is gone", () => {
+  using temp = mkdtempDisposableSync(join(tmpdir(), "simulated-dom-"));
+  const folder = join(temp.path, "baseline");
+  const files = () => globSync("**/*.json", { cwd: folder }).sort();
+  const baseline = counts({
+    cases: { "apps/reader/src/a.test.ts": 3, [FILE]: 2 },
+    polls: { [FILE]: 1 },
+  });
+
+  writeSimulatedDomBaseline(folder, baseline);
+  expect(files()).toEqual(["apps/reader.json", "packages/notes.json"]);
+  expect(readSimulatedDomBaseline(folder)).toEqual(baseline);
+
+  writeSimulatedDomBaseline(folder, counts({}));
+  expect(files()).toEqual([]);
+  expect(readSimulatedDomBaseline(folder)).toEqual(counts({}));
 });
