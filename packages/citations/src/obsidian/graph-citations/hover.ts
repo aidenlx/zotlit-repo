@@ -224,7 +224,7 @@ class NodeStand implements Disposable {
 
   take(position: NodePosition, id: string): HTMLElement {
     this.retire();
-    const element = this.#build();
+    const element = this.#returnTo(id) ?? this.#build();
     element.style.left = `${position.left}px`;
     element.style.top = `${position.top}px`;
     this.#anchors.set(element, id);
@@ -297,6 +297,16 @@ class NodeStand implements Disposable {
       popover.onTarget = true;
       popover.transition();
     }, HOLD_INTERVAL_MS);
+  }
+
+  #returnTo(id: string): HTMLElement | null {
+    const popover = this.#members.engine.hoverPopover;
+    const anchor = popover?.targetEl;
+    if (!anchor || this.#anchors.get(anchor) !== id) return null;
+    // Page preview ignores a hover of the target that it shows.
+    popover.onTarget = true;
+    popover.transition();
+    return anchor;
   }
 
   #build(): HTMLElement {
