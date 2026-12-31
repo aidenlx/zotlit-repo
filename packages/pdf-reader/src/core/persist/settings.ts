@@ -1,7 +1,11 @@
 import type { ReaderHost } from "#/core/host.ts";
+import type { BarPlace } from "#/core/shell/edge.ts";
+import type { ToolInHand } from "#/core/shell/removal.ts";
 import type { FindState, ReaderState } from "#/core/types.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
+import { EDGES } from "#/core/shell/edge.ts";
 
 type StorageHost = Pick<ReaderHost, "storage">;
 
@@ -10,6 +14,8 @@ const FIND_KEY = "find-options";
 const SEARCH_DISPLAY_KEY = "search-display";
 const THEMED_KEY = "themed";
 const PAGE_LABELS_KEY = "page-labels";
+const TOOL_KEY = "tool";
+const TOOL_BAR_KEY = "tool-bar";
 
 export const MIN_SIDEBAR_WIDTH = 140;
 
@@ -23,6 +29,18 @@ const FindOptions = Schema.Struct({
   highlightAll: Schema.Boolean,
   matchDiacritics: Schema.Boolean,
   entireWord: Schema.Boolean,
+});
+
+const Tool = Schema.Struct({
+  extension: Schema.NullOr(Schema.String),
+  id: Schema.String,
+});
+
+const ToolBar = Schema.Struct({
+  edge: Schema.Literals(EDGES),
+  fractionAlongEdge: Schema.Finite.check(
+    Schema.isBetween({ minimum: 0, maximum: 1 }),
+  ),
 });
 
 export type FindOptions = Pick<
@@ -98,4 +116,20 @@ export function readPageLabels(host: StorageHost): boolean {
 
 export function writePageLabels(host: StorageHost, shown: boolean): void {
   host.storage.set(PAGE_LABELS_KEY, shown);
+}
+
+export function readLastTool(host: StorageHost): ToolInHand | null {
+  return read(host, TOOL_KEY, Tool);
+}
+
+export function writeLastTool(host: StorageHost, tool: ToolInHand): void {
+  host.storage.set(TOOL_KEY, tool);
+}
+
+export function readBarPlace(host: StorageHost): BarPlace | null {
+  return read(host, TOOL_BAR_KEY, ToolBar);
+}
+
+export function writeBarPlace(host: StorageHost, place: BarPlace): void {
+  host.storage.set(TOOL_BAR_KEY, place);
 }
