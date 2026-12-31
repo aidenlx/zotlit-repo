@@ -14,12 +14,19 @@ import {
 } from "#__fixtures__/excerpt-image/electron-renderer.ts";
 
 async function trialData() {
-  const pdf = resolve(
+  const assets = resolve(
     await getWorkspaceRoot(import.meta.dirname),
-    "packages/scripts/lib/fixture/assets/excerpt-rendering/excerpt-rendering.pdf",
+    "packages/scripts/lib/fixture/assets",
   );
   return {
-    pdf: (await readFile(pdf)).toString("base64"),
+    pdf: await readFile(
+      resolve(assets, "excerpt-rendering/excerpt-rendering.pdf"),
+      "base64",
+    ),
+    textPdf: await readFile(
+      resolve(assets, "rougier-2014/rougier-2014.pdf"),
+      "base64",
+    ),
     cases: EXCERPT_RENDERING_CASES,
   };
 }
@@ -77,6 +84,8 @@ it.skipIf(!testElectron)(
       jobActive: false,
       fileOpen: false,
     });
+    expect(report.popout.bytes).toBeGreaterThan(0);
+    expect(report.popout).toMatchObject({ borrowed: 2, sameAsMain: true });
     const [first] = EXCERPT_RENDERING_CASES;
     expect(report.cancelled).toEqual({
       held: {

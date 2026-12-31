@@ -38,6 +38,7 @@ export interface BorrowedExcerptDocument {
   readonly document: object;
   bytes(): Promise<Uint8Array | null>;
   page(pageIndex: number): Promise<ExcerptCropPage | null>;
+  createCanvas(): HTMLCanvasElement;
   current(): boolean;
 }
 
@@ -57,6 +58,7 @@ export const layerExcerptReaders: Layer.Layer<ExcerptReaders> = Layer.sync(
 
 export interface BorrowedExcerptCrop {
   page: ExcerptCropPage;
+  createCanvas(): HTMLCanvasElement;
   current(): boolean;
 }
 
@@ -95,6 +97,7 @@ export const borrowedExcerptPage = Effect.fn("ExcerptImage.borrowedPage")(
     if (!page || !borrowed.current()) return null;
     return {
       page,
+      createCanvas: () => borrowed.createCanvas(),
       current: () => borrowed.current(),
     } satisfies BorrowedExcerptCrop;
   },

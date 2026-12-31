@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, vi } from "vitest";
 
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+
 import type {
   BorrowedExcerptDocument,
   ExcerptCropPage,
@@ -64,6 +66,7 @@ function readerDocument(options: {
     document: document_,
     bytes,
     page: readPage,
+    createCanvas: () => stubService<HTMLCanvasElement>("HTMLCanvasElement", {}),
     current,
   };
   const readers: ExcerptReaderDocuments = {

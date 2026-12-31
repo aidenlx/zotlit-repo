@@ -473,6 +473,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
       const worker = pdfWorker(pdfjs.worker);
       if (starts) yield* Effect.logDebug("Started the pdf.js worker");
       yield* Effect.logDebug("Asked pdf.js to load a PDF");
+      const ownerDocument = access.ownerDocument ?? document;
       const task = getDocument({
         ...(transport
           ? {
@@ -487,7 +488,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
           access.password === undefined
             ? undefined
             : Redacted.value(access.password),
-        ownerDocument: access.ownerDocument,
+        ownerDocument,
         worker,
         docBaseId: options.idPrefix,
         useWorkerFetch: false,
@@ -513,8 +514,10 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
         Effect.annotateLogs({ bytes, pages: proxy.numPages }),
       );
       const copy = () => proxy.getData();
-      const managed = manageDocument(proxy, source.key, () =>
-        source.copyWhole ? source.copyWhole(reads, copy) : copy(),
+      const managed = manageDocument(
+        proxy,
+        { ownerDocument, key: source.key },
+        () => (source.copyWhole ? source.copyWhole(reads, copy) : copy()),
       );
       const retire = () => {
         managed.retire();

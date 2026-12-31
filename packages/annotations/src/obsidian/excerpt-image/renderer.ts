@@ -17,6 +17,7 @@ import {
   viewportBounds,
 } from "./geometry.ts";
 import type {
+  BorrowedExcerptCrop,
   ExcerptCropPage,
   ExcerptReaderDocuments,
 } from "./reader-borrow.ts";
@@ -459,7 +460,7 @@ export class ExcerptRenderer {
       pageIndex: position.pageIndex,
     });
     if (borrowed) {
-      const image = yield* this.#crop(request, borrowed.page).pipe(
+      const image = yield* this.#crop(request, borrowed).pipe(
         Effect.catch((error) =>
           Effect.logDebug(
             "Borrowed reader page did not render; reading the file",
@@ -496,7 +497,10 @@ export class ExcerptRenderer {
       return yield* ExcerptImageError.make({
         message: "Excerpt renderer is closed",
       });
-    const image = yield* this.#crop(request, page);
+    const image = yield* this.#crop(request, {
+      page,
+      createCanvas: () => document.createElement("canvas"),
+    });
     this.diagnostics.detached();
     return image;
   }, Effect.scoped);
@@ -504,7 +508,7 @@ export class ExcerptRenderer {
   readonly #crop = Effect.fnUntraced(function* (
     this: ExcerptRenderer,
     request: ExcerptRequest,
-    page: ExcerptCropPage,
+    { page, createCanvas }: Pick<BorrowedExcerptCrop, "page" | "createCanvas">,
   ) {
     const rect = excerptBounds(request.annotation);
     const crop = clipExcerptBounds(rect, page.view);
@@ -525,9 +529,7 @@ export class ExcerptRenderer {
     );
     box = bounds(scale);
     const canvas = yield* Effect.acquireRelease(
-      Effect.sync(() =>
-        (this.#host.canvas ?? (() => document.createElement("canvas")))(),
-      ),
+      Effect.sync(() => (this.#host.canvas ?? createCanvas)()),
       (canvas) =>
         Effect.sync(() => {
           canvas.width = 0;

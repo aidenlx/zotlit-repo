@@ -14,9 +14,11 @@ import type {
 
 import { layerExcerptFiles } from "#__fixtures__/excerpt-image/files.ts";
 import { ExcerptRendererFixture } from "#__fixtures__/excerpt-image/renderer.ts";
+import { borrowReaderDocument } from "#obsidian/pdf-annotation-editor/borrow.ts";
 
 declare const __EXCERPT_CROP_TRIAL__: {
   readonly pdf: string;
+  readonly textPdf: string;
   readonly cases: readonly FixtureExcerptCase[];
 };
 
@@ -53,6 +55,11 @@ export interface CropReport {
     >;
     readonly retry: CropCaseReport;
     readonly loads: ExcerptRendererLoads;
+  };
+  readonly popout: {
+    readonly borrowed: number;
+    readonly bytes: number;
+    readonly sameAsMain: boolean;
   };
 }
 
@@ -218,6 +225,56 @@ async function cancelDuringLoad(
   };
 }
 
+async function borrowedText(
+  engine: PdfEngine,
+  ownerDocument: Document,
+): Promise<{ readonly bytes: Uint8Array; readonly borrowed: number }> {
+  const pdf = bytes(__EXCERPT_CROP_TRIAL__.textPdf);
+  await using open = await engine.load(
+    { key: PDF_PATH, name: PDF_PATH, read: async () => pdf.slice() },
+    { ownerDocument },
+  );
+  await using renderer = new ExcerptRendererFixture(
+    { engine, readers: { borrow: (path) => borrowReaderDocument(open, path) } },
+    layerExcerptFiles(memoryOpen(pdf)),
+  );
+  const image = await renderer.render(
+    request(
+      {
+        id: "text",
+        type: "image",
+        pageIndex: 0,
+        rect: [50, 560, 560, 730],
+        expected: { width: 0, height: 0, samples: [] },
+      },
+      0,
+    ),
+  );
+  return {
+    bytes: image.bytes,
+    borrowed: renderer.diagnostics.snapshot().loads.borrowed,
+  };
+}
+
+async function borrowInPopout(
+  engine: PdfEngine,
+): Promise<CropReport["popout"]> {
+  using cleanup = new DisposableStack();
+  const frame = cleanup.adopt(document.createElement("iframe"), (element) =>
+    element.remove(),
+  );
+  document.body.append(frame);
+  const main = await borrowedText(engine, document);
+  const popout = await borrowedText(engine, frame.contentDocument!);
+  return {
+    borrowed: main.borrowed + popout.borrowed,
+    bytes: main.bytes.length,
+    sameAsMain:
+      main.bytes.length === popout.bytes.length &&
+      main.bytes.every((byte, at) => byte === popout.bytes[at]),
+  };
+}
+
 export async function run(): Promise<CropReport> {
   countWorkers();
   using engine = createPdfEngine({
@@ -261,5 +318,6 @@ export async function run(): Promise<CropReport> {
     },
     workers,
     cancelled: await cancelDuringLoad(engine, pdf),
+    popout: await borrowInPopout(engine),
   };
 }
