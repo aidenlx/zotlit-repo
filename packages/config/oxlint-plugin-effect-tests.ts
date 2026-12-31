@@ -441,7 +441,7 @@ const turns = (count: number) =>
   `for (let turn = 0; turn < ${count}; turn++) yield* Effect.yieldNow;`;
 
 const existingWaits: readonly [string, string[]][] = [
-  ["/apps/obsidian/src/obsidian/mobile/open-attachment.test.ts", [turns(20)]],
+  ["/apps/obsidian/src/mobile/open-attachment.test.ts", [turns(20)]],
   [
     "/packages/account/src/core/account-failures.test.ts",
     ["Effect.repeat(Effect.yieldNow, { times: 20 })"],

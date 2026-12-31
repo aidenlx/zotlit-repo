@@ -187,7 +187,7 @@ export const BUILT_ROOTS = {
   mobileHost: {
     title: "mobile host",
     app: "apps/obsidian",
-    entry: "src/obsidian/mobile/body.ts",
+    entry: "src/mobile/body.ts",
     zone: "obsidian",
     runtime: RUNTIMES.mobileRenderer,
     output: "dist-mobile-check/main.js",

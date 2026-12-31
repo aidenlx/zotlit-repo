@@ -5,7 +5,7 @@ import { defineHost } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import type { ComposedSettings } from "@zotlit/plugin-shell/obsidian/feature.ts";
 
 import { features } from "./features.ts";
-import type { mobileFeatures } from "./obsidian/mobile/features.ts";
+import type { mobileFeatures } from "./mobile/features.ts";
 import { withHost } from "./obsidian/settings/layer.ts";
 
 export const host = defineHost({

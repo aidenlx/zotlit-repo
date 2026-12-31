@@ -9,8 +9,8 @@ import { layerLanguagePack } from "@zotlit/plugin-services/obsidian/language-pac
 import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 
 import { host } from "./host.ts";
-import { mobileHost } from "./obsidian/mobile/host.ts";
-import { KeepOnDevice } from "./obsidian/mobile/keep-on-device.ts";
+import { mobileHost } from "./mobile/host.ts";
+import { KeepOnDevice } from "./mobile/keep-on-device.ts";
 
 it.effect(
   "brings its Chinese messages for a desktop and for a phone, and starts in them",

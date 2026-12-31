@@ -49,7 +49,7 @@ export default defineConfig({
     },
     ...pluginCodeOverrides(),
     {
-      files: ["src/obsidian/**"],
+      files: ["src/{obsidian,mobile}/**"],
       // Tests run in Node.
       excludeFiles: ["**/*.test.ts"],
       rules: {

@@ -35,11 +35,11 @@ import type { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.
 import { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-import { mobileFileSources } from "#obsidian/mobile/file-sync.ts";
-import type { ItemCommand, ItemFiles } from "#obsidian/mobile/item-files.ts";
-import { itemLook } from "#obsidian/mobile/item-files.ts";
-import type { KeepOnDeviceShape } from "#obsidian/mobile/keep-on-device.ts";
-import { KeepOnDevice, layerKeepOnDevice } from "#obsidian/mobile/keep-on-device.ts";
+import { mobileFileSources } from "#mobile/file-sync.ts";
+import type { ItemCommand, ItemFiles } from "#mobile/item-files.ts";
+import { itemLook } from "#mobile/item-files.ts";
+import type { KeepOnDeviceShape } from "#mobile/keep-on-device.ts";
+import { KeepOnDevice, layerKeepOnDevice } from "#mobile/keep-on-device.ts";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import type { SourceFile } from "./file-sources.ts";
 
