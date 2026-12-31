@@ -1,6 +1,6 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
-  "extends": ["//"],
+  "extends": ["//", "@zotlit/dev-vault-build"],
   "tasks": {
     "build": {
       "env": ["$TURBO_EXTENDS$", "MIN_APP_VERSION"],
@@ -12,7 +12,6 @@
       ]
     },
     "build:dev": {
-      "cache": false,
       "env": ["MIN_APP_VERSION", "ZT_VAULT_CASE"]
     },
     "test": {

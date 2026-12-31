@@ -1,6 +1,6 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
-  "extends": ["//"],
+  "extends": ["//", "@zotlit/dev-vault-build"],
   "tasks": {
     "build": {
       "dependsOn": [
@@ -24,7 +24,6 @@
         "@zotlit/reader-messages#generate:language-packs",
         "@zotlit/pdf-reader#generate"
       ],
-      "cache": false,
       "env": [
         "DOCS_SITE_URL",
         "MIN_APP_VERSION",

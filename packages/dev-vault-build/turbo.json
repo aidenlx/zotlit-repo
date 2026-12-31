@@ -1,0 +1,12 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // A cache hit would skip the copy of the build into the Development Vault, and
+    // the source maps of the plugins hold the worktree path. The Run Container has
+    // neither problem: packages/e2e/container/entry.sh replaces this whole file.
+    "build:dev": {
+      "cache": false
+    }
+  }
+}

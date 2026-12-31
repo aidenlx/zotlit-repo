@@ -16,12 +16,17 @@ trap 'code=$?
 
 {
   cat >/tmp/files
-  # The worktree volume keeps node_modules and the Turbo cache of the last run. Remove its other files and folders.
+  # The worktree volume keeps node_modules of the last run. Remove its other files and folders.
   rm -rf .git
-  find . -mindepth 1 \( -name node_modules -o -name .turbo \) -prune -o ! -type d -print0 | xargs -0r rm -f
-  find . -mindepth 1 \( -name node_modules -o -name .turbo \) -prune -o -type d -print0 | sort -rz | xargs -0r rmdir --ignore-fail-on-non-empty
+  find . -mindepth 1 -name node_modules -prune -o ! -type d -print0 | xargs -0r rm -f
+  find . -mindepth 1 -name node_modules -prune -o -type d -print0 | sort -rz | xargs -0r rmdir --ignore-fail-on-non-empty
   tar --create --directory=/source --no-recursion --null --files-from=/tmp/files |
     tar --extract --no-same-owner
+  # Let Turbo cache the dev builds of the apps, as the replaced file explains.
+  echo '{ "extends": ["//"], "tasks": {} }' >packages/dev-vault-build/turbo.json
+  # A link and not TURBO_CACHE_DIR: Turbo filters the environment of a journey, and a journey can start turbo.
+  mkdir .turbo
+  ln -s /turbo-cache .turbo/cache
   git init -q
   # Supply the copied files to Turbo and the bundle freshness check.
   git add -f --pathspec-from-file=/tmp/files --pathspec-file-nul
