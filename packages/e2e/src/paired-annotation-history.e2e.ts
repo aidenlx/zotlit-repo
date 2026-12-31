@@ -578,8 +578,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               }: { attachmentPath: string; historyKey: "PUPR5FG5" },
             ) => {
               const field = pageHelpers.popupEditor();
-              const view = pageHelpers.pdfView(attachmentPath)!.containerEl;
-              const mark = view.querySelector<SVGGraphicsElement>(
+              const view = pageHelpers.pdfView(attachmentPath)!;
+              const mark = view.containerEl.querySelector<SVGGraphicsElement>(
                 `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(historyKey)}]`,
               );
               if (!field || !mark) return "no field or mark";
@@ -592,8 +592,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 .closest(".zt-pdf-mark-popup")!
                 .getBoundingClientRect();
               const markBox = mark.getBoundingClientRect();
-              const pagesBox = view
-                .querySelector(".pdf-viewer-container")!
+              const pagesBox = pageHelpers
+                .pageContainer(view)
                 .getBoundingClientRect();
               const placed = {
                 field: inside(fieldBox, popupBox),
