@@ -95,7 +95,8 @@ function renderReference(): string {
     "",
     `Reads the 1-minute load average at the start and at the end. At or above --max-load (${BUSY_LOAD_LIMIT}),`,
     "it refuses to start, or reports the finished measurement as not usable.",
-    `Both exit ${EXIT_ADMISSION_BLOCKED}: blocked, not a pass or a fail.`,
+    `With --check, a --max-load above ${BUSY_LOAD_LIMIT} is not usable either.`,
+    `Each exits ${EXIT_ADMISSION_BLOCKED}: blocked, not a pass or a fail.`,
     "mise run startup keeps this code; pnpm --filter turns it into 1.",
     "",
     "Budgets (--check, from PUBLISHED_PLUGINS budget):",
@@ -549,6 +550,7 @@ if (Object.keys(profiles).length > 0) {
 }
 const verdict = startupVerdict(summary, {
   budgets,
+  check: options.check,
   endLoad: loadAtEnd,
   maxLoad: options.maxLoad,
 });

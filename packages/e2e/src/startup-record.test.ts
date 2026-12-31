@@ -77,17 +77,30 @@ describe("startupVerdict", () => {
   const budgets = { zotlit: { startupDailyMs: 60 } };
 
   it("calls a measurement not usable from a load of 6 at the end, also above its budget", () => {
-    expect(startupVerdict(summary, { budgets, endLoad: 6 })).toMatchObject({
+    expect(
+      startupVerdict(summary, { budgets, check: true, endLoad: 6 }),
+    ).toMatchObject({
       usable: false,
     });
   });
 
   it("compares a measurement with its budget when the load stays below the limit", () => {
-    expect(startupVerdict(summary, { budgets, endLoad: 5.9 })).toMatchObject({
+    expect(
+      startupVerdict(summary, { budgets, check: true, endLoad: 5.9 }),
+    ).toMatchObject({
       usable: true,
       failures: [
         "zotlit daily communityPlugins: median 70 ms is above its budget of 60 ms by 10 ms",
       ],
     });
+  });
+
+  it("gives no pass or fail under a raised limit, and still gives the times without a check", () => {
+    const raised = { budgets, endLoad: 5.9, maxLoad: 10 };
+    expect(
+      [true, false].map(
+        (check) => startupVerdict(summary, { ...raised, check }).usable,
+      ),
+    ).toEqual([false, true]);
   });
 });
