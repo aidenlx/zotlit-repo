@@ -200,6 +200,24 @@ export const baseImports = restrictImports(
   },
 );
 
+/** For a package that bans `obsidian` and most of our packages as a whole. */
+export const hostFreeImports = restrictImports(baseImports, {
+  allow: [
+    filterExpressionEditorPath,
+    ...itemQuerySchemaPaths,
+    ...pluginServicesOwnFixturePaths,
+    fileSystemAdapterPath,
+    sanitizeHtmlPath,
+    vitestDefineConfigPath,
+    preactPresetPath,
+  ],
+  add: [vitestDefineConfigPath, preactPresetPath].map((path) => ({
+    ...path,
+    message:
+      "The source of this package loads no build or test tool. Import it in a config of the package.",
+  })),
+});
+
 /** Tests, configs and scripts can import the build-only schema, and no Mobile host loads them. */
 const buildFileImports = restrictImports(baseImports, {
   allow: [...itemQuerySchemaPaths, fileSystemAdapterPath],

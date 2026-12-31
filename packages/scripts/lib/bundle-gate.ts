@@ -13,6 +13,7 @@ import { createContext, runInContext } from "node:vm";
 import type { ESTree } from "vite";
 import { parseSync } from "vite";
 
+import { ancestorVariant } from "@zotlit/config/oxlint-package-writing";
 import { regex } from "@zotlit/config/regex";
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 import { floorApis } from "@zotlit/plugin-kernel/worker/fills.ts";
@@ -425,14 +426,20 @@ type CostlyHas =
   | "nested-anchor"
   | "open-argument";
 
-const COSTLY_HAS: Record<CostlyHas, (file: string, text: string) => string> = {
-  "root-anchor": (file, text) =>
+interface Found {
+  readonly file: string;
+  readonly text: string;
+  readonly prefix: string;
+}
+
+const COSTLY_HAS: Record<CostlyHas, (found: Found) => string> = {
+  "root-anchor": ({ file, text }) =>
     `${file} holds ":has()" before a combinator on an element that can be html or body or wrap the whole page, in ${text}: on html, :root or body, or on an element that names no class, id or attribute, as in ":has(.x) .y", "div:has(.x) .y" or ":not(html):has(.x) .y". Once any sheet holds a ":has()" with no class on its right, Chromium restyles the whole page after each insert. Anchor ":has()" on a class (".zt-owner:has(…) .target"), make :root the subject (":root:has(…)"), or set a data attribute on <html> from the code that owns the state (policies/has-selectors.md).`,
-  "open-subject": (file, text) =>
-    `${file} holds ":has()" before a combinator and ends with no class, id or attribute on its right, in ${text}: Chromium then restyles the whole subtree of each ":has()" anchor after each insert, and the whole page once any sheet anchors ":has()" on html or body. Name the target with a class or attribute and the ancestor outside ":is()": ":where(.owner):has(…) .target", in Tailwind zt:[:where(.zt-owner):has(…)_&]:… (policies/has-selectors.md).`,
-  "nested-anchor": (file, text) =>
-    `${file} holds ":has()" before a combinator inside ":is()", ":where()" or ":not()", in ${text}: Tailwind's group-has-*, peer-has-* and in-[…:has()] variants compile to this form, and it restyles the whole subtree of each ":has()" anchor as soon as its right side names no class. Write the anchor at the top level: ":where(.owner):has(…) .target", in Tailwind zt:[:where(.zt-owner):has(…)_&]:… (policies/has-selectors.md).`,
-  "open-argument": (file, text) =>
+  "open-subject": ({ file, text, prefix }) =>
+    `${file} holds ":has()" before a combinator and ends with no class, id or attribute on its right, in ${text}: Chromium then restyles the whole subtree of each ":has()" anchor after each insert, and the whole page once any sheet anchors ":has()" on html or body. Name the target with a class or attribute and the ancestor outside ":is()": ":where(.owner):has(…) .target", in Tailwind ${ancestorVariant(prefix)} (policies/has-selectors.md).`,
+  "nested-anchor": ({ file, text, prefix }) =>
+    `${file} holds ":has()" before a combinator inside ":is()", ":where()" or ":not()", in ${text}: Tailwind's group-has-*, peer-has-* and in-[…:has()] variants compile to this form, and it restyles the whole subtree of each ":has()" anchor as soon as its right side names no class. Write the anchor at the top level: ":where(.owner):has(…) .target", in Tailwind ${ancestorVariant(prefix)} (policies/has-selectors.md).`,
+  "open-argument": ({ file, text }) =>
     `${file} holds an attribute, ":not()", "*" or an element name inside ":has()", in ${text}: each insert of a matching element, any element for the first three, then makes Chromium walk its ancestors and scan the subtree of each ":has()" anchor it finds. Inside ":has()" use classes, ids and state pseudo-classes such as :checked or :focus-visible, or set a data attribute from the code that owns the state (policies/has-selectors.md).`,
 };
 
@@ -560,7 +567,7 @@ interface SheetReading {
   readonly notes: string[];
 }
 
-function readSheet(file: string, css: string): SheetReading {
+function readSheet(file: string, css: string, prefix = "zt"): SheetReading {
   // A nested rule's selector is its parent's selector joined to its own, so
   // read the sheet with its nesting written out. The same pass splits a
   // selector list that holds a vendor pseudo-element and drops the
@@ -594,7 +601,9 @@ function readSheet(file: string, css: string): SheetReading {
     const found = new Set<CostlyHas>();
     costlyHas(selector, at, found);
     for (const shape of found)
-      failures.push(COSTLY_HAS[shape](file, JSON.stringify(text.trim())));
+      failures.push(
+        COSTLY_HAS[shape]({ file, text: JSON.stringify(text.trim()), prefix }),
+      );
   };
   transform({
     filename: file,
@@ -865,7 +874,7 @@ export async function checkBundle(
   const pack = await profile.checkMain(mainJs, packageJson, appDir);
   const requires = checkRequires("main.js", mainJs, plugin.runtime);
   const builtins = await checkLoadedBuiltins("main.js", mainJs);
-  const selectors = readSelectors("styles.css", styles);
+  const selectors = readSelectors("styles.css", styles, plugin.utilityPrefix);
   return {
     name,
     lines: [

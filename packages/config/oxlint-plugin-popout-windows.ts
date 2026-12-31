@@ -5,6 +5,7 @@ import type { RuleTester } from "oxlint/plugins-dev";
 
 import type { AstNode } from "./oxlint-ast.ts";
 import { definitionOf, WINDOW_OBJECTS } from "./oxlint-ast.ts";
+import { writingOf } from "./oxlint-package-writing.ts";
 import type { FileZone, PackageZones } from "./runtime-zones.ts";
 import { packageZones, ZONES, zoneOfPath } from "./runtime-zones.ts";
 
@@ -233,11 +234,18 @@ export const noHtmlPopover: Rule = {
     },
     messages: {
       topLayer:
-        "An element in the top layer paints over Obsidian's tooltips, notices, menus and modals. Use the Obsidian Menu or PinnedPopover from @zotlit/obsidian-kit, which stay on the body at the menu layer.",
+        "An element in the top layer paints over Obsidian's tooltips, notices, menus and modals. {{insteadOfHtmlPopover}}.",
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfHtmlPopover } = writingOf(context);
+    const report = (node: Node) =>
+      context.report({
+        node: node,
+        messageId: "topLayer",
+        data: { insteadOfHtmlPopover },
+      });
     const named = (node: Node, names: ReadonlySet<string>): boolean =>
       (node.type === "Identifier" && names.has(node.name)) ||
       (node.type === "Literal" &&
@@ -249,13 +257,13 @@ export const noHtmlPopover: Rule = {
           node.name.type === "JSXIdentifier" &&
           popoverAttributes.has(node.name.name)
         )
-          context.report({ node, messageId: "topLayer" });
+          report(node);
       },
       CallExpression(node) {
         const callee = node.callee;
         if (callee.type !== "MemberExpression") return;
         if (!callee.computed && named(callee.property, popoverMembers))
-          context.report({ node, messageId: "topLayer" });
+          report(node);
         const [first] = node.arguments;
         if (
           !callee.computed &&
@@ -264,7 +272,7 @@ export const noHtmlPopover: Rule = {
           first.type === "Literal" &&
           named(first, popoverAttributes)
         )
-          context.report({ node, messageId: "topLayer" });
+          report(node);
       },
       AssignmentExpression(node) {
         const target = node.left;
@@ -277,7 +285,7 @@ export const noHtmlPopover: Rule = {
             named(target.object.property, attributeLikeObjects)
           )
         )
-          context.report({ node, messageId: "topLayer" });
+          report(node);
       },
     };
   },

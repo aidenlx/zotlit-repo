@@ -1,5 +1,6 @@
 import type { AstNode, Rule } from "./oxlint-ast.ts";
 import { constOf, definitionOf } from "./oxlint-ast.ts";
+import { writingOf } from "./oxlint-package-writing.ts";
 
 interface TextNode extends AstNode {
   readonly expression?: TextNode;
@@ -148,11 +149,18 @@ export const noLowercaseMatch: Rule = {
     },
     messages: {
       lowercaseMatch:
-        "A lower case does not fold accents, so `cafe` does not find Café, `muller` Müller or `lodz` Łódź. Fold both sides of the match with searchFold from @zotlit/shared/search-fold, fold the query once, and mark a highlight with searchRanges. In an Obsidian suggester or modal, match with prepareSimpleSearch or prepareFuzzySearch from obsidian, with no lower case before it. For text that no person searches (a key, a colour, a file extension, an HTTP header), disable this line with its reason.",
+        "A lower case does not fold accents, so `cafe` does not find Café, `muller` Müller or `lodz` Łódź. {{insteadOfLowerCase}}. For text that no person searches (a key, a colour, a file extension, an HTTP header), disable this line with its reason.",
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfLowerCase } = writingOf(context);
+    const report = (node: unknown) =>
+      context.report({
+        node: node as never,
+        messageId: "lowercaseMatch",
+        data: { insteadOfLowerCase },
+      });
     return {
       CallExpression(input) {
         const node = input as TextNode;
@@ -160,14 +168,12 @@ export const noLowercaseMatch: Rule = {
         if (name === undefined || !COMPARE_METHODS.has(name)) return;
         const [argument] = node.arguments ?? [];
         if (argument === undefined) return;
-        if (lowerComparison(context, receiver(node), argument))
-          context.report({ node: input, messageId: "lowercaseMatch" });
+        if (lowerComparison(context, receiver(node), argument)) report(input);
       },
       BinaryExpression(input) {
         const node = input as TextNode;
         if (!EQUALITY.has(node.operator ?? "")) return;
-        if (lowerComparison(context, node.left, node.right))
-          context.report({ node: input, messageId: "lowercaseMatch" });
+        if (lowerComparison(context, node.left, node.right)) report(input);
       },
     };
   },

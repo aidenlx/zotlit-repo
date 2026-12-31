@@ -2,7 +2,8 @@ import { join } from "node:path";
 import { defineConfig } from "oxlint";
 
 import {
-  baseImports,
+  hostFreeCode,
+  hostFreeImports,
   jsPlugin,
   nodeAllowed,
   nonEffectConfig,
@@ -11,7 +12,7 @@ import {
 import { headlessWriting } from "@zotlit/config/oxlint-package-writing";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
-const headlessImports = restrictImports(baseImports, {
+const headlessImports = restrictImports(hostFreeImports, {
   add: [
     {
       group: ["obsidian", "@zotlit/**"],
@@ -44,6 +45,7 @@ export default defineConfig({
   ],
   overrides: [
     nodeAllowed(["lint/**"]),
+    hostFreeCode(["src/**"]),
     {
       files: ["src/**/*.{ts,tsx}"],
       rules: {

@@ -66,8 +66,11 @@ tester.run("no-restricted-globals", rule("no-restricted-globals"), {
         },
       ],
     },
-    { code: "localStorage.getItem(k);", errors: [{ messageId: "restricted" }] },
-    { code: "app.vault.read(f);", errors: [{ messageId: "restricted" }] },
+    {
+      code: "localStorage.getItem(k);",
+      errors: [{ messageId: "localStorage" }],
+    },
+    { code: "app.vault.read(f);", errors: [{ messageId: "app" }] },
     ...[
       "window.localStorage.getItem(k);",
       "activeWindow.localStorage.setItem(k, v);",
@@ -78,11 +81,11 @@ tester.run("no-restricted-globals", rule("no-restricted-globals"), {
       "activeWindow!.localStorage.getItem(k);",
       "const { localStorage } = window;",
       "const { localStorage: store } = activeWindow as Window;",
-    ].map((code) => ({ code, errors: [{ messageId: "restricted" }] })),
+    ].map((code) => ({ code, errors: [{ messageId: "localStorage" }] })),
     {
       code: "Object.keys(window.localStorage);",
       filename: join(import.meta.dirname, "../notes/src/device-storage.ts"),
-      errors: [{ messageId: "restricted" }],
+      errors: [{ messageId: "localStorage" }],
     },
   ],
 });

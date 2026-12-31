@@ -13,6 +13,7 @@
     "./oxlint-ast.ts",
     "./oxlint-configs.ts",
     "./oxlint-host-classes.ts",
+    "./oxlint-package-writing.ts",
     "./oxlint-test-rules.ts",
     "./oxlint.base.ts",
     "./restrict-imports.ts",
