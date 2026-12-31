@@ -5,7 +5,7 @@ import { it } from "@effect/vitest";
 import { Cause, Context, Effect, Exit, Fiber, Layer } from "effect";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { TAbstractFile } from "obsidian";
 import { FileSystemAdapter } from "obsidian";
 import { expect } from "vitest";
@@ -131,7 +131,11 @@ const preparationOver = (
                 clean: true,
                 resolvedLinks: linksBetweenFiles(vault),
                 getFirstLinkpathDest: (path: string) =>
-                  vault.getFileByPath(path),
+                  vault.getFileByPath(path) ??
+                  [...vault.files.values()].find(
+                    (file) => basename(file.path) === path,
+                  ) ??
+                  null,
               }),
               fileManager: Object.assign(new MemoryFileManager(), {
                 trashFile: async (file: TAbstractFile) => {
@@ -560,5 +564,22 @@ it.effect(
       const kept = yield* updateNote({ vault, text, source: "web-api" });
 
       expect(kept.text).toContain(path);
+    }).pipe(Effect.scoped),
+);
+
+it.effect.each<LibrarySourceKind>(["file", "web-api"])(
+  "keeps the link by name that the note has for its picture when the library of kind %s updates the note",
+  (source) =>
+    Effect.gen(function* () {
+      const { vault } = yield* vaultOnDisk;
+      vault.attachmentFolderPath = "assets";
+      yield* updateNote({ vault, text: "", source: "file" });
+      const [picture] = pictures(vault);
+      const text = `![[${basename(picture!)}]]`;
+      expect(text).not.toContain(picture);
+
+      const updated = yield* updateNote({ vault, text, source });
+
+      expect(updated.text).toBe(text);
     }).pipe(Effect.scoped),
 );
