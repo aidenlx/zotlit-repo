@@ -262,7 +262,7 @@ function tabHoldsOtherText(
  * its first row. When an update of Obsidian removes `setPos`, each write goes
  * through `replaceInNote`: the note stays right, and the user gets this loss.
  */
-export function replaceInPane(
+function replaceInPane(
   app: BlockWriteApp,
   { ctx, el }: RenderedBlock,
   { previous, next }: BlockEdit,
@@ -287,6 +287,50 @@ export function replaceInPane(
   }
   ctx.replaceCode(next);
   return true;
+}
+
+/** The timer is for a hidden window, which draws no frame. A closed window runs no timer either. */
+async function nextFrame(win: Window, left: AbortSignal): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const done = () => resolve();
+  const frame = win.requestAnimationFrame(done);
+  const timer = win.setTimeout(done, 100);
+  left.addEventListener("abort", done);
+  await promise;
+  win.cancelAnimationFrame(frame);
+  win.clearTimeout(timer);
+  left.removeEventListener("abort", done);
+}
+
+export class BlockPane {
+  readonly #app: BlockWriteApp;
+  readonly #block: RenderedBlock;
+  #wroteInReadingView = false;
+
+  constructor(app: BlockWriteApp, block: RenderedBlock) {
+    this.#app = app;
+    this.#block = block;
+  }
+
+  /** Reading view of Obsidian 1.16.2 draws a write in a later frame, and its `replaceCode` writes nothing before that. */
+  async tryWrite(edit: BlockEdit, left: AbortSignal): Promise<boolean> {
+    while (!left.aborted && this.#awaitsDrawOf(edit.previous))
+      await nextFrame(this.#block.ctx.containerEl!.win, left);
+    if (left.aborted) return false;
+    const written = replaceInPane(this.#app, this.#block, edit);
+    this.#wroteInReadingView = written && !editorOf(this.#block.ctx);
+    return written;
+  }
+
+  /** False in a pane that is not on the screen, because Obsidian does not draw it. */
+  #awaitsDrawOf(code: string): boolean {
+    if (!this.#wroteInReadingView) return false;
+    const { ctx, el } = this.#block;
+    const pane = ctx.containerEl;
+    if (pane?.offsetParent == null || pane.doc.hidden) return false;
+    const drawn = ctx.getSectionInfo(el);
+    return drawn !== null && !findCodeRange(drawn.text, drawn, code);
+  }
 }
 
 export async function saveNote(
