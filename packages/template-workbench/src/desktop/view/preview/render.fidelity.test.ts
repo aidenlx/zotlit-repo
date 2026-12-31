@@ -24,6 +24,8 @@ import {
 } from "#__fixtures__/view/preview/render.ts";
 import { propertyText } from "#obsidian/workbench-ui/property-list.tsx";
 
+const BREAK = '<% throw new Error("This part cannot render") %>';
+
 const EXPECTED_BLOCK = `title: Better figures
 tags:
   - review
@@ -221,6 +223,51 @@ describe("Note Preview fidelity against the real create and update paths", () =>
         Object.fromEntries(preview.fold.map(({ key, value }) => [key, value])),
       ).toEqual(written);
       expect(preview.creationBody).toBe(note.body);
+    },
+  );
+
+  it.each([
+    {
+      part: "the managed section",
+      note: "has no managed region",
+      existing: STAMPED_NOTE.replace(
+        /%%zt-managed%%[\s\S]*%%\/zt-managed%%\n/,
+        "",
+      ),
+      source: reversingSource().replace(
+        "{% managed %}",
+        `{% managed %}${BREAK}`,
+      ),
+    },
+    {
+      part: "the text before the managed section",
+      note: "has a managed region",
+      existing: STAMPED_NOTE,
+      source: reversingSource().replace(
+        "{% managed %}",
+        `${BREAK}{% managed %}`,
+      ),
+    },
+  ])(
+    "shows the note that an update writes when $part cannot render and the note $note",
+    async ({ existing, source }) => {
+      await using fixture = await createRenderFixture({
+        existing,
+        javascript: true,
+      });
+      const note = splitNote(await realUpdate(fixture, source, existing));
+      const preview = await renderPreviewProfile(fixture.deps, {
+        source,
+        snapshot: fixture.snapshot,
+        mode: "update",
+      });
+
+      expect(preview.diagnostics).toEqual([]);
+      expect(preview.creationBody).toBe(note.body);
+      expect(preview.managedRegion !== null).toBe(
+        existing.includes("%%zt-managed%%"),
+      );
+      expect(parse(preview.frontmatterBlock!)).toEqual(parse(note.block));
     },
   );
 

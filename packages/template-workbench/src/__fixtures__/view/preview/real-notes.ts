@@ -150,7 +150,10 @@ export async function realUpdate(
   });
   expect(
     await handle.updateNote(host.file(path), { indexedKey: "MAIN2345" }),
-  ).toEqual({ bodyUpdated: true, duplicateRegionCount: 0 });
+  ).toEqual({
+    bodyUpdated: content.includes("%%zt-managed%%"),
+    duplicateRegionCount: 0,
+  });
   return host.text(path)!;
 }
 
