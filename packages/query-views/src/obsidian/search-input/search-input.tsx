@@ -59,7 +59,6 @@ export interface SearchInputProps {
   /** The view shows a line under the field, which the popup leaves in sight while the field is empty. */
   lineBelow?: boolean;
   trailing?: ReactNode;
-  /** Completes the keys and the values of the search in a popup under the field. */
   completion?: SearchCompletion;
   /** Called with true while the value at the caret is unfinished, and with false after it. */
   onUnfinishedValue?: (unfinished: boolean) => void;
@@ -167,6 +166,7 @@ export function SearchInput({
   onUnfinishedValue,
 }: SearchInputProps) {
   const host = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
   const sign = useRef<HTMLSpanElement>(null);
   const view = useRef<EditorView | null>(null);
   const attributes = useRef(new Compartment());
@@ -328,7 +328,10 @@ export function SearchInput({
   const folded = fold !== null;
   return (
     <div className="zt:flex zt:min-w-0 zt:flex-col">
-      <div className="zt:relative zt:flex zt:min-w-0 zt:items-start zt:gap-1">
+      <div
+        ref={row}
+        className="zt:relative zt:flex zt:min-w-0 zt:items-start zt:gap-1"
+      >
         <div className="zt:relative zt:min-w-0 zt:grow zt:[--zt-search-line:20px] zt:[--zt-search-pad:calc((var(--input-height)-2*var(--input-border-width)-var(--zt-search-line))/2)] zt:[.is-phone_&]:[--zt-search-line:24px]">
           <Icon
             name="search"
@@ -376,6 +379,7 @@ export function SearchInput({
         {open && (
           <CompletionPopup
             id={popupId}
+            fieldRow={row}
             open={open}
             press={press}
             toggle={toggle}

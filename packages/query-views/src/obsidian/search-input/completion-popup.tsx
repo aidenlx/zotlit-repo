@@ -14,17 +14,19 @@ import type {
   YearCursor,
   YearHint,
 } from "#core/search-input/year.ts";
-import type { CSSProperties, PointerEvent, ReactNode } from "react";
+import type { CSSProperties, PointerEvent, ReactNode, RefObject } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { surface } from "@zotlit/obsidian-kit/components/surface.tsx";
-import { registerDomEvent } from "@zotlit/obsidian-kit/disposables.ts";
+import { useIsPhone } from "@zotlit/obsidian-kit/phone-store.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SearchKey, YearSpan } from "@zotlit/shared/search-string";
+import { sidePlace } from "@zotlit/ui/side-place.ts";
 
 import type { OpenPopup } from "./use-completion.ts";
 import { colorHex } from "./use-completion.ts";
@@ -66,8 +68,7 @@ const LATE = lazyClasses(() =>
 /** The height cuts a row, which shows that there are more. */
 const SCROLL = lazyClasses(() =>
   cn(
-    "zt:max-h-(--zt-popup-height) zt:overflow-y-auto zt:overscroll-contain zt:scroll-py-1 zt:[--zt-popup-height:--spacing(69)] zt:[.is-phone_&]:[--zt-popup-height:--spacing(64)]",
-    "zt:[.is-mobile_&]:max-h-[clamp(var(--touch-size-m),100vh-var(--zotlit-window-covered-bottom,0px)-var(--zt-popup-top,0px)-var(--size-4-2),var(--zt-popup-height))]",
+    "zt:max-h-(--zt-popup-height) zt:overflow-y-auto zt:overscroll-contain zt:scroll-py-1",
   ),
 );
 
@@ -593,36 +594,71 @@ const UNREAD_PDFS_TEXT = { "no-text": needsPdfText, reading: readingPdfsText };
 export const popupRole = (body: PopupBody) =>
   body._tag === "Collections" && body.tree ? "tree" : "listbox";
 
-/** The popup under a search field. The focus stays in the field, which names the active cell. */
+const HEIGHT = { phone: 256, other: 276 };
+const FIELD_GAP = 4;
+
+/** A pane cuts what leaves it, so on a phone and a tablet the popup stands in the free part of the window. */
+function placeInWindow({
+  popup,
+  free,
+  fieldRow,
+  height,
+}: {
+  popup: HTMLElement;
+  free: HTMLElement;
+  fieldRow: HTMLElement;
+  height: number;
+}): void {
+  const area = free.getBoundingClientRect();
+  const row = fieldRow.getBoundingClientRect();
+  const { side, edge, room } = sidePlace({
+    anchor: { top: row.top - FIELD_GAP, bottom: row.bottom + FIELD_GAP },
+    free: area,
+    height,
+  });
+  popup.setCssProps({
+    top: side === "below" ? `${edge - area.top}px` : "",
+    bottom: side === "above" ? `${area.bottom - edge}px` : "",
+    left: `${row.left - area.left}px`,
+    width: `${row.width}px`,
+    "max-height": `${Math.min(height, room)}px`,
+  });
+}
+
 export function CompletionPopup({
   id,
+  fieldRow,
   open: { popup, active, reached, waiting },
   press,
   toggle,
   chooseYears,
 }: {
   id: string;
+  fieldRow: RefObject<HTMLElement | null>;
   open: OpenPopup;
   press: (cell: Cell) => void;
   toggle: (cell: CollectionCell) => void;
   chooseYears: (cursor: YearCursor) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const free = useRef<HTMLDivElement>(null);
   const { place, body } = popup;
+  const height = useIsPhone() ? HEIGHT.phone : HEIGHT.other;
   useLayoutEffect(() => {
     const popupEl = box.current;
-    if (!popupEl || !Platform.isMobile) return;
-    const measure = () =>
-      popupEl.setCssProps({
-        "--zt-popup-top": `${popupEl.getBoundingClientRect().top}px`,
-      });
-    measure();
-    const scroll = registerDomEvent(popupEl.doc, "scroll", measure, {
-      capture: true,
-      passive: true,
-    });
-    return () => scroll[Symbol.dispose]();
-  });
+    const freeEl = free.current;
+    const rowEl = fieldRow.current;
+    if (!popupEl || !freeEl || !rowEl) return;
+    const { win } = rowEl;
+    let frame = 0;
+    // A sidebar that slides in moves the field with no scroll and no resize.
+    const follow = () => {
+      placeInWindow({ popup: popupEl, free: freeEl, fieldRow: rowEl, height });
+      frame = win.requestAnimationFrame(follow);
+    };
+    follow();
+    return () => win.cancelAnimationFrame(frame);
+  }, [fieldRow, height]);
   useLayoutEffect(() => {
     box.current
       ?.querySelector("[data-active]")
@@ -684,15 +720,20 @@ export function CompletionPopup({
         );
     }
   };
-  return (
+  const inWindow = Platform.isMobile ? fieldRow.current?.doc.body : undefined;
+  const shown = (
     <div
       ref={box}
       data-search-completion={body._tag}
       className={cn(
         surface({ variant: "menu" }),
-        "zt:absolute zt:inset-x-0 zt:top-full zt:z-(--layer-popover) zt:mt-1 zt:p-1",
+        "zt:absolute zt:p-1",
+        inWindow
+          ? "zt:pointer-events-auto"
+          : "zt:inset-x-0 zt:top-full zt:z-(--layer-popover) zt:mt-1",
         SCROLL(),
       )}
+      style={{ "--zt-popup-height": `${height}px` } as CSSProperties}
       tabIndex={-1}
       onMouseDown={(event) => event.preventDefault()}
     >
@@ -720,4 +761,15 @@ export function CompletionPopup({
       </div>
     </div>
   );
+  return inWindow
+    ? createPortal(
+        <div
+          ref={free}
+          className="zt-root zt:pointer-events-none zt:fixed zt:inset-x-0 zt:top-[calc(var(--safe-area-inset-top,0px)+var(--size-4-2))] zt:bottom-[calc(var(--zotlit-window-covered-bottom,0px)+var(--size-4-2))] zt:z-(--layer-popover)"
+        >
+          {shown}
+        </div>,
+        inWindow,
+      )
+    : shown;
 }
