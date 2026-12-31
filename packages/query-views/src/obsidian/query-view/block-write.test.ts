@@ -228,10 +228,12 @@ describe("BlockPane in Reading view", () => {
   });
   const stays = new AbortController().signal;
 
-  it("keeps the block and saves the last of three quick edits", async () => {
+  it("keeps the block during quick edits, and saves those that come while one waits for the draw as one", async () => {
     const host = createObsidianHost({ [PATH]: note("2") });
     const reading = openReadingPane(host, PATH);
     const pane = new BlockPane(host.app, reading.block);
+    const saved: (string | undefined)[] = [];
+    host.vault.on("modify", () => saved.push(host.text(PATH)));
     let previous = code("2");
     const text = new QueryFileText({
       write: async (next) => {
@@ -242,16 +244,21 @@ describe("BlockPane in Reading view", () => {
       },
     });
     text.give(previous);
-    for (const year of ["20", "202", "2023"]) text.edit(code(year), null);
+    for (const year of ["20", "202"]) text.edit(code(year), null);
+    await reading.firstFrameRequested;
+    for (const year of ["2023", "2024"]) text.edit(code(year), null);
     await text.flush();
     reading.draw();
-    expect(host.text(PATH)).toBe(note("2023"));
+    expect(saved).toEqual([note("20"), note("202"), note("2024")]);
     expect(reading.builds).toBe(1);
   });
 
-  it.each(["tab", "window"] as const)(
-    "leaves a quick edit to the note when its %s is hidden before the draw",
-    async (what) => {
+  it.each([
+    { what: "pane", state: "has no width" },
+    { what: "window", state: "is hidden" },
+  ] as const)(
+    "leaves a quick edit to the note when its $what $state before the draw",
+    async ({ what }) => {
       const host = createObsidianHost({ [PATH]: note("2") });
       const reading = openReadingPane(host, PATH);
       const pane = new BlockPane(host.app, reading.block);

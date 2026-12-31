@@ -24,8 +24,9 @@ export function openReadingPane(host: ObsidianHost, path: string) {
   let drawn = view.getViewData();
   let code = codeIn(drawn);
   let builds = 1;
-  let hidden: "tab" | "window" | "closed" | null = null;
+  let hidden: "pane" | "window" | "closed" | null = null;
   let framesLeft = FRAMES_TO_DRAW;
+  const firstFrame = Promise.withResolvers<void>();
 
   const draw = () => {
     drawn = view.getViewData();
@@ -35,15 +36,17 @@ export function openReadingPane(host: ObsidianHost, path: string) {
     builds += 1;
   };
   const win = stubService<Window>("Window", {
-    requestAnimationFrame: (callback) =>
-      Number(
+    requestAnimationFrame: (callback) => {
+      firstFrame.resolve();
+      return Number(
         setTimeout(() => {
           framesLeft -= 1;
           if (hidden === "window" || hidden === "closed") return;
           if (hidden === null && framesLeft === 0) draw();
           callback(0);
         }),
-      ),
+      );
+    },
     cancelAnimationFrame: (id) => clearTimeout(id),
     setTimeout: (callback: () => void, delay?: number) =>
       Number(
@@ -62,8 +65,9 @@ export function openReadingPane(host: ObsidianHost, path: string) {
       },
     }),
     querySelector: () => null,
-    get offsetParent() {
-      return hidden === "tab" ? null : stubService<Element>("Element", {});
+    offsetParent: stubService<Element>("Element", {}),
+    get offsetWidth() {
+      return hidden === "pane" ? 0 : 700;
     },
   }) as HTMLElement;
   const ctx = stubService<MarkdownPostProcessorContext>("the context", {
@@ -87,7 +91,8 @@ export function openReadingPane(host: ObsidianHost, path: string) {
     block,
     view,
     draw,
-    hide: (what: "tab" | "window" | "closed") => {
+    firstFrameRequested: firstFrame.promise,
+    hide: (what: "pane" | "window" | "closed") => {
       hidden = what;
     },
     get builds() {

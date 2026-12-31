@@ -322,12 +322,12 @@ export class BlockPane {
     return written;
   }
 
-  /** False in a pane that is not on the screen, because Obsidian does not draw it. */
+  /** False in a pane with no width, such as one behind another tab, because Obsidian does not draw it. */
   #awaitsDrawOf(code: string): boolean {
     if (!this.#wroteInReadingView) return false;
     const { ctx, el } = this.#block;
     const pane = ctx.containerEl;
-    if (pane?.offsetParent == null || pane.doc.hidden) return false;
+    if (!pane || pane.offsetWidth === 0 || pane.doc.hidden) return false;
     const drawn = ctx.getSectionInfo(el);
     return drawn !== null && !findCodeRange(drawn.text, drawn, code);
   }
