@@ -326,18 +326,18 @@ export async function acquireDesktopSlot(
       })
     : undefined;
   let gatePlace: { refusal: string } | undefined;
-  const holdGatePlace = async (place: { refusal: string } | undefined) => {
+  const holdGatePlace = (place: { refusal: string } | undefined) => {
     const changed = (gatePlace === undefined) !== (place === undefined);
     gatePlace = place;
     if (!changed) return;
     const { atMemoryGate: _was, ...rest } = ticket;
     ticket = place === undefined ? rest : { ...rest, atMemoryGate: true };
-    await writeAtomic(ticketPath(dir, ticket), JSON.stringify(ticket));
+    writeTicketSync(dir, ticket);
   };
-  const giveUpGatePlace = async () => {
+  const giveUpGatePlace = () => {
     if (gatePlace === undefined) return;
     gate?.leave();
-    await holdGatePlace(undefined);
+    holdGatePlace(undefined);
   };
   let owner: SlotOwner | undefined;
   let gateAdmitted = false;
@@ -346,7 +346,7 @@ export async function acquireDesktopSlot(
       const waiters = await liveTickets(dir, host, { self: ticket.token });
       const position = waiters.findIndex((each) => each.token === ticket.token);
       if (position === -1) {
-        await giveUpGatePlace();
+        giveUpGatePlace();
         await mkdir(join(dir, QUEUE), { recursive: true });
         ticket = await enqueue(dir, host, record);
         log(
@@ -390,12 +390,12 @@ export async function acquireDesktopSlot(
             break;
           }
           gate?.leave();
-          await holdGatePlace(undefined);
+          holdGatePlace(undefined);
           continue;
         }
-        await holdGatePlace({ refusal: tried.wait });
+        holdGatePlace({ refusal: tried.wait });
       } else {
-        await giveUpGatePlace();
+        giveUpGatePlace();
       }
       if (position === 0 && slots.taken.size > 0) {
         const seen: SeenHolder[] = [];
@@ -986,6 +986,13 @@ function ticketPath(dir: string, ticket: QueueTicket): string {
   );
 }
 
+function writeTicketSync(dir: string, ticket: QueueTicket): void {
+  const path = ticketPath(dir, ticket);
+  const draft = `${path}.${randomUUID()}.draft`;
+  writeFileSync(draft, JSON.stringify(ticket));
+  renameSync(draft, path);
+}
+
 async function writeAtomic(path: string, text: string): Promise<void> {
   const draft = `${path}.${randomUUID()}.draft`;
   await writeFile(draft, text);
@@ -1003,7 +1010,7 @@ async function enqueue(
   const last = Number.isNaN(stored) ? 0 : stored;
   const ticket = { ...record, seq: last + 1 };
   await writeAtomic(seqPath, String(ticket.seq));
-  await writeAtomic(ticketPath(dir, ticket), JSON.stringify(ticket));
+  writeTicketSync(dir, ticket);
   return ticket;
 }
 
