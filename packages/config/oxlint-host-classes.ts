@@ -25,6 +25,17 @@ export const obsidianHostClasses = [
   "is-closing",
   "search-input-container",
   "search-input-clear-button",
+];
+
+/** Classes of a state of an Obsidian control. A test reads the state itself, so isHostClass leaves them out. */
+export const hostStateClasses = new Set([
+  "is-active",
+  "is-enabled",
+  "is-collapsed",
+]);
+
+/** Classes of a row of an Obsidian tree. A test finds a row by its role, so isHostClass leaves them out. */
+export const hostTreeClasses = new Set([
   "tree-item-self",
   "tree-item-icon",
   "tree-item-inner",
@@ -33,11 +44,7 @@ export const obsidianHostClasses = [
   "is-clickable",
   "mod-collapsible",
   "collapse-icon",
-  "is-collapsed",
-];
-
-/** isHostClass leaves these out: a test reads the state itself. */
-export const hostStateClasses = new Set(["is-active", "is-enabled"]);
+]);
 
 export function isObsidianClass(name: string): boolean {
   return (
