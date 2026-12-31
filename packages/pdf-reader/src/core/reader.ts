@@ -466,7 +466,7 @@ class Reader<H> {
         this.#annotationAt(view, clientX, clientY),
       setSelected: (selected) => {
         this.#atoms.setSelected(selected);
-        if (selected === null) this.#shell.send({ type: "close-strip" });
+        if (selected === null) this.#shell.send({ type: "words-go" });
         else if (selected !== "adjusting")
           this.#shell.send({ type: "choose-words" });
       },

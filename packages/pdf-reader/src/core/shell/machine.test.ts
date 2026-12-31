@@ -362,8 +362,9 @@ describe("an event that nobody pressed", () => {
     expect(run(card, "mark-goes")).toEqual(shellAt("phone"));
   });
 
-  it.each(SIZES)("what an extension gave goes with it on %s", (size) => {
+  it.each(SIZES)("what lost its owner or its words goes on %s", (size) => {
     const gone = [
+      ["strip", "words-go"],
       ["tool", "tool-goes"],
       ["card", "card-goes"],
       ["said", "message-goes"],

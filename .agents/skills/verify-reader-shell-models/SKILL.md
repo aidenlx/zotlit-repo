@@ -25,6 +25,7 @@ A researcher reads a PDF on a phone, in a narrow pane or in a wide pane. The ste
 | BackOnlyAfterALink, OneBack, BackIsInSight, BackCanBePressed, BackGoesWhenUsed | After a link in the text, Back is in one place where I see it, and it works. It goes after I used it or went elsewhere, also with an arrow of Obsidian. |
 | HostMoveNeverWaits | An arrow of Obsidian, its key and the swipe from the edge count at once, also while I write. |
 | NothingOutlivesItsOwner | When a plugin goes, its tool, its card and its message go with it at once, and the words that I typed in its card are saved. |
+| StepsGoWithTheWords | When the words that I chose go, as when a sync replaces the PDF, their steps go at once too, also behind another tab. |
 | ToolGoesAlone | A plugin that puts its tool down closes the tool and nothing else, so a card in which I write stays. |
 | HostBarsComeBack, ReaderBarComesBack, ArrowKeepsItsBar | The bars of Obsidian are out when I ask for them, and in each other tab. Its arrows leave them out, and a button brings the bar of the reader back. |
 | NeedIsTold, NeedLineIsQuiet | "Needs you" shows when nothing is open, and only then. |

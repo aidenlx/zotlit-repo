@@ -29,6 +29,7 @@ AllFaults == {
   "answer-ends-away",          \* a late answer hides the bars of Obsidian, also behind another tab
   "sync-at-once",              \* a mark that is deleted in Zotero goes during the writing
   "owner-waits",               \* what an extension drew stays behind another tab and during the writing, although the extension went
+  "words-wait",                \* the steps of the chosen words stay behind another tab, although the words went
   "tool-takes-the-rest",       \* wide: a tool whose owner puts it down closes what stands beside it too
   "turn-hides-the-host-bars",  \* a turn with the bars of Obsidian out hides them again
   "away-is-a-dead-end",        \* phone: with the bars of Obsidian out, the person can do nothing
@@ -430,6 +431,8 @@ ToolGoes ==
   s.tool # "off" /\ ~OwnerWaits /\ s' = IF Has("tool-takes-the-rest") THEN Drop(s, Open(s)) ELSE Shut(s, "tool")
 CardGoes == s.surface = "card" /\ ~OwnerWaits /\ s' = Shut(s, "card")
 MessageGoes == s.surface \in {"said", "toast"} /\ ~OwnerWaits /\ s' = Shut(s, s.surface)
+\* The chosen words went already: another file came in place of the PDF, or a plugin took them for its mark.
+WordsGo == s.surface = "strip" /\ (Has("words-wait") => Here) /\ s' = Shut(s, "strip")
 
 \* The person pressed the link, in a note or in another app. So it does not wait: it ends the writing and saves the words.
 LinkArrives ==
@@ -451,7 +454,7 @@ Person ==
 Outside ==
   \/ TargetLeaves \/ TargetReturns \/ Resize \/ FormFollows \/ GoBehind \/ ComeBack \/ HostMoved
   \/ LateAnswer \/ PassageFound \/ PassageMissing \/ MarkGoes \/ LinkArrives \/ MessageEnds
-  \/ ToolGoes \/ CardGoes \/ MessageGoes
+  \/ ToolGoes \/ CardGoes \/ MessageGoes \/ WordsGo
   \/ NeedComes \/ NeedGoes
 Next == Person \/ Outside
 
@@ -555,6 +558,7 @@ NothingOutlivesItsOwner ==
   /\ s.tool # "off" => ENABLED ToolGoes
   /\ s.surface = "card" => ENABLED CardGoes
   /\ s.surface \in {"said", "toast"} => ENABLED MessageGoes
+StepsGoWithTheWords == s.surface = "strip" => ENABLED WordsGo
 ToolGoesAlone == [][ToolGoes => Things(s') = Things(s) \ {"tool"} /\ s'.surface = s.surface /\ s'.writing = s.writing]_s
 \* Who goes to another place is not taken away from there by a passage that is found later.
 GoingEndsTheLanding == s.passage = "looking" => ~ENABLED (Went /\ s'.passage = "looking")

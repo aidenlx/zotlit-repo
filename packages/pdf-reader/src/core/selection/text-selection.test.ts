@@ -29,6 +29,7 @@ it.skipIf(!testElectron)(
       fromEdge,
       systemEdge,
       menus,
+      replaced,
       ...gestures
     } = report;
     expect(gestures).toEqual({
@@ -111,6 +112,12 @@ it.skipIf(!testElectron)(
       selectedOnAnnotation: null,
       barWithOtherControls: false,
       barAfter: true,
+    });
+    expect(replaced).toEqual({
+      chosen: "resume",
+      left: null,
+      takesBack: { before: true, after: false },
+      takesEscape: false,
     });
   },
   270_000,

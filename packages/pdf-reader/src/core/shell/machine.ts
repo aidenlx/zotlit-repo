@@ -83,6 +83,7 @@ type OutsideEvent =
         | "tool-goes"
         | "card-goes"
         | "message-goes"
+        | "words-go"
         | "need-comes"
         | "need-goes";
     }
@@ -532,6 +533,8 @@ function after(state: ShellState, event: ShellEvent): ShellState {
       return state.surface === "said" || state.surface === "toast"
         ? shut(state, state.surface)
         : state;
+    case "words-go":
+      return state.surface === "strip" ? shut(state, "strip") : state;
     case "need-comes":
       return { ...state, need: true };
     case "need-goes":
