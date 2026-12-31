@@ -14,6 +14,7 @@ export type PackageWriting = {
   readonly insteadOfAppStylesheet: string;
   readonly insteadOfImportant: string;
   readonly insteadOfLowerCase: string;
+  readonly insteadOfLayoutRead: string;
   readonly insteadOfSleep: string;
   readonly insteadOfServiceCast: string;
   readonly insteadOfHookString: string;
@@ -83,6 +84,8 @@ const pluginWriting: HostWriting = {
     "reference the theme of @zotlit/obsidian-kit/theme.css, and let the host name its sources",
   insteadOfLowerCase:
     "Fold both sides of the match with searchFold from @zotlit/shared/search-fold, fold the query once, and mark a highlight with searchRanges. In an Obsidian suggester or modal, match with prepareSimpleSearch or prepareFuzzySearch from obsidian, with no lower case before it",
+  insteadOfLayoutRead:
+    "use `.is-phone` in CSS, useIsPhone() in a component, or Platform.hasPhysicalKeyboard",
   insteadOfLocalStorage:
     "Use DeviceStorage from @zotlit/obsidian-kit/obsidian-device-storage.ts in a service, or `App#saveLocalStorage` / `App#loadLocalStorage`; they keep the data of each vault apart, and the window's localStorage is shared by all vaults. For data that all vaults share, use allVaultsStorage of the same module with a key prefix",
   insteadOfApp: "Instead use the reference provided by your plugin instance",
@@ -129,6 +132,7 @@ export const readerWriting: HostWriting = {
     "take the variables of the reader's own stylesheets (src/core/styles/), and let the host name its sources",
   insteadOfLowerCase:
     "Search the text of the PDF with FindSession (src/core/find/), and let the plugin or the extension that gives another text match it, with both sides folded",
+  insteadOfLayoutRead: "read ReaderHost.platform (src/core/host.ts)",
   insteadOfLocalStorage:
     "Use ReaderHost.storage (src/core/host.ts), which keeps the data of each vault apart; the window's localStorage is shared by all vaults",
   insteadOfApp: "Reach the host through ReaderHost (src/core/host.ts)",
@@ -194,6 +198,7 @@ export const headlessWriting: PackageWriting = {
   insteadOfImportant: "leave the rule to the skin of the plugin",
   insteadOfLowerCase:
     "Take the matching rows, or a function that matches, from the props of the part: the plugin folds both sides",
+  insteadOfLayoutRead: "take it from the props of the part",
   errnoTest: 'its `code` ("ENOENT")',
   insteadOfGroup:
     "read the text in the plugin, and take the result from the props of the part",

@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
 import { HOST_READS, INERT_SERVICES } from "./host-reads.ts";
+import { writingOf } from "./oxlint-package-writing.ts";
 import {
   noAppKindBranch,
   noDynamicModule,
@@ -81,9 +82,10 @@ const SHARED = "packages/account/src/obsidian/callback-link.ts";
 const DESKTOP = "packages/template-workbench/src/desktop/view/register.ts";
 const MOBILE = "apps/obsidian/src/mobile/open-attachment.ts";
 
+const { insteadOfLayoutRead } = writingOf({});
 const kind = (name: string, allowed = 0) => ({
   messageId: "appKind",
-  data: { name, allowed },
+  data: { name, allowed, insteadOfLayoutRead },
 });
 const constant = (name: string, zone: string) => ({
   messageId: "constant",

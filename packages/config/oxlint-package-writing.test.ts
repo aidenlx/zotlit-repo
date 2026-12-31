@@ -273,6 +273,14 @@ for (const { rule, code, options, messages } of [
     ],
   },
   {
+    rule: "zotlit-runtime/no-app-kind-branch",
+    code: "facts.isPhone;",
+    messages: [
+      [reader, /read ReaderHost\.platform/],
+      [headless, /from the props of the part/],
+    ],
+  },
+  {
     rule: "obsidianmd/platform",
     code: "navigator.platform;",
     messages: [[reader, /Read ReaderHost\.platform/]],

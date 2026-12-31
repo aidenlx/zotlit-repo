@@ -5,6 +5,7 @@ import type {
 } from "./oxlint-plugin-runtime.ts";
 
 const LAYOUT = "phone layout";
+const TOUCH = "layout and gestures for touch";
 const until: PlainDate = "2027-01-31";
 
 export const HOST_READS: readonly HostRead[] = [
@@ -30,8 +31,8 @@ export const HOST_READS: readonly HostRead[] = [
   },
   {
     file: "packages/obsidian-kit/src/components/chooser.tsx",
-    reads: { isPhone: 2 },
-    why: LAYOUT,
+    reads: { isMobile: 1, isPhone: 1 },
+    why: TOUCH,
   },
   {
     file: "packages/obsidian-kit/src/menu.ts",
@@ -45,13 +46,18 @@ export const HOST_READS: readonly HostRead[] = [
   },
   {
     file: "packages/obsidian-kit/src/pinned-hover-popover.ts",
-    reads: { isMobile: 1 },
-    why: LAYOUT,
+    reads: { isMobile: 2 },
+    why: TOUCH,
   },
   {
     file: "packages/obsidian-kit/src/platform.ts",
     reads: { isIosApp: 1, isAndroidApp: 1 },
     why: "the owner of Platform.os",
+  },
+  {
+    file: "packages/obsidian-kit/src/tap-tooltip.ts",
+    reads: { isMobile: 1 },
+    why: TOUCH,
   },
   {
     file: "packages/pdf-reader/src/core/engine/engine.ts",
@@ -64,9 +70,24 @@ export const HOST_READS: readonly HostRead[] = [
     why: LAYOUT,
   },
   {
-    file: "packages/query-views/src/obsidian/query-view/table-header.tsx",
+    file: "packages/query-views/src/obsidian/query-view/configure-view.tsx",
     reads: { isMobile: 1 },
-    why: LAYOUT,
+    why: TOUCH,
+  },
+  {
+    file: "packages/query-views/src/obsidian/query-view/reorder.tsx",
+    reads: { isMobile: 2 },
+    why: TOUCH,
+  },
+  {
+    file: "packages/query-views/src/obsidian/query-view/results-menu.tsx",
+    reads: { isMobile: 1 },
+    why: TOUCH,
+  },
+  {
+    file: "packages/query-views/src/obsidian/query-view/table-header.tsx",
+    reads: { isMobile: 2, isAndroidApp: 1 },
+    why: TOUCH,
   },
   {
     file: "packages/query-views/src/obsidian/query-view/view.tsx",
