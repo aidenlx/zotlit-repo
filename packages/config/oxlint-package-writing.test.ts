@@ -10,11 +10,13 @@ import type { Rule } from "./oxlint-ast.ts";
 import { findWorkspaceRoot } from "./oxlint-ast.ts";
 import { loadOxlintConfig, oxlintConfigFiles } from "./oxlint-configs.ts";
 import {
+  companionSettings,
   headlessSettings,
-  hostWritingOf,
+  pluginWriting,
   readerSettings,
   writingOf,
 } from "./oxlint-package-writing.ts";
+import { pluginCodeSettings } from "./oxlint-plugin-code.ts";
 import { isLintPlugin } from "./oxlint-rule-docs.ts";
 import { resolvedRules } from "./resolved-rules.ts";
 import type { ImportPattern, RestrictedImports } from "./restrict-imports.ts";
@@ -132,7 +134,10 @@ const own = new Map(
         async (file) => [dirname(file), await loadOxlintConfig(file)] as const,
       ),
     )
-  ).filter(([, config]) => writingOf(config) !== writingOf({})),
+  ).filter(
+    ([directory, config]) =>
+      directory !== "." && writingOf(config) !== pluginWriting,
+  ),
 );
 const filesOf = (directory: string): string[] =>
   sources.filter(
@@ -146,16 +151,30 @@ const filled = (message: string, writing: object): string =>
   message.replaceAll(placeholder, (all, field: string) =>
     field in writing ? String(Reflect.get(writing, field)) : all,
   );
-const { languageEdit: _, ...required } = hostWritingOf({});
+const { languageEdit: _, ...required } = pluginWriting;
 const requiredFields = new Set(Object.keys(required));
 const unfilled = (message: string): string[] =>
   [...message.matchAll(placeholder)]
     .map(([, field = ""]) => field)
     .filter((field) => requiredFields.has(field));
 
+const writingsWithEachMessageChecked: ReadonlySet<object> = new Set(
+  [companionSettings, headlessSettings, readerSettings].map(
+    ({ zotlit }) => zotlit,
+  ),
+);
+
 describe("each message names what the package of the file may write", () => {
-  it("reads the packages that have a record of their own", () => {
-    assert.ok(own.size > 0);
+  it("reads the packages that do not take the record of plugin code", () => {
+    assert.deepEqual(
+      [
+        "apps/zotero",
+        "packages/pdf-reader",
+        "packages/shared",
+        "packages/ui",
+      ].filter((directory) => !own.has(directory)),
+      [],
+    );
   });
 
   for (const [directory, config] of own)
@@ -171,18 +190,24 @@ describe("each message names what the package of the file may write", () => {
             RestrictedImports,
           ];
           const zone = JSON.stringify(imports);
-          const check = (source: string, text: string) => {
+          const check = (
+            source: string,
+            text: string,
+            { checkNames }: { checkNames: boolean },
+          ) => {
             if (checked.has(zone + text)) return;
             checked.add(zone + text);
             const message = filled(text, writing);
             for (const name of [
               ...unfilled(message),
-              ...refusedNames(message, {
-                packageName: `@zotlit/${basename(directory)}`,
-                imports,
-                ownUtilities: writing.utilities,
-                stylesheetUtilities: writingOf(config).utilities,
-              }),
+              ...(checkNames
+                ? refusedNames(message, {
+                    packageName: `@zotlit/${basename(directory)}`,
+                    imports,
+                    ownUtilities: writing.utilities,
+                    stylesheetUtilities: writingOf(config).utilities,
+                  })
+                : []),
             ])
               found.set(
                 `${source} names ${name}: ${message}`,
@@ -190,13 +215,17 @@ describe("each message names what the package of the file may write", () => {
               );
           };
           for (const [field, text] of Object.entries(writing))
-            check(`the record (${field})`, text);
+            check(`the record (${field})`, text, { checkNames: true });
           for (const [rule, options] of entries)
             for (const message of [
               ...messagesOf(rules.get(rule)),
               ...optionMessages(options),
             ])
-              check(rule, message);
+              check(rule, message, {
+                checkNames: writingsWithEachMessageChecked.has(
+                  writingOf(config),
+                ),
+              });
         }
         assert.ok(checked.size > 0);
         assert.deepEqual(
@@ -242,6 +271,41 @@ it("no rule passes such advice to its message as data, where the test above cann
     "Write the advice in meta.messages, or in the record of each package (packages/config/oxlint-package-writing.ts).",
   );
 });
+
+const obsidianApi = [
+  "@zotlit/obsidian-",
+  "@zotlit/plugin-",
+  "obsidian-kit",
+  "from obsidian",
+  "is-phone",
+  "useIsPhone",
+  "Platform.",
+  "App#",
+  "Vault#",
+  "setTooltip",
+  "setCssProps",
+];
+for (const file of [
+  "packages/shared/src/async/delay.ts",
+  "packages/shared/src/cannot-fail.test.ts",
+  "apps/zotero/src/main.ts",
+  "apps/zotero/src/kit/log.test.ts",
+])
+  it(`the advice for ${file} names no API of Obsidian`, () => {
+    const directory = file.split("/", 2).join("/");
+    const writing = writingOf({ ...own.get(directory), filename: file });
+    const advice = [...resolved.get(file)!.keys()]
+      .flatMap((rule) => messagesOf(rules.get(rule)))
+      .filter((message) => unfilled(message).length > 0)
+      .map((message) => filled(message, writing));
+    assert.ok(advice.length > 0);
+    assert.deepEqual(
+      [...advice, ...Object.values(writing)].filter((text) =>
+        obsidianApi.some((name) => text.includes(name)),
+      ),
+      [],
+    );
+  });
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -508,6 +572,33 @@ tester.run(
   },
 );
 
+tester.run(
+  "no-app-kind-branch with the settings of a package",
+  rules.get("zotlit-runtime/no-app-kind-branch")!,
+  {
+    valid: [],
+    invalid: await Promise.all(
+      (
+        [
+          ["packages/shared", /as a Context\.Service that each host supplies/],
+          ["apps/zotero", /a service of src\/kit, such as ZoteroEnv/],
+          ["packages/notes", /`\.is-phone` in CSS, useIsPhone\(\)/],
+        ] as const
+      ).map(async ([directory, message]) => ({
+        name: directory,
+        code: "facts.isPhone;",
+        filename: join(root, directory, "src/probe.ts"),
+        settings: {
+          zotlit: writingOf(
+            await loadOxlintConfig(`${directory}/oxlint.config.ts`),
+          ),
+        },
+        errors: [{ message }],
+      })),
+    ),
+  },
+);
+
 const readsLanguage =
   'import { moment } from "obsidian";\nmoment.locale(localStorage.getItem("language"));';
 const languageEdit = {
@@ -521,7 +612,11 @@ tester.run(
   {
     valid: [],
     invalid: [
-      { name: "a plugin package", suggestions: [languageEdit] },
+      {
+        name: "a plugin package",
+        settings: pluginCodeSettings,
+        suggestions: [languageEdit],
+      },
       {
         name: "the plugin code of the reader",
         settings: reader,

@@ -10,6 +10,7 @@ import {
   effectPluginOverrides,
   effectPluginRules,
 } from "@zotlit/config/oxlint-effect-code";
+import { companionSettings } from "@zotlit/config/oxlint-package-writing";
 import { kitRules, shadcnLintPlugin } from "@zotlit/config/oxlint-plugin-code";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
@@ -143,6 +144,7 @@ function restrictedProperties(
 export default defineConfig({
   extends: [baseConfig],
   settings: {
+    ...companionSettings,
     shadcn: {
       note: "The rules are in apps/zotero/DESIGN.md; the components are in apps/zotero/registry.json.",
     },
