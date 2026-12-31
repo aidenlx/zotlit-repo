@@ -8,12 +8,13 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import {
+  cloneByCopy,
   NO_ADDON,
   refusedClone,
 } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 
 import type { PreparedRead } from "./read-source.ts";
-import { prepareRead } from "./read-source.ts";
+import { buildSqliteUri, prepareRead } from "./read-source.ts";
 
 function inspectPrepared<A>(
   preparation: ReturnType<typeof prepareRead>,
@@ -47,6 +48,33 @@ async function createFixture(): Promise<
     },
   };
 }
+
+describe("Auto with a clone that works", () => {
+  it("shows a committed row that is only in the WAL", async () => {
+    await using fixture = await createFixture();
+    const { source, sqlite } = fixture;
+    sqlite.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA wal_autocheckpoint = 0;
+      PRAGMA wal_checkpoint(TRUNCATE);
+      INSERT INTO fixture VALUES ('committed in WAL');
+    `);
+
+    await inspectPrepared(
+      prepareRead("auto", source, { clone: cloneByCopy }),
+      (prepared) => {
+        using snapshot = new DatabaseSync(
+          buildSqliteUri(prepared.path, prepared.uriOptions),
+          { readOnly: true },
+        );
+
+        expect(snapshot.prepare("SELECT value FROM fixture").all()).toEqual([
+          { value: "committed in WAL" },
+        ]);
+      },
+    );
+  });
+});
 
 describe("reflink fallback reasons", () => {
   it("keeps committed WAL rows in the verified copy fallback", async () => {
