@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { PdfjsPackReport } from "./pdfjs-pack.browser-test.ts";
+import type { PdfjsPackReport } from "./__fixtures__/pdfjs-pack.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,7 @@ it.skipIf(!testElectron)(
   "reads the PDF.js worker, a CJK cMap and the standard fonts from a Resource Pack once, and tells when the pack is damaged",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "pdfjs-pack.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/pdfjs-pack.browser.ts"),
       name: "pdfReaderPdfjsDataTrial",
       marker: "PDF_READER_PDFJS_DATA_RESULT",
       plugins: [binaryAssets],

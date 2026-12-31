@@ -1,6 +1,6 @@
 import { Effect, Fiber } from "effect";
 
-import type { AttachmentStore } from "./store.ts";
+import type { AttachmentStore } from "#worker/attachment-file/store.ts";
 
 import { fileFor } from "#__fixtures__/attachment-file.ts";
 import { connectAttachmentStore } from "#core/attachment-file/worker-host.ts";

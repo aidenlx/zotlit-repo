@@ -15,7 +15,7 @@ export default async function setup({ vitest }: TestProject) {
   const unfocused = unfocusedVitestRun(vitest, {
     command: "pnpm --filter @zotlit/e2e docs-walk",
     instead:
-      "pnpm --filter @zotlit/e2e docs-walk src/docs-walks/<slug>.walk.ts",
+      "pnpm --filter @zotlit/e2e docs-walk src/docs-walks/<slug>.walk.e2e.ts",
   });
   if (unfocused) refuseFullRun(unfocused);
   const cwd = await getWorkspaceRoot(import.meta.dirname);

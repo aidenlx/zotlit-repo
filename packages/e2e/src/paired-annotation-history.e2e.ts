@@ -14,8 +14,8 @@ import {
   pressKey,
   rdp,
   redoKey,
+  expectPdfUnchanged,
   registerPairedReaderSession,
-  registerPdfUnchangedCase,
   stepSettled,
   undoKey,
   whileEditingNotLive,
@@ -1344,7 +1344,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         });
       });
 
-      registerPdfUnchangedCase();
+      it("leaves the Attachment's PDF byte-identical", expectPdfUnchanged);
     },
   );
 });

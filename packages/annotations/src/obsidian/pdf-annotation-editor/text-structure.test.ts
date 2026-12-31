@@ -7,7 +7,7 @@ import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 import { binaryAssets } from "@zotlit/pdf-reader/test/vite";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import type { TextStructureReport } from "./text-structure.browser-test.ts";
+import type { TextStructureReport } from "./__fixtures__/text-structure.browser.ts";
 
 const PDFS = [
   "pdf-reader/mock-form.pdf",
@@ -63,7 +63,10 @@ it.skipIf(!testElectron)(
   async () => {
     const data = JSON.stringify(await trialData());
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "text-structure.browser-test.ts"),
+      entry: resolve(
+        import.meta.dirname,
+        "__fixtures__/text-structure.browser.ts",
+      ),
       name: "pdfTextStructureTrial",
       marker: "PDF_TEXT_STRUCTURE_RESULT",
       plugins: [

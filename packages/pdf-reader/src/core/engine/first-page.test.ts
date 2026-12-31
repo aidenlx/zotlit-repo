@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { FirstPage } from "./first-page.browser-test.ts";
+import type { FirstPage } from "./__fixtures__/first-page.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,7 @@ it.skipIf(!testElectron)(
   "draws page 1 of a fixture paper in one round trip of reads, and in three of the 3.8 MB Rougier 2014 and of a PDF whose page dicts sit in 14 chunks under two /Pages nodes",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "first-page.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/first-page.browser.ts"),
       name: "pdfReaderFirstPage",
       marker: "PDF_READER_FIRST_PAGE",
       plugins: [binaryAssets],

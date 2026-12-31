@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { EngineReport } from "./engine.browser-test.ts";
+import type { EngineReport } from "./__fixtures__/engine.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,7 @@ it.skipIf(!testElectron)(
   "keeps each engine's fonts apart, decodes JBIG2 and JPX through the wasm of its PDF.js data, reads that data once at the first load, settles every load as a PdfLoadError, records a password prompt at debug, and stops its worker a second after its last document closes",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "engine.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/engine.browser.ts"),
       name: "pdfReaderEngineTrial",
       marker: "PDF_READER_ENGINE_RESULT",
       plugins: [binaryAssets],

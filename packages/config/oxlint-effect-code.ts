@@ -21,7 +21,6 @@ export const effectPluginRules: DummyRuleMap = {
 export const pluginTestFiles = [
   "**/*.test.{ts,tsx}",
   "**/*.bench.ts",
-  "**/*.browser-test.ts",
   "**/__fixtures__/**",
   "**/__fixtures__.ts",
 ];
@@ -79,7 +78,6 @@ export function effectPluginOverrides({
       excludeFiles: [
         "**/*.test.ts",
         "**/*.test.tsx",
-        "**/*.browser-test.ts",
         "**/__fixtures__/**",
         "**/__fixtures__.ts",
         "**/__mocks__/**",
@@ -91,7 +89,6 @@ export function effectPluginOverrides({
       files: services,
       excludeFiles: [
         "**/*.test.{ts,tsx}",
-        "**/*.browser-test.ts",
         "**/__fixtures__/**",
         "**/__fixtures__.ts",
       ],
@@ -102,7 +99,6 @@ export function effectPluginOverrides({
       excludeFiles: [
         "**/*.test.ts",
         "**/*.test.tsx",
-        "**/*.browser-test.ts",
         "**/__fixtures__/**",
         "**/__fixtures__.ts",
         "**/__mocks__/**",

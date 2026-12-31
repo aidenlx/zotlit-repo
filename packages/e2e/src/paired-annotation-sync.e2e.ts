@@ -4,8 +4,8 @@ import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import {
   annotationKeys,
   rdp,
+  expectPdfUnchanged,
   registerPairedReaderSession,
-  registerPdfUnchangedCase,
 } from "./paired-reader-session.ts";
 import {
   ATTACHMENT_ITEM,
@@ -304,7 +304,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           .toBe("#ff6666");
       }, 120000);
 
-      registerPdfUnchangedCase();
+      it("leaves the Attachment's PDF byte-identical", expectPdfUnchanged);
     },
   );
 });

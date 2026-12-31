@@ -4,7 +4,7 @@ import { expect, it, onTestFailed } from "vitest";
 import { regex } from "@zotlit/config/regex";
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { MenusReport } from "./menus.browser-test.ts";
+import type { MenusReport } from "./__fixtures__/menus.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -18,7 +18,7 @@ it.skipIf(!testElectron)(
   "copies text, links, annotations, pages and sections from each menu, then adds the extension items, and works an offered outline as one of the file",
   async () => {
     const result = await runInElectron({
-      entry: resolve(import.meta.dirname, "menus.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/menus.browser.ts"),
       name: "pdfReaderMenusTrial",
       marker: "PDF_READER_MENUS_RESULT",
       plugins: [binaryAssets],

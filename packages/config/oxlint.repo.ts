@@ -159,7 +159,7 @@ const repoLayer = defineConfig({
       },
     },
     {
-      files: ["**/src/core/find/find.browser-test.ts"],
+      files: ["**/src/core/find/__fixtures__/find.browser.ts"],
       rules: {
         "zotlit-keyboard/no-key-event-property": "off",
         "typescript/no-deprecated": "off",

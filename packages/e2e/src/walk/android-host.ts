@@ -141,7 +141,7 @@ export function groupIsOurs(
   const leader = rows.find((row) => row.pid === id);
   return (
     (leader === undefined || leader.start === leaderStart) &&
-    rows.some((row) => row.command.includes("src/mobile/walk.mobile.ts"))
+    rows.some((row) => row.command.includes("src/mobile/walk.mobile.e2e.ts"))
   );
 }
 
@@ -261,7 +261,7 @@ export async function startAndroidWalk({
   const socket = androidWalkSocket(`${results}:${process.pid}:${randomUUID()}`);
   const launcher = spawn(
     "pnpm",
-    ["--filter", "@zotlit/e2e", "mobile", "src/mobile/walk.mobile.ts"],
+    ["--filter", "@zotlit/e2e", "mobile", "src/mobile/walk.mobile.e2e.ts"],
     {
       cwd: root,
       detached: true,

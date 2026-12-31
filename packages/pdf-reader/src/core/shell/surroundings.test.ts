@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { SurroundingsReport } from "./surroundings.browser-test.ts";
+import type { SurroundingsReport } from "./__fixtures__/surroundings.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,10 @@ it.skipIf(!testElectron)(
   "follows the size and the place of the pane, what covers its lower end, the pointer in use, and the way behind another tab and back",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "surroundings.browser-test.ts"),
+      entry: resolve(
+        import.meta.dirname,
+        "__fixtures__/surroundings.browser.ts",
+      ),
       name: "pdfReaderSurroundingsTrial",
       marker: "PDF_READER_SURROUNDINGS_RESULT",
       plugins: [binaryAssets],

@@ -44,7 +44,8 @@
 @import "tailwindcss/utilities.css" layer(utilities) prefix(zpr) source(none);
 @custom-variant finger (&:is([data-zpr-input="finger"] *));
 @source "../**/*.{ts,tsx}";
-@source not "../**/*.{test,browser-test}.{ts,tsx}";
+@source not "../**/*.test.{ts,tsx}";
+@source not "../**/__fixtures__";
 
 @layer base {
   .zpr-root {

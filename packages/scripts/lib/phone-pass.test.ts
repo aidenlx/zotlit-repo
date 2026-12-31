@@ -152,7 +152,7 @@ describe("reportProblems", () => {
       }),
     ).toEqual(["012345678, the commit of the pass, is not in this clone"]);
     expect(reportProblems("plugin", "No problem.\n", check())).toEqual([
-      "it ends with no Commit, Phone and Uncommitted lines; run the pass again with this version of run.phone.ts",
+      "it ends with no Commit, Phone and Uncommitted lines; run the pass again with this version of phone-search.e2e.ts",
     ]);
   });
 

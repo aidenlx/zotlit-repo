@@ -30,6 +30,8 @@ const config = {
     // Stubs that a test or a browser trial loads in place of the real modules.
     "packages/annotations/src/__fixtures__/excerpt-image/renderer-{hash,host}.ts":
       ["exports"],
+    // The Electron renderer suite bundles a trial by its path and calls run().
+    "packages/annotations/src/**/__fixtures__/*.browser.ts": ["exports"],
     // workerd loads the worker, and its test aliases "vitest" to the stand-in.
     "packages/sqlite/src/__fixtures__/workerd/{worker,vitest}.ts": ["exports"],
   },
@@ -128,7 +130,7 @@ const config = {
         "src/core/index.ts",
         "src/obsidian/index.ts",
         "src/pdfjs.ts",
-        "src/**/*.browser-test.ts",
+        "src/**/*.browser.ts",
         "test/host.ts",
         "build/*.ts",
         "scripts/*.ts",
@@ -158,7 +160,7 @@ const config = {
     },
     "packages/resource-pack": {
       // The Electron renderer suite bundles these.
-      entry: ["src/**/*.browser-test.ts"],
+      entry: ["src/**/*.browser.ts"],
     },
     "apps/resources": {
       entry: ["scripts/*.ts"],
@@ -168,17 +170,14 @@ const config = {
     },
     "packages/e2e": {
       entry: [
-        "src/*.e2e.ts",
+        "src/**/*.e2e.ts",
         "src/query-measure.ts",
         "src/reader-bench/session.ts",
         "src/walk/cli.ts",
         "src/walk/host.ts",
-        "src/docs-walks/*.walk.ts",
         "src/docs-walks/docs-walk-setup.ts",
         "src/docs-walks/clip-encode.ts",
-        "src/mobile/*.mobile.ts",
         "src/mobile/mobile-setup.ts",
-        "src/ios-reader/*.ios.ts",
         "src/ios-reader/ios-reader-setup.ts",
         "src/ios-reader/evidence.ts",
         "src/ios-reader/page/main.ts",

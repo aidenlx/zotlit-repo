@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { ExtensionsReport } from "./extensions.browser-test.ts";
+import type { ExtensionsReport } from "./__fixtures__/extensions.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,7 @@ it.skipIf(!testElectron)(
   "attaches extensions before the read and on a mounted reader, fences a throwing extension off, removes a live extension with its nodes, and reaches the password and failed states",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "extensions.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/extensions.browser.ts"),
       name: "pdfReaderExtensionsTrial",
       marker: "PDF_READER_EXTENSIONS_RESULT",
       plugins: [binaryAssets],

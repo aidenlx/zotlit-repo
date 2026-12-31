@@ -6,7 +6,7 @@ tests read them from this directory:
 
 - the `@zotlit/pdf-reader` browser tests (`packages/pdf-reader/test/fixtures.ts`);
 - the `@zotlit/annotations` text-structure Electron renderer test
-  (`text-structure.test.ts` and `text-structure.browser-test.ts`), which reads
+  (`text-structure.test.ts` and `__fixtures__/text-structure.browser.ts`), which reads
   `mock-form.pdf` and `mock-direct.pdf`.
 
 The Fixture build copies them into the Fixture Vault:

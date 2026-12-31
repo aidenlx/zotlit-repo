@@ -5,8 +5,8 @@ import { expect, it, onTestFailed } from "vitest";
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 import provenance from "@zotlit/pdfjs/provenance.json" with { type: "json" };
 
-import type { ApiReport } from "./api.browser-test.ts";
-import type { RestoreTrialReport } from "./restore.browser-test.ts";
+import type { ApiReport } from "./__fixtures__/api.browser.ts";
+import type { RestoreTrialReport } from "./__fixtures__/restore.browser.ts";
 
 import {
   binaryAssets,
@@ -15,7 +15,7 @@ import {
   readerAlias,
 } from "#test/vite.ts";
 
-const entry = resolve(import.meta.dirname, "api.browser-test.ts");
+const entry = resolve(import.meta.dirname, "__fixtures__/api.browser.ts");
 
 it.skipIf(!testElectron)(
   "gives the registration's ReaderApi: live extensions on mounted embeds, documents with a reason on failure, a source with no vault file in a view of its own with the extensions that attach to a source, and close listeners before the layer goes, past one that throws",
@@ -129,7 +129,10 @@ it.skipIf(!testElectron)(
 
 let restoreRun: Promise<RestoreTrialReport> | null = null;
 
-const restoreEntry = resolve(import.meta.dirname, "restore.browser-test.ts");
+const restoreEntry = resolve(
+  import.meta.dirname,
+  "__fixtures__/restore.browser.ts",
+);
 
 function restoreTrial(): Promise<RestoreTrialReport> {
   restoreRun ??= runInElectron({

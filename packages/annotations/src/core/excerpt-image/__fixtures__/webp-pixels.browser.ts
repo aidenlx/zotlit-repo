@@ -1,5 +1,5 @@
-import { usableExcerptWebpPixels } from "./webp-pixels.ts";
-import { usableExcerptWebp } from "./webp.ts";
+import { usableExcerptWebpPixels } from "#core/excerpt-image/webp-pixels.ts";
+import { usableExcerptWebp } from "#core/excerpt-image/webp.ts";
 
 import { check } from "#__fixtures__/excerpt-image/check.ts";
 import {

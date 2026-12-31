@@ -34,7 +34,7 @@ it("runs each desktop journey file that enforces a limit", async () => {
   }
 });
 
-it.each(["paired-query.e2e.ts", "measure.ts"])(
+it.each(["paired-query.e2e.ts", "search-view.mobile.e2e.ts", "measure.ts"])(
   "refuses a limit in %s, which the performance run does not run",
   async (name) => {
     const folder = await mkdtemp(join(tmpdir(), "performance-files-"));

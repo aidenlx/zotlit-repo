@@ -2,9 +2,9 @@ import { Cause, Effect, Schema } from "effect";
 
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 
-import type { AnnotationImagePorts } from "./cli-image.ts";
-import { answerAnnotationImage } from "./cli-image.ts";
-import type { ExcerptRequest } from "./contract.ts";
+import type { AnnotationImagePorts } from "#obsidian/excerpt-image/cli-image.ts";
+import { answerAnnotationImage } from "#obsidian/excerpt-image/cli-image.ts";
+import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 
 import { check } from "#__fixtures__/excerpt-image/check.ts";
 import { encodeExcerptImage } from "#__fixtures__/excerpt-image/encode.ts";

@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { OpenTabReport } from "./open-tab.browser-test.ts";
+import type { OpenTabReport } from "./__fixtures__/open-tab.browser.ts";
 
 import {
   binaryAssets,
@@ -12,7 +12,7 @@ import {
   readerAlias,
 } from "#test/vite.ts";
 
-const entry = resolve(import.meta.dirname, "open-tab.browser-test.ts");
+const entry = resolve(import.meta.dirname, "__fixtures__/open-tab.browser.ts");
 
 it.skipIf(!testElectron)(
   "shows the tab that an active open goes into, so its PDF loads; loads a PDF asked for in a hidden tab once the PDF in front is no longer on its way to its first page, up to its own first page, which draws with no answer from the network once the tab is shown, and holds none of its images till then; stops its reads when the hidden tab closes, and draws it after Try again when a read failed there; and reads a file of the vault in a hidden tab, but not in a hidden embed",

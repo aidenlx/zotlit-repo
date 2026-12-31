@@ -78,7 +78,7 @@ export const nodeFreeGlobals = {
 };
 
 const nodeExemptFiles = [
-  "**/*.{test,spec,bench,browser-test}.{ts,tsx,js,mjs}",
+  "**/*.{test,spec,bench}.{ts,tsx,js,mjs}",
   "**/*.e2e.ts",
   "**/__fixtures__/**",
   "**/__fixtures__.ts",
@@ -488,7 +488,7 @@ const effectRules = Object.fromEntries(
 );
 
 export const testSupportFiles = [
-  "**/*.{test,spec,bench,browser-test}.{ts,tsx,js,mjs}",
+  "**/*.{test,spec,bench}.{ts,tsx,js,mjs}",
   "**/*.e2e.ts",
   "**/__fixtures__/**",
   "**/__fixtures__.ts",
@@ -704,7 +704,7 @@ const baseConfig = defineConfig({
     // A test provides its layer to the Effect under test: it.effect with Effect.provide is the repo's test pattern, and a test file is the entry point of its Effect.
     {
       files: [
-        "**/*.{test,spec,bench,browser-test}.{ts,tsx}",
+        "**/*.{test,spec,bench}.{ts,tsx}",
         "**/__fixtures__/**",
         "**/__fixtures__.ts",
         "**/__mocks__/**",
@@ -750,7 +750,7 @@ const baseConfig = defineConfig({
     {
       files: ["**/*.{ts,tsx,mts}"],
       // Real browser timing is the subject of browser tests.
-      excludeFiles: ["**/*.browser-test.ts"],
+      excludeFiles: ["**/*.browser.ts"],
       jsPlugins: [jsPlugin("oxlint-plugin-services.ts")],
       rules: { "zotlit-services/timer-in-effect": "error" },
     },

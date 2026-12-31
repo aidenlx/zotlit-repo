@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { TextSelectionReport } from "./text-selection.browser-test.ts";
+import type { TextSelectionReport } from "./__fixtures__/text-selection.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,10 @@ it.skipIf(!testElectron)(
   "selects the words under a finger, moves the ends, and leaves the menus and the selection of the system alone",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "text-selection.browser-test.ts"),
+      entry: resolve(
+        import.meta.dirname,
+        "__fixtures__/text-selection.browser.ts",
+      ),
       name: "pdfReaderTextSelectionTrial",
       marker: "PDF_READER_TEXT_SELECTION_RESULT",
       plugins: [binaryAssets],

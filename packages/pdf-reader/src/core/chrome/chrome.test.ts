@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { ChromeReport } from "./chrome.browser-test.ts";
+import type { ChromeReport } from "./__fixtures__/chrome.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,7 @@ it.skipIf(!testElectron)(
   "asks for a password in the reader, offers Load anyway for a PDF too large to read whole, and opens a changed PDF again",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "chrome.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/chrome.browser.ts"),
       name: "pdfReaderChromeTrial",
       marker: "PDF_READER_CHROME_RESULT",
       plugins: [binaryAssets],

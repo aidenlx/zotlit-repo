@@ -4,9 +4,9 @@ import { expect, it, vi, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { DocumentReport } from "./document.browser-test.ts";
+import type { DocumentReport } from "./__fixtures__/document.browser.ts";
+import type { LifetimeReport } from "./__fixtures__/lifetime.browser.ts";
 import { manageDocument } from "./document.ts";
-import type { LifetimeReport } from "./lifetime.browser-test.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -14,7 +14,7 @@ it.skipIf(!testElectron)(
   "gives every text item of a Form XObject page the same chars as the page drawn directly",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "document.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/document.browser.ts"),
       name: "pdfReaderDocumentTrial",
       marker: "PDF_READER_DOCUMENT_RESULT",
       plugins: [binaryAssets],
@@ -39,7 +39,7 @@ it.skipIf(!testElectron)(
   "answers the waiters of a document that becomes ready, fails, is disposed or reloads, records its open and close at debug, disposes a document that loads just before a reload, stops the load, a render wait and the annotation popup of a document that reloads during them, and cancels the render of a thumbnail that hides and starts no render for the thumbnails that hide with it, and tells each time that it holds the first page of a document that is covered before it draws one, but not after it drew one or closed",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "lifetime.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/lifetime.browser.ts"),
       name: "pdfReaderLifetimeTrial",
       marker: "PDF_READER_LIFETIME_RESULT",
       plugins: [binaryAssets],

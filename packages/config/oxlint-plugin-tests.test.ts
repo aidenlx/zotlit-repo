@@ -875,7 +875,7 @@ const itemQueryImport =
   'import { deadlineStop, ItemQueryStop } from "./index.ts";\n';
 const read = [{ messageId: "read" }];
 
-const HELD_JOURNEY = "packages/e2e/src/mobile/search-view.mobile.ts";
+const HELD_JOURNEY = "packages/e2e/src/mobile/search-view.mobile.e2e.ts";
 const heldOne = {
   filename: inRepo(HELD_JOURNEY),
   options: [{ held: { [HELD_JOURNEY]: 1 } }],
@@ -900,7 +900,7 @@ tester.run("withHeldReports", withHeldReports(noRealClock), {
     },
     {
       ...heldOne,
-      filename: inRepo("packages/e2e/src/mobile/new.mobile.ts"),
+      filename: inRepo("packages/e2e/src/mobile/new.mobile.e2e.ts"),
       code: "Date.now()",
       errors: read,
     },

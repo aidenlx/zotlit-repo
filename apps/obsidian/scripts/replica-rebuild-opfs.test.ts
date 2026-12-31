@@ -13,7 +13,7 @@ it.skipIf(!testElectron)(
     const result = await runInElectron({
       entry: fileURLToPath(
         new URL(
-          "../../../packages/zotero-reads/src/worker/replica-rebuild-opfs.browser-test.ts",
+          "../../../packages/zotero-reads/src/worker/__fixtures__/replica-rebuild-opfs.browser.ts",
           import.meta.url,
         ),
       ),

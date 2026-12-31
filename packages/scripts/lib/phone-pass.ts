@@ -1,5 +1,5 @@
 /**
- * The phone pass (apps/obsidian/scripts/phone-search/run.phone.ts) ends each
+ * The phone pass (apps/obsidian/scripts/phone-search/phone-search.e2e.ts) ends each
  * report with a stamp, and pnpm release reads the reports back when it opens
  * a Release PR of ZotLit that changes search or mobile code: it puts a valid
  * report in the Release PR, and reminds the maintainer of a pass to run.
@@ -157,7 +157,7 @@ export function reportProblems(
   const stamp = readStamp(report);
   if (stamp === undefined)
     return [
-      "it ends with no Commit, Phone and Uncommitted lines; run the pass again with this version of run.phone.ts",
+      "it ends with no Commit, Phone and Uncommitted lines; run the pass again with this version of phone-search.e2e.ts",
     ];
   const { code } = PASSES[kind];
   const counts = (files: readonly string[]) =>

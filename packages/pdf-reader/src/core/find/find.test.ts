@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { FindReport } from "./find.browser-test.ts";
+import type { FindReport } from "./__fixtures__/find.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,7 @@ it.skipIf(!testElectron)(
   "finds with each option, wraps next and previous, caps the count at 1000, and keeps the options",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "find.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/find.browser.ts"),
       name: "pdfReaderFindTrial",
       marker: "PDF_READER_FIND_RESULT",
       plugins: [binaryAssets],

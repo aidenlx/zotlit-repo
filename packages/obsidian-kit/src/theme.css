@@ -186,7 +186,7 @@
 }
 
 @import "tailwindcss/utilities.css" layer(utilities) prefix(zt) source(none);
-@source not "../../../**/*.{test,browser-test,bench}.{ts,tsx}";
+@source not "../../../**/*.{test,bench}.{ts,tsx}";
 @source not "../../../**/{__fixtures__,__snapshots__,__mocks__}";
 @source not "../../../**/*.md";
 @import "tw-animate-css" prefix(zt);

@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { ViewStateReport } from "./view.browser-test.ts";
+import type { ViewStateReport } from "./__fixtures__/view.browser.ts";
 
 import {
   binaryAssets,
@@ -12,7 +12,7 @@ import {
   readerAlias,
 } from "#test/vite.ts";
 
-const entry = resolve(import.meta.dirname, "view.browser-test.ts");
+const entry = resolve(import.meta.dirname, "__fixtures__/view.browser.ts");
 
 it.skipIf(!testElectron)(
   "keeps a tab's kept values in the view state it saves, through an open of the same file, and drops them for another file",

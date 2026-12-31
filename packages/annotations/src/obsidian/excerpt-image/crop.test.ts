@@ -6,7 +6,7 @@ import { binaryAssets } from "@zotlit/pdf-reader/test/vite";
 import { EXCERPT_RENDERING_CASES } from "@zotlit/scripts/fixture/spec";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import type { CropReport } from "./crop.browser-test.ts";
+import type { CropReport } from "./__fixtures__/crop.browser.ts";
 
 import {
   runInElectron,
@@ -36,7 +36,7 @@ it.skipIf(!testElectron)(
   async () => {
     const data = JSON.stringify(await trialData());
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "crop.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/crop.browser.ts"),
       name: "excerptCropTrial",
       marker: "EXCERPT_CROP_RESULT",
       plugins: [

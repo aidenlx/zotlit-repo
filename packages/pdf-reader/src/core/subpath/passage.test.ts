@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { PassageReport } from "./passage.browser-test.ts";
+import type { PassageReport } from "./__fixtures__/passage.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,7 @@ it.skipIf(!testElectron)(
   "opens a link at its passage and highlights it, and says so when the passage moved, changed, occurs again, or cannot be found",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "passage.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/passage.browser.ts"),
       name: "pdfReaderPassageTrial",
       marker: "PDF_READER_PASSAGE_RESULT",
       plugins: [binaryAssets],

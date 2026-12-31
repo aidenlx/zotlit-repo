@@ -11,7 +11,7 @@ import { Effect } from "effect";
 
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
 
-import { excerptKey } from "./key.ts";
+import { excerptKey } from "#desktop/excerpt-image/key.ts";
 
 import { check } from "#__fixtures__/excerpt-image/check.ts";
 import { settledDisplay } from "#__fixtures__/excerpt-image/display-state.ts";

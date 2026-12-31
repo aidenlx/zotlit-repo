@@ -19,7 +19,7 @@ export default defineConfig({
         test: {
           name: "desktop",
           include: ["src/**/*.e2e.ts"],
-          exclude: ["src/paired-*.e2e.ts"],
+          exclude: ["src/paired-*.e2e.ts", "src/**/*.{mobile,ios,walk}.e2e.ts"],
           globalSetup: ["./src/container-obsidian.ts"],
         },
       },

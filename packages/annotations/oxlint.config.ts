@@ -59,11 +59,7 @@ const PAGE_LAYERS = [
   "src/core/pdf-annotation-editor/rect-union-outline.{ts,tsx}",
 ];
 
-const NOT_TESTS = [
-  "src/**/*.test.ts",
-  "src/**/*.browser-test.ts",
-  "src/**/__fixtures__/**",
-];
+const NOT_TESTS = ["src/**/*.test.ts", "src/**/__fixtures__/**"];
 
 const yieldGuards = {
   ...effectSchedulerPath,
@@ -143,7 +139,7 @@ export default defineConfig({
     // IndexedDB transactions must finish before a yield: allow the yield guards.
     indexedDbYield("src/obsidian/excerpt-image/store.ts", featureImports),
     indexedDbYield(
-      "src/obsidian/excerpt-image/store.browser-test.ts",
+      "src/obsidian/excerpt-image/__fixtures__/store.browser.ts",
       restrictImports(featureImports, { allow: [readerModules] }),
     ),
     {

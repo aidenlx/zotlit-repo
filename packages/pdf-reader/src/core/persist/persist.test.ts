@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { PersistReport } from "./persist.browser-test.ts";
+import type { PersistReport } from "./__fixtures__/persist.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,7 @@ let persistRun: Promise<PersistReport> | null = null;
 
 const trial = async () => {
   persistRun ??= runInElectron({
-    entry: resolve(import.meta.dirname, "persist.browser-test.ts"),
+    entry: resolve(import.meta.dirname, "__fixtures__/persist.browser.ts"),
     name: "pdfReaderPersistTrial",
     marker: "PDF_READER_PERSIST_RESULT",
     plugins: [binaryAssets],

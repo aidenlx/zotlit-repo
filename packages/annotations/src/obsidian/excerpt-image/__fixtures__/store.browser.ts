@@ -3,7 +3,7 @@ import { MaxOpsBeforeYield } from "effect/Scheduler";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import { openExcerptStore } from "./store.ts";
+import { openExcerptStore } from "#obsidian/excerpt-image/store.ts";
 
 import { check } from "#__fixtures__/excerpt-image/check.ts";
 import { encodeExcerptImage } from "#__fixtures__/excerpt-image/encode.ts";

@@ -1,8 +1,8 @@
 import { Equal } from "effect";
 
-import { opened } from "./gestures.ts";
-import type { UnsentAnnotation } from "./model.ts";
-import { openUnsentStore } from "./store.ts";
+import { opened } from "#core/unsent-annotation/gestures.ts";
+import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
+import { openUnsentStore } from "#core/unsent-annotation/store.ts";
 
 import { check } from "#__fixtures__/excerpt-image/check.ts";
 

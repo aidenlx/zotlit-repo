@@ -28,13 +28,16 @@ export async function performanceFiles(folder: string): Promise<string[]> {
       continue;
     const source = await readFile(join(folder, name), "utf8");
     if (!source.includes("checkPerformanceBudgets(")) continue;
-    if (name.endsWith(".e2e.ts") && !/^paired-[^/]*$/.test(name))
+    if (
+      name.endsWith(".e2e.ts") &&
+      !/^paired-[^/]*$|\.(?:mobile|ios|walk)\.e2e\.ts$/.test(name)
+    )
       files.push(name);
     else outside.push(name);
   }
   if (outside.length > 0)
     throw new Error(
-      `${outside.join(", ")} call checkPerformanceBudgets, and pnpm e2e:performance runs only desktop journey files (src/**/*.e2e.ts but src/paired-*.e2e.ts). Move the limit into a desktop journey.`,
+      `${outside.join(", ")} call checkPerformanceBudgets, and pnpm e2e:performance runs only desktop journey files (src/**/*.e2e.ts but src/paired-*.e2e.ts and src/**/*.{mobile,ios,walk}.e2e.ts). Move the limit into a desktop journey.`,
     );
   return files;
 }

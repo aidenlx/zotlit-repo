@@ -373,7 +373,6 @@ export function obsidianGuidelines({
     excludeFiles: [
       "src/**/*.test.{ts,tsx}",
       "src/**/*.bench.ts",
-      "src/**/*.browser-test.ts",
       "src/**/__fixtures__/**",
       "src/**/__fixtures__.ts",
       "src/**/__mocks__/**",
@@ -473,7 +472,6 @@ export function pluginCodeOverrides({
       // Tests keep the timers that their fakes replace.
       excludeFiles: [
         "**/*.test.{ts,tsx}",
-        "**/*.browser-test.ts",
         "**/__fixtures__/**",
         "**/__fixtures__.{ts,tsx}",
         "**/__mocks__/**",
@@ -494,7 +492,6 @@ export function pluginCodeOverrides({
       files: ["src/**/*.{ts,tsx}"],
       excludeFiles: [
         "**/*.test.{ts,tsx}",
-        "**/*.browser-test.ts",
         "**/__fixtures__/**",
         "**/__fixtures__.{ts,tsx}",
         "**/__mocks__/**",

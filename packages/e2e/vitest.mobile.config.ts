@@ -7,7 +7,7 @@ import { e2eResultsDir } from "./src/results-dir.ts";
 export default defineConfig({
   oxc: pageTransform,
   test: {
-    include: ["src/mobile/**/*.mobile.ts"],
+    include: ["src/mobile/**/*.mobile.e2e.ts"],
     globalSetup: ["./src/mobile/mobile-setup.ts"],
     setupFiles: ["./src/mobile/fresh-vault.ts"],
     reporters: ["./src/reporter.ts", "json"],
