@@ -27,7 +27,7 @@
     "e2e:mobile": "pnpm --filter @zotlit/e2e mobile",
     "ui-diff": "node packages/e2e/src/ui-diff/ui-diff.ts",
     "test": "node packages/scripts/scripts/verify.ts --tests",
-    "test:all": "node packages/scripts/scripts/memory-gate.ts --width 8 -- turbo run test --concurrency=2",
+    "test:all": "node packages/scripts/scripts/verify.ts --tests --all",
     "test:linux": "node packages/e2e/src/linux-test.ts",
     "test:eval-runtime": "node --import ./packages/config/sql-register.ts --test skills/zotlit-query/evals/*.test.mjs",
     "lint": "turbo run //#lint:repo //#lint:messages //#lint:unused //#lint:test-gates //#lint:format-versions //#lint:manifest //#lint:notice //#lint:plugin-packages //#lint:program //#lint:release-workflow //#lint:workflows //#lint:agent-guides //#lint:design //#lint:styles",

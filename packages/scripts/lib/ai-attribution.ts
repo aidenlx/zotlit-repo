@@ -32,16 +32,3 @@ export function isAgentIdentity(name: string, email: string): boolean {
 export function isAgentBranch(ref: string): boolean {
   return AGENT_BRANCH.test(ref);
 }
-
-const AGENT_ENV = [
-  "AI_AGENT",
-  "ANTIGRAVITY_CONVERSATION_ID",
-  "CLAUDE_CODE",
-  "CLAUDECODE",
-  "CODEX_SANDBOX",
-  "CODEX_THREAD_ID",
-] as const;
-
-export function isAgentEnvironment(env: NodeJS.ProcessEnv): boolean {
-  return AGENT_ENV.some((name) => Boolean(env[name]));
-}

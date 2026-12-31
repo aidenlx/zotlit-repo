@@ -11,6 +11,7 @@
   "include": [],
   "files": [
     "./env-schema.ts",
+    "./focused-run.ts",
     "./memory-gate.ts",
     "./memory-guard.ts",
     "./memory-host.ts",

@@ -1,15 +1,18 @@
 import { Effect } from "effect";
 
+import type { VitestSelection } from "./focused-run.ts";
+import { refuseFullRun, unfocusedVitestRun } from "./focused-run.ts";
 import {
   MEMORY_GATE_ADMITTED_ENV,
   passMemoryGateOrExit,
 } from "./memory-gate.ts";
 import { TEST_WORKERS } from "./vitest.base.ts";
 
-/** Vitest passes its TestProject; the gate reads only the workers and the test files of the run. */
 export interface GateProject {
   readonly globalConfig?: { readonly maxWorkers?: number };
-  readonly vitest?: { readonly state?: { readonly getPaths: () => string[] } };
+  readonly vitest?: VitestSelection & {
+    readonly state?: { readonly getPaths: () => string[] };
+  };
 }
 
 /** The CPU slots of a Vitest run: one for its main process and one for each test file, at most its workers. A run that names no files takes all its workers. */
@@ -20,6 +23,8 @@ export function vitestRunWidth(project?: GateProject): number {
 }
 
 export default async function setup(project?: GateProject): Promise<void> {
+  const unfocused = project?.vitest && unfocusedVitestRun(project.vitest);
+  if (unfocused) refuseFullRun(unfocused);
   const width = vitestRunWidth(project);
   if (!(await Effect.runPromise(passMemoryGateOrExit({ width })))) return;
   process.env[MEMORY_GATE_ADMITTED_ENV] = "1";

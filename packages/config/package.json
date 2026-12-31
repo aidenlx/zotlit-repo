@@ -10,6 +10,7 @@
   "files": [
     "dist/**/*.js",
     "dist/env-schema.d.ts",
+    "dist/focused-run.d.ts",
     "dist/memory-gate.d.ts",
     "dist/memory-guard.d.ts",
     "dist/memory-host.d.ts",
@@ -44,6 +45,7 @@
     "./vitest": "./vitest.base.ts",
     "./vitest-memory-gate": "./vitest-memory-gate.ts",
     "./vitest-diagnostics": "./vitest-diagnostics.ts",
+    "./focused-run": "./focused-run.ts",
     "./memory-gate": "./memory-gate.ts",
     "./memory-guard": "./memory-guard.ts",
     "./memory-host": "./memory-host.ts",
@@ -83,6 +85,10 @@
       "./vitest": {
         "types": "./dist/vitest.base.d.ts",
         "default": "./dist/vitest.base.js"
+      },
+      "./focused-run": {
+        "types": "./dist/focused-run.d.ts",
+        "default": "./dist/focused-run.js"
       },
       "./memory-gate": {
         "types": "./dist/memory-gate.d.ts",
