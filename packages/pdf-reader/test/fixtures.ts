@@ -4,6 +4,7 @@ const assets = import.meta.glob<string>(
   [
     "../../scripts/lib/fixture/assets/pdf-reader/*.pdf",
     "../../scripts/lib/fixture/assets/excerpt-rendering/{corrupt,encrypted,excerpt-rendering}.pdf",
+    "../../scripts/lib/fixture/assets/rougier-2014/rougier-2014.pdf",
     "../../scripts/lib/fixture/assets/sandve-2013/sandve-2013.pdf",
     "../../scripts/lib/fixture/assets/sakimas-song/sakimas-song.pdf",
   ],
@@ -24,6 +25,7 @@ export type FixturePdf =
   | "pdf-reader/password.pdf"
   | "pdf-reader/mixed-sizes.pdf"
   | "pdf-reader/theme.pdf"
+  | "rougier-2014/rougier-2014.pdf"
   | "sandve-2013/sandve-2013.pdf"
   | "sakimas-song/sakimas-song.pdf";
 

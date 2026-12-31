@@ -1,4 +1,9 @@
-import type { PageChangeCause, PdfEngine, ReaderPage } from "#/core/index.ts";
+import type {
+  PageChangeCause,
+  PdfEngine,
+  PdfReader,
+  ReaderPage,
+} from "#/core/index.ts";
 
 import { mountReader } from "#/core/index.ts";
 import { testHost } from "#test/host.ts";
@@ -95,6 +100,9 @@ export interface ViewerReport {
     readonly mainFonts: number;
     readonly movedPage: number;
     readonly movedTo: boolean;
+    readonly pagePixels: number;
+    readonly openedDiff: number;
+    readonly movedDiff: number;
   };
 }
 
@@ -553,10 +561,11 @@ async function popout(engine: PdfEngine): Promise<ViewerReport["popout"]> {
     host: testHost(),
     hostContext: null,
     kind: "view",
-    source: fixtureSource("sandve-2013/sandve-2013.pdf"),
+    source: fixtureSource("rougier-2014/rougier-2014.pdf"),
   });
   try {
     const opened = await within("pop-out ready", reader.whenReady());
+    await reader.navigate({ pageIndex: 2 });
     await within("pop-out settled", reader.settled());
     const families = new Set(
       [...frameDocument.fonts].map((face) => face.family),
@@ -566,7 +575,7 @@ async function popout(engine: PdfEngine): Promise<ViewerReport["popout"]> {
       frameFonts: families.size,
       mainFonts: [...document.fonts].filter((face) => families.has(face.family))
         .length,
-      ...(await moved(engine, frameDocument)),
+      ...(await moved(engine, frameDocument, await pagePixels(reader, 2))),
     };
   } finally {
     reader[Symbol.dispose]();
@@ -576,23 +585,48 @@ async function popout(engine: PdfEngine): Promise<ViewerReport["popout"]> {
 async function moved(
   engine: PdfEngine,
   frameDocument: Document,
-): Promise<{ readonly movedPage: number; readonly movedTo: boolean }> {
+  opened: Uint32Array,
+): Promise<Omit<ViewerReport["popout"], "ready" | "frameFonts" | "mainFonts">> {
   using mounted = mountFixture(engine, {
-    source: fixtureSource("pdf-reader/navigation.pdf"),
+    source: fixtureSource("rougier-2014/rougier-2014.pdf"),
   });
   const { reader, element } = mounted;
   await within("ready before move", reader.whenReady());
   await reader.navigate({ pageIndex: 2 });
   await within("settled before move", reader.settled());
+  const inMain = await pagePixels(reader, 2);
   const ready = nextEvent(reader, "ready");
   frameDocument.body.append(element);
   reader.windowMigrated();
   await within("ready after move", ready);
   await within("settled after move", reader.settled());
+  const movedPage = reader.state.get().pageIndex;
+  await reader.navigate({ pageIndex: 2 });
   return {
-    movedPage: reader.state.get().pageIndex,
+    movedPage,
     movedTo: reader.root.ownerDocument === frameDocument,
+    pagePixels: inMain.length,
+    openedDiff: changedPixels(inMain, opened),
+    movedDiff: changedPixels(inMain, await pagePixels(reader, 2)),
   };
+}
+
+function changedPixels(before: Uint32Array, after: Uint32Array): number {
+  return before.filter((pixel, at) => pixel !== after[at]).length;
+}
+
+async function pagePixels(
+  reader: PdfReader,
+  pageIndex: number,
+): Promise<Uint32Array> {
+  const page = await within(
+    `page ${pageIndex + 1} drawn`,
+    reader.whenRendered(pageIndex),
+  );
+  const canvas = page!.div.querySelector("canvas")!;
+  const { width, height } = canvas;
+  const { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height);
+  return new Uint32Array(data.buffer);
 }
 
 export async function run(): Promise<ViewerReport> {
