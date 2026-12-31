@@ -146,10 +146,6 @@
           "type": "registry:component"
         },
         {
-          "path": "src/components/sheet-drag.ts",
-          "type": "registry:component"
-        },
-        {
           "path": "src/components/sheet.css",
           "type": "registry:component"
         }

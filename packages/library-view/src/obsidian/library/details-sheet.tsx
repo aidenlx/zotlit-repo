@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 
-import type { Detent } from "@zotlit/obsidian-kit/components/sheet-drag.ts";
 import { Sheet } from "@zotlit/obsidian-kit/components/sheet.tsx";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { Detent } from "@zotlit/ui/sheet-drag.ts";
 
 export interface DetailsSheetHost {
   provide: (content: ReactNode) => ReactNode;

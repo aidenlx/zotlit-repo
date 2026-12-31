@@ -1,8 +1,12 @@
 export type Detent = "closed" | "half" | "full";
 
+/** The strip that the finger pulls needs `data-ignore-swipe="true"`, or Obsidian takes the touch for its own swipes. An empty value keeps no touch. */
 export type SheetDetents = readonly [Detent, ...Detent[]];
 
 export type SheetHeights = Readonly<Record<Exclude<Detent, "closed">, number>>;
+
+const heightIn = (heights: SheetHeights) => (detent: Detent) =>
+  detent === "closed" ? 0 : heights[detent];
 
 export interface DragSample {
   readonly atMs: number;
@@ -39,8 +43,7 @@ export function settle({
   readonly dy: number;
   readonly velocity: number;
 }): Detent {
-  const heightOf = (detent: Detent) =>
-    detent === "closed" ? 0 : heights[detent];
+  const heightOf = heightIn(heights);
   const nearest = (reach: readonly Detent[], height: number) =>
     reach.reduce((best, detent) =>
       Math.abs(heightOf(detent) - height) < Math.abs(heightOf(best) - height)
@@ -55,4 +58,19 @@ export function settle({
     return nearest(ahead.length > 0 ? ahead : detents, released);
   }
   return nearest(detents, released);
+}
+
+export function dragOffset({
+  detents,
+  heights,
+  from,
+  dy,
+}: {
+  readonly detents: SheetDetents;
+  readonly heights: SheetHeights;
+  readonly from: Detent;
+  readonly dy: number;
+}): number {
+  const heightOf = heightIn(heights);
+  return Math.max(dy, heightOf(from) - Math.max(...detents.map(heightOf)));
 }

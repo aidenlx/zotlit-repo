@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
@@ -161,6 +162,11 @@ async function scopedViewerCss(): Promise<string> {
   }).code.toString();
 }
 
+const kitSheetCss = await readFile(
+  fileURLToPath(import.meta.resolve("@zotlit/obsidian-kit/components/sheet.css")),
+  "utf8",
+);
+
 const parts = [
   await tailwindLayers(),
   await scopedViewerCss(),
@@ -169,6 +175,8 @@ const parts = [
   await readFile(join(packageRoot, "src/obsidian/embed.css"), "utf8"),
   await readFile(join(packageRoot, "src/obsidian/lower-edge.css"), "utf8"),
   await readFile(join(packageRoot, "src/obsidian/popover.css"), "utf8"),
+  kitSheetCss.replaceAll("zt-sheet", "zpr-sheet"),
+  await readFile(join(packageRoot, "src/obsidian/sheet.css"), "utf8"),
 ];
 await mkdir(dirname(target), { recursive: true });
 await writeFile(target, parts.join("\n"));

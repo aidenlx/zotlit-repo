@@ -1,0 +1,23 @@
+.zpr-sheet-layer {
+  display: contents;
+}
+
+.zpr-sheet-strip {
+  flex-shrink: 0;
+  touch-action: none;
+}
+
+.zpr-sheet-strip > .menu-grabber:last-child {
+  margin-bottom: var(--size-4-5);
+}
+
+.zpr-sheet-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: calc(
+    var(--zotlit-sheet-covered-bottom, 0px) + var(--zpr-sheet-below, 0px)
+  );
+}

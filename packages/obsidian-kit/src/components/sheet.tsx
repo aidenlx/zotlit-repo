@@ -1,5 +1,4 @@
 import type { IconButtonProps } from "#components/obsidian/icon-button.tsx";
-import { Scope } from "obsidian";
 import type {
   Dispatch,
   Ref,
@@ -19,15 +18,16 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { composing } from "@zotlit/ui/ime.ts";
-
-import type { Detent, DragSamples, SheetDetents } from "./sheet-drag.ts";
-import { releaseVelocity, settle } from "./sheet-drag.ts";
+import type { Detent, SheetDetents } from "@zotlit/ui/sheet-drag.ts";
 
 import { useObsidianApp } from "#app-context.ts";
-import { BackStep } from "#back-step.ts";
 import { IconButton } from "#components/obsidian/icon-button.tsx";
-import { pointerDrag } from "#pointer-drag.ts";
+import {
+  dragSheet,
+  hideNavbar,
+  holdFocusAndKeys,
+  watchSidebars,
+} from "#sheet-host.ts";
 import { cn, tooltipAttrs } from "#utils.ts";
 
 import "./sheet.css";
@@ -123,9 +123,6 @@ const Held = memo(
   (_, next) => next.closing,
 );
 
-const sidebarOpen = (workspace: HTMLElement) =>
-  workspace.matches(".is-primary-sidedock-open, .is-secondary-sidedock-open");
-
 /** Stands before the content, so that a scope of the content goes above the scope of the sheet, and a field of the content gets the focus last. */
 function SheetHold({
   sheet,
@@ -139,46 +136,15 @@ function SheetHold({
   close: { readonly current: () => void };
 }) {
   const app = useObsidianApp();
-  useLayoutEffect(() => {
-    const back = new BackStep(app, () => leave.current());
-    back.open();
-    const scope = new Scope(app.scope);
-    scope.register([], "Escape", (event) => {
-      if (composing(event)) return;
-      leave.current();
-      return false;
-    });
-    app.keymap.pushScope(scope);
-    sheet.current?.focus({ preventScroll: true });
-    return () => {
-      app.keymap.popScope(scope);
-      back.close();
-    };
-  }, [app, sheet, leave]);
-  useLayoutEffect(() => {
-    const { containerEl } = app.workspace;
-    let before = sidebarOpen(containerEl);
-    // The sheet would lie over a sidebar that opens.
-    const sidebars = new MutationObserver(() => {
-      const now = sidebarOpen(containerEl);
-      if (now && !before) close.current();
-      before = now;
-    });
-    sidebars.observe(containerEl, { attributeFilter: ["class"] });
-    return () => sidebars.disconnect();
-  }, [app, close]);
-  useLayoutEffect(() => {
-    const bar = app.mobileNavbar;
-    if (modal || !bar) return;
-    bar.hide();
-    // Obsidian puts its bar back each time that the keyboard closes.
-    const returned = new MutationObserver(() => bar.hide());
-    returned.observe(app.dom.appContainerEl, { childList: true });
-    return () => {
-      returned.disconnect();
-      bar.show();
-    };
-  }, [app, modal]);
+  useLayoutEffect(
+    () => holdFocusAndKeys(app, sheet.current, () => leave.current()),
+    [app, sheet, leave],
+  );
+  useLayoutEffect(
+    () => watchSidebars(app, () => close.current()),
+    [app, close],
+  );
+  useLayoutEffect(() => (modal ? undefined : hideNavbar(app)), [app, modal]);
   return null;
 }
 
@@ -242,40 +208,18 @@ export function Sheet({
   useLayoutEffect(() => () => drag.current?.abort(), [closing]);
 
   const startDrag = (event: ReactPointerEvent<HTMLElement>) => {
-    const el = sheet.current;
-    if (!el || (event.target as Element).closest('button, [role="button"]'))
-      return;
-    const heights = { half: el.win.innerHeight / 2, full: el.offsetHeight };
-    const heightOf = (at: Detent) => (at === "closed" ? 0 : heights[at]);
-    const highest = Math.max(...detents.map(heightOf));
-    const controller = new AbortController();
-    drag.current = controller;
-    const samples: DragSamples = [{ atMs: event.timeStamp, dy: 0 }];
-    pointerDrag({
+    if (!sheet.current) return;
+    const started = dragSheet({
       app,
-      press: event.nativeEvent,
-      axis: "y",
+      sheet: sheet.current,
       handle: event.currentTarget,
-      cursor: "is-grabbing",
-      controller,
-      move: (dy, atMs) => {
-        samples.push({ atMs, dy });
-        el.dataset.dragging = "";
-        el.style.setProperty(
-          "--zt-sheet-drag",
-          `${Math.max(dy, heightOf(detent) - highest)}px`,
-        );
-      },
-      drop: (dy, atMs) => {
-        const velocity = releaseVelocity(samples, { atMs, dy });
-        const next = settle({ detents, heights, from: detent, dy, velocity });
-        if (next !== detent) onDetent(next);
-      },
-      end: () => {
-        delete el.dataset.dragging;
-        el.style.removeProperty("--zt-sheet-drag");
-      },
+      press: event.nativeEvent,
+      detents,
+      from: detent,
+      offsetProperty: "--zt-sheet-drag",
+      onSettle: onDetent,
     });
+    if (started) drag.current = started;
   };
 
   if (!present) return null;

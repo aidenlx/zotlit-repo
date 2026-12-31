@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import type { DragSamples } from "./sheet-drag.ts";
-import { releaseVelocity, settle } from "./sheet-drag.ts";
+import { dragOffset, releaseVelocity, settle } from "./sheet-drag.ts";
 
 const heights = { half: 450, full: 800 };
 
@@ -71,4 +71,10 @@ it("counts the travel of a flick whose samples have a gap where the window start
     { atMs: 178, dy: 163 },
   ];
   expect(releaseVelocity(samples, { atMs: 193, dy: 162 })).toBeGreaterThan(1);
+});
+
+it("follows the finger down, and up only to the highest detent", () => {
+  const detents = ["closed", "half", "full"] as const;
+  const at = (dy: number) => dragOffset({ detents, heights, from: "half", dy });
+  expect([at(120), at(-200), at(-500)]).toEqual([120, -200, -350]);
 });

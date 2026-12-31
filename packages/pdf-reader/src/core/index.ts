@@ -23,6 +23,9 @@ export type {
   PopoverRequest,
   ReaderHost,
   ReaderLogRecord,
+  SheetCloseReason,
+  SheetHandle,
+  SheetRequest,
 } from "#/core/host.ts";
 export type {
   Contributed,
