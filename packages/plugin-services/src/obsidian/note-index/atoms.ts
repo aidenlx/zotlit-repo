@@ -96,7 +96,6 @@ export interface NoteIndexSnapshot {
   readonly notes: ReadonlyMap<string, readonly TFile[]>;
   readonly paths: Readonly<Record<string, number>>;
   readonly structureRevision: number;
-  /** The changes since the snapshot before: more than one when they come faster than a snapshot. */
   readonly changes: readonly NoteIndexChange[];
   readonly ready: boolean;
 }

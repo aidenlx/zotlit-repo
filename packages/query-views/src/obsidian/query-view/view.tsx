@@ -611,7 +611,7 @@ export class QueryView extends Component implements HistorySurface {
     subscriptions.defer(
       onVaultChange(this.#deps.literatureNotes, () => {
         this.#planner.notesChanged();
-        this.#notesReplan.scheduleFirst(this.#win(), () =>
+        this.#notesReplan.scheduleUnlessPending(this.#win(), () =>
           this.contextChanged(),
         );
       }),

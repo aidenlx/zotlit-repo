@@ -21,8 +21,7 @@ export class DelayedAction {
     this.#timer = { id, host };
   }
 
-  /** Keeps a pending action and its time, so a series of calls runs once in each delay. */
-  scheduleFirst(host: TimerHost, action: () => void): void {
+  scheduleUnlessPending(host: TimerHost, action: () => void): void {
     if (this.#timer?.host !== host) this.schedule(host, action);
   }
 

@@ -67,7 +67,7 @@ it("runs once in each delay for a series of calls that does not end", () => {
   const replan = vi.fn();
   const action = new DelayedAction(300);
   for (let at = 0; at < 1200; at += 10) {
-    action.scheduleFirst(host, replan);
+    action.scheduleUnlessPending(host, replan);
     vi.advanceTimersByTime(10);
   }
   expect(replan).toHaveBeenCalledTimes(4);
