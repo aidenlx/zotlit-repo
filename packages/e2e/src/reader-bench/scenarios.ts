@@ -38,7 +38,7 @@ type Gesture = readonly [string, Record<string, number> | null];
 
 const PINCH_CYCLES = 7;
 const AUDIT_CYCLES = 5;
-const SCROLL_RUNS = 4;
+const SCROLL_RUNS = 8;
 const SCROLL_STROKES = 10;
 const TAKEOVERS = 6;
 const OPENS = 7;

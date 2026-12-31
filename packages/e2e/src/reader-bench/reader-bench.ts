@@ -11,8 +11,10 @@ import { $ } from "zx";
 import { EXIT_ADMISSION_BLOCKED } from "@zotlit/scripts/desktop-slot";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
+import type { Baseline } from "./baseline.ts";
+import { addRun, boundsOf, sameDevice } from "./baseline.ts";
 import { buildOf, CHANGED, trunkOf } from "./builds.ts";
-import type { Cell, DeviceName, ScenarioName } from "./plan.ts";
+import type { DeviceName, Hold, ScenarioName } from "./plan.ts";
 import {
   cellName,
   cellsOf,
@@ -21,10 +23,11 @@ import {
   PAPERS,
   SCENARIOS,
 } from "./plan.ts";
-import { reportOf } from "./report.ts";
+import { median } from "./recording.ts";
+import { floorReport, reportOf } from "./report.ts";
 import type { Job, SessionResult } from "./session.ts";
-import type { Baseline, CellResult, Verdict } from "./verdict.ts";
-import { judge, onBusyMac, overall, sameDevice, storeCell } from "./verdict.ts";
+import type { CellResult, Verdict, Visit } from "./verdict.ts";
+import { judge, onBusyMac, overall } from "./verdict.ts";
 
 import { busyReason } from "#startup-record.ts";
 
@@ -93,7 +96,18 @@ const options = await yargs(hideBin(process.argv))
     type: "boolean",
     default: false,
     describe:
-      "store the numbers in baseline.json, with one build on both sides. A budget only gets stricter: the maintainer edits the file to raise one",
+      "add the run to baseline.json, with one build on both sides. A new commit replaces the runs of the last one, and three runs or more give a good band. A budget only gets stricter: the maintainer edits the file to raise one",
+  })
+  .option("baselined", {
+    type: "boolean",
+    default: false,
+    describe: "only the cells that have a baseline on this device",
+  })
+  .option("floors", {
+    type: "boolean",
+    default: false,
+    describe:
+      "print the smallest loss that fails, for each stored cell of this device, and measure nothing",
   })
   .epilogue(
     [
@@ -103,9 +117,9 @@ const options = await yargs(hideBin(process.argv))
           `  ${name}: ${title}; ${cells.map(([paper, marks]) => `${paper}/${marks}`).join(", ")}`,
       ),
       "",
-      "Each hold of the device stays under 10 minutes and visits trunk, the new",
-      "build, and trunk again. The two visits of trunk are the control case: when",
-      "they differ by more than the noise band, the cell is not usable.",
+      "A run takes two holds of the device, each under 10 minutes: trunk, then the",
+      "new build, and the other way round. The two visits of trunk are the control",
+      "case: when they differ by more than the noise band, the cell is not usable.",
       "",
       `Refuses with exit ${EXIT_ADMISSION_BLOCKED} while the 1-minute load average is at or above ${BUSY_LOAD_LIMIT}`,
       "or another session has the device. Other exits: 1 a build got worse or is",
@@ -120,6 +134,13 @@ const options = await yargs(hideBin(process.argv))
   .parse();
 
 const { device } = options;
+const readBaselines = async () =>
+  JSON.parse(await readFile(BASELINE, "utf8")) as Baseline[];
+const known = (await readBaselines()).filter((each) => each.device === device);
+if (options.floors) {
+  console.log(known.map(floorReport).join("\n"));
+  process.exit();
+}
 if (options.store && options.maxLoad > BUSY_LOAD_LIMIT)
   throw new Error("--store needs a quiet Mac: leave out --max-load");
 const root = await getWorkspaceRoot(import.meta.dirname);
@@ -128,9 +149,13 @@ const cells = cellsOf({
   scenarios: options.scenario,
   papers: options.paper,
   marks: options.marks,
-}).filter(({ scenario }) => device !== "desktop" || scenario !== "takeover");
-if (cells.length === 0)
-  throw new Error("no cell has this scenario, paper and number of marks");
+}).filter(
+  (cell) =>
+    (device !== "desktop" || cell.scenario !== "takeover") &&
+    (!options.baselined ||
+      known.some(({ cells: all }) => cellName(cell) in all)),
+);
+if (cells.length === 0) throw new Error("no cell fits these options");
 
 const base = options.base ?? (await trunkOf(root));
 const [trunk, fresh] = [
@@ -156,10 +181,12 @@ async function quiet(end: number): Promise<string | undefined> {
   }
 }
 
-async function hold(index: number, held: readonly Cell[]): Promise<number> {
+async function hold(index: number, { cells: held, order }: Hold) {
   const job: Job = {
     device,
     cells: held,
+    order,
+    coolMs: known.at(-1)?.loopMs,
     builds: { base: trunk, new: fresh },
     papers: files,
     maxLoad: options.maxLoad,
@@ -188,7 +215,7 @@ async function hold(index: number, held: readonly Cell[]): Promise<number> {
   const [command, ...args] =
     device === "desktop" ? session : [...slot, ...session];
   const child = spawn(command!, args, { cwd: root, stdio: "inherit" });
-  return new Promise((resolve, reject) =>
+  return new Promise<number>((resolve, reject) =>
     child
       .once("error", reject)
       .once("close", (code) => resolve(code ?? EXIT_ADMISSION_BLOCKED)),
@@ -196,12 +223,12 @@ async function hold(index: number, held: readonly Cell[]): Promise<number> {
 }
 
 const holds = holdsOf(cells);
-const results: CellResult[] = [];
+const visits = new Map<string, readonly Visit[]>();
 let version: SessionResult["version"] | undefined;
 let stopped = 0;
 for (const [index, held] of holds.entries()) {
   console.log(
-    `Hold ${index + 1} of ${holds.length}: ${held.map(cellName).join(", ")}`,
+    `Hold ${index + 1} of ${holds.length}: ${held.cells.map(cellName).join(", ")}; ${held.order.join(", then ")}`,
   );
   const end = performance.now() + options.settle * 60_000;
   // The Mac can become busy while the hold waits for its device.
@@ -216,22 +243,36 @@ for (const [index, held] of holds.entries()) {
   if (kept !== null) {
     const result = JSON.parse(kept) as SessionResult;
     ({ version } = result);
-    results.push(...result.cells);
+    for (const { cell, visits: seen } of result.cells)
+      visits.set(cell, [...(visits.get(cell) ?? []), ...seen]);
   }
   if (stopped !== 0) break;
 }
 
+const results = [...visits].map(([cell, seen]): CellResult => ({
+  cell,
+  visits: seen,
+}));
 if (version) {
   const today = started.slice(0, 10);
   const where = { device, ...version };
-  const baselines = JSON.parse(await readFile(BASELINE, "utf8")) as Baseline[];
+  // A run on another device can store its cells at the same time.
+  const baselines = await readBaselines();
   const stored = baselines.find((each) => sameDevice(each, where));
   const judged = results.map((result) => {
-    const cell = judge(result, stored?.cells[result.cell]?.metrics);
+    const kept = stored?.cells[result.cell];
+    const cell = judge(result, kept && boundsOf(kept));
     return options.maxLoad > BUSY_LOAD_LIMIT ? onBusyMac(cell) : cell;
   });
   const report = reportOf(
-    { device, version, base: trunk.commit, fresh: fresh.commit, date: today },
+    {
+      device,
+      version,
+      base: trunk.commit,
+      fresh: fresh.commit,
+      date: today,
+      stored,
+    },
     results,
     judged,
   );
@@ -239,33 +280,43 @@ if (version) {
   console.log(`\n${report}\nThe report is in ${relative(root, out)}/report.md`);
   process.exitCode = EXITS[overall(judged)];
   if (options.store) {
-    const kept = results.flatMap((result) => {
-      const metrics = storeCell(
-        result,
-        fresh.commit,
-        stored?.cells[result.cell],
-      );
-      if (judge(result, metrics).verdict !== "not usable")
-        return [
-          [
-            result.cell,
-            { measured: today, commit: fresh.commit, metrics },
-          ] as const,
-        ];
+    // The control needs a band, so it cannot say which runs may widen the band.
+    const usable = results.filter((result) => {
+      const { verdict, reasons } = judge(result, undefined);
+      if (verdict !== "not usable") return true;
       console.error(
-        `reader-bench: ${result.cell} is not usable, so not stored`,
+        `reader-bench: ${result.cell} is not stored: ${reasons.join("; ")}`,
       );
-      return [];
+      return false;
     });
-    const next: Baseline = {
-      ...where,
-      cells: { ...stored?.cells, ...Object.fromEntries(kept) },
-    };
-    await writeFile(
-      BASELINE,
-      `${JSON.stringify([...baselines.filter((each) => each !== stored), next], null, 2)}\n`,
+    const loops = usable.flatMap(({ visits: seen }) =>
+      seen.map(({ loopMs }) => loopMs[0]),
     );
-    process.exitCode = kept.length === results.length ? 0 : EXITS["not usable"];
+    if (loops.length > 0) {
+      const next: Baseline = {
+        ...where,
+        loopMs: Math.min(stored?.loopMs ?? Infinity, median(loops)),
+        cells: {
+          ...stored?.cells,
+          ...Object.fromEntries(
+            usable.map(({ cell, visits: seen }) => [
+              cell,
+              addRun(stored?.cells[cell], fresh.commit, {
+                measured: today,
+                visits: seen,
+              }),
+            ]),
+          ),
+        },
+      };
+      await writeFile(
+        BASELINE,
+        JSON.stringify([...baselines.filter((each) => each !== stored), next]),
+      );
+      await $({ cwd: root })`pnpm exec oxfmt ${BASELINE}`;
+    }
+    process.exitCode =
+      usable.length === results.length ? 0 : EXITS["not usable"];
   }
 }
 if (stopped !== 0) {

@@ -5,6 +5,8 @@ export interface Metric {
   readonly floor: number;
   readonly target?: string;
   readonly shownOnly?: true;
+  /** It must not happen at all, so one case counts and a median would hide it. */
+  readonly event?: true;
 }
 
 type Direction = readonly [suffix: string, label: string];
@@ -23,8 +25,8 @@ const each = (
   );
 
 const ms = { unit: "ms", better: "lower" } as const;
-const count = { unit: "", better: "lower" } as const;
 const percent = { unit: "%", better: "lower", floor: 2 } as const;
+const event = { unit: "", better: "lower", target: "0", event: true } as const;
 const megabytes = { unit: "MB", better: "lower" } as const;
 
 export const METRICS: Record<string, Metric> = {
@@ -53,23 +55,28 @@ export const METRICS: Record<string, Metric> = {
         floor: 5,
         shownOnly: true,
       },
-      draws: {
-        label: "canvases drawn in the pinch",
-        ...count,
-        floor: 0,
-        target: "0",
+      draws: { label: "canvases drawn in the pinches", ...event, floor: 0.2 },
+      drawPinches: {
+        label: "pinches with a canvas drawn",
+        ...event,
+        floor: 0.2,
       },
       layouts: {
         label: "forced layouts for each zoom step",
-        ...count,
+        unit: "",
+        better: "lower",
         floor: 0.2,
         target: "0",
       },
       emptyFrames: {
         label: "frames with an empty area",
-        ...count,
-        floor: 0,
-        target: "0",
+        ...event,
+        floor: 0.2,
+      },
+      emptyPinches: {
+        label: "pinches with an empty area",
+        ...event,
+        floor: 0.2,
       },
       drift: {
         label: "movement of the point between the fingers",
@@ -161,9 +168,8 @@ export const METRICS: Record<string, Metric> = {
   },
   gpuRestarts: {
     label: "new GPU processes",
-    ...count,
+    ...event,
     floor: 0,
-    target: "0",
     shownOnly: true,
   },
 };

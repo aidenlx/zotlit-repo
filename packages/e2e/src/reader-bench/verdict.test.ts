@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { CellResult, StoredCell, Visit } from "./verdict.ts";
-import { judge, noiseBand, onBusyMac, storeCell } from "./verdict.ts";
+import type { Bounds, CellResult, Visit } from "./verdict.ts";
+import { judge, onBusyMac } from "./verdict.ts";
 
 const visit = (
   side: Visit["side"],
@@ -23,12 +23,18 @@ const cell = (...visits: Visit[]): CellResult => ({
 });
 const run = (first: number, fresh: number, last: number) =>
   cell(visit("base", first), visit("new", fresh), visit("base", last));
-const stored: StoredCell = { drawnOut: { value: 600, band: 40, budget: 600 } };
+const bounds = (more: Partial<Bounds> = {}): Bounds => ({
+  value: 600,
+  band: 40,
+  budget: 600,
+  budgetBand: 40,
+  ...more,
+});
+const stored = { drawnOut: bounds() };
 
 describe("judge", () => {
   it.each([
     ["passes a new build inside the band", run(600, 630, 610), "pass"],
-    ["fails a new build that is worse than trunk", run(600, 660, 600), "fail"],
     ["fails a value over the budget", run(630, 645, 630), "fail"],
     ["gives no verdict on a bad control", run(600, 700, 650), "not usable"],
     [
@@ -76,6 +82,48 @@ describe("judge", () => {
     expect(judge(result, stored)).toMatchObject({ verdict });
   });
 
+  it("fails a new build that is worse than trunk and inside its budget", () => {
+    expect(
+      judge(run(600, 660, 600), { drawnOut: bounds({ budget: 700 }) }),
+    ).toMatchObject({ verdict: "fail" });
+  });
+
+  it("gives a budget of another day the wider band", () => {
+    expect(
+      judge(run(640, 645, 640), { drawnOut: bounds({ budgetBand: 60 }) }),
+    ).toMatchObject({ verdict: "pass" });
+  });
+
+  it("allows less heat in a scroll than in a pinch", () => {
+    const warm = (name: string) =>
+      judge(
+        {
+          cell: name,
+          visits: [
+            visit("base", 600),
+            visit("new", 600, { loopMs: [115, 116] }),
+            visit("base", 600),
+          ],
+        },
+        stored,
+      ).verdict;
+    expect([warm("pinch/text/0"), warm("scroll/text/0")]).toEqual([
+      "pass",
+      "not usable",
+    ]);
+  });
+
+  it("fails a build that draws in fewer than half of its pinches", () => {
+    const pinches = (side: Visit["side"], drawPinchesOut: number[]) =>
+      visit(side, 600, { samples: { drawPinchesOut } });
+    const none = pinches("base", [0, 0, 0, 0, 0, 0, 0]);
+    expect(
+      judge(cell(none, pinches("new", [1, 0, 0, 1, 0, 1, 0]), none), {
+        drawPinchesOut: { value: 0, band: 0.2, budget: 0, budgetBand: 0.2 },
+      }),
+    ).toMatchObject({ verdict: "fail" });
+  });
+
   it("gives no verdict to a run that started on a busy Mac", () => {
     expect(onBusyMac(judge(run(600, 600, 600), stored))).toMatchObject({
       verdict: "not usable",
@@ -93,48 +141,8 @@ describe("judge", () => {
       visit(side, 600, { samples: { framesOut: [value] } });
     expect(
       judge(cell(frames("base", 37), frames("new", 10), frames("base", 37)), {
-        framesOut: { value: 37, band: 2, budget: 37 },
+        framesOut: { value: 37, band: 2, budget: 37, budgetBand: 2 },
       }),
     ).toMatchObject({ verdict: "fail" });
-  });
-});
-
-describe("storeCell", () => {
-  const before = { measured: "2026-12-31", commit: "old", metrics: stored };
-
-  it("widens the band to the difference between two runs of one build", () => {
-    const band = (commit: string) =>
-      storeCell(run(700, 700, 700), commit, before).drawnOut!.band;
-    expect([band("old"), band("new")]).toEqual([100, 15]);
-  });
-
-  it("holds the run that it comes from", () => {
-    const one = (side: Visit["side"], drawnOut: number) =>
-      visit(side, drawnOut, { samples: { drawnOut: [drawnOut] } });
-    const result = cell(
-      one("base", 598.2344),
-      one("new", 535.6797),
-      one("base", 420.6641),
-    );
-    expect(judge(result, storeCell(result, "new")).verdict).toBe("pass");
-  });
-
-  it("makes a budget stricter and never looser", () => {
-    const at = (budget: number) =>
-      storeCell(run(600, 600, 600), "new", {
-        ...before,
-        metrics: { drawnOut: { value: budget, band: 40, budget } },
-      }).drawnOut!.budget;
-    expect([at(500), at(700)]).toEqual([500, 600]);
-  });
-});
-
-describe("noiseBand", () => {
-  it("is the difference that two visits of one build stay under", () => {
-    expect(noiseBand([10, 10, 10, 10], 4, 2)).toBe(2);
-    const wide = noiseBand([10, 20, 30, 40, 50], 5, 2);
-    expect(wide).toBeGreaterThan(20);
-    expect(wide).toBeLessThanOrEqual(40);
-    expect(noiseBand([10, 20, 30, 40, 50], 5, 2)).toBe(wide);
   });
 });

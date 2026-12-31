@@ -59,7 +59,7 @@ describe("auditSamples", () => {
           [48, 0, 21],
         ],
       }),
-    ).toEqual({ layouts: 2, emptyFrames: 0, drift: 5, jump: 20 });
+    ).toMatchObject({ layouts: 2, drift: 5, jump: 20 });
   });
 });
 

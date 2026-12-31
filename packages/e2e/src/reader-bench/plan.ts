@@ -1,3 +1,5 @@
+export type Side = "base" | "new";
+
 export const PAPERS = {
   text: { file: "text.pdf", at: 9 },
   vector: { file: "vector.pdf", at: 3 },
@@ -34,7 +36,8 @@ export const SCENARIOS = {
   },
   scroll: {
     title: "a fast scroll through 30 pages and back",
-    seconds: 105,
+    seconds: 190,
+    startsCool: true,
     cells: [
       ["text", 0],
       ["text", 300],
@@ -46,6 +49,7 @@ export const SCENARIOS = {
   open: {
     title: "open at the last position",
     seconds: 30,
+    startsCool: true,
     cells: [
       ["text", 0],
       ["long", 0],
@@ -61,6 +65,8 @@ export const SCENARIOS = {
   {
     title: string;
     seconds: number;
+    /** The time of its frames grows with the heat of a phone, so each visit waits until the device is cool. */
+    startsCool?: true;
     cells: readonly (readonly [PaperName, number])[];
   }
 >;
@@ -75,9 +81,23 @@ export interface Cell {
 export const cellName = ({ scenario, paper, marks }: Cell): string =>
   `${scenario}/${paper}/${marks}`;
 
-export const VISITS = ["base", "new", "base"] as const;
+export const startsCool = (cell: string): boolean =>
+  "startsCool" in SCENARIOS[cell.split("/")[0] as ScenarioName];
+
+export interface Hold {
+  readonly cells: readonly Cell[];
+  readonly order: readonly Side[];
+}
+
+/** The second place in a hold is slower, so each build has it one time. */
+const ORDERS = [
+  ["base", "new"],
+  ["new", "base"],
+] as const satisfies readonly (readonly Side[])[];
+const VISITS = 2;
 const HOLD_SECONDS = 570;
 const VISIT_START_SECONDS = 30;
+export const COOL_SECONDS = 60;
 
 export function cellsOf(filter: {
   readonly scenarios?: readonly string[] | undefined;
@@ -100,18 +120,21 @@ export function cellsOf(filter: {
     );
 }
 
-export function holdsOf(cells: readonly Cell[]): Cell[][] {
-  const holds: Cell[][] = [];
+export function holdsOf(cells: readonly Cell[]): Hold[] {
+  const groups: Cell[][] = [];
   let left = 0;
   for (const cell of cells) {
     const alone = cell.scenario === "memory";
-    const seconds = SCENARIOS[cell.scenario].seconds * VISITS.length;
+    const rest = startsCool(cellName(cell)) ? COOL_SECONDS : 0;
+    const seconds = (SCENARIOS[cell.scenario].seconds + rest) * VISITS;
     if (alone || seconds > left) {
-      holds.push([]);
-      left = HOLD_SECONDS - VISIT_START_SECONDS * VISITS.length;
+      groups.push([]);
+      left = HOLD_SECONDS - VISIT_START_SECONDS * VISITS;
     }
-    holds.at(-1)!.push(cell);
+    groups.at(-1)!.push(cell);
     left = alone ? 0 : left - seconds;
   }
-  return holds;
+  return groups.flatMap((group) =>
+    ORDERS.map((order) => ({ cells: group, order })),
+  );
 }

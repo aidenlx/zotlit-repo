@@ -20,7 +20,15 @@ The reader core runs outside Obsidian too, so its chrome uses `zpr:` utilities o
 
 ## Reader benchmark
 
-After a change of zoom, scroll, page drawing, page layers or canvas memory, run `mise run reader-bench -- --device iphone` (then `ipad` and `pixel`) and put its table in the pull request; `--help` has the scenarios and exit codes. When a number gets better, lower its budget with `--store`. Only the maintainer raises a budget.
+After a change of zoom, scroll, page drawing, page layers or canvas memory, run `mise run reader-bench -- --device <device>` and put its table in the pull request; `--help` has the scenarios and exit codes. Take the devices that can judge the change:
+
+| Question                                         | Judge                        |
+| ------------------------------------------------ | ---------------------------- |
+| Zoom: frames, first step, sharp page, page draws | `iphone`, `ipad` and `pixel` |
+| Zoom with many marks                             | `pixel`                      |
+| TODO                                             |
+
+"same" covers only a loss above the floor of the metric. `--floors` prints the floor of each metric, and the report names each metric that is blind on its device. When a number gets better, lower its budget with `--store`. Only the maintainer raises a budget.
 
 ## Browser tests
 

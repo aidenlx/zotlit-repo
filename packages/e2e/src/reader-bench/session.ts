@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { loadavg } from "node:os";
 import { basename } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
@@ -14,18 +15,21 @@ import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { desktopStage } from "./desktop-stage.ts";
 import { installPageProbe } from "./page-probe.ts";
 import { phoneStage } from "./phone-stage.ts";
-import type { Cell, DeviceName } from "./plan.ts";
-import { cellName, DEVICES, PAPERS, VISITS } from "./plan.ts";
+import type { Cell, DeviceName, Side } from "./plan.ts";
+import { cellName, COOL_SECONDS, DEVICES, PAPERS, startsCool } from "./plan.ts";
 import type { Measured } from "./scenarios.ts";
 import { probe, RUN } from "./scenarios.ts";
 import type { BuildFolder, DeviceVersion, Stage } from "./stage.ts";
-import type { CellResult, Side, Visit } from "./verdict.ts";
+import type { CellResult, Visit } from "./verdict.ts";
 
 import { busyReason } from "#startup-record.ts";
 
 export interface Job {
   readonly device: DeviceName;
   readonly cells: readonly Cell[];
+  readonly order: readonly Side[];
+  /** The fixed CPU loop on the cool device, when a stored run knows it. */
+  readonly coolMs: number | undefined;
   readonly builds: Record<Side, BuildFolder>;
   readonly papers: readonly string[];
   readonly maxLoad: number;
@@ -44,6 +48,25 @@ const say = (message: string) =>
   console.log(
     `${((performance.now() - started) / 1000).toFixed(0).padStart(4)} s  ${message}`,
   );
+
+const COOL_SHARE = 1.04;
+const COOL_STEP_MS = 5000;
+
+async function coolDown(stage: Stage, coolMs: number): Promise<void> {
+  const from = performance.now();
+  for (;;) {
+    const loop = await probe<number>(stage, "loopMs");
+    const waited = (performance.now() - from) / 1000;
+    const isCool = loop <= coolMs * COOL_SHARE;
+    if (isCool || waited > COOL_SECONDS) {
+      say(
+        `the fixed CPU loop takes ${loop.toFixed(0)} ms after ${waited.toFixed(0)} s of rest, ${coolMs.toFixed(0)} ms when cool`,
+      );
+      return;
+    }
+    await delay(COOL_STEP_MS);
+  }
+}
 
 async function visit(
   stage: Stage,
@@ -77,7 +100,7 @@ async function visit(
 }
 
 async function run(job: Job): Promise<void> {
-  const { device, cells, builds, papers, scratch } = job;
+  const { device, cells, order, builds, papers, scratch } = job;
   using _slot =
     device === "desktop"
       ? await acquireDesktopSlotOrExit({
@@ -102,7 +125,8 @@ async function run(job: Job): Promise<void> {
 
   const visits = new Map<string, Visit[]>();
   let version: DeviceVersion | undefined;
-  for (const side of VISITS) {
+  let { coolMs } = job;
+  for (const side of order) {
     await stage.load(builds[side]);
     version ??= await stage.version();
     say(`${side} build ${builds[side].commit} is ready`);
@@ -110,8 +134,10 @@ async function run(job: Job): Promise<void> {
     const hz =
       DEVICES[device].hz ??
       Math.round(1000 / (await probe<number>(stage, "frameMs")));
+    coolMs ??= await probe<number>(stage, "loopMs");
     for (const cell of cells) {
       const name = cellName(cell);
+      if (startsCool(name)) await coolDown(stage, coolMs);
       const { visit: seen, raw } = await visit(stage, { cell, side, hz });
       const all = [...(visits.get(name) ?? []), seen];
       visits.set(name, all);

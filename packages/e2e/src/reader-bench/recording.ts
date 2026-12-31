@@ -74,6 +74,7 @@ export function pinchSamples(
     frames.filter((at) => at >= released && at <= (drawnAt ?? Infinity)),
   );
   const stepFrame = frames.findIndex((at) => at >= firstStep);
+  const draws = canvases.filter((at) => at >= start && at <= released).length;
   return {
     frames: gaps.length,
     gapP95: percentile(gaps, 0.95),
@@ -85,7 +86,8 @@ export function pinchSamples(
     }),
     ...(drawnAt !== null && { drawn: drawnAt - released }),
     ...(after.length > 0 && { afterMax: Math.max(...after) }),
-    draws: canvases.filter((at) => at >= start && at <= released).length,
+    draws,
+    drawPinches: Math.min(1, draws),
   };
 }
 
@@ -98,10 +100,14 @@ export function auditSamples(
   const layouts = recording.layouts / steps;
   const held = offsets.filter(([at]) => at <= released);
   const [atRelease, last] = [held.at(-1), offsets.at(-1)];
-  if (!atRelease || !last) return { layouts, emptyFrames };
-  return {
+  const counts = {
     layouts,
     emptyFrames,
+    emptyPinches: Math.min(1, emptyFrames),
+  };
+  if (!atRelease || !last) return counts;
+  return {
+    ...counts,
     drift: Math.max(...held.map(([, x, y]) => Math.hypot(x, y))),
     jump: Math.hypot(last[1] - atRelease[1], last[2] - atRelease[2]),
   };
