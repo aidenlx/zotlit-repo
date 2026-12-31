@@ -8,7 +8,7 @@ import baseConfig, {
   hostFreeCode,
   hostFreeImports,
 } from "@zotlit/config/oxlint";
-import { readerWriting } from "@zotlit/config/oxlint-package-writing";
+import { readerSettings } from "@zotlit/config/oxlint-package-writing";
 import {
   noticePath,
   obsidianGuidelines,
@@ -39,10 +39,40 @@ const CORE_PACKAGES = [
 const otherPackages = zotlitPackagesExcept(CORE_PACKAGES);
 const obsidianBan = {
   name: "obsidian",
-  allowTypeImports: true,
   message:
     "The reader core runs outside Obsidian too. Reach the host through ReaderHost (src/core/host.ts), such as `report` for a failure, `menu`, `popover`, `sheet`, `icon` and `platform`, and put the import in an adapter such as src/obsidian/.",
 };
+const obsidianObjectRules = [
+  "obsidianmd/commands/no-command-in-command-id",
+  "obsidianmd/commands/no-command-in-command-name",
+  "obsidianmd/commands/no-default-hotkeys",
+  "obsidianmd/commands/no-plugin-id-in-command-id",
+  "obsidianmd/commands/no-plugin-name-in-command-name",
+  "obsidianmd/detach-leaves",
+  "obsidianmd/editor-drop-paste",
+  "obsidianmd/hardcoded-config-path",
+  "obsidianmd/no-manifest-version",
+  "obsidianmd/no-sample-code",
+  "obsidianmd/no-save-data",
+  "obsidianmd/no-tfile-tfolder-cast",
+  "obsidianmd/prefer-abstract-input-suggest",
+  "obsidianmd/prefer-file-manager-trash-file",
+  "obsidianmd/prefer-get-language",
+  "obsidianmd/sample-names",
+  "obsidianmd/settings-tab/no-deprecated-display",
+  "obsidianmd/settings-tab/no-manual-html-headings",
+  "obsidianmd/settings-tab/no-problematic-settings-headings",
+  "obsidianmd/settings-tab/prefer-setting-definitions",
+  "obsidianmd/settings-tab/prefer-update-over-display",
+  "obsidianmd/settings-tab/require-display",
+  "obsidianmd/vault/iterate",
+  "zotlit-menu/anchor-to-control",
+  "zotlit-menu/item-look",
+  "zotlit-menu/raised-menu-sections",
+  "zotlit-menu/sync-construction",
+  "zotlit-private/guarded-member",
+  "zotlit-runtime/no-app-kind-branch",
+];
 const readerRegistryPath = {
   ...registryProviderPath,
   message:
@@ -96,7 +126,7 @@ const coreImports = restrictImports(hostFreeImports, {
 
 export default defineConfig({
   extends: [baseConfig],
-  settings: { zotlit: readerWriting },
+  settings: readerSettings,
   jsPlugins: [
     jsPlugin("oxlint-plugin-obsidian.ts"),
     jsPlugin("oxlint-plugin-obsidian-css.ts"),
@@ -154,18 +184,15 @@ export default defineConfig({
       files: ["src/core/**/*.tsx"],
       rules: {
         "zotlit-css/no-obsidian-class": "error",
-        "zotlit-css/no-setting-in-react": "error",
       },
     },
     hostFreeCode(["src/core/**"]),
     {
-      // The core holds no manifest, no vault and no raised menu.
+      // The case of each of these rules needs a value or a type of obsidian, and the core can import neither.
       files: ["src/core/**"],
-      rules: {
-        "obsidianmd/no-manifest-version": "off",
-        "obsidianmd/prefer-file-manager-trash-file": "off",
-        "zotlit-menu/raised-menu-sections": "off",
-      },
+      rules: Object.fromEntries(
+        obsidianObjectRules.map((rule) => [rule, "off"]),
+      ),
     },
     {
       files: ["src/core/chrome/native/**"],

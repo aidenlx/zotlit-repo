@@ -190,6 +190,11 @@ describe("checkSelectors", () => {
   });
 
   it("names the class prefix of the plugin that ships the stylesheet", () => {
+    expect(
+      readSelectors("styles.css", ":root:has(.x) .y{top:0}", "zpr").failures,
+    ).toEqual([
+      expect.stringContaining('on a class (".zpr-owner:has(…) .target")'),
+    ]);
     for (const rule of [
       ".a:has(.b) > div{top:0}",
       ".a:is(.b:has(.c) .d){top:0}",

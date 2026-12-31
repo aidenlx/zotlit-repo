@@ -2,8 +2,6 @@ import type { RuleTester } from "oxlint/plugins-dev";
 
 import { regex } from "@zotlit/config/regex";
 
-import { hostWritingOf } from "./oxlint-package-writing.ts";
-
 type Rule = Parameters<RuleTester["run"]>[1];
 
 export const noLiteralMenuSection: Rule = {
@@ -361,12 +359,11 @@ export const anchorToControl: Rule = {
     },
     messages: {
       pointer:
-        "{{insteadOfMenuAtPointer}}: a key press carries clientX and clientY of 0, and the pointer is not the control. showAtMouseEvent is for a right-click (contextmenu).",
+        "Anchor a menu that a click or a key opens under its control with showMenuAtButton, or with showMenuFromGesture when a right-click opens the same menu (@zotlit/obsidian-kit/menu.ts): a key press carries clientX and clientY of 0, and the pointer is not the control. showAtMouseEvent is for a right-click (contextmenu).",
     },
     schema: [],
   },
   create(context) {
-    const { insteadOfMenuAtPointer } = hostWritingOf(context);
     const program: Node = context.sourceCode.ast;
     const functions = new Map<string, Node[]>();
     const roots: Node[] = [];
@@ -477,11 +474,7 @@ export const anchorToControl: Rule = {
               (name === "showAtPosition" &&
                 POINTER_COORDINATE.test(context.sourceCode.getText(inner)))
             )
-              context.report({
-                node: inner,
-                messageId: "pointer",
-                data: { insteadOfMenuAtPointer },
-              });
+              context.report({ node: inner, messageId: "pointer" });
             if (
               inner.callee.type === "Identifier" ||
               inner.callee.type === "MemberExpression"

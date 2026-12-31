@@ -10,9 +10,10 @@ import { RuleTester } from "oxlint/plugins-dev";
 import type { Rule } from "./oxlint-ast.ts";
 import { findWorkspaceRoot } from "./oxlint-ast.ts";
 import { loadOxlintConfig, oxlintConfigFiles } from "./oxlint-configs.ts";
+import type { PackageWriting } from "./oxlint-package-writing.ts";
 import {
   headlessWriting,
-  readerWriting,
+  readerSettings,
   writingOf,
 } from "./oxlint-package-writing.ts";
 import { isLintPlugin } from "./oxlint-rule-docs.ts";
@@ -45,10 +46,14 @@ const OPEN_RULES = new Set([
   "zotlit-tests/no-markup-assertion",
 ]);
 
-const subpathImport = "@zotlit/[\\w-]+/[\\w./-]*\\w";
-const bareImportAfterFrom =
-  "(?<=\\b(?:from|of) )(?:@zotlit/[\\w-]+|obsidian)\\b(?![/-]|\\.\\w)";
-const namedImport = regex(`${subpathImport}|${bareImportAfterFrom}`, "g");
+const packageSubpath = "@zotlit/[\\w-]+/[\\w./-]*\\w";
+const moduleName = "(?:@zotlit/[\\w-]+|obsidian)";
+const moduleAfterFrom = `(?<=\\b(?:from|of) )${moduleName}\\b(?![/-]|\\.\\w)`;
+const quotedModule = `(?<=["'\`])${moduleName}(?=["'\`])`;
+const namedImport = regex(
+  `${packageSubpath}|${moduleAfterFrom}|${quotedModule}`,
+  "g",
+);
 const namedPrefix = regex("\\bz(?:t|pr):", "g");
 
 const pluginFiles = readdirSync(import.meta.dirname).filter(
@@ -146,7 +151,10 @@ function distinctRuleSets(directory: string, config: OxlintConfig) {
     { files: ["**"], excludeFiles: [] as string[], rules },
     ...overrides,
   ]);
-  const shapes = new Map<string, { file: string; entries: RuleMap }>();
+  const shapes = new Map<
+    string,
+    { file: string; writing: PackageWriting; entries: RuleMap }
+  >();
   for (const file of sources) {
     if (!file.startsWith(`${directory}/`)) continue;
     const inPackage = file.slice(directory.length + 1);
@@ -159,12 +167,13 @@ function distinctRuleSets(directory: string, config: OxlintConfig) {
     const applied = steps.map(
       (step) => matches(step.files) && !matches(step.excludeFiles),
     );
-    const shape = applied.join();
+    const writing = writingOf({ ...config, filename: file });
+    const shape = [writing.utilities, ...applied].join();
     if (shapes.has(shape)) continue;
     const entries: RuleMap = {};
     for (const [index, step] of steps.entries())
       if (applied[index]) Object.assign(entries, step.rules);
-    shapes.set(shape, { file, entries });
+    shapes.set(shape, { file, writing, entries });
   }
   return [...shapes.values()];
 }
@@ -183,45 +192,52 @@ describe("each message names what the package of the file may write", async () =
     assert.ok(own.length > 0);
   });
 
+  it("lists no more rules than it did when it was made", () => {
+    assert.ok(OPEN_RULES.size <= 19);
+  });
+
   for (const { directory, config } of own)
-    it(directory, () => {
-      const writing = writingOf(config);
-      const found = new Map<string, string>();
-      let read = 0;
-      for (const { file, entries } of distinctRuleSets(directory, config)) {
-        const [, imports] = entries["no-restricted-imports"] as [
-          string,
-          RestrictedImports,
-        ];
-        const check = (source: string, message: string) => {
-          read++;
-          for (const name of refusedNames(message, {
-            packageName: `@zotlit/${basename(directory)}`,
-            imports,
-            ownUtilities: writing.utilities,
-          }))
-            found.set(
-              `${source} names ${name}: ${message}`,
-              `${source} in ${file} names ${name}: ${message}`,
-            );
-        };
-        for (const [field, text] of Object.entries(writing))
-          check(`the record (${field})`, text);
-        for (const [rule, entry] of Object.entries(entries)) {
-          const [severity, ...options] = [entry].flat();
-          if (severity === "off" || OPEN_RULES.has(rule)) continue;
-          for (const message of messagesOf(rules.get(rule)))
-            check(rule, message);
-          for (const message of optionMessages(options)) check(rule, message);
+    for (const [writing, ruleSets] of Map.groupBy(
+      distinctRuleSets(directory, config),
+      (each) => each.writing,
+    ))
+      it(`${directory}, with ${writing.utilities}`, () => {
+        const found = new Map<string, string>();
+        let read = 0;
+        for (const { file, entries } of ruleSets) {
+          const [, imports] = entries["no-restricted-imports"] as [
+            string,
+            RestrictedImports,
+          ];
+          const check = (source: string, message: string) => {
+            read++;
+            for (const name of refusedNames(message, {
+              packageName: `@zotlit/${basename(directory)}`,
+              imports,
+              ownUtilities: writing.utilities,
+            }))
+              found.set(
+                `${source} names ${name}: ${message}`,
+                `${source} in ${file} names ${name}: ${message}`,
+              );
+          };
+          for (const [field, text] of Object.entries(writing))
+            check(`the record (${field})`, text);
+          for (const [rule, entry] of Object.entries(entries)) {
+            const [severity, ...options] = [entry].flat();
+            if (severity === "off" || OPEN_RULES.has(rule)) continue;
+            for (const message of messagesOf(rules.get(rule)))
+              check(rule, message);
+            for (const message of optionMessages(options)) check(rule, message);
+          }
         }
-      }
-      assert.ok(read > 0);
-      assert.deepEqual(
-        [...found.values()],
-        [],
-        "Build this advice from the record of the package (packages/config/oxlint-package-writing.ts), or turn the rule off where its case cannot come up.",
-      );
-    });
+        assert.ok(read > 0);
+        assert.deepEqual(
+          [...found.values()],
+          [],
+          "Build this advice from the record of the package (packages/config/oxlint-package-writing.ts), or turn the rule off where its case cannot come up.",
+        );
+      });
 });
 
 it("no rule passes such advice to its message as data, where the test above cannot read it", () => {
@@ -264,7 +280,7 @@ RuleTester.describe = (name, fn) => {
 RuleTester.it = (name, fn) => {
   void it(name, fn);
 };
-const reader = { zotlit: readerWriting };
+const reader = readerSettings;
 const headless = { zotlit: headlessWriting };
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "tsx" } },
@@ -288,6 +304,21 @@ for (const { rule, code, messages } of [
     ],
   },
   {
+    rule: "obsidianmd/platform",
+    code: "navigator.platform;",
+    messages: [[reader, /Read ReaderHost\.platform/]],
+  },
+  {
+    rule: "obsidianmd/no-static-styles-assignment",
+    code: 'el.style.color = "red";',
+    messages: [[reader, /`element\.style\.color`.+with `style\.setProperty`/]],
+  },
+  {
+    rule: "obsidianmd/no-restricted-globals",
+    code: "app.vault;",
+    messages: [[reader, /Reach the host through ReaderHost/]],
+  },
+  {
     rule: "zotlit-search/no-lowercase-match",
     code: "title.toLowerCase().includes(query.toLowerCase());",
     messages: [
@@ -299,13 +330,6 @@ for (const { rule, code, messages } of [
     rule: "obsidianmd/no-restricted-globals",
     code: "localStorage.getItem(key);",
     messages: [[reader, /'localStorage'\. Use ReaderHost\.storage/]],
-  },
-  {
-    rule: "zotlit-menu/anchor-to-control",
-    code: "<button onClick={(event) => menu.showAtMouseEvent(event)} />",
-    messages: [
-      [reader, /give the control, not the event, to ReaderHost\.menu/],
-    ],
   },
   {
     rule: "zotlit-effect-tests/no-notice-mock",
@@ -325,3 +349,19 @@ for (const { rule, code, messages } of [
       errors: [{ message }],
     })),
   });
+
+tester.run(
+  "the record of a folder",
+  rules.get("zotlit-services/atom-registry-make")!,
+  {
+    valid: [],
+    invalid: [
+      {
+        code: 'import { make } from "effect/reactivity/AtomRegistry";',
+        filename: join(root, "packages/pdf-reader/src/obsidian/view.ts"),
+        settings: reader,
+        errors: [{ message: /^Make the registry with `makeViewRegistry`/ }],
+      },
+    ],
+  },
+);

@@ -433,8 +433,8 @@ interface Found {
 }
 
 const COSTLY_HAS: Record<CostlyHas, (found: Found) => string> = {
-  "root-anchor": ({ file, text }) =>
-    `${file} holds ":has()" before a combinator on an element that can be html or body or wrap the whole page, in ${text}: on html, :root or body, or on an element that names no class, id or attribute, as in ":has(.x) .y", "div:has(.x) .y" or ":not(html):has(.x) .y". Once any sheet holds a ":has()" with no class on its right, Chromium restyles the whole page after each insert. Anchor ":has()" on a class (".zt-owner:has(…) .target"), make :root the subject (":root:has(…)"), or set a data attribute on <html> from the code that owns the state (policies/has-selectors.md).`,
+  "root-anchor": ({ file, text, prefix }) =>
+    `${file} holds ":has()" before a combinator on an element that can be html or body or wrap the whole page, in ${text}: on html, :root or body, or on an element that names no class, id or attribute, as in ":has(.x) .y", "div:has(.x) .y" or ":not(html):has(.x) .y". Once any sheet holds a ":has()" with no class on its right, Chromium restyles the whole page after each insert. Anchor ":has()" on a class (".${prefix}-owner:has(…) .target"), make :root the subject (":root:has(…)"), or set a data attribute on <html> from the code that owns the state (policies/has-selectors.md).`,
   "open-subject": ({ file, text, prefix }) =>
     `${file} holds ":has()" before a combinator and ends with no class, id or attribute on its right, in ${text}: Chromium then restyles the whole subtree of each ":has()" anchor after each insert, and the whole page once any sheet anchors ":has()" on html or body. Name the target with a class or attribute and the ancestor outside ":is()": ":where(.owner):has(…) .target", in Tailwind ${ancestorVariant(prefix)} (policies/has-selectors.md).`,
   "nested-anchor": ({ file, text, prefix }) =>

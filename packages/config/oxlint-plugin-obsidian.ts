@@ -39,8 +39,38 @@ for (const [name, rule] of Object.entries(obsidianmd.rules)) {
 }
 rules["no-global-this"] = reportOnly(rules["no-global-this"]!);
 
+/** Puts the advice of the package in place of the advice in an upstream message. */
+function advised(name: string, messages: Record<string, string>): void {
+  const rule = rules[name]!;
+  rules[name] = {
+    ...rule,
+    meta: { ...rule.meta, messages },
+    create: (context) =>
+      rule.create(
+        new Proxy({} as typeof context, {
+          get: (_, key): unknown =>
+            key === "report"
+              ? (report: { data?: object }) =>
+                  context.report({
+                    ...report,
+                    data: { ...hostWritingOf(context), ...report.data },
+                  } as never)
+              : Reflect.get(context, key, context),
+        }),
+      ),
+  };
+}
+advised("platform", {
+  avoidNavigator:
+    "Avoid using the navigator API to detect the operating system. {{insteadOfNavigator}}.",
+});
+advised("no-static-styles-assignment", {
+  avoidStyleAssignment:
+    "Avoid setting styles directly via `{{property}}`. Use CSS classes for better theming and maintainability. {{insteadOfStaticStyle}} if the CSS properties need to change dynamically.",
+});
+
 const restrictedGlobals = {
-  app: "Unexpected use of 'app'. Avoid using the global app object. Instead use the reference provided by your plugin instance.",
+  app: "Unexpected use of 'app'. Avoid using the global app object. {{insteadOfApp}}.",
   fetch:
     "Unexpected use of 'fetch'. For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/device-grant/transport.ts`. It uses fetch with CORS. For other Obsidian requests, take `HttpClient` from the Layer graph, which each platform provides. In a Worker, use `layerPortHttpClient` from `@zotlit/plugin-kernel/worker/http-port.ts`. It sends them through the window.",
   localStorage: "Unexpected use of 'localStorage'. {{insteadOfLocalStorage}}.",
@@ -128,7 +158,7 @@ const noRestrictedGlobals: AstRule = {
   },
   create: (context) => {
     const owner = resolve(context.filename) === storageOwner;
-    const { insteadOfLocalStorage } = hostWritingOf(context);
+    const { insteadOfApp, insteadOfLocalStorage } = hostWritingOf(context);
     const isWindow = (node: OxcNode): boolean => {
       const value = unwrapped(node);
       return (
@@ -149,7 +179,12 @@ const noRestrictedGlobals: AstRule = {
         if (owner && node.name === "localStorage") return;
         if (isDeclared(context.sourceCode.getScope(node), node.name)) return;
         if (node.name === "localStorage") reportStorage(node);
-        else context.report({ node, messageId: node.name });
+        else
+          context.report({
+            node,
+            messageId: node.name,
+            data: { insteadOfApp },
+          });
       },
       MemberExpression(node) {
         if (

@@ -1,3 +1,5 @@
+import { sep } from "node:path";
+
 export type PackageWriting = {
   readonly utilities: string;
   readonly insteadOfAncestorHas: string;
@@ -15,7 +17,9 @@ export type PackageWriting = {
 
 export type HostWriting = PackageWriting & {
   readonly insteadOfLocalStorage: string;
-  readonly insteadOfMenuAtPointer: string;
+  readonly insteadOfApp: string;
+  readonly insteadOfNavigator: string;
+  readonly insteadOfStaticStyle: string;
   readonly insteadOfNoticeMock: string;
 };
 
@@ -49,8 +53,9 @@ const pluginWriting: HostWriting = {
     "Fold both sides of the match with searchFold from @zotlit/shared/search-fold, fold the query once, and mark a highlight with searchRanges. In an Obsidian suggester or modal, match with prepareSimpleSearch or prepareFuzzySearch from obsidian, with no lower case before it",
   insteadOfLocalStorage:
     "Use DeviceStorage from @zotlit/obsidian-kit/obsidian-device-storage.ts in a service, or `App#saveLocalStorage` / `App#loadLocalStorage`; they keep the data of each vault apart, and the window's localStorage is shared by all vaults. For data that all vaults share, use allVaultsStorage of the same module with a key prefix",
-  insteadOfMenuAtPointer:
-    "Anchor a menu that a click or a key opens under its control with showMenuAtButton, or with showMenuFromGesture when a right-click opens the same menu (@zotlit/obsidian-kit/menu.ts)",
+  insteadOfApp: "Instead use the reference provided by your plugin instance",
+  insteadOfNavigator: "Use the Platform API instead",
+  insteadOfStaticStyle: "Use the `setCssProps` function",
   insteadOfNoticeMock:
     "Move the module behind the Notifier and observe its notices with testNotifier() from @zotlit/obsidian-kit/__fixtures__/notifier.ts",
 };
@@ -71,11 +76,23 @@ export const readerWriting: HostWriting = {
   insteadOfLowerCase:
     "Search the text of the PDF with FindSession (src/core/find/), and let the plugin or the extension that gives another text match it, with both sides folded",
   insteadOfLocalStorage:
-    "Use ReaderHost.storage (src/core/host.ts), or `App#saveLocalStorage` / `App#loadLocalStorage` in src/obsidian/; they keep the data of each vault apart, and the window's localStorage is shared by all vaults",
-  insteadOfMenuAtPointer:
-    "Anchor a menu that a click or a key opens under its control: give the control, not the event, to ReaderHost.menu (src/core/host.ts)",
+    "Use ReaderHost.storage (src/core/host.ts), which keeps the data of each vault apart; the window's localStorage is shared by all vaults",
+  insteadOfApp: "Reach the host through ReaderHost (src/core/host.ts)",
+  insteadOfNavigator: "Read ReaderHost.platform (src/core/host.ts) instead",
+  insteadOfStaticStyle: "Set a custom property with `style.setProperty`",
   insteadOfNoticeMock:
     "Observe what the reader gives to `report` of its host, which testHost (test/host.ts) records",
+};
+
+/** For src/obsidian/ of the reader, which is plugin code but writes no class of its own. */
+const readerAdapterWriting: HostWriting = {
+  ...pluginWriting,
+  utilities: "the classes of a part in src/core/chrome/",
+  insteadOfAncestorHas:
+    "Draw the element in src/core/chrome/, where the stylesheet of the reader reads its classes",
+  insteadOfHasAttribute: "read it from a class of src/core/chrome/",
+  controlGuide: readerWriting.controlGuide,
+  insteadOfAppStylesheet: readerWriting.insteadOfAppStylesheet,
 };
 
 const headlessTooltip =
@@ -100,13 +117,33 @@ export const headlessWriting: PackageWriting = {
     "Take the matching rows, or a function that matches, from the props of the part: the plugin folds both sides",
 };
 
-export function writingOf(config: {
+interface WritingSettings {
+  readonly zotlit?: PackageWriting;
+  /** The record of a folder that differs from its package, by its path in the repository. */
+  readonly zotlitFolders?: Readonly<Record<string, PackageWriting>>;
+}
+
+export const readerSettings = {
+  zotlit: readerWriting,
+  zotlitFolders: { "packages/pdf-reader/src/obsidian": readerAdapterWriting },
+} satisfies WritingSettings;
+
+export function writingOf({
+  settings = {},
+  filename = "",
+}: {
   readonly settings?: object;
+  readonly filename?: string;
 }): PackageWriting {
-  const { zotlit } = (config.settings ?? {}) as { zotlit?: PackageWriting };
-  return zotlit ?? pluginWriting;
+  const { zotlit = pluginWriting, zotlitFolders = {} } =
+    settings as WritingSettings;
+  const path = `/${filename.split(sep).join("/")}`;
+  const own = Object.entries(zotlitFolders).find(([folder]) =>
+    path.includes(`/${folder}/`),
+  );
+  return own?.[1] ?? zotlit;
 }
 
 export const hostWritingOf = writingOf as (
-  config: Parameters<typeof writingOf>[0],
+  file: Parameters<typeof writingOf>[0],
 ) => HostWriting;
