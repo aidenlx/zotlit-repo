@@ -171,7 +171,7 @@ export function ExcerptPicture({
       )}
       src={view.owned.url}
       onError={() => {
-        setUndecodable(display.image);
+        setUndecodable(view.owned.image);
       }}
       alt={alt}
     />

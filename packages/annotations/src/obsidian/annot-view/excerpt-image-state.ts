@@ -86,12 +86,10 @@ export function excerptPictureView(options: {
   undecodable: ExcerptImage | null;
 }): ExcerptPictureView {
   const { owned, display, undecodable } = options;
-  if (owned === null) {
-    return display.status === "reading"
-      ? { kind: "reading" }
-      : { kind: "unavailable", missingReader: display.missingReader };
-  }
-  if (undecodable === display.image)
+  if (display.image === null && display.status !== "reading")
+    return { kind: "unavailable", missingReader: display.missingReader };
+  if (owned === null) return { kind: "reading" };
+  if (undecodable === owned.image)
     return { kind: "unavailable", missingReader: null };
   return { kind: "image", owned };
 }
