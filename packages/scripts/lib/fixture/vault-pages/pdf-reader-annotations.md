@@ -18,7 +18,7 @@ PDF loads by the case "keeps the focus" in `src/reader.e2e.ts`, and the
 Form XObject PDF by the Paired Run check
 `pnpm e2e --project=paired src/paired-mark-handles.e2e.ts -t E-1`, which compares the
 highlight's Page Label and Sort Index with the values Zotero's own reader
-gives. The desktop check, `pnpm e2e --project=desktop src/zotlit-pdf-editor.e2e.ts`,
+gives. The desktop check, `pnpm e2e --project=desktop src/zotlit-pdf-editor.e2e.ts -t "<case>"`,
 covers the annotation links, the PDFs with no tools, the password prompt and
 the pop-out window. It also checks the annotation links in the tab that already
 shows the PDF and in a background tab, which loads the PDF only when the tab

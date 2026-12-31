@@ -9,6 +9,11 @@ import type { LogEntry, Options, ProcessPromise } from "zx";
 import { $ } from "zx";
 
 import {
+  EXIT_FULL_RUN,
+  FOCUSED_TEST_COMMAND,
+  refuseFullRun,
+} from "@zotlit/config/focused-run";
+import {
   EXIT_ADMISSION_BLOCKED,
   MEMORY_GATE_ADMITTED_ENV,
   passMemoryGateOrExit,
@@ -119,7 +124,8 @@ Exit codes:
   1    a step failed
   ${EXIT_USAGE}    usage error
   ${EXIT_ADMISSION_BLOCKED}   the Memory Gate or the Disk Gate did not admit the tests; blocked, not a failure
-  ${EXIT_LEASE_ENDED}   the Lease of a run ended`,
+  ${EXIT_LEASE_ENDED}   the Lease of a run ended
+  ${EXIT_FULL_RUN}   an agent started a run with tests; its message names the focused command`,
   )
   .fail((message, error) => {
     console.error(`verify: ${message || error.message}`);
@@ -131,6 +137,12 @@ const halves: readonly GateHalf[] = local
   : pr || tests
     ? ["pr"]
     : ["local", "pr"];
+if (!local)
+  refuseFullRun({
+    command: `pnpm verify${tests ? " --tests" : pr ? " --pr" : release ? " --release" : ""}`,
+    reason: "This run tests whole packages.",
+    instead: `${FOCUSED_TEST_COMMAND}\n  pnpm verify --local`,
+  });
 const ci = process.env.GITHUB_ACTIONS === "true";
 const testConcurrency = ci ? 1 : 2;
 

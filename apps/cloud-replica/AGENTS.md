@@ -27,6 +27,6 @@ Before you change `scripts/pack.ts`, `scripts/store.ts` or a workflow of the Clo
 
 ## Tests
 
-`pnpm exec turbo run test --filter=@zotlit/cloud-replica`, or `pnpm exec vitest run <file>` in this folder. The tests run `TestReplica` of `src/__fixtures__/worker.ts` in Miniflare against the fake Zotero API of `@zotlit/web-library`.
+Run `pnpm exec vitest run <file>` in this folder. The tests run `TestReplica` of `src/__fixtures__/worker.ts` in Miniflare against the fake Zotero API of `@zotlit/web-library`.
 
 A test seam goes in `ReplicaHooks`, the third argument of the constructor, and not in a method: workerd answers over RPC each method of the prototype of the class, `protected` or not, so a method is open to each Worker that binds the class.

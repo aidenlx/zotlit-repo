@@ -21,7 +21,7 @@ For code or data of another repository, add a package to `packages/scripts/upstr
 
 Run commands from the repository root.
 
-- **Iterate.** Run a test file with the Vitest config of its package, and `pnpm lint:files <paths>` for types and lint. Use `pnpm exec turbo run <task> --filter=<package>` for package builds so prerequisite generators run. Before the push, run `pnpm verify --local`, the checks with no tests.
+- **Iterate.** Run a test file with `pnpm --filter ./packages/<name> exec vitest run <test file>`, and `pnpm lint:files <paths>` for types and lint. Use `pnpm exec turbo run <task> --filter=<package>` for package builds so prerequisite generators run. Before the push, run `pnpm verify --local`, the checks with no tests. For a release, or when the maintainer asks for a full run here, set `ZOTLIT_FULL_RUN=release` or `ZOTLIT_FULL_RUN=maintainer`.
 - **Verify.** CI gives each head its full run: `pnpm verify` checks the changed packages and dependents, generated artifacts, formatting, types, tests, and the built bundles. `pnpm quality:fix` applies lint and formatting fixes.
 - **Release.** Follow [Releasing](CONTRIBUTING.md#releasing).
 

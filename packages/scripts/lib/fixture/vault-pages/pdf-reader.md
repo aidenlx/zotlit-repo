@@ -7,7 +7,7 @@ These checks open the test PDFs in `attachments/pdf-reader/` in the ZotLit PDF
 reader. First go to **Settings → ZotLit Reader → Reader** and turn on **Open
 all PDFs**. Then select each link below. Turn the setting off again at the end.
 
-The desktop check, `pnpm e2e --project=desktop src/reader.e2e.ts`, covers each
+The desktop check, `pnpm e2e --project=desktop src/reader.e2e.ts -t "<case>"`, covers each
 table below in ZotLit Reader alone, with its own **Open all PDFs** setting
 (`-t R-5`) and the password prompt (`-t E-14`). The theme colours,
 a wrong password, **Cancel** and the comparison of the two views stay manual.

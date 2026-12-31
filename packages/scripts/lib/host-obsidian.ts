@@ -1,4 +1,4 @@
-import { isAgentEnvironment } from "#ai-attribution";
+import { isAgentEnvironment } from "@zotlit/config/focused-run";
 
 export const HOST_OBSIDIAN_ENV = "ZOTLIT_HOST_OBSIDIAN";
 export const EXIT_AGENT_ON_HOST = 78;

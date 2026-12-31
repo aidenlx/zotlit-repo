@@ -2,9 +2,16 @@ import { execFileSync, spawn } from "node:child_process";
 import { chownSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { constants, loadavg } from "node:os";
 import { resolve } from "node:path";
+import { parseCLI } from "vitest/node";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
+import {
+  EXIT_FULL_RUN,
+  FULL_RUN_ENV,
+  refuseFullRun,
+  unfocusedJourneyRun,
+} from "@zotlit/config/focused-run";
 import {
   ADMISSION_DEADLINE_MS,
   DESKTOP_WAIT_ENV,
@@ -76,6 +83,8 @@ The volume zotlit-e2e-pnpm-<arch>-u<uid> holds what each guest would download or
 
 The image holds Zotero, Better BibTeX and the translators that their first start installs, which the Fixture copies. To build them again, run \`docker image rm $(pnpm --silent e2e --image-tag)\` and \`docker builder prune --all\`, which also clears the unused build cache of other projects.
 
+An agent names one journey file and a case with -t, or holds the run, and does not repeat it. Another run of an agent exits ${EXIT_FULL_RUN}, unless ${FULL_RUN_ENV} is release or maintainer.
+
 Set ${HOLD_ENV}=1 to inspect the guest while you write a journey. After each case and its afterEach hooks, the run writes ${HOLD_FILE} to the evidence folder and waits until you delete it. The file names the case, its state, the container, the open vault ids, and the Paired Zotero debugger port (null in the desktop project). \`docker exec <container> <command>\` runs in the guest copy of the worktree with the guest's display and Obsidian CLI socket; /results is the evidence folder.
 
 Set ${VNC_ENV}=<port> to watch over VNC at 127.0.0.1. Evidence goes to .scratch/e2e-results or the folder named in ${E2E_RESULTS_ENV}.
@@ -106,6 +115,16 @@ if (parsed.kind === "usage") {
   process.exit(2);
 }
 const { repeat, vitestArgs } = parsed;
+const selection = parseCLI(["vitest", "run", ...vitestArgs], {
+  allowUnknownOptions: true,
+});
+const unfocused = unfocusedJourneyRun({
+  files: selection.filter,
+  testName: selection.options.testNamePattern,
+  held: Boolean(process.env[HOLD_ENV]),
+  repeat,
+});
+if (unfocused) refuseFullRun(unfocused);
 
 const performanceRun = process.env[E2E_PERFORMANCE_ENV] === "1";
 function reportNoVerdict(reason: string) {
