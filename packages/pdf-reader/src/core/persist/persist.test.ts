@@ -25,7 +25,7 @@ const trial = async () => {
   return report;
 };
 
-it("reopens a file at its page with its spread, keeps the tab and width of the list the theme and the page labels for every view, resets the zoom to fit width, and saves the position of a scroll while the view stays open", async () => {
+it("reopens a file at its page with its spread, keeps the tab and width of the list, the theme and the page labels for every view, resets the zoom to fit width, and saves the position of a scroll while the view stays open", async () => {
   const report = await trial();
 
   const list = { panel: "outline", width: 220 };
