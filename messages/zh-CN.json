@@ -1293,6 +1293,7 @@
   "settings_citation_hover_action_desc": "悬停在引文或文献笔记链接上时显示的内容。页面预览遵循页面预览插件的设置。",
   "settings_citation_hover_action_off": "关闭",
   "settings_citation_hover_action_popover": "引文弹出框",
+  "settings_citation_hover_action_popover_on_computer": "引文弹出框（仅限电脑）",
   "settings_citation_hover_action_page_preview": "页面预览",
   "settings_citation_hover_mod_page_name": "需要按住修饰键",
   "settings_citation_hover_mod_desc": "仅在按住 Ctrl（macOS 上为 Command）时显示弹出框。",
