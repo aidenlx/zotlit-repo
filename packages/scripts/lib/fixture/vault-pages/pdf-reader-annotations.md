@@ -66,6 +66,28 @@ new highlight in Zotero at the end.
 | Come back to this note and `Ctrl`-select or `Command`-select [[attachments/rougier-2014.pdf#page=3&zt-annotation=PUPR5FG5\|the first highlight]]. | A new tab shows page 1, and the highlight "Identify Your Message" is selected. |
 | Come back to this note and `Ctrl`-select or `Command`-select [[attachments/rougier-2014.pdf#page=2\|page 2]]. | A new tab shows page 2, and no Annotation is selected. |
 
+## Tools
+
+Open [[attachments/rougier-2014.pdf]] with Zotero running. The desktop check
+`pnpm e2e --project=desktop src/reader.e2e.ts -t "moves the bar of the tools"`
+covers the keys, the grip and the edge that the next PDF keeps, and the Paired
+Run check `pnpm e2e --project=paired src/paired-annotation-tools.e2e.ts` covers
+what each tool adds to Zotero. On a phone or an iPad, use your finger for each
+row. Delete the new Annotations in Zotero at the end.
+
+| Action | Expected result |
+| --- | --- |
+| Select **Tools** at the lower right of the reader. | A bar with the six tools opens at the lower edge of the pages, and the highlight tool is on. **Tools** and the tool show that they are on. |
+| Point at a tool, or hold a finger on it. | Its name shows beside it. A finger that holds a tool does not take it. |
+| Drag over a line of text, then over another one. | Each line gets a highlight, and the tool stays on. |
+| Select **Done**, or press `Escape`. | The bar closes, and a drag selects text again. |
+| Select **Tools**. Drag the bar by its grip to the left edge. | A dashed frame shows where the bar will stand. The bar stands upright at the left edge. On an iPad the drawer of Obsidian does not open. |
+| Select the grip and choose **Bottom**. | The bar stands at the lower edge again. The arrow keys on the grip do the same. |
+| Drag the bar to the top edge. Close the PDF and open it again. Select **Tools**. | The bar stands at the top edge, with the tool that you used last. |
+| Select **Done**. Press `Alt+3` (Windows, Linux) or `Option+3` (macOS), then `Escape`. | The note tool is on, then the bar closes. No character goes into the PDF. |
+| Make the pane narrow, or open the PDF on a phone. Select **Tools**. | The tools take the place of the bar at the lower edge. When they do not fit, half a tool shows at the end, the row slides, and **Done** stays. |
+| In Zotero, turn off **Settings → Advanced → Allow other applications on this computer to communicate with Zotero**. Select **Tools** in the PDF. Then turn the setting on again. | **Tools** is dim, and a message beside it names this setting. After you turn it on, the tools work again. |
+
 ## Marks
 
 Open [[attachments/rougier-2014.pdf]].
