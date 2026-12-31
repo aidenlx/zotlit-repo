@@ -11,17 +11,14 @@ declare module "obsidian" {
     containerEl?: HTMLElement;
   }
 
-  /** A block that Live Preview draws with the reading renderer: a table, a callout or an embed. */
   interface LivePreviewWidget {
     rows?: LivePreviewTableCell[][];
     /** Draws a dirty cell from its text and unloads what it held. */
     rerenderCell?(cell: LivePreviewTableCell): void;
-    /** The class of a callout. */
     clazz?: string;
-    /** The next editor update replaces a callout whose text differs from the text in the note. */
+    /** An editor update replaces a callout whose text differs from the text in the note. */
     text?: string;
     child?: {
-      /** Only the embed of a note has it. */
       previewMode?: { renderer: { rerender(full: boolean): void } };
     };
   }

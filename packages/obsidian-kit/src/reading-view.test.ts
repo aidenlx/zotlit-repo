@@ -16,7 +16,6 @@ abstract class LivePreviewBlock extends WidgetType {
   }
 }
 
-/** A table and its cells, as Obsidian keeps them: only a dirty cell draws again. */
 class TableBlock extends LivePreviewBlock {
   readonly rows;
   readonly #setting: () => string;
@@ -40,7 +39,6 @@ class TableBlock extends LivePreviewBlock {
   }
 }
 
-/** A callout. The editor makes a new one when no old one has the text of the note. */
 class CalloutBlock extends LivePreviewBlock {
   readonly clazz = "cm-callout";
   text = "> [!note] [@doe2024]";
@@ -52,7 +50,6 @@ class CalloutBlock extends LivePreviewBlock {
   }
 }
 
-/** A note embedded in the note. */
 class EmbedBlock extends LivePreviewBlock {
   drawnWith: string;
   readonly child;
