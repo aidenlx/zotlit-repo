@@ -35,6 +35,7 @@ const markdown = parser.configure({
     },
   ],
 });
+const URL_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const WHITESPACE = /\s+/g;
 const ESCAPE = regex("\\\\([!-/:-@\\[-`{-~])", "g");
 const labelKey = (text: string) =>
@@ -52,11 +53,13 @@ function markdownTarget(raw: string): string {
 
 export interface ReferencedExcerpts {
   readonly paths: readonly string[];
+  readonly vaultLinksWithoutFile: readonly string[];
   readonly imagePathByAnnotationKey: ReadonlyMap<string, string>;
 }
 
 export const NO_REFERENCED_EXCERPTS: ReferencedExcerpts = {
   paths: [],
+  vaultLinksWithoutFile: [],
   imagePathByAnnotationKey: new Map(),
 };
 
@@ -78,9 +81,11 @@ export const referencedExcerpts = Effect.fnUntraced(function* (note: TFile) {
   const content = yield* readLiveText(note);
   const metadata = yield* MetadataCache;
   const paths = new Map<string, string>();
+  const vaultLinksWithoutFile: string[] = [];
   for (const link of linkTargets(content)) {
     const target = yield* metadata.firstLinkpathDest(link, note.path);
     if (target) paths.set(link, target.path);
+    else if (!URL_SCHEME.test(link)) vaultLinksWithoutFile.push(link);
   }
   const imagePathByAnnotationKey = new Map<string, string>();
   for (const [annotationKey, link] of excerptLinksByAnnotation(content)) {
@@ -89,6 +94,7 @@ export const referencedExcerpts = Effect.fnUntraced(function* (note: TFile) {
   }
   return {
     paths: [...new Set(paths.values())],
+    vaultLinksWithoutFile,
     imagePathByAnnotationKey,
   } satisfies ReferencedExcerpts;
 });
