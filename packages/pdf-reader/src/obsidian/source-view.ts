@@ -1,3 +1,4 @@
+import type { SourceStatusCard } from "#/core/chrome/source-status.ts";
 import type { DocumentSource, PdfReader } from "#/core/index.ts";
 import type { MountedSource, ReaderLayer } from "#/obsidian/layer.ts";
 import type { ClosingViewStateResult } from "#/obsidian/private.ts";
@@ -14,6 +15,7 @@ import { ItemView, Scope } from "obsidian";
 
 import type { SourceResolver } from "@zotlit/reader-api";
 
+import { drawSourceStatus } from "#/core/chrome/source-status.ts";
 import { bindReaderKeys } from "#/obsidian/keys.ts";
 import { watchReads } from "#/obsidian/source-reads.ts";
 import {
@@ -34,18 +36,10 @@ import {
   returnState,
 } from "#/obsidian/view.ts";
 
-const STATUS =
-  "zpr-root zpr:pointer-events-none zpr:absolute zpr:inset-0 zpr:z-20 zpr:flex zpr:items-center zpr:justify-center zpr:p-4";
 export const LOADING_SHOWN_AFTER_MS = 150;
 
-const STATUS_CARD =
-  "zpr:pointer-events-auto zpr:flex zpr:flex-col zpr:items-center zpr:gap-2 zpr:rounded-md zpr:bg-pop zpr:p-4 zpr:text-center zpr:text-sm zpr:text-foreground zpr:shadow-md";
-
-interface StatusCard {
-  readonly element: HTMLElement;
+interface StatusCard extends SourceStatusCard {
   readonly controls: string;
-  readonly text: HTMLElement;
-  readonly detail: HTMLElement;
   readonly revealing: number | null;
 }
 
@@ -327,40 +321,28 @@ export abstract class PdfSourceView extends ItemView {
     if (before?.controls === controls) return before;
     this.#clearCard();
     const { t } = this.readerLayer();
-    const element = this.contentEl.createDiv({
-      cls: STATUS,
-      attr: {
-        role: status.retry ? "alert" : "status",
-        "data-zpr-part": "source-status",
-        ...(status.reason ? { "data-reason": status.reason } : {}),
-      },
+    const card = drawSourceStatus(this.contentEl, {
+      role: status.retry ? "alert" : "status",
+      reason: status.reason,
+      stop: status.stop
+        ? { label: t("pdf_reader_source_stop"), press: () => this.#stop() }
+        : null,
+      retry: status.retry
+        ? {
+            label: t("pdf_reader_source_retry"),
+            press: () =>
+              this.#dispatch({ kind: "retry", reopenAt: this.#reopenAt() }),
+          }
+        : null,
     });
-    const card = element.createDiv({ cls: STATUS_CARD });
-    const text = card.createEl("p");
-    const detail = card.createEl("p", {
-      cls: "zpr:text-xs zpr:text-muted-foreground zpr:tabular-nums",
-      attr: { "data-zpr-part": "source-received" },
-    });
-    if (status.stop) {
-      card
-        .createEl("button", { text: t("pdf_reader_source_stop") })
-        .addEventListener("click", () => this.#stop());
-    }
-    if (status.retry) {
-      card
-        .createEl("button", { text: t("pdf_reader_source_retry") })
-        .addEventListener("click", () =>
-          this.#dispatch({ kind: "retry", reopenAt: this.#reopenAt() }),
-        );
-    }
     const revealing =
       status.stop && !before
         ? window.setTimeout(() => {
-            element.show();
+            card.element.show();
           }, LOADING_SHOWN_AFTER_MS)
         : null;
-    if (revealing !== null) element.hide();
-    this.#card = { element, controls, text, detail, revealing };
+    if (revealing !== null) card.element.hide();
+    this.#card = { ...card, controls, revealing };
     return this.#card;
   }
 

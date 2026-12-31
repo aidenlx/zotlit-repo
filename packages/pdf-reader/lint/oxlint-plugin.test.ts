@@ -4,7 +4,11 @@ import { describe, it } from "vitest";
 
 import { assertRuleDescriptions } from "@zotlit/config/oxlint-rule-docs";
 
-import plugin, { documentScope, zprPrefix } from "./oxlint-plugin.ts";
+import plugin, {
+  documentScope,
+  noRawColor,
+  zprPrefix,
+} from "./oxlint-plugin.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -49,6 +53,52 @@ tester.run("zpr-prefix", zprPrefix, {
     "el.className = `zt:${size}`;",
     'const a = <div className="!zt:p-1" />;',
   ].map((code) => ({ code, filename: chrome, errors: pluginPrefix })),
+});
+
+const adapter = join(import.meta.dirname, "../src/obsidian/example.ts");
+
+tester.run("zpr-prefix outside src/core", zprPrefix, {
+  valid: ['const cls = "zpr-root";'].map((code) => ({
+    code,
+    filename: adapter,
+  })),
+  invalid: ['const cls = "zpr-root zpr:flex";', "el.cls = `zpr:${size}`;"].map(
+    (code) => ({
+      code,
+      filename: adapter,
+      errors: [{ messageId: "outsideCore" }],
+    }),
+  ),
+});
+
+const className = (name: string) => ({
+  code: `const a = <div className="zpr:flex ${name}" />;`,
+  filename: chrome,
+});
+const rawColor = [{ messageId: "rawColor" }];
+
+tester.run("no-raw-color", noRawColor, {
+  valid: [
+    "zpr:bg-(--zpr-mark-color)",
+    "zpr:[scrollbar-gutter:stable]",
+    "zpr:landscape:pr-[max(--spacing(3),var(--zotlit-keyboard-button-width,0px))]",
+    "zpr:data-[phase=red]:text-error",
+    "zpr:bg-[color-mix(in_srgb,currentColor_20%,transparent)]",
+    "zpr:[mask:url(#fade)]",
+    "zpr:transition-[background,color]",
+  ].map(className),
+  invalid: [
+    ...[
+      "zpr:bg-[#fff]",
+      "!zpr:hover:bg-[#fff]/50",
+      "zpr:[color:red]",
+      "zpr:shadow-[0_0_0_1px_red]",
+      "zpr:data-[phase=done]:text-[oklch(0.7_0.1_20)]",
+      "zpr:bg-[rgb(0_0_0/var(--zpr-dim))]",
+      "zpr:text-(--zpr-mark-color,hsl(0_0%_0%))",
+    ].map(className),
+    { code: "el.className = `${base} zpr:bg-[#fff]`;", filename: chrome },
+  ].map((seeded) => ({ ...seeded, errors: rawColor })),
 });
 
 it("each rule states what it rejects in meta.docs.description", () => {

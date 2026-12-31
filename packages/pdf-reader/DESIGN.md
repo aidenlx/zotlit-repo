@@ -187,9 +187,10 @@ The first part that uses Base UI adds the package.
   arrives as a custom property, and a class reads it.
 
 **Held by:** the `--zpr-surface-*` tokens of `src/core/styles/index.css` for
-the four surfaces and their order. The reader has no token for `--text-faint`,
-so a class cannot name it. Review holds the rest. The lint is planned with
-`build(pdf-reader): refuse a raw color in a reader class`.
+the four surfaces and their order; `zotlit-reader/no-raw-color` for a color
+value in the brackets of a class; `zotlit-reader/zpr-prefix` for a `zpr:` class
+outside `src/core/`, which no stylesheet reads. The reader has no token for
+`--text-faint`, so a class cannot name it. Review holds the rest.
 
 ## Layout
 
