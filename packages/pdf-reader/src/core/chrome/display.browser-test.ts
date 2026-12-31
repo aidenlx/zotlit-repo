@@ -234,11 +234,15 @@ async function fits(engine: PdfEngine): Promise<DisplayReport["fits"]> {
       stateWhere(reader, (state) => state.zoom === zoom),
     );
     await within(name, reader.settled());
-    const page = reader.pageAt(0)!.div.getBoundingClientRect();
+    const { div } = reader.pageAt(0)!;
+    const page = div.getBoundingClientRect();
+    const transparentBorder = div.clientTop;
     const { top } = reader.container.getBoundingClientRect();
     const bar = part(reader, "bar").getBoundingClientRect();
     return {
-      inside: page.top >= top && page.bottom <= bar.top,
+      inside:
+        page.top + transparentBorder >= top &&
+        page.bottom - transparentBorder <= bar.top,
       fillsTheRoom: fills(page.height, bar.top - top),
     };
   };
