@@ -293,6 +293,16 @@
   "batch_import_load_failed": "Couldn't load notes from Zotero.",
   "batch_import_confirm_intro": "Import or update {count} notes?",
   "batch_import_confirm_none": "None of these {count} items are notes in Zotero. There is nothing to import.",
+  "batch_import_confirm_up_to_date": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "1 note is up to date. There is nothing to import.",
+        "countPlural=*": "{count} notes are up to date. There is nothing to import."
+      }
+    }
+  ],
   "batch_import_confirm_button": "Import notes",
   "batch_import_group_import": "Import ({count})",
   "batch_import_group_overwrite": "Overwrite ({count})",

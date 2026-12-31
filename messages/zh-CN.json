@@ -429,6 +429,7 @@
   "batch_import_load_failed": "无法从 Zotero 加载笔记。",
   "batch_import_confirm_intro": "导入或更新 {count} 篇笔记？",
   "batch_import_confirm_none": "这 {count} 个条目都不是 Zotero 笔记，因此没有可导入的内容。",
+  "batch_import_confirm_up_to_date": "{count} 篇笔记已是最新，没有可导入的内容。",
   "batch_import_confirm_button": "导入笔记",
   "batch_import_group_import": "导入（{count}）",
   "batch_import_group_overwrite": "覆盖（{count}）",

@@ -424,6 +424,7 @@ const openNoteImportModal = Effect.fnUntraced(function* (
   const ids = Arr.dedupe(itemIDs);
   let runnableActions: ImportAction[] = [];
   let notFoundCount = 0;
+  let upToDateCount = 0;
   let profileChoice: ImportProfileChoice | undefined;
   let profilesEnabled = false;
   const profileCounts = new Map<ProfileSelector, BatchProfileCount>();
@@ -436,6 +437,7 @@ const openNoteImportModal = Effect.fnUntraced(function* (
       profileChoice = yield* prepareImportProfiles(ports, classified.actions);
     runnableActions = classified.actions.filter(needsImport);
     const upToDate = classified.actions.filter((a) => !needsImport(a));
+    upToDateCount = upToDate.length;
     notFoundCount = classified.notFound.length;
     return new FlatManifest({
       tasks: runnableActions.map(actionToTask),
@@ -470,9 +472,11 @@ const openNoteImportModal = Effect.fnUntraced(function* (
         progressLabel: m.batch_import_loading(),
         confirmIntro: ({ actionable, notFound }) =>
           withUnavailableLibraries(
-            actionable === 0
-              ? m.batch_import_confirm_none({ count: notFound })
-              : m.batch_import_confirm_intro({ count: actionable }),
+            actionable > 0
+              ? m.batch_import_confirm_intro({ count: actionable })
+              : upToDateCount > 0
+                ? m.batch_import_confirm_up_to_date({ count: upToDateCount })
+                : m.batch_import_confirm_none({ count: notFound }),
             unavailableLibraries,
           ),
         confirmButton: m.batch_import_confirm_button(),
