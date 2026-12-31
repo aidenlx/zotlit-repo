@@ -217,7 +217,8 @@ export const layerCitekeyReading = Layer.effectDiscard(
         open: (citekey, pane) => {
           bridge.runAndForget(citekeyEditor.openCitekey(citekey, pane));
         },
-        showPopover: (request) => run(citationPopover.show(request)),
+        showPopover: (request) =>
+          bridge.runAndForget(citationPopover.show(request)),
         hoverPreferences: () => hover,
         hoverNotePath: (citekey) =>
           run(citekeyEditor.hoverNotePath(citekey, lookup)),

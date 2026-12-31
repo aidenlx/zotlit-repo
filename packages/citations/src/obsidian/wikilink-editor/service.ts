@@ -56,7 +56,8 @@ export const layerWikilinkEditor = Layer.effectDiscard(
         citationText: (path) => run(citationText.peek(path)),
         open: (citekey, pane) =>
           bridge.runAndForget(citekeyEditor.openCitekey(citekey, pane)),
-        showPopover: (request) => run(citationPopover.show(request)),
+        showPopover: (request) =>
+          bridge.runAndForget(citationPopover.show(request)),
         hoverPreferences: () => display.hover,
         popoverHover: () => display.popoverHover,
         clickIntercepted: () => display.clickIntercepted,

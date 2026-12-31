@@ -83,7 +83,8 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
       workspace: workspaceTrigger(workspace, run),
       open: (citekey, pane) =>
         bridge.runAndForget(editor.openCitekey(citekey, pane)),
-      showPopover: (request) => run(citationPopover.show(request)),
+      showPopover: (request) =>
+        bridge.runAndForget(citationPopover.show(request)),
       hoverPreferences: () => treatment.hover,
       hoverNotePath: (citekey, answer) =>
         run(editor.hoverNotePath(citekey, answer)),
