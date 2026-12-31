@@ -30,7 +30,8 @@ const marks: Readonly<Record<string, string>> = {
   DEL: "~~",
   MARK: "==",
 };
-const inlineHtml = "b, i, s, u, sub, sup, small, span, font";
+const inlineHtml =
+  "abbr, b, bdi, bdo, big, cite, data, dfn, font, i, ins, kbd, q, s, samp, small, span, strike, sub, sup, time, tt, u, var";
 
 function inUrl(text: string) {
   const space = Math.max(text.lastIndexOf(" "), text.lastIndexOf("\n"));
@@ -44,7 +45,11 @@ function delimiters(el: Element, before: string): [string, string] {
     const written = inUrl(before) ? mark.replaceAll("*", "_") : mark;
     return [written, written];
   }
-  if (el.tagName === "BR") return [" ", ""];
+  if (el.tagName === "BR") {
+    // Obsidian writes a newline after the `<br>` of a line break, and none after the tag of a note.
+    const lineBreak = el.nextSibling?.nodeValue?.startsWith("\n");
+    return [lineBreak ? " " : "<br>", ""];
+  }
   if (el.matches(blocks)) return ["\n\n", "\n\n"];
   const tag = el.localName;
   return el.matches(inlineHtml) ? [`<${tag}>`, `</${tag}>`] : ["", ""];

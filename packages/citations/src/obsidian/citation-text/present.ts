@@ -61,15 +61,11 @@ export interface ShownCitation {
   at?: CitationCoordinate;
 }
 
-export function readingKey(
-  { display, keys }: { display: string; keys: readonly { citekey: string }[] },
-  footnote: boolean,
-) {
-  return [
-    footnote ? "note" : "body",
-    normalize(display).replaceAll(MARKUP, ""),
-    ...keys.map(({ citekey }) => citekey),
-  ].join("\n");
+/** The lookup keys of a citation, the exact text before the text without markup. */
+export function readingKeys(display: string, footnote: boolean) {
+  const place = footnote ? "note" : "body";
+  const text = normalize(display);
+  return [`${place}:${text}`, `${place}-plain:${text.replaceAll(MARKUP, "")}`];
 }
 
 export interface DocumentCitations {

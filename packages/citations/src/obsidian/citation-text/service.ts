@@ -44,7 +44,7 @@ import { formatPandocCitation } from "@zotlit/templates/pandoc-citation";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { DocumentCitations, FormattedOccurrence } from "./present.ts";
-import { citationKey, presentedCitationEqual, readingKey } from "./present.ts";
+import { citationKey, presentedCitationEqual, readingKeys } from "./present.ts";
 import { readingSource } from "./reading-source.ts";
 
 import { mapsEqual } from "#core/citation-text/maps-equal.ts";
@@ -437,15 +437,18 @@ export const layerCitationText = (open?: OpenDocuments) =>
         for (const occurrences of formatted.values())
           occurrences.forEach(({ start }, i) => ordinals.set(start, i));
         for (const group of scanned) {
-          const { display, keys } = group;
-          if (display == null) continue;
+          if (group.display == null) continue;
           const source = body.slice(group.start, group.end);
           const ordinal = ordinals.get(group.start);
           if (ordinal === undefined) continue;
-          const key = readingKey({ display, keys }, group.inFootnote === true);
-          const entries = reading.get(key) ?? [];
-          entries.push({ source, ordinal });
-          reading.set(key, entries);
+          for (const key of readingKeys(
+            group.display,
+            group.inFootnote === true,
+          )) {
+            const entries = reading.get(key) ?? [];
+            entries.push({ source, ordinal });
+            reading.set(key, entries);
+          }
         }
         anchorsOf.set(file.path, anchors);
         yield* log("debug", "Document citations read", {

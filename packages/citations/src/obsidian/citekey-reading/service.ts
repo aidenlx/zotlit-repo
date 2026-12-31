@@ -62,7 +62,7 @@ import {
   literalKeyStateOf,
   presentedCitationEqual,
   sectionCoordinates,
-  readingKey,
+  readingKeys,
 } from "#obsidian/citation-text/present.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
@@ -284,11 +284,15 @@ export const layerCitekeyReading = Layer.effectDiscard(
       const counts = new Map<string, number>();
       const resolved = citations.map((citation, index) => {
         if (!rebuilt) return citation;
-        const key = readingKey(citation, citation.footnote);
-        const ordinal = counts.get(key) ?? 0;
-        counts.set(key, ordinal + 1);
-        const choices = text?.value.reading?.get(key);
-        const match = choices?.[ordinal] ?? choices?.[0];
+        const matches = readingKeys(citation.display, citation.footnote).map(
+          (key) => {
+            const ordinal = counts.get(key) ?? 0;
+            counts.set(key, ordinal + 1);
+            const choices = text?.value.reading?.get(key);
+            return choices?.[ordinal] ?? choices?.[0];
+          },
+        );
+        const match = matches[0] ?? matches[1];
         if (!match) return citation;
         const occurrence = text?.value.formatted.get(match.source)?.[
           match.ordinal
