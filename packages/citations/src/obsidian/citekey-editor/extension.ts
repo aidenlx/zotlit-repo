@@ -16,11 +16,12 @@ import type {
 } from "#obsidian/citekey-navigation/index.ts";
 import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 import { syntaxTree, tokenClassNodeProp } from "@codemirror/language";
-import type { EditorState, Extension } from "@codemirror/state";
+import type { EditorState, Extension, Range } from "@codemirror/state";
 import {
   ChangeSet,
   StateField,
   Prec,
+  RangeSet,
   RangeSetBuilder,
   StateEffect,
 } from "@codemirror/state";
@@ -61,6 +62,7 @@ import {
   marksOutside,
   stateCitekeyMarks,
 } from "./decorate.ts";
+import { htmlCitations } from "./html-widget.ts";
 
 import { EditorLookup } from "#obsidian/citation-index/editor-lookup.ts";
 import {
@@ -180,7 +182,7 @@ const multiline = StateField.define<DecorationSet>({
       if (effect.is(multilineChanged)) return effect.value;
     return value.map(tr.changes);
   },
-  provide: (field) => EditorView.decorations.from(field),
+  provide: (field) => Prec.high(EditorView.decorations.from(field)),
 });
 
 export const pendingScans = new WeakMap<EditorView, Promise<void>>();
@@ -262,12 +264,6 @@ export function citekeyEditorExtension(
             this.#changes = this.#changes.compose(update.changes);
           this.#request(update.view);
         }
-        if (
-          update.transactions.some((tr) =>
-            tr.effects.some((e) => e.is(multilineChanged)),
-          )
-        )
-          return;
         const tree = syntaxTree(update.state);
         if (
           tree.length < update.view.viewport.to ||
@@ -286,6 +282,8 @@ export function citekeyEditorExtension(
           update.selectionSet ||
           update.focusChanged ||
           tree !== syntaxTree(update.startState) ||
+          update.state.facet(EditorView.decorations) !==
+            update.startState.facet(EditorView.decorations) ||
           livePreviewOf(update.state) !== livePreviewOf(update.startState) ||
           update.transactions.some((tr) =>
             tr.effects.some(
@@ -522,7 +520,7 @@ export function citekeyEditorExtension(
         this.decorations = built.marks;
         this.widgets = built.widgets;
         const revision = ++this.#multilineRevision;
-        if (built.multiline.size > 0 || view.state.field(multiline).size > 0) {
+        if (!RangeSet.eq([view.state.field(multiline)], [built.multiline])) {
           const { doc } = view.state;
           queueMicrotask(() => {
             if (
@@ -769,7 +767,17 @@ function buildDecorations(
     );
   const replaced: CitationRange[] = [];
   const placed: PlacedDecoration[] = [];
+  let html: Range<Decoration>[] = [];
   if (edited !== null) {
+    const widgetOf = (citation: CitationRange) =>
+      citationWidget({
+        citation,
+        start: citation.start,
+        edited,
+        handlers,
+        footnote: statesFootnoteTreatment(state, citation.start, citation.end),
+      });
+    html = htmlCitations(view, state.field(citationGroups), widgetOf);
     for (const citation of groups) {
       for (const { citekey } of citation.keys) {
         visibleCitekeys.add(citekey);
@@ -777,13 +785,7 @@ function buildDecorations(
       const from = citation.start;
       const to = citation.end;
       if (overlapsSelection(selection, from, to)) continue;
-      const widget = citationWidget({
-        citation,
-        start: from,
-        edited,
-        handlers,
-        footnote: statesFootnoteTreatment(state, from, to),
-      });
+      const widget = widgetOf(citation);
       if (widget === null) continue;
       replaced.push(citation);
       placed.push({
@@ -822,7 +824,7 @@ function buildDecorations(
   return {
     marks: marks.finish(),
     widgets: widgets.finish(),
-    multiline: multi.finish(),
+    multiline: multi.finish().update({ add: html, sort: true }),
     citekeys: [...visibleCitekeys],
   };
 }

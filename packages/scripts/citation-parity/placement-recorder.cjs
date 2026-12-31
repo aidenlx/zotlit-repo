@@ -1,5 +1,5 @@
-// An Obsidian plugin that records each element which Obsidian gives to a Markdown post-processor, on each surface.
-// `placement-record.mjs` installs it in the vault of a walk. ZotLit is off while it records, because ZotLit formats some elements at once.
+// An Obsidian plugin that records each element which Obsidian gives to a Markdown post-processor on each surface, and the HTML widgets of Live Preview.
+// `placement-record.mjs` installs this plugin in the vault of a walk. ZotLit is off while it records, because ZotLit formats some elements at once.
 const {
   Component,
   MarkdownRenderer,
@@ -80,9 +80,34 @@ module.exports = class PlacementRecorder extends Plugin {
     return this.app.vault.create(path, text);
   }
 
-  async surfaces(name, { note, widgets }) {
+  async htmlWidgets(file) {
+    await this.editing.openFile(file, {
+      active: true,
+      state: { mode: "source", source: false },
+    });
+    const { cm } = this.editing.view.editor;
+    let found = [];
+    for (let turn = 0, quiet = 0; turn < 300 && quiet < 12; turn++) {
+      await wait(16);
+      const now = [...cm.contentDOM.querySelectorAll(".cm-html-embed")];
+      quiet = now.length > 0 && now.length === found.length ? quiet + 1 : 0;
+      found = now;
+    }
+    return found.map((el) => {
+      const after = [...el.parentNode.childNodes].indexOf(el) + 1;
+      return {
+        ...this.element(el),
+        parents: [],
+        section: null,
+        range: [cm.posAtDOM(el), cm.posAtDOM(el.parentNode, after)],
+      };
+    });
+  }
+
+  async surfaces(name, { note, widgets, editorOnly }) {
     this.note = note;
     const file = await this.file(name, note);
+    if (editorOnly) return { editor: await this.htmlWidgets(file) };
     const host = await this.file(`${name}-host`, `Start.\n\n![[${name}]]\n`);
     this.path = file.path;
     const found = {};
@@ -130,7 +155,7 @@ module.exports = class PlacementRecorder extends Plugin {
     return found;
   }
 
-  /** Records `[name, { note, widgets }]` pairs; `done` counts them and `failure` holds the first error. */
+  /** Records `[name, { note, widgets, editorOnly }]` pairs; `done` counts them and `failure` holds the first error. */
   run(notes) {
     this.done = 0;
     this.failure = null;

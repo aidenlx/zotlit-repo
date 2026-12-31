@@ -17,6 +17,7 @@ export type PlacementSurface =
   | "embed"
   | "pdf"
   | "live"
+  | "editor"
   | "workbench";
 
 export interface PlacementCase {
@@ -37,6 +38,8 @@ export interface PlacementElement {
   readonly parents: readonly string[];
   /** The first and last line that `getSectionInfo` gave, or null when it gave none. */
   readonly section: readonly [from: number, to: number] | null;
+  /** The range in the note of an HTML widget of the editor in Live Preview. The other surfaces have none. */
+  readonly range?: readonly [from: number, to: number];
   /** The text of the same element when the note has the label of each citation in its place. */
   readonly expected: string;
 }

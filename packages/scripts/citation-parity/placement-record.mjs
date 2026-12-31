@@ -57,10 +57,13 @@ const found = {};
 for (let turn = 0; turn < 4 && elements.size < cases.length; turn++) {
   const notes = cases.flatMap((entry, i) => {
     if (elements.has(i)) return [];
-    const widgets = /^(?:table|callout)/.test(entry.container);
+    const shape = {
+      widgets: /^(?:table|callout)/.test(entry.container),
+      editorOnly: entry.container.startsWith("editor-"),
+    };
     return [
-      [`note-${i}`, { note: entry.note, widgets }],
-      [`label-${i}`, { note: withLabels(entry, cited[i]), widgets }],
+      [`note-${i}`, { note: entry.note, ...shape }],
+      [`label-${i}`, { note: withLabels(entry, cited[i]), ...shape }],
     ];
   });
   Object.assign(found, await recordNotes(notes));
