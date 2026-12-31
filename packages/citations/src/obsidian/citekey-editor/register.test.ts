@@ -37,8 +37,6 @@ const openExtension = Effect.fnUntraced(function* (
     },
   });
   const workspace = new MemoryWorkspace();
-  workspace.openMarkdownEditor("note.md");
-  workspace.openMarkdownEditor("other.md");
   const text = testEvent<CitationTextEvent>();
   const lookup = testEvent<CitationLookupState>();
   const scopeResult = yield* Scope.Scope;

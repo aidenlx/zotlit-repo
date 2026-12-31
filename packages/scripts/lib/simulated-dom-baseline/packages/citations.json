@@ -14,6 +14,7 @@
     "packages/citations/src/obsidian/citekey-reading/placement-corpus.test.ts": 1,
     "packages/citations/src/obsidian/citekey-reading/render.test.ts": 35,
     "packages/citations/src/obsidian/citekey-reading/service.test.ts": 37,
+    "packages/citations/src/obsidian/editor-redraw.test.ts": 2,
     "packages/citations/src/obsidian/graph-citations/actions.test.ts": 2,
     "packages/citations/src/obsidian/graph-citations/groups.test.ts": 2,
     "packages/citations/src/obsidian/graph-citations/node-color.test.ts": 4,

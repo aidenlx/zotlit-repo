@@ -2,7 +2,6 @@ import type { CitationLookupState } from "#obsidian/citation-index/lookup-servic
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Layer, Scope, Stream } from "effect";
-import { TFile } from "obsidian";
 import { describe, expect } from "vitest";
 
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
@@ -12,7 +11,6 @@ import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import type { NoteIndexChange } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
 import { layerWikilinkEditor } from "./service.ts";
 
@@ -33,9 +31,6 @@ const openEditor = Effect.fnUntraced(function* (
     },
   });
   const workspace = new MemoryWorkspace();
-  workspace.openMarkdownEditor("note.md");
-  workspace.openMarkdownEditor("other.md");
-  const notes = testEvent<NoteIndexChange>();
   const text = testEvent<CitationTextEvent>();
   const lookup = testEvent<CitationLookupState>();
   const scopeResult = yield* Scope.Scope;
@@ -48,7 +43,7 @@ const openEditor = Effect.fnUntraced(function* (
           layerWorkspaceFrom(workspace),
           settings.layer,
           Layer.mock(MetadataCache, {}),
-          Layer.mock(NoteIndex, { changes: notes.stream }),
+          Layer.mock(NoteIndex, { changes: Stream.empty }),
           Layer.mock(CitekeyEditor, {}),
           Layer.mock(CitationText, { events: text.stream }),
           Layer.mock(CitationLookup, {
@@ -65,7 +60,6 @@ const openEditor = Effect.fnUntraced(function* (
     settings,
     registered: () => extensions.at(-1)!,
     workspace,
-    notes,
     text,
     lookup,
     unload: Scope.close(scope, Exit.void),
@@ -89,20 +83,5 @@ describe("WikilinkEditor registration", () => {
         expect(h.registered()).toEqual([]);
         expect(h.workspace.reconfigures).toBe(2);
       }),
-  );
-});
-
-describe("WikilinkEditor redraw", () => {
-  it.effect("redraws every open editor when a Literature Note changes", () =>
-    Effect.gen(function* () {
-      const h = yield* openEditor();
-
-      h.notes.emit({
-        type: "changed",
-        file: Object.assign(new TFile(), { path: "Doe 2024.md" }),
-      });
-
-      expect(h.workspace.dispatched).toEqual(["note.md", "other.md"]);
-    }),
   );
 });
