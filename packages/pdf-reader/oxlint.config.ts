@@ -6,6 +6,7 @@ import baseConfig, {
   nodeAllowed,
   baseImports,
 } from "@zotlit/config/oxlint";
+import { readerWriting } from "@zotlit/config/oxlint-package-writing";
 import {
   noticePath,
   obsidianGuidelines,
@@ -86,6 +87,7 @@ const coreImports = restrictImports(readerImports, {
 
 export default defineConfig({
   extends: [baseConfig],
+  settings: { zotlit: readerWriting },
   jsPlugins: [
     jsPlugin("oxlint-plugin-obsidian.ts"),
     jsPlugin("oxlint-plugin-obsidian-css.ts"),
@@ -142,7 +144,7 @@ export default defineConfig({
     {
       files: ["src/core/**/*.tsx"],
       rules: {
-        "zotlit-css/no-obsidian-class": ["error", { reader: true }],
+        "zotlit-css/no-obsidian-class": "error",
         "zotlit-css/no-setting-in-react": "error",
       },
     },

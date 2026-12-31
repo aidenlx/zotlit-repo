@@ -2,6 +2,8 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
+import { loadOxlintConfig } from "./oxlint-configs.ts";
+import { writingOf } from "./oxlint-package-writing.ts";
 import {
   annotationDesign,
   containerName,
@@ -55,6 +57,15 @@ tester.run("annotation-view", annotationDesign, {
   ),
 });
 
+const reader = {
+  zotlit: writingOf(
+    await loadOxlintConfig("packages/pdf-reader/oxlint.config.ts"),
+  ),
+};
+const headless = {
+  zotlit: writingOf(await loadOxlintConfig("packages/ui/oxlint.config.ts")),
+};
+
 tester.run("tooltip-attrs", tooltipAttrs, {
   valid: [
     "<button {...tooltipAttrs(label)} />",
@@ -84,6 +95,21 @@ tester.run("tooltip-attrs", tooltipAttrs, {
       errors: [{ messageId: "dom" }],
     },
     { code: "el.setAttrs({ title: label })", errors: [{ messageId: "dom" }] },
+    {
+      code: "<div title={label} />",
+      settings: reader,
+      errors: [{ message: /^Write aria-label instead/ }],
+    },
+    {
+      code: 'el.setAttribute("title", label)',
+      settings: reader,
+      errors: [{ message: /^Set aria-label instead/ }],
+    },
+    {
+      code: "<div title={label} />",
+      settings: headless,
+      errors: [{ message: /^Take aria-label from the props of the part/ }],
+    },
   ],
 });
 

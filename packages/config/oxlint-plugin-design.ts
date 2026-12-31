@@ -6,6 +6,8 @@ import postcss from "postcss";
 
 import { regex } from "@zotlit/config/regex";
 
+import { writingOf } from "./oxlint-package-writing.ts";
+
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
 type Attribute = Parameters<NonNullable<Visitor["JSXAttribute"]>>[0];
@@ -272,11 +274,12 @@ export const tooltipAttrs: Rule = {
     },
     schema: [],
     messages: {
-      jsx: "Spread tooltipAttrs(text) from @zotlit/obsidian-kit/utils.ts instead of a title attribute: Obsidian shows its tooltip from aria-label, and a title adds the browser's own tooltip beside it.",
-      dom: "Call setTooltip(el, text) from obsidian instead of setting a title attribute: Obsidian shows its tooltip from aria-label, and a title adds the browser's own tooltip beside it.",
+      jsx: "{{insteadOfJsxTitle}} instead of a title attribute: Obsidian shows its tooltip from aria-label, and a title adds the browser's own tooltip beside it.",
+      dom: "{{insteadOfDomTitle}} instead of setting a title attribute: Obsidian shows its tooltip from aria-label, and a title adds the browser's own tooltip beside it.",
     },
   },
   create(context) {
+    const { insteadOfJsxTitle, insteadOfDomTitle } = writingOf(context);
     return {
       JSXAttribute(node) {
         if (
@@ -284,14 +287,22 @@ export const tooltipAttrs: Rule = {
           node.name.name === "title" &&
           isIntrinsic(node.parent)
         )
-          context.report({ node, messageId: "jsx" });
+          context.report({
+            node,
+            messageId: "jsx",
+            data: { insteadOfJsxTitle },
+          });
       },
       JSXSpreadAttribute(node) {
         if (
           isIntrinsic(node.parent) &&
           objectKeys(context, node.argument).has("title")
         )
-          context.report({ node, messageId: "jsx" });
+          context.report({
+            node,
+            messageId: "jsx",
+            data: { insteadOfJsxTitle },
+          });
       },
       CallExpression(node) {
         const name = memberName(node.callee);
@@ -301,9 +312,17 @@ export const tooltipAttrs: Rule = {
           node.callee.type === "MemberExpression" &&
           staticString(context, node.arguments[0])?.toLowerCase() === "title"
         )
-          context.report({ node, messageId: "dom" });
+          context.report({
+            node,
+            messageId: "dom",
+            data: { insteadOfDomTitle },
+          });
         if (attributeObjects(context, node).some((keys) => keys.has("title")))
-          context.report({ node, messageId: "dom" });
+          context.report({
+            node,
+            messageId: "dom",
+            data: { insteadOfDomTitle },
+          });
       },
     };
   },
