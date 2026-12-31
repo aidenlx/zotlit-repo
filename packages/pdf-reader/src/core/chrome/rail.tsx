@@ -1,6 +1,7 @@
+/** @jsxImportSource preact */
+
 import type { JSX } from "preact";
 
-/** @jsxImportSource preact */
 import type { ShellPlace } from "./places.tsx";
 import { buttonsAt, openAt } from "./places.tsx";
 
