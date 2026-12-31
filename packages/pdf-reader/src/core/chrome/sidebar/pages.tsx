@@ -68,8 +68,8 @@ function Thumbnail(props: {
     actions.showMenu({ kind: "thumbnail", pageIndex }, at);
   return (
     <div ref={cell} className="zpr:flex zpr:flex-col zpr:items-center">
-      <a
-        href={`#page=${pageIndex + 1}`}
+      <button
+        type="button"
         tabIndex={props.reached ? 0 : -1}
         data-index={pageIndex}
         data-zpr-control=""
@@ -78,11 +78,8 @@ function Thumbnail(props: {
         data-active={current ? "" : undefined}
         aria-label={name}
         aria-current={current ? "page" : undefined}
-        className="zpr:group zpr:relative zpr:w-full zpr:no-underline zpr:focus-visible:outline-2 zpr:focus-visible:outline-offset-2 zpr:focus-visible:outline-accent"
-        onClick={(event) => {
-          event.preventDefault();
-          actions.goToPage(pageIndex);
-        }}
+        className="zpr:group zpr:relative zpr:block zpr:w-full zpr:focus-visible:outline-2 zpr:focus-visible:outline-offset-2 zpr:focus-visible:outline-accent"
+        onClick={() => actions.goToPage(pageIndex)}
         onContextMenu={(event) => {
           event.preventDefault();
           menu(event);
@@ -106,7 +103,7 @@ function Thumbnail(props: {
               />
             )),
           )}
-      </a>
+      </button>
       <div
         data-active={current ? "" : undefined}
         className="zpr:flex zpr:min-h-8 zpr:items-center zpr:justify-center zpr:text-xs zpr:text-muted zpr:finger:min-h-11 zpr:data-active:text-foreground"
@@ -127,7 +124,7 @@ function Thumbnail(props: {
 }
 
 export function Pages(props: { readonly nameId: string }): JSX.Element {
-  const { state, labels, document, contributed, actions } = useChrome();
+  const { state, labels, document, contributed } = useChrome();
   const { pageCount, pageIndex, showPageLabels } = useAtomValue(state);
   const pageLabels = useAtomValue(labels);
   const current = useAtomValue(document);
@@ -139,26 +136,23 @@ export function Pages(props: { readonly nameId: string }): JSX.Element {
   useEffect(() => setReached(null), [pageIndex]);
   const onKeyDown = (event: KeyboardEvent) => {
     const { target, key, ctrlKey, metaKey, altKey } = event;
-    const link = (target as Element).closest<HTMLElement>("a[data-index]");
-    if (!link || ctrlKey || metaKey || altKey) return;
-    const at = Number(link.dataset.index);
+    const page = (target as Element).closest<HTMLElement>("[data-index]");
+    if (!page || ctrlKey || metaKey || altKey) return;
     const grid = event.currentTarget as HTMLElement;
     const { direction, gridTemplateColumns } = getComputedStyle(grid);
     const to = gridMove(pageCount, {
-      at,
+      at: Number(page.dataset.index),
       columns: gridTemplateColumns.split(" ").length,
       key,
       rtl: direction === "rtl",
     });
-    if (key === " ") actions.goToPage(at);
-    else if (to !== null) {
-      setReached(to);
-      const next = grid.querySelector<HTMLElement>(`a[data-index="${to}"]`)!;
-      next.focus({ preventScroll: true });
-      keepInSight(root!, next);
-    } else return;
+    if (to === null) return;
     event.preventDefault();
     event.stopPropagation();
+    setReached(to);
+    const next = grid.querySelector<HTMLElement>(`[data-index="${to}"]`)!;
+    next.focus({ preventScroll: true });
+    keepInSight(root!, next);
   };
   return (
     <div

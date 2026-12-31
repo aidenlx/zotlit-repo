@@ -383,7 +383,8 @@ function pressed(state: ShellState, event: ReaderEvent): ShellState {
         : state;
     case "open-list":
       if (!isOffered(state) || hasList(state)) return state;
-      if (isSmall(state)) return { ...makeRoom(state, "list"), panel: "list" };
+      if (isSmall(state))
+        return { ...makeRoom(state, "list"), panel: "list", kept: state.pin };
       return showList(isBeside(state) ? state : makeRoom(state, "list"));
     case "press-obsidian":
       return isPhone(state) && isOffered(state)

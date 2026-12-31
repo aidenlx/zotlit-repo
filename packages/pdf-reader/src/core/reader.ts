@@ -35,6 +35,7 @@ import type {
   ScaleEvent,
 } from "#/core/viewer/viewer.ts";
 import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
 
 import { composing } from "@zotlit/ui/ime.ts";
 
@@ -242,6 +243,8 @@ class Reader<H> {
   #listKept: boolean;
   /** The last one is asked first. */
   readonly #escapes: (() => boolean)[] = [];
+  /** One thumbnail at a time: a drawing decodes each picture of its page at its full size. */
+  readonly #drawing = Semaphore.makeUnsafe(1);
   /** The entries whose places the reader asked for. */
   #placed: unknown = null;
   #disposed = false;
@@ -1233,7 +1236,7 @@ class Reader<H> {
     const { signal, theme } = options;
     const held = this.#lifetime.current;
     if (!held) return Promise.resolve(null);
-    const render = Effect.gen(function* () {
+    const render = Effect.gen({ self: this }, function* () {
       const page = yield* Effect.promise(() =>
         held.lease.document.page(pageIndex),
       );
@@ -1256,16 +1259,24 @@ class Reader<H> {
         viewport,
         invert,
         ...(background === null ? {} : { background }),
-      });
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            const view = this.#pages.view(pageIndex);
+            if (!view || !hasStarted(view)) page.cleanup();
+          }),
+        ),
+      );
       canvas.width = drawn.width;
       canvas.height = drawn.height;
       canvas.getContext("2d")!.drawImage(drawn, 0, 0);
+      drawn.width = 0;
       return {
         ratio: natural.width / natural.height,
         toBox: (rect: PdfRect) => boxIn(natural, rect),
       };
     });
-    return joinIn(held.scope, render, { signal });
+    return joinIn(held.scope, this.#drawing.withPermit(render), { signal });
   }
 
   #observeResize(): void {

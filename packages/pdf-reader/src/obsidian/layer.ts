@@ -25,7 +25,6 @@ import type {
 } from "@zotlit/reader-api";
 
 import { makeFrontFirst } from "#/obsidian/front-first.ts";
-import { addListButtonPlace } from "#/obsidian/list-button-place.ts";
 import { vaultSource } from "#/obsidian/source.ts";
 
 export interface ObsidianHostContext {
@@ -196,10 +195,12 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
   const sourceOf = (file: TFile): WatchedSource =>
     vaultSource(options.app, file, options.rangeProbe ?? file.path);
   const loadMounts = async (): Promise<ReaderMounts> => {
-    const [{ mountExtensible }, { obsidianHost }] = await Promise.all([
-      import("#/core/reader.ts"),
-      import("#/obsidian/host.ts"),
-    ]);
+    const [{ mountExtensible }, { obsidianHost }, { addListButtonPlace }] =
+      await Promise.all([
+        import("#/core/reader.ts"),
+        import("#/obsidian/host.ts"),
+        import("#/obsidian/list-button-place.ts"),
+      ]);
     return {
       mount: (request) => {
         if (unloading) return null;

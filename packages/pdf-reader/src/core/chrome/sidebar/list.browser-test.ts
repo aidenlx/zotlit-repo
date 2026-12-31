@@ -1,5 +1,6 @@
 import type { ContentNode } from "#/core/extensions/contribution.ts";
 import type { PdfEngine, PdfReader } from "#/core/index.ts";
+import type { PDFPageProxy } from "#/pdfjs.ts";
 import type { Mounted } from "#test/reader.ts";
 
 import { oneOfEach } from "#test/contributions.ts";
@@ -63,7 +64,11 @@ export interface ListReport {
     readonly count: number;
     readonly paintedAtTheTop: readonly number[];
     readonly paintedAtTheEnd: readonly number[];
-    readonly heldAtTheEnd: readonly number[];
+    /** Of the pictures that showed at the top, once the list is at its end. */
+    readonly widthsOfTheFirst: readonly number[];
+    /** The pages of which pdf.js holds the decoded content at the end. */
+    readonly heldPages: readonly number[];
+    readonly drawnAtOnce: number;
     readonly byKeys: {
       readonly focus: string | null;
       readonly pageIndex: number;
@@ -203,7 +208,7 @@ function mountAt(
 
 async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
   const header = document.createElement("div");
-  header.style.cssText = "position: fixed; inset: auto 0 0 auto;";
+  header.style.cssText = "position: absolute; inset: auto 0 0 auto;";
   document.body.append(header);
   using mounted = mountAt(engine, "width: 1100px; height: 560px;", {
     listButtonPlace: header,
@@ -323,18 +328,42 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
   };
 }
 
+/** How many drawings of small pages ran at the same time. */
+function countDrawings(pages: readonly PDFPageProxy[]): () => number {
+  let now = 0;
+  let most = 0;
+  for (const page of pages) {
+    const render = page.render.bind(page);
+    page.render = (parameters) => {
+      const task = render(parameters);
+      if (parameters.viewport.width > 250 * devicePixelRatio) return task;
+      most = Math.max(most, ++now);
+      const done = () => now--;
+      task.promise.then(done, done);
+      return task;
+    };
+  }
+  return () => most;
+}
+
 async function pages(engine: PdfEngine): Promise<ListReport["pages"]> {
   using mounted = mountAt(engine, "width: 760px; height: 420px;");
   const reader = await ready(mounted);
+  const { proxy } = reader.document.get()!;
+  const pdfPages = await Promise.all(
+    Array.from({ length: proxy.numPages }, (_, at) => proxy.getPage(at + 1)),
+  );
+  const drawnAtOnce = countDrawings(pdfPages);
   reader.set({
     sidebar: { open: true, panel: "thumbnails", width: 200, place: "beside" },
   });
   const list = await shownPart(reader.root, "thumbnails");
   await shownPart(list, "thumbnail");
   const canvases = () => [...list.querySelectorAll("canvas")];
-  const numbers = (test: (canvas: HTMLCanvasElement) => boolean) =>
-    canvases().flatMap((canvas, index) => (test(canvas) ? [index] : []));
-  const painted = () => numbers((canvas) => canvas.dataset.painted === "");
+  const painted = () =>
+    canvases().flatMap(({ dataset }, index) =>
+      dataset.painted === "" ? [index] : [],
+    );
   const settledAt = async (index: number) => {
     let last = "";
     let same = 0;
@@ -349,7 +378,12 @@ async function pages(engine: PdfEngine): Promise<ListReport["pages"]> {
   const paintedAtTheTop = await settledAt(0);
   list.scrollTop = list.scrollHeight;
   const paintedAtTheEnd = await settledAt(canvases().length - 1);
-  const heldAtTheEnd = numbers((canvas) => canvas.width > 0);
+  const widthsOfTheFirst = paintedAtTheTop.map(
+    (index) => canvases()[index]!.width,
+  );
+  const heldPages = pdfPages.flatMap(({ _intentStates }, index) =>
+    _intentStates.size > 0 ? [index] : [],
+  );
   list.scrollTop = 0;
   await settledAt(0);
   const first = partsIn(list, "thumbnail")[0]!;
@@ -358,7 +392,7 @@ async function pages(engine: PdfEngine): Promise<ListReport["pages"]> {
   press(partsIn(list, "thumbnail")[1]!, "ArrowDown");
   const third = partsIn(list, "thumbnail")[2]!;
   const { pageNumber } = (document.activeElement as HTMLElement).dataset;
-  press(third, " ");
+  third.click();
   const { pageIndex } = await within(
     "page 3",
     stateWhere(reader, (state) => state.pageIndex === 2),
@@ -367,7 +401,9 @@ async function pages(engine: PdfEngine): Promise<ListReport["pages"]> {
     count: canvases().length,
     paintedAtTheTop,
     paintedAtTheEnd,
-    heldAtTheEnd,
+    widthsOfTheFirst,
+    heldPages,
+    drawnAtOnce: drawnAtOnce(),
     byKeys: { focus: pageNumber ?? null, pageIndex },
   };
 }

@@ -54,6 +54,7 @@ AllFaults == {
   "jump-ends-the-wish",        \* a pinned list does not come back with the room after a jump from it
   "closed-list-waits",         \* wide: a list that the person closed comes back with the room
   "closed-sheet-waits",        \* small: the same for the sheet
+  "sheet-is-no-wish",          \* small: the sheet that the person opened is no wish for the list, so a jump from it leaves none
   "hidden-list-stays-away",    \* wide: a list that went for want of room does not come back with the room
   "need-is-not-told",          \* the line "needs you" never shows
   "coming-back-closes",        \* the tab in front again closes what was open
@@ -105,7 +106,7 @@ TypeOK ==
        passage : {"none", "looking", "told"},                   \* the line of a link to a passage
        sidebar : {"closed", "docked", "floating"},              \* the list of the wide form
        pin     : BOOLEAN,                                       \* the list stands beside the paper when there is room
-       kept    : BOOLEAN,                                       \* the pinned list of the wide form is open, or went for want of room or for a jump and comes back with the room
+       kept    : BOOLEAN,                                       \* the pinned list is open, or went for want of room or for a jump and comes back with the room
        chosen  : BOOLEAN,                                       \* a mark is chosen in the list, with no card
        sel     : BOOLEAN,                                       \* words are chosen
        back    : {"none", "near", "far"},                       \* a link was followed: Back stands beside the target, or not
@@ -305,7 +306,7 @@ PressTools ==
 PressToolAgain == Here /\ s.tool # "off" /\ s' = [s EXCEPT !.tool = IF @ = "on" THEN "panel" ELSE "on"]
 OpenList ==
   /\ Offered /\ "list" \notin Things(s)
-  /\ s' = CASE Small(s) -> [MakeRoom(s, "list") EXCEPT !.panel = "list"]
+  /\ s' = CASE Small(s) -> [MakeRoom(s, "list") EXCEPT !.panel = "list", !.kept = IF Has("sheet-is-no-wish") THEN @ ELSE s.pin]
             [] Beside(s) \/ Has("list-over-others") -> ShowList(s)
             [] OTHER -> ShowList(MakeRoom(s, "list"))
 PressObsidian == Phone(s) /\ Offered /\ s' = [s EXCEPT !.bar = "away", !.host = FALSE]
@@ -600,6 +601,8 @@ ClosedStaysClosed ==
               /\ ~(CloseList \/ Escape \/ TapPaper \/ TapMark)
               /\ Went \/ LinkArrives \/ PassageFound
          /\ ~s.kept /\ s'.kept => is ]_s
+\* Who opened the list wants it, on each form: a person who never chose a place gets it beside the paper when there is room. Principle 17.
+ListIsWished == "list" \in Things(s) => s.kept = s.pin
 \* Who jumps from the pinned list used it, and did not close it. Principle 17.
 JumpKeepsTheList == [][s.kept /\ (GoFromList \/ ChooseRow) => s'.kept]_s
 \* The pinned list comes back with the room, and stays when the paper goes to another place. Principle 17.

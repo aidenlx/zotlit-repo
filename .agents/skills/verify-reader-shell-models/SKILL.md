@@ -34,7 +34,7 @@ A researcher reads a PDF on a phone, in a narrow pane or in a wide pane. The ste
 | PressedLinkNeverWaits, GoingEndsTheLanding | A link that I press in a note opens at once. When I go elsewhere before its passage is found, I stay there. |
 | AnswerClosesNothing | An answer that comes late closes nothing. |
 | FormKeepsTheWork, FormKeepsWhatIsOpen | A turn of the phone or another width of the pane keeps what I have open. The bar of a small form has one place, so of several things it keeps the first. |
-| ClosedStaysClosed, PinnedListReturns, JumpKeepsTheList, DockedListStays, ListFloatsOnRequest | A list that I closed stays closed. A pinned list goes when it has no room and comes back with the room, also when I jumped from it in the meantime. Beside the paper it stays when I jump. A list covers the paper only when I open it there. |
+| ClosedStaysClosed, ListIsWished, PinnedListReturns, JumpKeepsTheList, DockedListStays, ListFloatsOnRequest | A list that I closed stays closed. A pinned list goes when it has no room and comes back with the room, also when I opened it as a sheet, and when I jumped from it in the meantime. Beside the paper it stays when I jump. A list covers the paper only when I open it there. |
 | TabKeepsWhatIsOpen | Another tab in front, and the way back, change nothing here. |
 
 ## Covered code

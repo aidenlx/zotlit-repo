@@ -14,6 +14,7 @@ const trial = async () => {
     entry: resolve(import.meta.dirname, "list.browser-test.ts"),
     name: "pdfReaderListTrial",
     marker: "PDF_READER_LIST_RESULT",
+    focused: true,
     plugins: [binaryAssets],
     alias: readerAlias,
     timeoutMs: 120_000,
@@ -61,15 +62,18 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
-  "draws the pictures of the pages near the part in sight, releases the others, and walks the pages by keys",
+  "draws the pictures of the pages near the part in sight one at a time, releases the others and what was decoded for each, and walks the pages by keys",
   async () => {
     const { pages } = await trial();
-    expect(pages.count).toBe(6);
+    expect(pages.count).toBe(8);
     expect(pages.paintedAtTheTop).toContain(0);
-    expect(pages.paintedAtTheTop).not.toContain(5);
-    expect(pages.paintedAtTheEnd).toContain(5);
+    expect(pages.paintedAtTheTop).not.toContain(7);
+    expect(pages.paintedAtTheEnd).toContain(7);
     expect(pages.paintedAtTheEnd).not.toContain(0);
-    expect(pages.heldAtTheEnd).toEqual(pages.paintedAtTheEnd);
+    expect(new Set(pages.widthsOfTheFirst)).toEqual(new Set([0]));
+    expect(pages.heldPages).toContain(0);
+    expect(pages.heldPages).not.toContain(7);
+    expect(pages.drawnAtOnce).toBe(1);
     expect(pages.byKeys).toEqual({ focus: "3", pageIndex: 2 });
   },
   150_000,

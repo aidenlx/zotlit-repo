@@ -1781,7 +1781,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       await open();
 
       await walk.click(vaultId, { role: "button", name: "Show PDF sidebar" });
-      await walk.click(vaultId, { role: "link", name: "Page 1" });
+      await walk.click(vaultId, { role: "button", name: "Page 1" });
       await pageReached(1);
       const link = await obRun(vaultId, async ({ page }) => {
         const menu = await page.menu("the menu of the page", () =>
@@ -1797,7 +1797,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         );
       });
       expect(link).toBe("[[chrome.pdf#page=2|chrome, page 2]]");
-      await walk.click(vaultId, { role: "link", name: "Page 2" });
+      await walk.click(vaultId, { role: "button", name: "Page 2" });
       await pageReached(2);
       await walk.click(vaultId, { role: "tab", name: "Contents" });
       await walk.click(vaultId, {

@@ -62,6 +62,13 @@ it("links a PDF of the vault by its file, and a PDF outside the vault only by th
   }
 });
 
+it("finds words in a text as the other searches of ZotLit do", async () => {
+  const find = await hostOf({ file: new TFile() }).findWords();
+  expect(find("Café and Łódź", "cafe")).toEqual([[0, 4]]);
+  expect(find("Café and Łódź", "lodz")).toEqual([[9, 13]]);
+  expect(find("Methods", "results")).toEqual([]);
+});
+
 it("tells what covers the lower edge of a phone, a tablet and a desktop, and holds one step of Back on a phone", async () => {
   const entry = resolve(import.meta.dirname, "__fixtures__/host.browser.ts");
   const report = (await runInElectron({
