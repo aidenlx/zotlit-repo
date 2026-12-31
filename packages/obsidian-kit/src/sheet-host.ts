@@ -10,6 +10,8 @@ import type {
 import { dragOffset, releaseVelocity, settle } from "@zotlit/ui/sheet-drag.ts";
 
 import { BackStep } from "./back-step.ts";
+import { keyboardHeight } from "./keyboard-height.ts";
+import { observeResize } from "./observe-resize.ts";
 import { pointerDrag } from "./pointer-drag.ts";
 
 export function holdFocusAndKeys(
@@ -59,6 +61,16 @@ export function hideNavbar(app: App): () => void {
     returned.disconnect();
     bar.show();
   };
+}
+
+/** The window keeps its height under the keyboard, so the browser leaves a focused field behind it. The padding of `scroller` holds the room of the keyboard. */
+export function keepFocusAboveKeyboard(scroller: HTMLElement): () => void {
+  const size = observeResize(scroller, [scroller], () => {
+    const { activeElement } = scroller.doc;
+    if (keyboardHeight(scroller.doc) > 0 && scroller.contains(activeElement))
+      activeElement?.scrollIntoView({ block: "nearest" });
+  });
+  return () => size[Symbol.dispose]();
 }
 
 export interface SheetDrag {

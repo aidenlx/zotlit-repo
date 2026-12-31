@@ -9,10 +9,21 @@ body {
 }
 
 .menu.mod-sheet.zt-sheet {
+  /* The app shows above the sheet, until the keyboard of a phone on its side
+     leaves less than the header of the sheet and two rows. */
+  --zt-sheet-above: clamp(
+    0px,
+    100vh - var(--safe-area-inset-top) - var(--zotlit-keyboard-height) - 3 *
+      var(--touch-size-m),
+    var(--view-header-height)
+  );
   --zt-sheet-full: calc(
-    100vh - var(--safe-area-inset-top) - var(--view-header-height)
+    100vh - var(--safe-area-inset-top) - var(--zt-sheet-above)
   );
   --zt-sheet-below: 0px;
+  --zt-sheet-covered: calc(
+    var(--zotlit-sheet-covered-bottom) + var(--zt-sheet-below)
+  );
   --menu-padding: var(--size-4-2) 0;
   /* The backdrop of a sheet over this one has the same layer and comes later in
      the page. */
@@ -26,6 +37,10 @@ body {
     calc(var(--zt-sheet-below) + var(--zt-sheet-drag, 0px))
   );
   will-change: transform;
+}
+
+.zt-sheet :focus {
+  scroll-margin-block: var(--size-4-2);
 }
 
 .menu.mod-sheet.zt-sheet[data-detent="half"] {

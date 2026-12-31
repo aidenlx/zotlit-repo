@@ -203,31 +203,37 @@ const noteText = () =>
     path: NOTE,
   });
 
-const aboveKeyboard = () =>
-  inObsidian(() => {
-    const keyboard = Number.parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue(
-        "--keyboard-height",
-      ),
-    );
-    const seen = (el: Element) => {
-      const { left, top, bottom } = el.getBoundingClientRect();
-      const hit = document.elementFromPoint(left + 40, (top + bottom) / 2);
-      return (
-        top >= 0 &&
-        bottom <= window.innerHeight - keyboard &&
-        hit !== null &&
-        el.contains(hit)
+const SEARCH_FIELD = "[data-query-search] [data-search-field]";
+const VALUE_FIELD = '[data-filter-section="view"] [data-part="value"] input';
+
+const aboveKeyboard = (field: string) =>
+  inObsidian(
+    (_, { field }) => {
+      const keyboard = Number.parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue(
+          "--keyboard-height",
+        ),
       );
-    };
-    const count = (selector: string) =>
-      Array.from(document.querySelectorAll(selector)).filter(seen).length;
-    return {
-      open: keyboard > 0,
-      field: count("[data-query-search] [data-search-field]") > 0,
-      rows: count("[data-query-table-row]"),
-    };
-  }, undefined);
+      const seen = (el: Element) => {
+        const { left, top, bottom } = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(left + 40, (top + bottom) / 2);
+        return (
+          top >= 0 &&
+          bottom <= window.innerHeight - keyboard &&
+          hit !== null &&
+          el.contains(hit)
+        );
+      };
+      const count = (selector: string) =>
+        Array.from(document.querySelectorAll(selector)).filter(seen).length;
+      return {
+        open: keyboard > 0,
+        field: count(field) > 0,
+        rows: count("[data-query-table-row]"),
+      };
+    },
+    { field },
+  );
 
 const looks = async (name: string) => {
   for (const look of ["moonstone", "obsidian"] as const) {
@@ -420,7 +426,7 @@ describe("A Query Block on Android", () => {
     );
   }, 300_000);
 
-  it("sorts and filters a block through Display, keeps a condition with no value while the sheet is closed, and saves both in the note", async ({
+  it("sorts and filters a block through Display, keeps a condition with no value while the sheet is closed and the phone turns to its side, shows the value field above the keyboard there, and saves both in the note", async ({
     onTestFailed,
   }) => {
     onTestFailed(failed("display"));
@@ -450,30 +456,49 @@ describe("A Query Block on Android", () => {
     await tapOn(CONDITION_FIELD);
     await pickOption("year");
     await closeDisplay();
-    await openDisplay("filter");
-    expect(
-      await inObsidian(
-        (_, { selector }) =>
-          document.querySelector<HTMLElement>(selector)?.dataset.value,
-        { selector: CONDITION_FIELD },
-      ),
-      "the condition that still needs its value",
-    ).toBe("year");
-    await settled();
-    await tapOn('[data-filter-section="view"] [data-part="value"] input');
-    await adb(["shell", "input", "text", "2023"]);
-    await waitForDevice(noteText, {
-      ready: (text) => text.includes("date.year == 2023"),
-      what: "the filter in the note",
-    });
-    await capture("display-filter");
-    await tapOn("[data-sheet-back]");
-    await untilDisplayPage("root");
-    await waitForDevice(blockState, {
-      ready: ({ matched }) => matched === String(PAPERS_OF_2023),
-      what: "Display to count the papers of 2023",
-    });
-    await closeDisplay();
+    await adb([
+      "shell",
+      "wm",
+      "size",
+      `${Math.round(667 * density)}x${Math.round(375 * density)}`,
+    ]);
+    try {
+      await waitForDevice(() => inObsidian(() => innerWidth, undefined), {
+        ready: (width) => Math.abs(width - 667) <= 1,
+        what: "the WebView to be as wide as a phone on its side",
+      });
+      await openDisplay("filter");
+      expect(
+        await inObsidian(
+          (_, { selector }) =>
+            document.querySelector<HTMLElement>(selector)?.dataset.value,
+          { selector: CONDITION_FIELD },
+        ),
+        "the condition that still needs its value",
+      ).toBe("year");
+      await settled();
+      await tapOn(VALUE_FIELD);
+      await waitForDevice(() => aboveKeyboard(VALUE_FIELD), {
+        ready: ({ open, field }) => open && field,
+        what: "the value field to show above the keyboard of a phone on its side",
+      });
+      await capture("side-keyboard");
+      await adb(["shell", "input", "text", "2023"]);
+      await waitForDevice(noteText, {
+        ready: (text) => text.includes("date.year == 2023"),
+        what: "the filter in the note",
+      });
+      await capture("display-filter");
+      await tapOn("[data-sheet-back]");
+      await untilDisplayPage("root");
+      await waitForDevice(blockState, {
+        ready: ({ matched }) => matched === String(PAPERS_OF_2023),
+        what: "Display to count the papers of 2023",
+      });
+      await closeDisplay();
+    } finally {
+      await adb(["shell", "wm", "size", "reset"]);
+    }
   }, 300_000);
 
   it("searches the online library in a block: the rows show their matched words, and the search key of the keyboard saves a longer search in the note", async ({
@@ -515,8 +540,8 @@ describe("A Query Block on Android", () => {
       `${Math.round(320 * density)}x${Math.round(640 * density)}`,
     ]);
     await delay(1000);
-    await tapOn("[data-query-search] [data-search-field]");
-    await waitForDevice(aboveKeyboard, {
+    await tapOn(SEARCH_FIELD);
+    await waitForDevice(() => aboveKeyboard(SEARCH_FIELD), {
       ready: ({ open, field, rows }) => open && field && rows > 0,
       what: "the field and a row to show above the keyboard of a small phone",
     });
