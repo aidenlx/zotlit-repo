@@ -1,6 +1,16 @@
-import type { PopoverPlace } from "#/core/host.ts";
+import type { PopoverPlace, PopoverRect } from "#/core/host.ts";
 
 export const GAP = 8;
+
+/** Keeps what `place` gives between the sides of a pane. */
+export const withinPane =
+  (place: PopoverPlace, pane: () => PopoverRect): PopoverPlace =>
+  (request) => {
+    const { left, ...rest } = place(request);
+    const sides = pane();
+    const most = sides.right - GAP - request.width;
+    return { ...rest, left: Math.max(sides.left + GAP, Math.min(left, most)) };
+  };
 
 export const besideRail: PopoverPlace = ({ anchor, width, height }) => {
   const before = anchor.left - GAP - width;

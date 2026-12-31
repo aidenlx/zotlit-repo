@@ -10,7 +10,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { render } from "preact";
 
 import { IconButton } from "./native/icon-button.tsx";
-import { GAP } from "./panel-place.ts";
+import { GAP, withinPane } from "./panel-place.ts";
 import { ChromeProvider } from "./provider.tsx";
 
 import { useChrome } from "#/core/chrome/model.ts";
@@ -116,7 +116,9 @@ export function openPopover(
   lifetime.defer(() => render(null, body));
   const popover = model.host.popover({
     anchor: owner,
-    ...(place && { place }),
+    ...(place && {
+      place: withinPane(place, () => pane.getBoundingClientRect()),
+    }),
     body,
     initialFocus: true,
     onCloseRequest: askShell(model),
