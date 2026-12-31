@@ -177,7 +177,7 @@ export class Driver {
   }
   async screenshot(): Promise<Buffer> {
     await this.ev(
-      `(() => { const s = document.createElement("style"); s.id = "__u_shot"; s.textContent = "*{caret-color:transparent!important}.cm-cursor,.cm-dropCursor{visibility:hidden!important}.cm-lintRange{background-image:none!important}"; document.head.append(s); return true; })()`,
+      `(() => { const s = document.createElement("style"); s.id = "__u_shot"; s.textContent = "*{caret-color:transparent!important}.cm-cursor,.cm-dropCursor{visibility:hidden!important}.cm-lintRange,.cm-editor [class*=decoration-wavy]{background-image:none!important;text-decoration-line:none!important}"; document.head.append(s); return true; })()`,
     );
     await this.#send("Emulation.setDeviceMetricsOverride", {
       width: WINDOW.width,
