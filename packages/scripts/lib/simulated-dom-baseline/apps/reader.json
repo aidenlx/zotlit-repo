@@ -1,0 +1,8 @@
+{
+  "cases": {
+    "apps/reader/src/reader.integration.test.ts": 9
+  },
+  "polls": {
+    "apps/reader/src/reader.integration.test.ts": 4
+  }
+}

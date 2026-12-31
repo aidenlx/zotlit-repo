@@ -79,6 +79,7 @@
     "#gate-halves": "./lib/gate-halves.ts",
     "#gate-shards": "./lib/gate-shards.ts",
     "#memory-admission": "./lib/memory-admission.ts",
+    "#simulated-dom": "./lib/simulated-dom.ts",
     "#test-gates": "./lib/test-gates.ts",
     "#oxlint-config": "./lib/oxlint-config.ts",
     "#test-policy": "./lib/test-policy.ts",

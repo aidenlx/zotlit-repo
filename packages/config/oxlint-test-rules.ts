@@ -26,9 +26,36 @@ const on = (files: string[], ...rules: Entry[]): OxlintOverride => ({
 });
 
 const TESTS = ["**/*.test.{ts,tsx}"];
+const JOURNEYS = ["**/*.{e2e,mobile}.ts"];
 const FIXTURES = ["**/__fixtures__/**", "**/__fixtures__.ts"];
 
-/** Where each rule of the two test plugins runs. These entries are the only ones for a test rule, so a rule reports in every file of its globs; check-test-gates.ts compares every Oxlint config with them. */
+export const HELD_REPORTS = {
+  "zotlit-tests/no-mounted-view-test": {
+    "packages/library-view/src/obsidian/library/search-answer.test.ts": 1,
+    "packages/library-view/src/obsidian/library/view.test.ts": 1,
+    "packages/query-views/src/desktop/annot-view/view.test.ts": 1,
+  },
+  "zotlit-tests/no-fixed-wait": {
+    "packages/e2e/src/mobile/query-block.mobile.ts": 2,
+  },
+  "zotlit-tests/no-real-clock": {
+    "packages/e2e/src/mobile/open-attachment.mobile.ts": 2,
+  },
+  "zotlit-tests/no-ui-surface-assertion": {
+    "packages/e2e/src/mobile/account.mobile.ts": 5,
+    "packages/e2e/src/mobile/library-view.mobile.ts": 8,
+    "packages/e2e/src/mobile/open-attachment.mobile.ts": 16,
+    "packages/e2e/src/mobile/query-block.mobile.ts": 9,
+    "packages/e2e/src/mobile/search-view.mobile.ts": 5,
+  },
+} satisfies Record<string, Record<string, number>>;
+
+const holding = (rule: keyof typeof HELD_REPORTS): Entry => [
+  rule,
+  { held: HELD_REPORTS[rule] },
+];
+
+/** Where each rule of the two test plugins runs. These entries are the only ones for a test rule, so a rule reads every file of its globs, and HELD_REPORTS counts the reports that a file may keep; check-test-gates.ts compares every Oxlint config with them. */
 export const testRules = {
   /** In every package. */
   base: [
@@ -47,35 +74,35 @@ export const testRules = {
     on(["**/*.bench.ts"], "zotlit-effect-tests/no-live-test"),
     on(
       ["**/*.test.{ts,tsx,mts,mjs,js}"],
-      "zotlit-tests/no-mounted-view-test",
+      holding("zotlit-tests/no-mounted-view-test"),
       "zotlit-tests/no-mutation-observer",
       "zotlit-tests/no-source-text",
       "zotlit-tests/no-internal-mock",
       "zotlit-tests/no-test-output",
-      "zotlit-tests/no-fixed-wait",
+      holding("zotlit-tests/no-fixed-wait"),
     ),
     on(
-      ["**/*.spec.{ts,tsx}", "**/*.e2e.ts", "**/*.browser-test.{ts,tsx}"],
-      "zotlit-tests/no-fixed-wait",
+      ["**/*.spec.{ts,tsx}", ...JOURNEYS, "**/*.browser-test.{ts,tsx}"],
+      holding("zotlit-tests/no-fixed-wait"),
     ),
     on(
       [
         "**/*.{test,spec}.{ts,tsx,mts,mjs,js}",
-        "**/*.e2e.ts",
+        ...JOURNEYS,
         "**/*.browser-test.{ts,tsx}",
         ...FIXTURES,
       ],
-      "zotlit-tests/no-real-clock",
-      "zotlit-tests/no-ui-surface-assertion",
+      holding("zotlit-tests/no-real-clock"),
+      holding("zotlit-tests/no-ui-surface-assertion"),
     ),
     on(
       FIXTURES,
       "zotlit-tests/no-internal-mock",
-      "zotlit-tests/no-mounted-view-test",
+      holding("zotlit-tests/no-mounted-view-test"),
       "zotlit-tests/no-mutation-observer",
     ),
     on(
-      ["**/*.{test,spec}.{ts,tsx}", "**/*.e2e.ts"],
+      ["**/*.{test,spec}.{ts,tsx}", ...JOURNEYS],
       "zotlit-tests/no-class-assertion",
     ),
   ],

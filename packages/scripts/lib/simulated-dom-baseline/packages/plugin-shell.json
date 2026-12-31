@@ -1,0 +1,9 @@
+{
+  "cases": {
+    "packages/plugin-shell/src/obsidian/pack-gate.test.ts": 12,
+    "packages/plugin-shell/src/obsidian/platform-base.test.ts": 1
+  },
+  "polls": {
+    "packages/plugin-shell/src/obsidian/pack-gate.test.ts": 15
+  }
+}

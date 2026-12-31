@@ -1,0 +1,35 @@
+{
+  "cases": {
+    "packages/citations/src/core/pandoc/filter/zotlit-cite.pandoc.test.ts": 42,
+    "packages/citations/src/desktop/citation-popover/actions.test.ts": 5,
+    "packages/citations/src/obsidian/annotation-popover/reading.test.ts": 6,
+    "packages/citations/src/obsidian/annotation-popover/service.test.ts": 4,
+    "packages/citations/src/obsidian/citation-suggest/insert-modal.test.ts": 5,
+    "packages/citations/src/obsidian/citation-text/present.test.ts": 15,
+    "packages/citations/src/obsidian/citation-text/service.test.ts": 37,
+    "packages/citations/src/obsidian/citekey-editor/annotation-link.test.ts": 14,
+    "packages/citations/src/obsidian/citekey-editor/extension-parse.test.ts": 2,
+    "packages/citations/src/obsidian/citekey-editor/extension.test.ts": 15,
+    "packages/citations/src/obsidian/citekey-navigation/citation.test.ts": 7,
+    "packages/citations/src/obsidian/citekey-reading/placement-corpus.test.ts": 1,
+    "packages/citations/src/obsidian/citekey-reading/render.test.ts": 35,
+    "packages/citations/src/obsidian/citekey-reading/service.test.ts": 37,
+    "packages/citations/src/obsidian/graph-citations/actions.test.ts": 2,
+    "packages/citations/src/obsidian/graph-citations/groups.test.ts": 2,
+    "packages/citations/src/obsidian/graph-citations/node-color.test.ts": 4,
+    "packages/citations/src/obsidian/graph-citations/rows.test.ts": 3,
+    "packages/citations/src/obsidian/graph-citations/service.test.ts": 28,
+    "packages/citations/src/obsidian/pandoc/inline-content.test.ts": 23,
+    "packages/citations/src/obsidian/references/actions.test.ts": 6,
+    "packages/citations/src/obsidian/references/copied-bibliography.test.ts": 11,
+    "packages/citations/src/obsidian/wikilink-editor/hover.test.ts": 8,
+    "packages/citations/src/obsidian/wikilink-editor/theme-hooks.test.ts": 2,
+    "packages/citations/src/obsidian/wikilink-reading/render.test.ts": 7,
+    "packages/citations/src/obsidian/wikilink-reading/service.test.ts": 13
+  },
+  "polls": {
+    "packages/citations/src/obsidian/annotation-popover/service.test.ts": 4,
+    "packages/citations/src/obsidian/citekey-editor/extension.test.ts": 6,
+    "packages/citations/src/obsidian/wikilink-editor/theme-hooks.test.ts": 1
+  }
+}

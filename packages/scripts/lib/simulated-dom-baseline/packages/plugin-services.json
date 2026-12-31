@@ -1,0 +1,16 @@
+{
+  "cases": {
+    "packages/plugin-services/src/desktop/attachment-import/approved-folders.test.ts": 2,
+    "packages/plugin-services/src/desktop/database/settings-rows.test.ts": 8,
+    "packages/plugin-services/src/obsidian/attachment-file/settings-rows.test.ts": 3,
+    "packages/plugin-services/src/obsidian/item-lookup/current-answer.test.ts": 3,
+    "packages/plugin-services/src/obsidian/item-lookup/render-hit.test.ts": 2,
+    "packages/plugin-services/src/obsidian/item-lookup/service.test.ts": 24,
+    "packages/plugin-services/src/obsidian/library-scope/settings-rows.test.ts": 2,
+    "packages/plugin-services/src/obsidian/managed-binary/old-store-cleanup.test.ts": 4,
+    "packages/plugin-services/src/obsidian/managed-binary/pack-repair.test.ts": 3
+  },
+  "polls": {
+    "packages/plugin-services/src/obsidian/item-lookup/current-answer.test.ts": 1
+  }
+}
