@@ -19,11 +19,15 @@ import { layerShareSheet } from "@zotlit/host-files/mobile/share-sheet.ts";
 import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { layerCitekeyNoteActions } from "@zotlit/notes/obsidian/note-feature/citekey-actions.ts";
 import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
+import { addSwitchProfileActions } from "@zotlit/notes/obsidian/note-feature/switch-actions.ts";
+import { bindSwitchProfile } from "@zotlit/notes/obsidian/note-feature/switch-view.ts";
+import type { SwitchProfileServices } from "@zotlit/notes/obsidian/note-feature/switch-view.ts";
 import {
   addUpdateCommands,
   addUpdateMenuItems,
 } from "@zotlit/notes/obsidian/note-feature/update-actions.ts";
 import { bindUpdateNote } from "@zotlit/notes/obsidian/note-feature/update-single.ts";
+import { layerProfileActions } from "@zotlit/notes/obsidian/profile/actions.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
@@ -82,7 +86,7 @@ import {
 } from "./keep-on-device.ts";
 import { layerKeepPaneMenu } from "./keep-pane-menu.ts";
 import { mobileLibrarySourcePorts } from "./library-source.ts";
-import { mobileCreation } from "./note-creation.ts";
+import { mobileCreation, mobileProfileHost } from "./note-creation.ts";
 import {
   layerMobileTargetOpener,
   MobileOpens,
@@ -234,6 +238,7 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
         provides: [CitekeyNoteActions],
         requires: [
           FileSystem.FileSystem,
+          HostFiles,
           LibraryScope,
           NoteFeature,
           NoteIndex,
@@ -251,7 +256,10 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
     ),
     ...mobileStandIns,
   ],
-  registrations: [registration("KeepPaneMenu", layerKeepPaneMenu)],
+  registrations: [
+    registration("KeepPaneMenu", layerKeepPaneMenu),
+    registration("ProfileActions", layerProfileActions(mobileProfileHost)),
+  ],
   settingTab: {
     slots: {
       [zoteroPageSlots.source]: (ctx) => fileSyncItems(ctx),
@@ -266,6 +274,14 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       mobileCreation(app),
     );
     addUpdateCommands(plugin, updateNote);
+    addSwitchProfileActions(
+      plugin,
+      bindSwitchProfile(
+        bridge,
+        read(Effect.context<SwitchProfileServices>()),
+        mobileCreation(app),
+      ),
+    );
     return {
       fileMenu: {
         "note-feature": (menu, { file, itemKey }) => {

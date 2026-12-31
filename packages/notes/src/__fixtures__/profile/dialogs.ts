@@ -1,5 +1,6 @@
 import { FileSystem, Layer } from "effect";
 
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
@@ -29,6 +30,7 @@ export const unimplementedProfileDialogServices = Layer.mergeAll(
   Layer.mock(PluginSettings)({}),
   Layer.mock(FileManager)({}),
   Layer.mock(LibraryScope)({}),
+  Layer.mock(HostFiles)({}),
   Layer.succeed(
     FileSystem.FileSystem,
     stubService<FileSystem.FileSystem>("FileSystem", {}),

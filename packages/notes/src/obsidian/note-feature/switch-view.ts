@@ -1,5 +1,7 @@
 import type { InteractiveCreationPorts } from "#obsidian/note-feature/creation-view.ts";
+import type { ProfileDialogServices } from "#obsidian/profile/dialogs.ts";
 import type { ProfilePick } from "#obsidian/profile/profile-picker.ts";
+import type { Context } from "effect";
 import { Effect } from "effect";
 import type { App, TFile } from "obsidian";
 import { ConfirmationModal } from "obsidian";
@@ -8,6 +10,8 @@ import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import { normalizeFolderPath } from "@zotlit/obsidian-kit/ensure-folder.ts";
 import { withOutcome, withProgress } from "@zotlit/obsidian-kit/notifier.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import { exitOver, valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { dirname } from "@zotlit/plugin-kernel/vault-path.ts";
@@ -39,7 +43,7 @@ export const switchNoteProfileInteractively = Effect.fn(
   const noteFeature = yield* NoteFeature;
   const failed = (error: unknown) =>
     renderFailureNotice(m.notice_profile_switch_failed(), error, {
-      app: ports.app,
+      app: ports.recoveryApp,
     });
   yield* Effect.gen(function* () {
     const cache = yield* (yield* MetadataCache).fileCache(file);
@@ -59,7 +63,6 @@ export const switchNoteProfileInteractively = Effect.fn(
           preselected: plan.current.selector,
           current: plan.current.selector,
           styles,
-          canImport: ports.importProfile !== undefined,
         },
         resolve,
       ),
@@ -108,7 +111,7 @@ export const switchNoteProfileInteractively = Effect.fn(
         loading: m.notice_profile_switching(),
         success: (result) =>
           result.diagnostic
-            ? noteOperationDiagnosticContent(ports.app, result.diagnostic)
+            ? noteOperationDiagnosticContent(ports, result.diagnostic)
             : m.notice_profile_switched({ label: choice.label }),
         error: failed,
       },
@@ -119,6 +122,23 @@ export const switchNoteProfileInteractively = Effect.fn(
     recover(() => Effect.void, Effect.void),
   );
 });
+
+export type SwitchProfileServices = ProfileDialogServices | MetadataCache;
+
+export type SwitchProfileAction = (file: TFile) => Promise<void>;
+
+export function bindSwitchProfile(
+  bridge: Pick<EffectBridge, "runSync" | "runPromiseExit">,
+  context: Context.Context<SwitchProfileServices>,
+  ports: InteractiveCreationPorts,
+): SwitchProfileAction {
+  const runExit = exitOver(bridge, context);
+  return async (file) =>
+    valueOr(
+      await runExit(switchNoteProfileInteractively(ports, file)),
+      undefined,
+    );
+}
 
 export function awaitProfileSwitchConsent(
   app: App,

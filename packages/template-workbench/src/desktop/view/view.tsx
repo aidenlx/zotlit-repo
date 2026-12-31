@@ -424,7 +424,10 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
         success: (result): NoticeMessage | undefined =>
           originatingNoteUpdateNotice(this.app, result) ?? undefined,
         error: (error) =>
-          updateNoteToast("full", { app: this.app }).error(
+          updateNoteToast("full", {
+            app: this.app,
+            recoveryApp: this.app,
+          }).error(
             Schema.is(OriginatingNoteUpdateError)(error) ? error.cause : error,
           ),
       });

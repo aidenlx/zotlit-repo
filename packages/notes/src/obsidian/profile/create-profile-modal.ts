@@ -66,7 +66,7 @@ export interface ProfileCreationDeps {
 export class CreateProfileModal extends Modal {
   readonly #deps: ProfileCreationDeps;
   readonly #options: CreateProfileOptions & {
-    styles: readonly InstalledCslStyle[];
+    styles: readonly InstalledCslStyle[] | undefined;
   };
   readonly #decision = Promise.withResolvers<CreatedProfile | undefined>();
   readonly result = this.#decision.promise;
@@ -77,7 +77,7 @@ export class CreateProfileModal extends Modal {
   constructor(
     deps: ProfileCreationDeps,
     options: CreateProfileOptions & {
-      styles: readonly InstalledCslStyle[];
+      styles: readonly InstalledCslStyle[] | undefined;
     },
   ) {
     super(deps.app);
@@ -131,7 +131,7 @@ export class CreateProfileModal extends Modal {
       }),
     );
     style.addOption("none", citationStyleLabel());
-    for (const item of this.#options.styles)
+    for (const item of this.#options.styles ?? [])
       style.addOption(item.id, item.title);
     style.setValue("inherit").onChange((value) => {
       if (value === "inherit") delete bindings.citationStyle;

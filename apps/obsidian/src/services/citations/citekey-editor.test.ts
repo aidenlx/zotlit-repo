@@ -19,6 +19,7 @@ import {
   layerCitekeyEditor,
 } from "@zotlit/citations/obsidian/citekey-editor/service.ts";
 import type { CitekeyEditorEvent } from "@zotlit/citations/obsidian/citekey-editor/service.ts";
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { layerCitekeyNoteActions } from "@zotlit/notes/obsidian/note-feature/citekey-actions.ts";
 import type {
   PlannedCreation,
@@ -139,6 +140,7 @@ const openEditor = Effect.fnUntraced(function* ({
         Layer.mergeAll(
           Layer.mock(Profile, {}),
           Layer.mock(Template, {}),
+          Layer.mock(HostFiles, {}),
           Layer.succeed(
             FileSystem.FileSystem,
             stubService<FileSystem.FileSystem>("FileSystem", {}),

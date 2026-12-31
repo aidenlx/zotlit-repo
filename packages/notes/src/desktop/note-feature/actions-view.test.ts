@@ -96,12 +96,13 @@ it.each([
 it.each([
   {
     name: "create",
-    make: (app: App) => createNoteToast({ app }).error,
+    make: (app: App) => createNoteToast({ app, recoveryApp: app }).error,
     title: m.notice_create_note_failed,
   },
   {
     name: "update",
-    make: (app: App) => updateNoteToast("full", { app }).error,
+    make: (app: App) =>
+      updateNoteToast("full", { app, recoveryApp: app }).error,
     title: m.notice_update_note_failed,
   },
   {

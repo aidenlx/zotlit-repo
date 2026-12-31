@@ -27,6 +27,7 @@
     "@zotlit/citations": "workspace:*",
     "@zotlit/db": "workspace:*",
     "@zotlit/filter-expression": "workspace:*",
+    "@zotlit/host-files": "workspace:*",
     "@zotlit/item-query": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",

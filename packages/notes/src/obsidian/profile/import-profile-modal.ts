@@ -54,11 +54,24 @@ export interface ImportProfileDeps {
   ): Promise<ProfileNoteDraft>;
 }
 
+export function missingImportStyle(
+  incoming: string | null,
+  styles: readonly Pick<InstalledCslStyle, "id">[] | undefined,
+): string | undefined {
+  if (incoming === null || !styles) return undefined;
+  return styles.some(({ id }) => id === incoming) ? undefined : incoming;
+}
+
 export class ImportSourceModal extends SuggestModal<ImportSource> {
-  readonly #decision = Promise.withResolvers<ImportSource | undefined>();
+  readonly #read: (source: ImportSource) => Promise<string | null>;
+  readonly #decision = Promise.withResolvers<string | null>();
   readonly result = this.#decision.promise;
-  constructor(app: App) {
+  constructor(
+    app: App,
+    read: (source: ImportSource) => Promise<string | null>,
+  ) {
     super(app);
+    this.#read = read;
     this.setPlaceholder(m.command_import_profile_name());
     this.setInstructions([
       { command: "↑↓", purpose: m.instruction_navigate() },
@@ -75,10 +88,10 @@ export class ImportSourceModal extends SuggestModal<ImportSource> {
     el.setText(this.#label(source));
   }
   onChooseSuggestion(source: ImportSource): void {
-    this.#decision.resolve(source);
+    this.#decision.resolve(this.#read(source));
   }
   override onClose(): void {
-    queueMicrotask(() => this.#decision.resolve(undefined));
+    queueMicrotask(() => this.#decision.resolve(null));
   }
   #label(source: ImportSource): string {
     return source === "clipboard"
@@ -91,7 +104,7 @@ export class ImportProfileModal extends Modal {
   readonly #deps: ImportProfileDeps;
   readonly #source: string;
   readonly #plan: PreparedProfileImport;
-  readonly #styles: readonly InstalledCslStyle[];
+  readonly #styles: readonly InstalledCslStyle[] | undefined;
   readonly #decision = Promise.withResolvers<
     LiteratureNoteProfile | undefined
   >();
@@ -106,7 +119,7 @@ export class ImportProfileModal extends Modal {
     options: {
       source: string;
       plan: PreparedProfileImport;
-      styles: readonly InstalledCslStyle[];
+      styles: readonly InstalledCslStyle[] | undefined;
     },
   ) {
     super(deps.app);
@@ -177,12 +190,10 @@ export class ImportProfileModal extends Modal {
       });
     const base = this.#deps.base;
     const options = this.#options;
-    const incomingStyle = initial.profile.bindings["citation.references-style"];
-    const missingStyle =
-      incomingStyle !== null &&
-      !this.#styles.some(({ id }) => id === incomingStyle)
-        ? incomingStyle
-        : undefined;
+    const missingStyle = missingImportStyle(
+      initial.profile.bindings["citation.references-style"],
+      this.#styles,
+    );
     if (missingStyle) options.citationStyle = null;
     this.#match(controls, () => void update());
     new TextComponent(field(controls, m.settings_profile_folder_name()))
@@ -210,7 +221,9 @@ export class ImportProfileModal extends Modal {
       m.settings_profile_same_as_default({ value: baseStyle }),
     );
     style.addOption("none", citationStyleLabel());
-    for (const item of this.#styles) style.addOption(item.id, item.title);
+    for (const item of this.#styles ?? []) style.addOption(item.id, item.title);
+    const sentStyle = initial.manifest.citationStyle;
+    if (!this.#styles && sentStyle) style.addOption(sentStyle, sentStyle);
     style
       .setValue(
         missingStyle || initial.manifest.citationStyle === null

@@ -144,7 +144,7 @@ export const openLiteratureNote = Effect.fn("LiteratureNoteNavigation.open")(
         yield* updateWithNotice(
           file,
           { indexedKey, scope },
-          updateNoteToast(scope, { app: deps.recoveryApp }),
+          updateNoteToast(scope, deps),
         );
       }
       return { outcome: "opened", file };

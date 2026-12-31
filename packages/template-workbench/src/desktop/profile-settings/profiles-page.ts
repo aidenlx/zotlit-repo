@@ -8,13 +8,14 @@ import { Menu } from "obsidian";
 
 import { openProfileDeletion } from "@zotlit/notes/desktop/profile/delete-profile-modal.ts";
 import type { ProfileDeletionConsent } from "@zotlit/notes/desktop/profile/delete-profile-modal.ts";
-import {
-  importProfileDialog,
-  shareProfile,
-} from "@zotlit/notes/desktop/profile/dialogs.ts";
+import { profileDialogHost } from "@zotlit/notes/desktop/profile/dialogs.ts";
 import { installedStyles } from "@zotlit/notes/desktop/profile/installed-styles.ts";
 import type { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
-import { addProfileDestination } from "@zotlit/notes/obsidian/profile/dialogs.ts";
+import {
+  addProfileDestination,
+  importProfileDialog,
+  shareProfile,
+} from "@zotlit/notes/obsidian/profile/dialogs.ts";
 import type { SettingsControlKey } from "@zotlit/notes/obsidian/profile/main-page-rows.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
@@ -130,7 +131,9 @@ function profilesList(
             button
               .setIcon("import")
               .setTooltip(m.command_import_profile_name())
-              .onClick(() => runAction(ctx, importProfileDialog(ctx.app))),
+              .onClick(() =>
+                runAction(ctx, importProfileDialog(profileDialogHost(ctx.app))),
+              ),
         ],
     items: profiles.map((profile) => ({
       id: `settings_profile_entry:${profile.id}`,
@@ -166,7 +169,10 @@ function profilesList(
                   .setIcon("share")
                   .setDisabled(locked)
                   .onClick(() =>
-                    runAction(ctx, shareProfile(ctx.app, profile.id)),
+                    runAction(
+                      ctx,
+                      shareProfile(profileDialogHost(ctx.app), profile.id),
+                    ),
                   ),
               );
               menu.addSeparator();
@@ -398,7 +404,10 @@ function defaultProfileItem(
                 .setTitle(m.settings_profile_share())
                 .setIcon("share")
                 .onClick(() =>
-                  runAction(ctx, shareProfile(ctx.app, "default")),
+                  runAction(
+                    ctx,
+                    shareProfile(profileDialogHost(ctx.app), "default"),
+                  ),
                 ),
             );
             if (defaultDocumentEjected(ctx)) {

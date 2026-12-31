@@ -59,7 +59,10 @@ export function companionNoteNotice(
   target: CompanionNoteTarget,
 ): NoticeMessage | undefined {
   if (target.outcome !== "create" && target.diagnostic)
-    return noteOperationDiagnosticContent(app, target.diagnostic);
+    return noteOperationDiagnosticContent(
+      { app, recoveryApp: app },
+      target.diagnostic,
+    );
   if (target.outcome === "existing" && target.keptProfile)
     return m.notice_literature_note_profile_kept({
       label: target.keptProfile.label ?? m.settings_profile_default_name(),

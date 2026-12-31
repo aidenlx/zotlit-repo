@@ -317,8 +317,12 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
   expect(commands).toContain("open-references-view");
   expect(
     commands.filter((id) => NOTE_CHANGE_COMMANDS.has(id)),
-    "a phone updates one note, and only the desktop app replaces or batch-updates",
-  ).toEqual(["update-note", "update-note-metadata"]);
+    "a phone updates one note and switches its profile, and only the desktop app replaces or batch-updates",
+  ).toEqual([
+    "update-note",
+    "update-note-metadata",
+    "switch-literature-note-profile",
+  ]);
   expect(ribbons).toEqual([SEARCH_VIEW_ICON, ZOTLIT_MARK_ICON]);
   expect(editorSuggests).toHaveLength(1);
   expect(menus.fileMenu).toHaveLength(mobileHost.fileMenu.length);

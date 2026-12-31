@@ -47,7 +47,7 @@ export function originatingNoteUpdateNotice(
   app: App,
   result: OriginatingNoteUpdateOutcome,
 ): NoticeMessage | null {
-  const feedback = updateNoteToast("full", { app });
+  const feedback = updateNoteToast("full", { app, recoveryApp: app });
   switch (result.outcome) {
     case "no-target":
       return null;
