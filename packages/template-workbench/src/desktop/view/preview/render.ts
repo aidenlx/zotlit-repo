@@ -8,7 +8,7 @@ import type {
 } from "#core/render/index.ts";
 import { Cause, DateTime, Effect, Exit } from "effect";
 import type { App } from "obsidian";
-import { stringifyYaml } from "obsidian";
+import { parseYaml, stringifyYaml } from "obsidian";
 
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
@@ -580,7 +580,7 @@ const renderPreviewProfileEffect = Effect.fn(
         onConflict,
       });
       frontmatterBlock = stringifyYaml(written);
-      frontmatter = structuredClone(written);
+      frontmatter = parseYaml(frontmatterBlock) as Record<string, unknown>;
     }
     const created =
       composed.outcome === "composed"
