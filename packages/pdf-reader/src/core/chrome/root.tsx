@@ -6,7 +6,6 @@ import type { ComponentChildren, PreactContext } from "preact";
 import { Component, render } from "preact";
 
 import { Shell } from "./shell.tsx";
-import { Sidebar } from "./sidebar.tsx";
 
 import { ChromeContext } from "#/core/chrome/model.ts";
 
@@ -36,32 +35,26 @@ export function renderChrome(
   render(
     <RegistryProvider value={model.registry}>
       <ChromeContext.Provider value={model}>
-        <div
-          data-zpr-part="content"
-          className="zpr:relative zpr:flex zpr:min-h-0 zpr:flex-1"
-        >
-          <Sidebar />
-          <Shell>
-            <Frozen>
+        <Shell>
+          <Frozen>
+            <div
+              data-zpr-part="scroller"
+              tabIndex={-1}
+              style={{ position: "absolute" }}
+              className="zpr:absolute zpr:inset-0 zpr:overflow-auto zpr:pb-[calc(var(--zpr-lower-room,0px)+var(--zpr-bar-room,0px))] zpr:[scrollbar-gutter:stable] zpr:bg-desk zpr:outline-none"
+              ref={(element) => {
+                if (element) found.scroller = element;
+              }}
+            >
               <div
-                data-zpr-part="scroller"
-                tabIndex={-1}
-                style={{ position: "absolute" }}
-                className="zpr:absolute zpr:inset-0 zpr:overflow-auto zpr:pb-[calc(var(--zpr-lower-room,0px)+var(--zpr-bar-room,0px))] zpr:[scrollbar-gutter:stable] zpr:bg-desk zpr:outline-none"
+                className="pdfViewer"
                 ref={(element) => {
-                  if (element) found.scroller = element;
+                  if (element) found.viewer = element;
                 }}
-              >
-                <div
-                  className="pdfViewer"
-                  ref={(element) => {
-                    if (element) found.viewer = element;
-                  }}
-                />
-              </div>
-            </Frozen>
-          </Shell>
-        </div>
+              />
+            </div>
+          </Frozen>
+        </Shell>
       </ChromeContext.Provider>
     </RegistryProvider>,
     root,

@@ -12,6 +12,7 @@ this note again.
 | Look at the first embed in **Embeds**. | It shows `excerpt-rendering.pdf` in the reader at page 1. The embed is as tall as one page, with **More options** at its lower right. |
 | Look at the second embed. | It opens at page 2. |
 | Look at the third embed. | It shows 300 pixels of the PDF. |
+| Make the pane of this note narrower than 500 pixels. | **More options** moves into a bar below the page. The whole page still shows, to its last line. |
 | In Live Preview, select text in an embed. | The text is selected. The cursor in the note does not move. |
 | Select **More options** in an embed. | The menu shows **Open** and **Link options**. **Open** opens the PDF in the reader view. **Link options** shows Obsidian's link menu at the same button. |
 | Hover the link in **Link** with Ctrl (Windows, Linux) or Command (macOS) held. | The hover preview shows the PDF in the reader at page 3, with no control over it. |
@@ -26,8 +27,8 @@ preview, the Live Preview embed of `#height=300`, the move to a new window and
 the canvas card's reader in ZotLit Reader alone, and `-t R-5` checks the turn
 back to Obsidian's PDF embed when **Open all PDFs** is off.
 `-t E-15` checks a real text drag in a Live Preview embed with the note's
-cursor kept, a real text drag on the canvas card, and the
-turn back to Obsidian's embed when the setting is off, also in ZotLit Reader
+cursor kept, one across the last line of a page in a narrow pane, a real text
+drag on the canvas card, and the turn back to Obsidian's embed when the setting is off, also in ZotLit Reader
 alone. The export to PDF stays
 a manual check.
 

@@ -2171,11 +2171,11 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       expect(opened).toEqual({ ready: 24, moves: 0, errors: [] });
     });
 
-    it("selects text with a drag in a Live Preview embed and a canvas card in the reader, and leaves the cursor and the card in place (E-15, E-16)", async () => {
+    it("selects text with a drag in a Live Preview embed, in the last line of an embed in a narrow pane and in a canvas card, and leaves the cursor and the card in place (E-15, E-16)", async () => {
       await raiseWindow(vaultId);
       const embedded = await obRun(
         vaultId,
-        async ({ app, page }, { note, canvasFile }) => {
+        async ({ app, page }, { note, narrowNote, canvasFile }) => {
           await using cleanup = new AsyncDisposableStack();
           await page.reader.withTakeover(cleanup, true);
           const leaves = new Set<{ detach(): void }>();
@@ -2258,6 +2258,33 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             );
             await dragAcross(span);
           };
+          const dragLastLine = async (root: HTMLElement) => {
+            const last = await page.until(
+              "the end of page 2 in the embed of the narrow pane",
+              () => {
+                const embed = root.querySelector(
+                  ".markdown-preview-view .pdf-embed .zpr-root",
+                );
+                const sheet = embed?.querySelector(
+                  '.page[data-page-number="2"]',
+                );
+                if (!embed || !sheet || embed.clientWidth >= 500) return null;
+                const below =
+                  sheet.getBoundingClientRect().bottom -
+                  embed.getBoundingClientRect().bottom;
+                if (below > 1) return null;
+                const words = [
+                  ...sheet.querySelectorAll<HTMLElement>(".textLayer span"),
+                ].map((span) => ({ span, box: span.getBoundingClientRect() }));
+                const lowest = Math.max(...words.map(({ box }) => box.bottom));
+                return words
+                  .filter(({ box }) => box.bottom > lowest - box.height)
+                  .toSorted((a, b) => b.box.width - a.box.width)[0]?.span;
+              },
+              10000,
+            );
+            await dragAcross(last);
+          };
           const selected = () =>
             (win.getSelection()?.toString().trim().length ?? 0) > 0;
 
@@ -2313,6 +2340,29 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               }) === cursor,
             stillEmbedded: live.isConnected,
           };
+
+          const paper = await app.vault.create(
+            narrowNote,
+            "![[rougier-2014.pdf#page=2]]",
+          );
+          cleanup.defer(() => app.vault.delete(paper));
+          const { leftSplit, rightSplit } = app.workspace;
+          for (const side of [leftSplit, rightSplit]) {
+            if (side.collapsed) continue;
+            side.collapse();
+            cleanup.defer(() => side.expand());
+          }
+          const narrowLeaf = app.workspace.getLeaf("split", "vertical");
+          leaves.add(narrowLeaf);
+          await narrowLeaf.setViewState({
+            type: "markdown",
+            state: { file: narrowNote, mode: "preview" },
+            active: true,
+          });
+          await dragLastLine(narrowLeaf.view.containerEl);
+          const narrow = { lastLineSelected: selected() };
+          narrowLeaf.detach();
+
           const canvasLeaf = app.workspace.getLeaf("tab");
           leaves.add(canvasLeaf);
           await canvasLeaf.openFile(app.vault.getFileByPath(canvasFile)!);
@@ -2377,12 +2427,14 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           );
           return {
             livePreview,
+            narrow,
             canvas,
             restored: obsidianEmbed.querySelector(".zpr-root") === null,
           };
         },
         {
           note: "pdf-reader-embeds.md",
+          narrowNote: "pdf-reader-embeds-narrow.md",
           canvasFile: "pdf-reader-embeds.canvas",
         },
         { timeoutMs: 60_000 },
@@ -2393,6 +2445,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           cursorKept: true,
           stillEmbedded: true,
         },
+        narrow: { lastLineSelected: true },
         canvas: { focused: true, selected: true, moved: { x: 0, y: 0 } },
         restored: true,
       });
