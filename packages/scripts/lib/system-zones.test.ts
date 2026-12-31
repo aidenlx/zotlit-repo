@@ -52,13 +52,13 @@ const IPAD: IosPage = {
   visibility: "visible",
   width: 1180,
   height: 820,
-  insets: [32, 0, 25, 0],
+  safeAreaInsets: [32, 0, 25, 0],
 };
 const IPHONE_SE: IosPage = {
   visibility: "visible",
   width: 375,
   height: 667,
-  insets: [20, 0, 0, 0],
+  safeAreaInsets: [20, 0, 0, 0],
 };
 const pixel = androidScreen(pixelOnItsSide(OBSIDIAN_WINDOW));
 
