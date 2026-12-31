@@ -569,10 +569,9 @@ const renderPreviewProfileEffect = Effect.fn(
       ? yield* (yield* Vault).getFileByPath(sourcePath)
       : null;
     const original = updating && file ? yield* readLiveText(file) : null;
-    let frontmatter: Record<string, unknown>;
     let frontmatterBlock: string;
     if (composed.outcome === "composed") {
-      ({ frontmatter, frontmatterBlock } = composed);
+      ({ frontmatterBlock } = composed);
     } else {
       const written = previewBaseline(original, "", null).frontmatter;
       applyComposedFrontmatter(composeDeps, written, {
@@ -583,8 +582,8 @@ const renderPreviewProfileEffect = Effect.fn(
         onConflict,
       });
       frontmatterBlock = stringifyYaml(written);
-      frontmatter = parseYaml(frontmatterBlock) as Record<string, unknown>;
     }
+    const frontmatter = parseYaml(frontmatterBlock) as Record<string, unknown>;
     const created =
       composed.outcome === "composed"
         ? composed.body
