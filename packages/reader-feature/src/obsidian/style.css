@@ -1,3 +1,4 @@
 .workspace-leaf-content[data-type^="zotlit-pdf"] .view-content {
-  padding-bottom: var(--zotlit-view-padding-bottom);
+  padding: 0;
+  --zpr-bottom-room: var(--zotlit-view-padding-bottom);
 }

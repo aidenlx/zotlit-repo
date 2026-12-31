@@ -19,14 +19,14 @@ import {
   layerCitekeyEditor,
 } from "@zotlit/citations/obsidian/citekey-editor/service.ts";
 import type { CitekeyEditorEvent } from "@zotlit/citations/obsidian/citekey-editor/service.ts";
-import { layerCitekeyNoteActions } from "@zotlit/notes/desktop/note-feature/citekey-actions.ts";
+import { layerCitekeyNoteActions } from "@zotlit/notes/obsidian/note-feature/citekey-actions.ts";
 import type {
   PlannedCreation,
   PlannedCreationProfile,
-} from "@zotlit/notes/desktop/note-feature/creation-planning.ts";
-import type { CreationProfileSelection } from "@zotlit/notes/desktop/note-feature/index.ts";
-import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
-import type { LiteratureNoteProfileChoice } from "@zotlit/notes/desktop/profile/profile-picker.ts";
+} from "@zotlit/notes/obsidian/note-feature/creation-planning.ts";
+import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
+import type { CreationProfileSelection } from "@zotlit/notes/obsidian/note-feature/types.ts";
+import type { LiteratureNoteProfileChoice } from "@zotlit/notes/obsidian/profile/profile-picker.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -129,8 +129,10 @@ const openEditor = Effect.fnUntraced(function* ({
       Layer.provide(
         layerCitekeyNoteActions({
           app: stubService<App>("App", {}),
+          installedStyles: Effect.succeed([]),
           createProfile: stubService("CreateProfile", {}),
           importProfile: stubService("ImportProfile", {}),
+          recoveryApp: undefined,
         }),
       ),
       Layer.provide(

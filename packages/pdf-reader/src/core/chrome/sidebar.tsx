@@ -86,7 +86,7 @@ function Thumbnail(props: {
         ref={canvas}
         data-painted={painted ? "" : undefined}
         style={{ "--zpr-thumbnail-ratio": String(props.ratio) }}
-        className="zpr:aspect-(--zpr-thumbnail-ratio) zpr:w-(--zpr-thumbnail-width) zpr:rounded-sm zpr:border zpr:border-dashed zpr:border-border zpr:bg-page zpr:data-painted:aspect-auto zpr:data-painted:border-solid zpr:data-painted:shadow-thumbnail zpr:group-hover:border-accent zpr:group-data-current:border-2 zpr:group-data-current:border-accent"
+        className="zpr:aspect-(--zpr-thumbnail-ratio) zpr:w-(--zpr-thumbnail-width) zpr:rounded-sm zpr:border zpr:border-dashed zpr:border-border zpr:bg-paper zpr:data-painted:aspect-auto zpr:data-painted:border-solid zpr:data-painted:shadow-thumbnail zpr:group-hover:border-accent zpr:group-data-current:border-2 zpr:group-data-current:border-accent"
       />
       <span>{props.label}</span>
     </a>
@@ -119,7 +119,7 @@ function Thumbnails(): JSX.Element | null {
     <div
       ref={list}
       data-zpr-part="thumbnails"
-      className="zpr:flex zpr:min-h-0 zpr:flex-1 zpr:flex-col zpr:items-center zpr:overflow-y-auto zpr:p-2"
+      className="zpr:flex zpr:min-h-0 zpr:flex-1 zpr:flex-col zpr:items-center zpr:overflow-y-auto zpr:p-2 zpr:pb-[calc(--spacing(2)+var(--zpr-bottom-room,0px))]"
     >
       {Array.from({ length: pageCount }, (_, index) => (
         <Thumbnail
@@ -232,7 +232,7 @@ function OutlineItem(props: {
           {node.title}
         </button>
         {pageIndex !== null && (
-          <span className="zpr:shrink-0 zpr:text-xs zpr:text-faint">
+          <span className="zpr:shrink-0 zpr:text-xs zpr:text-muted">
             {pageText(pageLabels, showPageLabels, pageIndex)}
           </span>
         )}
@@ -304,7 +304,7 @@ function Outline(): JSX.Element | null {
   return (
     <div
       data-zpr-part="outline"
-      className="zpr:min-h-0 zpr:flex-1 zpr:overflow-y-auto zpr:p-2"
+      className="zpr:min-h-0 zpr:flex-1 zpr:overflow-y-auto zpr:p-2 zpr:pb-[calc(--spacing(2)+var(--zpr-bottom-room,0px))]"
     >
       {shown.kind === "offered" && (
         <p className="zpr:px-1 zpr:pb-2 zpr:text-xs zpr:text-muted">
@@ -347,7 +347,7 @@ export function Sidebar(): JSX.Element {
       data-panel={sidebar.panel}
       hidden={!sidebar.open}
       style={{ "--zpr-sidebar-width": `${width}px` }}
-      className="zpr:relative zpr:flex zpr:w-(--zpr-sidebar-width) zpr:max-w-1/2 zpr:shrink-0 zpr:flex-col zpr:border-e zpr:border-border zpr:bg-sidebar zpr:text-foreground"
+      className="zpr:relative zpr:flex zpr:w-(--zpr-sidebar-width) zpr:max-w-1/2 zpr:shrink-0 zpr:flex-col zpr:border-e zpr:border-border zpr:bg-bar zpr:text-foreground"
     >
       {sidebar.open && sidebar.panel === "thumbnails" && <Thumbnails />}
       {sidebar.open && sidebar.panel === "outline" && <Outline />}

@@ -5,38 +5,30 @@ export interface PageTheme {
 
 export const plainPage: PageTheme = { background: null, invert: false };
 
-const PAGE_BACKGROUND = "--zpr-page-background";
 const DARK_BELOW = 128;
 
 export function lightness([r = 0, g = 0, b = 0]: Iterable<number>): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function lightnessOf(root: HTMLElement, color: string): number {
-  const canvas = root.ownerDocument.createElement("canvas");
+export function readPaper(root: HTMLElement): PageTheme {
+  const { ownerDocument: document } = root;
+  const probe = document.createElement("div");
+  probe.className = "zpr:bg-paper";
+  root.append(probe);
+  const color = document.defaultView!.getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  const canvas = document.createElement("canvas");
   canvas.width = 1;
   canvas.height = 1;
   const context = canvas.getContext("2d", { willReadFrequently: true })!;
-  context.fillStyle = "#fff";
+  context.fillStyle = color || "#fff";
   context.fillRect(0, 0, 1, 1);
-  context.fillStyle = color;
-  context.fillRect(0, 0, 1, 1);
-  return lightness(context.getImageData(0, 0, 1, 1).data);
-}
-
-export function readPageTheme(root: HTMLElement, themed: boolean): PageTheme {
-  if (!themed) return plainPage;
-  const window = root.ownerDocument.defaultView!;
-  const background = window
-    .getComputedStyle(root)
-    .getPropertyValue(PAGE_BACKGROUND)
-    .trim();
-  if (!background || !window.CSS.supports("color", background)) {
-    return plainPage;
-  }
+  const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(0, 0, 1, 1).data;
+  const alpha = a / 255;
   return {
-    background,
-    invert: lightnessOf(root, background) < DARK_BELOW,
+    background: `rgba(${r}, ${g}, ${b}, ${alpha})`,
+    invert: lightness([r, g, b]) * alpha + 255 * (1 - alpha) < DARK_BELOW,
   };
 }
 

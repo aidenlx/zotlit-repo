@@ -21,12 +21,12 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
+import { annotationInsertData } from "#obsidian/note-feature/insert-annotation-data.ts";
+import { Profile } from "#obsidian/profile/service.ts";
 import {
   annotationCitation,
   buildAnnotationResolvers,
-} from "#desktop/template/annotation-render.ts";
-import { annotationInsertData } from "#obsidian/note-feature/insert-annotation-data.ts";
-import { Profile } from "#obsidian/profile/service.ts";
+} from "#obsidian/template/annotation-render.ts";
 import {
   ProfileAnnotationError,
   Template,

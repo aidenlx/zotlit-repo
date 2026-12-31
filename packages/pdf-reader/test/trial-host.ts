@@ -15,6 +15,8 @@ import type {
 } from "obsidian";
 import { Plugin } from "obsidian";
 
+import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
+
 import { TEST_PLATFORM } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { pdfDataUrl } from "#test/pdf.ts";
@@ -61,7 +63,7 @@ export function trialApp(): App {
       delete this.embedByExtension[extension];
     },
   };
-  const stored = new Map<string, unknown>();
+  const device = new MemoryDeviceStorage();
   const app = {
     viewRegistry: views,
     embedRegistry: embeds,
@@ -85,10 +87,9 @@ export function trialApp(): App {
       offref: () => {},
     },
     fileManager: { generateMarkdownLink: () => "" },
-    loadLocalStorage: (key: string) => stored.get(key) ?? null,
-    saveLocalStorage: (key: string, value: unknown) => {
-      stored.set(key, value);
-    },
+    loadLocalStorage: (key: string) => device.loadLocalStorage(key),
+    saveLocalStorage: (key: string, value: unknown) =>
+      device.saveLocalStorage(key, value),
   };
   return Object.assign({} satisfies Partial<App> as App, app);
 }

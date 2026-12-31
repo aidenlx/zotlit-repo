@@ -1,15 +1,18 @@
+import type {
+  TemplateDataLoader,
+  TemplateDataServices,
+} from "#obsidian/template/data.ts";
 import type { Context } from "effect";
 import { Effect, Schema } from "effect";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 
-import type { TemplateDataLoader, TemplateDataServices } from "./data.ts";
 import {
   readCitationData,
   readTemplateData,
   TemplateDataError,
   withSettings,
-} from "./data.ts";
+} from "#obsidian/template/data.ts";
 
 export function bindTemplateData(
   bridge: Pick<EffectBridge, "runPromise">,

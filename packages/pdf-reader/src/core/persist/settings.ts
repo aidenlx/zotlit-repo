@@ -3,6 +3,8 @@ import type { FindState, ReaderState } from "#/core/types.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+type StorageHost = Pick<ReaderHost, "storage">;
+
 const SIDEBAR_KEY = "sidebar";
 const FIND_KEY = "find-options";
 const THEMED_KEY = "themed";
@@ -28,7 +30,7 @@ export type FindOptions = Pick<
 >;
 
 function read<A>(
-  host: ReaderHost,
+  host: StorageHost,
   key: string,
   schema: Schema.Decoder<A>,
 ): A | null {
@@ -61,10 +63,10 @@ export function writeFindOptions(host: ReaderHost, find: FindOptions): void {
   });
 }
 
-export function readThemed(host: ReaderHost): boolean {
-  return read(host, THEMED_KEY, Schema.Boolean) ?? false;
+export function readThemed(host: StorageHost, darkPaper: boolean): boolean {
+  return read(host, THEMED_KEY, Schema.Boolean) ?? darkPaper;
 }
 
-export function writeThemed(host: ReaderHost, themed: boolean): void {
+export function writeThemed(host: StorageHost, themed: boolean): void {
   host.storage.set(THEMED_KEY, themed);
 }

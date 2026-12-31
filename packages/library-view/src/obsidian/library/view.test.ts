@@ -143,7 +143,6 @@ async function openView(
           on: () => () => {},
           propertyNames: () => [],
           find: () => null,
-          canCreate: false,
         },
       ),
     }),

@@ -1,7 +1,7 @@
 import type {
   LiteratureNoteProfileChoice,
   ProfileDialogPick,
-} from "#desktop/profile/profile-picker.ts";
+} from "#obsidian/profile/profile-picker.ts";
 import { SuggestModal } from "obsidian";
 import { afterEach, beforeEach, vi } from "vitest";
 

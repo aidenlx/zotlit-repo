@@ -8,7 +8,7 @@ import type {
   HierarchyManifest,
 } from "#desktop/batch/modal/index.ts";
 import type { BatchManifest } from "#desktop/batch/modal/types.ts";
-import type { CreationProfileSelection } from "#desktop/note-feature/index.ts";
+import type { CreationProfileSelection } from "#obsidian/note-feature/types.ts";
 import type { ProfileReader } from "#obsidian/profile/service.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Layer, Schema, Stream } from "effect";
@@ -75,7 +75,7 @@ import type { NoteImportView } from "./view.ts";
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults } from "#__fixtures__/settings.ts";
-import { NoteFeature } from "#desktop/note-feature/service.ts";
+import { NoteFeature } from "#obsidian/note-feature/service.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 
 const openedModals: BatchModalOptions[] = [];

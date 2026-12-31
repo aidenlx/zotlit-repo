@@ -1,4 +1,4 @@
-import type { ProfileNoteDraft } from "#desktop/note-feature/service.ts";
+import type { ProfileNoteDraft } from "#obsidian/note-feature/service.ts";
 import type { ResolvedProfile } from "#obsidian/profile/bindings.ts";
 import type {
   LiteratureNoteProfile,
@@ -36,9 +36,8 @@ import {
 import { isUserStop } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { previewPanel } from "./preview-panel.ts";
-
 import { describeMatch } from "#obsidian/profile-selection/index.ts";
+import { previewPanel } from "#obsidian/profile/preview-panel.ts";
 
 export type ImportSource = "clipboard" | "file";
 

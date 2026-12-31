@@ -3,6 +3,8 @@ import type {
   BatchImportServices,
   ReimportResult,
 } from "#desktop/note-import/batch-import.ts";
+import type { InteractiveCreationPorts } from "#obsidian/note-feature/creation-view.ts";
+import type { NoteOperationDiagnostic } from "#obsidian/note-feature/types.ts";
 import type {
   ActiveNote,
   UpdateNotesChoice,
@@ -17,9 +19,6 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 
-import type { InteractiveCreationPorts } from "./creation-view.ts";
-import type { NoteOperationDiagnostic, UpdateScope } from "./operations.ts";
-import { NoteFeature } from "./service.ts";
 import { switchNoteProfileInteractively } from "./switch-view.ts";
 import type {
   BatchUpdateOptions,
@@ -28,16 +27,16 @@ import type {
   BatchUpdateServices,
 } from "./update-batch.ts";
 import { runBatchUpdateAll } from "./update-batch.ts";
-import {
-  noteOperationDiagnosticContent,
-  operationFailure,
-  updateNoteToast,
-  updateWithNotice,
-} from "./update-single.ts";
 
 import { importedNoteProfileErrorNotice } from "#desktop/note-import/batch-import-notices.ts";
 import { reimportNoteByKey } from "#desktop/note-import/batch-import.ts";
 import { plainNoteError } from "#obsidian/note-feature/errors.ts";
+import { NoteFeature } from "#obsidian/note-feature/service.ts";
+import {
+  noteOperationDiagnosticContent,
+  operationFailure,
+  updateNote,
+} from "#obsidian/note-feature/update-single.ts";
 import { missingPartialNotice } from "#obsidian/template/workbench-recovery.ts";
 
 export type NoteActionServices =
@@ -62,20 +61,6 @@ export const switchProfile = Effect.fn("NoteActions.switchProfile")(function* (
   file: TFile,
 ) {
   yield* switchNoteProfileInteractively(ports, file);
-});
-
-export const updateNote = Effect.fn("NoteActions.updateNote")(function* (
-  ports: NoteActionPorts,
-  file: TFile,
-  options: { itemKey: string; scope: UpdateScope },
-) {
-  yield* reported(
-    updateWithNotice(
-      file,
-      { indexedKey: options.itemKey, scope: options.scope },
-      updateNoteToast(options.scope, { app: ports.app }),
-    ),
-  );
 });
 
 export const overwriteNote = Effect.fn("NoteActions.overwriteNote")(function* (

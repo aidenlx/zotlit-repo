@@ -30,7 +30,7 @@ function Popup(props: {
         "--zpr-popup-left": `calc(${box.left} + ${box.width} / 2)`,
         "--zpr-popup-top": `calc(${box.top} + ${box.height})`,
       }}
-      className="zpr:pointer-events-auto zpr:absolute zpr:left-(--zpr-popup-left) zpr:top-(--zpr-popup-top) zpr:z-30 zpr:mt-2 zpr:flex zpr:w-(--zpr-popup-width) zpr:-translate-x-1/2 zpr:flex-col zpr:gap-1 zpr:rounded-md zpr:border zpr:border-border zpr:bg-popup zpr:p-3 zpr:text-sm zpr:text-foreground zpr:shadow-md"
+      className="zpr:pointer-events-auto zpr:absolute zpr:left-(--zpr-popup-left) zpr:top-(--zpr-popup-top) zpr:z-30 zpr:mt-2 zpr:flex zpr:w-(--zpr-popup-width) zpr:-translate-x-1/2 zpr:flex-col zpr:gap-1 zpr:rounded-md zpr:border zpr:border-border zpr:bg-pop zpr:p-3 zpr:text-sm zpr:text-foreground zpr:shadow-md"
     >
       {content.contents && (
         <p

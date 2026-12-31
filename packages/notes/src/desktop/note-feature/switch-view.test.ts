@@ -1,3 +1,4 @@
+import type { UpdateResult } from "#obsidian/note-feature/types.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
@@ -15,20 +16,17 @@ import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 
 import {
   awaitProfileSwitchConsent,
   switchNoteProfileInteractively,
-} from "./index.ts";
-import type { UpdateResult } from "./operations.ts";
-import { NoteFeature } from "./service.ts";
+} from "./switch-view.ts";
 
 import { interruptedWithin } from "#__fixtures__/note-feature/interrupt.ts";
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
 import { profilePicker } from "#__fixtures__/profile/picker.ts";
 import { InertTemplateError } from "#core/template/errors.ts";
+import { NoteFeature } from "#obsidian/note-feature/service.ts";
 
 const picker = profilePicker();
 
@@ -166,13 +164,6 @@ function switching(
         switchNoteProfile,
       }),
       notifier.layer,
-      Layer.mock(ZoteroPref, {
-        current: Effect.succeed(
-          stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
-            dataDir: "",
-          }),
-        ),
-      }),
       Layer.mock(MetadataCache, {
         fileCache: () =>
           Effect.succeed({ frontmatter: { "zotero-key": "ABCD2345" } }),
@@ -188,8 +179,10 @@ const PORTS = {
       popScope: vi.fn(),
     }),
   }),
+  installedStyles: Effect.succeed([]),
   createProfile: () => Effect.undefined,
   importProfile: () => Effect.undefined,
+  recoveryApp: undefined,
 };
 
 it.effect(

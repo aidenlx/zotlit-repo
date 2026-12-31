@@ -22,7 +22,7 @@ const FAILURES: Readonly<Record<FailureReason, ReaderStringKey>> = {
 };
 
 const OVERLAY =
-  "zpr:absolute zpr:inset-0 zpr:z-20 zpr:flex zpr:flex-col zpr:items-center zpr:justify-center zpr:gap-2 zpr:bg-background zpr:p-4 zpr:text-center zpr:text-foreground";
+  "zpr:absolute zpr:inset-0 zpr:z-20 zpr:flex zpr:flex-col zpr:items-center zpr:justify-center zpr:gap-2 zpr:bg-paper zpr:p-4 zpr:text-center zpr:text-foreground";
 
 function PasswordPrompt(props: { readonly retry: boolean }): JSX.Element {
   const { host, actions } = useChrome();

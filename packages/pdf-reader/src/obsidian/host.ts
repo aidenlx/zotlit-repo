@@ -18,6 +18,8 @@ import {
   wikilinkAlias,
 } from "@zotlit/shared/passage-label";
 
+import { hostStorage } from "#/obsidian/storage.ts";
+
 const SECTIONS: Readonly<Record<NonNullable<MenuItem["section"]>, string>> = {
   copy: "clipboard",
   link: "clipboard",
@@ -114,7 +116,6 @@ export function obsidianHost(
   const { pdf } = target;
   const vaultFile =
     "file" in pdf && !(pdf.file instanceof TExternalFile) ? pdf.file : null;
-  const prefix = `${layer.viewType}:`;
   const host: ReaderHost = {
     t: layer.t,
     dateTime: layer.dateTime,
@@ -142,14 +143,14 @@ export function obsidianHost(
     openExternal: (url) => {
       target.element.win.open(url);
     },
-    storage: {
-      get: (key) => app.loadLocalStorage(prefix + key) as unknown,
-      set: (key, value) => app.saveLocalStorage(prefix + key, value),
-    },
+    storage: hostStorage(app, `${layer.viewType}:`),
     report: layer.report,
     log: layer.log,
     watchTheme: (onChange) => {
-      const ref = app.workspace.on("css-change", onChange);
+      // Obsidian (app.js 1.16.2) copies the body classes, the CSS variables of the body and the style elements to a pop-out window in a MutationObserver of the main window, which runs right after `css-change`.
+      const ref = app.workspace.on("css-change", () =>
+        queueMicrotask(onChange),
+      );
       return () => app.workspace.offref(ref);
     },
     ownTextSelection: platform.isMobile,

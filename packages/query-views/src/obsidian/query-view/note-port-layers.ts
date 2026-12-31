@@ -1,0 +1,46 @@
+import { Effect, Layer } from "effect";
+
+import type { InteractiveCreationPorts } from "@zotlit/notes/obsidian/note-feature/creation-view.ts";
+import { createNoteInteractively } from "@zotlit/notes/obsidian/note-feature/creation-view.ts";
+import { openLiteratureNote } from "@zotlit/notes/obsidian/note-feature/navigation.ts";
+import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+
+import { LiteratureNoteNavigation, NoteReplacedKeys } from "./note-ports.ts";
+
+export const layerLiteratureNoteNavigation = (
+  creation: InteractiveCreationPorts,
+) =>
+  Layer.effect(
+    LiteratureNoteNavigation,
+    Effect.map(Workspace, (workspace) =>
+      LiteratureNoteNavigation.of({
+        open: Effect.fn("LiteratureNoteNavigation.open")((note, newLeaf) =>
+          workspace.openLinkText(note.path, "", { newLeaf }),
+        ),
+        openItem: Effect.fn("LiteratureNoteNavigation.openItem")(
+          (indexedKey, pane) =>
+            Effect.asVoid(
+              openLiteratureNote(creation, indexedKey, {
+                source: "interactive",
+                paneType: pane,
+              }),
+            ),
+        ),
+        create: Effect.fn("LiteratureNoteNavigation.create")((item) =>
+          createNoteInteractively(creation, item),
+        ),
+      }),
+    ),
+  );
+
+export const layerNoteReplacedKeys = Layer.effect(
+  NoteReplacedKeys,
+  Effect.map(NoteFeature, (noteFeature) =>
+    NoteReplacedKeys.of({
+      replacedKeys: Effect.fn("NoteReplacedKeys.replacedKeys")((file) =>
+        noteFeature.replacedKeys(file),
+      ),
+    }),
+  ),
+);

@@ -4,6 +4,7 @@
 
 - `@zotlit/reader-api` owns the contract shared by separately bundled plugins. Change that contract there when an extension needs a new capability.
 - `@zotlit/pdfjs` is the package of our PDF.js fork, `aidenlx/pdf.js-zotlit`. When a task needs another behavior or build target of PDF.js, change the fork as part of the task. Follow `node_modules/@zotlit/pdfjs/README.md` of this package.
+- `src/core/shell/machine.ts` owns what is open on the screen. The TLA+ model `models/ReaderShell.tla` has the same steps: change either one through the skill `verify-reader-shell-models`.
 
 ## Async work
 

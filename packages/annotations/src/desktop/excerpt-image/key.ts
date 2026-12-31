@@ -1,10 +1,9 @@
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import { createHash } from "node:crypto";
 
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
-
 import {
   EXCERPT_RENDERER_VERSION,
+  excerptAssetIdentity,
   excerptFingerprint,
   excerptSourceIdentity,
 } from "#obsidian/excerpt-image/contract.ts";
@@ -23,18 +22,6 @@ export function excerptKey(request: ExcerptRequest, engine: string): string {
     request.attachmentKey,
     a.key,
     excerptFingerprint(a),
-  ]);
-}
-
-export function excerptAssetIdentity(
-  attachmentIndexedKey: string,
-  annotationIndexedKey: string,
-): string {
-  return sha256([
-    "zotero",
-    parseIndexedKey(attachmentIndexedKey)?.groupID ?? "user",
-    attachmentIndexedKey,
-    annotationIndexedKey,
   ]);
 }
 

@@ -17,11 +17,11 @@ import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
 
 import { layerUnreadViewServices } from "@zotlit/notes/__fixtures__/view-atoms.ts";
 import { TemplateDataReads } from "@zotlit/notes/desktop/template/data-reads.ts";
-import { TemplateDataError } from "@zotlit/notes/desktop/template/data.ts";
+import { TemplateDataError } from "@zotlit/notes/obsidian/template/data.ts";
 import type {
   TemplateDataLoader,
   TemplateDataLoadResult,
-} from "@zotlit/notes/desktop/template/data.ts";
+} from "@zotlit/notes/obsidian/template/data.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 
 import {

@@ -1,4 +1,3 @@
-import type { ActiveNote } from "#obsidian/note-feature/update-notes-view.ts";
 import type {
   App,
   MarkdownFileInfo,
@@ -21,7 +20,13 @@ import {
 } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
 import type { NoteActions } from "./actions-handle.ts";
-import type { UpdateScope } from "./operations.ts";
+
+import {
+  addUpdateCommands,
+  addUpdateMenuItems,
+  literatureNoteIn,
+  withLiteratureNote,
+} from "#obsidian/note-feature/update-actions.ts";
 
 interface NoteFeatureActionDeps {
   app: App;
@@ -54,16 +59,7 @@ export function addNoteFeatureActions(
       );
     },
   });
-  addUpdateCommand(plugin, deps, {
-    id: "update-note",
-    name: m.command_update_note_name(),
-    scope: "full",
-  });
-  addUpdateCommand(plugin, deps, {
-    id: "update-note-metadata",
-    name: m.command_update_note_metadata_name(),
-    scope: "metadata",
-  });
+  addUpdateCommands(plugin, deps.noteActions.updateNote);
 
   plugin.addCommand({
     id: "switch-literature-note-profile",
@@ -117,27 +113,7 @@ function buildFileMenu(
   deps: NoteFeatureActionDeps,
 ): void {
   if (itemKey) {
-    menu.addItem((item) =>
-      item
-        .setSection(MENU_SECTION.action)
-        .setTitle(m.command_update_note_name())
-        .setIcon("refresh-cw")
-        .onClick(() => {
-          void deps.noteActions.updateNote(file, { itemKey, scope: "full" });
-        }),
-    );
-    menu.addItem((item) =>
-      item
-        .setSection(MENU_SECTION.action)
-        .setTitle(m.command_update_note_metadata_name())
-        .setIcon("file-text")
-        .onClick(() => {
-          void deps.noteActions.updateNote(file, {
-            itemKey,
-            scope: "metadata",
-          });
-        }),
-    );
+    addUpdateMenuItems(menu, { file, itemKey }, deps.noteActions.updateNote);
     menu.addItem((item) =>
       item
         .setSection(MENU_SECTION.danger)
@@ -171,45 +147,6 @@ function buildFileMenu(
         }),
     );
   }
-}
-
-function addUpdateCommand(
-  plugin: Pick<Plugin, "addCommand"> & { app: Plugin["app"] },
-  deps: NoteFeatureActionDeps,
-  command: { id: string; name: string; scope: UpdateScope },
-): void {
-  plugin.addCommand({
-    id: command.id,
-    name: command.name,
-    checkCallback(checking) {
-      const ctx = { file: deps.app.workspace.getActiveFile() };
-      return withLiteratureNote(plugin, { ctx, checking }, (file, itemKey) => {
-        void deps.noteActions.updateNote(file, {
-          itemKey,
-          scope: command.scope,
-        });
-      });
-    },
-  });
-}
-
-function literatureNoteIn(app: App, file: unknown): ActiveNote | undefined {
-  if (!(file instanceof TFile) || !isLiteratureNote(file, app)) {
-    return undefined;
-  }
-  const itemKey = itemKeyFromFrontmatter(app.metadataCache.getFileCache(file));
-  return itemKey ? { file, itemKey } : undefined;
-}
-
-export function withLiteratureNote(
-  plugin: Pick<Plugin, "app">,
-  options: { ctx: Pick<MarkdownFileInfo, "file">; checking: boolean },
-  run: (file: TFile, itemKey: string) => void,
-): boolean {
-  const note = literatureNoteIn(plugin.app, options.ctx.file);
-  if (!note) return false;
-  if (!options.checking) run(note.file, note.itemKey);
-  return true;
 }
 
 function withImportedNote(

@@ -5,8 +5,8 @@ import { Keymap, MarkdownView, TFile } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeItem } from "@zotlit/db/item-fixture";
-import type { InteractiveCreationPorts } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
-import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
+import type { InteractiveCreationPorts } from "@zotlit/notes/obsidian/note-feature/creation-view.ts";
+import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
 import { DEFAULT_LITERATURE_NOTE_PROFILE } from "@zotlit/notes/obsidian/profile/settings.ts";
 import {
   keymapApp,
@@ -29,11 +29,9 @@ import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import type { CapturedLogRecord } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import { layerLiteratureNoteNavigation } from "@zotlit/query-views/desktop/query-view/note-ports.ts";
+import { layerLiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-port-layers.ts";
 import { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 import {
   inProcessReadsService,
@@ -119,9 +117,7 @@ function makeModal(app?: App): QuickSwitchModal {
     stubService<QuickSwitchDeps>("QuickSwitchDeps", {
       ...searchDeps(app),
       navigation: {
-        open: vi.fn(),
         openItem: vi.fn(),
-        create: Option.some(vi.fn()),
       },
     }),
   );
@@ -178,8 +174,6 @@ const reachedOn = (reached: { resolve: () => void }) =>
 
 async function disklessLibraryEnv(
   options: {
-    creates?: boolean;
-    notes?: Record<string, TFile[]>;
     openItem?: QuickSwitchDeps["navigation"]["openItem"];
   } = {},
 ) {
@@ -224,8 +218,7 @@ async function disklessLibraryEnv(
         }),
         Layer.mock(NoteIndex, {
           whenIndexed: Effect.void,
-          getNotesByItemKey: (key) =>
-            Effect.succeed(options.notes?.[key] ?? []),
+          getNotesByItemKey: () => Effect.succeed([]),
         }),
         Layer.mock(ShowInLibrary, {
           show: (key) =>
@@ -241,21 +234,13 @@ async function disklessLibraryEnv(
   const openItem = vi.fn<QuickSwitchDeps["navigation"]["openItem"]>(
     options.openItem ?? (() => reachedOn(reached)),
   );
-  const open = vi.fn<QuickSwitchDeps["navigation"]["open"]>(() =>
-    reachedOn(reached),
-  );
   const { modal, pressEnter } = openOnKeymap(
     (app) =>
       new QuickSwitchModal(
         stubService<QuickSwitchDeps>("QuickSwitchDeps", {
           ...searchDeps(app),
           registry: host.registry,
-          navigation: {
-            open,
-            openItem,
-            create:
-              (options.creates ?? true) ? Option.some(vi.fn()) : Option.none(),
-          },
+          navigation: { openItem },
           opener: {
             open: (target, pane) =>
               Effect.sync(() => {
@@ -275,7 +260,6 @@ async function disklessLibraryEnv(
     pressEnter,
     reached: reached.promise,
     opened,
-    open,
     openItem,
     shown,
     notifier,
@@ -321,36 +305,6 @@ describe("QuickSwitchModal Show in Library chord", () => {
     expect(env.shown).toEqual([PAPER]);
     expect(env.openItem).not.toHaveBeenCalled();
     expect(env.opened).toEqual([]);
-  });
-});
-
-describe("QuickSwitchModal on a host that cannot create notes", () => {
-  it("opens the Literature Note that it found for the paper", async () => {
-    onPlatform(false);
-    const env = await disklessLibraryEnv({
-      creates: false,
-      notes: { [PAPER]: [NOTE] },
-    });
-
-    env.modal.onChooseSuggestion(searchHit(PAPER), new MouseEvent("click"));
-    await env.reached;
-
-    expect(env.open).toHaveBeenCalledExactlyOnceWith(NOTE, false);
-    expect(env.openItem).not.toHaveBeenCalled();
-    expect(env.shown).toEqual([]);
-  });
-
-  it("shows a paper with no Literature Note in the Library View", async () => {
-    onPlatform(false);
-    const env = await disklessLibraryEnv({ creates: false });
-
-    env.modal.onChooseSuggestion(searchHit(PAPER), new MouseEvent("click"));
-    await env.reached;
-
-    expect(env.shown).toEqual([PAPER]);
-    expect(env.open).not.toHaveBeenCalled();
-    expect(env.openItem).not.toHaveBeenCalled();
-    expect(env.notifier.notices).toEqual([]);
   });
 });
 
@@ -476,21 +430,16 @@ describe("QuickSwitchModal Profile creation", () => {
             reads: itemReader,
             snapshot: Effect.succeed(itemReader),
           }),
-          Layer.mock(ZoteroPref, {
-            current: Effect.succeed(
-              stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
-                dataDir: "",
-              }),
-            ),
-          }),
         ),
       }),
     );
     cleanup.defer(host.registry.mount(libraryItemCommand));
     const creation: InteractiveCreationPorts = {
       app,
+      installedStyles: Effect.succeed([]),
       createProfile: vi.fn(),
       importProfile: vi.fn(),
+      recoveryApp: app,
     };
     const navigation = Effect.runSync(
       Layer.build(

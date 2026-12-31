@@ -144,7 +144,7 @@ const itemMenuOn = (
   rowMenu(
     {
       actions: stubService<ItemActions>("ItemActions", {}),
-      literatureNotes: { canCreate: false, find: () => null },
+      literatureNotes: { find: () => null },
       workspace,
     },
     { indexedKey, pdf: true, hit },

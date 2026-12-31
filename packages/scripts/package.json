@@ -156,6 +156,7 @@
     "./plugin-packages": "./lib/plugin-packages.ts",
     "./bundle-gate": "./lib/bundle-gate.ts",
     "./runtime-table": "./lib/runtime-table.ts",
+    "./tlc-graph": "./lib/tlc-graph.ts",
     "./scope-walk": "./lib/scope-walk.ts",
     "./runtime-check": "./lib/runtime-check.ts",
     "./shell/build": "./lib/shell/templates/scripts/build.mjs",

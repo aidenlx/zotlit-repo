@@ -10,7 +10,7 @@ import type { NoteFeatureSources } from "@zotlit/notes/__fixtures__/note-feature
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ProfileFixtureSettings } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import { defaults as settingsDefaults } from "@zotlit/notes/__fixtures__/settings.ts";
-import type { CreateNoteResult } from "@zotlit/notes/desktop/note-feature/operations.ts";
+import type { CreateNoteResult } from "@zotlit/notes/obsidian/note-feature/types.ts";
 import { seedProfileEntry } from "@zotlit/notes/obsidian/profile/service.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";

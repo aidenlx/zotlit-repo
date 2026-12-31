@@ -25,6 +25,7 @@ export interface ReaderHandle {
   views(): PdfReaderView[];
   readerOf: PdfReaderRegistration["readerOf"];
   loadDocument: ReaderApi["loadDocument"];
+  stored(key: string): unknown;
 }
 
 export function createReaderHandle(
@@ -93,6 +94,12 @@ export function createReaderHandle(
     readerOf: (view) =>
       api().readerOf(view) as ReturnType<PdfReaderRegistration["readerOf"]>,
     loadDocument: (source, options) => api().loadDocument(source, options),
+    stored: (key) =>
+      (
+        app.loadLocalStorage(`${api().viewType}:${key}`) as {
+          value?: unknown;
+        } | null
+      )?.value,
   };
   return handle;
 }

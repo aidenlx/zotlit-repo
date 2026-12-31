@@ -5,6 +5,7 @@ import type { App, ItemView, PluginManifest, WorkspaceLeaf } from "obsidian";
 import type { RangedDocumentSource } from "@zotlit/reader-api";
 
 import { registerPdfReader } from "#/obsidian/register.ts";
+import { hostStorage } from "#/obsidian/storage.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import {
   addStyle,
@@ -398,7 +399,7 @@ async function history(trial: Trial): Promise<HistoryReport> {
   await third.reader.navigate({ pageIndex: 4 });
   await until(
     "the kept position on page 5",
-    () => trial.app.loadLocalStorage("trial-pdf:positions") as unknown,
+    () => hostStorage(trial.app, "trial-pdf:").get("positions"),
     (positions) =>
       Array.isArray(positions) &&
       (positions[0] as { pageIndex?: number } | undefined)?.pageIndex === 4,
@@ -457,7 +458,7 @@ export async function run(): Promise<RestoreTrialReport> {
   await first.navigate({ pageIndex: 4 });
   await until(
     "the kept position",
-    () => JSON.stringify(app.loadLocalStorage("trial-pdf:positions")),
+    () => JSON.stringify(hostStorage(app, "trial-pdf:").get("positions")) ?? "",
     (positions) => positions.includes('"pageIndex":4'),
   );
   const before = { pageIndex: first.state.get().pageIndex };

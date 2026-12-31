@@ -1,0 +1,423 @@
+import { createHash } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  FakeZoteroApi,
+  READ_ALL_ACCESS,
+} from "@zotlit/web-library/fake-zotero-api";
+import type { FakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
+import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
+
+import {
+  activeFile,
+  closeNotices,
+  inObsidian,
+  reverse,
+  runCommand,
+  savedLogcat,
+  screenshot,
+  tap,
+  waitForDevice,
+} from "./android.ts";
+
+import { e2eResultsDir } from "#results-dir.ts";
+
+const ZOTERO = { userID: 7_700_105, username: "e2e-literature-note" } as const;
+const ZOTERO_KEY = "e2e0000000000000000000n8";
+const SETUP_MARKER = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
+const FIRST = { item: "LNFRST22", title: "Tidal marsh survey" };
+const READING = { id: "rEadInGpRof1", name: "Reading log" };
+const SEMINAR = { id: "sEmInArPrOf2", name: "Seminar prep" };
+const PICKS = [
+  { item: "LNARTA22", title: "Glacier retreat survey", profile: SEMINAR },
+  { item: "LNARTB22", title: "Coastal erosion survey", profile: READING },
+  { item: "LNARTC22", title: "Moraine plant survey", profile: SEMINAR },
+];
+
+const FIGURE = {
+  item: "LNFGRE22",
+  pdf: "LNFGPD22",
+  annotation: "LNFGAN22",
+  title: "Dune vegetation survey",
+  newTitle: "Dune vegetation survey, revised",
+};
+const FIGURES = { id: "fIgUrEsPrOf3", name: "Figures" };
+const DESKTOP_IMAGE = {
+  path: `zotlit-excerpt-${createHash("sha256")
+    .update(JSON.stringify(["zotero", "user", FIGURE.pdf, FIGURE.annotation]))
+    .digest("hex")}-${"a".repeat(64)}.png`,
+  base64:
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+};
+const OWN_WORDS = "My own words below the block.";
+
+const figuresDocument = `---
+id: ${FIGURES.id}
+name: ${FIGURES.name}
+version: 1.0.0
+contract: 2
+filename: "{{ zt.title }}"
+---
+{% managed %}Figures of {{ zt.title }}
+{% for annot in zt.annotations %}{{ annot | img_link | embed }}
+{% endfor %}{% endmanaged %}
+--- zotlit:annotation ---
+{{ zt.text }}
+`;
+
+const desktopNote = `---
+title: ${FIGURE.title}
+zotero-key: ${FIGURE.item}
+zotlit-profile: ${FIGURES.name} (${FIGURES.id})
+---
+# My heading
+
+%%zt-managed%%
+Figures of ${FIGURE.title}
+![[${DESKTOP_IMAGE.path}]]
+
+%%/zt-managed%%
+
+${OWN_WORDS}
+`;
+
+const profileDocument = ({ id, name }: { id: string; name: string }) => `---
+id: ${id}
+name: ${name}
+version: 1.0.0
+contract: 2
+filename: "{{ zt.title }}"
+match: itemType == "journalArticle"
+---
+# {{ zt.title }}
+{% managed %}Written with ${name}{% endmanaged %}
+--- zotlit:annotation ---
+{{ zt.text }}
+`;
+
+const capture = (name: string) =>
+  screenshot(join(e2eResultsDir(), `literature-note-${name}.png`));
+
+function libraryOf(api: FakeZoteroApi) {
+  const added = "2026-12-01T10:00:00Z";
+  for (const { item, title } of [FIRST, ...PICKS, FIGURE])
+    api.user.putItem({
+      key: item,
+      itemType: "journalArticle",
+      title,
+      creators: [
+        { creatorType: "author", firstName: "Ada", lastName: "Reader" },
+      ],
+      date: "2021",
+      tags: [],
+      collections: [],
+      relations: {},
+      dateAdded: added,
+      dateModified: added,
+    });
+  api.user.putItem({
+    key: FIGURE.pdf,
+    itemType: "attachment",
+    parentItem: FIGURE.item,
+    linkMode: "imported_file",
+    title: "Full Text PDF",
+    contentType: "application/pdf",
+    charset: "",
+    filename: "Dune 2021.pdf",
+    md5: null,
+    mtime: null,
+    tags: [],
+    relations: {},
+    dateAdded: added,
+    dateModified: added,
+  });
+  api.user.putItem({
+    key: FIGURE.annotation,
+    itemType: "annotation",
+    parentItem: FIGURE.pdf,
+    annotationType: "image",
+    annotationComment: "",
+    annotationColor: "#ffd400",
+    annotationPageLabel: "2",
+    annotationSortIndex: "00001|000120|00200",
+    annotationPosition: JSON.stringify({
+      pageIndex: 1,
+      rects: [[100, 200, 300, 400]],
+    }),
+    tags: [],
+    relations: {},
+    dateAdded: added,
+    dateModified: added,
+  });
+}
+
+const noteOf = (title: string) => `literatures/${title}.md`;
+
+const noteFiles = () =>
+  inObsidian(
+    async ({ app }) =>
+      Promise.all(
+        app.vault
+          .getMarkdownFiles()
+          .filter(({ path }) => path.startsWith("literatures/"))
+          .map(async (file) => {
+            const text = await app.vault.read(file);
+            const field = (name: string) =>
+              text
+                .split("\n")
+                .find((line) => line.startsWith(`${name}: `))
+                ?.slice(name.length + 2) ?? null;
+            return {
+              path: file.path,
+              title: field("title"),
+              item: field("zotero-key"),
+              profile: field("zotlit-profile"),
+            };
+          }),
+      ),
+    undefined,
+  );
+
+async function pressNoteButton({
+  item,
+  title,
+}: {
+  item: string;
+  title: string;
+}) {
+  await waitForDevice(
+    async () => {
+      await runCommand("zotlit:open-library-view");
+      return inObsidian(
+        ({ all }, { item }) =>
+          all(`[data-query-papers-row="${item}"]`).some(
+            (row) => row.offsetParent !== null,
+          ),
+        { item },
+      );
+    },
+    { ready: (shown) => shown, what: `the Library View to list ${title}` },
+  );
+  if (
+    await inObsidian(
+      ({ all }) =>
+        all("[data-library-card-close]").some(
+          (close) => close.offsetParent !== null,
+        ),
+      undefined,
+    )
+  )
+    await tap("[data-library-card-close]", "");
+  await tap(`[data-query-papers-row="${item}"]`, title);
+  await waitForDevice(
+    () =>
+      inObsidian(
+        ({ all }) =>
+          all("[data-library-card-title]").find(
+            (shown) => shown.offsetParent !== null,
+          )?.textContent ?? null,
+        undefined,
+      ),
+    {
+      ready: (shown) => shown?.trim() === title,
+      what: `the Reading Card to show ${title}`,
+    },
+  );
+  await closeNotices();
+  await tap('[data-library-card-action="note"]', "");
+}
+
+async function restartZotLit() {
+  await inObsidian(async ({ app }) => {
+    await app.plugins.disablePlugin("zotlit");
+    await app.plugins.enablePlugin("zotlit");
+  }, undefined);
+  await runCommand("zotlit:open-library-view");
+  await waitForDevice(
+    () =>
+      inObsidian(({ all }) => all("[data-query-papers-row]").length, undefined),
+    {
+      ready: (rows) => rows === PICKS.length + 2,
+      what: "the Library View to list the papers of the online library",
+      timeoutMs: 180_000,
+    },
+  );
+}
+
+/** The leaf has the path of the note before its text, and Obsidian brings the leaf to the front again when the text is there. */
+const opened = (title: string) =>
+  waitForDevice(
+    async () => ({
+      path: await activeFile(),
+      shown: await inObsidian(
+        ({ app }) =>
+          app.workspace
+            .getMostRecentLeaf()
+            ?.view.containerEl.querySelector(".metadata-container") !== null,
+        undefined,
+      ),
+    }),
+    {
+      ready: ({ path, shown }) => path === noteOf(title) && shown,
+      what: `the literature note of ${title} to open`,
+    },
+  );
+
+const readNote = (path: string) =>
+  inObsidian(({ app }, { path }) => app.vault.adapter.read(path), { path });
+
+describe("Literature notes on Android", () => {
+  let zotero: FakeZoteroServer;
+  let api: FakeZoteroApi;
+
+  beforeAll(async () => {
+    api = new FakeZoteroApi(ZOTERO);
+    api.addKey(ZOTERO_KEY, READ_ALL_ACCESS);
+    libraryOf(api);
+    zotero = await startFakeZoteroServer(api);
+    await reverse(zotero.port);
+  });
+
+  afterAll(async () => {
+    await zotero?.close();
+  });
+
+  it("creates the literature note of a paper from the Reading Card, opens that note from the same button afterwards, and creates the notes of three papers that match two profiles under the profile tapped in the picker", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(async () => {
+      await capture("failure");
+      await writeFile(join(e2eResultsDir(), "logcat.txt"), await savedLogcat());
+    });
+
+    await inObsidian(
+      ({ app }, { path, marker }) =>
+        app.vault.adapter.write(path, JSON.stringify(marker)),
+      {
+        path: SETUP_MARKER,
+        marker: { address: zotero.url, key: ZOTERO_KEY, reset: true },
+      },
+    );
+    await restartZotLit();
+    await pressNoteButton(FIRST);
+    await opened(FIRST.title);
+    await capture("created");
+    const created = {
+      path: noteOf(FIRST.title),
+      title: FIRST.title,
+      item: FIRST.item,
+      profile: null,
+    };
+    expect(await noteFiles()).toEqual([created]);
+
+    await pressNoteButton(FIRST);
+    await opened(FIRST.title);
+    expect(await noteFiles(), "the button made no second note").toEqual([
+      created,
+    ]);
+
+    await inObsidian(
+      async ({ app }, { profiles }) => {
+        await app.vault.createFolder("templates");
+        for (const [name, text] of Object.entries(profiles))
+          await app.vault.create(`templates/zotlit-profile.${name}.md`, text);
+      },
+      {
+        profiles: {
+          reading: profileDocument(READING),
+          seminar: profileDocument(SEMINAR),
+        },
+      },
+    );
+    await restartZotLit();
+    for (const { profile, ...paper } of PICKS) {
+      await pressNoteButton(paper);
+      await tap(`[data-profile-selector="${profile.id}"]`, profile.name);
+      await opened(paper.title);
+    }
+    await capture("picked");
+    const notes = await noteFiles();
+    expect(
+      Object.fromEntries(notes.map(({ item, ...note }) => [item, note])),
+    ).toEqual({
+      [FIRST.item]: { path: created.path, title: created.title, profile: null },
+      ...Object.fromEntries(
+        PICKS.map(({ item, title, profile }) => [
+          item,
+          {
+            path: noteOf(title),
+            title,
+            profile: `${profile.name} (${profile.id})`,
+          },
+        ]),
+      ),
+    });
+  }, 600_000);
+
+  it("updates a note that desktop wrote after its title changes in Zotero, and keeps the excerpt image of desktop and the words of the user", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(() => capture("update-failure"));
+    const path = noteOf(FIGURE.title);
+    await inObsidian(
+      async ({ app }, { path, note, profile, image }) => {
+        await app.vault.create("templates/zotlit-profile.figures.md", profile);
+        await app.vault.createBinary(
+          image.path,
+          Uint8Array.from(atob(image.base64), (byte) => byte.charCodeAt(0))
+            .buffer,
+        );
+        await app.vault.create(path, note);
+      },
+      {
+        path,
+        note: desktopNote,
+        profile: figuresDocument,
+        image: DESKTOP_IMAGE,
+      },
+    );
+    await restartZotLit();
+    api.user.updateItem(FIGURE.item, { title: FIGURE.newTitle });
+    await runCommand("zotlit:sync-online-library");
+    await waitForDevice(
+      () =>
+        inObsidian(
+          ({ all }, { item }) =>
+            all(`[data-query-papers-row="${item}"]`).map(
+              (row) => row.textContent,
+            ),
+          { item: FIGURE.item },
+        ),
+      {
+        ready: (rows) => rows.some((row) => row.includes(FIGURE.newTitle)),
+        what: "the Library View to show the new title",
+        timeoutMs: 60_000,
+      },
+    );
+
+    await inObsidian(
+      ({ app }, { path }) => app.workspace.openLinkText(path, ""),
+      { path },
+    );
+    await opened(FIGURE.title);
+    await closeNotices();
+    await runCommand("zotlit:update-note");
+
+    const updated = await waitForDevice(() => readNote(path), {
+      ready: (text) => text.includes(`Figures of ${FIGURE.newTitle}`),
+      what: "the update to write the new title in the managed block",
+    });
+    await capture("updated");
+    expect(updated).toContain(`title: ${FIGURE.newTitle}\n`);
+    expect(updated).toContain(`![[${DESKTOP_IMAGE.path}]]`);
+    expect(updated).toContain("# My heading\n");
+    expect(updated).toContain(OWN_WORDS);
+    expect(
+      await inObsidian(({ app }, { path }) => app.vault.adapter.exists(path), {
+        path: DESKTOP_IMAGE.path,
+      }),
+    ).toBe(true);
+  }, 300_000);
+});

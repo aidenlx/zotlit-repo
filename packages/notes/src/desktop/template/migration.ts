@@ -1,3 +1,7 @@
+import type {
+  MigrationVerificationData,
+  MigrationVerificationError,
+} from "#obsidian/template/migration-data.ts";
 import type { TemplateFailure } from "#obsidian/template/service.ts";
 import { Context, Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect";
 
@@ -23,13 +27,8 @@ import {
   LegacyTemplateConversionError,
 } from "@zotlit/templates/facade";
 
-import { TemplateDataError } from "./data.ts";
-import type {
-  MigrationVerificationData,
-  MigrationVerificationError,
-} from "./migration-data.ts";
-
 import { templateFileFromPath } from "#core/template/defaults.ts";
+import { TemplateDataError } from "#obsidian/template/data.ts";
 import { Template, templateFailure } from "#obsidian/template/service.ts";
 
 export type LiteratureNoteTemplateMigrationDiagnostic =

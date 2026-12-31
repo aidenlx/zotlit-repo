@@ -11,12 +11,16 @@ import type { FakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/serve
 import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
 
 import {
+  activeFile,
   adb,
+  closeNotices,
   inObsidian,
   openMenu,
   reverse,
+  runCommand,
   savedLogcat,
   screenshot,
+  tap,
   waitForDevice,
 } from "./android.ts";
 
@@ -90,15 +94,6 @@ function libraryOf(api: FakeZoteroApi) {
   });
 }
 
-const runCommand = (id: string) =>
-  waitForDevice(
-    () =>
-      inObsidian(({ app }, { id }) => app.commands.executeCommandById(id), {
-        id,
-      }),
-    { ready: (ran) => ran, what: `the command ${id} to run` },
-  );
-
 const libraryView = () =>
   inObsidian(
     ({ app }, { type }) => {
@@ -167,43 +162,6 @@ const typeSearch = (text: string) =>
     { text },
   );
 
-const placeOf = (selector: string, text: string) =>
-  inObsidian(
-    (_context, { selector, text }) => {
-      const target = Array.from(
-        document.querySelectorAll<HTMLElement>(selector),
-      ).find(
-        (candidate) =>
-          candidate.offsetParent !== null &&
-          candidate.textContent.includes(text),
-      );
-      if (!target) throw new Error(`No ${selector} shows ${text}`);
-      const box = target.getBoundingClientRect();
-      const x = box.left + box.width / 2;
-      const y = box.top + box.height / 2;
-      return {
-        x: Math.round(x * devicePixelRatio),
-        y: Math.round(y * devicePixelRatio),
-        onTop: target.contains(document.elementFromPoint(x, y)),
-      };
-    },
-    { selector, text },
-  );
-
-/** The quick switcher of Obsidian 1.16 rests below the screen before it slides in, so its place counts only on the screen. */
-async function tap(selector: string, text: string) {
-  let last = "";
-  const { x, y } = await waitForDevice(() => placeOf(selector, text), {
-    ready: ({ x, y, onTop }) => {
-      const before = last;
-      last = `${x} ${y}`;
-      return onTop && last === before;
-    },
-    what: `${selector} with ${text} to rest on the screen`,
-  });
-  await adb(["shell", "input", "tap", String(x), String(y)]);
-}
-
 const shown = (item: string, title: string) =>
   waitForDevice(libraryView, {
     ready: ({ rows, card }) =>
@@ -231,6 +189,7 @@ const cardActions = () =>
     };
     return {
       pdf: look('[data-library-card-action="pdf"]'),
+      note: look('[data-library-card-action="note"]'),
       more: look('[data-library-card-action="more"]'),
       close: look("[data-library-card-close]"),
     };
@@ -238,9 +197,9 @@ const cardActions = () =>
 
 const cardActionsInView = (when: string) =>
   waitForDevice(cardActions, {
-    ready: ({ pdf, more, close }) =>
-      [pdf, more, close].every((action) => action?.inView === true),
-    what: `Open PDF, More actions and Close to be in view ${when}`,
+    ready: ({ pdf, note, more, close }) =>
+      [pdf, note, more, close].every((action) => action?.inView === true),
+    what: `Open PDF, Create literature note, More actions and Close to be in view ${when}`,
   });
 
 const pdfMark = (item: string) =>
@@ -336,6 +295,7 @@ const titleMiddle = (item: string) =>
 const ROW_MENU_OF_A_PDF = [
   "Open PDF",
   "Open PDF to the right",
+  "Create literature note",
   "Insert citation",
   "Copy citation key",
   "Show in Zotero",
@@ -659,7 +619,7 @@ describe("The Library View and the quick switcher on Android", () => {
     await zotero?.close();
   });
 
-  it("opens the Library View with the keyboard closed and the list across the full width, chooses a subcollection and then one of 120 tags in the sheet of the scope chip, which closes on each choice, shows a tapped paper in a sheet at half height and a second paper tapped above it, shows the details in full from a drag up and closes them from a drag down and from Back, shows the card of a long title with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more at three screen sizes, lays the details beside the list on a phone on its side and in the sheet again upright, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one, and after Obsidian stops with data.json cut and starts again lists the paper that matches the search left in the box, never says 0 matches for it and writes data.json whole again", async ({
+  it("opens the Library View with the keyboard closed and the list across the full width, chooses a subcollection and then one of 120 tags in the sheet of the scope chip, which closes on each choice, shows a tapped paper in a sheet at half height and a second paper tapped above it, shows the details in full from a drag up and closes them from a drag down and from Back, shows the card of a long title with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more at three screen sizes, lays the details beside the list on a phone on its side and in the sheet again upright, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, from a quick switcher tap creates the Literature Note of a paper with none and opens the note of a paper with one, and after Obsidian stops with data.json cut and starts again lists the paper that matches the search left in the box, never says 0 matches for it and writes data.json whole again", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -697,18 +657,7 @@ describe("The Library View and the quick switcher on Android", () => {
     await capture("arrived");
     expect(arrived.typing, "the search box has the focus").toBe(false);
 
-    await waitForDevice(
-      () =>
-        inObsidian(({ all }) => {
-          const shown = all(".notice");
-          for (const notice of shown) notice.click();
-          return shown.length;
-        }, undefined),
-      {
-        ready: (shown) => shown === 0,
-        what: "the notices of the start to close",
-      },
-    );
+    await closeNotices();
     const closedTree = await waitForDevice(tagFacet, {
       ready: ({ listed }) => listed === TAGS.length,
       what: "the Library View to list the tags of the library",
@@ -813,6 +762,7 @@ describe("The Library View and the quick switcher on Android", () => {
     await capture("long-title");
     for (const box of [
       actions.pdf,
+      actions.note,
       actions.more,
       actions.close,
       await pdfMark(LONG.item),
@@ -950,18 +900,7 @@ describe("The Library View and the quick switcher on Android", () => {
     }
     await capture("pdf-mark-taps");
 
-    await waitForDevice(
-      () =>
-        inObsidian(({ all }) => {
-          const shown = all(".notice");
-          for (const notice of shown) notice.click();
-          return shown.length;
-        }, undefined),
-      {
-        ready: (shown) => shown === 0,
-        what: "the notices of the PDF mark taps to close",
-      },
-    );
+    await closeNotices();
     for (const place of [
       "PDF mark",
       "6 px beside the PDF mark",
@@ -1067,22 +1006,17 @@ describe("The Library View and the quick switcher on Android", () => {
     await shown(NOTED.item, NOTED.title);
 
     await chooseInSwitcher("glacier", BARE.title);
-    await shown(BARE.item, BARE.title);
+    await waitForDevice(activeFile, {
+      ready: (path) => path === `literatures/${BARE.title}.md`,
+      what: `the quick switcher to create and open the note of ${BARE.title}`,
+    });
     await capture("switcher-no-note");
 
     await chooseInSwitcher("coastal", NOTED.title);
-    const opened = await waitForDevice(
-      () =>
-        inObsidian(
-          ({ app }) => app.workspace.getActiveFile()?.path ?? null,
-          undefined,
-        ),
-      {
-        ready: (path) => path === NOTE_PATH,
-        what: `the quick switcher to open ${NOTE_PATH}`,
-      },
-    );
-    expect(opened).toBe(NOTE_PATH);
+    await waitForDevice(activeFile, {
+      ready: (path) => path === NOTE_PATH,
+      what: `the quick switcher to open ${NOTE_PATH}`,
+    });
     await capture("switcher-note");
 
     const glacier = "1 match for “glacier”";

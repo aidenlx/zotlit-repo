@@ -85,7 +85,7 @@ export function FindBar(): JSX.Element {
       data-zpr-part="find-bar"
       data-phase={find.phase}
       hidden={!find.open}
-      className="zpr:group zpr:relative zpr:flex zpr:shrink-0 zpr:items-center zpr:gap-1 zpr:border-b zpr:border-border zpr:bg-background zpr:px-2 zpr:py-1 zpr:text-sm zpr:text-foreground"
+      className="zpr:group zpr:relative zpr:flex zpr:shrink-0 zpr:items-center zpr:gap-1 zpr:border-b zpr:border-border zpr:bg-bar zpr:px-2 zpr:py-1 zpr:text-sm zpr:text-foreground"
     >
       <span className="zpr:relative zpr:flex zpr:min-w-0 zpr:flex-1 zpr:items-center">
         <input
@@ -167,7 +167,7 @@ export function FindBar(): JSX.Element {
         <div
           id={panelId}
           data-zpr-part="find-settings"
-          className="zpr:absolute zpr:end-2 zpr:top-full zpr:z-10 zpr:mt-1 zpr:flex zpr:flex-col zpr:gap-1 zpr:rounded-md zpr:border zpr:border-border zpr:bg-surface zpr:p-2 zpr:shadow-md"
+          className="zpr:absolute zpr:end-2 zpr:top-full zpr:z-10 zpr:mt-1 zpr:flex zpr:flex-col zpr:gap-1 zpr:rounded-md zpr:border zpr:border-border zpr:bg-pop zpr:p-2 zpr:shadow-md"
         >
           {OPTIONS.map(([option, label]) => (
             <label

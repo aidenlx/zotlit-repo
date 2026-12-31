@@ -31,10 +31,6 @@ import { dirname as noteDirname } from "node:path/posix";
 import { normalizePath } from "obsidian";
 
 import type { TemplateLink } from "@zotlit/db";
-import {
-  fileUrlLink,
-  syntheticFile,
-} from "@zotlit/obsidian-desktop/markdown-link.ts";
 import { attachmentFolderPath } from "@zotlit/obsidian-kit/attachment-folder.ts";
 import {
   joinFolderPath,
@@ -72,6 +68,10 @@ import {
   loadApprovedFolders,
   saveApprovedFolders,
 } from "#obsidian/attachment-import/approved-folders.ts";
+import {
+  fileUrlLink,
+  syntheticFile,
+} from "#obsidian/attachment-import/markdown-link.ts";
 import {
   AttachmentCopyError,
   AttachmentImport,

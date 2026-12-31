@@ -1,20 +1,20 @@
+import type { InteractiveCreationPorts } from "#obsidian/note-feature/creation-view.ts";
+import type { CompanionNoteTarget } from "#obsidian/note-feature/types.ts";
 import { Effect } from "effect";
-import type { App, PaneType } from "obsidian";
+import type { App } from "obsidian";
 
 import type { ItemRef } from "@zotlit/db";
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { ProtocolAction } from "@zotlit/protocol";
 
-import type { InteractiveCreationPorts } from "./creation-view.ts";
-import type { CompanionNoteTarget, UpdateScope } from "./operations.ts";
-import { noteOperationDiagnosticContent } from "./update-single.ts";
+import { noteOperationDiagnosticContent } from "#obsidian/note-feature/update-single.ts";
 
-export type { LiteratureNoteOutcome as CompanionLinkOutcome } from "./navigation.ts";
-import type { LiteratureNoteOutcome as CompanionLinkOutcome } from "./navigation.ts";
-import { openLiteratureNote } from "./navigation.ts";
+export type { LiteratureNoteOutcome as CompanionLinkOutcome } from "#obsidian/note-feature/navigation.ts";
+import type { LiteratureNoteOutcome as CompanionLinkOutcome } from "#obsidian/note-feature/navigation.ts";
+import type { CompanionLinkOptions } from "#obsidian/note-feature/navigation.ts";
+
+import { openLiteratureNote } from "#obsidian/note-feature/navigation.ts";
 
 export const openCompanionNote = Effect.fn("openCompanionNote")(function* (
   deps: InteractiveCreationPorts,
@@ -26,13 +26,6 @@ export const openCompanionNote = Effect.fn("openCompanionNote")(function* (
   if (notice !== undefined && notice !== "")
     yield* (yield* Notifier).show(notice);
 });
-
-export interface CompanionLinkOptions {
-  action: ProtocolAction;
-  profile?: ProfileSelector;
-  scope?: UpdateScope;
-  paneType?: PaneType;
-}
 
 export const followCompanionLink = Effect.fn("CompanionLink.follow")(
   (

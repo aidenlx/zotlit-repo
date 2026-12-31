@@ -5,6 +5,8 @@ import type {
 
 import { regex } from "@zotlit/config/regex";
 import { basename } from "@zotlit/plugin-kernel/vault-path.ts";
+import { sha256Hex } from "@zotlit/zotero-reads/worker/snapshot/sha256.ts";
+import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { EXCERPT_IMAGE_EXTENSIONS } from "#core/excerpt-image/format.ts";
 
@@ -29,6 +31,35 @@ export function excerptAssetIdentityOf(path: string): string | null {
   return name && EXCERPT_IMAGE_EXTENSIONS.has(name.extension)
     ? name.identity
     : null;
+}
+
+export function excerptAssetIdentity(
+  attachmentIndexedKey: string,
+  annotationIndexedKey: string,
+): string {
+  return sha256Hex(
+    JSON.stringify([
+      "zotero",
+      parseIndexedKey(attachmentIndexedKey)?.groupID ?? "user",
+      attachmentIndexedKey,
+      annotationIndexedKey,
+    ]),
+  );
+}
+
+export function isOwnedExcerptAssetPath(
+  path: string,
+  identities: readonly string[],
+): boolean {
+  const identity = excerptAssetIdentityOf(path);
+  return identity !== null && identities.includes(identity);
+}
+
+export function isLegacyExcerptAssetPath(
+  path: string,
+  annotationIndexedKey: string,
+): boolean {
+  return basename(path) === `${parseIndexedKey(annotationIndexedKey)?.key}.png`;
 }
 
 export function excerptFingerprint(annotation: AnnotationRecord): string {

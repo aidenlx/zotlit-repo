@@ -38,7 +38,7 @@ export default defineConfig({
   rules: pluginCodeRules(noteImports),
   overrides: [
     // A modal dialog hands its answer to a Promise-returning Obsidian callback.
-    promiseBridge(["src/desktop/profile/dialogs.ts"]),
+    promiseBridge(["src/obsidian/profile/dialogs.ts"]),
     {
       // plain code throws it and Effect code treats it as a defect, never a typed failure
       files: ["src/core/template-preview/restore-template-data.ts"],

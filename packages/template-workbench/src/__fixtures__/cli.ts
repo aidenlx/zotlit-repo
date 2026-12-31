@@ -26,7 +26,7 @@ import type { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 
 import { bindTemplateData } from "@zotlit/notes/desktop/template/data-handle.ts";
-import type { TemplateDataLoader } from "@zotlit/notes/desktop/template/data.ts";
+import type { TemplateDataLoader } from "@zotlit/notes/obsidian/template/data.ts";
 import type { WorkbenchServices } from "#desktop/cli/register.ts";
 import { serviceStubs } from "@zotlit/notes/__fixtures__/service-stubs.ts";
 

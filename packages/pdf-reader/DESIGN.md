@@ -60,9 +60,9 @@ skin.
 **Held by:** `no-restricted-imports` in `oxlint.config.ts` for the imports of
 the core and its state stores; `pnpm lint:program` for the host-free zone;
 `zotlit-reader/zpr-prefix` and `pnpm check:bundle` for the class prefix; the
-Reader build, which refuses a class merger, so join classes with `cx`. The
-machine, its model and the replay of the model against the code are planned
-with `feat(pdf-reader): model the shell as one state machine`.
+Reader build, which refuses a class merger, so join classes with `cx`; the
+model `ReaderShell` and `scripts/replay-reader-shell.ts`, which walks the whole
+model with the machine, for what closes what (`.github/workflows/models.yml`).
 
 **Planned members of `ReaderHost`:**
 
@@ -159,16 +159,38 @@ The first part that uses Base UI adds the package.
   `--interactive-*`. A class holds no color value.
 - The chrome has four surfaces, in this order from back to front: **desk**
   (the ground behind the pages), **paper**, **bar** (the rail and the bottom
-  bar) and **pop** (what opens over them). All four come from the theme's own
-  background, so a tinted theme keeps its tint. In a dark theme each surface
-  is lighter than the one behind it.
-- The faintest text has a contrast of at least 4.5:1 with its surface.
+  bar) and **pop** (what opens over them). The classes are `zpr:bg-desk`,
+  `zpr:bg-paper`, `zpr:bg-bar` and `zpr:bg-pop`. What stands in place of the
+  pages, such as the password prompt or the error of a document, takes the
+  paper.
+- Each surface has one source, a background variable of the theme, so a
+  tinted theme keeps its tint. A light theme shows the source as it is. A dark
+  theme shows it one step darker or lighter, so that each surface is lighter
+  than the one behind it, also when the background is pure black. The steps
+  are `--zpr-step-paper`, `--zpr-step-bar` and `--zpr-step-pop`. A theme that
+  gives a `--pdf-*` source its own color moves that surface, and can change
+  the order.
+- `--text-muted` is the faintest role for text that carries information, for
+  example for the page number of an outline row. `--text-faint` is for a mark
+  that carries none, such as a separator or a placeholder that repeats a
+  label.
+- What is measured: each informative text of the chrome on each of the four
+  surfaces, in the default theme, light and dark. Normal and muted text have a
+  contrast of at least 4.5:1 on all four. The error text (`--text-error`)
+  stands on the paper and on the bar. In the dark theme it has 4.8:1 and
+  4.6:1 there, but 4.3:1 on the pop, so do not put it on the pop. In the light
+  theme it has 4.2:1, on the theme's own white.
+- A theme can break this: its text can be below 4.5:1 on its own background,
+  and the steps of light take a little more. The reader keeps the theme's
+  color.
 - A color of the user's data, such as a highlight, is a runtime value. It
   arrives as a custom property, and a class reads it.
 
-**Held by:** review today. The four surfaces are planned with
-`feat(pdf-reader): derive the four surfaces of the chrome from the theme`,
-and the lint with `build(pdf-reader): refuse a raw color in a reader class`.
+**Held by:** the `--zpr-surface-*` tokens of `src/core/styles/index.css` for
+the four surfaces and their order; `zotlit-reader/no-raw-color` for a color
+value in the brackets of a class; `zotlit-reader/zpr-prefix` for a `zpr:` class
+outside `src/core/`, which no stylesheet reads. The reader has no token for
+`--text-faint`, so a class cannot name it. Review holds the rest.
 
 ## Layout
 

@@ -6,14 +6,14 @@ import type { CitationTemplateData } from "@zotlit/db";
 import { serializeTemplateData } from "@zotlit/db/template-data";
 import { plainTemplateError } from "@zotlit/notes/core/template/errors.ts";
 import {
-  readCitationData,
-  TemplateDataError,
-  withSettings,
-} from "@zotlit/notes/desktop/template/data.ts";
-import {
   Profile,
   ProfileOperationError,
 } from "@zotlit/notes/obsidian/profile/service.ts";
+import {
+  readCitationData,
+  TemplateDataError,
+  withSettings,
+} from "@zotlit/notes/obsidian/template/data.ts";
 import type { TemplateFailure } from "@zotlit/notes/obsidian/template/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { parseProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";

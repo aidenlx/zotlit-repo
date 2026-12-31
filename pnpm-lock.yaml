@@ -318,8 +318,8 @@ catalogs:
       specifier: 1.65.1
       version: 1.65.1
     preact:
-      specifier: 11.0.0-rc.2
-      version: 11.0.0-rc.2
+      specifier: 11.3.0
+      version: 11.3.0
     re2js:
       specifier: 2.10.0
       version: 2.10.0
@@ -597,7 +597,7 @@ importers:
         version: 4.2.0
       preact:
         specifier: 'catalog:'
-        version: 11.0.0-rc.2
+        version: 11.3.0
       react-textarea-autosize:
         specifier: ^8.5.9
         version: 8.5.9(@types/react@19.2.17)(react@19.2.7)
@@ -622,7 +622,7 @@ importers:
         version: 2.1.3(electron@45.3.4(supports-color@10.2.2))
       '@preact/preset-vite':
         specifier: 'catalog:'
-        version: 2.10.6(@babel/core@7.29.7(supports-color@10.2.2))(preact@11.0.0-rc.2)(supports-color@10.2.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 2.10.6(@babel/core@7.29.7(supports-color@10.2.2))(preact@11.3.0)(supports-color@10.2.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@sqlite.org/sqlite-wasm':
         specifier: 'catalog:'
         version: 3.54.1-build1
@@ -785,14 +785,14 @@ importers:
         version: 4.2.0
       preact:
         specifier: 'catalog:'
-        version: 11.0.0-rc.2
+        version: 11.3.0
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@preact/preset-vite':
         specifier: 'catalog:'
-        version: 2.10.6(@babel/core@7.29.7(supports-color@10.2.2))(preact@11.0.0-rc.2)(supports-color@10.2.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 2.10.6(@babel/core@7.29.7(supports-color@10.2.2))(preact@11.3.0)(supports-color@10.2.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@tailwindcss/vite':
         specifier: 'catalog:'
         version: 4.3.0(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -960,7 +960,7 @@ importers:
         version: 3.0.0
       preact:
         specifier: 'catalog:'
-        version: 11.0.0-rc.2
+        version: 11.3.0
     devDependencies:
       '@fluent/syntax':
         specifier: ^0.19.0
@@ -1212,7 +1212,7 @@ importers:
         version: 5.1.16
       preact:
         specifier: 'catalog:'
-        version: 11.0.0-rc.2
+        version: 11.3.0
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -1354,7 +1354,7 @@ importers:
         version: 3.0.0
       preact:
         specifier: 'catalog:'
-        version: 11.0.0-rc.2
+        version: 11.3.0
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -1916,7 +1916,7 @@ importers:
         version: 5.1.16
       preact:
         specifier: 'catalog:'
-        version: 11.0.0-rc.2
+        version: 11.3.0
       semver:
         specifier: ^7.8.0
         version: 7.8.5
@@ -2095,9 +2095,6 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(redis@6.3.0)
-      '@zotlit/db':
-        specifier: workspace:*
-        version: link:../db
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
@@ -2216,7 +2213,7 @@ importers:
         version: 3.0.0
       preact:
         specifier: 'catalog:'
-        version: 11.0.0-rc.2
+        version: 11.3.0
       tailwindcss:
         specifier: 'catalog:'
         version: 4.3.2
@@ -2244,7 +2241,7 @@ importers:
         version: 1.5.2
       '@preact/preset-vite':
         specifier: 'catalog:'
-        version: 2.10.6(@babel/core@7.29.7(supports-color@10.2.2))(preact@11.0.0-rc.2)(supports-color@10.2.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 2.10.6(@babel/core@7.29.7(supports-color@10.2.2))(preact@11.3.0)(supports-color@10.2.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
@@ -2384,7 +2381,7 @@ importers:
         version: 4.2.0
       preact:
         specifier: 'catalog:'
-        version: 11.0.0-rc.2
+        version: 11.3.0
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
@@ -2674,7 +2671,7 @@ importers:
         version: 1.98.0
       preact:
         specifier: 'catalog:'
-        version: 11.0.0-rc.2
+        version: 11.3.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2738,7 +2735,7 @@ importers:
         version: 1.98.0
       preact:
         specifier: 'catalog:'
-        version: 11.0.0-rc.2
+        version: 11.3.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2850,7 +2847,7 @@ importers:
         version: 3.0.0
       preact:
         specifier: 'catalog:'
-        version: 11.0.0-rc.2
+        version: 11.3.0
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -3344,7 +3341,7 @@ importers:
         version: 3.3.1
       preact:
         specifier: 'catalog:'
-        version: 11.0.0-rc.2
+        version: 11.3.0
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -3451,7 +3448,7 @@ importers:
         version: 10.4.1
       '@testing-library/preact':
         specifier: 'catalog:'
-        version: 3.2.4(preact@11.0.0-rc.2)
+        version: 3.2.4(preact@11.3.0)
       '@testing-library/react':
         specifier: 'catalog:'
         version: 16.3.3(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -3475,7 +3472,7 @@ importers:
         version: 1.98.0
       preact:
         specifier: 'catalog:'
-        version: 11.0.0-rc.2
+        version: 11.3.0
       react:
         specifier: 'catalog:'
         version: 19.2.7
@@ -9243,8 +9240,8 @@ packages:
     resolution: {integrity: sha512-C+y9x90UElAddDZmV4qOx9W53B61PO7cIqWz2dQsWlwswuq4mr8NEwytdGKboYbQlGZ3awrkTeNvcZiZNHnQ8A==}
     engines: {node: '>=20'}
 
-  preact@11.0.0-rc.2:
-    resolution: {integrity: sha512-pXZc/lFB2lCnI0ZM3ceuA+9EAGhNV/v48rgUsrh0+kxTOi9CPCkAImX9AhPi8fXg5M2J2gzT/XHxXq4RlwjDOA==}
+  preact@11.3.0:
+    resolution: {integrity: sha512-wVrk8JgYg6prRFvdGssPI+ZDFNKc5sAlihtovQ/9ZiLYgqctQMGCzlXuPUeYuAO7WwjTPLhvsrD+xMrHZqdKfg==}
     peerDependencies:
       preact-render-to-string: '>=6.7.0'
     peerDependenciesMeta:
@@ -12099,12 +12096,12 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
-  '@preact/preset-vite@2.10.6(@babel/core@7.29.7(supports-color@10.2.2))(preact@11.0.0-rc.2)(supports-color@10.2.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
+  '@preact/preset-vite@2.10.6(@babel/core@7.29.7(supports-color@10.2.2))(preact@11.3.0)(supports-color@10.2.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
       '@babel/core': 7.29.7(supports-color@10.2.2)
       '@babel/plugin-transform-react-jsx': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
       '@babel/plugin-transform-react-jsx-development': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
-      '@prefresh/vite': 2.4.12(preact@11.0.0-rc.2)(supports-color@10.2.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      '@prefresh/vite': 2.4.12(preact@11.3.0)(supports-color@10.2.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@rollup/pluginutils': 5.4.0
       babel-plugin-transform-hook-names: 1.0.2(@babel/core@7.29.7(supports-color@10.2.2))
       debug: 4.4.3(supports-color@10.2.2)
@@ -12120,20 +12117,20 @@ snapshots:
 
   '@prefresh/babel-plugin@0.5.3': {}
 
-  '@prefresh/core@1.5.10(preact@11.0.0-rc.2)':
+  '@prefresh/core@1.5.10(preact@11.3.0)':
     dependencies:
-      preact: 11.0.0-rc.2
+      preact: 11.3.0
 
   '@prefresh/utils@1.2.1': {}
 
-  '@prefresh/vite@2.4.12(preact@11.0.0-rc.2)(supports-color@10.2.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
+  '@prefresh/vite@2.4.12(preact@11.3.0)(supports-color@10.2.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
       '@babel/core': 7.29.7(supports-color@10.2.2)
       '@prefresh/babel-plugin': 0.5.3
-      '@prefresh/core': 1.5.10(preact@11.0.0-rc.2)
+      '@prefresh/core': 1.5.10(preact@11.3.0)
       '@prefresh/utils': 1.2.1
       '@rollup/pluginutils': 4.2.1
-      preact: 11.0.0-rc.2
+      preact: 11.3.0
       vite: 8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
     transitivePeerDependencies:
       - supports-color
@@ -12691,10 +12688,10 @@ snapshots:
       lz-string: 1.5.0
       pretty-format: 27.5.1
 
-  '@testing-library/preact@3.2.4(preact@11.0.0-rc.2)':
+  '@testing-library/preact@3.2.4(preact@11.3.0)':
     dependencies:
       '@testing-library/dom': 8.20.1
-      preact: 11.0.0-rc.2
+      preact: 11.3.0
 
   '@testing-library/react@16.3.3(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
@@ -15691,7 +15688,7 @@ snapshots:
 
   powershell-utils@0.2.1: {}
 
-  preact@11.0.0-rc.2: {}
+  preact@11.3.0: {}
 
   prelude-ls@1.2.1: {}
 

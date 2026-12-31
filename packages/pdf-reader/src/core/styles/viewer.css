@@ -8,7 +8,7 @@
 
 .zpr-root .pdfViewer .canvasWrapper {
   box-shadow: var(--zpr-shadow);
-  background-color: var(--zpr-page-background);
+  background-color: var(--zpr-surface-paper);
 }
 
 .zpr-root .pdfViewer.removePageBorders .page + .page {
@@ -142,10 +142,6 @@
   .textWidgetAnnotation
   :is(input, textarea) {
   filter: invert(100%) hue-rotate(180deg);
-}
-
-.zpr-root[data-zpr-inverted] {
-  --zpr-popup-background: var(--background-secondary-alt, var(--zpr-surface));
 }
 
 .zpr-root .annotationLayer > section.hasPopup:not(.textAnnotation) {

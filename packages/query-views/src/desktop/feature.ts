@@ -21,7 +21,6 @@ import { PdfTargetReader } from "@zotlit/annotations/obsidian/attachment-open/op
 import { PdfAnnotationEditor } from "@zotlit/annotations/obsidian/pdf-annotation-editor/service.ts";
 import { ZotlitPdfReader } from "@zotlit/annotations/obsidian/pdf-reader/service.ts";
 import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
-import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { interactiveCreation } from "@zotlit/notes/desktop/profile/dialogs.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
@@ -61,10 +60,6 @@ import { layerLocalMcp, LocalMcp } from "./mcp/service.ts";
 import { mcpPage } from "./mcp/settings.ts";
 import { registerPdfNote } from "./pdf-note/register.ts";
 import { layerPdfReadCli } from "./pdf-read/cli.ts";
-import {
-  layerLiteratureNoteNavigation,
-  layerNoteReplacedKeys,
-} from "./query-view/note-ports.ts";
 
 import { AnnotationViewLink } from "#obsidian/annot-view/annotation-view-link.ts";
 import { queryViews as obsidianQueryViews } from "#obsidian/feature.ts";
@@ -74,10 +69,8 @@ import {
   QueryService,
 } from "#obsidian/item-query/service.ts";
 import { QueryFileView } from "#obsidian/query-view/file-view.ts";
-import {
-  LiteratureNoteNavigation,
-  NoteReplacedKeys,
-} from "#obsidian/query-view/note-ports.ts";
+import { layerLiteratureNoteNavigation } from "#obsidian/query-view/note-port-layers.ts";
+import { LiteratureNoteNavigation } from "#obsidian/query-view/note-ports.ts";
 
 export const queryViews = extendFeature(obsidianQueryViews, {
   services: [
@@ -145,11 +138,6 @@ export const queryViews = extendFeature(obsidianQueryViews, {
           layerLiteratureNoteNavigation(interactiveCreation(host.app)),
         ),
       ),
-    ),
-    serviceGroup(
-      "NoteReplacedKeys",
-      { provides: [NoteReplacedKeys], requires: [NoteFeature] },
-      layerNoteReplacedKeys,
     ),
     serviceGroup(
       "AnnotationViewLink",

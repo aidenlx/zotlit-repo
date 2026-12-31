@@ -62,6 +62,18 @@ import { mobileHost } from "./host.ts";
 
 const base = mobileHostBase(mobileFeatures);
 
+const NOTE_CHANGE_COMMANDS = new Set([
+  "update-note",
+  "update-notes",
+  "update-note-metadata",
+  "update-all-notes",
+  "overwrite-note",
+  "reimport-note",
+  "switch-literature-note-profile",
+  "import-child-notes",
+  "import-all-notes",
+]);
+
 const layerOf = <I>(
   tag: Context.Key<I, unknown>,
 ): Layer.Layer<I, never, ObsidianApp | Notifier> => {
@@ -303,6 +315,10 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
   expect(commands).toContain("note-quick-switcher");
   expect(commands).toContain("open-search-view");
   expect(commands).toContain("open-references-view");
+  expect(
+    commands.filter((id) => NOTE_CHANGE_COMMANDS.has(id)),
+    "a phone updates one note, and only the desktop app replaces or batch-updates",
+  ).toEqual(["update-note", "update-note-metadata"]);
   expect(ribbons).toEqual([SEARCH_VIEW_ICON, ZOTLIT_MARK_ICON]);
   expect(editorSuggests).toHaveLength(1);
   expect(menus.fileMenu).toHaveLength(mobileHost.fileMenu.length);

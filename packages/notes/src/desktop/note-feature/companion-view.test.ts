@@ -1,3 +1,12 @@
+import type {
+  PlannedCreation,
+  PlannedCreationProfile,
+} from "#obsidian/note-feature/creation-planning.ts";
+import type { InteractiveCreationPorts } from "#obsidian/note-feature/creation-view.ts";
+import type {
+  CompanionNoteTarget,
+  CreationProfileSelection,
+} from "#obsidian/note-feature/types.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -15,28 +24,17 @@ import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import type { ReadsAnswers } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { followCompanionLink } from "./companion-view.ts";
-import type {
-  PlannedCreation,
-  PlannedCreationProfile,
-} from "./creation-planning.ts";
-import type {
-  CompanionNoteTarget,
-  CreationProfileSelection,
-  InteractiveCreationPorts,
-} from "./index.ts";
-import { companionNoteNotice } from "./index.ts";
-import { NoteFeature } from "./service.ts";
+import { companionNoteNotice } from "./companion-view.ts";
 
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
 import { profilePicker } from "#__fixtures__/profile/picker.ts";
+import { NoteFeature } from "#obsidian/note-feature/service.ts";
 
 const picker = profilePicker();
 
@@ -87,11 +85,6 @@ function flowLayer({
         readsAnswering(readItems ? { ItemsByIndexedKeys: readItems } : {}),
       ),
     }),
-    Layer.mock(ZoteroPref, {
-      current: Effect.succeed(
-        stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", { dataDir: "" }),
-      ),
-    }),
   );
 }
 
@@ -131,8 +124,10 @@ function creationHarness(selection: CreationProfileSelection) {
     Effect.succeed(creationPlans(keys, { item, selection, previews })),
   );
   const deps: InteractiveCreationPorts = {
+    installedStyles: Effect.succeed([]),
     createProfile: vi.fn(),
     importProfile: vi.fn(),
+    recoveryApp: stubService<App>("App", {}),
     app: stubService<App>("App", {}),
   };
   const feature = {
@@ -404,8 +399,10 @@ it.effect.each(["update"] as const)(
         NoteFeature["Service"]["resolveCompanionNote"]
       >(() => Effect.succeed(target));
       const deps: InteractiveCreationPorts = {
+        installedStyles: Effect.succeed([]),
         createProfile: vi.fn(),
         importProfile: vi.fn(),
+        recoveryApp: stubService<App>("App", {}),
         app: stubService<App>("App", {}),
       };
       const workspace = new MemoryWorkspace({ layoutReady: true });

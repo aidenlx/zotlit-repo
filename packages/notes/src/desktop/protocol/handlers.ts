@@ -1,4 +1,3 @@
-import type { InteractiveCreationPorts } from "#desktop/note-feature/index.ts";
 import type {
   BatchUpdateOptions,
   BatchUpdatePorts,
@@ -9,7 +8,8 @@ import type {
   BatchImportServices,
 } from "#desktop/note-import/batch-import.ts";
 import type { NoteImportView } from "#desktop/note-import/view.ts";
-import type { ProfileDialogServices } from "#desktop/profile/dialogs.ts";
+import type { InteractiveCreationPorts } from "#obsidian/note-feature/creation-view.ts";
+import type { ProfileDialogServices } from "#obsidian/profile/dialogs.ts";
 import type { Scope } from "effect";
 import {
   Cause,
@@ -54,18 +54,18 @@ import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { showNoteLinkOutcome } from "./notices.ts";
 import { NoteLinkOutcome } from "./outcome.ts";
 
-import { openCompanionNote } from "#desktop/note-feature/index.ts";
+import { openCompanionNote } from "#desktop/note-feature/companion-view.ts";
 import {
   runBatchUpdate,
   runBatchUpdateAll,
 } from "#desktop/note-feature/update-batch.ts";
-import { batchUpdateNotices } from "#desktop/note-feature/update-single.ts";
 import {
   runBatchImport,
   runBatchImportAll,
 } from "#desktop/note-import/batch-import.ts";
 import { createNoteImportView } from "#desktop/note-import/view.ts";
 import { interactiveCreation } from "#desktop/profile/dialogs.ts";
+import { batchUpdateNotices } from "#obsidian/note-feature/update-single.ts";
 
 export type NoteLinkServices =
   | BatchImportServices

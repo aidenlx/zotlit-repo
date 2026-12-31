@@ -3,8 +3,8 @@ import { Effect } from "effect";
 import type { View, WorkspaceLeaf } from "obsidian";
 
 import type { ReaderSession } from "@zotlit/annotations/core/reader-session/session.ts";
-import type { InteractiveCreationPorts } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
-import { openLiteratureNote } from "@zotlit/notes/desktop/note-feature/navigation.ts";
+import type { InteractiveCreationPorts } from "@zotlit/notes/obsidian/note-feature/creation-view.ts";
+import { openLiteratureNote } from "@zotlit/notes/obsidian/note-feature/navigation.ts";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";

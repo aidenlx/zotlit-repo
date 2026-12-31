@@ -1,4 +1,4 @@
-import type { ProfileNoteDraft } from "#desktop/note-feature/service.ts";
+import type { ProfileNoteDraft } from "#obsidian/note-feature/service.ts";
 import type {
   PreparedProfileImport,
   ProfileImport,

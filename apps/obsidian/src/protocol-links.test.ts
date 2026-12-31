@@ -30,7 +30,6 @@ import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-
 import type { Attachment, getItemDisplayRefByID, Library } from "@zotlit/db";
 import { rowInstant } from "@zotlit/db-testing";
 import { showInLibraryLink } from "@zotlit/library-view/obsidian/library/show-in-library-link.ts";
-import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { NoteImporter } from "@zotlit/notes/desktop/note-import/service.ts";
 import type { NoteImportView } from "@zotlit/notes/desktop/note-import/view.ts";
 import {
@@ -39,6 +38,7 @@ import {
 } from "@zotlit/notes/desktop/protocol/handlers.ts";
 import type { NoteLinkPorts } from "@zotlit/notes/desktop/protocol/handlers.ts";
 import { NoteLinkOutcome } from "@zotlit/notes/desktop/protocol/outcome.ts";
+import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
 import type { ResolvedProfile } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import type { LiteratureNoteProfile } from "@zotlit/notes/obsidian/profile/service.ts";
@@ -320,10 +320,12 @@ function linksOf(deps: LinkDeps) {
 }
 
 function depsOf(setup: Setup): LinkDeps {
+  const app = appStub();
   return stubService<LinkDeps>("LinkDeps", {
     noteImportView,
     bridge: stubService<LinkDeps["bridge"]>("EffectBridge", {}),
-    app: appStub(),
+    app,
+    recoveryApp: app,
     ...setup.deps,
   });
 }

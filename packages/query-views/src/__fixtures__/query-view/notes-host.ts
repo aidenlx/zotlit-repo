@@ -1,4 +1,4 @@
-import { Effect, Layer, Option, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import type { TFile } from "obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -13,8 +13,8 @@ import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { DEFAULT_PROFILE } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
-import type { NoteFeatureHandle } from "@zotlit/notes/desktop/note-feature/operations.ts";
-import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
+import type { NoteFeatureHandle } from "@zotlit/notes/desktop/note-feature/handle.ts";
+import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
 import type { buildNoteIndex } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
 import { noteIndexSnapshotAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -26,7 +26,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import {
   layerLiteratureNoteNavigation,
   layerNoteReplacedKeys,
-} from "#desktop/query-view/note-ports.ts";
+} from "#obsidian/query-view/note-port-layers.ts";
 import { LiteratureNoteNavigation } from "#obsidian/query-view/note-ports.ts";
 import { literatureNotes } from "#obsidian/query-view/table-notes.ts";
 import type {
@@ -49,7 +49,6 @@ export interface NotesHostDeps {
     "replacedKeys" | "createNoteInteractively"
   >;
   getFile: (path: string) => TFile | null;
-  canCreate?: boolean;
   openNote?: LiteratureNoteNavigation["Service"]["open"];
 }
 
@@ -130,8 +129,10 @@ export async function makeNotesHost(deps: NotesHostDeps) {
   );
   const navigation = layerLiteratureNoteNavigation({
     app: deps.app,
+    installedStyles: Effect.succeed([]),
     createProfile: () => Effect.undefined,
     importProfile: () => Effect.undefined,
+    recoveryApp: undefined,
   });
   const runtime = buildRuntime(
     Layer.mergeAll(navigation, layerNoteReplacedKeys).pipe(
@@ -156,10 +157,7 @@ export async function makeNotesHost(deps: NotesHostDeps) {
     navigation: LiteratureNoteNavigation.of({
       open: ("openNote" in deps && deps.openNote) || desktopNavigation.open,
       openItem: desktopNavigation.openItem,
-      create:
-        "canCreate" in deps && deps.canCreate === false
-          ? Option.none()
-          : desktopNavigation.create,
+      create: desktopNavigation.create,
     }),
   });
   stack.defer(notes.on("changed", () => {}));

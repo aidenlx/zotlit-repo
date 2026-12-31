@@ -19,7 +19,7 @@ export interface PaperMenuItem {
 /** What the view gives for each menu: the view registry sits above the service graph, so the layer of the port cannot read it. */
 interface PaperMenuHost {
   readonly registry: ViewRegistryHandle;
-  readonly literatureNotes: Pick<LiteratureNotes, "find" | "canCreate">;
+  readonly literatureNotes: Pick<LiteratureNotes, "find">;
 }
 
 /** The actions of a paper of the Search View, or of one of its matches. Query views own the port; the Library View fills it with the menu of its rows. */

@@ -1,27 +1,18 @@
 import type { ItemActionsDeps } from "#obsidian/library/item-actions.ts";
-import { Option } from "effect";
 import type { Modifier, PaneType } from "obsidian";
 
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
-import { openNoteOrShow } from "@zotlit/query-views/obsidian/search-view/open-paper.ts";
 
 import { openItemPdf } from "#obsidian/library/item-actions.ts";
 
 export type ResultAction = "open-note" | "open-pdf" | "show-in-library";
 
-export type MissingNote = "create" | "show-in-library";
-
-export const missingNoteOf = (
-  navigation: Pick<LiteratureNoteNavigation["Service"], "create">,
-): MissingNote =>
-  Option.isSome(navigation.create) ? "create" : "show-in-library";
-
 export interface ActionKey {
   readonly modifiers: readonly Modifier[];
   readonly action: ResultAction;
-  readonly purpose: (missing: MissingNote) => string;
+  readonly purpose: () => string;
   readonly opensInPane: boolean;
 }
 
@@ -29,10 +20,7 @@ export const ACTION_KEYS: readonly ActionKey[] = [
   {
     modifiers: [],
     action: "open-note",
-    purpose: (missing) =>
-      missing === "create"
-        ? m.instruction_open_lit_note()
-        : m.instruction_open_note_or_show_in_library(),
+    purpose: m.instruction_open_lit_note,
     opensInPane: true,
   },
   {
@@ -67,10 +55,7 @@ export type ResultPorts = Pick<
   ItemActionsDeps,
   "app" | "opener" | "registry" | "opens"
 > & {
-  navigation: Pick<
-    LiteratureNoteNavigation["Service"],
-    "open" | "openItem" | "create"
-  >;
+  navigation: Pick<LiteratureNoteNavigation["Service"], "openItem">;
 };
 
 export interface ResultChoice {
@@ -85,9 +70,7 @@ export function resultEffect(
 ) {
   switch (action) {
     case "open-note":
-      return missingNoteOf(ports.navigation) === "create"
-        ? ports.navigation.openItem(indexedKey, pane)
-        : openNoteOrShow(ports.navigation, indexedKey, pane);
+      return ports.navigation.openItem(indexedKey, pane);
     case "open-pdf":
       return openItemPdf(ports, indexedKey, pane);
     case "show-in-library":

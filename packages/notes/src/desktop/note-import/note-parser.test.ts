@@ -25,7 +25,7 @@ import type { ParseNoteDeps } from "./note-parser.ts";
 import { noteReferences, parseNote } from "./note-parser.ts";
 
 import { annotationSources } from "#__fixtures__/note-import/annotation-sources.ts";
-import { renderAnnotationSources } from "#desktop/template/annotation-render.ts";
+import { renderAnnotationSources } from "#obsidian/template/annotation-render.ts";
 
 const packageRoot = getPackageRoot(import.meta.filename);
 

@@ -111,7 +111,7 @@ export class SelectionOverlay implements Disposable {
     this.#loupe = scroller.ownerDocument.createElement("canvas");
     this.#loupe.dataset.zprPart = "selection-loupe";
     this.#loupe.className =
-      "zpr:absolute zpr:rounded-lg zpr:border zpr:border-border zpr:shadow-md";
+      "zpr:absolute zpr:rounded-lg zpr:border zpr:border-border zpr:bg-paper zpr:shadow-md";
     this.#loupe.hidden = true;
     this.#element.append(
       this.#marks,
@@ -222,8 +222,6 @@ export class SelectionOverlay implements Disposable {
     loupe.width = width * ratio;
     loupe.height = height * ratio;
     const styles = window.getComputedStyle(page.div);
-    context.fillStyle = styles.getPropertyValue("--zpr-page-background");
-    context.fillRect(0, 0, loupe.width, loupe.height);
     const scale = zoom * ratio;
     for (const canvas of page.div.querySelectorAll<HTMLCanvasElement>(
       ".canvasWrapper canvas",

@@ -17,7 +17,7 @@ import { Release } from "@zotlit/library-view/obsidian/release/service.ts";
 import { templatesReady } from "@zotlit/notes/__fixtures__/compiled-templates.ts";
 import { profilesReady } from "@zotlit/notes/__fixtures__/profile/registry.ts";
 import { LinkNotes } from "@zotlit/notes/desktop/link-notes/service.ts";
-import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
+import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { TemplateWorkbenchLauncher } from "@zotlit/notes/obsidian/template/workbench-launcher.ts";

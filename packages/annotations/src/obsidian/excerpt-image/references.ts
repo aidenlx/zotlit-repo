@@ -9,7 +9,7 @@ import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import { parseAnnotationOpenUri } from "@zotlit/zotero-types/uri";
 
-import { excerptAssetIdentityOf } from "./contract.ts";
+import { excerptAssetIdentityOf, isOwnedExcerptAssetPath } from "./contract.ts";
 
 const markdown = parser.configure({
   defineNodes: ["WikiLink"],
@@ -59,6 +59,20 @@ export const NO_REFERENCED_EXCERPTS: ReferencedExcerpts = {
   paths: [],
   imagePathByAnnotationKey: new Map(),
 };
+
+export function isExcerptOf(
+  annotation: {
+    readonly annotationKey: string;
+    readonly identities: readonly string[];
+  },
+  previous: ReferencedExcerpts,
+  path: string,
+): boolean {
+  return (
+    isOwnedExcerptAssetPath(path, annotation.identities) ||
+    previous.imagePathByAnnotationKey.get(annotation.annotationKey) === path
+  );
+}
 
 export const referencedExcerpts = Effect.fnUntraced(function* (note: TFile) {
   const content = yield* readLiveText(note);

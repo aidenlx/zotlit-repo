@@ -71,7 +71,7 @@ import { clampZoom, stepped, zoomOf } from "#/core/state/zoom.ts";
 import { scrollNearest } from "#/core/subpath/apply.ts";
 import { parseSubpath } from "#/core/subpath/parse.ts";
 import { placeLink, quotedLayers, quotedRects } from "#/core/subpath/quoted.ts";
-import { readPageTheme, samePageTheme } from "#/core/theme/theme.ts";
+import { plainPage, readPaper, samePageTheme } from "#/core/theme/theme.ts";
 import { Navigation } from "#/core/viewer/navigation.ts";
 import { PageRegistry } from "#/core/viewer/pages.ts";
 import { createViewer, hasStarted } from "#/core/viewer/viewer.ts";
@@ -168,6 +168,7 @@ class Reader<H> {
     this.#restoreSettings();
     this.#chrome = renderChrome(this.#root, this.#chromeModel());
     [this.#viewer, this.#pages] = this.#buildViewer();
+    this.#applyTheme();
     this.#find = new FindSession(this.#viewer, {
       read: () => this.#atoms.state.get().find,
       update: (change) => {
@@ -307,12 +308,10 @@ class Reader<H> {
     const sidebar = this.#options.kind === "view" ? readSidebar(host) : null;
     this.#atoms.update((state) =>
       intended(state, {
-        themed: readThemed(host),
         ...(sidebar ? { sidebar } : {}),
         ...(find ? { find } : {}),
       }),
     );
-    this.#root.classList.toggle("mod-themed", this.#atoms.state.get().themed);
   }
 
   #chromeModel(): ChromeModel {
@@ -834,6 +833,7 @@ class Reader<H> {
       intended(state, zoom === undefined ? intent : { ...intent, zoom }),
     );
     const after = this.#atoms.state.get();
+    if (intent.themed !== undefined) writeThemed(this.#host, intent.themed);
     this.#changed(before, after);
     if (intent.find?.open === true && before.find.open) {
       this.#chrome.focusFind();
@@ -852,17 +852,17 @@ class Reader<H> {
     if (before.sidebar !== after.sidebar && this.#options.kind === "view") {
       writeSidebar(host, after.sidebar);
     }
-    if (before.themed !== after.themed) {
-      writeThemed(host, after.themed);
-      this.#root.classList.toggle("mod-themed", after.themed);
-      this.#themeChanged();
-    }
+    if (before.themed !== after.themed) this.#themeChanged();
     if (before.spread !== after.spread && this.#navigation.shown)
       this.#keepNow();
   }
 
   #applyTheme(): boolean {
-    const next = readPageTheme(this.#root, this.#atoms.state.get().themed);
+    const paper = readPaper(this.#root);
+    const themed = readThemed(this.#host, paper.invert);
+    this.#atoms.update((state) => intended(state, { themed }));
+    this.#root.classList.toggle("mod-themed", themed);
+    const next = themed ? paper : plainPage;
     this.#root.toggleAttribute("data-zpr-inverted", next.invert);
     const { registry, pageThemeAtom } = this.#atoms;
     if (samePageTheme(next, registry.get(pageThemeAtom))) return false;
