@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
-import { runInNewContext } from "node:vm";
+import { createContext, runInContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const LIVE = join(
@@ -30,32 +30,74 @@ async function connect(device: object): Promise<Phone> {
   return live.connect(device);
 }
 
-/** An iPhone SE with an ios-phone.py that runs the code of live.mjs in a page of its own, and records each other job. */
-async function iphone(visibility: "visible" | "hidden") {
+interface Job {
+  do: string;
+  name?: string;
+  code: string;
+  fingers: [ms: number, x: number, y: number][][];
+}
+
+/** An iPhone SE with an ios-phone.py that runs the code of live.mjs in a page of its own, and records each other job. The page sees each touch `off` px lower, or not at all. */
+async function iphone(
+  visibility: "visible" | "hidden",
+  off?: number | "unseen",
+) {
   const stack = new AsyncDisposableStack();
   const dir = stack.use(mkdtempDisposableSync(join(tmpdir(), "zt-live-")));
   const token = randomUUID();
-  const jobs: { do: string }[] = [];
+  const jobs: Job[] = [];
   const insets: Record<string, string> = { "--safe-area-inset-top": "20px" };
-  const page = {
-    innerWidth: 375,
-    innerHeight: 667,
+  const [innerWidth, innerHeight] = [375, 667];
+  const view = Object.assign(new EventTarget(), { screenX: 0, screenY: 0 });
+  const document = {
+    visibilityState: visibility,
+    body: { hasClass: () => false },
+    defaultView: view,
+    querySelectorAll: () => [{ ownerDocument: document }],
+  };
+  const split = { containerEl: { ownerDocument: document } };
+  const page = createContext({
+    innerWidth,
+    innerHeight,
     devicePixelRatio: 2,
-    screen: { width: 375, height: 667 },
+    screen: { width: innerWidth, height: innerHeight },
     window: { orientation: 0 },
-    document: { visibilityState: visibility, body: {} },
+    document,
+    activeDocument: document,
+    app: {
+      setting: { modalEl: { ownerDocument: document } },
+      workspace: { leftSplit: split, rightSplit: split },
+    },
+    performance,
+    setTimeout,
+    AbortController,
     getComputedStyle: () => ({
       getPropertyValue: (name: string) => insets[name] ?? "",
     }),
-  };
+  });
+  const see = ([, x, y]: Job["fingers"][number][number], lower: number) =>
+    view.dispatchEvent(
+      Object.assign(new Event("pointerdown"), {
+        clientX: x * innerWidth,
+        clientY: y * innerHeight + lower,
+      }),
+    );
   const answer = async (line: string) => {
-    const job = JSON.parse(line) as { do: string; code: string };
+    const job = JSON.parse(line) as Job;
     if (job.do === "eval") {
-      const value = (await runInNewContext(job.code, page)) as string;
+      const value = (await runInContext(job.code, page)) as string;
       return { code: 0, line: value };
     }
     jobs.push(job);
-    return { touched: true, matches: 1, elements: [] };
+    if (job.do === "touch" && off !== "unseen")
+      for (const finger of job.fingers) see(finger[0]!, off ?? 0);
+    const refused = job.name === "Clock" ? [0.5, 0.01] : undefined;
+    return {
+      touched: refused === undefined,
+      refused,
+      matches: 1,
+      elements: [],
+    };
   };
   const server = createServer((socket) => {
     createInterface({ input: socket }).once("line", (line) => {
@@ -154,12 +196,36 @@ describe("live.mjs on an iPhone", () => {
     expect(it.jobs).toEqual([]);
   });
 
+  it("tells the zone of a name that ios-phone.py did not touch", async () => {
+    await using it = await iphone("visible");
+    await expect(it.phone.tap("Clock")).rejects.toThrow(
+      "188, 7 is in a zone of the system (the safe area that the page reports: 0, 0, 375, 20)",
+    );
+  });
+
   it("sends no drag from the lower edge", async () => {
     await using it = await iphone("visible");
     await expect(it.phone.drag([180, 650], [180, 300])).rejects.toThrow(
       "48 px edge of iOS",
     );
     expect(it.jobs).toEqual([]);
+  });
+});
+
+describe("live.mjs after a touch", () => {
+  it.each([
+    ["the page did not see it", "unseen", "the page did not see the touch"],
+    ["the page saw it at another place", 9, "at 180, 309"],
+  ] as const)("stops when %s", async (_, off, message) => {
+    await using it = await iphone("visible", off);
+    await expect(it.phone.tap([180, 300])).rejects.toThrow(message);
+    expect(it.jobs).toHaveLength(1);
+  });
+
+  it("takes a touch that the page saw some pixels away", async () => {
+    await using it = await iphone("visible", 8);
+    await it.phone.touch([[0, 180, 200]], [[0, 180, 400]]);
+    expect(it.jobs).toHaveLength(1);
   });
 });
 

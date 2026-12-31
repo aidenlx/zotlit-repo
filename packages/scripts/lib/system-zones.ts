@@ -154,11 +154,43 @@ export function refusal(
 
 export async function sendToObsidian(
   read: () => Promise<SystemScreen>,
-  send: () => Promise<unknown>,
+  send: (screen: SystemScreen) => Promise<unknown>,
   fingers?: readonly Finger[],
 ): Promise<void> {
-  const problem = refusal(await read(), fingers);
+  const screen = await read();
+  const problem = refusal(screen, fingers);
   if (problem !== undefined)
     throw new Error(`${problem}: nothing was sent to the screen`);
-  await send();
+  await send(screen);
+}
+
+const TOUCH_TOLERANCE = 8;
+
+/**
+ * Tells why a touch did not reach the page as sent.
+ *
+ * @param seen - where the page saw a finger go down, null when it loaded again, or the error of a page that gave no answer
+ */
+export function unseenTouch(
+  fingers: readonly Finger[],
+  seen: readonly (readonly [x: number, y: number])[] | string | null,
+): string | undefined {
+  if (seen === null) return undefined;
+  const places = (points: readonly (readonly number[])[]) =>
+    points.map((point) => point.map(Math.round).join(", ")).join(" and ");
+  const sent = fingers.map(([first]) => [first![1], first![2]] as const);
+  const touch = `the touch at ${places(sent)}`;
+  if (typeof seen === "string")
+    return `the page gave no answer after ${touch} (${seen})`;
+  if (seen.length === 0)
+    return `the page did not see ${touch}: it went to a native part or to another app`;
+  const astray = seen.filter(
+    ([x, y]) =>
+      !sent.some(
+        ([sentX, sentY]) => Math.hypot(x - sentX, y - sentY) <= TOUCH_TOLERANCE,
+      ),
+  );
+  return astray.length > 0
+    ? `the page saw ${touch} at ${places(astray)}`
+    : undefined;
 }

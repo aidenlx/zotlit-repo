@@ -175,6 +175,11 @@ async def touch(screen, fingers, angle: int) -> None:
         await asyncio.sleep(REPORT_SECONDS)
 
 
+def contains(box, x: float, y: float) -> bool:
+    left, top, right, bottom = box
+    return left <= x < right and top <= y < bottom
+
+
 async def find(rsd, job, shot, finger):
     async with AccessibilityAudit(rsd) as inspector:
         await inspector.set_show_visuals(False)
@@ -200,6 +205,8 @@ async def find(rsd, job, shot, finger):
         (left, top, right, bottom), size = await box_of(inspector, await shot(), matches[place])
         # The page scrolls back when the inspector ends, so the touch comes before that.
         x, y = (left + right) / 2 / size[0], (top + bottom) / 2 / size[1]
+        if not contains(job["page"], x, y) or any(contains(zone, x, y) for zone in job["zones"]):
+            return {**answer, "refused": [x, y]}
         await touch(await finger(), [[[0, x, y], [job["hold"], x, y]]], job["angle"])
         return {**answer, "touched": True}
 
