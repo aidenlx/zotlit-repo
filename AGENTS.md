@@ -34,10 +34,6 @@ A journey proves that a user can complete one full workflow of a feature. It ass
 - `pnpm test:linux` runs on this Mac the Linux tests that CI runs. Use it to reproduce a Linux-only CI failure.
 - Before you run `pnpm mutate`, read the [risk and expected behavior](policies/tautological-tests.md).
 
-## Speculative failures
-
-Spend complexity on failures that happen. When only a constructed test can trigger a failure (an injected fault, a crafted input, a simulated server or a timing that the test holds), tell the maintainer the concrete failure, how likely it is, and what the guard, retry, lock or check costs in complexity. Build it once the maintainer agrees to that finding. A guard of this kind that is already in code you touch stays in place: report its location, failure, likelihood and cost, and the maintainer decides. Keep the scope of the task to what was asked.
-
 ## Rules and what enforces them
 
 Add a rule when its mistake happens the second time, with the strongest thing that can enforce it. Delete it when the mistake cannot happen any more.
@@ -45,7 +41,6 @@ Add a rule when its mistake happens the second time, with the strongest thing th
 | Rule                                                                                                                                                 | What enforces it                                                                                                                                 |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Support only the current version of what is not released, such as ZotLit Reader or a stored format: change it in place, with one version in the code | `pnpm lint:format-versions` for a version number that is raised too early, and review for the rest                                               |
-| Block a merge only on a finding that occurs in real use                                                                                              | The merge gate of ZotLit Home                                                                                                                    |
 | Import a value of a workspace package from the narrowest public entry that exports it                                                                | `zotlit-imports/narrowest-entry`                                                                                                                 |
 | Show or hide an element that Obsidian renders with `el.toggle(visible)`, `el.show()` or `el.hide()`, not the HTML `hidden` attribute                 | `zotlit-css/no-hidden-attribute`                                                                                                                 |
 | Give an element or a scroll box its room at the lower edge of a phone from the variables of `covered-bottom.css`, already less the keyboard          | `zotlit-css/no-raw-inset` in code and `pnpm lint:styles` in CSS                                                                                  |
