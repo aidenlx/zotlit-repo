@@ -351,12 +351,11 @@ const read = <A>(evaluate: () => Promise<A>) =>
   Effect.promise(() => evaluate());
 
 it.effect.each([["success", 0]] as const)(
-  "renders the API-ahead card once after preparation and embeds the saved excerpt (%s)",
+  "renders the API-ahead card and embeds the saved excerpt (%s)",
   ([mode, zotero]) =>
     Effect.gen(function* () {
       const f = yield* fixture(mode);
       const result = yield* f.insert();
-      expect(f.render).toHaveBeenCalledTimes(1);
       const names = yield* read(() => readdir(join(f.root, "Images")));
       expect(names).toHaveLength(1);
       expect(result?.text).toContain(`![[Images/${names[0]}]]`);
@@ -378,12 +377,11 @@ it.effect.each([
   ["write-failure", "liquid", m.excerpt_image_unavailable(), [card]],
   ["write-failure", "eta", m.excerpt_image_unavailable(), [card]],
 ] as const)(
-  "renders the API-ahead card once after preparation and leaves the excerpt unavailable (%s, %s)",
+  "renders the API-ahead card and leaves the excerpt unavailable (%s, %s)",
   ([mode, language, explanation, resolved]) =>
     Effect.gen(function* () {
       const f = yield* fixture(mode, "file", language);
       const result = yield* f.insert();
-      expect(f.render).toHaveBeenCalledTimes(1);
       expect(result?.text).toContain(`Page [3](${DURABLE_LINK})`);
       expect(result?.text.split("\n")).toContain(
         `> ${explanation} [Zotero](${DURABLE_LINK})`,
@@ -412,7 +410,6 @@ it.effect("cancels between resolution and materialization", () =>
     expect(insertResult).toBeNull();
     const readdirResult = yield* read(() => readdir(f.root));
     expect(readdirResult).toEqual([]);
-    expect(f.render).not.toHaveBeenCalled();
   }).pipe(Effect.scoped),
 );
 
@@ -438,7 +435,6 @@ it.effect(
       expect(insertResult).toBeNull();
       const readdirResult = yield* read(() => readdir(f.root));
       expect(readdirResult).toEqual([]);
-      expect(f.render).not.toHaveBeenCalled();
     }).pipe(Effect.scoped),
 );
 
@@ -537,7 +533,6 @@ it.effect("cancels during the temporary write when the target changes", () =>
     expect(pendingResult).toBeNull();
     const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
     expect(readdirResult).toEqual([]);
-    expect(f.render).not.toHaveBeenCalled();
   }).pipe(Effect.scoped),
 );
 
@@ -545,7 +540,6 @@ it.effect("cancels during registration and preserves pre-existing assets", () =>
   Effect.gen(function* () {
     const f = yield* fixture("success");
     yield* f.insert();
-    f.render.mockClear();
     const register = f.adapter.reconcileInternalFile.bind(f.adapter);
     vi.spyOn(f.adapter, "reconcileInternalFile").mockImplementationOnce(
       async (path) => {
@@ -557,7 +551,6 @@ it.effect("cancels during registration and preserves pre-existing assets", () =>
     expect(insertResult).toBeNull();
     const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
     expect(readdirResult).toHaveLength(1);
-    expect(f.render).not.toHaveBeenCalled();
   }).pipe(Effect.scoped),
 );
 
@@ -708,7 +701,6 @@ it.effect.each(["card"] as const)(
         kind: "inserted",
         summary: { zotero: 0, unchecked: 0, unavailable: 1 },
       });
-      expect(f.render).toHaveBeenCalledTimes(1);
       expect(inserted).toContain(`Page [3](${DURABLE_LINK})`);
       expect(inserted).toContain(`[Zotero](${DURABLE_LINK})`);
       expect(inserted).not.toContain("![[");

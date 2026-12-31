@@ -10,7 +10,10 @@ import { normalizePath, stringifyYaml } from "obsidian";
 import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import { outcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import type { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
-import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import {
+  ExcerptPreparation,
+  renderUntilNoDrafts,
+} from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import type {
   ExcerptPrepareError,
   PreparedExcerpts,
@@ -379,38 +382,38 @@ const writeNote = Effect.fnUntraced(function* (
       html,
       annotations: templateMode,
     });
-    const annotations = inputs.annotations?.annotations;
-    if (annotations !== undefined && annotations.length > 0) {
-      const prepared = yield* (yield* ExcerptPreparation).forNote({
+    const sources = inputs.annotations;
+    if (sources !== undefined && sources.annotations.length > 0)
+      excerpts = yield* (yield* ExcerptPreparation).forNote({
         reads: run.reads,
         notePath: path,
         settings: run.profile.settings,
         previousNote: mode.action === "overwrite" ? mode.file : undefined,
         outcomes: run.outcomes,
       });
-      excerpts = prepared;
-      for (const annotation of annotations)
-        prepared.annotationImageLink(annotation);
-      yield* prepared.prepare;
-    }
-    const sources = inputs.annotations;
     const { templates } = ctx;
     const { dataDir, baseAttachmentPath } = yield* libraryFilePaths;
     const zoteroPref = { dataDir, baseAttachmentPath };
     const annotationImageLink = excerpts?.annotationImageLink;
-    const renderAnnotationParagraph = sources
-      ? () =>
-          renderAnnotationSources(sources, {
-            template: templates,
-            zoteroPref,
-            attachmentImport: batch,
-            annotationImageLink,
-            renderAnnotation: (data) =>
-              templates.renderProfileAnnotation(data, {
-                profile: run.profile,
-              }),
-          })
-      : undefined;
+    const callouts =
+      sources &&
+      (yield* renderUntilNoDrafts(
+        excerpts,
+        Effect.try({
+          try: () =>
+            renderAnnotationSources(sources, {
+              template: templates,
+              zoteroPref,
+              attachmentImport: batch,
+              annotationImageLink,
+              renderAnnotation: (data) =>
+                templates.renderProfileAnnotation(data, {
+                  profile: run.profile,
+                }),
+            }),
+          catch: (cause) => NoteImportParseError.make({ cause }),
+        }),
+      ));
     body = yield* Effect.try({
       try: () =>
         parseNote(TurndownService, html, {
@@ -425,7 +428,7 @@ const writeNote = Effect.fnUntraced(function* (
           ),
           highlightMappings: run.settings["note.import-highlight-mappings"],
           attachmentImport: batch,
-          renderAnnotationParagraph,
+          renderAnnotationParagraph: callouts && (() => callouts),
         }),
       catch: (cause) => NoteImportParseError.make({ cause }),
     });

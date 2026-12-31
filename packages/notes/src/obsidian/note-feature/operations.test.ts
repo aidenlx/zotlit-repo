@@ -339,6 +339,7 @@ describe("Profile source selection", () => {
         deps.app = app;
         const prepareImages = vi.fn(() => ({
           annotationImageLink: () => null,
+          hasDraft: () => false,
           prepare: Effect.void,
           summary: () => ({ zotero: 0, unchecked: 0, unavailable: 0 }),
         }));
@@ -599,6 +600,9 @@ describe("Profile source selection", () => {
   );
 });
 
+const INK_IMAGES =
+  '<% for (const a of zt.annotations) if (a.type === "ink") { %><%= embed(a.imgLink) %>\\n<% } %>';
+
 describe("createNote", () => {
   const excerptModes = [
     "valid",
@@ -644,7 +648,7 @@ describe("createNote", () => {
       },
     });
     const client = deps.db.client;
-    const state = { runs: 0, leaseReleased: false };
+    const state = { leaseReleased: false };
     const zoteroReads = deps.zoteroReads;
     deps.zoteroReads = {
       reads: zoteroReads.reads,
@@ -733,18 +737,13 @@ describe("createNote", () => {
     engine.define(
       "note",
       mode === "unused"
-        ? "<% zt.countRender() %>Text only"
+        ? "Text only"
         : mode === "chosen"
-          ? '<% for (const a of zt.annotations) if (a.type === "ink") { %><%= embed(a.imgLink) %>\n<% } %>End of note'
-          : `<% zt.countRender() %><% for (const a of zt.annotations) { %><%= ${mode === "retain-link" ? "a.imgLink()" : "embed(a.imgLink)"} %>\n<% } %>End of note`,
+          ? `${INK_IMAGES}End of note`
+          : `<% for (const a of zt.annotations) { %><%= ${mode === "retain-link" ? "a.imgLink()" : "embed(a.imgLink)"} %>\n<% } %>End of note`,
     );
     const render = <T extends object>(name: string, data: T) =>
-      engine.render(name, {
-        ...data,
-        countRender: () => {
-          state.runs++;
-        },
-      });
+      engine.render(name, data);
     deps.template = {
       ...makeTemplate(),
       render,
@@ -858,7 +857,7 @@ describe("createNote", () => {
     });
     engine.define(
       "content",
-      `<% zt.countRender() %><% for (const a of zt.annotations) { %><%= ${mode === "retain-link" ? "a.imgLink()" : "embed(a.imgLink)"} %>\n<% } %>`,
+      `<% for (const a of zt.annotations) { %><%= ${mode === "retain-link" ? "a.imgLink()" : "embed(a.imgLink)"} %>\n<% } %>`,
     );
     resolver.resolve.mockImplementation(async () =>
       mode.startsWith("retain") || mode.startsWith("reject")
@@ -911,7 +910,6 @@ describe("createNote", () => {
     return {
       root,
       notices,
-      runs: state.runs,
       current,
       original,
       otherNote,
@@ -1089,7 +1087,6 @@ describe("createNote", () => {
     async (mode) => {
       await using cleanup = new AsyncDisposableStack();
       const r = await refreshExcerptNote(mode, cleanup);
-      expect(r.runs).toBe(2);
       expect(await readFile(r.otherNote, "utf8")).toBe(r.original);
       for (const name of r.priorAssets)
         expect(await readFile(`${r.root}/Images/${name}`)).toEqual(redPng);
@@ -1113,7 +1110,6 @@ describe("createNote", () => {
     async (mode, corruption) => {
       await using cleanup = new AsyncDisposableStack();
       const r = await refreshExcerptNote(mode, cleanup);
-      expect(r.runs).toBe(2);
       expect(await readFile(r.otherNote, "utf8")).toBe(r.original);
       for (const name of r.priorAssets)
         expect(await readFile(`${r.root}/Images/${name}`)).toEqual(
@@ -1138,7 +1134,6 @@ describe("createNote", () => {
     async (mode, userText) => {
       await using cleanup = new AsyncDisposableStack();
       const r = await refreshExcerptNote(mode, cleanup);
-      expect(r.runs).toBe(2);
       expect(await readFile(r.otherNote, "utf8")).toBe(r.original);
       for (const name of r.priorAssets)
         expect(await readFile(`${r.root}/Images/${name}`)).toEqual(redPng);
@@ -1152,6 +1147,76 @@ describe("createNote", () => {
       expect(r.notices).toEqual([]);
     },
   );
+
+  it.each([
+    ["unused", "Text only", []],
+    ["chosen", INK_IMAGES, ["TYY6Z6ZF"]],
+  ] as const)(
+    "draws only the images that its template prints when it rewrites a note (%s)",
+    async (mode, content, drawn) => {
+      await using cleanup = new AsyncDisposableStack();
+      const { app, engine, feature, resolver, state } = await createExcerptNote(
+        mode,
+        cleanup,
+      );
+      engine.define("content", content);
+      const file = app.host.file("Literature/Paper.md");
+      app.vault.modifyFile(
+        file.path,
+        `---\nzotero-key: RTKEY234\n---\n${formatManagedRegion("Old")}`,
+      );
+      for (const rewrite of [
+        () => feature.updateNote(file, { indexedKey: "RTKEY234" }),
+        () => feature.overwriteNote(file, "RTKEY234"),
+      ]) {
+        resolver.resolve.mockClear();
+        state.leaseReleased = false;
+        await rewrite();
+        expect(app.host.text(file.path)).not.toContain("Old");
+        expect(
+          resolver.resolve.mock.calls.map(
+            ([request]) => request.annotation.key,
+          ),
+        ).toEqual(drawn);
+      }
+    },
+  );
+
+  it("gives a property of a Profile document the link of its image when it updates a note", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    const { app, deps, feature, state } = await createExcerptNote(
+      "unused",
+      cleanup,
+    );
+    const id = "Bk3Qn7XvT2Lp" as ProfileId;
+    deps.settings = makeSettings({
+      "attachment.import": true,
+      "attachment.folder-path": "Images",
+      profiles: [{ id, label: "Reading", document: "reading.md" }],
+    });
+    deps.template.getLiteratureNoteTemplate = () =>
+      makeDocumentTemplate({
+        frontmatter: compileDocumentFrontmatter([
+          {
+            key: "cover",
+            merge: "replace",
+            js: "zt.annotations[0].imgLink()",
+          },
+        ]),
+      });
+    const file = app.host.file("Literature/Paper.md");
+    app.vault.modifyFile(
+      file.path,
+      `---\nzotero-key: RTKEY234\nzotlit-profile: ${id}\n---\n`,
+    );
+    state.leaseReleased = false;
+
+    await feature.updateNote(file, { indexedKey: "RTKEY234" });
+
+    expect(parseFrontMatter(app.host.text(file.path)!).cover).toContain(
+      "zotlit-excerpt-",
+    );
+  });
 
   it("resolves note helpers by item key, then filename fallback", async () => {
     const root = makeItem({
@@ -2648,6 +2713,7 @@ describe("updateNote", () => {
     });
     const prepare = vi.fn<NonNullable<TestDeps["excerptImages"]>>(() => ({
       annotationImageLink: () => null,
+      hasDraft: () => false,
       prepare: Effect.void,
       summary: () => ({ zotero: 0, unchecked: 0, unavailable: 0 }),
     }));
@@ -4347,9 +4413,14 @@ describe("writeNoteUpdate", () => {
     const excerptScopes: (ExcerptOutcomeScope | undefined)[] = [];
     harness.deps.excerptImages = (options) => {
       excerptScopes.push(options.outcomes);
+      let draft = true;
       return {
         annotationImageLink: () => null,
-        prepare: Effect.promise(() => probe.resolve(options.outcomes)),
+        hasDraft: () => draft,
+        prepare: Effect.promise(async () => {
+          await probe.resolve(options.outcomes);
+          draft = false;
+        }),
         summary: () => ({ zotero: 0, unchecked: 0, unavailable: 0 }),
       };
     };
@@ -4364,7 +4435,7 @@ describe("writeNoteUpdate", () => {
     expect(probe.renders()).toBe(1);
   });
 
-  it("fails with the excerpt preparation's typed error", async () => {
+  it("leaves the note as it is when an image that the template prints cannot be prepared", async () => {
     const harness = makeUpdateHarness({ content: formatManagedRegion("OLD") });
     const failure = VaultError.make({
       operation: "cachedRead",
@@ -4374,6 +4445,7 @@ describe("writeNoteUpdate", () => {
     });
     harness.deps.excerptImages = () => ({
       annotationImageLink: () => null,
+      hasDraft: () => true,
       prepare: Effect.fail(failure),
       summary: () => ({ zotero: 0, unchecked: 0, unavailable: 0 }),
     });
@@ -4384,6 +4456,7 @@ describe("writeNoteUpdate", () => {
     );
 
     expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(failure);
+    expect(harness.content()).toBe(formatManagedRegion("OLD"));
   });
 
   it("honors scope 'metadata' by leaving the body untouched", async () => {

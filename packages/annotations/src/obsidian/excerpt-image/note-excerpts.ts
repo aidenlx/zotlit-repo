@@ -1,5 +1,6 @@
 import type { ExcerptSummary } from "#obsidian/excerpt-image/contract.ts";
 import type {
+  ExcerptPrepareError,
   PreparedCardExcerpt,
   PreparedExcerpts,
 } from "#obsidian/excerpt-image/preparation.ts";
@@ -52,6 +53,7 @@ interface PreparedExcerpt {
   previousLink?: { linkpath: string };
   sourceLink: string;
   used: boolean;
+  prepared: boolean;
 }
 
 export interface NoteExcerpt extends PreparedExcerpt {
@@ -59,9 +61,12 @@ export interface NoteExcerpt extends PreparedExcerpt {
   helper: TemplateLink;
 }
 
-export interface NoteExcerpts extends Omit<PreparedExcerpts, "prepare"> {
-  readonly candidates: ReadonlyMap<string, NoteExcerpt>;
-}
+const DRAFT: MaterializedExcerpt = {
+  kind: "kept",
+  linkpath: "zotlit-excerpt-draft",
+};
+
+const isDraft = ({ used, prepared }: PreparedExcerpt) => used && !prepared;
 
 /** From here, Obsidian writes a path unchanged in each of its link formats. */
 const VAULT_ROOT = "";
@@ -76,10 +81,21 @@ export const excerptMarkdownLink = Effect.map(
         : link(syntheticFile(target.path), notePath, { subpath, alias }),
 );
 
-export function noteExcerpts(markdownLink: ExcerptMarkdownLink): NoteExcerpts {
+export function noteExcerpts(
+  markdownLink: ExcerptMarkdownLink,
+  prepareImages: (
+    images: readonly NoteExcerpt[],
+  ) => Effect.Effect<void, ExcerptPrepareError>,
+): PreparedExcerpts {
   const candidates = new Map<string, NoteExcerpt>();
+  const drafts = () => [...candidates.values()].filter(isDraft);
   return {
-    candidates,
+    hasDraft: () => drafts().length > 0,
+    prepare: Effect.gen(function* () {
+      const images = drafts();
+      yield* prepareImages(images);
+      for (const image of images) image.prepared = true;
+    }),
     annotationImageLink(annotation) {
       if (!annotationHasCacheImage(annotation.type)) return null;
       const prior = candidates.get(annotation.indexedKey);
@@ -89,6 +105,7 @@ export function noteExcerpts(markdownLink: ExcerptMarkdownLink): NoteExcerpts {
         result: { kind: "unavailable", reason: "source" },
         sourceLink: `[Zotero](${annotationOpenUri({ attachmentKey: annotation.parentKey, annotationKey: annotation.key, groupID: annotation.groupID, pageLabel: annotation.pageLabel })})`,
         used: false,
+        prepared: false,
         helper: () => "",
       };
       excerpt.helper = createExcerptLink(markdownLink, excerpt);
@@ -101,23 +118,37 @@ export function noteExcerpts(markdownLink: ExcerptMarkdownLink): NoteExcerpts {
 
 export function cardExcerpt(
   markdownLink: ExcerptMarkdownLink,
-  options: { result: MaterializedExcerpt; sourceLink: string; image: boolean },
+  options: {
+    materialize: Effect.Effect<MaterializedExcerpt>;
+    sourceLink: string;
+    image: boolean;
+  },
 ): PreparedCardExcerpt {
-  const { result, sourceLink, image } = options;
-  const state = { used: false, result, sourceLink };
+  const { materialize, sourceLink, image } = options;
+  const state: PreparedExcerpt = {
+    result: { kind: "unavailable", reason: "source" },
+    sourceLink,
+    used: false,
+    prepared: false,
+  };
   return {
     helper: image ? createExcerptLink(markdownLink, state) : null,
+    hasDraft: () => isDraft(state),
+    prepare: Effect.map(materialize, (result) => {
+      state.result = result;
+      state.prepared = true;
+    }),
     summary: () => summarizeExcerpts([state]),
   };
 }
 
 const keepPreviousExcerpts = Effect.fnUntraced(function* (
-  candidates: NoteExcerpts["candidates"],
+  images: readonly NoteExcerpt[],
   previousNote: TFile,
 ) {
   const previous = yield* referencedExcerpts(previousNote);
-  for (const candidate of candidates.values()) {
-    const { indexedKey, parentKey, groupID } = candidate.annotation;
+  for (const image of images) {
+    const { indexedKey, parentKey, groupID } = image.annotation;
     const attachmentKey = formatIndexedKey(parentKey, groupID);
     const annotation = {
       annotationKey: indexedKey,
@@ -133,7 +164,7 @@ const keepPreviousExcerpts = Effect.fnUntraced(function* (
             isOwnedExcerptAssetPath(link, annotation.identities) ||
             isLegacyExcerptAssetPath(link, indexedKey),
         );
-    if (linkpath) candidate.result = { kind: "kept", linkpath };
+    if (linkpath) image.result = { kind: "kept", linkpath };
   }
 });
 
@@ -145,23 +176,24 @@ export const layerExcerptsWithoutFiles = Layer.effect(
     return ExcerptPreparation.of({
       forNote: Effect.fn("ExcerptPreparation.forNote")(
         ({ notePath, previousNote }) =>
-          Effect.sync(() => {
-            const { candidates, ...excerpts } = noteExcerpts(
-              markdownLinkFrom(notePath),
-            );
-            const prepare = previousNote
-              ? keepPreviousExcerpts(candidates, previousNote).pipe(
-                  Effect.provideContext(context),
-                )
-              : Effect.void;
-            return { ...excerpts, prepare };
-          }),
+          Effect.sync(() =>
+            noteExcerpts(markdownLinkFrom(notePath), (images) =>
+              previousNote
+                ? keepPreviousExcerpts(images, previousNote).pipe(
+                    Effect.provideContext(context),
+                  )
+                : Effect.void,
+            ),
+          ),
       ),
       forCard: Effect.fn("ExcerptPreparation.forCard")(
         ({ annotation, notePath, sourceLink }) =>
           Effect.sync(() =>
             cardExcerpt(markdownLinkFrom(notePath), {
-              result: { kind: "unavailable", reason: "source" },
+              materialize: Effect.succeed({
+                kind: "unavailable",
+                reason: "source",
+              }),
               sourceLink,
               image: annotationHasCacheImage(annotation.type),
             }),
@@ -177,7 +209,7 @@ function createExcerptLink(
 ): TemplateLink {
   const render = (embed: boolean, alias?: string, subpath?: string) => {
     state.used = true;
-    const result = state.result;
+    const result = state.prepared ? state.result : DRAFT;
     if (result.kind === "unavailable") {
       const explanation =
         result.reason === "disabled"

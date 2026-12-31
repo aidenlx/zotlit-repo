@@ -19,6 +19,7 @@ import type { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-i
 import {
   nonEmptySummary,
   ExcerptPreparation,
+  renderUntilNoDrafts,
 } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import type { PreparedExcerpts } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { buildNoteContextFromSource } from "@zotlit/db";
@@ -137,6 +138,10 @@ export interface NoteWriteContext {
 type CreateNoteWriteOptions = CreateNoteInternalOptions & {
   onFileCreated?: (file: TFile) => Effect.Effect<void>;
 };
+
+type FrontmatterFailure = Parameters<
+  NonNullable<ComposeNoteDeps["events"]>["emit"]
+>[1];
 
 export const composeEvents = (
   ctx: NoteWriteContext,
@@ -302,25 +307,39 @@ const writeNewNote = Effect.fnUntraced(function* <E>(
         excerptImages,
       });
       const context = buildNoteContextFromSource(options.source, resolvers);
-      yield* excerptImages.prepare;
       const template = yield* syncTemplate;
       const warn = yield* composeWarn;
       const nowResult = yield* DateTime.now;
       const now = toInstant(nowResult);
-      const composed = yield* Effect.try({
-        try: () =>
-          composeLiteratureNote(
-            { template, warn, events: composeEvents(ctx) },
-            {
-              context,
-              itemKey: item.indexedKey,
-              profile: options.profile,
-              document: options.document,
-              now,
-            },
-          ),
-        catch: (cause) => aborted(path, cause),
-      });
+      let failed: FrontmatterFailure | undefined;
+      const composed = yield* renderUntilNoDrafts(
+        excerptImages,
+        Effect.try({
+          try: () => {
+            failed = undefined;
+            return composeLiteratureNote(
+              {
+                template,
+                warn,
+                events: {
+                  emit: (_event, payload) => {
+                    failed = payload;
+                  },
+                },
+              },
+              {
+                context,
+                itemKey: item.indexedKey,
+                profile: options.profile,
+                document: options.document,
+                now,
+              },
+            );
+          },
+          catch: (cause) => aborted(path, cause),
+        }),
+      );
+      if (failed) composeEvents(ctx).emit("frontmatter-eval-failed", failed);
       if (composed.outcome === "refused") {
         const refused: CreateNoteResult = {
           outcome: "refused",
@@ -725,17 +744,8 @@ const applyManagedUpdate = Effect.fnUntraced(function* (
     reportExcerpts?: (summary: ExcerptSummary) => void;
   },
 ) {
-  const { context, itemKey, scope, profile, document, beforeWrite } = input;
-  const prepared = yield* prepareFrontmatter({
-    context,
-    itemKey,
-    document,
-    diagnosticContext: { path: file.path },
-  });
-  if ("diagnostic" in prepared)
-    return { ...NO_BODY_UPDATE, diagnostic: prepared.diagnostic };
-  const { excerptImages } = input;
-  if (excerptImages) yield* excerptImages.prepare;
+  const { context, itemKey, scope, profile, document } = input;
+  const { beforeWrite, excerptImages } = input;
   const noManagedBlock =
     scope === "full" && document !== undefined && !document.hasManagedBlock;
   const template = yield* syncTemplate;
@@ -748,24 +758,37 @@ const applyManagedUpdate = Effect.fnUntraced(function* (
       : undefined;
   let replaced = false;
   let duplicateCount = 0;
-  const refused = yield* Effect.uninterruptible(
+  const refused = yield* renderUntilNoDrafts(
+    excerptImages,
     Effect.gen(function* () {
-      const refused = yield* rewriteNote(ctx, file, {
+      const prepared = yield* prepareFrontmatter({
         context,
         itemKey,
-        profile,
-        prepared,
-        beforeWrite,
-        body: (body) => {
-          if (renderRegion === undefined) return body;
-          const result = replaceManagedRegion(body, renderRegion);
-          replaced = result.replaced;
-          duplicateCount = result.duplicateCount;
-          return result.content;
-        },
+        document,
+        diagnosticContext: { path: file.path },
       });
-      if (!refused) yield* flushNoteAttachments(ctx, input);
-      return refused;
+      if ("diagnostic" in prepared) return prepared.diagnostic;
+      return yield* Effect.uninterruptible(
+        Effect.gen(function* () {
+          const refused = yield* rewriteNote(ctx, file, {
+            context,
+            itemKey,
+            profile,
+            prepared,
+            beforeWrite,
+            excerptImages,
+            body: (body) => {
+              if (renderRegion === undefined) return body;
+              const result = replaceManagedRegion(body, renderRegion);
+              replaced = result.replaced;
+              duplicateCount = result.duplicateCount;
+              return result.content;
+            },
+          });
+          if (!refused) yield* flushNoteAttachments(ctx, input);
+          return refused;
+        }),
+      );
     }),
   );
   if (refused) return { ...NO_BODY_UPDATE, diagnostic: refused };
@@ -838,33 +861,39 @@ export const overwriteNote = Effect.fnUntraced(function* (
           outcomes,
         },
       );
-      const prepared = yield* prepareFrontmatter({
-        context,
-        itemKey: indexedKey,
-        document,
-        diagnosticContext: { path: file.path },
-      });
-      if ("diagnostic" in prepared)
-        return { ...NO_BODY_UPDATE, diagnostic: prepared.diagnostic };
-      if (excerptImages) yield* excerptImages.prepare;
-      const body = document
-        ? yield* renderFor(file.path, () => document.renderForCreate(context))
-        : yield* (yield* Template).render("note", context);
-      const refused = yield* Effect.uninterruptible(
+      const refused = yield* renderUntilNoDrafts(
+        excerptImages,
         Effect.gen(function* () {
-          const refused = yield* rewriteNote(ctx, file, {
+          const prepared = yield* prepareFrontmatter({
             context,
             itemKey: indexedKey,
-            profile,
-            prepared,
-            body: () => body,
+            document,
+            diagnosticContext: { path: file.path },
           });
-          if (!refused)
-            yield* flushNoteAttachments(ctx, {
-              attachmentImport,
-              excerptImages,
-            });
-          return refused;
+          if ("diagnostic" in prepared) return prepared.diagnostic;
+          const body = document
+            ? yield* renderFor(file.path, () =>
+                document.renderForCreate(context),
+              )
+            : yield* (yield* Template).render("note", context);
+          return yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              const refused = yield* rewriteNote(ctx, file, {
+                context,
+                itemKey: indexedKey,
+                profile,
+                prepared,
+                excerptImages,
+                body: () => body,
+              });
+              if (!refused)
+                yield* flushNoteAttachments(ctx, {
+                  attachmentImport,
+                  excerptImages,
+                });
+              return refused;
+            }),
+          );
         }),
       );
       if (refused) return { ...NO_BODY_UPDATE, diagnostic: refused };
@@ -959,13 +988,14 @@ const rewriteNote = Effect.fnUntraced(function* (
   input: ComposeFrontmatterInput & {
     profile: Pick<ResolvedProfile, "selector">;
     beforeWrite?: () => void;
+    excerptImages?: PreparedExcerpts;
     body: (body: string) => string;
   },
 ) {
   const template = yield* syncTemplate;
   const warn = yield* composeWarn;
   let changed: "key" | "profile" | undefined;
-  let failed: { itemKey: string; fields: string[] } | undefined;
+  let failed: FrontmatterFailure | undefined;
   yield* rewriteLiveText(file, (content) => {
     const fm = parseFrontMatter(content);
     changed = undefined;
@@ -989,10 +1019,12 @@ const rewriteNote = Effect.fnUntraced(function* (
       input,
     );
     const { contentStart } = getFrontMatterInfo(content);
-    return (
+    const next =
       spliceFrontMatter(content.slice(0, contentStart), fm) +
-      input.body(content.slice(contentStart))
-    );
+      input.body(content.slice(contentStart));
+    if (input.excerptImages?.hasDraft())
+      throw new Error("The rendered note still has a draft image link");
+    return next;
   });
   if (failed) composeEvents(ctx).emit("frontmatter-eval-failed", failed);
   if (changed === "key") {

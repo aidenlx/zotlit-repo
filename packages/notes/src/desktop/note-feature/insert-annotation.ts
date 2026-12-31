@@ -5,7 +5,10 @@ import type {
   AnnotationSource,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
-import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import {
+  ExcerptPreparation,
+  renderUntilNoDrafts,
+} from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import {
   annotationAttachmentFrom,
   excerptInputs,
@@ -127,8 +130,12 @@ export const prepareAnnotationInsert = Effect.fn(
     parent: { parentItem, tplAttachment },
     citation: () => annotationCitation(parentItem, a.pageLabel, templates),
   });
-  const text = yield* (yield* Template).renderProfileAnnotation(data, {
-    profile: profile.profile,
-  });
+  const text = yield* renderUntilNoDrafts(
+    prepared,
+    (yield* Template).renderProfileAnnotation(data, {
+      profile: profile.profile,
+    }),
+  );
+  if (!(yield* valid)) return null;
   return { text, summary: prepared.summary() } satisfies AnnotationInsert;
 }, Effect.scoped);

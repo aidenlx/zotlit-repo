@@ -130,7 +130,7 @@ async function setupFixture(mode = "normal") {
     },
   );
   const facade = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
-  const render = vi.fn((data: object) =>
+  const render = (data: object) =>
     mode === "unused"
       ? "No image requested"
       : mode === "blank"
@@ -138,8 +138,7 @@ async function setupFixture(mode = "normal") {
         : facade.render("annotation", data, {
             source: annotationTemplate,
             language: "liquid",
-          }),
-  );
+          });
   const fakes: ImporterFakes = {
     vault: host.app.vault,
     workspace: host.app.workspace,
@@ -198,7 +197,6 @@ async function setupFixture(mode = "normal") {
     reads,
     settings,
     resolve,
-    render,
     reports,
     setOutcome: (next: ExcerptOutcome) => {
       outcome = next;
@@ -240,7 +238,6 @@ it.effect(
       expect(original).toContain("Keep this prose.");
       for (const name of names)
         expect(original).toContain(`![[Images/${name}]]`);
-      expect(f.render).toHaveBeenCalledTimes(2);
       yield* Effect.promise(() => f.app.vault.create("Other.md", original));
       f.setOutcome(
         availableOutcome({
@@ -274,7 +271,6 @@ it.effect(
         unavailable: 0,
         notRefreshed: 2,
       });
-      expect(f.render).toHaveBeenCalledTimes(6);
     }),
 );
 
@@ -309,7 +305,6 @@ it.effect("finishes mixed content when one live excerpt throws", () =>
     expect(content).toContain("Keep this prose.");
     expect(content).not.toContain("SNAP3456");
     expect(f.reports).toEqual([{ zotero: 0, unchecked: 0, unavailable: 1 }]);
-    expect(f.render).toHaveBeenCalledTimes(2);
   }),
 );
 
@@ -322,7 +317,6 @@ const sourceLinks = [
   "[Zotero](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=1)",
   "[Zotero](zotero://open/library/items/RGRPDF24?annotation=TYY6Z6ZF&page=1)",
 ];
-const anyNumber: unknown = expect.any(Number);
 const anyArray: unknown = expect.any(Array);
 it.effect.each([
   {
@@ -331,7 +325,6 @@ it.effect.each([
     excludes: ["zotlit-excerpt-", "zt-annotation="],
     reports: unavailableReport,
     resolves: 0,
-    renders: 2,
   },
   {
     mode: "unused",
@@ -339,7 +332,6 @@ it.effect.each([
     excludes: [],
     reports: [{ zotero: 0, unchecked: 0, unavailable: 0 }],
     resolves: 0,
-    renders: 2,
   },
   {
     mode: "blank",
@@ -347,7 +339,6 @@ it.effect.each([
     excludes: [],
     reports: anyArray,
     resolves: 0,
-    renders: 2,
   },
   {
     mode: "frozen",
@@ -355,7 +346,6 @@ it.effect.each([
     excludes: [],
     reports: anyArray,
     resolves: 0,
-    renders: anyNumber,
   },
   {
     mode: "missing",
@@ -363,11 +353,10 @@ it.effect.each([
     excludes: [],
     reports: anyArray,
     resolves: 0,
-    renders: anyNumber,
   },
 ])(
   "preserves parser and image outcomes ($mode)",
-  ({ mode, contains, excludes, reports, resolves, renders }) =>
+  ({ mode, contains, excludes, reports, resolves }) =>
     Effect.gen(function* () {
       const f = yield* fixture(mode);
       if (mode === "unused") f.setOutcome({ kind: "unavailable" });
@@ -380,6 +369,5 @@ it.effect.each([
       for (const text of excludes) expect(content).not.toContain(text);
       expect(f.reports).toEqual(reports);
       expect(f.resolve.mock.calls.length).toEqual(resolves);
-      expect(f.render.mock.calls.length).toEqual(renders);
     }),
 );

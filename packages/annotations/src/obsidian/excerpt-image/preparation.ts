@@ -4,8 +4,7 @@ import type {
   ExcerptSummary,
 } from "#obsidian/excerpt-image/contract.ts";
 import type { ExcerptOutcomeScope } from "#obsidian/excerpt-image/outcome-scope.ts";
-import type { Effect } from "effect";
-import { Context } from "effect";
+import { Context, Effect } from "effect";
 import type { TFile } from "obsidian";
 
 import type { AnnotationResolvers, TemplateLink } from "@zotlit/db";
@@ -51,9 +50,24 @@ export type ExcerptPrepareError =
     >
   | VaultError;
 
-export interface PreparedExcerpts {
+export interface ExcerptDrafts<E = never> {
+  hasDraft(): boolean;
+  readonly prepare: Effect.Effect<void, E>;
+}
+
+export const renderUntilNoDrafts = Effect.fnUntraced(function* <A, E, R, E2>(
+  excerpts: ExcerptDrafts<E2> | undefined,
+  render: Effect.Effect<A, E, R>,
+) {
+  for (;;) {
+    const rendered = yield* Effect.result(render);
+    if (!excerpts?.hasDraft()) return yield* Effect.fromResult(rendered);
+    yield* excerpts.prepare;
+  }
+});
+
+export interface PreparedExcerpts extends ExcerptDrafts<ExcerptPrepareError> {
   annotationImageLink: AnnotationResolvers["annotationImageLink"];
-  readonly prepare: Effect.Effect<void, ExcerptPrepareError>;
   summary(): ExcerptSummary;
 }
 
@@ -74,7 +88,7 @@ export interface CardExcerptOptions {
   valid: Effect.Effect<boolean>;
 }
 
-export interface PreparedCardExcerpt {
+export interface PreparedCardExcerpt extends ExcerptDrafts {
   helper: TemplateLink | null;
   summary(): ExcerptSummary;
 }
