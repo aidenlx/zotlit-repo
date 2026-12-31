@@ -184,6 +184,7 @@
     "//#lint:styles": {
       "dependsOn": ["@zotlit/pdf-reader#generate"],
       "inputs": [
+        "packages/config/oxlint-package-writing.ts",
         "packages/config/raw-inset.ts",
         "packages/scripts/scripts/check-styles.ts",
         "packages/scripts/lib/component-registry.ts",

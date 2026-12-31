@@ -7,7 +7,8 @@ import {
   widgetPrefixes,
   wordClasses,
 } from "./oxlint-host-classes.ts";
-import { RAW_INSET_MESSAGE, rawInset } from "./raw-inset.ts";
+import { writingOf } from "./oxlint-package-writing.ts";
+import { rawInset, rawInsetMessage } from "./raw-inset.ts";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
@@ -44,23 +45,15 @@ export const noObsidianClass: Rule = {
     },
     messages: {
       obsidianClass:
-        'Draw "{{name}}" with zt: utilities over Obsidian\'s variables, or use the wrapper in packages/obsidian-kit/src/components/obsidian/ (see the obsidian-css skill).',
-      readerClass:
-        'Draw "{{name}}" with zpr: utilities over Obsidian\'s variables ("Choose a control" in packages/pdf-reader/DESIGN.md).',
+        'Draw "{{name}}" with {{utilities}} over Obsidian\'s variables{{orWrapper}} ({{controlGuide}}).',
     },
-    schema: [
-      {
-        type: "object",
-        properties: { reader: { type: "boolean" } },
-        additionalProperties: false,
-      },
-    ],
+    schema: [],
   },
   create(context) {
-    const { reader = false } = (context.options[0] ?? {}) as {
-      reader?: boolean;
-    };
-    const messageId = reader ? "readerClass" : "obsidianClass";
+    const { utilities, wrapperFolder, controlGuide } = writingOf(context);
+    const orWrapper = wrapperFolder
+      ? `, or use the wrapper in ${wrapperFolder}`
+      : "";
     const check = (node: Node, text: string) => {
       for (const name of text.split(/\s+/))
         if (
@@ -69,7 +62,11 @@ export const noObsidianClass: Rule = {
             widgetPrefixes.some((prefix) => name.startsWith(prefix))) &&
             inClassList(node))
         )
-          context.report({ node, messageId, data: { name } });
+          context.report({
+            node,
+            messageId: "obsidianClass",
+            data: { name, utilities, orWrapper, controlGuide },
+          });
     };
     return {
       Literal(node) {
@@ -148,15 +145,20 @@ export const noAncestorHasVariant: Rule = {
     },
     messages: {
       ancestorHas:
-        '"{{name}}" compiles to ":has()" before a combinator with no class on its right, and Chromium then restyles the whole page after each insert. Name the ancestor in an arbitrary variant, zt:[:where(.zt-owner):has(…)_&]:…, or read a state the owner sets, such as group-data-*: (policies/has-selectors.md).',
+        '"{{name}}" compiles to ":has()" before a combinator with no class on its right, and Chromium then restyles the whole page after each insert. {{insteadOfAncestorHas}} (policies/has-selectors.md).',
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfAncestorHas } = writingOf(context);
     const check = (node: Node, text: string) => {
       for (const name of text.split(/\s+/))
         if (ancestorHasVariant.test(name))
-          context.report({ node, messageId: "ancestorHas", data: { name } });
+          context.report({
+            node,
+            messageId: "ancestorHas",
+            data: { name, insteadOfAncestorHas },
+          });
     };
     return {
       Literal(node) {
@@ -200,18 +202,23 @@ export const noOpenHasArgument: Rule = {
     },
     messages: {
       openArgument:
-        '"{{name}}" puts an attribute, ":not()", "*" or an element name inside ":has()", so each insert of a matching element, any element for the first three, makes Chromium walk its ancestors and scan the subtree of each ":has()" anchor. Use classes, ids and state pseudo-classes such as :checked inside ":has()", or set a data attribute from the code that owns the state and read it with zt:data-*: (policies/has-selectors.md).',
+        '"{{name}}" puts an attribute, ":not()", "*" or an element name inside ":has()", so each insert of a matching element, any element for the first three, makes Chromium walk its ancestors and scan the subtree of each ":has()" anchor. Use classes, ids and state pseudo-classes such as :checked inside ":has()", or set a data attribute from the code that owns the state and {{insteadOfHasAttribute}} (policies/has-selectors.md).',
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfHasAttribute } = writingOf(context);
     const check = (node: Node, text: string) => {
       for (const name of text.split(/\s+/))
         if (
           /(?:^|:)(?:not-)?has-(?:aria|data)-/.test(name) ||
           hasArguments(name).some((argument) => openArgument.test(argument))
         )
-          context.report({ node, messageId: "openArgument", data: { name } });
+          context.report({
+            node,
+            messageId: "openArgument",
+            data: { name, insteadOfHasAttribute },
+          });
     };
     return {
       Literal(node) {
@@ -230,15 +237,23 @@ export const noSettingInReact: Rule = {
     docs: { description: "Build form rows in React from JSX." },
     messages: {
       setting:
-        "Build the row in JSX: a label, the control from packages/obsidian-kit/src/components/obsidian/, and zt: utilities (see the obsidian-css skill).",
+        "Build the row in JSX: a label, {{control}}, and {{utilities}} ({{controlGuide}}).",
     },
     schema: [],
   },
   create(context) {
+    const { utilities, wrapperFolder, controlGuide } = writingOf(context);
+    const control = wrapperFolder
+      ? `the control from ${wrapperFolder}`
+      : "a bare control, which takes Obsidian's look";
     return {
       NewExpression(node) {
         if (node.callee.type === "Identifier" && node.callee.name === "Setting")
-          context.report({ node, messageId: "setting" });
+          context.report({
+            node,
+            messageId: "setting",
+            data: { control, utilities, controlGuide },
+          });
       },
     };
   },
@@ -605,13 +620,18 @@ export const noRawInset: Rule = {
       description:
         "Rejects env(safe-area-inset-*), --safe-area-inset-bottom and --keyboard-height in a string.",
     },
-    messages: { rawInset: RAW_INSET_MESSAGE },
+    messages: { rawInset: "{{message}}" },
     schema: [],
   },
   create(context) {
+    const writing = writingOf(context);
     const check = (node: Node, text: string) => {
       for (const [name] of text.matchAll(rawInset))
-        context.report({ node, messageId: "rawInset", data: { name } });
+        context.report({
+          node,
+          messageId: "rawInset",
+          data: { message: rawInsetMessage(name, writing) },
+        });
     };
     return {
       Literal(node) {

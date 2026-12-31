@@ -1,6 +1,10 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
+import { regex } from "@zotlit/config/regex";
+
+import { loadOxlintConfig } from "./oxlint-configs.ts";
+import { writingOf } from "./oxlint-package-writing.ts";
 import {
   classInCn,
   nativeControlLayout,
@@ -27,6 +31,15 @@ const tester = new RuleTester({
   },
 });
 
+const reader = {
+  zotlit: writingOf(
+    await loadOxlintConfig("packages/pdf-reader/oxlint.config.ts"),
+  ),
+};
+const names = (name: string) => ({
+  message: regex(`"${RegExp.escape(name)}"`),
+});
+
 tester.run("no-obsidian-class", noObsidianClass, {
   valid: [
     '<button className="zt:flex zt:rounded-(--clickable-icon-radius)" />',
@@ -41,66 +54,53 @@ tester.run("no-obsidian-class", noObsidianClass, {
   invalid: [
     {
       code: '<button className="clickable-icon zt:shrink-0" />',
-      errors: [
-        { messageId: "obsidianClass", data: { name: "clickable-icon" } },
-      ],
+      errors: [names("clickable-icon")],
     },
     {
       code: "<div className={`setting-item ${extra}`} />",
-      errors: [{ messageId: "obsidianClass", data: { name: "setting-item" } }],
+      errors: [names("setting-item")],
     },
     {
       code: 'cn("zt:p-2", primary && "mod-cta")',
-      errors: [{ messageId: "obsidianClass", data: { name: "mod-cta" } }],
+      errors: [names("mod-cta")],
     },
     {
       code: '<p className={cn("setting-item-description")} />',
-      errors: [
-        {
-          messageId: "obsidianClass",
-          data: { name: "setting-item-description" },
-        },
-      ],
+      errors: [names("setting-item-description")],
     },
     {
       code: 'const chipIcon = "clickable-icon zt:p-1"',
-      errors: [
-        { messageId: "obsidianClass", data: { name: "clickable-icon" } },
-      ],
+      errors: [names("clickable-icon")],
     },
     {
       code: '<div className="bases-td zt:flex" />',
-      errors: [{ messageId: "obsidianClass", data: { name: "bases-td" } }],
+      errors: [names("bases-td")],
     },
     {
       code: 'cn("zt:p-2", "metadata-input-longtext")',
-      errors: [
-        {
-          messageId: "obsidianClass",
-          data: { name: "metadata-input-longtext" },
-        },
-      ],
+      errors: [names("metadata-input-longtext")],
     },
     {
       code: 'cva("zt:flex", { variants: { kind: { pill: "multi-select-pill" } } })',
-      errors: [
-        { messageId: "obsidianClass", data: { name: "multi-select-pill" } },
-      ],
+      errors: [names("multi-select-pill")],
     },
     {
       code: '<select className="dropdown" />',
-      errors: [{ messageId: "obsidianClass", data: { name: "dropdown" } }],
+      errors: [names("dropdown")],
     },
     {
       code: 'cva(["zt:flex", "clickable-icon"])',
-      errors: [
-        { messageId: "obsidianClass", data: { name: "clickable-icon" } },
-      ],
+      errors: [names("clickable-icon")],
     },
     {
       code: '<button className="mod-cta" />',
-      options: [{ reader: true }],
-      errors: [{ messageId: "readerClass", data: { name: "mod-cta" } }],
+      settings: reader,
+      errors: [
+        {
+          message:
+            /with zpr: utilities over Obsidian's variables \("Choose a control"/,
+        },
+      ],
     },
   ],
 });
@@ -178,6 +178,11 @@ tester.run("no-setting-in-react", noSettingInReact, {
       code: "new Setting(el).setName(title)",
       errors: [{ messageId: "setting" }],
     },
+    {
+      code: "new Setting(el)",
+      settings: reader,
+      errors: [{ message: /a bare control, .+, and zpr: utilities/ }],
+    },
   ],
 });
 
@@ -202,9 +207,12 @@ tester.run("no-ancestor-has-variant", noAncestorHasVariant, {
   invalid: [
     {
       code: `cn("zt:opacity-0 ${annotationCardClass}")`,
-      errors: [
-        { messageId: "ancestorHas", data: { name: annotationCardClass } },
-      ],
+      errors: [names(annotationCardClass)],
+    },
+    {
+      code: 'cn("zpr:group-has-checked:flex")',
+      settings: reader,
+      errors: [{ message: /zpr:\[:where\(\.zpr-owner\)/ }],
     },
     ...[
       '<div className="zpr:group-has-checked/row:flex" />',
@@ -229,9 +237,12 @@ tester.run("no-open-has-argument", noOpenHasArgument, {
   invalid: [
     {
       code: `cn("${annotationCardVariant}")`,
-      errors: [
-        { messageId: "openArgument", data: { name: annotationCardVariant } },
-      ],
+      errors: [names(annotationCardVariant)],
+    },
+    {
+      code: 'cn("zpr:has-aria-invalid:flex")',
+      settings: reader,
+      errors: [{ message: /read it with zpr:data-\*:/ }],
     },
     ...[
       'cn("zt:[&:has([aria-invalid=true])]:ring-(--background-modifier-error)")',
@@ -423,10 +434,17 @@ tester.run("no-raw-inset", noRawInset, {
     'el.setCssProps({ "--zt-keyboard-height": "0px" })',
   ],
   invalid: [
-    'cn("zt:mb-[calc(var(--native-toolbar-clearance)-var(--keyboard-height))]")',
-    "cn(`zt:pb-(--safe-area-inset-bottom) ${extra}`)",
-    'style.paddingTop = "env( safe-area-inset-top)"',
-  ].map((code) => ({ code, errors: [{ messageId: "rawInset" }] })),
+    ...[
+      'cn("zt:mb-[calc(var(--native-toolbar-clearance)-var(--keyboard-height))]")',
+      "cn(`zt:pb-(--safe-area-inset-bottom) ${extra}`)",
+      'style.paddingTop = "env( safe-area-inset-top)"',
+    ].map((code) => ({ code, errors: [{ messageId: "rawInset" }] })),
+    {
+      code: 'const inset = "--keyboard-height"',
+      settings: reader,
+      errors: [{ message: /and ReaderHost\.lowerEdge .+ in code/ }],
+    },
+  ],
 });
 
 tester.run("ui-root", uiRoot, {
