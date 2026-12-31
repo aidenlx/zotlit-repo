@@ -119,6 +119,9 @@ it.skipIf(!testElectron)(
     expect(report.popout.mainFonts).toBe(0);
     expect(report.popout.movedTo).toBe(true);
     expect(report.popout.movedPage).toBe(2);
+    expect(report.popout.pagePixels).toBeGreaterThan(0);
+    expect(report.popout.openedDiff).toBe(0);
+    expect(report.popout.movedDiff).toBe(0);
   },
   120_000,
 );
