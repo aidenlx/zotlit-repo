@@ -1,21 +1,21 @@
 import type { ObsidianEventEmitter } from "#obsidian-event-source.ts";
 import type { Stream } from "effect";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Semaphore } from "effect";
 import type {
   App,
   DataAdapter,
   DataWriteOptions,
   TAbstractFile,
-  TFile,
   Vault as ObsidianVault,
 } from "obsidian";
-import { TFolder } from "obsidian";
+import { TFile, TFolder } from "obsidian";
 
 import { isErrno } from "@zotlit/plugin-kernel/errno.ts";
 import {
   FileExists,
   FileNotFound,
   vaultError,
+  VaultFolderBlockedError,
 } from "@zotlit/plugin-kernel/vault-errors.ts";
 import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import { basename, dirname } from "@zotlit/plugin-kernel/vault-path.ts";
@@ -93,8 +93,14 @@ export interface VaultShape {
     path: string,
     data: ArrayBuffer,
   ): Effect.Effect<TFile, FileExists | VaultError>;
-  /** Makes the missing parents too, and fails when a file or a folder holds the path. */
-  createFolder(path: string): Effect.Effect<TFolder, VaultError>;
+  /**
+   * Makes the missing parents too, and keeps a folder that the vault cache holds.
+   * One call at a time: Obsidian refuses a folder that is on the disk but not yet
+   * in the cache.
+   */
+  ensureFolder(
+    path: string,
+  ): Effect.Effect<void, VaultError | VaultFolderBlockedError>;
   trash(file: TAbstractFile, system: boolean): Effect.Effect<void, VaultError>;
   getFileByPath(path: string): Effect.Effect<TFile | null>;
   getFolderByPath(path: string): Effect.Effect<TFolder | null>;
@@ -148,6 +154,7 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
     _tag: "delete",
     file,
   }));
+  const folderTurn = yield* Semaphore.make(1);
   const underHeldParent = (path: string): string => {
     const parent = heldParent(path);
     return parent ? joinFolderPath(parent.path, basename(path)) : path;
@@ -212,9 +219,13 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
         source.createBinary(target, data),
       ),
     ),
-    createFolder: Effect.fn("Vault.createFolder")((path) =>
-      call("createFolder", path, () => source.createFolder(path)),
-    ),
+    ensureFolder: Effect.fn("Vault.ensureFolder")(function* (path) {
+      const existing = source.getAbstractFileByPathInsensitive(path);
+      if (existing instanceof TFolder) return;
+      if (existing instanceof TFile)
+        return yield* VaultFolderBlockedError.make({ path });
+      yield* call("createFolder", path, () => source.createFolder(path));
+    }, folderTurn.withPermits(1)),
     trash: Effect.fn("Vault.trash")((file, system) =>
       call("trash", file.path, () => source.trash(file, system)),
     ),
