@@ -1,5 +1,6 @@
 import type { LowerEdge, Observable } from "#/core/index.ts";
 
+import { TOUCH_ECHO_MS } from "#/core/shell/input-kind.ts";
 import { cell } from "#test/contributions.ts";
 import { testHost } from "#test/host.ts";
 import {
@@ -7,6 +8,7 @@ import {
   frame,
   installStyles,
   mountFixture,
+  nextEvent,
   observeFor,
   testEngine,
   within,
@@ -106,7 +108,10 @@ export async function run(): Promise<SurroundingsReport> {
     return root.dataset.zprInput;
   };
   const mouseAtOnce = moveMouse();
-  await observeFor(850, "a mouse event this soon after a touch is its echo");
+  await observeFor(
+    TOUCH_ECHO_MS + 50,
+    "a mouse event this soon after a touch is its echo",
+  );
   const mouseLater = moveMouse();
 
   const landed = (): Landed => ({
@@ -119,9 +124,13 @@ export async function run(): Promise<SurroundingsReport> {
   await within("navigated", desktop.reader.navigate(MOVED_PASSAGE));
   await within("settled", desktop.reader.settled());
   const behindAnotherTab = landed();
+  const atPassage = nextEvent(
+    desktop.reader,
+    "page-change",
+    ({ pageIndex }) => pageIndex === 0,
+  );
   desktop.element.style.display = "";
-  await frame();
-  await frame();
+  await within("in front at the passage", atPassage);
   await within("settled in front", desktop.reader.settled());
   const inFront = landed();
 

@@ -1,4 +1,4 @@
-const TOUCH_ECHO_MS = 800;
+export const TOUCH_ECHO_MS = 800;
 const MOUSE_SLOP_PX = 1;
 
 export interface InputKind {
