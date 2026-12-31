@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect } from "vitest";
@@ -10,8 +10,11 @@ import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { scopedViewRegistry } from "@zotlit/obsidian-kit/__fixtures__/view-atoms.ts";
 
+import { makeFile } from "./__fixtures__.ts";
 import type { ActiveNote } from "./atoms.ts";
-import { activeNoteAtom } from "./atoms.ts";
+import { activeNoteAtom, noteIndexSnapshotAtom } from "./atoms.ts";
+import type { NoteIndexChange } from "./service.ts";
+import { NoteIndex } from "./service.ts";
 
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 
@@ -96,5 +99,40 @@ it.effect("a deleted active note leaves no note to follow", () =>
 
     vault.remove("paper.md");
     yield* until(registry, activeNoteAtom, note(null, null));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("takes the changes that wait into one snapshot", () =>
+  Effect.gen(function* () {
+    const [a, b] = [makeFile("a.md"), makeFile("b.md")];
+    const waiting: [NoteIndexChange, ...NoteIndexChange[]] = [
+      { type: "changed", file: a },
+      { type: "frontmatter-changed", file: a },
+      { type: "changed", file: b },
+    ];
+    const later: [NoteIndexChange] = [{ type: "frontmatter-changed", file: b }];
+    const registry = yield* Effect.flatMap(
+      Layer.build(
+        Layer.mergeAll(
+          layerUnreadViewServices,
+          layerHost(),
+          Layer.mock(NoteIndex, {
+            changes: Stream.fromArrays(waiting, later),
+            getIndexedItemKeys: Effect.succeed([]),
+            getPropertyNames: Effect.succeed([]),
+          }),
+        ),
+      ),
+      (context) => scopedViewRegistry(context),
+    );
+    const latest = yield* until(
+      registry,
+      noteIndexSnapshotAtom,
+      ({ paths }) => paths["b.md"] === 2,
+    );
+    expect(Option.getOrThrow(latest)).toMatchObject({
+      paths: { "a.md": 2 },
+      structureRevision: 1,
+    });
   }).pipe(Effect.scoped),
 );
