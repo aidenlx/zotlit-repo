@@ -28,8 +28,8 @@
   ],
   "tasks": {
     // A task that depends on `transit` has the source of each package that its
-    // workspace uses in its hash, with no build. A generated file needs an edge to
-    // its `generate` task.
+    // workspace uses in its hash, with no build. A generated file that Git ignores
+    // needs an edge to its `generate` task.
     "transit": {
       "dependsOn": ["^transit"]
     },
@@ -95,7 +95,6 @@
       "dependsOn": [
         "@zotlit/plugin-messages#generate:language-packs",
         "@zotlit/reader-messages#generate:language-packs",
-        "@zotlit/item-query#generate:schema",
         "@zotlit/pdf-reader#generate"
       ],
       "outputLogs": "errors-only"
@@ -108,7 +107,6 @@
       "tags": ["ci-shard-2"],
       "dependsOn": [
         "@zotlit/db#transit",
-        "@zotlit/item-query#generate:schema",
         "@zotlit/item-query#transit",
         "@zotlit/scripts#transit",
         "@zotlit/zotero-types#transit"

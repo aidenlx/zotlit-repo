@@ -9,21 +9,11 @@
         "$TURBO_ROOT$/licences/**",
         "$TURBO_ROOT$/LICENSE",
         "$TURBO_ROOT$/NOTICE"
-      ],
-      "dependsOn": [
-        "$TURBO_EXTENDS$",
-        "@zotlit/zotero-compat#generate:client-data",
-        "@zotlit/zotero-types#generate:fields"
       ]
     },
     "build:dev": {
       "cache": false,
-      "env": ["MIN_APP_VERSION", "ZT_VAULT_CASE"],
-      "dependsOn": [
-        "$TURBO_EXTENDS$",
-        "@zotlit/zotero-compat#generate:client-data",
-        "@zotlit/zotero-types#generate:fields"
-      ]
+      "env": ["MIN_APP_VERSION", "ZT_VAULT_CASE"]
     },
     "test": {
       "tags": ["ci-shard-3"]

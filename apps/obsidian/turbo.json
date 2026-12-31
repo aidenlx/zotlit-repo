@@ -6,7 +6,6 @@
       "dependsOn": [
         "$TURBO_EXTENDS$",
         "@zotlit/plugin-messages#generate:language-packs",
-        "@zotlit/item-query#generate:schema",
         "@zotlit/search-tokenizer#libraries"
       ],
       "env": [
