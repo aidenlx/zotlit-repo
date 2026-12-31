@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, globSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -8,6 +8,7 @@ import {
   UNGATED_GENERATORS,
 } from "./generated-artifacts.ts";
 import { getWorkspaceRoot } from "./package-roots.ts";
+import { readConfig } from "./read-config.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 
@@ -30,7 +31,45 @@ function workspaceGenerators(): string[] {
   });
 }
 
+function taskEdges(): { task: string; dependency: string }[] {
+  return globSync("{apps,packages}/*/turbo.json", { cwd: root })
+    .concat("turbo.json")
+    .flatMap((path) => {
+      const { name } = readConfig(
+        join(root, dirname(path), "package.json"),
+      ) as { readonly name: string };
+      const { tasks } = readConfig(join(root, path)) as {
+        readonly tasks: Readonly<
+          Record<string, { readonly dependsOn?: readonly string[] }>
+        >;
+      };
+      const qualified = (task: string) =>
+        task.includes("#") ? task : `${name}#${task}`;
+      return Object.entries(tasks).flatMap(([task, { dependsOn = [] }]) =>
+        dependsOn.map((dependency) => ({
+          task: qualified(task),
+          dependency: qualified(dependency),
+        })),
+      );
+    });
+}
+
 describe("the generator registry", () => {
+  it("lets no other task run a generator of committed files, which the tasks beside it read", () => {
+    const committed = new Set(
+      GENERATED_ARTIFACTS.flat().map((artifact) => artifact.task),
+    );
+    expect(
+      taskEdges()
+        .filter(
+          ({ task, dependency }) =>
+            committed.has(dependency) && !committed.has(task),
+        )
+        .map(({ task, dependency }) => `${task} -> ${dependency}`),
+      "remove these from dependsOn: the task reads the committed file",
+    ).toEqual([]);
+  });
+
   it("gates every generate script of the workspace, or names why it is not gated", () => {
     const gated = new Set(
       GENERATED_ARTIFACTS.flat().map((artifact) => artifact.task),
