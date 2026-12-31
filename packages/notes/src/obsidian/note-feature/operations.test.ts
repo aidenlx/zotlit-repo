@@ -112,10 +112,16 @@ import type { UpdateScope } from "./types.ts";
 import type { NoteFeaturePayloads, WriteNoteUpdateOptions } from "./types.ts";
 
 import { hostAppParts } from "#__fixtures__/host-app.ts";
-import { noteFeatureHandle } from "#__fixtures__/note-feature/note-feature.ts";
+import {
+  noteFeatureHandle,
+  noteFeatureServices,
+} from "#__fixtures__/note-feature/note-feature.ts";
+import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults as settingsDefaults } from "#__fixtures__/settings.ts";
 import { InertTemplateError } from "#core/template/errors.ts";
+import { previewData, previewNote } from "#obsidian/profile/dialogs.ts";
+import { Template } from "#obsidian/template/service.ts";
 type TestDeps = Omit<NoteFeatureSources, "profile" | "zoteroReads"> & {
   bridge?: {
     runSync: typeof Effect.runSync;
@@ -251,6 +257,18 @@ const blockedAttachmentImport: NoteFeatureSources["attachmentImport"] = {
     }),
 };
 
+const REVERSING_PROFILE = `---
+id: books
+name: Books
+version: 1.0.0
+contract: 5
+language: eta
+filename: Books
+---
+<%= zt.tags.reverse().map((tag) => tag.name).join(" ") %>
+--- zotlit:annotation ---
+`;
+
 describe("Profile source selection", () => {
   it.effect(
     "reserves batch filename suffixes before creation so two rows have distinct exact paths",
@@ -380,6 +398,82 @@ describe("Profile source selection", () => {
         const file = createdFile(createResult);
         expect(file.path).toBe(preview.path);
         expect(app.vault.contents.get("Reading/Paper.md")).toBe("Occupied");
+      }),
+  );
+
+  it.effect(
+    "shows in the create dialog the note that a create writes when the template reverses a list in place",
+    () =>
+      Effect.gen(function* () {
+        const id = "Bk3Qn7XvT2Lp" as ProfileId;
+        const { deps } = makeUpdateHarness({
+          content: "",
+          settings: {
+            profiles: [{ id, label: "Reading", document: "reading.md" }],
+          },
+        });
+        const app = makeApp();
+        deps.app = app;
+        deps.db.client.sqlite.exec(`
+          insert into tags (tagID, name) values (1, 'alpha'), (2, 'beta');
+          insert into itemTags (itemID, tagID, type) values (1, 1, 0), (1, 2, 0);
+        `);
+        const engine = new TemplateFacade({
+          javascript: grantJavaScriptTemplates(),
+        });
+        const parsed = engine.parseLiteratureNoteTemplate(REVERSING_PROFILE);
+        const document: ResolvedLiteratureNoteTemplate = {
+          ...makeDocumentTemplate(),
+          manifest: parsed.manifest,
+          renderForCreate: (data) =>
+            engine.renderLiteratureNoteTemplateForCreate(parsed, data),
+        };
+        deps.template = {
+          ...makeTemplate(),
+          frontmatterFields: compileFrontmatterFields(
+            [
+              {
+                key: "topic",
+                expr: "zt.tags[0].name",
+                merge: "replace",
+                language: "liquid",
+              },
+            ],
+            {
+              liquid: createLiquidEngine(),
+              javascript: grantJavaScriptTemplates(),
+            },
+          ).compiled,
+          getLiteratureNoteTemplate: () => document,
+        };
+        const settings = yield* deps.settings.current;
+        const profile = profileReader(settings);
+        const feature = createNoteFeature(deps);
+        const preview = yield* Effect.gen(function* () {
+          const data = yield* previewData("ABC23456");
+          return yield* previewNote(
+            data!,
+            profile.resolveProfile(id)!,
+            REVERSING_PROFILE,
+          );
+        }).pipe(
+          Effect.provide([
+            unimplementedProfileDialogServices,
+            noteFeatureServices({ ...deps, profile }),
+            Layer.mock(Template)({
+              prepareLiteratureNoteTemplateSource: () =>
+                Effect.succeed(document),
+            }),
+            Layer.succeed(NoteFeature, feature.service),
+          ]),
+        );
+        const created = yield* preview.create;
+        const { path } = createdFile(created);
+
+        expect(preview.body).toContain("beta alpha");
+        expect(
+          `---\n${stringifyYaml(preview.properties)}---\n${preview.body}`,
+        ).toBe(app.host.text(path));
       }),
   );
 
