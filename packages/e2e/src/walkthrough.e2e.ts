@@ -751,7 +751,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     ]);
   });
 
-  it("shows the entries of a hovered citation, lets the pointer reach them across the next citation, and shows that one when the pointer stops there", async () => {
+  it("shows the entries of a hovered citation, lets the pointer reach them across the next citation or straight down from a line of a wrapped one, and shows the next one when the pointer stops there", async () => {
     const outcome = await obRun(
       vaultId,
       async ({ app: host, page }) => {
@@ -761,7 +761,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         const file = cleanup.adopt(
           await app.vault.create(
             "Citation hover.md",
-            "[@rougier2014; @ioannidis2005] on figures and trust.\n[@ioannidis2005] on trust.\n",
+            "[@rougier2014; @ioannidis2005] on figures and trust.\n[@ioannidis2005] on trust.\n\n[@rougier2014] on two lines.\n",
           ),
           (file) => app.vault.delete(file),
         );
@@ -870,7 +870,36 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           () => shown()?.length === 1,
           5_000,
         );
-        return { reached, stopped: shown(), uncaught };
+        const stopped = shown();
+
+        await moveTo(window.innerWidth - 20, window.innerHeight - 20);
+        await until(
+          "the Citation Popover to close",
+          () => shown() === null,
+          5_000,
+        );
+        document.body.style.setProperty("--popover-width", "120px");
+        cleanup.defer(() => {
+          document.body.style.removeProperty("--popover-width");
+        });
+        const wrapped = citations[2]!;
+        wrapped.closest("p")!.style.textIndent = "calc(100% - 6em)";
+        const firstLine = wrapped.getClientRects()[0]!;
+        if (wrapped.getBoundingClientRect().height < firstLine.height * 2)
+          throw new Error("The citation does not wrap");
+        const lineX = firstLine.x + firstLine.width / 2;
+        await moveTo(lineX, firstLine.y + firstLine.height / 2);
+        await until(
+          "the Citation Popover of the wrapped citation",
+          () => shown()?.length === 1,
+          5_000,
+        );
+        const below = view.hoverPopover!.hoverEl.getBoundingClientRect();
+        if (lineX <= wrapped.getBoundingClientRect().left + below.width)
+          throw new Error("The first line starts above the place of its last");
+        await moveTo(lineX, below.top + 20);
+        await observeFor(700, "the popover stays under the pointer");
+        return { reached, stopped, straightDown: shown(), uncaught };
       },
       undefined,
       { timeoutMs: 60_000 },
@@ -879,6 +908,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     expect(outcome).toEqual({
       reached: ["rougier2014", "ioannidis2005"],
       stopped: ["ioannidis2005"],
+      straightDown: ["rougier2014"],
       uncaught: [],
     });
   });
