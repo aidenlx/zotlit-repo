@@ -2,6 +2,7 @@ import type { Observable } from "#/core/types.ts";
 import type { ReaderStringKey } from "#/generated/strings.ts";
 
 import type { WordCutter } from "@zotlit/pdf-structure";
+import type { Detent, SheetDetents } from "@zotlit/ui/sheet-drag.ts";
 
 export interface MenuItem {
   readonly id: string;
@@ -69,6 +70,39 @@ export interface LowerEdge {
   readonly keyboard: number;
 }
 
+/** `outside` is a press on the dimmed part, `drag` a pull down to the lower edge, and `sidebar` a sidebar of the host that opens and would lie under the sheet. */
+export type SheetCloseReason =
+  | "escape"
+  | "back"
+  | "outside"
+  | "drag"
+  | "sidebar";
+
+export interface SheetRequest {
+  /** The sheet stands in the window of this element, and gives the focus back to it. */
+  readonly owner: HTMLElement;
+  /** Stands under the grabber. A drag of it moves the sheet, and its buttons stay buttons. */
+  readonly header?: HTMLElement;
+  /** Scrolls under the header, and ends above the safe area and the keyboard: the host keeps that room free. Take no room for `ReaderHost.lowerEdge` in it, which still counts the bar that the host hides while the sheet is open. */
+  readonly body: HTMLElement;
+  /** The accessible name. */
+  readonly label: string;
+  /** With no `closed`, a pull down leaves the sheet open. */
+  readonly detents: SheetDetents;
+  readonly opensAt: Exclude<Detent, "closed">;
+  /** Dims what is behind the sheet, and takes the presses there. */
+  readonly modal?: boolean;
+  /** Answer `true` to keep the sheet open. */
+  readonly onCloseRequest?: (reason: SheetCloseReason) => boolean;
+  /** Runs once, when the sheet has left the screen, also after `hide()`. */
+  readonly onHidden?: () => void;
+}
+
+export interface SheetHandle {
+  setLabel(label: string): void;
+  hide(): void;
+}
+
 export interface ReaderHost {
   readonly platform: {
     /** A phone, and not a tablet. */
@@ -86,6 +120,7 @@ export interface ReaderHost {
   icon(element: HTMLElement, name: string): void;
   menu(at: MouseEvent | HTMLElement, items: readonly MenuItem[]): void;
   popover(request: PopoverRequest): PopoverHandle;
+  sheet(request: SheetRequest): SheetHandle;
   copy(text: string): Promise<void>;
   link(subpath: string, alias: string): string | null;
   /** The links also open in Obsidian's own PDF view, which knows no passage: they get its `selection` or `annotation` too. */

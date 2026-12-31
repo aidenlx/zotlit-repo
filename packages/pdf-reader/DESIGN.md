@@ -66,8 +66,6 @@ model with the machine, for what closes what (`.github/workflows/models.yml`).
 
 **Planned members of `ReaderHost`:**
 
-- The sheet, with
-  `refactor(ui): share the drag of a sheet between both plugins`.
 - The bars of Obsidian on a phone, with
   `feat(pdf-reader): fold the bar while reading and hide the bars of Obsidian`.
 
@@ -272,14 +270,15 @@ that adds a control.
 - A floating surface is **Obsidian's own pop-over**, reached through
   `ReaderHost.popover`. It replaces a pop-over of a library, the HTML `popover`
   attribute and an absolutely placed box of our own.
-- On a narrow form a panel is a **sheet** with Obsidian's sheet look.
+- On a narrow form a panel is a **sheet** with Obsidian's sheet look, reached
+  through `ReaderHost.sheet`.
 - A menu is Obsidian's `Menu`, through `ReaderHost.menu`. A dialog is
   Obsidian's `Modal`, which the host opens.
 
 **Held by:** `zotlit-obsidian/no-html-popover` for the attribute,
 `src/obsidian/popover.test.ts` for the pop-over that `ReaderHost.popover` opens
-in Obsidian, and review for the rest. The sheet is a planned member of
-`ReaderHost`: the list under "Layers" names the pull request.
+in Obsidian, `src/obsidian/sheet.test.ts` for the sheet, and review for the
+rest.
 
 ## Components
 

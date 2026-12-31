@@ -2,6 +2,7 @@ import type { MenuItem, ReaderHost } from "#/core/index.ts";
 
 import { englishT } from "#/core/index.ts";
 import { plainPopover } from "#test/popover.ts";
+import { plainSheet } from "#test/sheet.ts";
 import { testStorage } from "#test/storage.ts";
 
 export interface TestHost extends ReaderHost {
@@ -37,6 +38,7 @@ export function testHost(name = "document.pdf"): TestHost {
       host.menus.push(items);
     },
     popover: plainPopover,
+    sheet: plainSheet,
     copy: async (text) => {
       host.copied.push(text);
     },

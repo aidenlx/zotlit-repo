@@ -20,6 +20,7 @@ import {
 } from "@zotlit/shared/passage-label";
 
 import { NOTHING_COVERED, watchedLowerEdge } from "#/obsidian/lower-edge.ts";
+import { showSheet } from "#/obsidian/sheet.ts";
 import { hostStorage } from "#/obsidian/storage.ts";
 
 const SECTIONS: Readonly<Record<NonNullable<MenuItem["section"]>, string>> = {
@@ -134,6 +135,7 @@ export function obsidianHost(
     icon: (element, name) => setIcon(element, name),
     menu: showMenu,
     popover: (request) => showPopover(app, request),
+    sheet: (request) => showSheet(app, request),
     copy: (text) => target.element.win.navigator.clipboard.writeText(text),
     link: (subpath, alias) => {
       if (!vaultFile) {

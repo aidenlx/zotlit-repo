@@ -3,6 +3,7 @@ import { createPdfEngine, englishT, mountReader } from "@zotlit/pdf-reader";
 import "@zotlit/pdf-reader/styles.css";
 import { TEST_PDFJS_DATA } from "@zotlit/pdf-reader/test/pdfjs-data";
 import { plainPopover } from "@zotlit/pdf-reader/test/popover";
+import { plainSheet } from "@zotlit/pdf-reader/test/sheet";
 
 export interface RecordedEvent {
   readonly type: string;
@@ -121,6 +122,7 @@ function pageHost(
       menus.push(items);
     },
     popover: plainPopover,
+    sheet: plainSheet,
     copy: async (text) => {
       copied.push(text);
     },

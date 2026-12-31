@@ -1,0 +1,148 @@
+import type { SheetHandle, SheetRequest } from "#/core/index.ts";
+import type { ReaderLayer } from "#/obsidian/layer.ts";
+
+import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
+import { pressTop } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
+import { pressBack } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+
+import { obsidianHost } from "#/obsidian/host.ts";
+import { installStyles, pause, until } from "#test/reader.ts";
+import { TRIAL_PLATFORM } from "#test/trial-host.ts";
+
+export interface SheetReport {
+  readonly topShares: {
+    readonly opened: number;
+    readonly held: number;
+    readonly pulledUp: number;
+    readonly refused: number;
+  };
+  readonly closes: Readonly<
+    Record<string, { readonly calls: string[]; readonly focusBack: boolean }>
+  >;
+  readonly heldBackPresses: number;
+  readonly left: { readonly menus: number; readonly scopes: number };
+}
+
+const REST_TO_AVOID_FLICK_MS = 150;
+
+const OBSIDIAN_STAND_IN_CSS = `
+  body { margin: 0; --view-header-height: 44px; --safe-area-inset-top: 0px;
+    --anim-duration-moderate: 60ms; --anim-motion-swing: linear; }
+  .menu { display: flex; flex-direction: column; }
+  .menu.mod-sheet { position: fixed; bottom: 0; left: 0; right: 0; }
+  .mod-sheet .menu-grabber { height: 4px; margin: 8px auto; }`;
+
+export async function run(): Promise<SheetReport> {
+  installStyles();
+  const style = document.createElement("style");
+  style.textContent = OBSIDIAN_STAND_IN_CSS;
+  document.head.append(style);
+  const app = editorApp();
+  const owner = document.createElement("div");
+  owner.tabIndex = 0;
+  document.body.append(owner);
+  const host = obsidianHost(
+    Object.assign({} satisfies Partial<ReaderLayer> as ReaderLayer, {
+      app,
+      platform: { ...TRIAL_PLATFORM, isMobile: true, isPhone: true },
+    }),
+    {
+      pdf: { source: { key: "paper", name: "paper.pdf", owner: null } },
+      sourcePath: null,
+      element: owner,
+    },
+  );
+
+  const open = (request: Partial<SheetRequest> = {}) => {
+    owner.focus();
+    const calls: string[] = [];
+    const handle = host.sheet({
+      owner,
+      body: document.createElement("div"),
+      label: "Contents",
+      detents: ["closed", "half", "full"],
+      opensAt: "half",
+      onCloseRequest: (reason) => {
+        calls.push(reason);
+        return false;
+      },
+      onHidden: () => calls.push("hidden"),
+      ...request,
+    });
+    return { calls, handle };
+  };
+  const sheet = () => document.querySelector<HTMLElement>(".zpr-sheet")!;
+  const still = async () => {
+    await Promise.all(
+      sheet()
+        .getAnimations()
+        .map(({ finished }) => finished),
+    );
+    return sheet().getBoundingClientRect().top / innerHeight;
+  };
+  const strip = () => document.querySelector("[data-ignore-swipe='true']")!;
+  const point = (type: string, y: number) =>
+    strip().dispatchEvent(
+      new PointerEvent(type, { bubbles: true, pointerId: 1, clientY: y }),
+    );
+  const pull = async (dy: number) => {
+    const from = sheet().getBoundingClientRect().top + 10;
+    point("pointerdown", from);
+    point("pointermove", from + dy * innerHeight);
+    await until("held", () => "dragging" in sheet().dataset);
+    const held = sheet().getBoundingClientRect().top / innerHeight;
+    await pause(REST_TO_AVOID_FLICK_MS);
+    point("pointerup", from + dy * innerHeight);
+    return held;
+  };
+
+  const kept = open({ onCloseRequest: () => true });
+  const opened = await still();
+  const held = await pull(0.1);
+  await still();
+  await pull(-0.4);
+  const pulledUp = await still();
+  await pull(0.9);
+  const refused = await still();
+  kept.handle.hide();
+  await until("hidden", () => kept.calls.includes("hidden"));
+
+  const closes: Record<string, SheetReport["closes"][string]> = {};
+  const close = async (
+    name: string,
+    act: (handle: SheetHandle) => unknown,
+    request?: Partial<SheetRequest>,
+  ) => {
+    const { calls, handle } = open(request);
+    await still();
+    await act(handle);
+    await until(`${name} closes`, () => calls.includes("hidden"));
+    handle.hide();
+    pressBack();
+    closes[name] = { calls, focusBack: document.activeElement === owner };
+  };
+  await close("drag", () => pull(0.45));
+  await close("escape", () => pressTop(app, { key: "Escape" }, sheet()));
+  let heldBackPresses = 0;
+  const release = host.holdBack(() => heldBackPresses++);
+  await close("back", pressBack);
+  release();
+  await close("sidebar", () =>
+    document.body.classList.add("is-primary-sidedock-open"),
+  );
+  await close(
+    "outside",
+    () => document.querySelector<HTMLElement>(".suggestion-bg")!.click(),
+    { modal: true },
+  );
+  await close("hide", (handle) => handle.hide());
+  return {
+    topShares: { opened, held, pulledUp, refused },
+    closes,
+    heldBackPresses,
+    left: {
+      menus: document.body.childElementCount - 1,
+      scopes: app.scopes.length,
+    },
+  };
+}
