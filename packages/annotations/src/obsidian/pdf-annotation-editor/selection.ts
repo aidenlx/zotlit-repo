@@ -315,6 +315,8 @@ export class MarkSelection implements Disposable {
     const { containerEl } = this.#deps;
     this.#surfaces.use(
       registerDomEvent(containerEl, "pointerdown", (event) => {
+        this.#pressed = null;
+        if (this.#isReaderControl(event.target)) return;
         const touch = event.pointerType === "touch";
         this.#pressed = {
           at: { x: event.clientX, y: event.clientY },
@@ -595,7 +597,9 @@ export class MarkSelection implements Disposable {
     const client = pressed?.touch
       ? pressed.at
       : { x: event.clientX, y: event.clientY };
-    const page = this.#pageUnder(client);
+    const page = this.#isReaderControl(event.target)
+      ? null
+      : this.#pageUnder(client);
     const outcome = resolveMarkClick({
       page,
       travel: pressed === null ? 0 : distance(pressed.at, client),
@@ -612,6 +616,7 @@ export class MarkSelection implements Disposable {
         return;
       case "select":
         if (page) {
+          this.#deps.creation()?.putDown();
           this.#apply(outcome.key, {
             pageIndex: page.index,
             point: page.at.point,
@@ -1498,6 +1503,11 @@ export class MarkSelection implements Disposable {
   #previous(): MarkSelectionPoint | null {
     const key = this.#selectedKey();
     return key !== null && this.#at !== null ? { key, ...this.#at } : null;
+  }
+
+  #isReaderControl(target: EventTarget | null): boolean {
+    const pages = this.#deps.pagesEl();
+    return pages !== null && !pages.contains(target as Node | null);
   }
 
   #pageUnder(client: Point): HitPage | null {

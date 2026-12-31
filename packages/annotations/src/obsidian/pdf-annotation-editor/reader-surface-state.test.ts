@@ -952,20 +952,9 @@ it("keeps a Text Draft when a tool is armed, which finishes it instead", () => {
   expect(selectTextDraft(current(surface))).not.toBeNull();
 });
 
-it("opens a Text Draft on a font-size square round the press, and stands the tool down in the same update", () => {
+it("opens a Text Draft on a font-size square round the press, in place of the mark that was open", () => {
   const surface = reader();
-  update(surface, arm("text"));
   update(surface, selectMark("WRDS2222"));
-  const frames: { armed: string | null; kind: string }[] = [];
-  watch(
-    surface.registry,
-    selection(
-      surface,
-      ({ armed, floating }) => ({ armed, kind: floating.kind }),
-      sameFlat,
-    ),
-    (frame) => frames.push(frame),
-  );
 
   update(
     surface,
@@ -978,7 +967,6 @@ it("opens a Text Draft on a font-size square round the press, and stands the too
     }),
   );
 
-  expect(frames).toEqual([{ armed: null, kind: "text-draft" }]);
   expect(selectTextDraft(current(surface))).toEqual({
     kind: "text-draft",
     key: KEY,
