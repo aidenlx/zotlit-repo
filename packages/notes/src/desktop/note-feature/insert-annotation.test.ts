@@ -394,6 +394,25 @@ it.effect.each([
     }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "keeps the order of a template that reverses the tags in place and prints the image",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture("success");
+      f.options.annotation = { ...card, tags: ["first", "second"] };
+      f.render.mockImplementation((data) => {
+        const { tags, imgLink } = data as {
+          tags: { name: string }[];
+          imgLink: () => string;
+        };
+        tags.reverse();
+        return `${tags.map(({ name }) => name).join(" ")} ${imgLink()}`;
+      });
+      const result = yield* f.insert();
+      expect(result?.text).toMatch(/^second first \[\[Images\//);
+    }).pipe(Effect.scoped),
+);
+
 it.effect("cancels between resolution and materialization", () =>
   Effect.gen(function* () {
     const f = yield* fixture("success");

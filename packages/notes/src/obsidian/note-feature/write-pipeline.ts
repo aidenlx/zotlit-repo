@@ -306,7 +306,6 @@ const writeNewNote = Effect.fnUntraced(function* <E>(
         sourcePath: path,
         excerptImages,
       });
-      const context = buildNoteContextFromSource(options.source, resolvers);
       const template = yield* syncTemplate;
       const warn = yield* composeWarn;
       const nowResult = yield* DateTime.now;
@@ -328,7 +327,7 @@ const writeNewNote = Effect.fnUntraced(function* <E>(
                 },
               },
               {
-                context,
+                context: buildNoteContextFromSource(options.source, resolvers),
                 itemKey: item.indexedKey,
                 profile: options.profile,
                 document: options.document,
@@ -420,7 +419,7 @@ export const updateNote = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
       const outcomes = yield* outcomeScope(options.outcomes);
-      const { context, excerptImages } = yield* contextForIndexedKey(
+      const { buildContext, excerptImages } = yield* contextForIndexedKey(
         ctx,
         indexedKey,
         {
@@ -433,7 +432,7 @@ export const updateNote = Effect.fnUntraced(function* (
         },
       );
       return yield* applyManagedUpdate(ctx, file, {
-        context,
+        buildContext,
         attachmentImport,
         itemKey: indexedKey,
         scope,
@@ -495,7 +494,7 @@ const readReplacedKeys = Effect.fnUntraced(function* (
   yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
-      const { context } = yield* contextForIndexedKey(ctx, indexedKey, {
+      const { buildContext } = yield* contextForIndexedKey(ctx, indexedKey, {
         reads,
         attachmentImport,
         sourcePath: file.path,
@@ -504,7 +503,7 @@ const readReplacedKeys = Effect.fnUntraced(function* (
       const now = yield* DateTime.now;
       const evaluation = evalManagedFrontmatterEntries(
         spreads,
-        context,
+        buildContext(),
         toInstant(now),
       );
       for (const { key } of evaluation.values) keys.add(key);
@@ -714,9 +713,8 @@ export const writeNoteUpdate = Effect.fnUntraced(function* (
         sourcePath: file.path,
         excerptImages,
       });
-      const context = buildNoteContextFromSource(source, resolvers);
       return yield* applyManagedUpdate(ctx, file, {
-        context,
+        buildContext: () => buildNoteContextFromSource(source, resolvers),
         attachmentImport,
         itemKey: options.item.indexedKey,
         reportExcerpts: options.reportExcerpts,
@@ -733,7 +731,7 @@ const applyManagedUpdate = Effect.fnUntraced(function* (
   ctx: NoteWriteContext,
   file: TFile,
   input: {
-    context: NoteTemplateContext;
+    buildContext: () => NoteTemplateContext;
     attachmentImport: Pick<AttachmentImportBatch, "flush">;
     itemKey: string;
     scope: UpdateScope;
@@ -744,14 +742,14 @@ const applyManagedUpdate = Effect.fnUntraced(function* (
     reportExcerpts?: (summary: ExcerptSummary) => void;
   },
 ) {
-  const { context, itemKey, scope, profile, document } = input;
+  const { buildContext, itemKey, scope, profile, document } = input;
   const { beforeWrite, excerptImages } = input;
   const noManagedBlock =
     scope === "full" && document !== undefined && !document.hasManagedBlock;
   const template = yield* syncTemplate;
   const renderRegion =
     scope === "full" && !noManagedBlock
-      ? () =>
+      ? (context: NoteTemplateContext) =>
           document
             ? document.renderForUpdate(context)!
             : template.renderManagedContent(context)
@@ -761,6 +759,7 @@ const applyManagedUpdate = Effect.fnUntraced(function* (
   const refused = yield* renderUntilNoDrafts(
     excerptImages,
     Effect.gen(function* () {
+      const context = buildContext();
       const prepared = yield* prepareFrontmatter({
         context,
         itemKey,
@@ -779,7 +778,9 @@ const applyManagedUpdate = Effect.fnUntraced(function* (
             excerptImages,
             body: (body) => {
               if (renderRegion === undefined) return body;
-              const result = replaceManagedRegion(body, renderRegion);
+              const result = replaceManagedRegion(body, () =>
+                renderRegion(context),
+              );
               replaced = result.replaced;
               duplicateCount = result.duplicateCount;
               return result.content;
@@ -849,7 +850,7 @@ export const overwriteNote = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
       const outcomes = yield* outcomeScope(options.outcomes);
-      const { context, excerptImages } = yield* contextForIndexedKey(
+      const { buildContext, excerptImages } = yield* contextForIndexedKey(
         ctx,
         indexedKey,
         {
@@ -864,6 +865,7 @@ export const overwriteNote = Effect.fnUntraced(function* (
       const refused = yield* renderUntilNoDrafts(
         excerptImages,
         Effect.gen(function* () {
+          const context = buildContext();
           const prepared = yield* prepareFrontmatter({
             context,
             itemKey: indexedKey,
@@ -968,8 +970,10 @@ const contextForIndexedKey = Effect.fnUntraced(function* (
     sourcePath,
     excerptImages,
   });
-  const context = buildNoteContextFromSource(source, resolvers);
-  return { context, excerptImages };
+  return {
+    buildContext: () => buildNoteContextFromSource(source, resolvers),
+    excerptImages,
+  };
 });
 
 const readNoteSource = (

@@ -85,10 +85,9 @@ export const prepareAnnotationInsert = Effect.fn(
     attachmentImport: { decide: unusedImport, resolveLink: unusedImport },
     annotationImageLink: () => null,
   });
-  const { parentItem, tplAttachment } = buildAnnotationParents(
-    inputs.sources,
-    resolvers,
-  ).get(attachment.itemID)!;
+  const buildParent = () =>
+    buildAnnotationParents(inputs.sources, resolvers).get(attachment.itemID)!;
+  const { parentItem } = buildParent();
   const [file] = parentItem
     ? yield* (yield* NoteIndex).getNotesByItemKey(parentItem.indexedKey)
     : [];
@@ -119,21 +118,26 @@ export const prepareAnnotationInsert = Effect.fn(
   });
   if (!(yield* valid)) return null;
   const templates = yield* syncTemplate;
-  const data = annotationInsertData({
-    annotation: a,
-    key: key.key,
-    libraryID: attachment.libraryID,
-    page,
-    imgLink: prepared.helper,
-    fileLink,
-    backlink,
-    parent: { parentItem, tplAttachment },
-    citation: () => annotationCitation(parentItem, a.pageLabel, templates),
-  });
+  const template = yield* Template;
   const text = yield* renderUntilNoDrafts(
     prepared,
-    (yield* Template).renderProfileAnnotation(data, {
-      profile: profile.profile,
+    Effect.suspend(() => {
+      const parent = buildParent();
+      const data = annotationInsertData({
+        annotation: a,
+        key: key.key,
+        libraryID: attachment.libraryID,
+        page,
+        imgLink: prepared.helper,
+        fileLink,
+        backlink,
+        parent,
+        citation: () =>
+          annotationCitation(parent.parentItem, a.pageLabel, templates),
+      });
+      return template.renderProfileAnnotation(data, {
+        profile: profile.profile,
+      });
     }),
   );
   if (!(yield* valid)) return null;

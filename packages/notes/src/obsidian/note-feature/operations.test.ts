@@ -600,6 +600,9 @@ describe("Profile source selection", () => {
   );
 });
 
+const REVERSED_IMAGES =
+  "<% for (const a of zt.annotations.reverse()) { %><%= a.key %> <%= embed(a.imgLink) %>\n<% } %>";
+
 const INK_IMAGES =
   '<% for (const a of zt.annotations) if (a.type === "ink") { %><%= embed(a.imgLink) %>\\n<% } %>';
 
@@ -613,6 +616,7 @@ describe("createNote", () => {
     "disabled",
     "unused",
     "chosen",
+    "reversed",
     "collected",
     "refresh",
     "overwrite",
@@ -628,6 +632,11 @@ describe("createNote", () => {
     "reject-idat",
   ] as const;
   type ExcerptMode = (typeof excerptModes)[number];
+  const noteTemplates: Partial<Record<ExcerptMode, string>> = {
+    unused: "Text only",
+    chosen: `${INK_IMAGES}End of note`,
+    reversed: REVERSED_IMAGES,
+  };
 
   async function createExcerptNote(
     mode: ExcerptMode,
@@ -736,11 +745,8 @@ describe("createNote", () => {
     const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define(
       "note",
-      mode === "unused"
-        ? "Text only"
-        : mode === "chosen"
-          ? `${INK_IMAGES}End of note`
-          : `<% for (const a of zt.annotations) { %><%= ${mode === "retain-link" ? "a.imgLink()" : "embed(a.imgLink)"} %>\n<% } %>End of note`,
+      noteTemplates[mode] ??
+        `<% for (const a of zt.annotations) { %><%= ${mode === "retain-link" ? "a.imgLink()" : "embed(a.imgLink)"} %>\n<% } %>End of note`,
     );
     const render = <T extends object>(name: string, data: T) =>
       engine.render(name, data);
@@ -792,6 +798,7 @@ describe("createNote", () => {
       | "disabled"
       | "unused"
       | "chosen"
+      | "reversed"
       | "collected"
     >,
     cleanup: AsyncDisposableStack,
@@ -1181,6 +1188,38 @@ describe("createNote", () => {
       }
     },
   );
+
+  it("keeps the order of a template that reverses the annotations in place and prints their images", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    const { app, engine, feature, markdown, state } = await createExcerptNote(
+      "reversed",
+      cleanup,
+    );
+    engine.define("content", REVERSED_IMAGES);
+    const file = app.host.file("Literature/Paper.md");
+    app.vault.modifyFile(
+      file.path,
+      `---\nzotero-key: RTKEY234\n---\n${formatManagedRegion("Old")}`,
+    );
+    const keys = (text: string) => text.match(/^[A-Z0-9]{8}(?= !)/gm);
+    state.leaseReleased = false;
+    await feature.updateNote(file, { indexedKey: "RTKEY234" });
+    const updated = app.host.text(file.path)!;
+    state.leaseReleased = false;
+    await feature.overwriteNote(file, "RTKEY234");
+    const overwritten = app.host.text(file.path)!;
+
+    const reversed = ["TYY6Z6ZF", "FDRFQ7C2"];
+    expect({
+      created: keys(markdown),
+      updated: keys(updated),
+      overwritten: keys(overwritten),
+    }).toEqual({
+      created: reversed,
+      updated: reversed,
+      overwritten: reversed,
+    });
+  });
 
   it("gives a property of a Profile document the link of its image when it updates a note", async () => {
     await using cleanup = new AsyncDisposableStack();
