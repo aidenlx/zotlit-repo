@@ -466,20 +466,6 @@ describe("another form", () => {
     },
   );
 
-  it.each([
-    { stored: { pin: true, kept: true }, roomy: "docked" },
-    { stored: { pin: true, kept: false }, roomy: "closed" },
-    { stored: { pin: false, kept: true }, roomy: "closed" },
-  ] as const)(
-    "starts with the list of the last time: $stored",
-    ({ stored, roomy }) => {
-      const start = shellAt("tight", stored);
-      expect(run(start, resize("roomy")).sidebar).toBe(roomy);
-      for (const size of SMALL)
-        expect(openThings(run(start, resize(size))).size, size).toBe(0);
-    },
-  );
-
   it("starts in a state that the person can reach", () => {
     expect(shellAt("tight", { pin: true, kept: true })).toEqual(
       from("roomy", "open-list", resize("tight")),

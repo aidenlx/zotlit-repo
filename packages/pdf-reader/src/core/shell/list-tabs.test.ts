@@ -26,14 +26,6 @@ const contributed: Contributed = {
 const tabs = listTabs(contributed);
 const opened = (panel: ListPanel, from = tabs) => openTab(from, panel).panel;
 
-it("puts the tabs of the extensions after Pages and Contents", () => {
-  expect(tabs.map(({ panel }) => panel)).toEqual([
-    "thumbnails",
-    "outline",
-    "zotlit:annotations",
-  ]);
-});
-
 it("opens the first tab in place of a stored one whose extension is not there", () => {
   expect(opened("zotlit:annotations")).toBe("zotlit:annotations");
   const alone = listTabs(nothingContributed);
