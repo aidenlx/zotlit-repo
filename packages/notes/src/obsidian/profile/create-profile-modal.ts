@@ -38,7 +38,7 @@ import type {
 } from "./service.ts";
 
 export interface ProfileCreationData {
-  note: NoteTemplateContext;
+  buildNote: () => NoteTemplateContext;
   filename: object;
 }
 export interface CreatedProfile {
