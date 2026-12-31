@@ -40,6 +40,7 @@ import {
   layerProfileStyles,
 } from "@zotlit/notes/obsidian/profile/profile-styles.ts";
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
+import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { readyChanges } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -77,6 +78,7 @@ it.effect.each(["Profile", "preference override"] as const)(
           Layer.provide([layerProfileStyles, layerInstalledCitationStyles]),
           Layer.provide(Layer.succeedContext(dependencies)),
           Layer.provide(Layer.succeed(ZoteroPref, pref)),
+          Layer.provide(testPluginHost().layer),
           Layer.provide(layerQueryClients),
           Layer.provide(NodeFileSystem.layer),
           Layer.provide(

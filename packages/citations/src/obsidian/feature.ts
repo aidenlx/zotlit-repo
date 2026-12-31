@@ -178,7 +178,11 @@ export const citations = defineFeature({
     };
   },
   onload: ({ plugin, app, bridge, read }) => {
-    registerReferencesView(plugin, { app, registry: read(ViewRegistry) });
+    registerReferencesView(plugin, {
+      app,
+      registry: read(ViewRegistry),
+      chooseStyle: read(CitationStyles).choose,
+    });
     addCitekeyEditorActions(plugin, {
       citekeyEditor: read(CitekeyEditor),
       bridge,

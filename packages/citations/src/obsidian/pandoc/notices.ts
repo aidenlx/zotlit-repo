@@ -1,38 +1,20 @@
 import type { Scope } from "effect";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeHandle } from "@zotlit/obsidian-kit/notifier.ts";
-import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
-import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import { CitationStyles } from "./citation-styles.ts";
 import type { BibliographyRenderState } from "./render-cache.ts";
 import { BibliographyRender } from "./render-cache.ts";
 
-interface CitationStyleNoticeCopy {
-  title: string;
-  action: string;
-  openSettings: () => void;
-}
-
 export const layerCitationStyleNotice = Layer.effectDiscard(
   Effect.gen(function* () {
-    const host = yield* PluginHost;
+    const { choose } = yield* CitationStyles;
     const renders = yield* BibliographyRender;
-    yield* watchCitationStyleMissing(
-      renders,
-      showCitationStyleMissing(
-        citationStyleMissingNotice(() => {
-          revealSetting(
-            host.app,
-            host.manifest.id,
-            "settings_citation_references_style",
-          );
-        }),
-      ),
-    );
+    yield* watchCitationStyleMissing(renders, showCitationStyleMissing(choose));
   }),
 );
 
@@ -58,24 +40,17 @@ export function watchCitationStyleMissing<R>(
   });
 }
 
-export function citationStyleMissingNotice(
-  openSettings: () => void,
-): CitationStyleNoticeCopy {
-  return {
-    title: m.notice_citation_style_missing(),
-    action: m.notice_citation_style_missing_action(),
-    openSettings,
-  };
-}
-
 export const showCitationStyleMissing = Effect.fn(
   "CitationStyleNotice.showCitationStyleMissing",
-)(function* (copy: CitationStyleNoticeCopy) {
+)(function* (choose: CitationStyles["Service"]["choose"]) {
   const notifier = yield* Notifier;
   return yield* notifier.show(
     {
-      title: copy.title,
-      actions: [{ label: copy.action, run: copy.openSettings }],
+      title: m.notice_citation_style_missing(),
+      actions: Option.toArray(choose).map((run) => ({
+        label: m.notice_citation_style_missing_action(),
+        run,
+      })),
     },
     { duration: 0 },
   );

@@ -8,6 +8,7 @@ import type {
 } from "#obsidian/references/state.ts";
 import type { Inlines } from "#worker/citation-engine/ast.ts";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { Option } from "effect";
 import type { IconName } from "obsidian";
 import type { MouseEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -17,7 +18,6 @@ import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.tsx";
-import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -188,12 +188,12 @@ function Toolbar() {
             }
           }}
         />
-        {!Platform.isMobile && (
+        {Option.isSome(actions.onChangeStyle) && (
           <IconButton
             icon="book-type"
             data-references-change-style
             {...tooltipAttrs(m.references_change_style())}
-            onClick={actions.onChangeStyle}
+            onClick={actions.onChangeStyle.value}
           />
         )}
       </SidebarToolbar.Actions>

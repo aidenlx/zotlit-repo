@@ -1,11 +1,17 @@
 import { it } from "@effect/vitest";
-import { Effect, Exit, Scope, Stream } from "effect";
-import { describe, expect } from "vitest";
+import { Effect, Exit, Option, Scope, Stream } from "effect";
+import { describe, expect, vi } from "vitest";
 
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import {
+  noticeContentOf,
+  testNotifier,
+} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 
-import { watchCitationStyleMissing } from "./notices.ts";
+import {
+  showCitationStyleMissing,
+  watchCitationStyleMissing,
+} from "./notices.ts";
 import type { BibliographyRenderState } from "./render-cache.ts";
 
 function styleEvents(existing = false) {
@@ -54,6 +60,34 @@ describe("watchCitationStyleMissing", () => {
       ]);
 
       yield* Scope.close(watched, Exit.void);
+    }),
+  );
+});
+
+describe("showCitationStyleMissing", () => {
+  const actionsOf = (choose: Option.Option<() => void>) =>
+    Effect.gen(function* () {
+      const notifier = testNotifier();
+      yield* showCitationStyleMissing(choose).pipe(
+        Effect.provide(notifier.layer),
+      );
+      return noticeContentOf(notifier.notices[0]?.messages[0]).actions;
+    });
+
+  it.effect("takes the user to the choice of a style", () =>
+    Effect.gen(function* () {
+      const choose = vi.fn();
+      const actions = yield* actionsOf(Option.some(choose));
+      expect(actions).toHaveLength(1);
+      actions![0]!.run();
+      expect(choose).toHaveBeenCalledOnce();
+    }),
+  );
+
+  it.effect("offers no action on a host with no choice of a style", () =>
+    Effect.gen(function* () {
+      const actions = yield* actionsOf(Option.none());
+      expect(actions).toEqual([]);
     }),
   );
 });

@@ -123,12 +123,6 @@ export const HOST_READS: readonly HostRead[] = [
     until,
   },
   {
-    file: "packages/citations/src/obsidian/references/References.tsx",
-    reads: { isMobile: 1 },
-    why: "CitationStyles.choose replaces it",
-    until,
-  },
-  {
     file: "apps/obsidian/src/zt-main.ts",
     reads: { isDesktopApp: 1 },
     why: "shellEntry picks the host",

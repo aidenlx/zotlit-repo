@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Context, Deferred, Effect, Layer } from "effect";
+import { Context, Deferred, Effect, Layer, Option } from "effect";
 import type {
   App,
   PluginManifest,
@@ -240,6 +240,13 @@ it.effect(
       });
       expect(style).toEqual({ kind: "default", locale: "zh-CN" });
     }).pipe(Effect.provide(layerOf(CitationStyles).pipe(Layer.provide(base)))),
+);
+
+it.effect("offers no choice of a citation style", () =>
+  Effect.gen(function* () {
+    const { choose } = yield* CitationStyles;
+    expect(choose).toEqual(Option.none());
+  }).pipe(Effect.provide(layerOf(CitationStyles).pipe(Layer.provide(base)))),
 );
 
 it("runs the features' handles and start-up hooks of the Mobile host on its started graph", async () => {

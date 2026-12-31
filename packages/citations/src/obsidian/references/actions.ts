@@ -8,6 +8,7 @@ import type {
 } from "#obsidian/references/copied-bibliography.ts";
 import type { ReferenceEntry } from "#obsidian/references/entries.ts";
 import type { ReferencesCopyTarget } from "#obsidian/references/state.ts";
+import type { Option } from "effect";
 import { Effect } from "effect";
 import type { App } from "obsidian";
 import type { MouseEvent } from "react";
@@ -39,7 +40,7 @@ export interface ReferenceActions {
   onOpenInZotero: (source: ReferenceSource) => void;
   onShowInLibrary: (source: ReferenceSource) => void;
   onOpenAttachment: (source: ReferenceSource, event: MouseEvent) => void;
-  onChangeStyle: () => void;
+  onChangeStyle: Option.Option<() => void>;
   onSwitchProfile: (path: string) => void;
   onCopyBibliography: (target: ReferencesCopyTarget) => Promise<void>;
 }
@@ -55,7 +56,7 @@ export interface ReferenceActionDeps {
     sourcePath: string,
     occurrence: CitationOccurrence,
   ) => void;
-  onChangeStyle: () => void;
+  onChangeStyle: Option.Option<() => void>;
   getCopySnapshot: () => CopyBibliographySnapshot | null;
   writeClipboard: (
     content: CopiedBibliography,
