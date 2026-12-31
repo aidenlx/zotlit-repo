@@ -8,6 +8,7 @@ import { ItemView, Keymap, Scope } from "obsidian";
 
 import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
+import type { Detent } from "@zotlit/obsidian-kit/components/sheet-drag.ts";
 import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
 import {
   menuAfterStillDrag,
@@ -66,6 +67,7 @@ import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.t
 
 import { ACCOUNT_ICON, AccountRow } from "./account-row.tsx";
 import { itemNodeAtom } from "./atoms.ts";
+import { DetailsSheet } from "./details-sheet.tsx";
 import type {
   LibraryNode,
   LibraryViewDocument,
@@ -150,6 +152,21 @@ type RevealOutcome = "listed" | "not-listed" | "not-found" | "closed";
 const OWN_KEYS =
   'a, button, [role="button"], [role="listbox"], [role="combobox"], [role="tree"], [data-library-card]';
 
+interface LibraryFrame {
+  readonly shell: HTMLElement;
+  readonly frame: HTMLElement;
+  readonly top: HTMLElement;
+  readonly main: HTMLElement;
+  readonly searchRow: HTMLElement;
+  readonly hidden: string;
+}
+
+interface TreeElements {
+  readonly pane: HTMLElement;
+  readonly el: HTMLElement;
+  readonly toggle: HTMLElement;
+}
+
 const ENTER_ACTIONS: readonly (readonly [
   Modifier[],
   (items: ItemActions, key: string) => unknown,
@@ -212,6 +229,7 @@ export class LibraryView extends ItemView {
   #cardHeight: PaneWidth | null = null;
   #treeWidth: PaneWidth | null = null;
   #details: DetailsToggle | null = null;
+  #detailsSheet: DetailsSheet | null = null;
   #syncAction: HTMLElement | null = null;
   #syncShown: SyncActionView | null = null;
   #syncPressed = false;
@@ -362,6 +380,7 @@ export class LibraryView extends ItemView {
       },
       selectTag: (name) => {
         if (!this.tree.state.tags.includes(name)) this.tree.toggleTag(name);
+        if (this.#detailsSheet) this.#setDetails(true);
       },
       row: (key) => this.#rowValues(key),
       stats: () => this.tree.model.stats,
@@ -369,8 +388,14 @@ export class LibraryView extends ItemView {
     });
     this.tree = new LibraryTree(parts, {
       select: (node) => this.#select(node),
-      filter: (facets) => this.#filter(facets),
-      tag: (tags) => this.#tag(tags),
+      filter: (facets) => {
+        this.#filter(facets);
+        if (Platform.isPhone) this.tree.setOpen(false);
+      },
+      tag: (tags) => {
+        this.#tag(tags);
+        if (Platform.isPhone) this.tree.setOpen(false);
+      },
       expand: (expanded) => this.#expand((doc) => withExpanded(doc, expanded)),
       prune: (know) => {
         const doc = this.#storage.document();
@@ -433,7 +458,7 @@ export class LibraryView extends ItemView {
           welcome.dismiss();
           return;
         }
-        this.tree.setOpen(false);
+        this.#closeSheets();
         welcome.request();
       },
     );
@@ -519,7 +544,7 @@ export class LibraryView extends ItemView {
     );
   }
 
-  #addAccountEntry(treePane: HTMLElement): void {
+  #addAccountEntry(treePane: HTMLElement | null): void {
     const entry = this.#runner.runSync(AccountEntry);
     if (Option.isNone(entry)) return;
     const activate = (anchor: HTMLElement) =>
@@ -529,6 +554,7 @@ export class LibraryView extends ItemView {
       m.library_view_account_action(),
       () => activate(action),
     );
+    if (!treePane) return;
     this.#parts.push(
       new AccountRow(
         this.#deps.registry,
@@ -550,60 +576,22 @@ export class LibraryView extends ItemView {
     return this.#deps.registry.subscribe(this.model.selection, listener);
   }
 
-  protected override async onOpen(): Promise<void> {
-    this.#release ??= this.#hold();
-    this.registerDomEvent(this.contentEl, "dragover", refuseItemDrop);
-    const column = this.contentEl.createDiv({
-      cls: cn(
-        "zt:@container/column zt:flex zt:h-full zt:flex-col zt:overflow-y-auto",
-      ),
-      attr: { "data-library-column": "" },
-    });
-    this.#columnEl = column;
-    let size: PaneSize | undefined;
-    this.#columnSize = observeResize(column, [column], () => {
-      size = sizeWithoutKeyboard(size, {
-        width: column.clientWidth,
-        height: column.clientHeight,
-      });
-      column.toggleAttribute("data-library-short", size.height < SHORT_PANE);
-    });
-    if (this.welcome) column.append(this.welcome.el);
-    const shell = column.createDiv({
-      cls: cn(
-        "zt:group zt:relative zt:flex zt:min-h-[min(20rem,100%)] zt:flex-1 zt:overflow-hidden zt:library-card-below:not-data-zotero-missing:data-library-card-open:min-h-[min(36rem,100%)]",
-      ),
-      attr: { "data-library-shell": "" },
-    });
-    this.#shellEl = shell;
-    const frame = shell.createDiv({
-      cls: cn(
-        "zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:library-card-below:flex-col",
-      ),
-    });
-    const top = frame.createDiv({
-      cls: cn("zt:relative zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1"),
-    });
-    const treePane = top.createDiv({
-      cls: cn(
-        "zt:library-tree-beside:relative zt:library-tree-over:hidden zt:w-[var(--zt-library-tree-width,14rem)] zt:group-data-mobile/root:library-tree-over:w-72 zt:shrink-0 zt:flex-col zt:library-tree-over:border-e-(length:--border-width) zt:border-(--divider-color) zt:bg-(--background-primary) zt:library-tree-beside:flex zt:library-tree-beside:group-data-tree-collapsed:hidden zt:library-tree-over:group-data-tree-open:flex zt:library-tree-over:absolute zt:library-tree-over:inset-y-0 zt:library-tree-over:start-0 zt:library-tree-over:max-w-[85%] zt:library-tree-over:z-(--layer-popover) zt:library-tree-over:shadow-(--shadow-s)",
-      ),
-      attr: { "data-library-tree": "" },
-    });
-    const treeEl = treePane.createDiv({
-      cls: cn("zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:scroll-gutter"),
-    });
-    const main = top.createDiv({
-      cls: cn("zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:flex-col"),
-    });
-    const hidden = cn("zt:group-data-zotero-missing:hidden");
+  #layOutCard({
+    shell,
+    frame,
+    top,
+    main,
+    searchRow,
+    hidden,
+  }: LibraryFrame): HTMLElement {
+    const phone = Platform.isPhone;
     const cardEl = frame
       .createDiv({ cls: cn("zt:contents", hidden) })
       .createDiv({
         cls: cn(
-          "zt:@container/card zt:relative zt:flex zt:w-[var(--zt-library-card-width,24rem)] zt:shrink-0 zt:flex-col zt:min-h-0 zt:bg-(--background-primary) zt:library-card-below:w-auto zt:library-card-below:h-[var(--zt-library-card-height,16rem)]",
+          "zt:@container/card zt:relative zt:flex zt:w-[var(--zt-library-card-width,24rem)] zt:shrink-0 zt:flex-col zt:min-h-0 zt:bg-(--zt-library-card-ground) zt:[--zt-library-card-ground:var(--background-primary)] zt:library-card-below:w-auto zt:library-card-below:h-[var(--zt-library-card-height,16rem)]",
         ),
-        attr: { "data-library-card": "" },
+        attr: phone ? {} : { "data-library-card": "" },
       });
     cardEl.hide();
     this.#cardEl = cardEl;
@@ -663,6 +651,29 @@ export class LibraryView extends ItemView {
         },
       },
     );
+    this.#details = new DetailsToggle(
+      searchRow.createDiv({
+        cls: cn("zt:flex", hidden, phone && "zt:library-card-below:hidden"),
+      }),
+      () => this.#setDetails(!this.#detailsOpen),
+    );
+    return cardEl.createDiv({
+      cls: cn("zt:flex zt:min-h-0 zt:flex-1 zt:flex-col"),
+      attr: phone ? { "data-library-card": "" } : {},
+    });
+  }
+
+  #layOutTree({ shell, top, main, searchRow }: LibraryFrame): TreeElements {
+    const treePane = top.createDiv({
+      prepend: true,
+      cls: cn(
+        "zt:library-tree-beside:relative zt:library-tree-over:hidden zt:w-[var(--zt-library-tree-width,14rem)] zt:group-data-mobile/root:library-tree-over:w-72 zt:shrink-0 zt:flex-col zt:library-tree-over:border-e-(length:--border-width) zt:border-(--divider-color) zt:bg-(--background-primary) zt:library-tree-beside:flex zt:library-tree-beside:group-data-tree-collapsed:hidden zt:library-tree-over:group-data-tree-open:flex zt:library-tree-over:absolute zt:library-tree-over:inset-y-0 zt:library-tree-over:start-0 zt:library-tree-over:max-w-[85%] zt:library-tree-over:z-(--layer-popover) zt:library-tree-over:shadow-(--shadow-s)",
+      ),
+      attr: { "data-library-tree": "" },
+    });
+    const treeEl = treePane.createDiv({
+      cls: cn("zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:scroll-gutter"),
+    });
     this.#treeWidth = new PaneWidth(
       treePane,
       {
@@ -693,23 +704,152 @@ export class LibraryView extends ItemView {
         },
       },
     );
-    const cardBody = cardEl.createDiv({
-      cls: cn("zt:flex zt:min-h-0 zt:flex-1 zt:flex-col"),
+    this.#holdTreeKeys(treePane);
+    main.addEventListener("pointerdown", (event) => {
+      if (!this.tree.state.open) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        target.closest("[data-library-tree-toggle]")
+      )
+        return;
+      this.tree.setOpen(false);
     });
+    this.tree.register(
+      this.tree.subscribe(({ open, collapsed }) => {
+        shell.toggleAttribute("data-tree-open", open);
+        shell.toggleAttribute("data-tree-collapsed", collapsed);
+        this.#treeWidth?.apply();
+        this.#cardWidth?.apply();
+        this.#cardHeight?.apply();
+      }),
+    );
+    return {
+      pane: treePane,
+      el: treeEl,
+      toggle: searchRow.createDiv({ prepend: true, cls: cn("zt:contents") }),
+    };
+  }
+
+  #layOutSheets(searchEl: HTMLElement): void {
+    this.registerDomEvent(searchEl, "focusin", () => this.#closeSheets());
+    const onScreen = new IntersectionObserver(
+      (entries) => {
+        if (entries.at(-1)!.intersectionRatio < 0.5) this.#closeSheets();
+      },
+      { threshold: 0.5 },
+    );
+    onScreen.observe(this.contentEl);
+    this.register(() => onScreen.disconnect());
+  }
+
+  /** On a phone, the details lie in a sheet where the list leaves no room beside it. */
+  #placeDetails(body: HTMLElement): void {
+    const beside = this.#cardWidth!.beside();
+    if (beside === (this.#detailsSheet === null)) return;
+    const open = this.#detailsOpen && this.selected.key !== null;
+    if (this.#detailsSheet) {
+      this.#moveDetails("closed");
+      this.#cardEl!.append(body);
+      this.#detailsSheet.unmount();
+      this.#detailsSheet = null;
+    } else {
+      body.remove();
+      this.#detailsSheet = new DetailsSheet(body, {
+        provide: (content) => this.query.layout.provide(content),
+        moved: (detent) =>
+          detent === "closed"
+            ? this.#setDetails(false)
+            : this.#moveDetails(detent),
+      });
+      if (open) this.#moveDetails("half");
+    }
+    this.#showCard();
+  }
+
+  #closeSheets(): void {
+    this.tree.setOpen(false);
+    this.#moveDetails("closed");
+  }
+
+  #moveDetails(detent: Detent): void {
+    this.#detailsSheet?.show(detent);
+    this.contentEl.toggleAttribute(
+      "data-library-details-open",
+      detent !== "closed",
+    );
+  }
+
+  /** Obsidian turns a phone into a tablet, and back, as its window or its fold changes. */
+  #followPlatform(): void {
+    const phone = Platform.isPhone;
+    const { body } = this.contentEl.doc;
+    const classes = new MutationObserver(() => {
+      if (Platform.isPhone === phone) return;
+      classes.disconnect();
+      void this.leaf.rebuildView();
+    });
+    classes.observe(body, { attributeFilter: ["class"] });
+    this.register(() => classes.disconnect());
+  }
+
+  protected override async onOpen(): Promise<void> {
+    this.#release ??= this.#hold();
+    if (Platform.isMobile) this.#followPlatform();
+    this.registerDomEvent(this.contentEl, "dragover", refuseItemDrop);
+    const column = this.contentEl.createDiv({
+      cls: cn(
+        "zt:@container/column zt:flex zt:h-full zt:flex-col zt:overflow-y-auto",
+      ),
+      attr: { "data-library-column": "" },
+    });
+    this.#columnEl = column;
+    if (this.welcome) column.append(this.welcome.el);
+    const shell = column.createDiv({
+      cls: cn(
+        "zt:group zt:relative zt:flex zt:min-h-[min(20rem,100%)] zt:flex-1 zt:overflow-hidden zt:library-card-below:not-data-zotero-missing:data-library-card-open:min-h-[min(36rem,100%)]",
+      ),
+      attr: { "data-library-shell": "" },
+    });
+    this.#shellEl = shell;
+    const frame = shell.createDiv({
+      cls: cn(
+        "zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:library-card-below:flex-col",
+      ),
+    });
+    const top = frame.createDiv({
+      cls: cn("zt:relative zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1"),
+    });
+    const main = top.createDiv({
+      cls: cn("zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:flex-col"),
+    });
+    const hidden = cn("zt:group-data-zotero-missing:hidden");
     const searchRow = main.createDiv({
       cls: cn(
         "zt:flex zt:items-center zt:gap-(--size-2-2) zt:ps-(--zt-query-toolbar-inset-start) zt:pe-(--zt-query-toolbar-inset-end) zt:pt-(--size-4-2)",
       ),
       attr: { "data-library-search-row": "" },
     });
-    const toggleEl = searchRow.createDiv({ cls: cn("zt:contents") });
     const searchEl = searchRow.createDiv({
       cls: cn("zt:min-w-0 zt:flex-1", hidden),
     });
-    this.#details = new DetailsToggle(
-      searchRow.createDiv({ cls: cn("zt:flex", hidden) }),
-      () => this.#setDetails(this.#storage.document().cardClosed === true),
-    );
+    const parts = { shell, frame, top, main, searchRow, hidden };
+    const card = this.#layOutCard(parts);
+    const phone = Platform.isPhone;
+    const tree = phone ? null : this.#layOutTree(parts);
+    if (phone) {
+      this.#layOutSheets(searchEl);
+      this.#placeDetails(card);
+    }
+    let size: PaneSize | undefined;
+    this.#columnSize = observeResize(column, [column], () => {
+      size = sizeWithoutKeyboard(size, {
+        width: column.clientWidth,
+        height: column.clientHeight,
+      });
+      column.toggleAttribute("data-library-short", size.height < SHORT_PANE);
+      if (phone && size.width > 0) this.#placeDetails(card);
+    });
     const note = main.createDiv();
     const header = main.createDiv();
     const list = main.createDiv({
@@ -725,7 +865,7 @@ export class LibraryView extends ItemView {
         },
         {
           shell,
-          tree: treeEl.createDiv({ cls: shown }),
+          tree: tree?.el.createDiv({ cls: shown }) ?? null,
           list: list.createDiv({
             cls: cn(
               "zt:hidden zt:min-h-0 zt:flex-1 zt:flex-col zt:group-data-zotero-missing:flex",
@@ -739,12 +879,14 @@ export class LibraryView extends ItemView {
     if (this.welcome) this.#parts.push(this.welcome);
     if (Option.isSome(this.#deps.sync))
       this.#addSyncAction(this.#deps.sync.value);
-    this.#addAccountEntry(treePane);
+    this.#addAccountEntry(tree?.pane ?? null);
     for (const part of this.#parts) part.load();
     if (this.welcome) this.#addWelcomeAction(this.welcome);
     this.tree.load();
-    this.tree.render(treeEl.createDiv({ cls: hidden }));
-    this.tree.renderToggle(toggleEl);
+    if (tree) {
+      this.tree.render(tree.el.createDiv({ cls: hidden }));
+      this.tree.renderToggle(tree.toggle);
+    }
     const heading = renderHeading(header, {
       tree: this.tree,
       query: this.query,
@@ -760,30 +902,11 @@ export class LibraryView extends ItemView {
             null,
           ),
       }),
+      phone,
     });
     this.query.register(() => heading.unmount());
     this.search.load();
     this.search.render(searchEl);
-    this.tree.register(
-      this.tree.subscribe(({ open, collapsed }) => {
-        shell.toggleAttribute("data-tree-open", open);
-        shell.toggleAttribute("data-tree-collapsed", collapsed);
-        this.#treeWidth?.apply();
-        this.#cardWidth?.apply();
-        this.#cardHeight?.apply();
-      }),
-    );
-    this.#holdTreeKeys(treePane);
-    main.addEventListener("pointerdown", (event) => {
-      if (!this.tree.state.open) return;
-      const target = event.target;
-      if (
-        target instanceof HTMLElement &&
-        target.closest("[data-library-tree-toggle]")
-      )
-        return;
-      this.tree.setOpen(false);
-    });
     this.query.load();
     this.query.render(
       list.createDiv({
@@ -791,9 +914,13 @@ export class LibraryView extends ItemView {
       }),
     );
     this.card.load();
-    this.card.render(cardBody);
+    this.card.render(card);
     this.card.register(
       this.#subscribeSelection(({ key }) => {
+        if (key === null && this.#detailsSheet) {
+          this.#moveDetails("closed");
+          return;
+        }
         this.card.show(key);
         if (key !== null) this.#revealCard();
       }),
@@ -862,7 +989,7 @@ export class LibraryView extends ItemView {
     const el = this.#cardEl;
     if (!el) return;
     const on = this.#storage.document().cardClosed !== true;
-    this.#setCardHidden(!on);
+    this.#setCardHidden(!on || this.#detailsSheet !== null);
     this.#details?.show(on);
     this.#cardWidth?.apply();
     this.#cardHeight?.apply();
@@ -885,12 +1012,21 @@ export class LibraryView extends ItemView {
     if (below > 0) column.scrollTop += below;
   }
 
+  get #detailsOpen(): boolean {
+    return this.#detailsSheet
+      ? this.#detailsSheet.detent !== "closed"
+      : this.#storage.document().cardClosed !== true;
+  }
+
   #setDetails(on: boolean): void {
-    this.#saveDocument(
-      "The Library View could not keep the item details",
-      (doc) => withCardClosed(doc, !on),
-    );
-    this.#showCard();
+    if (this.#detailsSheet) this.#moveDetails(on ? "half" : "closed");
+    else {
+      this.#saveDocument(
+        "The Library View could not keep the item details",
+        (doc) => withCardClosed(doc, !on),
+      );
+      this.#showCard();
+    }
     const row = this.#selectedRow();
     if (on) {
       if (row) this.#scrollTo(row);
@@ -900,8 +1036,8 @@ export class LibraryView extends ItemView {
   #tapRow(tap: RowTap, key: string, event: MouseEvent): void {
     const answer = answerRowTap(tap, {
       touch: Platform.isMobile,
-      card: !Platform.isPhone && this.#cardWidth?.beside() ? "beside" : "sheet",
-      cardClosed: this.#storage.document().cardClosed === true,
+      card: this.#cardWidth?.beside() ? "beside" : "sheet",
+      cardClosed: !this.#detailsOpen,
     });
     if (answer === "open-pdf") {
       this.#deps.items.openPdf(key, Keymap.isModEvent(event));
@@ -939,7 +1075,7 @@ export class LibraryView extends ItemView {
       });
     this.scope.register([], " ", (event) => {
       if (!this.#onList(event.target) || !this.#selectedRow()) return;
-      this.#setDetails(this.#storage.document().cardClosed === true);
+      this.#setDetails(!this.#detailsOpen);
       return false;
     });
   }
@@ -1024,6 +1160,10 @@ export class LibraryView extends ItemView {
   }
 
   #scrollTo(row: HTMLElement): void {
+    if (this.#detailsSheet) {
+      row.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const key = row.getAttribute(ITEM_ROW_ATTRIBUTE);
     if (key !== null) this.#listed.scrollTo(key);
   }
@@ -1062,6 +1202,7 @@ export class LibraryView extends ItemView {
         return "not-listed";
       }
       this.#selectRow({ key: indexedKey });
+      if (this.#detailsSheet) this.#setDetails(true);
       const row = yield* this.#shownRow(indexedKey);
       if (row) {
         this.#focus(row);
@@ -1176,6 +1317,8 @@ export class LibraryView extends ItemView {
     this.#cardHeight?.unload();
     this.#treeWidth?.unload();
     this.#details?.unmount();
+    this.#detailsSheet?.unmount();
+    this.#detailsSheet = null;
     const saving = this.#typedSearch.flush();
     this.search.unload();
     const flushing = this.query.flush();

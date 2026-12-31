@@ -585,7 +585,7 @@ function CardBody({ card }: { card: ReadingCard }) {
     );
   });
   const close = (
-    <span className="zt:absolute zt:end-(--size-4-4) zt:top-(--size-4-4) zt:z-(--layer-cover) zt:flex zt:rounded-(--radius-s) zt:bg-(--background-primary)">
+    <span className="zt:absolute zt:end-(--size-4-4) zt:top-(--size-4-4) zt:z-(--layer-cover) zt:flex zt:rounded-(--radius-s) zt:bg-(--zt-library-card-ground)">
       <IconButton
         icon="x"
         className={TOUCH_TARGET_CLASS()}
@@ -952,7 +952,7 @@ function CardBody({ card }: { card: ReadingCard }) {
       </section>
       {pinned && (
         <div
-          className="zt:shrink-0 zt:border-t-(length:--border-width) zt:border-(--background-modifier-border) zt:bg-(--background-primary) zt:px-(--size-4-4) zt:py-(--size-4-2)"
+          className="zt:shrink-0 zt:border-t-(length:--border-width) zt:border-(--background-modifier-border) zt:bg-(--zt-library-card-ground) zt:px-(--size-4-4) zt:py-(--size-4-2)"
           data-library-card-footer=""
         >
           {actions}

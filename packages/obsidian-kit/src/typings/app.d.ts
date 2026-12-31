@@ -14,6 +14,9 @@ declare module "obsidian" {
       ): ((leaf: WorkspaceLeaf) => View) | undefined;
     };
     embedRegistry?: Partial<EmbedRegistry>;
+    /** The bar at the lower edge of a phone. On a computer, there is none. */
+    mobileNavbar?: { show: () => void; hide: () => void } | null;
+    dom: { appContainerEl: HTMLElement };
     metadataTypeManager?: Partial<MetadataTypeManager>;
   }
 

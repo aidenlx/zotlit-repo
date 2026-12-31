@@ -29,6 +29,18 @@ it("moves one detent on a flick that ends short of the half point", () => {
   ).toBe("half");
 });
 
+it("closes a full sheet that a flick leaves below the half point", () => {
+  expect(
+    settle({
+      detents: ["closed", "half", "full"],
+      heights,
+      from: "full",
+      dy: 700,
+      velocity: 0.8,
+    }),
+  ).toBe("closed");
+});
+
 it("closes a sheet that starts at half when half is not a detent of it", () => {
   expect(
     settle({

@@ -37,6 +37,7 @@ const LONG = {
     "Long-term monitoring of sediment transport, shoreline retreat and dune recovery along the eastern barrier islands after three successive storm seasons: a multi-method field survey",
 };
 const COLLECTION = { key: "LVCOLL22", name: "Field surveys" };
+const SUBCOLLECTION = { key: "LVCOLS22", name: "Barrier islands" };
 const TAGS = Array.from(
   { length: 120 },
   (_, index) => `field site ${String(index + 1).padStart(3, "0")}`,
@@ -55,6 +56,11 @@ function libraryOf(api: FakeZoteroApi) {
     parentCollection: false,
     relations: {},
   });
+  api.user.putCollection({
+    ...SUBCOLLECTION,
+    parentCollection: COLLECTION.key,
+    relations: {},
+  });
   for (const { item, title } of [NOTED, BARE, LONG])
     api.user.putItem({
       key: item,
@@ -65,7 +71,7 @@ function libraryOf(api: FakeZoteroApi) {
       ],
       date: "2021",
       tags: item === BARE.item ? TAGS.map((tag) => ({ tag })) : [],
-      collections: [COLLECTION.key],
+      collections: [item === LONG.item ? SUBCOLLECTION.key : COLLECTION.key],
       relations: {},
       dateAdded: added,
       dateModified: added,
@@ -108,7 +114,7 @@ const libraryView = () =>
             selected: row.querySelector('[aria-current="true"]') !== null,
           })),
         card:
-          [view?.querySelector("[data-library-card-title]")]
+          [document.querySelector("[data-library-card-title]")]
             .filter(visible)
             .map((title) => title.textContent.trim())[0] ?? null,
         typing:
@@ -166,13 +172,6 @@ const shown = (item: string, title: string) =>
 const cardActions = () =>
   inObsidian(() => {
     const card = document.querySelector<HTMLElement>("[data-library-card]");
-    const navbar = document.querySelector<HTMLElement>(".mobile-navbar");
-    const floor = Math.min(
-      innerHeight,
-      navbar && navbar.offsetParent !== null
-        ? navbar.getBoundingClientRect().top
-        : Infinity,
-    );
     const look = (selector: string) => {
       const target = card?.querySelector<HTMLElement>(selector);
       if (!target || target.offsetParent === null) return null;
@@ -184,7 +183,8 @@ const cardActions = () =>
       return {
         width: Math.round(box.width),
         height: Math.round(box.height),
-        inView: box.bottom <= floor && hit !== null && target.contains(hit),
+        inView:
+          box.bottom <= innerHeight && hit !== null && target.contains(hit),
       };
     };
     return {
@@ -194,6 +194,13 @@ const cardActions = () =>
       close: look("[data-library-card-close]"),
     };
   }, undefined);
+
+const cardActionsInView = (when: string) =>
+  waitForDevice(cardActions, {
+    ready: ({ pdf, note, more, close }) =>
+      [pdf, note, more, close].every((action) => action?.inView === true),
+    what: `Open PDF, Create literature note, More actions and Close to be in view ${when}`,
+  });
 
 const pdfMark = (item: string) =>
   inObsidian(
@@ -405,23 +412,16 @@ const closeCard = async () => {
 };
 
 const treeToggle = () =>
-  inObsidian(
-    ({ app }, { type }) => {
-      const view = app.workspace
-        .getLeavesOfType(type)
-        .map((leaf) => leaf.view.containerEl)
-        .find((el) => el.offsetParent !== null);
-      const toggle = view?.querySelector<HTMLElement>("[data-library-expand]");
-      if (!toggle || toggle.offsetParent === null) return null;
-      const style = getComputedStyle(toggle);
-      return {
-        height: style.height,
-        width: style.width,
-        touch: style.getPropertyValue("--touch-size-s").trim(),
-      };
-    },
-    { type: LIBRARY_VIEW },
-  );
+  inObsidian(() => {
+    const toggle = document.querySelector<HTMLElement>("[data-library-expand]");
+    if (!toggle || toggle.offsetParent === null) return null;
+    const style = getComputedStyle(toggle);
+    return {
+      height: style.height,
+      width: style.width,
+      touch: style.getPropertyValue("--touch-size-s").trim(),
+    };
+  }, undefined);
 
 const tagFacet = () =>
   inObsidian(
@@ -436,22 +436,91 @@ const tagFacet = () =>
         )
         .find((each) => each.containerEl.offsetParent !== null);
       const tags = Array.from(
-        view?.containerEl.querySelectorAll<HTMLElement>("[data-library-tag]") ??
-          [],
+        document.querySelectorAll<HTMLElement>("[data-library-tag]"),
       );
       return {
         listed: view?.tree?.state.tagList?.length ?? null,
         tags: tags.map((tag) => tag.getAttribute("data-library-tag")),
-        pressed: tags
-          .filter((tag) => tag.getAttribute("aria-pressed") === "true")
-          .map((tag) => tag.getAttribute("data-library-tag")),
         more:
-          view?.containerEl
+          document
             .querySelector("[data-library-tags-more]")
             ?.textContent.trim() ?? null,
       };
     },
     { type: LIBRARY_VIEW },
+  );
+
+const sheet = () =>
+  inObsidian(({ app }) => {
+    const shown = document.querySelector<HTMLElement>(
+      '[role="dialog"][data-detent]',
+    );
+    return {
+      detent: shown?.dataset.detent ?? null,
+      top: shown ? shown.getBoundingClientRect().top / innerHeight : null,
+      prompt: document.querySelector(".prompt") !== null,
+      view: app.workspace.activeLeaf?.view.getViewType() ?? null,
+    };
+  }, undefined);
+
+const sheetAt = (detent: string | null, top: number | null, what: string) =>
+  waitForDevice(sheet, {
+    ready: (now) =>
+      now.detent === detent &&
+      (top === null || Math.abs((now.top ?? 1) - top) < 0.01),
+    what,
+  });
+
+const dragSheet = async (to: number) => {
+  const { x, from, down } = await inObsidian(
+    (_context, { to }) => {
+      const grabber = document.querySelector(
+        '[role="dialog"][data-detent] .menu-grabber',
+      );
+      if (!grabber) throw new Error("No sheet with a grabber is open");
+      const box = grabber.getBoundingClientRect();
+      return {
+        x: box.left + box.width / 2,
+        from: box.top + box.height / 2,
+        down: innerHeight * to,
+      };
+    },
+    { to },
+  );
+  await adb([
+    "shell",
+    "input",
+    "swipe",
+    ...(await devicePoint(x, from)),
+    ...(await devicePoint(x, down)),
+    "600",
+  ]);
+};
+
+const listBesideLeaf = () =>
+  inObsidian(
+    ({ app }, { type }) => {
+      const leaf = app.workspace.getLeavesOfType(type)[0]!.view.containerEl;
+      const list = leaf.querySelector("[data-library-shell]")!;
+      return [list, leaf].map((el) => el.getBoundingClientRect().width);
+    },
+    { type: LIBRARY_VIEW },
+  );
+
+const cardBesideList = () =>
+  inObsidian(() => {
+    const [list, card] = ["[data-library-search-row]", "[data-library-card]"]
+      .map((selector) => document.querySelector(selector))
+      .map((el) => el?.getBoundingClientRect());
+    return !!list && !!card && card.width > 0 && card.left >= list.right;
+  }, undefined);
+
+const scopeShown = () =>
+  inObsidian(
+    () =>
+      document.querySelector("[data-library-scope]")?.textContent.trim() ??
+      null,
+    undefined,
   );
 
 const reveal = (selector: string) =>
@@ -463,6 +532,31 @@ const reveal = (selector: string) =>
     },
     { selector },
   );
+
+const expandCollection = async () => {
+  const { x, y } = await waitForDevice(
+    () =>
+      inObsidian(
+        (_context, { name }) => {
+          const row = Array.from(
+            document.querySelectorAll<HTMLElement>("[data-library-node]"),
+          ).find((each) => each.textContent.includes(name));
+          const box = row
+            ?.querySelector("[data-library-expand]")
+            ?.getBoundingClientRect();
+          return box
+            ? { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+            : { x: 0, y: 0 };
+        },
+        { name: COLLECTION.name },
+      ),
+    {
+      ready: ({ x }) => x > 0,
+      what: `the Library tree to show the expand toggle of ${COLLECTION.name}`,
+    },
+  );
+  await tapAt(x, y);
+};
 
 const filterTags = (text: string) =>
   inObsidian(
@@ -525,7 +619,7 @@ describe("The Library View and the quick switcher on Android", () => {
     await zotero?.close();
   });
 
-  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, renders no tag in the closed Library tree and 50 tags with Show 50 more in the open one, filters, selects and deselects a tag there, shows a tapped row in the Reading Card, shows the card again from a tap on a row after the card was closed, with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more for a long title at three screen sizes, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, from a quick switcher tap creates the Literature Note of a paper with none and opens the note of a paper with one, and after Obsidian stops with data.json cut and starts again lists the paper that matches the search left in the box, never says 0 matches for it and writes data.json whole again", async ({
+  it("opens the Library View with the keyboard closed and the list across the full width, chooses a subcollection and then one of 120 tags in the sheet of the scope chip, which closes on each choice, shows a tapped paper in a sheet at half height and a second paper tapped above it, shows the details in full from a drag up and closes them from a drag down and from Back, shows the card of a long title with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more at three screen sizes, lays the details beside the list on a phone on its side and in the sheet again upright, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, from a quick switcher tap creates the Literature Note of a paper with none and opens the note of a paper with one, and after Obsidian stops with data.json cut and starts again lists the paper that matches the search left in the box, never says 0 matches for it and writes data.json whole again", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -571,12 +665,31 @@ describe("The Library View and the quick switcher on Android", () => {
     expect(closedTree.tags, "the closed Library tree renders no tag").toEqual(
       [],
     );
-    await tap("[data-library-tree-toggle]", "");
+    const [list, leaf] = await listBesideLeaf();
+    expect(list, "the list takes the width of the leaf").toBe(leaf);
+
+    await tap("[data-library-scope]", "");
+    await sheetAt("full", null, "the scope chip to open its sheet");
     const toggle = await waitForDevice(treeToggle, {
       ready: (size) => size !== null,
       what: "the Library tree to show the details toggle of My Library",
     });
+    await expandCollection();
     await capture("tree");
+    await tap("[data-library-node]", SUBCOLLECTION.name);
+    const collected = await waitForDevice(libraryView, {
+      ready: ({ rows }) => rows.length === 1,
+      what: "the list to keep the papers of the tapped collection",
+    });
+    expect(collected.rows.map(({ item }) => item)).toEqual([LONG.item]);
+    expect(await scopeShown()).toBe(
+      `${COLLECTION.name} / ${SUBCOLLECTION.name}`,
+    );
+    await sheetAt(null, null, "the choice of a collection to close the sheet");
+    await tap("[data-library-scope]", "");
+    await tap("[data-library-node]", "My Library");
+    await sheetAt(null, null, "the choice of the library to close the sheet");
+    await tap("[data-library-scope]", "");
     expect(toggle?.height, "the details toggle has the touch size").toBe(
       toggle?.touch,
     );
@@ -608,50 +721,45 @@ describe("The Library View and the quick switcher on Android", () => {
     });
     await reveal('[data-library-tag="field site 115"]');
     await tap('[data-library-tag="field site 115"]', "field site 115");
-    await waitForDevice(tagFacet, {
-      ready: ({ pressed }) => pressed.includes("field site 115"),
-      what: "a tap on a tag to select it",
-    });
+    await sheetAt(null, null, "the choice of a tag to close the sheet");
     const tagged = await waitForDevice(libraryView, {
       ready: ({ rows }) => rows.length === 1,
       what: "the list to keep the papers with the selected tag",
     });
     expect(tagged.rows.map(({ item }) => item)).toEqual([BARE.item]);
-    await reveal("[data-library-tags-clear]");
-    await tap("[data-library-tags-clear]", "Deselect all");
+    await tap("[data-library-filter-clear]", "Clear all");
     await waitForDevice(libraryView, {
       ready: ({ rows }) => rows.length > 1,
-      what: "Deselect all to list every paper again",
-    });
-    await filterTags("");
-    const beside = await inObsidian(() => {
-      const tree = document
-        .querySelector("[data-library-tree]")!
-        .getBoundingClientRect();
-      return { x: (tree.right + innerWidth) / 2, y: tree.bottom - 12 };
-    }, undefined);
-    await tapAt(beside.x, beside.y);
-    await waitForDevice(tagFacet, {
-      ready: ({ tags }) => tags.length === 0,
-      what: "a tap beside the open Library tree to close it and drop its tags",
+      what: "Clear all to list every paper again",
     });
 
     await tap("[data-query-papers-row]", NOTED.title);
     await shown(NOTED.item, NOTED.title);
+    await sheetAt("half", 0.5, "the details of the paper at half height");
     await capture("tapped-row");
+    await reveal(`[data-query-papers-row="${BARE.item}"]`);
+    await tap("[data-query-papers-row]", BARE.title);
+    await shown(BARE.item, BARE.title);
+    await dragSheet(0.1);
+    await sheetAt("full", null, "a drag up to show the details in full");
+    await capture("details-full");
+    await dragSheet(0.95);
+    const dragged = await sheetAt(
+      null,
+      null,
+      "a drag down past the middle to close the details",
+    );
+    expect(dragged.prompt, "the drag opens no command palette").toBe(false);
+    await tap("[data-query-papers-row]", NOTED.title);
+    await sheetAt("half", 0.5, "the details to open again at half height");
+    await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
+    const left = await sheetAt(null, null, "Back to close the details");
+    expect(left.view, "Back leaves the Library View open").toBe(LIBRARY_VIEW);
 
-    await closeCard();
     await tap("[data-query-papers-row]", LONG.title.slice(0, 30));
     await shown(LONG.item, LONG.title);
-    const actions = await cardActions();
+    const actions = await cardActionsInView("for a long title");
     await capture("long-title");
-    for (const action of [
-      actions.pdf,
-      actions.note,
-      actions.more,
-      actions.close,
-    ])
-      expect(action).toMatchObject({ inView: true });
     for (const box of [
       actions.pdf,
       actions.note,
@@ -690,10 +798,7 @@ describe("The Library View and the quick switcher on Android", () => {
           ready: (shown) => Math.abs(shown - width) <= 1,
           what: `the WebView to be ${width} CSS px wide`,
         });
-        const small = await waitForDevice(cardActions, {
-          ready: ({ pdf }) => pdf !== null,
-          what: `the Reading Card to show Open PDF at ${width} CSS px`,
-        });
+        await cardActionsInView(`at ${width}x${height}`);
         for (const look of ["moonstone", "obsidian"] as const) {
           await inObsidian(({ app }, { look }) => app.changeTheme(look), {
             look,
@@ -711,11 +816,20 @@ describe("The Library View and the quick switcher on Android", () => {
           );
           await capture(`long-title-${width}-${look}`);
         }
-        for (const action of [small.pdf, small.note, small.more, small.close])
-          expect(action, `at ${width}x${height}`).toMatchObject({
-            inView: true,
-          });
       }
+      await adb([
+        "shell",
+        "wm",
+        "size",
+        `${Math.round(667 * density)}x${Math.round(375 * density)}`,
+      ]);
+      await waitForDevice(cardBesideList, {
+        ready: (beside) => beside,
+        what: "the details to lie beside the list on a phone on its side",
+      });
+      expect((await sheet()).detent, "a phone on its side").toBeNull();
+      await cardActionsInView("on a phone on its side");
+      await capture("on-its-side");
     } finally {
       await adb(["shell", "wm", "size", "reset"]);
       await waitForDevice(
@@ -731,6 +845,7 @@ describe("The Library View and the quick switcher on Android", () => {
         theme,
       });
     }
+    await sheetAt("half", 0.5, "the details to return to their sheet upright");
 
     await traceOpens();
     await closeCard();
@@ -846,6 +961,11 @@ describe("The Library View and the quick switcher on Android", () => {
         ready: (width) => Math.abs(width - 1280) <= 2,
         what: "the WebView to be 1280 CSS px wide, as a tablet",
       });
+      await waitForDevice(treeToggle, {
+        ready: (size) => size !== null,
+        what: "the Library View to show its tree beside the list on a tablet",
+      });
+      await closeCard();
       const wide = await waitForDevice(listWidth, {
         ready: (width) => width !== null && width > 900,
         what: "the list to take the width of the closed card",

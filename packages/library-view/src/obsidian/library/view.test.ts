@@ -36,6 +36,7 @@ import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import { resolveLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { AvailableLibrary } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
+import { nodeKey } from "./document.ts";
 import type { ItemActions } from "./item-actions.ts";
 import type { LibraryViewDeps } from "./view.ts";
 import { LibraryView } from "./view.ts";
@@ -71,10 +72,18 @@ async function openView(
     items?: ItemActions;
   } = {},
 ) {
+  const appContainerEl = document.createElement("div");
+  const navbar = document.createElement("div");
   const app = stubService<App>("App", {
     scope: new Scope(),
+    dom: { appContainerEl },
+    mobileNavbar: {
+      show: () => appContainerEl.append(navbar),
+      hide: () => navbar.remove(),
+    },
     workspace: stubService<App["workspace"]>("Workspace", {
       activeEditor: null,
+      containerEl: document.createElement("div"),
       getMostRecentLeaf: () => null,
     }),
     keymap: stubService<App["keymap"]>("Keymap", {
@@ -400,17 +409,20 @@ const PAPERS = {
   }),
 } as const;
 
-type Layout = "phone" | "tablet" | "desktop";
+type Layout = "phone" | "phone on its side" | "tablet" | "desktop";
 
 async function openWithCardClosed(layout: Layout, items?: ItemActions) {
   const isMobile = layout !== "desktop";
-  setMockPlatform({ isMobile, isMacOS: !isMobile });
+  setMockPlatform({
+    isMobile,
+    isPhone: layout.startsWith("phone"),
+    isMacOS: !isMobile,
+  });
   cleanup.defer(resetMockPlatform);
   if (layout === "phone") {
-    const below = document.head.createEl("style", {
-      text: "[data-library-card-resizer] { display: none; }",
-    });
-    cleanup.defer(() => below.remove());
+    const narrow = document.head.appendChild(document.createElement("style"));
+    narrow.textContent = "[data-library-card-resizer] { display: none; }";
+    cleanup.defer(() => narrow.remove());
   }
   const openPdf = vi.fn();
   const opened = await openView(
@@ -428,36 +440,122 @@ async function openWithCardClosed(layout: Layout, items?: ItemActions) {
   cleanup.defer(() => opened.view.contentEl.remove());
   await opened.view.onOpen();
   opened.view.card.host.close();
-  const card = opened.view.contentEl.querySelector<HTMLElement>(
-    "[data-library-card]",
-  );
-  if (!card) throw new Error("The Library View has no Reading Card");
+  const cardShown = () =>
+    layout === "phone"
+      ? detailsSheet() !== null
+      : opened.view.contentEl
+          .querySelector<HTMLElement>("[data-library-card]")!
+          .isShown();
   const stored = () =>
     (opened.plugin.data as { "library.document"?: object })["library.document"];
-  return { ...opened, card, rows: opened.view.query.rows!, openPdf, stored };
+  return {
+    ...opened,
+    cardShown,
+    rows: opened.view.query.rows!,
+    openPdf,
+    stored,
+  };
 }
 
 const TAP = () => new MouseEvent("click");
 
-it("on a phone, where the Reading Card lies under the list, shows the card of a paper tapped while the card is closed, and keeps the card open", async () => {
-  const { view, card, rows, stored } = await openWithCardClosed("phone");
-  expect(card.isShown()).toBe(false);
+function detailsSheet(): HTMLElement | null {
+  return (
+    document
+      .querySelector("[data-library-card]")
+      ?.closest<HTMLElement>('[role="dialog"]:not([data-detent="closed"])') ??
+    null
+  );
+}
+
+it("on a phone, shows the list alone, and a tap on a paper opens its details in a sheet at half height, where a tap on a second paper shows that one", async () => {
+  const { view, rows, stored } = await openWithCardClosed("phone");
+  expect(
+    view.contentEl.querySelector(
+      "[data-library-tree], [data-library-tree-toggle], [data-library-tree-collapse], [data-library-card]",
+    ),
+  ).toBeNull();
   rows.click("1:ABCD2345", TAP());
-  expect({ selected: view.selected.key, hidden: !card.isShown() }).toEqual({
-    selected: "1:ABCD2345",
-    hidden: false,
+  await vi.waitFor(() => expect(detailsSheet()?.dataset.detent).toBe("half"));
+  rows.click("1:BCDE3456", TAP());
+  expect(view.selected.key).toBe("1:BCDE3456");
+  expect(view.card.state.key).toBe("1:BCDE3456");
+  expect(detailsSheet()?.dataset.detent).toBe("half");
+  view.card.host.close();
+  await vi.waitFor(() => expect(detailsSheet()).toBeNull());
+  expect(stored() ?? {}).not.toHaveProperty("cardClosed");
+});
+
+it("on a phone, keeps the bar of Obsidian away while the details are open, and a sidebar that opens closes them", async () => {
+  const { view, rows } = await openWithCardClosed("phone");
+  rows.click("1:ABCD2345", TAP());
+  await vi.waitFor(() => expect(detailsSheet()?.dataset.detent).toBe("half"));
+  const barShown = () => view.app.dom.appContainerEl.childElementCount > 0;
+  expect(barShown()).toBe(false);
+  view.app.mobileNavbar!.show();
+  await vi.waitFor(() => expect(barShown()).toBe(false));
+  view.app.workspace.containerEl.addClass("is-secondary-sidedock-open");
+  await vi.waitFor(() => expect(detailsSheet()).toBeNull());
+  expect(barShown()).toBe(true);
+  rows.click("1:BCDE3456", TAP());
+  await vi.waitFor(() => expect(detailsSheet()?.dataset.detent).toBe("half"));
+});
+
+it("on a phone on its side, shows the details beside the list and the libraries in the sheet of the scope chip", async () => {
+  const { view, rows, cardShown } =
+    await openWithCardClosed("phone on its side");
+  expect(cardShown()).toBe(false);
+  expect(
+    view.contentEl.querySelector(
+      "[data-library-tree], [data-library-tree-toggle]",
+    ),
+  ).toBeNull();
+  rows.click("1:ABCD2345", TAP());
+  expect(cardShown()).toBe(false);
+  view.contentEl
+    .querySelector<HTMLElement>("[data-library-details-toggle]")!
+    .click();
+  await vi.waitFor(() => expect(cardShown()).toBe(true));
+  rows.click("1:BCDE3456", TAP());
+  expect(view.card.state.key).toBe("1:BCDE3456");
+  expect(detailsSheet()).toBeNull();
+  view.contentEl.querySelector<HTMLElement>("[data-library-scope]")!.click();
+  await vi.waitFor(() =>
+    expect(
+      document.querySelector('[role="dialog"] [data-library-node]'),
+    ).not.toBeNull(),
+  );
+});
+
+it("on a phone, the scope chip opens a sheet with the libraries, and a choice there closes the sheet", async () => {
+  const { view } = await openWithCardClosed("phone");
+  const chip = await vi.waitFor(() => {
+    const found = view.contentEl.querySelector<HTMLElement>(
+      "[data-library-scope]",
+    );
+    if (!found) throw new Error("The Library View shows no scope chip");
+    return found;
   });
-  await vi.waitFor(() => {
-    expect(stored()).toBeDefined();
-    expect(stored()).not.toHaveProperty("cardClosed");
+  chip.click();
+  const recent = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLElement>(
+      `[role="dialog"] [data-library-node='${nodeKey({ kind: "recent" })}']`,
+    );
+    if (!found) throw new Error("The scope sheet shows no tree");
+    return found;
   });
+  recent.click();
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-library-node]")).toBeNull(),
+  );
+  expect(view.tree.state.node).toEqual({ kind: "recent" });
 });
 
 it("on a tablet, where the Reading Card lies beside the list, only selects a paper tapped while the card is closed, and the card stays closed", async () => {
-  const { view, card, rows, stored } = await openWithCardClosed("tablet");
+  const { view, cardShown, rows, stored } = await openWithCardClosed("tablet");
   await vi.waitFor(() => expect(stored()).toHaveProperty("cardClosed", true));
   rows.click("1:ABCD2345", TAP());
-  expect({ selected: view.selected.key, hidden: !card.isShown() }).toEqual({
+  expect({ selected: view.selected.key, hidden: !cardShown() }).toEqual({
     selected: "1:ABCD2345",
     hidden: true,
   });
@@ -465,11 +563,11 @@ it("on a tablet, where the Reading Card lies beside the list, only selects a pap
 });
 
 it("on desktop, selects a paper clicked while the Reading Card is closed and keeps the card closed, and the PDF mark takes no tap of its own", async () => {
-  const { view, card, rows } = await openWithCardClosed("desktop");
+  const { view, cardShown, rows } = await openWithCardClosed("desktop");
   rows.click("1:ABCD2345", TAP());
   expect({
     selected: view.selected.key,
-    hidden: !card.isShown(),
+    hidden: !cardShown(),
     pdfMark: rows.pdfMark,
   }).toEqual({ selected: "1:ABCD2345", hidden: true, pdfMark: undefined });
 });
@@ -507,14 +605,14 @@ function tapAt(target: HTMLElement, pressed: number, clicked: number) {
 }
 
 it("on a phone, a tap inside a paper's PDF mark opens its PDF once, and the Reading Card and the selection stay as they were", async () => {
-  const { view, card, rows, openPdf } = await openWithCardClosed("phone");
+  const { view, cardShown, rows, openPdf } = await openWithCardClosed("phone");
   rows.select("1:BCDE3456");
   const mark = await pdfMarkOf(view, "1:ABCD2345");
   tapAt(mark, 243, 243);
   expect({
     opened: openPdf.mock.calls,
     selected: view.selected.key,
-    hidden: !card.isShown(),
+    hidden: !cardShown(),
   }).toEqual({
     opened: [["1:ABCD2345", false]],
     selected: "1:BCDE3456",
@@ -532,13 +630,13 @@ it("on a phone, Enter on a focused PDF mark opens the PDF of its paper", async (
 });
 
 it("on a phone, a tap 6 px beside the PDF mark that the WebView moved onto the mark is a tap on the row: it shows the card and opens no PDF", async () => {
-  const { view, card, openPdf } = await openWithCardClosed("phone");
+  const { view, cardShown, openPdf } = await openWithCardClosed("phone");
   const mark = await pdfMarkOf(view, "1:ABCD2345");
   tapAt(mark, 235, 243);
   expect({
     opened: openPdf.mock.calls,
     selected: view.selected.key,
-    hidden: !card.isShown(),
+    hidden: !cardShown(),
   }).toEqual({ opened: [], selected: "1:ABCD2345", hidden: false });
 });
 
@@ -624,7 +722,7 @@ it.each(
 )(
   "on a $layout with the card closed and another paper selected, a $gesture on the $place shows $shows and leaves $selected selected",
   async ({ layout, gesture, place, shows, selected }) => {
-    const { view, card, rows, openPdf } = await openWithCardClosed(layout);
+    const { view, cardShown, rows, openPdf } = await openWithCardClosed(layout);
     rows.select("1:BCDE3456");
     const mark = await pdfMarkOf(view, "1:ABCD2345");
     const title = view.contentEl.querySelector<HTMLElement>(
@@ -636,7 +734,7 @@ it.each(
     const seen: Shown[] = [
       ...(menus.length > 0 ? (["row menu"] as const) : []),
       ...(openPdf.mock.calls.length > 0 ? (["PDF"] as const) : []),
-      ...(card.isShown() ? (["card"] as const) : []),
+      ...(cardShown() ? (["card"] as const) : []),
     ];
     expect({
       shows: seen.length === 0 ? ["nothing"] : seen,

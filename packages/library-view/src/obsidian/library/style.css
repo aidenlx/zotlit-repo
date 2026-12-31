@@ -6,13 +6,17 @@
   --zt-query-toolbar-inset-end: var(--size-4-2);
 }
 
+.view-content.zt-library-view[data-library-details-open] {
+  padding-bottom: var(--zt-sheet-half);
+}
+
 /* Outranks Obsidian's unlayered --icon-color of a view action. */
 .view-action.zt-library-sync[data-problem] {
   --icon-color: var(--text-warning);
   --icon-color-hover: var(--text-warning);
 }
 
-.zt-library-view {
+[data-library-card] {
   --zt-font-display:
     ui-serif, "Iowan Old Style", "Charter", Georgia, "Noto Serif", "Songti SC",
     "Noto Serif CJK SC", serif;

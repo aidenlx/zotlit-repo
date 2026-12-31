@@ -17,6 +17,8 @@ declare module "obsidian" {
     updateHeader(): void;
     /** A history entry is the view descriptor and the ephemeral state together. */
     recordHistory(state: unknown): void;
+    /** Closes the view and opens it again with the same state. */
+    rebuildView(): Promise<void>;
     /** Back pops the last entry of `backHistory` and shows it with `popstate`. */
     history: {
       readonly backHistory: readonly unknown[];

@@ -34,7 +34,7 @@ export interface ZoteroNotFoundDeps {
 
 export interface ZoteroNotFoundSlots {
   shell: HTMLElement;
-  tree: HTMLElement;
+  tree: HTMLElement | null;
   list: HTMLElement;
   note: HTMLElement;
 }
@@ -75,14 +75,14 @@ export class ZoteroNotFound extends Component {
     this.register(
       registry.subscribe(zoteroStateAtom, update, { immediate: true }),
     );
-    const treeRoot = this.#mount(tree, null);
+    const treeRoot = tree && this.#mount(tree, null);
     const listRoot = this.#mount(list, null);
     this.register(
       registry.subscribe(
         held<EmptyState | null>(emptyStates(setupActions.recovery), null),
         (state) => {
           if (!state) return;
-          treeRoot.render(<TreeNotFound title={state.title} />);
+          treeRoot?.render(<TreeNotFound title={state.title} />);
           listRoot.render(
             <ListNotFound state={state} run={run} actions={setupActions} />,
           );
