@@ -2194,7 +2194,7 @@
               "additionalProperties": false
             }
           ],
-          "description": "Markdown link that opens this attachment on any device that syncs the library: a PDF in ZotLit Reader, any other file in Zotero on a computer. Its text is the same on every device. In Liquid it renders on plain access (`{{ a.readerLink }}`); pipe the attachment itself through the `reader_link` filter to override the display text. In Eta call it — `<%= a.readerLink() %>` — passing `alias` to override the display text (defaults to the filename). `null` when `filename` is."
+          "description": "Markdown link that opens this attachment: a PDF in ZotLit Reader on any device that syncs the library, any other file in Zotero on a computer. The link is the same on every device. In Liquid it renders on plain access (`{{ a.readerLink }}`); pipe the attachment itself through the `reader_link` filter to override the display text. In Eta call it — `<%= a.readerLink() %>` — passing `alias` to override the display text (defaults to the filename). `null` when `filename` is."
         }
       },
       "required": [

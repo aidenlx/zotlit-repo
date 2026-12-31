@@ -188,7 +188,7 @@ export function openAttachmentKeys(
  *
  * | Refusal | Why it stands here |
  * |---|---|
- * | `not-pdf` | No sign-in and no download makes the Reader open another file. |
+ * | `not-pdf` | The Reader opens only PDFs, so no sign-in or download would help. |
  * | the need of the source | A sign-in, the API key of the online library, or the WebDAV address, user name and password. |
  * | the answer of the source | Offline, no plan, no file, a web snapshot, a file over the limit, a key with no file access, a pause. |
  * | `reader` | A free step, worth it only once the source holds the file. |

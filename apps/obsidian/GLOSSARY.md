@@ -345,7 +345,7 @@ An Attachment whose file is a PDF on this device, so the ZotLit PDF Reader can h
 _Avoid_: Openable Attachment (the Zotero-reader sense), Readable Attachment, reader target (see Reader Session)
 
 **Attachment File Link**:
-A Markdown link whose target is an Attachment's own file on this device, written as a `file://` URI. ZotLit writes one from the `fileLink` Template Helper on an Attachment and on an Annotation (which anchors it to `#page=N` and carries an Annotation Anchor), and from Attachment Import's fallback for a blocked source; a hand-written link of the same shape is one too. Names a device-local path, so it is valid only on the device that rendered it. The Reader Link is the one that opens on every device.
+A Markdown link whose target is an Attachment's own file on this device, written as a `file://` URI. ZotLit writes one from the `fileLink` Template Helper on an Attachment and on an Annotation (which anchors it to `#page=N` and carries an Annotation Anchor), and from Attachment Import's fallback for a blocked source; a hand-written link of the same shape is one too. Names a device-local path, so it is valid only on the device that rendered it. The Reader Link opens a PDF on every device.
 _Avoid_: file link (ambiguous with a vault link), local link, attachment link (covers the Zotero deep link too)
 
 **Durable Annotation Link**:

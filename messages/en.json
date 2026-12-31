@@ -3621,7 +3621,7 @@
         "name=prepend": "Adds a given string to the beginning of a string.",
         "name=push": "Returns an array with the given item added at the end.",
         "name=raw": "Outputs the value without the engine’s output escaping.",
-        "name=reader_link": "Returns a link that opens an attachment on any device, with an optional alias.",
+        "name=reader_link": "Returns a link that opens a PDF attachment on any device, with an optional alias.",
         "name=reject": "Filters an array to exclude items with a specific property value.",
         "name=reject_exp": "Excludes array items that match an expression, using the given variable name for each item.",
         "name=remove": "Removes any instance of a substring inside a string.",
