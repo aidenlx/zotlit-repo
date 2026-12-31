@@ -40,21 +40,23 @@ export async function armToolOnFirstPage(
       ({ page }, { attachmentPath, at }) => {
         const view = page.pdfView(attachmentPath)!;
         const point = page.clientOfFirstPage(view, at[0], at[1]);
+        const isNearCenter =
+          Math.abs(point.y - innerHeight / 2) < innerHeight / 4;
         return (
-          Math.abs(point.y - innerHeight / 2) < innerHeight / 4 &&
+          (isNearCenter || page.pageContainer(view).scrollTop === 0) &&
           view
             .reader!.pageAt(0)!
             .div.contains(document.elementFromPoint(point.x, point.y))
         );
       },
       { attachmentPath, at },
-      { what: "PDF point centered" },
+      { what: "the PDF point as near to the center as the pages let it" },
     );
   }
   await obRun(
     vaultId,
     ({ page }, { attachmentPath, tool }) =>
-      page.holdTool(page.pdfView(attachmentPath)!, tool),
+      page.takeTool(page.pdfView(attachmentPath)!, tool),
     { attachmentPath, tool },
   );
 }
@@ -66,7 +68,7 @@ export async function disarmTool(
   await obRun(
     vaultId,
     ({ page }, { attachmentPath, tool }) =>
-      page.holdTool(page.pdfView(attachmentPath)!, tool, false),
+      page.putDownTool(page.pdfView(attachmentPath)!, tool),
     { attachmentPath, tool },
   );
 }
