@@ -451,7 +451,9 @@ async function narrow(engine: PdfEngine): Promise<ListReport["narrow"]> {
   const opened = seen(reader);
   const strip = partsIn(reader.root, "list-head")[0]!.parentElement!;
   strip.setPointerCapture = () => {};
-  partsIn(reader.root, "list-close")[0]!.focus();
+  // Chromium gives the focus of a press to the nearest element that can take it.
+  (document.activeElement as HTMLElement).blur();
+  strip.closest<HTMLElement>("[tabindex]")?.focus();
   point(strip, "pointerdown", { clientY: 300 });
   point(strip, "pointermove", { clientY: 400 });
   point(strip, "pointermove", { clientY: 560 });

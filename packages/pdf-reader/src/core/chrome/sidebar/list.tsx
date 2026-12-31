@@ -221,6 +221,8 @@ export function List({ IconTabs }: TabStrip): JSX.Element {
   return (
     <div
       ref={frame}
+      // A press on an empty part keeps the focus in the list, so that the close can hand it on.
+      tabIndex={-1}
       data-zpr-part="sidebar"
       data-at={at}
       style={
