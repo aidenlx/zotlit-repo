@@ -73,6 +73,7 @@ import type {
   AttachmentSource,
   SourceOrigin,
 } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
+import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
@@ -103,6 +104,10 @@ import {
   sharedClientOpener,
   worksSql,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
+import {
+  MY_LIBRARY_SCOPE,
+  resolveLibraryScope,
+} from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { ItemFields } from "@zotlit/zotero-types";
 
@@ -401,9 +406,13 @@ describe("Profile source selection", () => {
       }),
   );
 
-  it.effect(
-    "shows in the create dialog the note that a create writes when the template reverses a list in place",
-    () =>
+  it.effect.each([
+    { when: "first shows", draws: 1, selected: "ABC23456" },
+    { when: "draws again", draws: 2, selected: "ABC23456" },
+    { when: "has no selected item and draws again", draws: 2 },
+  ])(
+    "shows the note that a create writes when the create dialog $when a template that reverses a list in place",
+    ({ draws, selected }) =>
       Effect.gen(function* () {
         const id = "Bk3Qn7XvT2Lp" as ProfileId;
         const { deps } = makeUpdateHarness({
@@ -450,12 +459,12 @@ describe("Profile source selection", () => {
         const profile = profileReader(settings);
         const feature = createNoteFeature(deps);
         const preview = yield* Effect.gen(function* () {
-          const data = yield* previewData("ABC23456");
-          return yield* previewNote(
-            data!,
-            profile.resolveProfile(id)!,
-            REVERSING_PROFILE,
+          const data = yield* previewData(selected);
+          const previews = yield* Effect.replicateEffect(
+            previewNote(data!, profile.resolveProfile(id)!, REVERSING_PROFILE),
+            draws,
           );
+          return previews.at(-1)!;
         }).pipe(
           Effect.provide([
             unimplementedProfileDialogServices,
@@ -463,6 +472,12 @@ describe("Profile source selection", () => {
             Layer.mock(Template)({
               prepareLiteratureNoteTemplateSource: () =>
                 Effect.succeed(document),
+            }),
+            Layer.mock(LibraryScope)({
+              resolveLibraries: (libraries) =>
+                Effect.sync(() =>
+                  resolveLibraryScope(libraries, MY_LIBRARY_SCOPE),
+                ),
             }),
             Layer.succeed(NoteFeature, feature.service),
           ]),
