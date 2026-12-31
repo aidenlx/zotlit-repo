@@ -2,41 +2,20 @@ import { Effect, Fiber, Layer, Scope } from "effect";
 import { Base64 } from "effect/encoding";
 
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import type {
+  CacheFile,
+  NativeFilesystem,
+} from "@zotlit/obsidian-mobile/capacitor.ts";
+import { capacitorPlugins } from "@zotlit/obsidian-mobile/capacitor.ts";
 
 import { hostFiles } from "#obsidian/host-files.ts";
 import { HostFileError, HostFiles } from "#obsidian/service.ts";
 
-interface CacheFile {
-  readonly directory: "CACHE";
-  readonly path: string;
-}
-
-export interface CapacitorFilesystem {
-  /** With no `encoding`, `data` is base64. */
-  writeFile(
-    file: CacheFile & { readonly data: string; readonly recursive: true },
-  ): Promise<unknown>;
-  /** Rejects when the folder does not exist. */
-  rmdir(folder: CacheFile & { readonly recursive: true }): Promise<unknown>;
-  /** Obsidian adds it to the Capacitor plugin. */
-  open(file: CacheFile & { readonly share: true }): Promise<unknown>;
-}
-
-declare global {
-  interface Window {
-    readonly Capacitor: {
-      readonly Plugins: { readonly Filesystem: CapacitorFilesystem };
-    };
-  }
-}
-
 const inCache = (path: string): CacheFile => ({ directory: "CACHE", path });
 
-const nativeCall = (
-  call: (filesystem: CapacitorFilesystem) => Promise<unknown>,
-) =>
+const nativeCall = (call: (filesystem: NativeFilesystem) => Promise<unknown>) =>
   Effect.tryPromise({
-    try: () => call(window.Capacitor.Plugins.Filesystem),
+    try: () => call(capacitorPlugins().Filesystem),
     catch: (cause) => HostFileError.make({ cause }),
   });
 

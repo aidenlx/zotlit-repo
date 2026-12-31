@@ -69,6 +69,9 @@ const config = {
     "packages/obsidian-desktop": {
       includeEntryExports: true,
     },
+    "packages/obsidian-mobile": {
+      includeEntryExports: true,
+    },
     "packages/zotero-reads": {
       entry: ["scripts/*.ts!"],
       includeEntryExports: true,

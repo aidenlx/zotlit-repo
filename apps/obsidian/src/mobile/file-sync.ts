@@ -9,8 +9,8 @@ import {
 import type { AccountFiles } from "@zotlit/account/core/files.ts";
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
-import { SILENCE_LIMIT_MS } from "@zotlit/obsidian-kit/http-client-phone.ts";
 import { transportError } from "@zotlit/obsidian-kit/http-client.ts";
+import { SILENCE_LIMIT_MS } from "@zotlit/obsidian-mobile/http-client-phone.ts";
 import type {
   AttachmentRef,
   FileSyncSource,

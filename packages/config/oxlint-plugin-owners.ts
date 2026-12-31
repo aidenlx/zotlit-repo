@@ -135,6 +135,18 @@ export const vaultFileBytes = owned({
   names: ["getResourcePath", "fsPromises", "readBinary"],
 });
 
+export const capacitorBridge = owned({
+  description:
+    "Report a read of the global `Capacitor` of Obsidian Mobile outside the module that types its plugins.",
+  message:
+    "Capacitor exists only on Obsidian Mobile. Put the code that needs it in a `src/mobile/` file, behind a service that each host supplies, and call capacitorPlugins() of packages/obsidian-mobile/src/capacitor.ts there; copy packages/host-files.",
+  owners: [
+    "packages/obsidian-mobile/src/capacitor.ts",
+    "packages/obsidian-kit/src/platform.ts",
+  ],
+  names: ["Capacitor"],
+});
+
 export const wasiShim = owned({
   description:
     "Report an import of @bjorn3/browser_wasi_shim outside the export worker of the ZotLit Pandoc Pack.",
@@ -152,6 +164,7 @@ export default {
     "cloud-contract-client": cloudContractClient,
     "zotero-profile": zoteroProfile,
     "vault-file-bytes": vaultFileBytes,
+    "capacitor-bridge": capacitorBridge,
     "wasi-shim": wasiShim,
   },
 };

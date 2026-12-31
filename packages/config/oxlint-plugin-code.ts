@@ -302,12 +302,6 @@ const platformProperties = (message: string) =>
     message,
   }));
 
-const capacitorProperty = {
-  property: "Capacitor",
-  message:
-    "Capacitor exists only on Obsidian Mobile. Put the code that calls it in a file of the mobile zone, behind a service that each host supplies.",
-};
-
 const OBSIDIAN_GUIDELINE_RULES: DummyRuleMap = {
   // zotlit-runtime/no-node-builtin checks Node imports by runtime zone.
   "obsidianmd/no-nodejs-modules": "off",
@@ -383,7 +377,6 @@ export function obsidianGuidelines({
       "no-restricted-properties": [
         "error",
         ...platformProperties(platformMessage),
-        capacitorProperty,
       ],
     },
   };
@@ -411,15 +404,6 @@ export function pluginCodeOverrides({
       },
     },
     obsidianGuidelines(),
-    {
-      files: ["src/mobile/**"],
-      rules: {
-        "no-restricted-properties": [
-          "error",
-          ...platformProperties(platformFix),
-        ],
-      },
-    },
     ...effectPluginOverrides({ services }),
     {
       // A test double of a view or a modal renders no zt: utilities, and a test sets the theme variables of Obsidian.
