@@ -155,7 +155,7 @@ import type { LiteratureNotes, VaultHost } from "./table-notes.ts";
 import type { ResultTable } from "./table.ts";
 import { resultTable } from "./table.ts";
 import { queryToolbarControls } from "./toolbar.ts";
-import { vaultText } from "./vault-cell.tsx";
+import { onVaultChange, vaultText } from "./vault-cell.tsx";
 import { ViewMenu } from "./view-menu.tsx";
 import {
   unusedNoteText,
@@ -445,6 +445,7 @@ export class QueryView extends Component implements HistorySurface {
     () => (this.state.getState().results ?? NO_RESULTS).records,
   );
   readonly #listRerun = new DelayedAction(RERUN_DELAY_MS);
+  readonly #notesReplan = new DelayedAction(RERUN_DELAY_MS);
   readonly #mount = new DelayedAction(0);
   #el: HTMLElement | null = null;
   constructor(deps: QueryViewDeps, host: QueryViewHost) {
@@ -607,13 +608,15 @@ export class QueryView extends Component implements HistorySurface {
           rerun();
       }),
     );
-    const replan = () => {
-      this.#planner.notesChanged();
-      this.contextChanged();
-    };
-    const notes = this.#deps.literatureNotes;
-    subscriptions.defer(notes.on("changed", replan));
-    subscriptions.defer(notes.on("frontmatter-changed", replan));
+    subscriptions.defer(
+      onVaultChange(this.#deps.literatureNotes, () => {
+        this.#planner.notesChanged();
+        this.#notesReplan.scheduleFirst(this.#win(), () =>
+          this.contextChanged(),
+        );
+      }),
+    );
+    subscriptions.defer(() => this.#notesReplan.cancel());
     subscriptions.defer(() => this.#cancelRerun());
     subscriptions.defer(this.#document.follow());
   }

@@ -21,7 +21,10 @@ import type {
   ViewServices,
 } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
-import { noteIndexSnapshotAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
+import {
+  isStructural,
+  noteIndexSnapshotAtom,
+} from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   DbUnavailable,
@@ -176,12 +179,10 @@ export function literatureNotes(deps: LiteratureNotesDeps): LiteratureNotes {
     if (listeners++ === 0) {
       const releases = [
         registry.mount(noteIndexSnapshotAtom),
-        registry.subscribe(noteIndexSnapshotAtom, (snapshot) => {
-          notify(
-            snapshot.change?.type === "frontmatter-changed"
-              ? "frontmatter-changed"
-              : "changed",
-          );
+        registry.subscribe(noteIndexSnapshotAtom, ({ changes }) => {
+          if (changes.length === 0 || changes.some(isStructural))
+            notify("changed");
+          if (!changes.every(isStructural)) notify("frontmatter-changed");
         }),
       ];
       for (const atom of [profileRevisionAtom, templateRevisionAtom]) {
