@@ -17,9 +17,9 @@ import {
 import {
   addStyle,
   fixtureSource,
-  frame,
   installStyles,
   mountFixture,
+  pause,
   testEngine,
   until,
   within,
@@ -294,8 +294,7 @@ function cardWithTypedWords(
     mount,
     log,
     look: async () => {
-      await frame();
-      await frame();
+      await pause(0);
       const [card] = reader.contributed.get().card;
       log.push(
         `${field()?.value ?? "no field"}, ${card?.value.name ?? "no card"}`,
@@ -325,11 +324,12 @@ async function saves(engine: PdfEngine): Promise<ContributionsReport["saves"]> {
       const { message } = oneOfEach(() => {}, fieldNode("none", []));
       other(open).contribute("message", message);
     }),
-    closed: await trial(async ({ close, look }, save) => {
+    closed: await trial(async ({ close, look, log }, save) => {
       close();
       close();
       await look();
       save.resolve();
+      await until("the close", () => log.includes("closed"));
     }),
     takenAway: await trial(async ({ mount, look }, save) => {
       const left = mount.saveAndUnmount();
@@ -343,6 +343,7 @@ async function saves(engine: PdfEngine): Promise<ContributionsReport["saves"]> {
       open.reader.windowMigrated();
       await open.look();
       save.resolve();
+      await until("the move", () => open.log.includes("unmount"));
       await open.look();
     }),
     laterCard: await trial(async (open, save) => {
@@ -350,6 +351,7 @@ async function saves(engine: PdfEngine): Promise<ContributionsReport["saves"]> {
       other(open).contribute("card", { ...card, name: "Later" });
       await open.look();
       save.resolve();
+      await until("the close", () => open.log.includes("closed"));
     }),
     ended: await trial(({ reader, log }) => {
       reader[Symbol.dispose]();
