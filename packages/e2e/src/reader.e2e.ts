@@ -1968,6 +1968,52 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
+    it("lands at the place of a link and at the top of a page on the first jump and on a later one, on a page turned the other way (E-11)", async () => {
+      const landed = await obRun(
+        vaultId,
+        async ({ app, page }, { path }) => {
+          const file = app.vault.getFileByPath(path)!;
+          const twice = async (
+            target: string | { pageIndex: number; top?: number },
+          ) => {
+            await using cleanup = new AsyncDisposableStack();
+            const view = await page.reader.openNew(cleanup, file, {
+              pane: "tab",
+              subpath: "#page=1",
+            });
+            const reader = await page.until("the reader", () => view.reader);
+            await reader.whenReady();
+            reader.set({ zoom: 1.5 });
+            const jump = async () => {
+              await reader.navigate({ pageIndex: 0 });
+              await reader.navigate(target);
+              await reader.settled();
+              const { pageIndex, top } = reader.position()!.place!;
+              return { pageIndex, top };
+            };
+            return { first: await jump(), later: await jump() };
+          };
+          return {
+            place: await twice("#page=3&offset=300,400,0"),
+            top: await twice({ pageIndex: 2, top: 400 }),
+            page: await twice({ pageIndex: 2 }),
+          };
+        },
+        { path: PDF_PATH },
+        { timeoutMs: 30_000 },
+      );
+      const near = (top: number) => ({
+        pageIndex: 2,
+        top: expect.closeTo(top, -1) as number,
+      });
+      const turnedPageTop = 36;
+      expect(landed).toEqual({
+        place: { first: near(400), later: near(400) },
+        top: { first: near(400), later: near(400) },
+        page: { first: near(turnedPageTop), later: near(turnedPageTop) },
+      });
+    });
+
     it("restores the page, the scroll and the spread of a file, and goes back and forward (E-12)", async () => {
       const state = await obRun(
         vaultId,
