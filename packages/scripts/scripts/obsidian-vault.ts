@@ -19,6 +19,7 @@ import {
   getFixtureVaultDir,
 } from "#dev-vault";
 import {
+  buildCommand,
   checkFixtureLink,
   createVaultSession,
   openRegisteredVault,
@@ -229,7 +230,7 @@ async function create(
     const bundle = join(abs, ".obsidian", "plugins", id, "main.js");
     await access(bundle).catch(() => {
       throw new Error(
-        `${id} is not built into ${abs}. Run 'pnpm --filter ./${app} build:dev' first.`,
+        `${id} is not built into ${abs}. Run ${buildCommand([{ id, app }])} first.`,
       );
     });
   }

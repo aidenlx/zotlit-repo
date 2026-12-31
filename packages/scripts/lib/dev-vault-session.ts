@@ -144,10 +144,9 @@ interface PluginStart {
   retry: string;
 }
 
-function buildCommands(plugins: PluginStart["plugins"]): string {
-  return plugins
-    .map((plugin) => `'pnpm --filter ./${plugin.app} build:dev'`)
-    .join(" and ");
+export function buildCommand(plugins: PluginStart["plugins"]): string {
+  const filters = plugins.map((plugin) => `--filter=./${plugin.app}`);
+  return `'pnpm exec turbo run build:dev ${filters.join(" ")}'`;
 }
 
 export async function trustVault(
@@ -193,7 +192,7 @@ export async function trustVault(
   }
   if (!loaded) {
     throw new Error(
-      `${plugins.map((plugin) => plugin.id).join(", ")} did not load in ${id}. Run ${buildCommands(plugins)}, then run '${retry}'.`,
+      `${plugins.map((plugin) => plugin.id).join(", ")} did not load in ${id}. Run ${buildCommand(plugins)}, then run '${retry}'.`,
     );
   }
 }
@@ -244,7 +243,7 @@ export async function openRegisteredVault(
   }
 
   for (const { id, app } of plugins) {
-    const recovery = `Run ${buildCommands([{ id, app }])}, then run '${retry}'.`;
+    const recovery = `Run ${buildCommand([{ id, app }])}, then run '${retry}'.`;
     let reloaded = "";
     for (let attempt = 0; attempt < 4; attempt++) {
       reloaded = await call([

@@ -5,7 +5,7 @@ title: Online library
 
 Each case uses the **Library source** group at the top of **Settings → ZotLit → Zotero**. The online library reads your library from zotero.org into a copy on this device.
 
-Run state: the default `configured` Fixture Vault, built with `pnpm fixture`, with Obsidian open on it and ZotLit Resource Pack installed (`obsidian-vault.ts open` builds and installs it). You need a Zotero API key with read access. In a development build (`pnpm --filter @zotlit/obsidian build:dev`; a release build always uses zotero.org), to use a local fake Zotero API in place of zotero.org, run `app.saveLocalStorage("zotlit-zotero-web-api-url", "<its address>")` in the console before you select the online library; `app.saveLocalStorage("zotlit-zotero-web-api-url", null)` goes back to zotero.org.
+Run state: the default `configured` Fixture Vault, built with `pnpm fixture`, with Obsidian open on it and ZotLit Resource Pack installed (`obsidian-vault.ts open` builds and installs it). You need a Zotero API key with read access. In a development build (`pnpm exec turbo run build:dev --filter=@zotlit/obsidian`; a release build always uses zotero.org), to use a local fake Zotero API in place of zotero.org, run `app.saveLocalStorage("zotlit-zotero-web-api-url", "<its address>")` in the console before you select the online library; `app.saveLocalStorage("zotlit-zotero-web-api-url", null)` goes back to zotero.org.
 
 ## Sync the Fixture with the Mobile engine on desktop
 
