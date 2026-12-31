@@ -230,17 +230,18 @@ class EditorSuggester extends SuggestModal<GroupedSuggestion> {
   }
 }
 
+export const chooserWindow = ({
+  window,
+  anchor,
+}: Pick<WorkbenchSuggesterRequest, "window" | "anchor">): Window =>
+  window ?? anchor?.ownerDocument.defaultView ?? activeWindow;
+
 export const chooseWorkbenchOption = (
   app: App,
   request: WorkbenchSuggesterRequest,
 ): Effect.Effect<string | null> =>
   awaitModal<string | null>((settle) => {
     const modal = new EditorSuggester(app, request, settle);
-    openModalIn(
-      modal,
-      request.window ??
-        request.anchor?.ownerDocument.defaultView ??
-        activeWindow,
-    );
+    openModalIn(modal, chooserWindow(request));
     return modal;
   });

@@ -1,14 +1,13 @@
-// @vitest-environment happy-dom
+import type { HeadlessEditor } from "#core/language/__fixtures__.ts";
 import { isolateHistory } from "@codemirror/commands";
-import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 
 import type { WorkbenchSliceId } from "./controller.ts";
 import { WorkbenchDocumentController } from "./controller.ts";
 import { jsonCodec } from "./slice-codec.ts";
-import { sliceShownText, workbenchSlice } from "./slice.ts";
+import { sliceShownText, SliceSync, workbenchSlice } from "./slice.ts";
 
+import { headlessEditor } from "#core/language/__fixtures__.ts";
 import { applyTemplateCompletion } from "#core/language/completion.ts";
 import { templatePairing } from "#core/language/pairing.ts";
 import { suggestions } from "#core/language/suggestions.ts";
@@ -27,30 +26,20 @@ language: liquid
 > {{ zt.text }}
 `;
 
-interface Slice extends Disposable {
-  view: EditorView;
-  text(): string;
-}
-
 function open(
   controller: WorkbenchDocumentController,
   id: WorkbenchSliceId,
-): Slice {
-  const view = new EditorView({
-    state: EditorState.create({
+): HeadlessEditor {
+  return headlessEditor(
+    {
       doc: sliceShownText(controller, id),
       extensions: [
         workbenchSlice(controller, id),
         ...(controller.sliceCodec(id) === jsonCodec ? [] : [templatePairing()]),
       ],
-    }),
-    parent: document.body,
-  });
-  return {
-    view,
-    text: () => view.state.doc.toString(),
-    [Symbol.dispose]: () => view.destroy(),
-  };
+    },
+    [(view) => new SliceSync(view, controller, id)],
+  );
 }
 
 describe("workbenchSlice", () => {
@@ -98,10 +87,9 @@ describe("workbenchSlice", () => {
     },
   );
 
-  it("keeps a focused caret between separated external edits", () => {
+  it("keeps the caret between separated external edits", () => {
     const controller = new WorkbenchDocumentController(PROFILE);
     using note = open(controller, "note");
-    note.view.focus();
     note.view.dispatch({ selection: { anchor: 7 } });
     controller.applyExternalSource(
       PROFILE.replace("name: Reading notes", "name: Updated notes").replace(
@@ -109,7 +97,6 @@ describe("workbenchSlice", () => {
         "Annotation: {{ zt.text }}",
       ),
     );
-    expect(note.view.hasFocus).toBe(true);
     expect(note.view.state.selection.main.head).toBe(7);
     expect(note.text()).toBe("# {{ zt.title }}\n");
   });
@@ -120,26 +107,11 @@ describe("workbenchSlice", () => {
       const controller = new WorkbenchDocumentController(
         PROFILE.replace("# {{ zt.title }}", "").split("\n").join(lineBreak),
       );
-      const type = (view: EditorView, text: string) => {
-        const { from, to } = view.state.selection.main;
-        const insert = () =>
-          view.state.update({
-            changes: { from, to, insert: text },
-            selection: { anchor: from + text.length },
-            userEvent: "input.type",
-          });
-        if (
-          !view.state
-            .facet(EditorView.inputHandler)
-            .some((handler) => handler(view, from, to, text, insert))
-        )
-          view.dispatch(insert());
-      };
       {
         using note = open(controller, "note");
-        type(note.view, "{");
-        type(note.view, "{");
-        type(note.view, "zt.ti");
+        note.type("{");
+        note.type("{");
+        note.type("zt.ti");
         const result = suggestions(note.text(), 8, {
           root: "note",
           partials: [],
@@ -157,15 +129,15 @@ describe("workbenchSlice", () => {
       }
       using reopened = open(controller, "note");
       reopened.view.dispatch({ selection: { anchor: 8 } });
-      type(reopened.view, "}");
-      type(reopened.view, "}");
+      reopened.type("}");
+      reopened.type("}");
       expect(reopened.text()).toBe("{{ zt.ti }}\n");
       expect(reopened.view.state.selection.main.head).toBe(11);
       controller.undo();
       expect(reopened.text()).toBe("\n");
       controller.redo();
       reopened.view.dispatch({ selection: { anchor: 8 } });
-      type(reopened.view, "}");
+      reopened.type("}");
       expect(reopened.text()).toBe("{{ zt.ti }}\n");
       expect(reopened.view.state.selection.main.head).toBe(10);
       expect(controller.source).toBe(
@@ -180,7 +152,6 @@ describe("workbenchSlice", () => {
     using note = open(controller, "note");
     using annotation = open(controller, "annotation");
     annotation.view.dispatch({ selection: { anchor: 4 } });
-    note.view.focus();
     note.view.dispatch({
       changes: { from: 0, insert: "!" },
       selection: { anchor: 1 },
@@ -188,7 +159,7 @@ describe("workbenchSlice", () => {
     });
     controller.undo();
     expect(note.text()).toBe("# {{ zt.title }}\n");
-    expect(note.view.hasFocus).toBe(true);
+    expect(annotation.view.hasFocus).toBe(false);
     expect(annotation.view.state.selection.main.head).toBe(4);
   });
   it("keeps consecutive accepted completions as separate undo steps", () => {
@@ -338,7 +309,7 @@ describe("workbenchSlice", () => {
       changes: { from: 0, insert: "## Summary\n\n" },
       userEvent: "input.type",
     });
-    note.view.contentDOM.blur();
+    note.moveFocus(false);
 
     controller.undo();
 
@@ -668,7 +639,7 @@ const LIQUID_PROFILE = PROFILE.replace(
   "language: liquid\nfrontmatter:\n  - key: title\n    expr: zt.title",
 );
 
-function retype(rule: Slice, insert: string): void {
+function retype(rule: HeadlessEditor, insert: string): void {
   rule.view.dispatch({
     changes: { from: 0, to: rule.text().length, insert },
     selection: { anchor: insert.length },

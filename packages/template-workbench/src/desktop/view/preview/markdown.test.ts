@@ -1,12 +1,19 @@
 import type { App } from "obsidian";
 // @vitest-environment happy-dom
 import { Component } from "obsidian";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { isDraftMarkdown } from "@zotlit/obsidian-kit/reading-view.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { renderPreviewMarkdown } from "./markdown.tsx";
+import { presentCitations, renderPreviewMarkdown } from "./markdown.tsx";
+
+import {
+  createRenderFixture,
+  PROFILE_SOURCE,
+  renderPreviewProfile,
+  SAVED_NOTE,
+} from "#__fixtures__/view/preview/render.ts";
 
 const renderer = vi.hoisted(() => ({
   render: vi.fn<typeof import("obsidian").MarkdownRenderer.render>(),
@@ -94,4 +101,72 @@ it("reports empty output when the renderer emits only an empty paragraph", async
   } finally {
     close();
   }
+});
+
+describe("citations placed in a draft", () => {
+  it("places citations after an inline footnote in the draft body", async () => {
+    await using fixture = await createRenderFixture({});
+    const markdown =
+      "First [@figures2014]. Foot^[note [@figures2014, p. 3]] then [@figures2014].";
+    const result = await renderPreviewProfile(fixture.deps, {
+      source: PROFILE_SOURCE.replace("Personal space.", markdown),
+      snapshot: fixture.snapshot,
+    });
+    const el = document.createElement("div");
+    el.innerHTML =
+      '<p>First [@figures2014]. Foot<sup class="footnote-ref">1</sup> then [@figures2014].</p><section class="footnotes"><ol><li>note [@figures2014, p. 3]</li></ol></section>';
+    await presentCitations(el, result.citations, {
+      markdown: result.creationBody!,
+      parseElements: result.parseElements,
+    });
+    expect(el.querySelector("p")!.children).toHaveLength(3);
+    expect(el.querySelector("li")!.children).toHaveLength(1);
+  });
+
+  it("leaves the escaped key in a draft and places both real citations", async () => {
+    await using fixture = await createRenderFixture({});
+    const markdown = "\\@figures2014 then @figures2014 and @figures2014";
+    const result = await renderPreviewProfile(fixture.deps, {
+      source: PROFILE_SOURCE.replace("Personal space.", markdown),
+      snapshot: fixture.snapshot,
+    });
+    const element = document.createElement("div");
+    element.textContent = markdown.slice(1);
+    await presentCitations(element, result.citations, {
+      markdown: result.creationBody!,
+      parseElements: result.parseElements,
+    });
+    expect(
+      Array.from(element.children, (node) => node.previousSibling?.nodeValue),
+    ).toEqual(["@figures2014 then ", " and "]);
+  });
+
+  it.each(["", "#cite:locator=3"])(
+    "formats native Literature Note links with '%s' through the same draft presentation and retains their target",
+    async (fragment) => {
+      await using fixture = await createRenderFixture({
+        existing: SAVED_NOTE,
+        wikilinks: true,
+      });
+      const target = `notes/paper.md${fragment}`;
+      const result = await renderPreviewProfile(fixture.deps, {
+        source: PROFILE_SOURCE.replace("Personal space.", `[[${target}]]`),
+        snapshot: fixture.snapshot,
+      });
+      expect(result.diagnostics).toEqual([]);
+      const element = document.createElement("div");
+      element.innerHTML = `<a class="internal-link" data-href="${target}" href="${target}">${target}</a>`;
+      await presentCitations(element, result.citations, {
+        markdown: `[[${target}]]`,
+        parseElements: result.parseElements,
+      });
+      expect(result.citations[0]?.text.content).toEqual([
+        { t: "Str", c: "[1]" },
+      ]);
+      expect(element.querySelector("a")?.getAttribute("href")).toBe(target);
+      expect(result.citations[0]?.links[0]?.citation.item.citekey).toBe(
+        "figures2014",
+      );
+    },
+  );
 });

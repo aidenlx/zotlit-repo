@@ -558,12 +558,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             actives.push(active());
           }
           sampling = false;
-          return {
+          const steady = {
             frames: frames.length,
             replaced: frames.filter((same) => !same).length,
             actives: [...new Set(actives)],
             arrow: first.querySelector(".cm-tooltip-arrow") !== null,
           };
+          content.blur();
+          await until(
+            "the hint hidden as the focus leaves the field",
+            () => !first.checkVisibility({ visibilityProperty: true }),
+          );
+          return steady;
         } finally {
           await pageHelpers.closeToolbarPopover(el, "filter");
         }

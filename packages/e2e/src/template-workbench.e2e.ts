@@ -512,6 +512,23 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             () => view.getViewData() === sourceBefore,
           );
 
+          await openTab(labels.match);
+          page.press(
+            await page.until("Edit as expression", () =>
+              Array.from(
+                el.querySelectorAll<HTMLElement>(
+                  `button[aria-label="${labels.asExpression}"]`,
+                ),
+              ).find((button) => button.checkVisibility()),
+            ),
+            labels.asExpression,
+          );
+          const match = await page.until("the Match expression editor", () =>
+            visibleEditor(),
+          );
+          await openTab(labels.note);
+          const sourceMoved = view.getViewData();
+
           app.workspace.moveLeafToPopout(view.leaf);
           const movedDocument = await page.until(
             "the Workbench in a pop-out window",
@@ -521,7 +538,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await page.until(
             "the editors rooted in the pop-out",
             () =>
-              [note, annotation, name, property, source].every(
+              [note, annotation, name, property, match, source].every(
                 (candidate) => candidate.root === movedDocument,
               ),
             10000,
@@ -529,8 +546,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           return JSON.stringify({
             sameEditors,
             editorCount: el.querySelectorAll(".cm-editor").length,
-            history: view.getViewData() === sourceBefore,
-            moved: [note, annotation, name, property, source].every(
+            history: view.getViewData() === sourceMoved,
+            moved: [note, annotation, name, property, match, source].every(
               (candidate) => candidate.root === movedDocument,
             ),
           });
@@ -542,6 +559,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             annotation: run.m.workbench_tab_annotation(),
             name: run.m.workbench_tab_name_and_folder(),
             properties: run.m.workbench_tab_properties(),
+            match: run.m.workbench_tab_match(),
+            asExpression: run.m.workbench_match_edit_as_expression(),
             source: run.m.workbench_advanced(),
           },
         },
@@ -560,9 +579,93 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         property: true,
         source: true,
       },
-      editorCount: 5,
+      editorCount: 6,
       history: true,
       moved: true,
+    });
+
+    const popout = await obRun(
+      run.vaultId,
+      async ({ page }, { path, match }) => {
+        const { until } = page;
+        const view = page.workbench({ path })!;
+        const el = view.contentEl;
+        const { doc, win } = el;
+        const input = page.trusted(win);
+        await page.activateLeafWindow(view.leaf);
+        const shownEditor = () =>
+          Array.from(
+            el.querySelectorAll<CodeMirrorElement>(".cm-content"),
+          ).find((content) => content.checkVisibility())?.cmTile?.root.view;
+        const complete = async (
+          editor: NonNullable<ReturnType<typeof shownEditor>>,
+          text: string,
+        ) => {
+          editor.focus();
+          editor.dispatch({ selection: { anchor: editor.state.doc.length } });
+          page.input.insertText(doc, text);
+          const list = () =>
+            doc.querySelector<HTMLElement>(".cm-tooltip-autocomplete");
+          await until(
+            "the completion list in the pop-out",
+            () => list()?.checkVisibility() === true,
+          );
+          await page.observeFor(
+            75,
+            "CodeMirror ignores keys on a list that just opened",
+          );
+          await input.key("Return");
+          await until("the list closed", () => list() === null);
+          return editor.state.doc.toString();
+        };
+
+        const note = await until("the Note editor", shownEditor);
+        const template = await complete(note, "\n{{ zt.tit");
+
+        const { clipboard } =
+          require("@electron/remote") as typeof import("@electron/remote");
+        note.dispatch({
+          selection: {
+            anchor: note.state.doc.length - "{{ zt.title }}".length,
+            head: note.state.doc.length,
+          },
+        });
+        const left: string[] = [];
+        const leaves = (event: FocusEvent) =>
+          left.push((event.target as Element).tagName);
+        doc.addEventListener("focusout", leaves);
+        await clipboard.writeText("");
+        await input.key("c", ["control"]);
+        const copied = await until(
+          "the copied text",
+          async () => (await clipboard.readText()) || null,
+        );
+        doc.removeEventListener("focusout", leaves);
+
+        page.press(
+          Array.from(el.querySelectorAll<HTMLElement>("[role=tab]")).find(
+            (tab) => tab.textContent.trim() === match,
+          ),
+          match,
+        );
+        const rule = await until("the Match expression editor", () => {
+          const shown = shownEditor();
+          return shown === note ? null : shown;
+        });
+        return {
+          template: template.slice(template.lastIndexOf("\n") + 1),
+          copied,
+          left,
+          expression: await complete(rule, " && abst"),
+        };
+      },
+      { path, match: run.m.workbench_tab_match() },
+    );
+    expect(popout).toEqual({
+      template: "{{ zt.title }}",
+      copied: "{{ zt.title }}",
+      left: [],
+      expression: 'itemType == "book" && abstractNote',
     });
   });
 

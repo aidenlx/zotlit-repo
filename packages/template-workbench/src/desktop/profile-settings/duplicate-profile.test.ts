@@ -1,5 +1,4 @@
 import type { CustomizeRequest } from "#desktop/view/customize.ts";
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { describe, expect, vi } from "vitest";

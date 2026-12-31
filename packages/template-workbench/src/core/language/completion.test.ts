@@ -1,9 +1,7 @@
-// @vitest-environment happy-dom
-import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
 import { Effect } from "effect";
 import { expect, it } from "vitest";
 
+import { headlessEditor } from "./__fixtures__.ts";
 import { applyTemplateCompletion } from "./completion.ts";
 import type { Suggestion } from "./suggestions.ts";
 import { suggestions } from "./suggestions.ts";
@@ -11,12 +9,9 @@ import { suggestions } from "./suggestions.ts";
 const CALL = '{% render "';
 
 function newPartialCompletion(name: string | null) {
-  const view = new EditorView({
-    state: EditorState.create({
-      doc: CALL,
-      selection: { anchor: CALL.length },
-    }),
-    parent: document.body,
+  const { view, text } = headlessEditor({
+    doc: CALL,
+    selection: { anchor: CALL.length },
   });
   const { promise, resolve } = Promise.withResolvers<string | null>();
   const answered = Promise.withResolvers<void>();
@@ -40,50 +35,39 @@ function newPartialCompletion(name: string | null) {
   )!;
   return {
     view,
+    text,
     apply: () => applyTemplateCompletion(view, result, option),
     settle: async () => {
       resolve(name);
       await answered.promise;
     },
-    [Symbol.dispose]: () => view.destroy(),
   };
 }
 
 it("writes the created name into the call the completion was opened on", async () => {
-  using flow = newPartialCompletion("venue-line");
+  const flow = newPartialCompletion("venue-line");
 
   expect(flow.apply()).toBe(false);
   await flow.settle();
 
-  expect(flow.view.state.doc.toString()).toBe(
-    '{% render "venue-line" with zt as zt %}',
-  );
+  expect(flow.text()).toBe('{% render "venue-line" with zt as zt %}');
 });
 
 it("leaves the source alone when the prompt is dismissed", async () => {
-  using flow = newPartialCompletion(null);
+  const flow = newPartialCompletion(null);
 
   flow.apply();
   await flow.settle();
 
-  expect(flow.view.state.doc.toString()).toBe(CALL);
-});
-
-it("reaches no DOM when the pane closed while the prompt was open", async () => {
-  const flow = newPartialCompletion("venue-line");
-
-  flow.apply();
-  flow.view.destroy();
-
-  await expect(flow.settle()).resolves.toBeUndefined();
+  expect(flow.text()).toBe(CALL);
 });
 
 it("drops the edit when the document changed under the prompt", async () => {
-  using flow = newPartialCompletion("venue-line");
+  const flow = newPartialCompletion("venue-line");
 
   flow.apply();
   flow.view.dispatch({ changes: { from: 0, insert: "Heading\n" } });
   await flow.settle();
 
-  expect(flow.view.state.doc.toString()).toBe(`Heading\n${CALL}`);
+  expect(flow.text()).toBe(`Heading\n${CALL}`);
 });

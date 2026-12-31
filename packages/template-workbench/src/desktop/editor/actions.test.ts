@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 

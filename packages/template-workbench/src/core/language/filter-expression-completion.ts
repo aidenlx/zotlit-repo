@@ -170,7 +170,7 @@ type ApplyCompletion = Extract<
   (...args: never[]) => unknown
 >;
 
-function completionAt(
+export function expressionCompletionAt(
   context: CompletionContext,
   read: () => ExpressionVocabulary | null | undefined,
 ) {
@@ -187,7 +187,7 @@ function completionAt(
     to: result.to,
     filter: false,
     options: result.options.map((option) => {
-      const completion: Completion = {
+      const completion = {
         label: option.label,
         type: option.kind,
         apply: (...[view, , from, to]: Parameters<ApplyCompletion>) => {
@@ -201,7 +201,7 @@ function completionAt(
           if (option.kind === "method" && bindsNames(option.label))
             startCompletion(view);
         },
-      };
+      } satisfies Completion;
       optionOf.set(completion, option);
       return completion;
     }),
@@ -213,7 +213,7 @@ export function filterExpressionCompletion(
   presentation: CompletionPresentation = {},
 ): Extension {
   return syntaxCompletion(
-    (context) => completionAt(context, read),
+    (context) => expressionCompletionAt(context, read),
     presentation,
   );
 }

@@ -1,7 +1,6 @@
 import type { WorkbenchHostDeps } from "#__fixtures__/view.ts";
 import type { DefaultProfileTarget } from "#desktop/view/customize.ts";
 import type { WorkbenchModel } from "#obsidian/workbench-ui/index.tsx";
-// @vitest-environment happy-dom
 import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import type {

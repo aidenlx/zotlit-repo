@@ -16,7 +16,7 @@ export type {
 export { templateHighlighting } from "./highlight.ts";
 export { embeddedTemplates } from "./embedded.ts";
 export { fieldPopupKeyHost } from "./field-popup.ts";
-export type { FieldPopupKeyHost, FieldPopupKeys } from "./field-popup.ts";
+export type { FieldPopupKeyHost } from "./field-popup.ts";
 
 export { templatePairing } from "./pairing.ts";
 export type { PlacedFault, Span } from "./span.ts";

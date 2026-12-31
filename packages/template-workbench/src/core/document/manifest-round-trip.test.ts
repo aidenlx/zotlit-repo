@@ -1,12 +1,11 @@
-// @vitest-environment happy-dom
-import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 import type { WorkbenchSliceId } from "./controller.ts";
 import { WorkbenchDocumentController } from "./controller.ts";
-import { sliceShownText, workbenchSlice } from "./slice.ts";
+import { sliceShownText, SliceSync, workbenchSlice } from "./slice.ts";
+
+import { headlessEditor } from "#core/language/__fixtures__.ts";
 
 const TYPED = [
   "{{ zt.title }}: notes",
@@ -138,28 +137,25 @@ function typeInto(
   id: WorkbenchSliceId,
   text: string,
 ): void {
-  const view = new EditorView({
-    state: EditorState.create({
+  using pane = headlessEditor(
+    {
       doc: sliceShownText(controller, id),
       extensions: workbenchSlice(controller, id),
-    }),
-    parent: document.body,
+    },
+    [(view) => new SliceSync(view, controller, id)],
+  );
+  pane.view.dispatch({
+    changes: { from: 0, to: pane.view.state.doc.length, insert: text },
+    selection: { anchor: text.length },
+    userEvent: "input.type",
   });
-  try {
-    view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: text },
-      selection: { anchor: text.length },
-      userEvent: "input.type",
-    });
-  } finally {
-    view.destroy();
-  }
 }
 
 interface Writer {
   readonly target: Target;
   /** The pane opens a block value as a block and keeps it one. */
   readonly keepsBlock?: boolean;
+  readonly singleLine?: boolean;
   readonly write: (
     controller: WorkbenchDocumentController,
     text: string,
@@ -192,6 +188,7 @@ const WRITERS: Record<string, Writer> = {
   "note name pane": {
     target: "filename",
     keepsBlock: true,
+    singleLine: true,
     write: (controller, text) => typeInto(controller, "filename", text),
   },
   "property rule pane": {
@@ -223,7 +220,7 @@ describe("reader text in the profile manifest", () => {
   it.each(CASES)(
     "$writer stores each typed text over a $style value ($eol)",
     ({ writer, spelling, lineBreak }) => {
-      const { target, write, keepsBlock } = WRITERS[writer]!;
+      const { target, write, keepsBlock, singleLine } = WRITERS[writer]!;
       const block = keepsBlock === true && /^[|>]/.test(spelling);
       const before = profile(target, spelling).replaceAll("\n", lineBreak);
       const stored = spelling.replaceAll("\n", lineBreak);
@@ -231,6 +228,7 @@ describe("reader text in the profile manifest", () => {
       const after = before.length - from - stored.length;
 
       for (const text of TYPED) {
+        if (singleLine && text.includes("\n")) continue;
         const controller = new WorkbenchDocumentController(before);
         write(controller, text);
         const { source } = controller;

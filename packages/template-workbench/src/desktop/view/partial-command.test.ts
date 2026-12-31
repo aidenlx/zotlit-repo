@@ -1,8 +1,7 @@
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
+import { Effect, Exit, Fiber, Layer } from "effect";
 import type { App } from "obsidian";
-import { beforeEach, expect, vi } from "vitest";
+import { expect } from "vitest";
 
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import {
@@ -10,11 +9,6 @@ import {
   templateFailure,
 } from "@zotlit/notes/obsidian/template/service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import {
-  ButtonComponent,
-  Modal,
-  controlsOf,
-} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -23,9 +17,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import { createSharedPartialEffect } from "./partial-command.ts";
 
-beforeEach(() => {
-  Modal.instances.length = 0;
-});
+import { openedPartialPrompt } from "#__fixtures__/partial-prompt.ts";
 
 it.effect.each(["interrupt", "failure"] as const)(
   "reports a Shared Partial write stopped by %s",
@@ -52,26 +44,10 @@ it.effect.each(["interrupt", "failure"] as const)(
           Layer.succeed(Notifier, notifier.service),
         ]),
       );
-      const opened = yield* Deferred.make<Modal>();
-      const open = Reflect.get<Modal, "open">(Modal.prototype, "open");
-      using _open = vi
-        .spyOn(Modal.prototype, "open")
-        .mockImplementation(function (this: Modal) {
-          open.call(this);
-          Deferred.doneUnsafe(opened, Exit.succeed(this));
-        });
+      using prompt = openedPartialPrompt();
       const fiber = yield* Effect.forkChild(flow);
-      const modal = yield* Deferred.await(opened);
-      expect(Modal.instances).toEqual([modal]);
-      modal.onOpen();
-      const create = controlsOf(
-        modal.modalEl.querySelector<HTMLElement>(".modal-button-container")!,
-      ).find(
-        (control): control is ButtonComponent =>
-          control instanceof ButtonComponent,
-      );
-      expect(create).toBeInstanceOf(ButtonComponent);
-      create!.click();
+      const modal = yield* Effect.promise(() => prompt.opened);
+      modal.submit();
       const exit = yield* Fiber.await(fiber);
       expect(Exit.hasInterrupts(exit)).toBe(reason === "interrupt");
       expect(Exit.isSuccess(exit) ? exit.value : "released").toBe(

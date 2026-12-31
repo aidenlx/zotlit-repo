@@ -79,7 +79,7 @@ export function sliceOffsets(
   };
 }
 
-class SliceSync implements PluginValue {
+export class SliceSync implements PluginValue {
   #range: WorkbenchSliceRange;
   #pushing = false;
   readonly #unsubscribe: () => void;

@@ -1,33 +1,19 @@
-import type { Modal } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import {
-  ButtonComponent,
-  TextComponent,
-  controlsOf,
-} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
+import { vi } from "vitest";
 
-export function partialNameField(modal: Modal): TextComponent {
-  return [...modal.contentEl.querySelectorAll<HTMLElement>("label")]
-    .flatMap((label) => controlsOf(label.lastElementChild as HTMLElement))
-    .find((control) => control instanceof TextComponent)!;
-}
+import { Modal } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 
-export function partialPromptButton(
-  modal: Modal,
-  text: string,
-): ButtonComponent {
-  return controlsOf(
-    modal.modalEl.querySelector<HTMLElement>(".modal-button-container")!,
-  ).find(
-    (control) => control instanceof ButtonComponent && control.text === text,
-  ) as ButtonComponent;
-}
+import { NewPartialModal } from "#obsidian/view/new-partial.ts";
 
-export function answerPartialPrompt(modal: Modal, name: string | null): void {
-  modal.onOpen();
-  if (name !== null) {
-    partialNameField(modal).type(name);
-    partialPromptButton(modal, m.partial_new_action()).click();
-  }
-  modal.onClose();
+export function openedPartialPrompt() {
+  const { promise, resolve } = Promise.withResolvers<
+    NewPartialModal & Modal
+  >();
+  const open = Reflect.get<Modal, "open">(Modal.prototype, "open");
+  const spy = vi.spyOn(Modal.prototype, "open").mockImplementation(function (
+    this: Modal,
+  ) {
+    open.call(this);
+    if (this instanceof NewPartialModal) resolve(this);
+  });
+  return { opened: promise, [Symbol.dispose]: () => spy.mockRestore() };
 }
