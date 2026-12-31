@@ -1,7 +1,7 @@
 import type { Extension } from "@codemirror/state";
 import { Effect, Layer, Stream } from "effect";
 
-import { dispatchToMarkdownEditors } from "@zotlit/obsidian-kit/editor-decoration.ts";
+import { trackEditors } from "@zotlit/obsidian-kit/editor-decoration.ts";
 import {
   Workspace,
   workspaceTrigger,
@@ -99,17 +99,16 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
         bridge.runAndForget(editor.openIndexedKey(indexedKey, pane)),
     });
 
+    const editors = trackEditors();
     const decorateAgain = (path?: string) =>
       Effect.gen(function* () {
         if (!treatment.active && !treatment.annotationCitations) return;
-        const markdownViews = yield* workspace.markdownViews;
-        const editors = dispatchToMarkdownEditors(
-          markdownViews,
+        const reached = editors.dispatch(
           citekeyDecorationsChanged.of(undefined),
           { path },
         );
         yield* Effect.logTrace("Redrawing citation widgets").pipe(
-          Effect.annotateLogs({ editors, path }),
+          Effect.annotateLogs({ editors: reached, path }),
         );
       });
 
@@ -151,6 +150,7 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
       display: m.hover_source_citekey(),
       defaultMod: true,
     });
+    host.registerEditorExtension(editors.extension);
     host.registerEditorExtension(annotationLinkHover);
     host.registerEditorExtension(extensions);
     yield* Effect.addFinalizer(() =>

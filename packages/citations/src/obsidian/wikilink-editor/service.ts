@@ -1,7 +1,7 @@
 import type { Extension } from "@codemirror/state";
 import { Effect, Layer } from "effect";
 
-import { dispatchToMarkdownEditors } from "@zotlit/obsidian-kit/editor-decoration.ts";
+import { trackEditors } from "@zotlit/obsidian-kit/editor-decoration.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -63,19 +63,19 @@ export const layerWikilinkEditor = Layer.effectDiscard(
       }),
     ];
 
+    const editors = trackEditors();
     const redraw = (path?: string) =>
       Effect.gen(function* () {
-        const markdownViews = yield* workspace.markdownViews;
-        const editors = dispatchToMarkdownEditors(
-          markdownViews,
+        const reached = editors.dispatch(
           wikilinkDecorationsChanged.of(undefined),
           { path },
         );
         yield* Effect.logTrace("Redrawing wikilink citations").pipe(
-          Effect.annotateLogs({ editors, path }),
+          Effect.annotateLogs({ editors: reached, path }),
         );
       });
 
+    host.registerEditorExtension(editors.extension);
     host.registerEditorExtension(extensions);
     yield* workspace.updateOptions;
     yield* Effect.addFinalizer(() =>

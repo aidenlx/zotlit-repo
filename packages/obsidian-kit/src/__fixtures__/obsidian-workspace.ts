@@ -1,8 +1,6 @@
-import type { EditorView } from "@codemirror/view";
-import { MarkdownView, TFile } from "obsidian";
+import type { TFile } from "obsidian";
 import type {
   Constructor,
-  Editor,
   MarkdownFileInfo,
   WorkspaceSidedock,
   EventRef,
@@ -36,7 +34,6 @@ export class MemoryWorkspace implements WorkspaceSource {
   requestSaveLayout(): void { this.layoutSaves += 1; }
   activeView: unknown = null;
   readonly leaves = new Map<string, WorkspaceLeaf[]>();
-  readonly dispatched: string[] = [];
   reconfigures = 0;
   readonly opened: {
     linktext: string;
@@ -94,23 +91,6 @@ export class MemoryWorkspace implements WorkspaceSource {
     leaves.push(leaf);
     this.leaves.set(type, leaves);
     return leaf;
-  }
-
-  openMarkdownEditor(path: string): MarkdownView {
-    const file = Object.assign(new TFile(), { path });
-    const editor = stubService<Editor>("Editor", {
-      cm: stubService<EditorView>("EditorView", {
-        dispatch: () => {
-          this.dispatched.push(path);
-        },
-      }),
-    });
-    const view = Object.assign(
-      new MarkdownView(stubService<WorkspaceLeaf>("WorkspaceLeaf", {})),
-      { file, editor },
-    );
-    this.openLeaf("markdown", view);
-    return view;
   }
 
   async readWorkspaceFile(): Promise<unknown> {
