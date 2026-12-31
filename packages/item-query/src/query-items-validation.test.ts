@@ -197,13 +197,14 @@ describe.each(DATASETS)(
 
       it("fails a request that names one Library twice", async () => {
         const error = await requestFailure({
-          libraries: [personal, group, { ...personal }],
+          libraries: [personal, group, { ...group }],
           limit: 1,
         });
 
         expect(error).toMatchObject({
           code: "duplicate-library",
           location: { argument: "libraries", index: 2 },
+          fault: { reason: ["duplicate-library", group.groupID] },
         });
       });
     });

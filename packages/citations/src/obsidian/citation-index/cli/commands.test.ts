@@ -356,11 +356,11 @@ it.effect(
       expect(jsonAt(reference, "entries", 0)).toMatchObject({
         kind: "ambiguous",
         citekey: "same",
-        candidates: [
-          { key: "ABCD2345", libraryID: 1 },
-          { key: "EFGH6789", libraryID: 1 },
-        ],
       });
+      expect(jsonAt(reference, "entries", 0, "candidates")).toEqual([
+        { key: "ABCD2345" },
+        { key: "EFGH6789" },
+      ]);
       expect(jsonAt(reference, "entries", 1)).toMatchObject({
         kind: "resolved",
         key: "ABCD2345",

@@ -43,10 +43,9 @@ describe("Library Scope CLI registration", () => {
           mode: "selected",
           invalid: false,
           available: [
-            { selector: { type: "personal" }, libraryID: 1, name: null },
+            { selector: { type: "personal" }, name: null },
             {
               selector: { type: "group", groupID: 5 },
-              libraryID: 7,
               name: "Lab Group",
             },
           ],

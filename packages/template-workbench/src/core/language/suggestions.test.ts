@@ -268,7 +268,11 @@ describe("suggestions: contract roots", () => {
           value: "[[Deep Work|Newport]]",
         },
       },
-      { stringCoercions: [], temporalValues: [], graphReferences: [] },
+      {
+        stringCoercions: [],
+        temporalValues: [],
+        graphReferences: [],
+      },
     );
     const options = suggestions("{{ zt.noteLi", 12, {
       ...note,

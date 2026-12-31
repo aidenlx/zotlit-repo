@@ -1,4 +1,5 @@
 import type { ZoteroDatabase } from "#client/database.ts";
+import type { ChildNote } from "#queries/notes.ts";
 import { it as effectIt } from "@effect/vitest";
 import { Effect } from "effect";
 import { readFileSync } from "node:fs";
@@ -29,7 +30,10 @@ import {
   readActivitySignals,
   readTaggedPapers,
 } from "#item-query/index.ts";
-import { fetchNoteSource } from "#lib/context/note-context.ts";
+import {
+  buildNoteContextFromSource,
+  fetchNoteSource,
+} from "#lib/context/note-context.ts";
 import { getZoteroIdentity } from "#queries/account.ts";
 import { getAnnotViewAttachments } from "#queries/annot-view.ts";
 import {
@@ -57,6 +61,7 @@ import { getLibraries } from "#queries/libraries.ts";
 import { getChildNotesByParentIDs, getNotesByKey } from "#queries/notes.ts";
 import { getSearchHitItems } from "#queries/search-hit-items.ts";
 import { getAllTagNames, getLibraryTagNames } from "#queries/tags.ts";
+import { serializeTemplateData } from "#template-data/index.ts";
 
 interface Side {
   readonly db: ZoteroDatabase;
@@ -312,6 +317,56 @@ describe("the columns that the replica fills differently from the client", () =>
     expect(
       Object.keys(PARITY_LEAVES_OUT).filter((entry) => entry.includes(".")),
     ).toEqual(Object.keys(PARITY_LEAVES_OUT_SENTINELS));
+  });
+});
+
+/** The template data of each item of both libraries, as a template and the command line read it. */
+function templateData(side: Side): unknown[] {
+  const annotation = {
+    filePath: () => null,
+    fileLink: () => () => null,
+    annotationImageLink: () => null,
+    authorsShort: () => "",
+  };
+  const resolvers = {
+    item: {
+      notePath: () => null,
+      noteLink: () => null,
+      authorsShort: () => "",
+    },
+    annotation,
+    resolveChildNote: ({ key, indexedKey, title }: ChildNote) => ({
+      key,
+      indexedKey,
+      title,
+      noteLink: () => "",
+    }),
+  };
+  return LIBRARIES.flatMap((ref) =>
+    readLibraryItems(side.db, lib(side, ref)).map((item) =>
+      serializeTemplateData(
+        buildNoteContextFromSource(fetchNoteSource(side.db, item), resolvers),
+        "note",
+      ),
+    ),
+  );
+}
+
+describe("the template data under each Library Source", () => {
+  it("is the same when the two databases number a library differently", () => {
+    using local = openParityPair({
+      seed: (sqlite) => {
+        sqlite.exec("pragma foreign_keys = off");
+        for (const table of ["libraries", "groups", "items", "collections"])
+          sqlite.exec(`update ${table} set libraryID = 40 where libraryID = 2`);
+      },
+    });
+    const desktop = describeSide(local.desktop.db);
+    const replica = describeSide(local.replica.db);
+    expect(lib(desktop, "group:4815")).not.toBe(lib(replica, "group:4815"));
+    const read = templateData(desktop);
+    expect(read.length).toBeGreaterThan(5);
+    expect(templateData(replica)).toEqual(read);
   });
 });
 
