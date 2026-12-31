@@ -1,9 +1,15 @@
 // The notes of the placement corpus: each inline kind in each container, with a citation at each position around it.
 // A written citation stands between ⟦ and ⟧ here; `written` gives its range in the note.
-const W = "wittNebulinRegulatesThin2006";
-const P = "wallgren-petterssonDistalMyopathyCaused2007";
+import {
+  P,
+  W,
+  knownKinds,
+  moreContainers,
+  moreKinds,
+  notes,
+  site,
+} from "./placement-more-cases.mjs";
 
-const site = "https://ex.org/a";
 const channel = "https://medium.com/@user/post";
 
 /** `tight` puts no space beside the element, `after` is text at the end of the note, `prefix: false` keeps the element out of a citation. */
@@ -200,43 +206,70 @@ function strip(text) {
   return { note, written };
 }
 
+/** The note of one kind in one container, or null when the container cannot hold it. */
+function noteOf(entry, { wrap, indent, one, pipe }) {
+  const {
+    text,
+    tight = false,
+    after,
+    prefix = true,
+    item = text.replaceAll(/[⟦⟧]/g, "").includes("\n") ? "plain" : text,
+  } = typeof entry === "string" ? { text: entry } : entry;
+  if (one && text.includes("\n")) return null;
+  const blocks = Object.entries(positions)
+    .filter(([position]) => prefix || position !== "prefix")
+    .map(([position, write]) => {
+      const body = write(text, tight ? "" : " ")
+        .replaceAll("\n", `\n${indent}`)
+        .replaceAll("|", pipe ?? "|");
+      return wrap(body, item, position);
+    });
+  return strip(
+    `Start.\n\n${blocks.join("\n\nNext.\n\n")}\n\nLast line.\n${after ? `\n${after}\n` : ""}`,
+  );
+}
+
+const crossed = (kinds, containers) =>
+  Object.entries(kinds).flatMap(([kind, entry]) =>
+    Object.entries(containers).flatMap(([container, shape]) => {
+      if (shape.notes === false && kind.startsWith("footnote-")) return [];
+      const note = noteOf(entry, shape);
+      return note ? [{ kind, container, ...note }] : [];
+    }),
+  );
+
+// A list item beside the citation holds no citation of its own.
+const plainItem = (kinds) =>
+  Object.fromEntries(
+    Object.entries(kinds).map(([kind, entry]) => [
+      kind,
+      entry.text?.includes("⟦") ? { ...entry, item: "plain" } : entry,
+    ]),
+  );
+
 /** Each note as `{ kind, container, note, written: [{ start, end }] }`. */
 export function placementCases() {
-  const found = [];
-  for (const [kind, entry] of Object.entries(kinds)) {
-    const {
-      text,
-      tight = false,
-      after,
-      prefix = true,
-    } = typeof entry === "string" ? { text: entry } : entry;
-    for (const [
-      container,
-      { wrap, indent, one, pipe, notes },
-    ] of Object.entries(containers)) {
-      if (one && text.includes("\n")) continue;
-      if (notes === false && kind.startsWith("footnote-")) continue;
-      const blocks = Object.entries(positions)
-        .filter(([position]) => prefix || position !== "prefix")
-        .map(([position, write]) => {
-          const item = text.replaceAll(/[⟦⟧]/g, "").includes("\n")
-            ? "plain"
-            : text;
-          const body = write(text, tight ? "" : " ")
-            .replaceAll("\n", `\n${indent}`)
-            .replaceAll("|", pipe ?? "|");
-          return wrap(body, item, position);
-        });
-      found.push({
-        kind,
-        container,
-        ...strip(
-          `Start.\n\n${blocks.join("\n\nNext.\n\n")}\n\nLast line.\n${after ? `\n${after}\n` : ""}`,
-        ),
-      });
-    }
-  }
-  return found;
+  const {
+    paragraph,
+    "table-cell": cell,
+    "callout-body": callout,
+    "list-item": list,
+  } = containers;
+  return [
+    ...crossed(kinds, containers),
+    ...crossed(plainItem(moreKinds), {
+      paragraph,
+      "table-cell": cell,
+      "callout-body": callout,
+      "list-item": list,
+    }),
+    ...crossed(plainItem(knownKinds), moreContainers),
+    ...Object.entries(notes).map(([kind, text]) => ({
+      kind,
+      container: "note",
+      ...strip(`Start.\n\n${text}\n\nLast line.\n`),
+    })),
+  ];
 }
 
 /** The note with the word `ZZ<index>ZZ` in place of each citation of `cited`, an index into `written`. */
