@@ -2,7 +2,8 @@
   "$schema": "https://turborepo.dev/schema.json",
   "cacheMaxAge": "7d",
   "cacheMaxSize": "10GB",
-  "globalDependencies": ["mise.toml"],
+  // Tailwind can skip a file that .gitignore matches, also when Git tracks the file.
+  "globalDependencies": ["mise.toml", ".gitignore"],
   "globalEnv": ["ZOTLIT_TOOLCHAIN"],
   "futureFlags": {
     "affectedUsingTaskInputs": true
