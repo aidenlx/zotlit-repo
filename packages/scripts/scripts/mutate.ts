@@ -18,10 +18,16 @@ import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
 import { refuseFullRun } from "@zotlit/config/focused-run";
+import {
+  EXIT_ADMISSION_BLOCKED,
+  MEMORY_GATE_ADMITTED_ENV,
+} from "@zotlit/config/memory-gate";
+import { TEST_WORKERS } from "@zotlit/config/vitest";
 import { runStryker } from "@zotlit/scripts/mutation";
 
 import { copyWorkspace } from "./mutate-workspace.ts";
 
+import { admitMemoryRun } from "#memory-admission";
 import { outcomeOf } from "#mutate";
 import { getPackageRoot, getWorkspaceRoot } from "#package-roots";
 import { killGroup } from "#process-group";
@@ -258,11 +264,19 @@ async function mutateFile(
   return 0;
 }
 
+const ONE_FILE_RUN_WIDTH = 2;
+
+async function admitAllTestRuns(width: number) {
+  if (await admitMemoryRun({ width }))
+    process.env[MEMORY_GATE_ADMITTED_ENV] = "1";
+}
+
 async function mutateFiles(
   files: string[],
   subprocess: boolean,
   retained?: RetainedCase,
 ) {
+  await admitAllTestRuns(retained ? ONE_FILE_RUN_WIDTH : TEST_WORKERS);
   const scratch = join(root, ".scratch");
   mkdirSync(scratch, { recursive: true });
   const reports = mkdtempSync(join(scratch, "mutate-"));
@@ -377,7 +391,7 @@ await yargs(hideBin(process.argv))
     },
   )
   .epilogue(
-    "Exit codes: 0 = completed report or verified retained case, 1 = retained case missed the specified fault, 2 = usage, baseline or runner error, or timeout, 130 = interrupted.",
+    `Exit codes: 0 = completed report or verified retained case, 1 = retained case missed the specified fault, 2 = usage, baseline or runner error, or timeout, ${EXIT_ADMISSION_BLOCKED} = blocked by the Memory Gate, not a failure, 130 = interrupted.`,
   )
   .help()
   .strict()
