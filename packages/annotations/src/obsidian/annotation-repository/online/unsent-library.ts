@@ -14,12 +14,9 @@ import {
   PubSub,
   Stream,
 } from "effect";
-import type { App } from "obsidian";
 
 import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { itemToTemplateBaseData } from "@zotlit/db/domain";
-import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -36,6 +33,7 @@ import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/u
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
+import type { AskToDiscard } from "./discard-question.ts";
 import { UnsentSender } from "./sender.ts";
 import { tagsOf } from "./units.ts";
 import { givenUp, UnsentAnnotations } from "./unsent-annotations.ts";
@@ -55,7 +53,6 @@ import {
   refusalText,
   unsentTitle,
 } from "#obsidian/annot-view/card-conflict.ts";
-import { copyHelp } from "#obsidian/annot-view/card-verbs.ts";
 import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 import { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
 import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
@@ -163,7 +160,7 @@ const wordsOf = (record: UnsentAnnotation) => {
 
 export const layerUnsentLibrary = (
   zotero: PresentZotero,
-  app: App,
+  ask: AskToDiscard,
 ): Layer.Layer<
   UnsentLibrary,
   never,
@@ -235,39 +232,19 @@ export const layerUnsentLibrary = (
 
       const offerToDiscard = Effect.fnUntraced(
         function* ({ record, status }: Unsent, reason: string) {
-          const words = wordsOf(record);
-          let connects = false;
-          const content = createFragment();
-          content.createEl("p", { text: nameOf(record) });
-          content.createEl("p", { text: reason });
-          const discards = yield* awaitConfirm(
-            {
-              title: unsentTitle(status),
-              content,
-              action: m.annot_view_conflict_discard(),
-              destructive: true,
-              beside: [
-                ...copyHelp(words),
-                ...(asksForAccess(status)
-                  ? [
-                      {
-                        label: accessLabel(status),
-                        run: () => {
-                          connects = true;
-                        },
-                        closes: true as const,
-                      },
-                    ]
-                  : []),
-              ],
-            },
-            app,
-          );
-          if (connects)
+          const answer = yield* ask({
+            kind: "annotation",
+            title: unsentTitle(status),
+            name: nameOf(record),
+            reason,
+            words: wordsOf(record),
+            connectLabel: asksForAccess(status) ? accessLabel(status) : null,
+          });
+          if (answer === "connect")
             yield* PubSub.publish(editAccessRequests, {
               annotationKey: record.key,
             });
-          if (!discards) return false;
+          if (answer !== "discard") return false;
           const shown = fieldsOf(record);
           yield* unsent.change(
             { ...record, replicaVersion: Infinity },
@@ -378,32 +355,19 @@ export const layerUnsentLibrary = (
         const records = ((yield* unsentByTarget).get(target) ?? []).map(
           ({ record }) => record,
         );
-        const content = createFragment();
-        content.createEl("p", { text: m.modal_unsent_discard_content() });
-        const names = content.createEl("ul");
-        for (const record of records) {
-          const line = names.createEl("li", {
-            text: editsOf(record).map(editText).join(" · "),
-          });
-          line.createDiv({
-            cls: cn("zt:text-muted-foreground"),
-            text: shortened(
+        const answer = yield* ask({
+          kind: "target",
+          title: m.modal_unsent_discard_title({ count: records.length }),
+          changes: records.map((record) => ({
+            edits: editsOf(record).map(editText).join(" · "),
+            quote: shortened(
               quoteOf(record) || typeAndPageOf(record),
               QUOTE_LENGTH,
             ),
-          });
-        }
-        const discards = yield* awaitConfirm(
-          {
-            title: m.modal_unsent_discard_title({ count: records.length }),
-            content,
-            action: m.annot_view_conflict_discard(),
-            destructive: true,
-            beside: copyHelp(records.flatMap(wordsOf)),
-          },
-          app,
-        );
-        if (discards) yield* unsent.removeAll(target);
+          })),
+          words: records.flatMap(wordsOf),
+        });
+        if (answer === "discard") yield* unsent.removeAll(target);
       });
 
       const summaries = Stream.mergeAll(

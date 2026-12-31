@@ -4,7 +4,7 @@ import type { Scope } from "obsidian";
 import { registerKeymap } from "@zotlit/obsidian-kit/disposables.ts";
 
 import { inTextEntry } from "#obsidian/pdf-annotation-editor/edit-gesture.ts";
-import { historyVerbOf } from "#obsidian/pdf-annotation-editor/reader-keymap.ts";
+import { historyStepOf } from "#obsidian/pdf-annotation-editor/reader-keymap.ts";
 
 export const CARD_SELECTOR = ".zt-annot-card";
 
@@ -20,11 +20,13 @@ export function mountCardHistoryKeys(
   platform: { isMacOS: boolean },
 ): Disposable {
   return registerKeymap(scope, null, null, (event) => {
-    if (inTextEntry(event.target)) return;
     if (!isOnCards(event.target)) return;
-    const verb = historyVerbOf(event, platform.isMacOS);
-    if (!verb) return;
-    if (!event.repeat) step(verb);
+    const answer = historyStepOf(event, {
+      inText: inTextEntry(event.target),
+      isMacOS: platform.isMacOS,
+    });
+    if (!answer) return;
+    if (answer.step) step(answer.step);
     return false;
   });
 }

@@ -8,7 +8,11 @@ import type { PdfPoint } from "./geometry-edit.ts";
 import type { PageBox, Point } from "./hit-test.ts";
 import type { OverlayPageView } from "./render.ts";
 import { pageUnitSize } from "./render.ts";
-import { applyTransform, inverseTransform } from "./selection-capture.ts";
+import {
+  applyTransform,
+  inverseTransform,
+  pageContentBox,
+} from "./selection-capture.ts";
 
 /**
  * Where a popup can anchor under a box that shows in a view: the point under
@@ -25,26 +29,6 @@ export function anchorInView(
   if (x < rect.left || x > rect.right) return null;
   if (y < rect.top || top >= rect.bottom) return null;
   return { x, y: Math.min(y, rect.bottom) };
-}
-
-export function pageContentBox(div: HTMLElement): {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-  width: number;
-  height: number;
-} {
-  const rect = div.getBoundingClientRect();
-  const { clientLeft: x, clientTop: y } = div;
-  return {
-    left: rect.left + x,
-    top: rect.top + y,
-    right: rect.right - x,
-    bottom: rect.bottom - y,
-    width: rect.width - 2 * x,
-    height: rect.height - 2 * y,
-  };
 }
 
 export function nothingSelected(

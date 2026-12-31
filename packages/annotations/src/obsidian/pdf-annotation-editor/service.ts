@@ -19,7 +19,6 @@ import {
 import type { View } from "obsidian";
 
 import type { ParsedAnnotationSubpath } from "@zotlit/db";
-import { attachmentPathKey } from "@zotlit/db/path";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
@@ -48,6 +47,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { BindingTarget } from "./binding.ts";
 import { PdfViewBinding } from "./binding.ts";
+import { readerAt } from "./borrow.ts";
 import type { HostedReader } from "./hosted-reader.ts";
 import { bindingResources } from "./operations.ts";
 import { forgetInterfaceFonts } from "./render.ts";
@@ -377,17 +377,11 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
       );
       const borrowDocument = Effect.fn("PdfAnnotationEditor.borrowDocument")(
         (absolutePath: string) =>
-          Effect.sync(() => {
-            const key = attachmentPathKey(absolutePath, os);
-            for (const binding of bindings.values()) {
-              if (
-                binding.absolutePath !== null &&
-                attachmentPathKey(binding.absolutePath, os) === key
-              )
-                return binding.borrow();
-            }
-            return null;
-          }),
+          Effect.sync(
+            () =>
+              readerAt([...bindings.values()], absolutePath, os)?.borrow() ??
+              null,
+          ),
       );
       yield* Effect.acquireRelease(
         Effect.sync(() => {

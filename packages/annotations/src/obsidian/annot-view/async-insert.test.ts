@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { history, undo } from "@codemirror/commands";
 import type { Editor, EventRef, MarkdownFileInfo, Workspace } from "obsidian";
 import { TFile } from "obsidian";
@@ -44,11 +43,15 @@ function fakeWorkspace() {
 }
 
 function fixture() {
-  const cm = stateEditor({
-    doc: "before TARGET after",
-    selection: { anchor: 7, head: 13 },
-    extensions: [history()],
-  });
+  const win = new EventTarget();
+  const cm = stateEditor(
+    {
+      doc: "before TARGET after",
+      selection: { anchor: 7, head: 13 },
+      extensions: [history()],
+    },
+    win,
+  );
   const file = new TFile();
   file.path = "target.md";
   const editor = stubService<Editor>("Editor", { cm });
@@ -69,6 +72,8 @@ function fixture() {
     info,
     target,
     workspace,
+    pressEscape: () =>
+      win.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" })),
     switchEditor: () => {
       current = false;
     },
@@ -149,8 +154,7 @@ describe("captured asynchronous insertion", () => {
         });
       if (reason === "close") f.cm.dom.remove();
       if (reason === "cancel") f.target.cancel();
-      if (reason === "escape")
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      if (reason === "escape") f.pressEscape();
       expect(f.target.commit("late")).toBe(false);
       expect(f.cm.state.doc.toString()).toBe("before TARGET after");
     },

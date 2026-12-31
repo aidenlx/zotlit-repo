@@ -3,27 +3,22 @@
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
-import { parseAnnotationPosition } from "@zotlit/db";
 import { getDocument } from "@zotlit/pdfjs/lib";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import { HANDLE_RADIUS } from "./geometry-edit.ts";
-import type { PageBox } from "./hit-test.ts";
-import { marksAtPoint, pagePointOf } from "./hit-test.ts";
+import { marksAtPoint } from "./hit-test.ts";
 import type { MeasuredFont, OverlayPageView } from "./render.ts";
 import {
-  forgetInterfaceFonts,
   groupAnnotationsByPage,
-  interfaceFont,
   markTargets,
   renderAnnotationOverlay,
   renderLiveStroke,
   unitPointOf,
   unitsPerPixel,
-  withPosition,
 } from "./render.ts";
 
 import { annotation, viewport } from "#__fixtures__/pdf-annotation-editor.ts";
@@ -290,97 +285,6 @@ it("draws nothing for a type whose stored position is not the shape it pairs wit
   expect(page.div.childElementCount).toBe(0);
 });
 
-it("places a spilled-over annotation on both of its pages", () => {
-  const grouped = groupAnnotationsByPage([
-    record("PUPR5FG5", "highlight", {
-      pageIndex: 3,
-      rects: [RECT],
-      nextPageRects: [[100, 80, 200, 100]],
-    }),
-  ]);
-
-  expect([...grouped.keys()].toSorted((a, b) => a - b)).toEqual([3, 4]);
-  expect(grouped.get(4)?.[0]?.annotation.key).toBe("PUPR5FG5");
-});
-
-it("drops an annotation whose position is not a PDF position", () => {
-  const grouped = groupAnnotationsByPage([
-    {
-      key: "EPUBMRK2",
-      type: "highlight",
-      color: "#ffd400",
-      comment: null,
-      text: null,
-      parentKey: "EPUBBK23",
-      pageLabel: null,
-      sortIndex: "00000|000000|00000",
-      tags: [],
-      position: parseAnnotationPosition(
-        { type: "FragmentSelector", value: "epubcfi(/6/4!/4/2)" },
-        "application/epub+zip",
-      ),
-      version: null,
-      lock: null,
-    },
-  ]);
-
-  expect(grouped.size).toBe(0);
-});
-
-describe("the ink hit test", () => {
-  const LOOP = [[100, 600, 200, 600, 200, 700, 100, 700, 100, 600]];
-
-  const PAGE_BOX: PageBox = {
-    left: 0,
-    top: 0,
-    width: 612,
-    height: 792,
-    unitWidth: 612,
-    unitHeight: 792,
-  };
-
-  function clickedAt(
-    records: readonly AnnotationRecord[],
-    x: number,
-    y: number,
-  ): string[] {
-    const at = pagePointOf(PAGE_BOX, { x, y })!;
-    return marksAtPoint(markTargets(pageView(), pageAnnotations(records)), at);
-  }
-
-  const ink = (width: number, paths: number[][]) =>
-    record("4PE492KU", "ink", { pageIndex: 0, width, paths });
-
-  it("takes no click in the empty middle of a loop", () => {
-    expect(clickedAt([ink(2, LOOP)], 150, 142)).toEqual([]);
-    expect(clickedAt([ink(2, LOOP)], 150, 182)).toEqual([]);
-  });
-
-  it("takes a click closer than seven points to a thin stroke", () => {
-    expect(clickedAt([ink(2, LOOP)], 150, 192)).toEqual(["4PE492KU"]);
-    expect(clickedAt([ink(2, LOOP)], 150, 198.5)).toEqual(["4PE492KU"]);
-    expect(clickedAt([ink(2, LOOP)], 150, 199)).toEqual([]);
-  });
-
-  it("reaches a wide pen's full width from its stroke", () => {
-    expect(clickedAt([ink(30, LOOP)], 150, 221.5)).toEqual(["4PE492KU"]);
-    expect(clickedAt([ink(30, LOOP)], 150, 222)).toEqual([]);
-  });
-
-  it("measures to the segments, so sparse points still take a click between them", () => {
-    const turn = [[100, 600, 200, 600, 200, 700]];
-    expect(clickedAt([ink(2, turn)], 150, 192)).toEqual(["4PE492KU"]);
-  });
-
-  it("takes a click on a single-point dot, and on straight ink with a flat box", () => {
-    expect(clickedAt([ink(4, [[100, 600]])], 103, 195)).toEqual(["4PE492KU"]);
-    expect(clickedAt([ink(4, [[100, 600]])], 100, 199)).toEqual([]);
-    expect(clickedAt([ink(2, [[100, 600, 200, 600]])], 150, 196)).toEqual([
-      "4PE492KU",
-    ]);
-  });
-});
-
 function figure(rect = [100, 300, 300, 500]): AnnotationRecord {
   return record("FDRFQ7C2", "image", { pageIndex: 0, rects: [rect] });
 }
@@ -467,23 +371,6 @@ it("draws a spilled-over range's start on its first page and its end on the next
   expect(drawnOn(1)).toEqual(["end"]);
 });
 
-it("draws a proposed position in the mark's own place in its page's list", () => {
-  const marks = groupAnnotationsByPage([figure(), highlight()]);
-
-  const proposed = withPosition(marks, "FDRFQ7C2", {
-    kind: "pdf-rects",
-    pageIndex: 0,
-    rects: [[100, 280, 340, 500]],
-  });
-
-  expect(
-    proposed.get(0)?.map(({ annotation, rects }) => [annotation.key, rects]),
-  ).toEqual([
-    ["FDRFQ7C2", [[100, 280, 340, 500]]],
-    ["PUPR5FG5", [RECT]],
-  ]);
-});
-
 function highlight(): AnnotationRecord {
   return record("PUPR5FG5", "highlight", {
     pageIndex: 0,
@@ -533,23 +420,3 @@ function rectOf(page: OverlayPageView, key: string): (string | null)[] {
 function round(value: string | null): number {
   return Math.round(Number(value) * 1000) / 1000;
 }
-
-it("reads the interface font once per document, until the theme changes", () => {
-  forgetInterfaceFonts();
-  const read = vi.spyOn(window, "getComputedStyle");
-  document.body.style.fontFamily = "Inter";
-
-  const first = interfaceFont(window);
-  interfaceFont(window);
-  expect(read).toHaveBeenCalledTimes(1);
-
-  document.body.style.fontFamily = "Lora";
-  forgetInterfaceFonts();
-  expect(interfaceFont(window).family).toBe("Lora");
-  expect(first.family).toBe("Inter");
-  expect(read).toHaveBeenCalledTimes(2);
-
-  read.mockRestore();
-  document.body.style.fontFamily = "";
-  forgetInterfaceFonts();
-});

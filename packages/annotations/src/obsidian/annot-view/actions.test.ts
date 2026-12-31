@@ -11,7 +11,6 @@ import type { App } from "obsidian";
 import type { MouseEvent } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// @vitest-environment happy-dom
 import { Menu, Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import * as confirmation from "@zotlit/obsidian-kit/confirm.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
@@ -179,11 +178,13 @@ function openMenu(
   card: AnnotationRecord,
 ): Menu {
   Menu.instances.length = 0;
+  vi.stubGlobal("createFragment", () =>
+    stubService<DocumentFragment>("DocumentFragment", {}),
+  );
   actions.onCardMenu(
-    { nativeEvent: new window.MouseEvent("contextmenu") } as MouseEvent<
-      HTMLElement,
-      globalThis.MouseEvent
-    >,
+    stubService<MouseEvent<HTMLElement>>("MouseEvent", {
+      nativeEvent: stubService<globalThis.MouseEvent>("MouseEvent", {}),
+    }),
     card,
   );
   return Menu.instances[0]!;
@@ -193,8 +194,15 @@ function entry(menu: Menu, icon: string) {
   return menu.items.find((item) => item.icon === icon)!;
 }
 
+function clipboard(writeText: (text: string) => Promise<void>) {
+  const write = vi.fn(writeText);
+  vi.stubGlobal("navigator", { clipboard: { writeText: write } });
+  return write;
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("the menu a card opens", () => {
@@ -296,9 +304,7 @@ describe("a colour key on the Card Selection", () => {
 
 describe("copying the text of cards", () => {
   it("copies each card's text, or its comment, in list order", () => {
-    using write = vi
-      .spyOn(navigator.clipboard, "writeText")
-      .mockResolvedValue(undefined);
+    const write = clipboard(async () => {});
     const { actions } = setup([QUOTED, OUTSIDE, COMMENTED]);
 
     entry(openMenu(actions, QUOTED), "copy").click();
@@ -310,9 +316,7 @@ describe("copying the text of cards", () => {
 });
 
 it("copies the backlink of a card as a link with its words", () => {
-  using write = vi
-    .spyOn(navigator.clipboard, "writeText")
-    .mockResolvedValue(undefined);
+  const write = clipboard(async () => {});
   const card = { ...COMMENTED, pageLabel: null };
   const { actions } = setup([card]);
 
@@ -367,11 +371,9 @@ describe("copying a card's citation", () => {
 
   it("finishes two copies started from two menus", async () => {
     const written = Promise.withResolvers<void>();
-    using write = vi
-      .spyOn(navigator.clipboard, "writeText")
-      .mockImplementation(async () => {
-        if (write.mock.calls.length === 2) written.resolve();
-      });
+    const write = clipboard(async () => {
+      if (write.mock.calls.length === 2) written.resolve();
+    });
     const f = citing();
 
     f.copy(QUOTED);
@@ -387,11 +389,11 @@ describe("copying a card's citation", () => {
 
   it("reports a citation that the web clipboard refuses as a failed copy", async () => {
     Notice.instances.length = 0;
-    using write = vi
-      .spyOn(navigator.clipboard, "writeText")
-      .mockRejectedValue(
+    const write = clipboard(() =>
+      Promise.reject(
         new DOMException("Document is not focused.", "NotAllowedError"),
-      );
+      ),
+    );
     const f = citing();
 
     f.copy(QUOTED);
@@ -404,9 +406,7 @@ describe("copying a card's citation", () => {
   });
 
   it("copies nothing once the view closes during the read", async () => {
-    using write = vi
-      .spyOn(navigator.clipboard, "writeText")
-      .mockResolvedValue(undefined);
+    const write = clipboard(async () => {});
     const f = citing();
 
     f.copy(QUOTED);

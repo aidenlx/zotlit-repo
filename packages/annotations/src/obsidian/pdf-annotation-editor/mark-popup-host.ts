@@ -13,18 +13,19 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { windowOf } from "@zotlit/ui/window-of.ts";
 
+import type { PopupVariantKind } from "./mark-popup-plan.ts";
+import {
+  planFieldScroll,
+  planPopup,
+  popupContentKey,
+  popupVariantOf,
+} from "./mark-popup-plan.ts";
 import type { PopupAnchor, Span } from "./mark-popup.tsx";
 import { MarkPopup, scrollToText } from "./mark-popup.tsx";
 import type { ReaderSurface } from "./reader-surface-model.ts";
 import { current } from "./reader-surface-model.ts";
-import type {
-  Floating,
-  PopuplessFloating,
-  ReaderSurfaceState,
-} from "./reader-surface-state.ts";
 import {
   drawsNoPopup,
-  hasWords,
   selectFloatingHead,
   selectCanShowQuestion,
 } from "./reader-surface-state.ts";
@@ -45,10 +46,7 @@ export interface MarkPopupHostDeps {
   scrollBy: (pixels: number) => void;
   paperInView: () => Span;
   shown: () => boolean;
-  variants: Record<
-    Exclude<Floating["kind"], PopuplessFloating["kind"]>,
-    MarkPopupVariant
-  >;
+  variants: Record<PopupVariantKind, MarkPopupVariant>;
 }
 
 export class MarkPopupHost implements Disposable {
@@ -118,19 +116,17 @@ export class MarkPopupHost implements Disposable {
     const { surface, variants, doc, pagesEl } = this.#deps;
     const state = current(surface);
     const popup = this.#popup;
-    const pages = pagesEl();
     const keyboard = keyboardHeight(doc());
-    const field = popup && keyboard > 0 ? openField(state) : null;
-    if (field === null || field === this.#scrolledFor) {
-      this.#scrolledFor = field;
-      return;
-    }
-    if (!popup || !pages || drawsNoPopup(state.floating)) return;
-    const box = pages.getBoundingClientRect();
-    const keyboardMoves =
-      box.bottom > windowOf(pages).innerHeight - keyboard + 1;
-    if (keyboardMoves) return;
-    this.#scrolledFor = field;
+    const pages = pagesEl();
+    const { scrolls, scrolledFor } = planFieldScroll(state, {
+      isOpen: popup !== null,
+      keyboard,
+      pagesBottom: () => pages?.getBoundingClientRect().bottom ?? null,
+      scrolledFor: this.#scrolledFor,
+      viewHeight: pages ? windowOf(pages).innerHeight : 0,
+    });
+    this.#scrolledFor = scrolledFor;
+    if (!scrolls || !popup || !pages || drawsNoPopup(state.floating)) return;
     const text = variants[state.floating.kind].text();
     if (text) {
       const { free, hoverEl } = popup;
@@ -156,18 +152,8 @@ export class MarkPopupHost implements Disposable {
 
   #place(options: { refresh: boolean }): void {
     const state = current(this.#deps.surface);
-    const { floating } = state;
-    const adjusting =
-      floating.kind === "create" && floating.step === "adjusting";
-    const variant =
-      drawsNoPopup(floating) ||
-      adjusting ||
-      (floating.kind === "selected" &&
-        (floating.quiet ||
-          (floating.adjust !== undefined &&
-            floating.adjust.phase !== "saving")))
-        ? null
-        : this.#deps.variants[floating.kind];
+    const wanted = popupVariantOf(state);
+    const variant = wanted && this.#deps.variants[wanted];
     // A scroll syncs once a frame: with no popup open and none wanted, skip
     // the layout read of shown().
     if (!variant && !this.#popup) return;
@@ -177,29 +163,19 @@ export class MarkPopupHost implements Disposable {
       this.#changedWhileCovered ||= options.refresh;
       return;
     }
-    const refresh = options.refresh || this.#changedWhileCovered;
+    const plan = planPopup(state, {
+      anchor: variant?.anchor() ?? null,
+      isOpen: this.#popup !== null,
+      keyboardOpen: keyboardHeight(this.#deps.doc()) > 0,
+      refresh: options.refresh || this.#changedWhileCovered,
+    });
     this.#changedWhileCovered = false;
-    const anchor = variant?.anchor() ?? null;
     const head = selectFloatingHead(state);
-    const keyboardCoversMark = !anchor && keyboardHeight(this.#deps.doc()) > 0;
-    const docks =
-      keyboardCoversMark &&
-      !adjusting &&
-      this.#popup !== null &&
-      holdsField(state);
-    const action =
-      !anchor && !docks
-        ? this.#popup && "hide"
-        : !this.#popup
-          ? "open"
-          : refresh
-            ? "refresh"
-            : null;
-    if (action)
+    if (plan.kind !== "none" && !(plan.kind === "keep" && !plan.refresh))
       Effect.runSyncWith(logServices)(
         Effect.logDebug("Mark Popup placed").pipe(
           Effect.annotateLogs({
-            action,
+            action: plan.kind === "keep" ? "refresh" : plan.kind,
             kind: head.kind,
             key: head.key,
             commenting: head.commenting,
@@ -208,21 +184,20 @@ export class MarkPopupHost implements Disposable {
           withLogCategory("pdf-annotation-editor"),
         ),
       );
-    if (this.#popup && (anchor || docks)) {
-      if (refresh) this.#popup.refresh();
-      if (anchor) this.#popup?.retarget(anchor);
+    if (plan.kind === "keep") {
+      if (plan.refresh) this.#popup?.refresh();
+      if (plan.anchor) this.#popup?.retarget(plan.anchor);
       else this.#popup?.dockAtBottom();
       return;
     }
-    if (!anchor) {
-      const wasOpen = this.#popup !== null;
+    if (plan.kind !== "open") {
       this.#hide();
-      if (variant) variant.unanchored?.({ wasOpen });
+      variant?.unanchored?.({ wasOpen: plan.kind === "hide" });
       return;
     }
     const popup: MarkPopup = new MarkPopup({
       parent: this.#deps.parent,
-      anchor,
+      anchor: plan.anchor,
       doc: this.#deps.doc,
       render: (content) => this.#render(content),
       onHide: () => {
@@ -239,9 +214,7 @@ export class MarkPopupHost implements Disposable {
     if (drawsNoPopup(floating)) return undefined;
     const view = this.#deps.variants[floating.kind].render(content);
     if (view === undefined) return undefined;
-    const { kind, markId } = selectFloatingHead(state);
-    const shown = floating.kind === "create" ? floating.key : markId;
-    return createElement(Fragment, { key: `${kind}:${shown}` }, view);
+    return createElement(Fragment, { key: popupContentKey(state) }, view);
   }
 
   #hide(): void {
@@ -249,18 +222,4 @@ export class MarkPopupHost implements Disposable {
     this.#popup = null;
     popup?.hide();
   }
-}
-
-function openField(state: ReaderSurfaceState): string | null {
-  const { kind, markId, commenting, tagging } = selectFloatingHead(state);
-  if (!commenting && !tagging) return null;
-  return `${tagging ? "tags" : "comment"} of ${kind} ${markId}`;
-}
-
-function holdsField(state: ReaderSurfaceState): boolean {
-  const { floating } = state;
-  const { commenting, tagging } = selectFloatingHead(state);
-  return (
-    commenting || tagging || (floating.kind === "create" && hasWords(floating))
-  );
 }

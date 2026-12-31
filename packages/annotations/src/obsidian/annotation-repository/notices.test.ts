@@ -11,7 +11,6 @@ import {
 import type { RecordedNotice } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { NoticeAction } from "@zotlit/obsidian-kit/notice.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
-// @vitest-environment happy-dom
 import type {
   AccessPrompt,
   AnnotationAsking,
@@ -78,6 +77,7 @@ function seam(
 ) {
   return Effect.gen(function* () {
     const ran: string[] = [];
+    const spoken: string[] = [];
     let capability: EditingCapability = CLOSED;
     let mutation: QuestionState = { kind: "idle" };
     let toDecide = options.toDecide ?? [];
@@ -98,6 +98,10 @@ function seam(
         openEditingSettings: () => ran.push("open"),
         cardShown: () => options.cardShown ?? false,
         online: options.online ?? null,
+        liveRegion: () => ({
+          say: (text) => spoken.push(text),
+          [Symbol.dispose]: () => {},
+        }),
       }).pipe(
         Layer.provide(
           Layer.mergeAll(
@@ -158,6 +162,7 @@ function seam(
       notices: Context.get(context, CapabilityNotices),
       notifier,
       ran,
+      spoken,
       events,
       shown: () => notifier.notices.map(drawn),
       titles: () => notifier.notices.map((notice) => drawn(notice).title),
@@ -524,10 +529,11 @@ it.effect(
   "shows the words of a closed field that Zotero refused until Zotero has them",
   () =>
     Effect.gen(function* () {
-      const { notices, notifier, shown, nowUnsent } = yield* seam();
+      const { notices, notifier, shown, spoken, nowUnsent } = yield* seam();
       yield* notices.tellClosedEdit(ANNOTATION, { kind: "saved" });
       yield* notices.tellClosedEdit(ANNOTATION, closedAs(WAITING));
       expect(shown()).toEqual([]);
+      expect(spoken).toHaveLength(2);
 
       yield* notices.tellClosedEdit(ANNOTATION, closedAs(REFUSED));
       const [notice] = notifier.notices;
@@ -611,9 +617,8 @@ it.effect(
         unsent: READ_ONLY,
       });
 
-      const copied = vi
-        .spyOn(navigator.clipboard, "writeText")
-        .mockResolvedValue();
+      const copied = vi.fn(async () => {});
+      vi.stubGlobal("navigator", { clipboard: { writeText: copied } });
       expect(notifier.notices).toHaveLength(1);
       press(notifier.notices[0]!);
       expect(copied).toHaveBeenCalledExactlyOnceWith(WORDS);

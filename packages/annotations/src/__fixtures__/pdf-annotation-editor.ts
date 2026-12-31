@@ -212,12 +212,16 @@ export function pageView(
   return {
     div: createDiv(),
     viewport: viewport({ scale: 1.5 }),
-    pdfPage: {
-      view: [0, 0, 612, 792],
-      getTextContent: vi.fn(async () => content),
-    },
+    pdfPage: pdfPage(content),
   };
 }
+
+export const pdfPage = (
+  content: FakeTextContent = GLYPH_CONTENT,
+): FakePageView["pdfPage"] => ({
+  view: [0, 0, 612, 792],
+  getTextContent: vi.fn(async () => content),
+});
 
 /** Pointer events go to the element with the capture, also after a repaint removes the touched one. */
 function pointerTarget(
@@ -281,7 +285,7 @@ export function finger(
 }
 
 export function readerDocument(
-  page: FakePageView,
+  page: Pick<FakePageView, "pdfPage">,
   { bytes = new Uint8Array([37, 80, 68, 70]) }: { bytes?: Uint8Array } = {},
 ) {
   let live = true;

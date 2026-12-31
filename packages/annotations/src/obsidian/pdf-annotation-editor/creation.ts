@@ -126,6 +126,7 @@ import {
   applyTransform,
   edgeGlyph,
   layerPosition,
+  pageContentBox,
   pagePointOf,
   selectionDistance,
   selectionPagesOf,
@@ -135,7 +136,6 @@ import {
 import type { SelectOptions } from "./selection.ts";
 import {
   anchorInView,
-  pageContentBox,
   pdfPointAt,
   selectionCollapsed,
   capturePress,
