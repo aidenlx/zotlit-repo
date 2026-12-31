@@ -52,7 +52,12 @@ import {
 } from "./expression-vocabulary.ts";
 import type { SectionDrafts } from "./filter-drafts.ts";
 import { FilterDrafts } from "./filter-drafts.ts";
-import { savedView, shownFile, useQueryViewState } from "./model.ts";
+import {
+  savedView,
+  savedViewId,
+  shownFile,
+  useQueryViewState,
+} from "./model.ts";
 import { propertyIcon } from "./property-icon.ts";
 import type { LiteratureNotes, VaultPropertyType } from "./table-notes.ts";
 import { useVaultPropertyNames, useVaultVersion } from "./vault-cell.tsx";
@@ -395,6 +400,7 @@ export function FilterPanel({
 }) {
   const file = useQueryViewState(view, shownFile);
   const saved = useQueryViewState(view, savedView);
+  const savedId = useQueryViewState(view, savedViewId);
   const filterIssue = useQueryViewState(
     view,
     (s) => s.failure?.filterIssue ?? null,
@@ -414,10 +420,10 @@ export function FilterPanel({
     reading,
     vaultNames: names,
   });
-  if (!file || !saved) return null;
+  if (!file || !saved || savedId === null) return null;
   return (
     <FilterEditor
-      key={saved.name}
+      key={savedId}
       run={view.run}
       dataset={saved.from ?? "annotations"}
       allViewsDataset={allViewsDataset(file)}
@@ -430,7 +436,7 @@ export function FilterPanel({
       vaultType={(name) => literatureNotes.propertyType(name)}
       expressions={expressions}
       searchWords={searchHasWord(saved.search)}
-      drafts={drafts.of(saved.name)}
+      drafts={drafts.of(savedId)}
       onChange={(section, next) => view.document.setFilters(section, next)}
     />
   );

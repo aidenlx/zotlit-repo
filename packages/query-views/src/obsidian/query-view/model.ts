@@ -23,6 +23,7 @@ import { canEnter, isUnsaved } from "#core/query-view/typed-search.ts";
 export const INITIAL_QUERY_STATE: QueryViewState = {
   file: null,
   saved: null,
+  savedId: null,
   typed: null,
   problems: [],
   textWarnings: [],
@@ -123,6 +124,7 @@ export function queryStateHandle(
 
 export const shownFile = (s: QueryViewState) => s.file;
 export const savedView = (s: QueryViewState) => s.saved;
+export const savedViewId = (s: QueryViewState) => s.savedId;
 export const shownView = (s: QueryViewState) =>
   s.saved && (s.typed?.view ?? s.saved);
 export const phaseOf = (s: QueryViewState) => s.phase;

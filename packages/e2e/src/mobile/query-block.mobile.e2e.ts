@@ -252,6 +252,45 @@ async function closeDisplay(): Promise<void> {
   await untilDisplayPage(null);
 }
 
+const viewListRows = () =>
+  inObsidian(
+    () =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '.zt-sheet:not([data-detent="closed"]) [data-query-view-configure]',
+        ),
+      ).filter((el) => el.checkVisibility()).length,
+    undefined,
+  );
+
+const untilViewList = (open: boolean) =>
+  waitForDevice(viewListRows, {
+    ready: (rows) => rows > 0 === open,
+    what: `the list of the views to ${open ? "open" : "close"}`,
+  });
+
+async function appendToViewName(view: string, text: string): Promise<void> {
+  await tapOn("[data-query-view-menu]");
+  await untilViewList(true);
+  await settled();
+  await tapOn(`[data-query-view-configure="${view}"]`);
+  await untilViewList(false);
+  await settled();
+  await tapOn("[data-query-view-name]");
+  await adb(["shell", "input", "keyevent", "KEYCODE_MOVE_END"]);
+  await adb(["shell", "input", "text", text]);
+  await tapOn("[data-sheet-back]");
+  await waitForDevice(noteText, {
+    ready: (note) => note.includes(`    name: ${view}${text}\n`),
+    what: "the new name of the view in the note",
+  });
+  await untilViewList(true);
+  await settled();
+  await back();
+  await untilViewList(false);
+  await settled();
+}
+
 const CONDITION_FIELD =
   '[data-filter-section="view"] [data-part="predicate"] [role="combobox"]';
 
@@ -499,7 +538,7 @@ describe("A Query Block on Android", () => {
     expect(cards).toEqual([ANNOTATION]);
   }, 300_000);
 
-  it("sorts and filters a block through Display, keeps a condition with no value while the sheet is closed and the phone turns to its side, shows the value field above the keyboard there, adds two tags with Enter, closes from a tap above the sheet, and saves each condition in the note", async ({
+  it("sorts and filters a block through Display, keeps a condition with no value while the sheet is closed, the view gets a new name and the phone turns to its side, shows the value field above the keyboard there, adds two tags with Enter, closes from a tap above the sheet, and saves each condition in the note", async ({
     onTestFailed,
   }) => {
     onTestFailed(failed("display"));
@@ -529,6 +568,7 @@ describe("A Query Block on Android", () => {
     await tapOn(CONDITION_FIELD);
     await pickOption("year");
     await closeDisplay();
+    await appendToViewName("Papers", "Read");
     const upright = await windowWidth();
     await adb([
       "shell",

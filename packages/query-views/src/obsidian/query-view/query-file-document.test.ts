@@ -182,6 +182,55 @@ describe("the view on screen", () => {
   });
 });
 
+describe("the id of a view", () => {
+  const idOf = (document: QueryFileDocument, name: string) => {
+    document.selectView(name);
+    return document.viewId;
+  };
+  const idsOf = ({ document, names }: ReturnType<typeof open>) =>
+    Object.fromEntries(names().map((name) => [name, idOf(document, name)]));
+
+  it("stays with the view through a rename, a move, a new view, a copy and a deleted view", () => {
+    const opened = open(FILE);
+    const { document } = opened;
+    const { Yellow, Everything, Blue } = idsOf(opened);
+    expect(new Set([Yellow, Everything, Blue]).size).toBe(3);
+    document.renameView(0, "Gold");
+    document.moveView(0, 2);
+    document.addView("View");
+    document.duplicateView(0);
+    document.deleteView(2);
+    const after = idsOf(opened);
+    expect(after).toMatchObject({ Everything, Gold: Yellow });
+    expect(Object.keys(after)).toHaveLength(4);
+    expect(new Set(Object.values(after)).size).toBe(4);
+  });
+
+  it.each([
+    [
+      "a rename",
+      (document: QueryFileDocument) => document.renameView(0, "Gold"),
+    ],
+    ["a delete", (document: QueryFileDocument) => document.deleteView(0)],
+  ])("is new for a view that takes a name that %s made free", (_, free) => {
+    const opened = open(FILE);
+    const before = Object.values(idsOf(opened));
+    free(opened.document);
+    opened.document.addView("Yellow");
+    expect(before).not.toContain(idOf(opened.document, "Yellow"));
+  });
+
+  it("stays with the name of the view when the text changes outside", () => {
+    const opened = open(FILE);
+    const { Everything, Blue } = idsOf(opened);
+    const peer = open(FILE);
+    peer.document.deleteView(0);
+    peer.document.moveView(1, 0);
+    opened.document.setText(peer.document.text!);
+    expect(idsOf(opened)).toEqual({ Blue, Everything });
+  });
+});
+
 describe("the view on screen of a file whose views have no name", () => {
   it("follows a moved view and keeps it on screen through later edits", () => {
     const { document, limits } = open(UNNAMED);

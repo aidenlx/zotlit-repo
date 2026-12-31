@@ -42,11 +42,15 @@ export interface EditTiming {
   typed?: boolean;
 }
 
+export type ViewId = number;
+
 export class QueryFileDocument {
   readonly #host: DocumentHost;
   readonly #events: DocumentEvents;
   #text: string | null = null;
   #file: QueryFile | null = null;
+  #ids: readonly ViewId[] = [];
+  #nextId: ViewId = 0;
   #wanted: string | null = null;
   #shown = -1;
   #cleared = false;
@@ -66,6 +70,10 @@ export class QueryFileDocument {
 
   get view(): QueryFileView | null {
     return this.#file?.views[this.#shown] ?? null;
+  }
+
+  get viewId(): ViewId | null {
+    return this.view && this.#ids[this.#shown]!;
   }
 
   get wanted(): string | null {
@@ -97,8 +105,21 @@ export class QueryFileDocument {
     const { text } = this.#host.text;
     if (this.#cleared || text === null || text === this.#text) return;
     this.#text = text;
-    this.#file = parseQueryFile(text);
+    const file = parseQueryFile(text);
+    this.#ids = this.#idsByName(file);
+    this.#file = file;
     this.#choose({ fromOutside: true });
+  }
+
+  #idsByName(next: QueryFile): ViewId[] {
+    const before = (this.#file?.views ?? []).map(({ name }, at) => ({
+      name,
+      id: this.#ids[at]!,
+    }));
+    return next.views.map(({ name }) => {
+      const at = before.findIndex((view) => view.name === name);
+      return at < 0 ? this.#nextId++ : before.splice(at, 1)[0]!.id;
+    });
   }
 
   selectView(name: string | null): void {
@@ -199,7 +220,9 @@ export class QueryFileDocument {
     const { file } = this.takeLatest();
     if (!file) return base;
     const edit = edits.addView(file, base, this.view?.from ?? "annotations");
-    this.#commit(edit.file, file.views.length);
+    this.#commit(edit.file, file.views.length, {
+      ids: [...this.#ids, this.#nextId++],
+    });
     return edit.name;
   }
 
@@ -215,7 +238,9 @@ export class QueryFileDocument {
   duplicateView(index: number): void {
     const { file } = this.takeLatest();
     if (!file) return;
-    this.#commit(edits.duplicateView(file, index).file, index + 1);
+    this.#commit(edits.duplicateView(file, index).file, index + 1, {
+      ids: this.#ids.toSpliced(index + 1, 0, this.#nextId++),
+    });
   }
 
   deleteView(index: number): void {
@@ -229,6 +254,7 @@ export class QueryFileDocument {
         : shown > index
           ? shown - 1
           : shown,
+      { ids: this.#ids.toSpliced(index, 1) },
     );
   }
 
@@ -245,6 +271,7 @@ export class QueryFileDocument {
           : from > shown && to <= shown
             ? shown + 1
             : shown,
+      { ids: this.#ids.toSpliced(from, 1).toSpliced(to, 0, this.#ids[from]!) },
     );
   }
 
@@ -273,13 +300,18 @@ export class QueryFileDocument {
   #commit(
     next: QueryFile,
     place: number,
-    { typed, renamed = false }: EditTiming & { renamed?: boolean } = {},
+    {
+      typed,
+      renamed = false,
+      ids = this.#ids,
+    }: EditTiming & { renamed?: boolean; ids?: readonly ViewId[] } = {},
   ): void {
     const text = serializeQueryFile(next);
     const before = this.view?.name ?? null;
     const file = parseQueryFile(text);
     this.#text = text;
     this.#file = file;
+    this.#ids = ids;
     const view = file.views[place];
     if (view) {
       if (placeOf(file, this.#wanted, place) !== place)

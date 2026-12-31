@@ -2784,6 +2784,41 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { filterLabel: run.m.workbench_filter_value(), value },
       );
+    const renameShownView = async (from: string, to: string) =>
+      obRun(
+        run.vaultId,
+        async ({ app, page: pageHelpers }, { from, to }) => {
+          const { press, until } = pageHelpers;
+          const { contentEl } = app.workspace.getMostRecentLeaf()!
+            .view as import("obsidian").ItemView;
+          await pageHelpers.closeToolbarPopover(contentEl, "filter");
+          const menu = contentEl.querySelector<HTMLElement>(
+            "[data-query-view-menu]",
+          )!;
+          const inList = <E extends HTMLElement>(selector: string) =>
+            contentEl.doc.querySelector<E>(
+              `[data-query-view-list] ${selector}`,
+            );
+          press(menu, "View menu");
+          press(
+            await until(`Configure ${from}`, () =>
+              inList(`[data-query-view-configure="${from}"]`),
+            ),
+            `Configure ${from}`,
+          );
+          const name = await until("the view name", () =>
+            inList<HTMLInputElement>("[data-query-view-name]"),
+          );
+          name.value = to;
+          name.dispatchEvent(new Event("input", { bubbles: true }));
+          name.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+          );
+          await until(`${to} shows`, () => menu.textContent === to);
+          press(inList("[data-chooser-page-close]"), "Close");
+        },
+        { from, to },
+      );
     await chooseKind("comment");
     await switchTo("Others");
     await chooseKind("text");
@@ -2793,6 +2828,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       tab.text.includes('comment.icontains("unfinished in Figures")'),
     );
     await switchTo("Others");
+    await renameShownView("Others", "Renamed");
     await typeValue("unfinished in Others");
     const finished = await tabWhen((tab) =>
       tab.text.includes("unfinished in Others"),
@@ -2801,10 +2837,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       finished.text
         .split("  - type: ")
         .slice(1)
-        .map((view) => /(?<=^ {8}- ).+$/m.exec(view)?.[0]),
+        .map((view) => [
+          /(?<=^ {4}name: ).+$/m.exec(view)?.[0],
+          /(?<=^ {8}- ).+$/m.exec(view)?.[0],
+        ]),
     ).toEqual([
-      'comment.icontains("unfinished in Figures")',
-      'text.icontains("unfinished in Others")',
+      ["Figures", 'comment.icontains("unfinished in Figures")'],
+      ["Renamed", 'text.icontains("unfinished in Others")'],
     ]);
   }, 180000);
 
