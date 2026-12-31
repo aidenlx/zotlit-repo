@@ -37,7 +37,10 @@ import { redPng } from "#__fixtures__/excerpt-image/png.ts";
 import { effectImageResolver } from "#__fixtures__/excerpt-image/service.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { PNG_FORMAT } from "#core/excerpt-image/format.ts";
-import { ExcerptPreparation } from "#obsidian/excerpt-image/preparation.ts";
+import {
+  ExcerptPreparation,
+  renderUntilNoDrafts,
+} from "#obsidian/excerpt-image/preparation.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
 const SEED = `
@@ -235,7 +238,7 @@ it.effect("reads every database input before it reads the previous note", () =>
       settings,
       previousNote,
     });
-    prepared.annotationImageLink(annotation);
+    prepared.annotationImageLink(annotation)!();
 
     yield* prepared.prepare;
 
@@ -284,7 +287,7 @@ it.effect(
         settings,
         previousNote,
       });
-      prepared.annotationImageLink(annotation);
+      prepared.annotationImageLink(annotation)!();
 
       const error = yield* Effect.flip(prepared.prepare);
 
@@ -313,7 +316,7 @@ it.effect(
         notePath: "Note.md",
         settings,
       });
-      prepared.annotationImageLink(annotation);
+      prepared.annotationImageLink(annotation)!();
       const write = yield* prepared.prepare.pipe(
         Effect.forkChild({ startImmediately: true }),
       );
@@ -347,29 +350,30 @@ it.effect(
         lock: null,
         position: { kind: "pdf-rects", pageIndex: 0, rects: [[0, 0, 10, 10]] },
       };
-      const insert = yield* preparation
-        .forCard({
+      const card = yield* preparation.forCard({
+        annotation,
+        request: {
           annotation,
-          request: {
-            annotation,
-            source: {
-              kind: "zotero-db",
-              database: { userID: 1, localUserKey: "LOCAL", serverID: "S" },
-              libraryID: 1,
-              libraryRevision: 1,
-            },
-            sourceScope: "/zotero",
-            attachmentKey: "RGRPDF24",
+          source: {
+            kind: "zotero-db",
+            database: { userID: 1, localUserKey: "LOCAL", serverID: "S" },
             libraryID: 1,
-            pdfPath: "/zotero/storage/RGRPDF24/paper.pdf",
-            zoteroPngPath: null,
+            libraryRevision: 1,
           },
-          settings,
-          notePath: "Note.md",
-          sourceLink: "[Zotero](zotero://open)",
-          valid: Effect.succeed(true),
-        })
-        .pipe(Effect.forkChild({ startImmediately: true }));
+          sourceScope: "/zotero",
+          attachmentKey: "RGRPDF24",
+          libraryID: 1,
+          pdfPath: "/zotero/storage/RGRPDF24/paper.pdf",
+          zoteroPngPath: null,
+        },
+        settings,
+        notePath: "Note.md",
+        sourceLink: "[Zotero](zotero://open)",
+        valid: Effect.succeed(true),
+      });
+      const insert = yield* card.prepare.pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
       const signal = yield* Effect.promise(() => pending.started);
 
       yield* Fiber.interrupt(insert);
@@ -397,7 +401,7 @@ it.effect(
         notePath: "Note.md",
         settings,
       });
-      prepared.annotationImageLink(annotation);
+      prepared.annotationImageLink(annotation)!();
 
       const exit = yield* Effect.exit(prepared.prepare);
 
@@ -465,8 +469,11 @@ const updateNote = Effect.fnUntraced(function* (options: {
     previousNote,
   });
   const link = prepared.annotationImageLink(annotation)!;
-  yield* prepared.prepare;
-  return { text: `!${link()}`, summary: prepared.summary() };
+  const updated = yield* renderUntilNoDrafts(
+    prepared,
+    Effect.sync(() => `!${link()}`),
+  );
+  return { text: updated, summary: prepared.summary() };
 });
 
 it.effect(

@@ -276,7 +276,6 @@ it.effect(
         readFile(join(f.vaultRoot, "Images", asset!)),
       );
       expect(file).toEqual(bluePng);
-      expect(f.renderAnnotation).toHaveBeenCalledTimes(2);
       expect(f.reports.map((report) => report.at(-1))).toEqual([
         { zotero: 0, unchecked: 1, unavailable: 0 },
         { zotero: 0, unchecked: 1, unavailable: 0 },

@@ -5,7 +5,10 @@ import type {
   AnnotationSource,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
-import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import {
+  ExcerptPreparation,
+  renderUntilNoDrafts,
+} from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import {
   annotationAttachmentFrom,
   excerptInputs,
@@ -82,10 +85,9 @@ export const prepareAnnotationInsert = Effect.fn(
     attachmentImport: { decide: unusedImport, resolveLink: unusedImport },
     annotationImageLink: () => null,
   });
-  const { parentItem, tplAttachment } = buildAnnotationParents(
-    inputs.sources,
-    resolvers,
-  ).get(attachment.itemID)!;
+  const buildParent = () =>
+    buildAnnotationParents(inputs.sources, resolvers).get(attachment.itemID)!;
+  const { parentItem } = buildParent();
   const [file] = parentItem
     ? yield* (yield* NoteIndex).getNotesByItemKey(parentItem.indexedKey)
     : [];
@@ -116,19 +118,28 @@ export const prepareAnnotationInsert = Effect.fn(
   });
   if (!(yield* valid)) return null;
   const templates = yield* syncTemplate;
-  const data = annotationInsertData({
-    annotation: a,
-    key: key.key,
-    libraryID: attachment.libraryID,
-    page,
-    imgLink: prepared.helper,
-    fileLink,
-    backlink,
-    parent: { parentItem, tplAttachment },
-    citation: () => annotationCitation(parentItem, a.pageLabel, templates),
-  });
-  const text = yield* (yield* Template).renderProfileAnnotation(data, {
-    profile: profile.profile,
-  });
+  const template = yield* Template;
+  const text = yield* renderUntilNoDrafts(
+    prepared,
+    Effect.suspend(() => {
+      const parent = buildParent();
+      const data = annotationInsertData({
+        annotation: a,
+        key: key.key,
+        libraryID: attachment.libraryID,
+        page,
+        imgLink: prepared.helper,
+        fileLink,
+        backlink,
+        parent,
+        citation: () =>
+          annotationCitation(parent.parentItem, a.pageLabel, templates),
+      });
+      return template.renderProfileAnnotation(data, {
+        profile: profile.profile,
+      });
+    }),
+  );
+  if (!(yield* valid)) return null;
   return { text, summary: prepared.summary() } satisfies AnnotationInsert;
 }, Effect.scoped);

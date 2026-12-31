@@ -48,7 +48,7 @@ export function annotationAction(
     Layer.mock(PluginSettings, { current: Effect.succeed(defaults) }),
     Layer.mock(NoteIndex, { getNotesByItemKey: () => Effect.succeed([]) }),
     Layer.mock(Profile, { profileOf: (file) => Effect.sync(() => profileReader().profileOf(file)) }),
-    Layer.mock(ExcerptPreparation, { forCard: () => Effect.succeed({ helper: null, summary: () => summary }) }),
+    Layer.mock(ExcerptPreparation, { forCard: () => Effect.succeed({ helper: null, hasDraft: () => false, prepare: Effect.void, summary: () => summary }) }),
     Layer.mock(Template, {
       ...templatesReady(),
       renderProfileAnnotation: () => render.pipe(Effect.map((result) => { summary = result.summary; return result.text; })),

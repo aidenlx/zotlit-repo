@@ -1,6 +1,7 @@
 import type {
   ExcerptMarkdownLink,
   MaterializedExcerpt,
+  NoteExcerpt,
 } from "#obsidian/excerpt-image/note-excerpts.ts";
 import type {
   CardExcerptOptions,
@@ -97,8 +98,14 @@ export const layerExcerptPreparation = Layer.effect(
         );
       }, Effect.provideContext(context)),
       forCard: Effect.fn("ExcerptPreparation.forCard")((options) =>
-        imageOfCard(gate, markdownLinkFrom(options.notePath), options).pipe(
-          Effect.provideContext(context),
+        Effect.sync(() =>
+          cardExcerpt(markdownLinkFrom(options.notePath), {
+            materialize: materializeCard(gate, options).pipe(
+              Effect.provideContext(context),
+            ),
+            sourceLink: options.sourceLink,
+            image: annotationHasCacheImage(options.annotation.type),
+          }),
         ),
       ),
     });
@@ -116,10 +123,11 @@ function imagesOfNote(
     effect: Effect.Effect<A, E, ExcerptPreparationServices>,
   ) => Effect.Effect<A, E>,
 ): PreparedExcerpts {
-  const { candidates, ...excerpts } = noteExcerpts(deps.markdownLink);
-  const prepare = Effect.gen(function* () {
+  const prepareImages = Effect.fnUntraced(function* (
+    candidates: readonly NoteExcerpt[],
+  ) {
     const keysByLibrary = Map.groupBy(
-      candidates.values(),
+      candidates,
       ({ annotation }) => annotation.libraryID,
     );
     const [database, libraries, attachmentLists] = yield* Effect.all(
@@ -152,7 +160,7 @@ function imagesOfNote(
       yield* Effect.logDebug(
         "No new excerpt images: the online library has no files on this computer",
       );
-    for (const candidate of candidates.values()) {
+    for (const candidate of candidates) {
       const a = candidate.annotation;
       yield* Effect.gen(function* () {
         const attachment = attachments.get(a.parentItemID);
@@ -244,44 +252,34 @@ function imagesOfNote(
           Effect.void,
         ),
       );
-  }).pipe(Effect.scoped, provide);
-  return { ...excerpts, prepare };
+  }, Effect.scoped);
+  return noteExcerpts(deps.markdownLink, (images) =>
+    provide(prepareImages(images)),
+  );
 }
 
-const imageOfCard = Effect.fnUntraced(function* (
+const materializeCard = Effect.fnUntraced(function* (
   gate: PublicationGate,
-  markdownLink: ExcerptMarkdownLink,
-  options: CardExcerptOptions,
+  { annotation, request, settings, notePath, valid }: CardExcerptOptions,
 ) {
-  const { annotation, request, settings } = options;
   let result: MaterializedExcerpt = {
     kind: "unavailable",
     reason: settings["attachment.import"] ? "source" : "disabled",
   };
-  const image = annotationHasCacheImage(annotation.type);
-  if (
-    image &&
-    request &&
-    settings["attachment.import"] &&
-    (yield* options.valid)
-  ) {
+  if (request && settings["attachment.import"] && (yield* valid)) {
     const images = yield* ExcerptImageService;
     yield* Effect.gen(function* () {
       const outcome = yield* images.resolve(request);
-      if (yield* options.valid)
+      if (yield* valid)
         result = yield* materializeExcerpt({
           gate,
-          notePath: options.notePath,
+          notePath,
           settings,
           request,
           outcome,
-          valid: options.valid,
+          valid,
         });
     }).pipe(skipLogged("Captured excerpt preparation failed", annotation.key));
   }
-  return cardExcerpt(markdownLink, {
-    result,
-    sourceLink: options.sourceLink,
-    image,
-  });
+  return result;
 });

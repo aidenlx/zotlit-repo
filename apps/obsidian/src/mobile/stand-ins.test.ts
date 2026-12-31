@@ -3,7 +3,10 @@ import type { Context } from "effect";
 import { Effect, Layer, Option, Stream } from "effect";
 // @vitest-environment happy-dom
 
-import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import {
+  ExcerptPreparation,
+  renderUntilNoDrafts,
+} from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import type { ExcerptPreparationReads } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import type { Annotation } from "@zotlit/db";
 import { emptyStates } from "@zotlit/library-view/obsidian/library/empty-state.ts";
@@ -215,8 +218,11 @@ it.effect(
           pageLabel: "3",
         }),
       );
-      yield* excerpts.prepare;
-      expect(link?.()).toContain(
+      const text = yield* renderUntilNoDrafts(
+        excerpts,
+        Effect.sync(() => link?.()),
+      );
+      expect(text).toContain(
         annotationOpenUri({
           attachmentKey: "RGRPDF24",
           annotationKey: "FDRFQ7C2",

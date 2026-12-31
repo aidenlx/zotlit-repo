@@ -71,6 +71,7 @@ export interface NoteFeatureSources extends Omit<
 
 const noExcerpts = (): PreparedExcerpts => ({
   annotationImageLink: () => null,
+  hasDraft: () => false,
   prepare: Effect.void,
   summary: () => ({ zotero: 0, unchecked: 0, unavailable: 0 }),
 });

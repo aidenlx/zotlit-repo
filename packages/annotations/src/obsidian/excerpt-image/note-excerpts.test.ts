@@ -13,7 +13,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import { layerExcerptsWithoutFiles } from "./note-excerpts.ts";
 import type { ExcerptPreparationReads } from "./preparation.ts";
-import { ExcerptPreparation } from "./preparation.ts";
+import { ExcerptPreparation, renderUntilNoDrafts } from "./preparation.ts";
 
 import { defaults } from "#__fixtures__/settings.ts";
 
@@ -82,14 +82,15 @@ const prepareUpdate = Effect.fnUntraced(function* (
       settings: defaults,
       previousNote,
     });
-    const links = annotationKeys.map((key) =>
-      excerpts.annotationImageLink(imageAnnotation(key))!,
+    const links = yield* renderUntilNoDrafts(
+      excerpts,
+      Effect.sync(() =>
+        annotationKeys.map((key) =>
+          excerpts.annotationImageLink(imageAnnotation(key))!(),
+        ),
+      ),
     );
-    yield* excerpts.prepare;
-    return {
-      links: links.map((link) => link()),
-      summary: excerpts.summary(),
-    };
+    return { links, summary: excerpts.summary() };
   }).pipe(Effect.provide(layerExcerptsWithoutFiles.pipe(Layer.provide(host))));
 });
 
@@ -177,4 +178,24 @@ it.effect(
       expect(summary).toEqual({ zotero: 0, unchecked: 0, unavailable: 2 });
     });
   },
+);
+
+it.effect(
+  "renders again when the template fails on a link whose image is not ready",
+  () =>
+    Effect.gen(function* () {
+      let ready = false;
+      const text = yield* renderUntilNoDrafts(
+        {
+          hasDraft: () => !ready,
+          prepare: Effect.sync(() => {
+            ready = true;
+          }),
+        },
+        Effect.suspend(() =>
+          ready ? Effect.succeed("![[image.webp]]") : Effect.fail("no image"),
+        ),
+      );
+      expect(text).toBe("![[image.webp]]");
+    }),
 );
