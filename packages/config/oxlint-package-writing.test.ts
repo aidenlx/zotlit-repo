@@ -385,3 +385,36 @@ tester.run(
     ],
   },
 );
+
+const readsLanguage =
+  'import { moment } from "obsidian";\nmoment.locale(localStorage.getItem("language"));';
+const languageEdit = {
+  desc: 'Replace with `getLanguage()` from "obsidian", which returns "en" rather than null when no language is set (needs Obsidian 1.8.7 or later).',
+  output:
+    'import { moment, getLanguage } from "obsidian";\nmoment.locale(getLanguage());',
+};
+tester.run(
+  "the suggested edit of prefer-get-language",
+  rules.get("obsidianmd/prefer-get-language")!,
+  {
+    valid: [],
+    invalid: [
+      { name: "a plugin package", suggestions: [languageEdit] },
+      {
+        name: "the plugin code of the reader",
+        settings: reader,
+        filename: join(root, "packages/pdf-reader/src/obsidian/view.ts"),
+        suggestions: [languageEdit],
+      },
+      {
+        name: "the reader core, which refuses the import",
+        settings: reader,
+        filename: join(root, "packages/pdf-reader/src/core/view.ts"),
+      },
+    ].map(({ suggestions, ...each }) => ({
+      ...each,
+      code: readsLanguage,
+      errors: [{ messageId: "localStorageLanguage", suggestions }],
+    })),
+  },
+);

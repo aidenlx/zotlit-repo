@@ -23,6 +23,7 @@ export type HostWriting = PackageWriting & {
   readonly insteadOfNoticeMock: string;
   readonly insteadOfConfigFolder: string;
   readonly insteadOfDetectedLanguage: string;
+  readonly languageEdit?: string;
   readonly insteadOfTextInputSuggest: string;
 };
 
@@ -63,6 +64,8 @@ const pluginWriting: HostWriting = {
     "Move the module behind the Notifier and observe its notices with testNotifier() from @zotlit/obsidian-kit/__fixtures__/notifier.ts",
   insteadOfConfigFolder: "Use `Vault#configDir` to get the current value",
   insteadOfDetectedLanguage: "Use Obsidian's 'getLanguage()'",
+  languageEdit:
+    'Replace with `getLanguage()` from "obsidian", which returns "en" rather than null when no language is set',
   insteadOfTextInputSuggest:
     "Please use the built-in `AbstractInputSuggest` API instead",
 };
