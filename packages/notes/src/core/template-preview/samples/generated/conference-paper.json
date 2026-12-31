@@ -111,6 +111,11 @@
             "contentType": "application/pdf",
             "linkMode": "imported_file",
             "backlink": "zotero://open/library/items/CNPDF26A",
+            "readerLink": {
+              "$helper": "readerLink",
+              "signature": "(alias?: string) => string | null",
+              "value": "[research-interfaces.pdf](obsidian://zotlit/open-in-reader?attachment-key=CNPDF26A)"
+            },
             "filePath": null,
             "fileLink": {
               "$helper": "fileLink",
@@ -153,6 +158,11 @@
             "contentType": "application/pdf",
             "linkMode": "linked_file",
             "backlink": "zotero://open/library/items/CNPVLT26",
+            "readerLink": {
+              "$helper": "readerLink",
+              "signature": "(alias?: string) => string | null",
+              "value": "[research-interfaces.pdf](obsidian://zotlit/open-in-reader?attachment-key=CNPVLT26)"
+            },
             "filePath": null,
             "fileLink": {
               "$helper": "fileLink",
@@ -170,6 +180,11 @@
           "contentType": "application/pdf",
           "linkMode": "imported_file",
           "backlink": "zotero://open/library/items/CNPDF26A",
+          "readerLink": {
+            "$helper": "readerLink",
+            "signature": "(alias?: string) => string | null",
+            "value": "[research-interfaces.pdf](obsidian://zotlit/open-in-reader?attachment-key=CNPDF26A)"
+          },
           "filePath": null,
           "fileLink": {
             "$helper": "fileLink",
@@ -184,6 +199,11 @@
           "contentType": "application/pdf",
           "linkMode": "linked_file",
           "backlink": "zotero://open/library/items/CNPVLT26",
+          "readerLink": {
+            "$helper": "readerLink",
+            "signature": "(alias?: string) => string | null",
+            "value": "[research-interfaces.pdf](obsidian://zotlit/open-in-reader?attachment-key=CNPVLT26)"
+          },
           "filePath": null,
           "fileLink": {
             "$helper": "fileLink",
@@ -429,6 +449,11 @@
           "contentType": "application/pdf",
           "linkMode": "imported_file",
           "backlink": "zotero://open/library/items/CNPDF26A",
+          "readerLink": {
+            "$helper": "readerLink",
+            "signature": "(alias?: string) => string | null",
+            "value": "[research-interfaces.pdf](obsidian://zotlit/open-in-reader?attachment-key=CNPDF26A)"
+          },
           "filePath": null,
           "fileLink": {
             "$helper": "fileLink",
@@ -552,6 +577,11 @@
           "contentType": "application/pdf",
           "linkMode": "linked_file",
           "backlink": "zotero://open/library/items/CNPVLT26",
+          "readerLink": {
+            "$helper": "readerLink",
+            "signature": "(alias?: string) => string | null",
+            "value": "[research-interfaces.pdf](obsidian://zotlit/open-in-reader?attachment-key=CNPVLT26)"
+          },
           "filePath": null,
           "fileLink": {
             "$helper": "fileLink",
@@ -1077,5 +1107,5 @@
       ]
     ]
   },
-  "revision": "ae13f0e4f1032993da4d101573584c23b8107108475f3898784bacb493ca7dc0"
+  "revision": "5e723e8557e08cec83a28654623c51697d5a159bd10932ebe7ad02a416d4def4"
 }

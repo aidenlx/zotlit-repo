@@ -1,5 +1,7 @@
 import type { Attachment, AttachmentPath } from "#lib/zt-attach.ts";
 
+import { readerUri } from "@zotlit/protocol";
+import { escapeLinkText } from "@zotlit/shared/passage-label";
 import { attachmentOpenUri } from "@zotlit/zotero-types/uri";
 
 import { emptyToNull } from "./normalize.ts";
@@ -42,23 +44,40 @@ export interface TemplateAttachment {
    * @ztFilter file_link
    */
   fileLink: FallibleTemplateLink;
+  /**
+   * Markdown link that opens this attachment: a PDF in ZotLit Reader on any
+   * device that syncs the library, any other file in Zotero on a computer.
+   * The link is the same on every device. In Liquid it renders on plain access
+   * (`{{ a.readerLink }}`); pipe the attachment itself through the
+   * `reader_link` filter to override the display text. In Eta call it —
+   * `<%= a.readerLink() %>` — passing `alias` to override the display text
+   * (defaults to the filename). `null` when {@link filename} is.
+   *
+   * @ztFilter reader_link
+   */
+  readerLink: (alias?: string) => string | null;
 }
 
 export function attachmentToTemplateData(
   attachment: Attachment,
 ): Omit<TemplateAttachment, "filePath" | "fileLink"> {
+  const filename = attachmentFilename(
+    parseAttachmentPath(attachment.path, attachment.linkMode, attachment.key),
+  );
   return {
     key: attachment.key,
     indexedKey: attachment.indexedKey,
-    filename: attachmentFilename(
-      parseAttachmentPath(attachment.path, attachment.linkMode, attachment.key),
-    ),
+    filename,
     contentType: emptyToNull(attachment.contentType),
     linkMode:
       attachment.linkMode == null
         ? "unknown"
         : linkModeToName(attachment.linkMode),
     backlink: attachmentOpenUri(attachment.key, attachment.groupID),
+    readerLink: (alias) =>
+      filename === null
+        ? null
+        : `[${alias ?? escapeLinkText(filename)}](${readerUri(attachment.key, attachment.groupID)})`,
   };
 }
 

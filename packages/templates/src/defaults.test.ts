@@ -144,7 +144,7 @@ describe("Liquid default templates via the facade", () => {
     expect(after).toContain("CUSTOM hi");
   });
 
-  it("drops attachments whose fileLink returns null from the attachments line", () => {
+  it("links each attachment that has a file by its reader link, and no file:// link", () => {
     const facade = new TemplateFacade({
       javascript: grantJavaScriptTemplates(),
     });
@@ -156,14 +156,23 @@ describe("Liquid default templates via the facade", () => {
       notes: [],
       annotations: [],
       attachments: [
-        { fileLink: () => "[paper.pdf](file:///paper.pdf)" },
-        { fileLink: () => null },
-        { fileLink: () => "[supp.pdf](file:///supp.pdf)" },
+        {
+          fileLink: () => "[paper.pdf](file:///paper.pdf)",
+          readerLink: () => "[paper.pdf](obsidian://paper)",
+        },
+        {
+          fileLink: (): string | null => null,
+          readerLink: (): string | null => null,
+        },
+        {
+          fileLink: (): string | null => null,
+          readerLink: () => "[supp.pdf](obsidian://supp)",
+        },
       ],
     });
 
     expect(rendered).toContain(
-      "[Zotero](zotero://x) [paper.pdf](file:///paper.pdf) [supp.pdf](file:///supp.pdf)",
+      "[Zotero](zotero://x) [paper.pdf](obsidian://paper) [supp.pdf](obsidian://supp)\n",
     );
   });
 });
@@ -260,8 +269,8 @@ describe("Liquid defaults match Eta defaults byte-for-byte", () => {
       title: "A Study of Templates",
       backlink: "zotero://select/library/items/ABCD1234",
       attachments: [
-        { fileLink: () => "[paper.pdf](file:///paper.pdf)" },
-        { fileLink: () => null },
+        { readerLink: () => "[paper.pdf](obsidian://paper)" },
+        { readerLink: () => null },
       ],
       notes: [{ noteLink: () => "[[Imported child note]]" }],
       annotations: [

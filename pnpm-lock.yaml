@@ -3170,6 +3170,9 @@ importers:
       '@zotlit/pristine-zotero':
         specifier: 'catalog:'
         version: https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz
+      '@zotlit/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../resource-pack

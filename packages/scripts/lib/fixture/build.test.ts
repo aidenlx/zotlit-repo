@@ -505,17 +505,13 @@ describe("the generated Zotero database", () => {
       "attachments",
       "rougier-2014.pdf",
     );
-    const note = await readFile(
-      join(
-        pairedLayout.vaultDir,
-        "literatures",
-        "rougierTenSimpleRules2014.md",
-      ),
+    const landingPage = await readFile(
+      join(pairedLayout.vaultDir, "mark-landing-test.md"),
       "utf-8",
     );
 
     expect(attachment.path).toBe(expectedPath);
-    expect(note).toContain(pathToFileURL(expectedPath).href);
+    expect(landingPage).toContain(pathToFileURL(expectedPath).href);
     await expect(
       stat(join(pairedLayout.vaultDir, "attachments", "rougier-2014.pdf")),
     ).resolves.toBeDefined();

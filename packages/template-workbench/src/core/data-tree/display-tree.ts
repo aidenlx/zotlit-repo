@@ -312,6 +312,7 @@ function describeSignature(
   label: string,
 ): string {
   if (LINK_HELPER_SIGNATURE_HINTS.has(label)) return "ƒ(alias?, subpath?)";
+  if (label === "readerLink") return "ƒ(alias?)";
   const n = fn.length;
   return n === 0 ? "ƒ()" : `ƒ(${Array(n).fill("·").join(", ")})`;
 }

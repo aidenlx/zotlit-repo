@@ -70,6 +70,10 @@ _Avoid_: online URL, web URL, url (that is the Item's own resource URL — see b
 An Obsidian link (`obsidian://zotlit/show-in-library?item-key=...`) that opens ZotLit's Library View on an Item. It names the Item by its Indexed Key, which every device that syncs the library shares, so a link written into a note opens the same Item on each of them. Exposed as `zt.librarylink` on the same surface as Weblink.
 _Avoid_: obsidian link, library URL
 
+**Reader Link**:
+An Obsidian link (`obsidian://zotlit/open-in-reader?attachment-key=...`) that opens an Attachment as an Open Target: a PDF in ZotLit Reader. It names the Attachment by its Indexed Key, and its display text is the file name, so its text is the same on every device. Exposed as the `readerLink` helper of an Attachment, and the built-in template writes one for each Attachment that has a file.
+_Avoid_: attachment link, obsidian link, PDF link
+
 **URL** _(field)_:
 An Item's own resource URL as recorded in Zotero's `url` field — the article's DOI landing page, the web page a snapshot was taken from, etc. Exposed as `zt.url`. Distinct from **Weblink**, which points at zotero.org rather than the source.
 

@@ -1,45 +1,21 @@
-import { Effect, Schema } from "effect";
-import type { ObsidianProtocolData } from "obsidian";
+import { Effect, Result } from "effect";
 
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
-import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { decodeProtocolQuery } from "@zotlit/plugin-services/obsidian/protocol/link.ts";
 import { showLinkOutcome } from "@zotlit/plugin-services/obsidian/protocol/notices.ts";
 import { LinkOutcome } from "@zotlit/plugin-services/obsidian/protocol/outcome.ts";
 import { linkHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { publicLinks } from "@zotlit/protocol";
 
-class ProtocolQueryInvalid extends Schema.TaggedError<
-  ProtocolQueryInvalid,
-  { readonly brand: unique symbol }
->()("ProtocolQueryInvalid", {
-  cause: Schema.Defect(),
-}) {}
-
-const handleShowInLibraryProtocol = Effect.fn(
-  "protocol.handleShowInLibraryProtocol",
-)(function* (
-  data: ObsidianProtocolData,
-  parse: typeof publicLinks.showInLibrary.query,
-) {
-  const query = yield* Effect.try({
-    try: () => parse(data),
-    catch: (cause) => ProtocolQueryInvalid.make({ cause }),
-  }).pipe(
-    Effect.catch((error) =>
-      Effect.logWarning("Invalid protocol query").pipe(
-        Effect.annotateLogs({ action: "show-in-library", error: error.cause }),
-        withLogCategory("protocol"),
-        Effect.as(null),
-      ),
-    ),
-  );
-  if (!query) return LinkOutcome.InvalidLink();
-  yield* (yield* ShowInLibrary).show(query.indexedKey);
-  return LinkOutcome.Opened();
-});
-
 export const showInLibraryLink = linkHandler(
   publicLinks.showInLibrary,
-  (data, parse) =>
-    handleShowInLibraryProtocol(data, parse).pipe(Effect.tap(showLinkOutcome)),
+  Effect.fn("protocol.handleShowInLibraryProtocol")(function* (data, parse) {
+    const query = yield* decodeProtocolQuery(data, {
+      action: "show-in-library",
+      parse,
+    });
+    if (Result.isFailure(query)) return query.failure;
+    yield* (yield* ShowInLibrary).show(query.success.indexedKey);
+    return LinkOutcome.Opened();
+  }, Effect.tap(showLinkOutcome)),
 );

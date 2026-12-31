@@ -26,7 +26,7 @@ frontmatter:
 ---
 # {{ zt.title }}
 
-[Zotero]({{ zt.backlink }}) {{ zt.attachments | map: "fileLink" | compact | join: " " }}
+[Zotero]({{ zt.backlink }}) {{ zt.attachments | map: "readerLink" | compact | join: " " }}
 
 ## Annotations
 

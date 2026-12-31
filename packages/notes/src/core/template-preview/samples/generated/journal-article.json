@@ -78,6 +78,11 @@
           "contentType": "application/pdf",
           "linkMode": "imported_file",
           "backlink": "zotero://open/library/items/IANPDF25",
+          "readerLink": {
+            "$helper": "readerLink",
+            "signature": "(alias?: string) => string | null",
+            "value": "[ioannidis-2005.pdf](obsidian://zotlit/open-in-reader?attachment-key=IANPDF25)"
+          },
           "filePath": null,
           "fileLink": {
             "$helper": "fileLink",
@@ -339,5 +344,5 @@
       ]
     ]
   },
-  "revision": "693d481e2ebb709105717b6512a3011d2e2e71dd92fabffee175d843904b3322"
+  "revision": "ebc006e2d86fc2673bdefda04965513f7afd7d12228bf13ffeb6a161d80666f6"
 }

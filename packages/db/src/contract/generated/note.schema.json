@@ -1972,6 +1972,30 @@
             }
           ],
           "description": "Markdown link to the on-disk attachment file. In Liquid it renders on plain access (`{{ a.fileLink }}`); pipe the attachment itself through the `file_link` filter to override the alias or subpath. In Eta call it — `<%= a.fileLink() %>` — passing `alias` to override the display text (defaults to the filename) and `subpath` to append a `#`-fragment. `null` when the file is unresolvable. Computed at the app layer."
+        },
+        "readerLink": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "$helper": {
+                  "const": "readerLink"
+                },
+                "signature": {
+                  "const": "(alias?: string) => string | null"
+                },
+                "value": {
+                  "type": ["string", "null"]
+                },
+                "error": {
+                  "type": "string"
+                }
+              },
+              "required": ["$helper", "signature", "value"],
+              "additionalProperties": false
+            }
+          ],
+          "description": "Markdown link that opens this attachment: a PDF in ZotLit Reader on any device that syncs the library, any other file in Zotero on a computer. The link is the same on every device. In Liquid it renders on plain access (`{{ a.readerLink }}`); pipe the attachment itself through the `reader_link` filter to override the display text. In Eta call it — `<%= a.readerLink() %>` — passing `alias` to override the display text (defaults to the filename). `null` when `filename` is."
         }
       },
       "required": [
@@ -1982,7 +2006,8 @@
         "linkMode",
         "backlink",
         "filePath",
-        "fileLink"
+        "fileLink",
+        "readerLink"
       ],
       "additionalProperties": false
     },

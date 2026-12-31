@@ -42,6 +42,9 @@ DESCRIPTION
   Use query=title or path=zt.annotations[0].comment for focused discovery.
   With full, the complete object is under the literal key "zt"; select only
   needed values with jq, for example jq '.zt.annotations'.
+  An attachment has two link helpers. readerLink opens a PDF in ZotLit Reader
+  on any device, and the link is the same on each one. fileLink names a file
+  on this computer, so its link opens on this computer only.
 
 SERIALIZATION
   $helper describes a callable helper and its evaluated value or error.

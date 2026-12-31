@@ -40,6 +40,7 @@ import {
 import { AnnotationRepository } from "./annotation-repository/service.ts";
 import { registerFileLinkCapture } from "./attachment-open/capture.ts";
 import { TargetOpener } from "./attachment-open/open-target.ts";
+import { readerLink } from "./attachment-open/reader-link.ts";
 import {
   ExcerptDisplays,
   layerExcerptDisplays,
@@ -191,6 +192,7 @@ export const annotations = defineFeature({
       ),
     ),
   ],
+  protocol: [readerLink],
   settingTab: {
     entries: { reader: (ctx) => [readerPage(ctx)] },
     slots: {

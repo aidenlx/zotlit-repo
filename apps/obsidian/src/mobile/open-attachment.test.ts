@@ -367,6 +367,7 @@ interface Stand {
   readonly locate?: (
     key: string,
   ) => Effect.Effect<FileLocation, AccountApiFailed>;
+  readonly attachment?: Pick<Attachment, "path" | "contentType">;
   readonly shows?: boolean;
   readonly reads?: readonly (readonly [offset: number, length: number])[];
   readonly changes?: Stream.Stream<"connected" | "absent">;
@@ -852,6 +853,8 @@ function standOf(stand: Stand) {
             AttachmentSources: attachmentSources(stand, {
               linkMode: 0,
               path: "storage:Zotero 2020.pdf",
+              contentType: "application/pdf",
+              ...stand.attachment,
             }),
             ItemsByIndexedKeys: (({ indexedKeys }) =>
               Effect.succeed(
@@ -1672,7 +1675,7 @@ it.effect(
 );
 
 it.effect(
-  "shows the reason ZotLit Cloud gives, with the zotero.org page of the item where the reason keeps it",
+  "shows the reason ZotLit Cloud gives, with the zotero.org page of the item where the reason keeps it, and asks it for no file that is not a PDF",
   () =>
     Effect.gen(function* () {
       const open = vi.spyOn(window, "open").mockReturnValue(null);
@@ -1684,11 +1687,20 @@ it.effect(
       const missing = yield* answer("not-in-source");
       const snapshot = yield* answer("several-files");
       const offline = yield* answer("offline");
+      const epub = yield* openWith(ANNOTATION, {
+        attachment: {
+          path: "storage:Zotero 2020.epub",
+          contentType: "application/epub+zip",
+        },
+      });
       missing.notices[0]?.actions?.[0]?.run();
 
       expect({
         titles: [missing, snapshot, offline].flatMap(({ titles }) => titles),
-        opened: [missing, snapshot, offline].flatMap(({ opened }) => opened),
+        opened: [missing, snapshot, offline, epub].flatMap(
+          ({ opened }) => opened,
+        ),
+        epub: [epub.titles, epub.locates],
       }).toEqual({
         titles: [
           refusalTitle({ kind: "not-in-source", source: "zotlit-cloud" }),
@@ -1696,6 +1708,7 @@ it.effect(
           refusalTitle({ kind: "offline", source: "zotlit-cloud" }),
         ],
         opened: [],
+        epub: [[refusalTitle({ kind: "not-pdf" })], []],
       });
       expect(open).toHaveBeenCalledWith(WEB);
     }),

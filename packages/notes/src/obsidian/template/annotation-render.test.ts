@@ -1,16 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { Attachment } from "@zotlit/db";
-import { USER_LIBRARY_ID } from "@zotlit/db";
+import type { Attachment, NoteSource } from "@zotlit/db";
+import { buildNoteContextFromSource, USER_LIBRARY_ID } from "@zotlit/db";
+import type { AttachmentPathContext } from "@zotlit/db/path";
 import type {
   AttachmentSource,
   SourceOrigin,
 } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
+import { TemplateFacade } from "@zotlit/templates/facade";
 
 import {
   attachmentFileLink,
   buildAnnotationResolvers,
 } from "./annotation-render.ts";
+
+import { DEFAULT_TEMPLATES } from "#core/template/defaults.ts";
 
 const blockedDecide = (
   path: string,
@@ -122,5 +126,65 @@ describe("attachmentFileLink with no local Zotero data directory", () => {
         { dataDir: null, baseAttachmentPath: null },
       )(),
     ).toBeNull();
+  });
+});
+
+describe("the built-in note template", () => {
+  const facade = new TemplateFacade();
+  facade.define("note", DEFAULT_TEMPLATES.note, "liquid");
+  facade.define("content", "", "liquid");
+  const instant = Temporal.Instant.from("2024-01-01T00:00:00Z");
+  const source: NoteSource = {
+    item: {
+      itemID: 2,
+      libraryID: USER_LIBRARY_ID,
+      groupID: null,
+      key: "ITEM2345",
+      indexedKey: "ITEM2345",
+      dateAdded: instant,
+      dateModified: instant,
+      creators: [],
+      primaryCreatorType: "author",
+      customFields: new Map(),
+      fields: { itemType: "journalArticle", title: "Paper" },
+      baseFields: {
+        publicationTitle: null,
+        publisher: null,
+        volume: null,
+        issue: null,
+        pages: null,
+      },
+      venue: null,
+    },
+    username: null,
+    attachments: [makeAttachment({ path: "storage:paper.pdf", linkMode: 0 })],
+    annotationsByAttachment: new Map(),
+    tagsByItemID: new Map(),
+    collectionsByItemID: new Map(),
+    relatedItems: [],
+    childNotes: [],
+  };
+  const noteOn = (zoteroPref: AttachmentPathContext) =>
+    facade.render(
+      "note",
+      buildNoteContextFromSource(source, {
+        annotation: buildAnnotationResolvers({
+          zoteroPref,
+          attachmentImport: { decide: blockedDecide, resolveLink: vi.fn() },
+        }),
+        item: {
+          authorsShort: () => "",
+          notePath: () => null,
+          noteLink: () => null,
+        },
+      }),
+    );
+
+  it("has the same text with and without a local Zotero data directory", () => {
+    const onDesktop = noteOn(ctx);
+    expect(onDesktop).toContain(
+      "[paper.pdf](obsidian://zotlit/open-in-reader?attachment-key=ATCH2345)",
+    );
+    expect(noteOn({ dataDir: null, baseAttachmentPath: null })).toBe(onDesktop);
   });
 });

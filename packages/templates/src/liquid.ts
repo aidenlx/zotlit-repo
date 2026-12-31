@@ -34,6 +34,7 @@ const FLATTEN_FILTER_NAME = "flatten";
 export const ZOTLIT_FILTER_NAMES: readonly string[] = Object.freeze([
   "embed",
   "file_link",
+  "reader_link",
   "note_link",
   "img_link",
   "note_links",
@@ -235,6 +236,7 @@ export function createLiquidEngine({
   });
 
   registerLinkFilter(engine, "file_link", "fileLink");
+  registerLinkFilter(engine, "reader_link", "readerLink");
   registerLinkFilter(engine, "note_link", "noteLink");
   registerLinkFilter(engine, "img_link", "imgLink");
 
