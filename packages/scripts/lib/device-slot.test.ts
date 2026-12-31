@@ -555,12 +555,11 @@ describe("the Emulator Slot", () => {
   });
 
   it.skipIf(process.platform === "win32")(
-    "keeps the cap of a hand hold when a waiter writes its notice during the admission",
+    "keeps the cap and the progress of a hand hold when a waiter writes its notice at the same time",
     { timeout: 30_000 },
     async () => {
       const dir = await tempDir();
       const record = join(dir, "emulator-5570/slot-0/owner.json");
-      const gate = Promise.withResolvers<boolean>();
       let now = SLOT_HOST.now();
       let tick = () => Promise.resolve();
       let ended = false;
@@ -584,7 +583,10 @@ describe("the Emulator Slot", () => {
               tick = task;
               return () => undefined;
             },
-            memoryGate: () => gate.promise,
+            memoryGate: () => ({
+              try: () => Promise.resolve({ ownAdmission: true }),
+              leave: () => undefined,
+            }),
           },
         },
         { dir },
@@ -595,17 +597,18 @@ describe("the Emulator Slot", () => {
       });
       onTestFinished(() => void waiter.kill("SIGKILL"));
       const waited = once(waiter, "exit");
+      using slot = await holding;
       await expect
         .poll(() => existsSync(join(dir, "paused")), { timeout: 10_000 })
         .toBe(true);
-      gate.resolve(true);
-      using _slot = await holding;
+      slot.progress("a step of the hand hold");
       await writeFile(join(dir, "resume"), "");
       expect((await waited)[0]).toBe(0);
 
       const owner = JSON.parse(await readFile(record, "utf8")) as SlotOwner;
       expect(owner.notice).toBeDefined();
       expect(owner.capEndsAt).toBeDefined();
+      expect(owner.progress?.what).toBe("a step of the hand hold");
       now += 31 * 60_000;
       await tick();
       expect(ended).toBe(true);
@@ -693,7 +696,10 @@ describe("the Emulator Slot", () => {
           env: {},
           memoryGate: ({ dir: gate }) => {
             dirs.push(gate);
-            return Promise.resolve(true);
+            return {
+              try: () => Promise.resolve({ ownAdmission: true }),
+              leave: () => undefined,
+            };
           },
         },
       },

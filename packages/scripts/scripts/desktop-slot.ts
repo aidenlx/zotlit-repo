@@ -36,7 +36,7 @@ import { runHeld } from "#slot-run";
 
 const EXIT_USAGE = 2;
 
-const epilogue = `Host tools share one Desktop Slot across all clones, worktrees, and sessions. A holder joins the Desktop Queue in first-in, first-out order and takes an Exclusive Hold when the slot is free. The holder then passes the Memory Gate, and its Lease starts. The End-to-end Run uses its own container and takes no Desktop Slot.
+const epilogue = `Host tools share one Desktop Slot across all clones, worktrees, and sessions. A holder joins the Desktop Queue in first-in, first-out order. At its turn, with the slot free, it asks the Memory Gate once per poll, and takes an Exclusive Hold only when the gate lets it in; its Lease then starts. A waiter never holds the slot while it waits for the gate: while the waiters ahead wait for the gate, a later waiter that the gate lets in takes the free slot. The End-to-end Run uses its own container and takes no Desktop Slot.
 
 Paint Check: before it joins the queue, a holder asks macOS whether the desktop can paint a window (an awake display and an unlocked session). An automated host run (measure:startup, measure:query, a docs walk) does not start without one and exits ${EXIT_ADMISSION_BLOCKED}; a manual hold (run, pnpm fixture open|dev) starts with a warning. While a hold lasts, caffeinate -d -i keeps the display and the system awake.
 

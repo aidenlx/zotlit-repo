@@ -2,6 +2,8 @@ import { mkdtemp, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { MemoryGateTry } from "@zotlit/config/memory-gate";
+
 import type { PaintHost } from "#desktop-paint";
 import type { DesktopSlot, DesktopSlotOptions, SlotHost } from "#desktop-slot";
 import { acquireDesktopSlot, ADMISSION_DEADLINE_MS } from "#desktop-slot";
@@ -26,6 +28,25 @@ export const NO_PAINT: PaintHost = {
     throw new Error("this host has no display assertion");
   },
 };
+
+export function fakeGate(
+  answer: () => MemoryGateTry = () => ({ ownAdmission: false }),
+) {
+  const state = { tries: 0, leaves: 0, holding: false };
+  const memoryGate: SlotHost["memoryGate"] = () => ({
+    try: () => {
+      state.tries += 1;
+      const tried = answer();
+      if (tried.wait === undefined && tried.ownAdmission) state.holding = true;
+      return Promise.resolve(tried);
+    },
+    leave: () => {
+      state.leaves += 1;
+      state.holding = false;
+    },
+  });
+  return { state, memoryGate };
+}
 
 export class FakeExit extends Error {
   readonly code: number;
@@ -244,7 +265,7 @@ export async function slotMachine(): Promise<SlotMachine> {
           }
         },
         worktree: (cwd) => Promise.resolve(cwd ?? `/worktree/${pid}`),
-        memoryGate: spec.memoryGate ?? (() => Promise.resolve(false)),
+        memoryGate: spec.memoryGate ?? fakeGate().memoryGate,
         onExit: (release) => {
           entry.onExit.add(release);
           return () => entry.onExit.delete(release);

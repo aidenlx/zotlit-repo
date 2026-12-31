@@ -3,8 +3,10 @@ import { ConfigProvider, Effect, Exit, Fiber, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { ChildProcess } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -14,9 +16,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 
 import {
+  BACKFILL_BOUND_MS,
   MEMORY_GATE_ADMITTED_ENV,
   MEMORY_GATE_ENV,
   MemoryGateClosedError,
+  memoryGateTicket,
   passMemoryGate,
   recordAdmittedRun,
 } from "@zotlit/config/memory-gate";
@@ -385,6 +389,61 @@ it.effect("records a run with the gate off as 1 CPU slot, with no wait", () =>
       ),
     ),
   ),
+);
+
+it.effect(
+  "tries a ticket once at a time, keeps its place in the queue between tries, and gives its admission back when it leaves",
+  () =>
+    Effect.gen(function* () {
+      pressure(1);
+      slots(4);
+      recordAdmittedRun(dir, process.ppid, 3);
+      const ticket = memoryGateTicket({ dir, width: 2, deadline: 3_600_000 });
+      const full = { wait: "3 of 4 CPU slots in use, and this run needs 2" };
+      const first = yield* ticket.tryOnce();
+      expect(first).toEqual(full);
+      const queue = join(dir, "memory-queue");
+      const place = readdirSync(queue);
+      expect(place).toHaveLength(1);
+      yield* TestClock.adjust(BACKFILL_BOUND_MS);
+      const second = yield* ticket.tryOnce();
+      expect(second).toEqual(full);
+      expect(readdirSync(queue)).toEqual(place);
+
+      const later = memoryGateTicket({ dir, width: 2, deadline: 3_600_000 });
+      const behind = yield* later.tryOnce();
+      expect(behind).toHaveProperty("wait");
+      expect(readdirSync(queue)).toHaveLength(2);
+      later.leave();
+      expect(readdirSync(queue)).toEqual(place);
+
+      rmSync(join(dir, "memory-running", String(process.ppid)));
+      const admitted = yield* ticket.tryOnce();
+      expect(admitted).toEqual({ ownAdmission: true });
+      expect(readdirSync(queue)).toEqual([]);
+      expect(marker(process.pid)).toBe("2");
+      ticket.leave();
+      expect(existsSync(join(dir, "memory-running", String(process.pid)))).toBe(
+        false,
+      );
+    }),
+);
+
+it.effect(
+  "lets a ticket inside an admitted run through with no admission and no place in the queue",
+  () =>
+    Effect.gen(function* () {
+      const ticket = memoryGateTicket({ dir, deadline: 1000 });
+      const inside = yield* ticket.tryOnce();
+      expect(inside).toEqual({ ownAdmission: false });
+      expect(existsSync(join(dir, "memory-queue"))).toBe(false);
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnvRecord({ [MEMORY_GATE_ADMITTED_ENV]: "1" }),
+        ),
+      ),
+    ),
 );
 
 const queueTicket = (seq: number, pid: number, width: number) => {

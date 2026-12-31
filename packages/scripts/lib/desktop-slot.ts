@@ -31,9 +31,10 @@ import {
   EXIT_ADMISSION_BLOCKED,
   lastGateStart,
   MEMORY_GATE_ADMITTED_ENV,
-  MemoryGateClosedError,
-  passMemoryGate,
+  memoryGateTicket,
 } from "@zotlit/config/memory-gate";
+import type { MemoryGateTry } from "@zotlit/config/memory-gate";
+import { rerunAdvice } from "@zotlit/config/memory-host";
 import { regex } from "@zotlit/config/regex";
 
 import {
@@ -150,13 +151,17 @@ export interface SlotHost {
   memoryGate: (options: {
     dir: string;
     width: number;
-    waitMs: number;
-    pollMs: number;
+    deadline: number;
     log: (message: string) => void;
-  }) => Promise<boolean>;
+  }) => GateTicket;
   onExit: (release: () => void) => () => void;
   onSignal: (handler: (signal: NodeJS.Signals) => void) => () => void;
   exit: (code: number) => never;
+}
+
+export interface GateTicket {
+  try: () => Promise<MemoryGateTry>;
+  leave: () => void;
 }
 
 export interface QueueTicket {
@@ -169,9 +174,10 @@ export interface QueueTicket {
   enqueuedAt: string;
   deadline: string;
   exclusive?: boolean;
+  atMemoryGate?: true;
 }
 
-export interface SlotOwner extends Omit<QueueTicket, "seq"> {
+export interface SlotOwner extends Omit<QueueTicket, "seq" | "atMemoryGate"> {
   slots: number[];
   admittedAt: string;
   leaseEndsAt?: string;
@@ -311,12 +317,36 @@ export async function acquireDesktopSlot(
 
   let reported: { key: string; at: number } | undefined;
   const evicting = new Map<string, { at: number; killed: boolean }>();
+  const gate = admission.memoryGate
+    ? host.memoryGate({
+        dir: gateDir,
+        width: admission.gateWidth ?? 1,
+        deadline,
+        log,
+      })
+    : undefined;
+  let gatePlace: { refusal: string } | undefined;
+  const holdGatePlace = async (place: { refusal: string } | undefined) => {
+    const changed = (gatePlace === undefined) !== (place === undefined);
+    gatePlace = place;
+    if (!changed) return;
+    const { atMemoryGate: _was, ...rest } = ticket;
+    ticket = place === undefined ? rest : { ...rest, atMemoryGate: true };
+    await writeAtomic(ticketPath(dir, ticket), JSON.stringify(ticket));
+  };
+  const giveUpGatePlace = async () => {
+    if (gatePlace === undefined) return;
+    gate?.leave();
+    await holdGatePlace(undefined);
+  };
   let owner: SlotOwner | undefined;
+  let gateAdmitted = false;
   try {
     for (;;) {
       const waiters = await liveTickets(dir, host, { self: ticket.token });
       const position = waiters.findIndex((each) => each.token === ticket.token);
       if (position === -1) {
+        await giveUpGatePlace();
         await mkdir(join(dir, QUEUE), { recursive: true });
         ticket = await enqueue(dir, host, record);
         log(
@@ -326,25 +356,48 @@ export async function acquireDesktopSlot(
       }
       const slots = await readSlots(dir);
       const { holders } = slots;
-      if (position === 0) {
-        const claimed = await tryClaim(
-          dir,
-          {
+      const turn =
+        position === 0 ||
+        waiters.slice(0, position).every((each) => each.atMemoryGate);
+      const mayClaim = turn && slots.taken.size === 0;
+      if (mayClaim) {
+        const tried: MemoryGateTry = gate
+          ? await gate.try()
+          : { ownAdmission: false };
+        if (tried.wait === undefined) {
+          const admittedAt = now();
+          const claim: Omit<SlotOwner, "slots"> = {
             ...record,
-            admittedAt: isoOf(now()),
+            admittedAt: isoOf(admittedAt),
+            progress: { at: isoOf(admittedAt), what: "admitted" },
             ...(silenceMs === undefined
               ? { manual: true }
-              : { silenceMs, leaseEndsAt: isoOf(deadline + silenceMs) }),
+              : { silenceMs, leaseEndsAt: isoOf(admittedAt + silenceMs) }),
             ...(self.pgid === host.pid
               ? { pgid: self.pgid, pgidStart: self.start }
               : {}),
-          },
-          slots.taken,
-        );
-        if (claimed) {
-          owner = claimed;
-          break;
+          };
+          const claimed = await tryClaim(
+            dir,
+            capMs === undefined
+              ? claim
+              : { ...claim, ...capAt(claim.leaseEndsAt, admittedAt + capMs) },
+            slots.taken,
+          );
+          if (claimed) {
+            owner = claimed;
+            gateAdmitted = tried.ownAdmission;
+            break;
+          }
+          gate?.leave();
+          await holdGatePlace(undefined);
+          continue;
         }
+        await holdGatePlace({ refusal: tried.wait });
+      } else {
+        await giveUpGatePlace();
+      }
+      if (position === 0 && slots.taken.size > 0) {
         const seen: SeenHolder[] = [];
         for (const holder of holders) {
           seen.push({ ...holder, alive: await isHolderAlive(holder, host) });
@@ -436,11 +489,12 @@ export async function acquireDesktopSlot(
             deadline,
             holders,
             ahead: waiters.slice(0, position),
+            gate: gatePlace?.refusal,
             now: now(),
           }),
         );
       }
-      const key = `${holders.map((holder) => holder.token).join()}:${position}`;
+      const key = `${holders.map((holder) => holder.token).join()}:${position}:${gatePlace === undefined ? "" : "gate"}`;
       if (reported?.key !== key || now() - reported.at >= remindMs) {
         log(
           waitingMessage({
@@ -449,6 +503,7 @@ export async function acquireDesktopSlot(
             waiters,
             holders,
             deadline,
+            gate: gatePlace?.refusal,
             now: now(),
           }),
         );
@@ -458,54 +513,11 @@ export async function acquireDesktopSlot(
       await host.sleep(Math.min(pollMs, deadline - now()));
     }
   } finally {
+    if (!owner) gate?.leave();
     dropTicket();
     offTicket();
   }
 
-  const { token } = owner;
-  const offClaim = host.onExit(() => {
-    releaseIfHeld(dir, token);
-  });
-  let gateAdmitted = false;
-  try {
-    if (admission.memoryGate) {
-      gateAdmitted = await host.memoryGate({
-        dir: gateDir,
-        width: admission.gateWidth ?? 1,
-        waitMs: deadline - now(),
-        pollMs: Math.max(pollMs, 100),
-        log,
-      });
-    }
-  } catch (error) {
-    releaseIfHeld(dir, owner.token);
-    if (!(error instanceof MemoryGateClosedError)) throw error;
-    throw new DesktopSlotBlockedError(
-      blockedMessage({
-        admission,
-        waitMs,
-        deadline,
-        holders: [],
-        ahead: [],
-        gate: error.reason,
-        now: now(),
-      }),
-    );
-  } finally {
-    offClaim();
-  }
-  const admittedAt = now();
-  const claimed = owner;
-  owner =
-    updateOwnerSync(dir, claimed.token, (current) => ({
-      ...current,
-      admittedAt: isoOf(admittedAt),
-      progress: { at: isoOf(admittedAt), what: "admitted" },
-      ...(silenceMs === undefined
-        ? {}
-        : { leaseEndsAt: isoOf(admittedAt + silenceMs) }),
-      ...(capMs === undefined ? {} : capAt(current, admittedAt + capMs)),
-    })) ?? claimed;
   return heldSlot(watch, owner, {
     signals: options.signals ?? true,
     gateAdmitted,
@@ -719,11 +731,13 @@ export function renewLease(
   };
 }
 
-/** A notice that a waiter gave during the gate wait ends no later than the cap. */
-function capAt(owner: SlotOwner, cap: number): Partial<SlotOwner> {
+function capAt(
+  leaseEndsAt: string | undefined,
+  cap: number,
+): Partial<SlotOwner> {
   return {
     capEndsAt: isoOf(cap),
-    leaseEndsAt: isoOf(Math.min(cap, epochOf(owner.leaseEndsAt))),
+    leaseEndsAt: isoOf(Math.min(cap, epochOf(leaseEndsAt))),
   };
 }
 
@@ -849,7 +863,7 @@ export function describeWaiters(waiters: readonly QueueTicket[]): string {
   return waiters
     .map(
       (ticket, index) =>
-        `  ${index + 1}. pid ${ticket.pid} (${ticket.command}) in ${ticket.worktree}${ticket.exclusive ? ", for an Exclusive Hold" : ""}, waiting since ${ticket.enqueuedAt}, deadline ${ticket.deadline}`,
+        `  ${index + 1}. pid ${ticket.pid} (${ticket.command}) in ${ticket.worktree}${ticket.exclusive ? ", for an Exclusive Hold" : ""}${ticket.atMemoryGate ? ", at the Memory Gate" : ""}, waiting since ${ticket.enqueuedAt}, deadline ${ticket.deadline}`,
     )
     .join("\n");
 }
@@ -860,6 +874,7 @@ function waitingMessage({
   waiters,
   holders,
   deadline,
+  gate,
   now,
 }: {
   admission: Admission;
@@ -867,16 +882,19 @@ function waitingMessage({
   waiters: readonly QueueTicket[];
   holders: readonly SlotOwner[];
   deadline: number;
+  gate?: string;
   now: number;
 }): string {
   const place = `position ${position + 1} of ${waiters.length} in the ${admission.queueName}`;
+  if (gate !== undefined)
+    return `${admission.slotName}: waiting for the Memory Gate at ${place}, Admission Deadline ${isoOf(deadline)}; the slot is free, and the gate is closed: ${gate}. This run claims the slot only when the gate lets it in.`;
   const held =
     heldBy(holders, now) ?? "the slot is free for the head of the queue.";
   return `${admission.slotName}: waiting at ${place}, Admission Deadline ${isoOf(deadline)}; ${held}`;
 }
 
 function blockedMessage({
-  admission: { slotName, queueName },
+  admission: { slotName, queueName, gateWidth },
   waitMs,
   deadline,
   holders,
@@ -892,14 +910,19 @@ function blockedMessage({
   gate?: string;
   now: number;
 }): string {
-  const by =
-    heldBy(holders, now) ??
-    (gate
-      ? `this run held a slot, but the Memory Gate stayed closed: ${gate}.`
-      : "the slot changed hands as the deadline passed.");
   const named = holders
     .map((holder) => `pid ${holder.pid} (${holder.command})`)
     .join(", ");
+  if (gate !== undefined && holders.length === 0)
+    return [
+      `${slotName}: not admitted within ${formatDuration(waitMs)} (Admission Deadline ${isoOf(deadline)}); the slot was free, but the Memory Gate stayed closed: ${gate}.`,
+      ahead.length > 0
+        ? `Ahead in the ${queueName}, waiting for the Memory Gate too:\n${describeWaiters(ahead)}`
+        : `No one was ahead in the ${queueName}.`,
+      `Report this as blocked by the Memory Gate, not as a test failure. ${rerunAdvice(gateWidth ?? 1)} Exit ${EXIT_ADMISSION_BLOCKED}.`,
+    ].join("\n");
+  const by =
+    heldBy(holders, now) ?? "the slot changed hands as the deadline passed.";
   return [
     `${slotName}: not admitted within ${formatDuration(waitMs)} (Admission Deadline ${isoOf(deadline)}); ${by}`,
     ahead.length > 0
@@ -1248,16 +1271,13 @@ export const SLOT_HOST: SlotHost = {
     process.kill(target, signal);
   },
   worktree: (cwd = process.cwd()) => gitToplevel(cwd),
-  memoryGate: ({ dir, width, waitMs, pollMs, log }) =>
-    Effect.runPromise(
-      passMemoryGate({
-        dir,
-        width,
-        deadline: epochMs() + waitMs,
-        pollMs,
-        log,
-      }),
-    ),
+  memoryGate: (options) => {
+    const ticket = memoryGateTicket(options);
+    return {
+      try: () => Effect.runPromise(ticket.tryOnce()),
+      leave: ticket.leave,
+    };
+  },
   onExit: (release) => {
     process.on("exit", release);
     return () => process.off("exit", release);

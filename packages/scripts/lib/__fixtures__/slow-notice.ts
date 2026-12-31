@@ -37,7 +37,10 @@ await acquireEmulatorSlot(
       ...SLOT_HOST,
       env: {},
       processInfo: () => Promise.resolve({}),
-      memoryGate: () => Promise.resolve(true),
+      memoryGate: () => ({
+        try: () => Promise.resolve({ ownAdmission: true }),
+        leave: () => undefined,
+      }),
     },
   },
   { dir },

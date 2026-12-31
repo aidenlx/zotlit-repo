@@ -27,7 +27,7 @@ The sections below are for the walk, the paired walk and the Android walk.
 
 1. Start Docker. Run `mise run walk start` for Obsidian on the Fixture vault, `mise run walk start --paired` to also start Zotero on the same library, or `mise run walk start --paired --ask-permission` to start with no saved edit permission. A paired walk prints the `Paired Zotero:` command. With `--ask-permission`, an edit waits on its card, and the button `Allow editing` of the card opens Zotero's permission window.
 2. On Android, run `mise run walk start --android`. It runs on this Mac, builds the plugins, takes the Emulator Slot, boots the emulator with the plugins installed, and starts signed in to the local stand-in of ZotLit Cloud with a small online library.
-3. Ready means the line `Walk session ready on vault <id>. Evidence: <folder>`. When other runs use the Mac, start waits; its log shows `Memory Gate: waiting`. A code change needs `mise run walk stop`, then the same start command.
+3. Ready means the line `Walk session ready on vault <id>. Evidence: <folder>`. When other runs use the Mac, start waits at the Memory Gate and logs why. A code change needs `mise run walk stop`, then the same start command.
 4. A start that gets no slot before its deadline exits 75 (the Disk Gate needs 15 GB free; an Android start needs the Emulator Slot). Report it as blocked, not a failure.
 
 ## Doctor

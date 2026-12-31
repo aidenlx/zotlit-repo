@@ -91,8 +91,9 @@ itself, such as timing a query or capturing the screen.
 _Avoid_: global lock, full lock
 
 **Desktop Queue**:
-The ordered line of waiters for a Desktop Slot; the waiter at its head is the
-only one that may take a slot when one frees.
+The ordered line of waiters for a Desktop Slot. When a slot frees, the waiter
+at its head takes it once the Memory Gate lets it in; while every waiter ahead
+waits for the Memory Gate, a later waiter that the gate lets in may take it.
 _Avoid_: lock waiters, wait list
 
 **Lease**:
