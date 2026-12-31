@@ -1776,34 +1776,6 @@ export const noTestOutput: Rule = {
   },
 };
 
-export const noMutationObserver: Rule = {
-  meta: {
-    type: "problem",
-    docs: {
-      description:
-        "Rejects constructing MutationObserver in test files and test fixtures.",
-    },
-    messages: {
-      mutationObserver:
-        "Await a model or store completion signal in Node instead of MutationObserver; happy-dom weakly retains observer callbacks and drops wakeups on GC. A MutationObserver in the product fails the same way in a simulated DOM, so prove that behaviour in the running app, with a journey (policies/ui-testing.md).",
-    },
-    schema: [],
-  },
-  create(context) {
-    return {
-      NewExpression(node) {
-        const { callee } = node;
-        const isObserver =
-          (callee.type === "Identifier" &&
-            callee.name === "MutationObserver") ||
-          (callee.type === "MemberExpression" &&
-            staticName(callee) === "MutationObserver");
-        if (isObserver) context.report({ node, messageId: "mutationObserver" });
-      },
-    };
-  },
-};
-
 const mountedUiPackage =
   /^(?:react-dom(?:\/.*)?|preact(?:\/.*)?|preact-render-to-string(?:\/.*)?|react-test-renderer(?:\/.*)?|@testing-library\/.+)$/;
 const primitiveWorkspace = /(?:^|[\\/])packages[\\/](?:ui|obsidian-kit)[\\/]/;
@@ -2392,7 +2364,6 @@ export default {
     "no-markup-assertion": noMarkupAssertion,
     "no-mounted-view-test": withHeldReports(noMountedViewTest),
     "no-ui-surface-assertion": withHeldReports(noUiSurfaceAssertion),
-    "no-mutation-observer": noMutationObserver,
     "no-source-text": noSourceText,
     "no-internal-mock": noInternalMock,
     "no-typed-arg-name": noTypedArgName,

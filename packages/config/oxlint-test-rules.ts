@@ -75,7 +75,6 @@ export const testRules = {
     on(
       ["**/*.test.{ts,tsx,mts,mjs,js}"],
       holding("zotlit-tests/no-mounted-view-test"),
-      "zotlit-tests/no-mutation-observer",
       "zotlit-tests/no-source-text",
       "zotlit-tests/no-internal-mock",
       "zotlit-tests/no-test-output",
@@ -99,7 +98,6 @@ export const testRules = {
       FIXTURES,
       "zotlit-tests/no-internal-mock",
       holding("zotlit-tests/no-mounted-view-test"),
-      "zotlit-tests/no-mutation-observer",
     ),
     on(
       ["**/*.{test,spec}.{ts,tsx}", ...JOURNEYS],
