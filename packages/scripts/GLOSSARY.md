@@ -137,15 +137,30 @@ _Avoid_: lock timeout, wait timeout
 
 **Memory Gate**:
 The machine-wide check that admits a heavy run (a test invocation or an
-End-to-end Run) in arrival order while the OS reports that memory can grow.
-Under memory pressure (on macOS, the kernel level warning or critical) a run
-waits only while another admitted run is still running; with none running it
-starts with a warning. Each run states a width in CPU slots; with
-`cpuSlots` set, a run also waits while the widths of the admitted runs and its
-own would be more than `cpuSlots`. The operator changes its limits in
-`~/.config/zotlit/memory.json`. An admitted run counts as running until its
-process exits, also with the gate off, where it counts as 1 CPU slot.
+End-to-end Run) while the OS reports that memory can grow, in a fair order
+across Gate Owners: the waiting runs rank by the start of their owner's turn,
+the later of its last admission and the arrival of its first waiting run, and
+then by arrival, so the first waiting run of an owner waits for at most one
+run of each other owner. Under memory pressure (on
+macOS, the kernel level warning or critical) a run waits only while another
+admitted run is still running; with none running it starts with a warning.
+Each run states a width in CPU slots; with `cpuSlots` set, a run also waits
+while the widths of the admitted runs and its own would be more than
+`cpuSlots`, and with `ownerSlots` set, while a run of another owner waits, it
+waits while its owner's admitted widths and its own would be more than
+`ownerSlots`. A run that waits for slots lets later-ranked runs that fit start
+first for 2 minutes; after that it reserves its width. The operator changes
+its limits in `~/.config/zotlit/memory.json`. An admitted run counts as
+running until its process exits, also with the gate off, where it counts as 1
+CPU slot.
 _Avoid_: memory lock, memory slot
+
+**Gate Owner**:
+Who a run at the Memory Gate belongs to: `ZOTLIT_GATE_OWNER` when it is set,
+otherwise the nearest Claude Code session above the run, by pid and start
+time, otherwise the run itself. `memory-gate.ts --probe` prints the admitted
+slots and queued runs of each owner.
+_Avoid_: session slot, tenant
 
 **Memory Guard**:
 The macOS agent that logs each reading of memory pressure and ends each stray
