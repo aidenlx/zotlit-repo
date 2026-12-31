@@ -20,9 +20,12 @@ import {
 import { createPortal } from "react-dom";
 
 import { composing } from "@zotlit/ui/ime.ts";
-
-import type { Detent, DragSamples, SheetDetents } from "./sheet-drag.ts";
-import { releaseVelocity, settle } from "./sheet-drag.ts";
+import type {
+  Detent,
+  DragSamples,
+  SheetDetents,
+} from "@zotlit/ui/sheet-drag.ts";
+import { releaseVelocity, settle } from "@zotlit/ui/sheet-drag.ts";
 
 import { useObsidianApp } from "#app-context.ts";
 import { BackStep } from "#back-step.ts";

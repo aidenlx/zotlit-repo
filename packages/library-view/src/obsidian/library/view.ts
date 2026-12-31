@@ -8,7 +8,6 @@ import { ItemView, Keymap, Scope } from "obsidian";
 
 import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
-import type { Detent } from "@zotlit/obsidian-kit/components/sheet-drag.ts";
 import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
 import {
   menuAfterStillDrag,
@@ -63,6 +62,7 @@ import type { QueryViewDeps } from "@zotlit/query-views/obsidian/query-view/view
 import type { PaperMenuItem } from "@zotlit/query-views/obsidian/search-view/paper-menu.ts";
 import type { QueryViewValue } from "@zotlit/query-views/worker/item-query/query-view.ts";
 import { composing } from "@zotlit/ui/ime.ts";
+import type { Detent } from "@zotlit/ui/sheet-drag.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import { ACCOUNT_ICON, AccountRow } from "./account-row.tsx";
