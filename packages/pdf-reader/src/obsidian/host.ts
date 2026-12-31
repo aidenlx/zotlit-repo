@@ -55,7 +55,8 @@ function showMenu(at: MouseEvent | HTMLElement, items: readonly MenuItem[]) {
       item
         .setTitle(entry.title)
         .setSection(SECTIONS[entry.section ?? "action"])
-        .onClick(() => entry.run());
+        // Obsidian closes the menu after this call, and an entry can open a menu at the same button.
+        .onClick(() => queueMicrotask(() => entry.run()));
       if (entry.icon !== undefined) item.setIcon(entry.icon);
       if (entry.checked !== undefined) item.setChecked(entry.checked);
       if (entry.disabled !== undefined) item.setDisabled(entry.disabled);

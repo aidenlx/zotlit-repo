@@ -25,7 +25,8 @@
 | --- | --- |
 | The effects of `step()`: the save, the end of the selection, the bars of Obsidian, the later task, the wait | `machine.test.ts` has a case for each kind of effect, but not for each event that gives it |
 | What a payload means. The replay compares the results of all payloads of an event together, so it cannot tell a finger from a mouse | `machine.test.ts` |
-| The widths at which a size starts | nothing yet: the code that measures the pane is not written |
+| The widths at which a size starts, and what the shell reads from the pane, the pointer and the lower edge | `form.test.ts`, `input-kind.test.ts`, `free-area.test.ts` and `surroundings.test.ts` |
+| Which tool is in the hand, and what its owner hears | `shell.test.ts` and `removal.test.ts` |
 | How long a message stays, and when Back ends | nothing yet: the caller sends `message-ends`, `target-leaves` and `target-returns` |
 | That each arrow, key and swipe of Obsidian gives one `host-moved` | nothing yet: the code that listens to the history is not written |
 | The menus of Obsidian and the list of the extensions: they stand over each form and end by themselves | nothing yet |
