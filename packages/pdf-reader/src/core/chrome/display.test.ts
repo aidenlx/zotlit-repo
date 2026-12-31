@@ -35,10 +35,10 @@ it.skipIf(!testElectron)(
       closedByATransform: true,
       focus: ["display", "display"],
       fits: {
-        "Whole page": { inside: true, free: 255, page: 252 },
-        "Fit height": { inside: true, free: 255, page: 252 },
+        "Whole page": { inside: true, fillsTheRoom: true },
+        "Fit height": { inside: true, fillsTheRoom: true },
       },
-      covered: { byABar: { free: 255, page: 253 }, byTheKeyboard: 253 },
+      covered: { fitsAboveABar: true, sameUnderTheKeyboard: true },
       goneWithTheReader: true,
       phone: { inSheet: true, themed: [false, true], closed: true },
       reports: 0,

@@ -51,14 +51,13 @@ export interface DisplayReport {
       "Whole page" | "Fit height",
       {
         readonly inside: boolean;
-        readonly free: number;
-        readonly page: number;
+        readonly fillsTheRoom: boolean;
       }
     >
   >;
   readonly covered: {
-    readonly byABar: { readonly free: number; readonly page: number };
-    readonly byTheKeyboard: number;
+    readonly fitsAboveABar: boolean;
+    readonly sameUnderTheKeyboard: boolean;
   };
   readonly goneWithTheReader: boolean;
   readonly phone: {
@@ -210,6 +209,11 @@ async function focusOver(engine: PdfEngine): Promise<DisplayReport["focus"]> {
   return [await at(400, "bar"), await at(760, "rail")];
 }
 
+const PDFJS_VERTICAL_PADDING = 5;
+
+const fills = (page: number, room: number) =>
+  page <= room && room - page <= PDFJS_VERTICAL_PADDING;
+
 async function fits(engine: PdfEngine): Promise<DisplayReport["fits"]> {
   using mounted = mountFixture(engine, { source: SOURCE });
   const { reader, element } = mounted;
@@ -230,8 +234,7 @@ async function fits(engine: PdfEngine): Promise<DisplayReport["fits"]> {
     const bar = part(reader, "bar").getBoundingClientRect();
     return {
       inside: page.top >= top && page.bottom <= bar.top,
-      free: Math.round(bar.top - top),
-      page: Math.round(page.height),
+      fillsTheRoom: fills(page.height, bar.top - top),
     };
   };
   return {
@@ -259,13 +262,12 @@ async function covered(engine: PdfEngine): Promise<DisplayReport["covered"]> {
   edge.set({ covered: 100, keyboard: 0 });
   await until("the page to fit above the bar", () => page() < before);
   const bar = part(reader, "bar").getBoundingClientRect();
-  const byABar = {
-    free: Math.round(bar.top - reader.container.getBoundingClientRect().top),
-    page: page(),
-  };
+  const { top } = reader.container.getBoundingClientRect();
+  const fitted = page();
+  const fitsAboveABar = fills(fitted, bar.top - top);
   edge.set({ covered: 200, keyboard: 200 });
   await observeFor(200, "the keyboard changes no fit");
-  return { byABar, byTheKeyboard: page() };
+  return { fitsAboveABar, sameUnderTheKeyboard: page() === fitted };
 }
 
 export async function run(): Promise<DisplayReport> {
