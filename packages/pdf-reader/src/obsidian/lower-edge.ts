@@ -4,27 +4,43 @@ import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 
 type Listener = (edge: LowerEdge, previous: LowerEdge) => void;
 
-export const NOTHING_COVERED: Observable<LowerEdge> = {
-  get: () => ({ covered: 0, keyboard: 0 }),
-  subscribe: () => () => {},
-};
+interface Probe {
+  readonly box: HTMLElement | null;
+  read(): LowerEdge;
+  close(): void;
+}
 
-export function watchedLowerEdge(owner: HTMLElement): Observable<LowerEdge> {
+export const mobileLowerEdge = (owner: HTMLElement): Observable<LowerEdge> =>
+  watched(owner, () => {
+    const box = owner.doc.body.createDiv({ cls: "zpr-lower-edge-probe" });
+    return {
+      box,
+      read: () => ({ covered: box.offsetHeight, keyboard: box.offsetWidth }),
+      close: () => box.remove(),
+    };
+  });
+
+/** Obsidian's status bar lies over the lower end of a pane. A pop-out window has none. */
+export const desktopLowerEdge = (owner: HTMLElement): Observable<LowerEdge> =>
+  watched(owner, () => {
+    const box = owner.doc.querySelector<HTMLElement>(".status-bar");
+    return {
+      box,
+      read: () => ({ covered: box?.offsetHeight ?? 0, keyboard: 0 }),
+      close: () => {},
+    };
+  });
+
+function watched(owner: HTMLElement, open: () => Probe): Observable<LowerEdge> {
   const listeners = new Set<Listener>();
   let stop: (() => void) | null = null;
 
-  const open = () => owner.doc.body.createDiv({ cls: "zpr-lower-edge-probe" });
-  const read = (box: HTMLElement): LowerEdge => ({
-    covered: box.offsetHeight,
-    keyboard: box.offsetWidth,
-  });
-
   const watch = () => {
-    const box = open();
-    let last = read(box);
-    const resize = observeResize(box, [box], () => {
+    const probe = open();
+    let last = probe.read();
+    const resize = observeResize(owner, probe.box ? [probe.box] : [], () => {
       const previous = last;
-      last = read(box);
+      last = probe.read();
       if (
         last.covered === previous.covered &&
         last.keyboard === previous.keyboard
@@ -34,15 +50,15 @@ export function watchedLowerEdge(owner: HTMLElement): Observable<LowerEdge> {
     });
     return () => {
       resize[Symbol.dispose]();
-      box.remove();
+      probe.close();
     };
   };
 
   return {
     get: () => {
-      const box = open();
-      const edge = read(box);
-      box.remove();
+      const probe = open();
+      const edge = probe.read();
+      probe.close();
       return edge;
     },
     subscribe: (listener) => {

@@ -14,9 +14,6 @@ import type { App } from "obsidian";
 import type { ReactNode } from "react";
 import { createElement } from "react";
 
-import { registerDomEvent } from "@zotlit/obsidian-kit/disposables.ts";
-import { raiseMenu } from "@zotlit/obsidian-kit/menu-events.ts";
-import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import * as toast from "@zotlit/obsidian-kit/toast.ts";
@@ -41,28 +38,22 @@ import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   ReaderTextSelection,
+  ReaderTool,
   TextSelectionState,
+  ToolsContribution,
 } from "@zotlit/reader-api";
 
-import { inTextEntry, isEditGesture } from "./capability-affordance.ts";
-import { annotationColorMenu } from "./color-menu.ts";
 import type {
   CreatePopupAction,
   CreatePopupRowInput,
 } from "./create-popup.tsx";
 import { CreateMarkPopup, createPopupRow } from "./create-popup.tsx";
-import type {
-  CreationToolbarControl,
-  CreationToolbarNodes,
-} from "./creation-toolbar.ts";
-import {
-  removeCreationToolbar,
-  renderCreationToolbar,
-} from "./creation-toolbar.ts";
+import { inTextEntry, isEditGesture } from "./edit-gesture.ts";
 import type { PdfPoint, PdfRect } from "./geometry-edit.ts";
 import { captureRect } from "./geometry-edit.ts";
 import type { Point } from "./hit-test.ts";
 import { CLICK_SLOP, distance, TOUCH_SLOP } from "./hit-test.ts";
+import type { HostedReader } from "./hosted-reader.ts";
 import { InkStroke } from "./ink-stroke.ts";
 import type { MarkPopupHost } from "./mark-popup-host.ts";
 import type { PopupAnchor, Span } from "./mark-popup.tsx";
@@ -126,7 +117,6 @@ import {
   selectTextDraft,
   settlePendingStroke,
   textDraftPosition,
-  toggleMarks,
   typeComment,
 } from "./reader-surface-state.ts";
 import type { OverlayPageView } from "./render.ts";
@@ -144,9 +134,6 @@ import {
 } from "./selection-capture.ts";
 import type { SelectOptions } from "./selection.ts";
 import {
-  addInkWidths,
-  addTextFontSizes,
-  colorMenu,
   anchorInView,
   pageContentBox,
   pdfPointAt,
@@ -160,12 +147,7 @@ import type {
   SelectionTool,
   ToolColorStore,
 } from "./tools.ts";
-import {
-  MARK_TOOLS,
-  gestureOf,
-  isClickTool,
-  isSelectionTool,
-} from "./tools.ts";
+import { gestureOf, isClickTool, isSelectionTool } from "./tools.ts";
 
 import { randomAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import {
@@ -330,8 +312,8 @@ export interface MarkCreationDeps {
   pagesEl: () => HTMLElement | null;
   /** The page the reader shows now. */
   currentPage: () => number | null;
-  renderCapability: (slot: HTMLElement) => void;
   focusReader: () => void;
+  reader: Pick<HostedReader, "contribute">;
   colors: ToolColorStore;
   surface: ReaderSurface;
   readerSelection: ReaderTextSelection | null;
@@ -356,6 +338,7 @@ export class MarkCreation implements CreationGestures, Disposable {
   #stroke: InkStroke | null = null;
   #pinching: number | null = null;
   readonly #inking = oneAtATime();
+  readonly #tools: ToolsContribution;
   #strokeSerial = 0;
   #inkGroup: string | null = null;
 
@@ -373,6 +356,7 @@ export class MarkCreation implements CreationGestures, Disposable {
         if (armed !== null) this.finishDraft();
       }),
     );
+    this.#tools = this.#surfaces.use(this.#offerTools());
     const { readerSelection } = deps;
     if (readerSelection) {
       this.#surfaces.defer(readerSelection.hideBar());
@@ -382,6 +366,21 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
   }
 
+  #offerTools(): ToolsContribution {
+    const { reader, surface } = this.#deps;
+    const { registry, model } = surface;
+    const offered = (): readonly ReaderTool[] =>
+      registry.get(model.tools).map((tool) => ({
+        ...tool,
+        held: (on) => update(surface, arm(on ? tool.id : null)),
+      }));
+    const tools = reader.contribute("tools", offered());
+    this.#surfaces.defer(
+      watch(registry, model.tools, () => tools.replace(offered())),
+    );
+    return tools;
+  }
+
   get settled(): Promise<void> {
     return settledOf(this.#deps.bridge, this.#settling);
   }
@@ -389,25 +388,6 @@ export class MarkCreation implements CreationGestures, Disposable {
   offerSelected(): void {
     const { readerSelection } = this.#deps;
     if (readerSelection) this.#readerSelected(readerSelection.get());
-  }
-
-  mountToolbar(slot: HTMLElement): CreationToolbarNodes {
-    this.#surfaces.defer(() => removeCreationToolbar(slot));
-    const { registry, model } = this.#deps.surface;
-    const draw = (controls: readonly CreationToolbarControl[]) =>
-      renderCreationToolbar(slot, controls, (id, node) =>
-        this.#toolbarActivate(id, node),
-      );
-    const nodes = draw(registry.get(model.toolbar));
-    this.#surfaces.use(
-      registerDomEvent(nodes.root, "mousedown", (event) => {
-        event.preventDefault();
-        this.#deps.focusReader();
-      }),
-    );
-    this.#surfaces.defer(watch(registry, model.toolbar, draw));
-    this.#deps.renderCapability(nodes.capabilitySlot);
-    return nodes;
   }
 
   press(event: PointerEvent): void {
@@ -521,27 +501,17 @@ export class MarkCreation implements CreationGestures, Disposable {
   key(event: KeyboardEvent): void {
     if (inTextEntry(event.target)) return;
     if (!isEditGesture(event)) return;
+    if (this.#floating().kind !== "create") return;
     const key = event.key.toLowerCase();
     const tool: SelectionTool | null =
       key === "h" ? "highlight" : key === "u" ? "underline" : null;
     const swatch = ANNOTATION_COLORS[Number(key) - 1];
-    const waiting = this.#floating().kind === "create";
-
-    const live = editingLive(this.#capability());
-    if (tool !== null) {
+    if (tool !== null || swatch !== undefined) {
       event.preventDefault();
-      if (waiting) this.#pressTool(tool);
-      else if (live) this.#arm(this.#state().armed === tool ? null : tool);
+      this.#pressTool(tool ?? undefined, swatch);
       return;
     }
-    if (swatch !== undefined) {
-      event.preventDefault();
-      const { armed } = this.#state();
-      if (waiting) this.#pressTool(undefined, swatch);
-      else if (live) this.#setColor(armed ?? "highlight", swatch);
-      return;
-    }
-    if (key !== "c" || !waiting || !live) return;
+    if (key !== "c" || !editingLive(this.#capability())) return;
     event.preventDefault();
     this.#showField(true);
   }
@@ -685,10 +655,6 @@ export class MarkCreation implements CreationGestures, Disposable {
     this.#surfaces.dispose();
   }
 
-  #arm(tool: MarkTool | null): void {
-    update(this.#deps.surface, arm(tool));
-  }
-
   #setColor(tool: MarkTool, color: string): void {
     setToolColor(this.#deps.surface, this.#deps.colors, { tool, color });
   }
@@ -727,47 +693,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       this.#escapeDraft();
       return true;
     }
-    if (this.#state().armed === null) return false;
-    this.#arm(null);
-    return true;
-  }
-
-  #toolbarActivate(id: string, node: HTMLElement): void {
-    if (id === "visibility") {
-      update(this.#deps.surface, toggleMarks);
-      this.#deps.repaint();
-      return;
-    }
-    const tool = MARK_TOOLS.find(
-      (candidate) => id === candidate || id === `${candidate}-color`,
-    );
-    if (!tool) return;
-    if (id === tool) this.#arm(this.#state().armed === tool ? null : tool);
-    else this.#openColorMenu(tool, node);
-  }
-
-  #openColorMenu(tool: MarkTool, node: HTMLElement): void {
-    const { colors } = this.#deps;
-    const menu = colorMenu(colors.current()[tool], (hex) =>
-      this.#setColor(tool, hex),
-    );
-    if (tool === "ink")
-      addInkWidths(menu, colors.inkWidth(), (width) =>
-        colors.setInkWidth(width),
-      );
-    if (tool === "text")
-      addTextFontSizes(menu, colors.textFontSize(), (size) =>
-        colors.setTextFontSize(size),
-      );
-    raiseMenu(menu, {
-      workspace: this.#deps.app.workspace,
-      event: annotationColorMenu,
-      info: {
-        source: "pdf-tool",
-        tool,
-      },
-    });
-    showMenuAtButton(menu, node, "end");
+    return false;
   }
 
   popupView(): ReactNode | undefined {
@@ -1056,7 +982,7 @@ export class MarkCreation implements CreationGestures, Disposable {
           recordColorUse(surface, this.#deps.colors, color);
           if (foreground && this.#gesture === begun)
             this.#deps.reveal(annotationKey, reveal);
-          if (disarm) this.#arm(null);
+          if (disarm) this.#tools.putDown();
         },
         failed: this.#deps.reportCreateFailure,
         end: (annotationKey) => {

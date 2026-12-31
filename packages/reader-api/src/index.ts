@@ -1,6 +1,6 @@
 import type { PaneType, TFile, View } from "obsidian";
 
-export const READER_CSS_PARTS = ["root", "scroller", "toolbar"] as const;
+export const READER_CSS_PARTS = ["root", "scroller"] as const;
 
 export type ReaderCssPart = (typeof READER_CSS_PARTS)[number];
 
@@ -358,8 +358,6 @@ export interface ReaderState {
   readonly pageIndex: number;
   readonly pageCount: number;
 }
-
-export type ReaderSlot = "toolbar-start" | "toolbar-end";
 
 export type NavigationTarget =
   | string
@@ -726,7 +724,6 @@ export interface PdfReader {
     value: ReaderContributions[K],
     options?: ContributeOptions,
   ): Contribution<ReaderContributions[K]>;
-  slot(name: ReaderSlot): HTMLElement;
   focus(): void;
   on(event: "ready", listener: ReaderEvents["ready"]): () => void;
   on(

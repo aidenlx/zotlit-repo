@@ -19,7 +19,7 @@ const generate = (pdf_reader_count: unknown) =>
   stringsModule({ pdf_reader_count, other_name: "Other" });
 
 it("writes the reader messages, with the count that chooses a plural form", () => {
-  expect(generate([plural])).toBe(`export const englishStrings = {
+  expect(generate([plural])).toBe(`const strings = {
   "pdf_reader_count": {
     "count": "total",
     "one": "{current} of {total} match",
@@ -27,7 +27,13 @@ it("writes the reader messages, with the count that chooses a plural form", () =
   }
 } as const;
 
-export type ReaderStringKey = keyof typeof englishStrings;
+export type ReaderStringKey = keyof typeof strings;
+
+export type EnglishText =
+  | string
+  | { readonly count: string; readonly one: string; readonly other: string };
+
+export const englishStrings: Readonly<Record<ReaderStringKey, EnglishText>> = strings;
 `);
 });
 

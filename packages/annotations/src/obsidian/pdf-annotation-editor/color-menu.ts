@@ -10,23 +10,17 @@ import {
   isColor,
 } from "@zotlit/plugin-kernel/annotation-colors.ts";
 
-import type { MarkTool } from "./tools.ts";
-
 declare module "@zotlit/obsidian-kit/menu-events.ts" {
   interface ZotLitMenuEvents {
-    "zotlit:annotation-color-menu":
-      | {
-          source: "annotation-view" | "pdf-mark";
-          annotations: readonly AnnotationRecord[];
-        }
-      | { source: "pdf-tool"; tool: MarkTool };
+    "zotlit:annotation-color-menu": {
+      source: "annotation-view" | "pdf-mark";
+      annotations: readonly AnnotationRecord[];
+    };
   }
 }
 
 export const annotationColorMenu = menuEvent("zotlit:annotation-color-menu", [
   "color",
-  "ink-width",
-  "font-size",
   "",
 ]);
 

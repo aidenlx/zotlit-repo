@@ -12,6 +12,7 @@
     "./oxfmt.base.ts",
     "./oxlint-ast.ts",
     "./oxlint-configs.ts",
+    "./oxlint-host-classes.ts",
     "./oxlint-test-rules.ts",
     "./oxlint.base.ts",
     "./restrict-imports.ts",

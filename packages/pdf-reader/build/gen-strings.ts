@@ -41,9 +41,15 @@ export function stringsModule(
   const texts = Object.entries(catalog)
     .filter(([key]) => key.startsWith(PREFIX))
     .map(([key, source]) => [key, englishText(key, source)] as const);
-  return `export const englishStrings = ${JSON.stringify(Object.fromEntries(texts), null, 2)} as const;
+  return `const strings = ${JSON.stringify(Object.fromEntries(texts), null, 2)} as const;
 
-export type ReaderStringKey = keyof typeof englishStrings;
+export type ReaderStringKey = keyof typeof strings;
+
+export type EnglishText =
+  | string
+  | { readonly count: string; readonly one: string; readonly other: string };
+
+export const englishStrings: Readonly<Record<ReaderStringKey, EnglishText>> = strings;
 `;
 }
 

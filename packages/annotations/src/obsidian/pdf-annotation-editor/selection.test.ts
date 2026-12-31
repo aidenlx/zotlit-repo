@@ -518,9 +518,9 @@ it("keeps the open comment field when the library becomes read-only, until the u
   const editor = commentView(popup.hoverEl)!;
   type(editor, "worth");
 
-  const { now } = current(h.surface);
+  const { capabilityAt } = current(h.surface);
   const capability = { kind: "read-only", reason: "group-read-only" } as const;
-  update(h.surface, ingestCapability(capability, now));
+  update(h.surface, ingestCapability(capability, capabilityAt));
 
   expect(commentView(popup.hoverEl)).toBe(editor);
   expect(editor.state.readOnly).toBe(false);

@@ -79,6 +79,9 @@ export const isPhone = ({ form }: ShellState) =>
 export const hidesHostBars = (state: ShellState) =>
   isPhone(state) && state.front && state.bar !== "away";
 
+export const hasList = ({ panel, sidebar }: ShellState) =>
+  panel === "list" || sidebar !== "closed";
+
 /** What is open over the paper. A docked list is a part of the room. */
 export function openThings(state: ShellState): ReadonlySet<Thing> {
   const things = new Set<Thing>();

@@ -8,7 +8,6 @@ import type {
   ReaderEvents,
   ReaderExtension,
   ReaderPage,
-  ReaderSlot,
   ReaderTextSelection,
 } from "#/core/types.ts";
 
@@ -21,7 +20,6 @@ interface Entry<H> {
   readonly reader: PdfReader;
   readonly offs: Set<() => void>;
   readonly layers: Set<string>;
-  readonly slots: Map<ReaderSlot, HTMLElement>;
   readonly pages: WeakMap<ReaderPage, ReaderPage>;
   instance: Disposable | null;
 }
@@ -66,7 +64,6 @@ export class ExtensionHost<H> {
       reader: this.#facade(reader, () => entry),
       offs: new Set(),
       layers: new Set(),
-      slots: new Map(),
       pages: new WeakMap(),
       instance: null,
     };
@@ -149,20 +146,6 @@ export class ExtensionHost<H> {
     return owned;
   }
 
-  #slot(entry: Entry<H>, reader: PdfReader, name: ReaderSlot): HTMLElement {
-    const known = entry.slots.get(name);
-    if (known) return known;
-    if (!entry.fence.live)
-      return reader.root.ownerDocument.createElement("div");
-    const slot = reader.slot(name);
-    const owned = slot.ownerDocument.createElement("div");
-    owned.className = "zpr:contents";
-    owned.dataset.zprExtension = entry.extension.id;
-    slot.append(owned);
-    entry.slots.set(name, owned);
-    return owned;
-  }
-
   #facade(reader: PdfReader, entry: () => Entry<H>): PdfReader {
     const on = <K extends keyof ReaderEvents>(
       event: K,
@@ -236,9 +219,6 @@ export class ExtensionHost<H> {
       contribute: {
         get: () => this.#options.contributions.by(entry().fence),
       },
-      slot: {
-        value: (name: ReaderSlot) => this.#slot(entry(), reader, name),
-      },
     }) as PdfReader;
   }
 
@@ -251,7 +231,6 @@ export class ExtensionHost<H> {
     entry.offs.clear();
     this.#disposeInstance(entry);
     for (const layer of entry.layers) this.#options.dropLayer(layer);
-    for (const slot of entry.slots.values()) slot.remove();
   }
 
   #disposeInstance(entry: Entry<H>): void {

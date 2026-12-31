@@ -451,17 +451,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           const plainLanding = await landed(plainLeaf, null, 2);
           const plainReader = page.reader.readerOf(plainLeaf.view)!;
-          const plainToolbar = await page.until(
-            "the Creation Toolbar of the plain link to the Zotero attachment",
-            () =>
-              plainReader.root.querySelector(
-                '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-              ),
-            10000,
-          );
           const plainZotero = {
             ...plainLanding,
-            tools: plainToolbar.isConnected,
+            tools: await page.until(
+              "the tools of ZotLit in the plain link to the Zotero attachment",
+              () => page.reader.zotlitToolsId(plainReader) !== null,
+              10000,
+            ),
           };
           await app.workspace.openLinkText(
             `${path}#page=1&zt-attachment=${attachmentKey}`,
@@ -481,15 +477,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           const landing = await landed(attachmentLeaf, null, 1);
           const attachmentReader = page.reader.readerOf(attachmentLeaf.view)!;
-          const toolbar = await page.until(
-            "the Creation Toolbar of the Attachment link",
-            () =>
-              attachmentReader.root.querySelector(
-                '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-              ),
-            10000,
-          );
-          const attachmentOnly = { ...landing, tools: toolbar.isConnected };
+          const attachmentOnly = {
+            ...landing,
+            tools: await page.until(
+              "the tools of ZotLit in the Attachment link",
+              () => page.reader.zotlitToolsId(attachmentReader) !== null,
+              10000,
+            ),
+          };
           return {
             plain,
             moved,
@@ -535,7 +530,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       });
     }, 180_000);
 
-    it("asks for a password, keeps the Creation Toolbar and the page through a reload, keeps the marks in a pop-out window and loads a background tab when it shows (E-14)", async () => {
+    it("asks for a password, keeps the tools and the page through a reload, keeps the marks in a pop-out window and loads a background tab when it shows (E-14)", async () => {
       const outcome = await obRun(
         run.vaultId,
         async (
@@ -605,17 +600,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             )!
             .click();
           const unlocked = (await lockedReader.whenReady()) !== null;
-          const creationToolbarIn = (
-            reader: import("@zotlit/pdf-reader").PdfReader,
-          ) =>
-            reader.root.querySelector(
-              '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-            ) !== null;
           const password = {
             boundBeforeRead,
             unlocked,
             status: lockedReader.state.get().status,
-            tools: creationToolbarIn(lockedReader),
+            tools: page.reader.zotlitToolsId(lockedReader) !== null,
           };
           await locked.leaf.setViewState({ type: "empty" });
 
@@ -634,7 +623,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await outsideBinding.refreshed;
           const unknown = {
             attachment: outsideBinding.attachment.kind,
-            tools: creationToolbarIn(outsideView.reader!),
+            tools: page.reader.zotlitToolsId(outsideView.reader!) !== null,
           };
           await outsideView.leaf.setViewState({ type: "empty" });
 
@@ -651,12 +640,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             10000,
           );
           await binding.refreshed;
-          const toolbar = await page.until(
-            "the Creation Toolbar",
-            () =>
-              reader.root.querySelector(
-                '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-              ),
+          const tools = await page.until(
+            "the tools of ZotLit",
+            () => page.reader.zotlitToolsId(reader),
             10000,
           );
           await markOn(reader, 1, pageTwoMark);
@@ -675,11 +661,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await markOn(reader, 1, pageTwoMark);
           const reload = {
             page: reader.state.get().pageIndex + 1,
-            sameToolbar:
-              toolbar.isConnected &&
-              reader.root.querySelector(
-                '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-              ) === toolbar,
+            sameTools: page.reader.zotlitToolsId(reader) === tools,
             sameBinding:
               s.bridge.runSync(s.pdfAnnotationEditor.bindingFor(view)) ===
               binding,
@@ -779,7 +761,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           tools: false,
         },
         unknown: { attachment: "unresolved", tools: false },
-        reload: { page: 2, sameToolbar: true, sameBinding: true },
+        reload: { page: 2, sameTools: true, sameBinding: true },
         popout: { inPopout: true, sameBinding: true, fingerprint: true },
         background: {
           beforeShown: {
@@ -954,9 +936,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               .catch(() => "none");
             return {
               ...opened,
-              toolbar: !!view.reader!.root.querySelector(
-                ".zt-pdf-creation-toolbar",
-              ),
+              tools: page.reader.zotlitToolsId(view.reader!) !== null,
               selected: (doc.getSelection()?.toString().length ?? 0) > 0,
               popup,
             };
@@ -987,7 +967,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         expect(outcome).toEqual({
           inMainWindow: host === "main window",
           viewType: READER_VIEW_TYPE,
-          toolbar: true,
+          tools: true,
           selected: true,
           popup: "its own window",
         });
@@ -995,7 +975,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       90_000,
     );
 
-    it("reloads a PDF from Zotero storage outside the vault when the file changes on disk, keeping the page, the Creation Toolbar and the binding (E-14)", async () => {
+    it("reloads a PDF from Zotero storage outside the vault when the file changes on disk, keeping the page, the tools and the binding (E-14)", async () => {
       const outcome = await obRun(
         run.vaultId,
         async ({ app, zotlit, page }, { storagePath }) => {
@@ -1022,12 +1002,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const reader = view.reader!;
           await reader.whenReady();
           await reader.settled();
-          const toolbar = await page.until(
-            "the Creation Toolbar",
-            () =>
-              reader.root.querySelector(
-                '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-              ),
+          const tools = await page.until(
+            "the tools of ZotLit",
+            () => page.reader.zotlitToolsId(reader),
             10000,
           );
           const binding = s.bridge.runSync(
@@ -1049,11 +1026,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             external: file.path.startsWith("file:"),
             bound: binding !== null,
             page: reader.state.get().pageIndex + 1,
-            sameToolbar:
-              toolbar.isConnected &&
-              reader.root.querySelector(
-                '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-              ) === toolbar,
+            sameTools: page.reader.zotlitToolsId(reader) === tools,
             sameBinding:
               s.bridge.runSync(s.pdfAnnotationEditor.bindingFor(view)) ===
               binding,
@@ -1073,7 +1046,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         external: true,
         bound: true,
         page: 2,
-        sameToolbar: true,
+        sameTools: true,
         sameBinding: true,
       });
     }, 120_000);

@@ -81,14 +81,12 @@ function observed(capability: EditingCapability = { kind: "writable" }) {
     capability,
     now: NOW,
   });
-  const toolbar = vi.fn();
-  const affordance = vi.fn();
+  const tools = vi.fn();
   const capabilitySlice = vi.fn();
   const { registry, model } = surface;
-  watch(registry, model.toolbar, toolbar);
-  watch(registry, model.capabilityAffordance, affordance);
+  watch(registry, model.tools, tools);
   watch(registry, model.capability, capabilitySlice);
-  return { surface, colors, toolbar, affordance, capability: capabilitySlice };
+  return { surface, colors, tools, capability: capabilitySlice };
 }
 
 function sameMeaning(capability: EditingCapability): EditingCapability {
@@ -103,17 +101,11 @@ function sameMeaning(capability: EditingCapability): EditingCapability {
 it.each([{ kind: "writable" }] satisfies EditingCapability[])(
   "fires no subscriber when an announcement ingests the same $kind again",
   (capability) => {
-    const {
-      surface,
-      toolbar,
-      affordance,
-      capability: slice,
-    } = observed(capability);
+    const { surface, tools, capability: slice } = observed(capability);
 
     update(surface, ingestCapability(sameMeaning(capability), NOW));
 
-    expect(toolbar).not.toHaveBeenCalled();
-    expect(affordance).not.toHaveBeenCalled();
+    expect(tools).not.toHaveBeenCalled();
     expect(slice).not.toHaveBeenCalled();
   },
 );

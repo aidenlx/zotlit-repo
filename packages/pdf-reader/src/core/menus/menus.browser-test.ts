@@ -16,7 +16,6 @@ import {
   mountFixture,
   frame,
   nextEvent,
-  part,
   stateWhere,
   testEngine,
   topEdge,
@@ -50,14 +49,12 @@ export interface MenusReport {
     readonly escape: boolean;
     readonly gone: boolean;
     readonly stale: boolean;
-    readonly optionClosed: boolean;
   };
   readonly titled: readonly string[];
   readonly highlights: readonly (string | null)[];
   readonly copyKey: {
     readonly page: CopyEvent;
     readonly caret: CopyEvent;
-    readonly findInput: CopyEvent;
   };
   readonly quoted: {
     readonly text: Chosen;
@@ -69,11 +66,9 @@ export interface MenusReport {
     readonly popup: string;
   };
   readonly offered: {
-    readonly before: boolean;
     readonly pages: readonly string[];
     readonly pageIndex: number;
     readonly fromTop: number;
-    readonly revealed: readonly boolean[];
     readonly link: Chosen;
     readonly afterReload: number;
   };
@@ -283,8 +278,6 @@ async function chromeMenus(
     ?.click();
   await until("the popup copy", () => host.copied.length > copiedBefore);
   const popupCopied = host.copied.at(-1) ?? "";
-  reader.set({ find: { caseSensitive: true } });
-  const optionClosed = popupQuery() === null;
   const escape = reader.command("escape");
   await frame();
   const gone =
@@ -337,7 +330,6 @@ async function chromeMenus(
       escape,
       gone,
       stale,
-      optionClosed,
     },
   };
 }
@@ -372,12 +364,7 @@ async function copyKey(engine: PdfEngine): Promise<MenusReport["copyKey"]> {
   const page = copyFrom(first!);
   document.getSelection()!.collapse(first!.firstChild, 1);
   const caret = copyFrom(first!);
-  reader.set({ find: { open: true } });
-  const input = () => reader.root.querySelector("input[type='search']");
-  await until("the find input", () => input() !== null);
-  const findInput = copyFrom(input()!);
-  document.getSelection()!.removeAllRanges();
-  return { page, caret, findInput };
+  return { page, caret };
 }
 
 async function quoted(engine: PdfEngine): Promise<MenusReport["quoted"]> {
@@ -480,11 +467,6 @@ async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
       "[data-zpr-part='outline-item']",
     ),
   ];
-  const outlineDisabled = () => {
-    part(reader, "sidebar-menu").click();
-    return host.menus.at(-1)!.find(({ id }) => id === "outline")!.disabled;
-  };
-  const before = outlineDisabled() === true;
   const wide = reader.state.get().scale;
   const fitted = stateWhere(reader, ({ scale }) => scale < wide);
   reader.set({ sidebar: { open: true, panel: "outline" } });
@@ -495,7 +477,6 @@ async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
     { title: "Results", pageIndex: 5, top: 700, items: [] },
   ]);
   await until("the offered outline", () => rows().length === 3);
-  await until("the menu item", () => outlineDisabled() === false);
   const pagesShown = () =>
     rows().map((row) => row.lastElementChild!.textContent ?? "");
   await until("the page numbers", () =>
@@ -510,23 +491,14 @@ async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
   await openMenu(host, rows()[1]!, center(rows()[1]!));
   const link = await chooseAll(host);
 
-  await showPage(reader, 6);
-  part(reader, "sidebar-menu").click();
-  host.choose("reveal-in-outline");
-  const active = () => rows().map((row) => row.dataset.active !== undefined);
-  await until("the revealed section", () => active()[2] === true);
-  const revealed = active();
-
   const reloaded = nextEvent(reader, "ready");
   source.change();
   await within("ready after the reload", reloaded);
   await within("settled after the reload", reader.settled());
   return {
-    before,
     pages,
     pageIndex,
     fromTop,
-    revealed,
     link,
     afterReload: rows().length,
   };

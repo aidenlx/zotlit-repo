@@ -1,5 +1,6 @@
 import type { TFile } from "obsidian";
 
+import type { PdfReader } from "@zotlit/pdf-reader";
 import type {
   PdfReaderRegistration,
   PdfReaderView,
@@ -24,6 +25,7 @@ export interface ReaderHandle {
   withTakeover(cleanup: AsyncDisposableStack, on: boolean): Promise<void>;
   views(): PdfReaderView[];
   readerOf: PdfReaderRegistration["readerOf"];
+  zotlitToolsId(reader: Pick<PdfReader, "contributed">): number | null;
   loadDocument: ReaderApi["loadDocument"];
   stored(key: string): unknown;
 }
@@ -93,6 +95,11 @@ export function createReaderHandle(
     },
     readerOf: (view) =>
       api().readerOf(view) as ReturnType<PdfReaderRegistration["readerOf"]>,
+    zotlitToolsId: (reader) =>
+      reader.contributed
+        .get()
+        .tools.find(({ extension }) => extension === "zotlit-annotation-editor")
+        ?.contributionId ?? null,
     loadDocument: (source, options) => api().loadDocument(source, options),
     stored: (key) =>
       (

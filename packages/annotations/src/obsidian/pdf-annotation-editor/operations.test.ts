@@ -14,7 +14,7 @@ import type {
 import { makeReaderSurfaceModel } from "./reader-surface-model.ts";
 import {
   initialReaderSurfaceState,
-  toggleMarks,
+  showMarks,
 } from "./reader-surface-state.ts";
 
 import { READER_NOW, toolColors } from "#__fixtures__/pdf-annotation-editor.ts";
@@ -70,7 +70,7 @@ it.effect(
             Effect.andThen(Deferred.await(answer)),
             Effect.andThen(
               Effect.sync(() => {
-                registry.update(model.state, toggleMarks);
+                registry.update(model.state, showMarks(false));
                 settled = registry.get(model.state).marksVisible;
               }),
             ),

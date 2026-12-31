@@ -1,22 +1,31 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
 import type { Contributed } from "#/core/extensions/contribution.ts";
+import type { ShellState } from "#/core/shell/state.ts";
 import type { OutlineSources, ShownOutline } from "#/core/state/outline.ts";
 import type { PassageNotice } from "#/core/subpath/passage.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type {
+  FindState,
   Observable,
   ReaderState,
   TextSelectionState,
 } from "#/core/types.ts";
+import { Equal } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { scheduleBrowserTask } from "#/core/internal/scheduler.ts";
 import { MIN_SIDEBAR_WIDTH } from "#/core/persist/settings.ts";
+import { hasList, shellAt } from "#/core/shell/state.ts";
 import { shownOutline, unreadOutline } from "#/core/state/outline.ts";
 import { plainPage } from "#/core/theme/theme.ts";
 
-export const initialReaderState: ReaderState = {
+export interface KeptState extends Omit<ReaderState, "sidebar" | "find"> {
+  readonly sidebar: Omit<ReaderState["sidebar"], "open">;
+  readonly find: Omit<FindState, "open">;
+}
+
+const initialKeptState: KeptState = {
   status: "loading",
   failure: null,
   passwordRetry: false,
@@ -28,9 +37,8 @@ export const initialReaderState: ReaderState = {
   zoom: "page-width",
   scale: 1,
   spread: "none",
-  sidebar: { open: false, panel: "thumbnails", width: MIN_SIDEBAR_WIDTH },
+  sidebar: { panel: "thumbnails", width: MIN_SIDEBAR_WIDTH },
   find: {
-    open: false,
     query: "",
     caseSensitive: false,
     highlightAll: true,
@@ -40,6 +48,12 @@ export const initialReaderState: ReaderState = {
     result: null,
   },
   themed: false,
+};
+
+export const initialReaderState: ReaderState = {
+  ...initialKeptState,
+  sidebar: { ...initialKeptState.sidebar, open: false },
+  find: { ...initialKeptState.find, open: false },
 };
 
 export const nothingContributed: Contributed = {
@@ -58,6 +72,7 @@ export const nothingContributed: Contributed = {
 export interface ReaderAtoms extends Disposable {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly stateAtom: Atom.Atom<ReaderState>;
+  readonly shellAtom: Atom.Writable<ShellState>;
   readonly documentAtom: Atom.Atom<ReaderDocument | null>;
   readonly outlineAtom: Atom.Atom<ShownOutline>;
   readonly labelsAtom: Atom.Writable<readonly string[] | null>;
@@ -70,7 +85,7 @@ export interface ReaderAtoms extends Disposable {
   readonly document: Observable<ReaderDocument | null>;
   readonly selected: Observable<TextSelectionState>;
   readonly contributed: Observable<Contributed>;
-  update(change: (state: ReaderState) => ReaderState): void;
+  update(change: (state: KeptState) => KeptState): void;
   setDocument(document: ReaderDocument | null): void;
   setOutline(change: Partial<OutlineSources>): void;
   setSelected(selected: TextSelectionState): void;
@@ -119,7 +134,21 @@ export function makeReaderAtoms(
   report: (error: unknown, phase: string) => void,
 ): ReaderAtoms {
   const registry = AtomRegistry.make({ scheduleTask: scheduleBrowserTask });
-  const stateAtom = Atom.make(initialReaderState);
+  const keptAtom = Atom.make(initialKeptState);
+  const shellAtom = Atom.make(shellAt("roomy"));
+  const findAtom = Atom.make((get): FindState => ({
+    ...get(keptAtom).find,
+    open: get(shellAtom).panel === "search",
+  })).pipe(Atom.withEquality(Equal.equals));
+  const sidebarAtom = Atom.make((get): ReaderState["sidebar"] => ({
+    ...get(keptAtom).sidebar,
+    open: hasList(get(shellAtom)),
+  })).pipe(Atom.withEquality(Equal.equals));
+  const stateAtom = Atom.make((get): ReaderState => ({
+    ...get(keptAtom),
+    find: get(findAtom),
+    sidebar: get(sidebarAtom),
+  }));
   const documentAtom = Atom.make<ReaderDocument | null>(null);
   const outlineSourcesAtom = Atom.make<OutlineSources>(unreadOutline);
   const outlineAtom = Atom.make((get) => shownOutline(get(outlineSourcesAtom)));
@@ -130,6 +159,8 @@ export function makeReaderAtoms(
   const passageAtom = Atom.make<PassageNotice | null>(null);
   const contributedAtom = Atom.make(nothingContributed);
   const held = [
+    registry.mount(keptAtom),
+    registry.mount(shellAtom),
     registry.mount(stateAtom),
     registry.mount(documentAtom),
     registry.mount(selectedAtom),
@@ -161,6 +192,7 @@ export function makeReaderAtoms(
   return {
     registry,
     stateAtom,
+    shellAtom,
     documentAtom,
     outlineAtom,
     labelsAtom,
@@ -177,9 +209,9 @@ export function makeReaderAtoms(
     contributed,
     update: (change) => {
       if (!live) return;
-      const current = registry.get(stateAtom);
+      const current = registry.get(keptAtom);
       const next = change(current);
-      if (next !== current) registry.set(stateAtom, next);
+      if (next !== current) registry.set(keptAtom, next);
     },
     setDocument: (value) => {
       if (live && registry.get(documentAtom) !== value) {

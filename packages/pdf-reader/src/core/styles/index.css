@@ -42,6 +42,7 @@
 }
 
 @import "tailwindcss/utilities.css" layer(utilities) prefix(zpr) source(none);
+@custom-variant finger (&:is([data-zpr-input="finger"] *));
 @source "../**/*.{ts,tsx}";
 @source not "../**/*.{test,browser-test}.{ts,tsx}";
 
@@ -100,7 +101,7 @@
     --zpr-focused-text: #ffd000;
     --zpr-popup-width: var(--pdf-popup-width, 280px);
     --zpr-thumbnail-width: 98px;
-    --zpr-toolbar-height: var(--header-height, 40px);
+    --zpr-bar-height: 44px;
   }
 
   .theme-dark .zpr-root {

@@ -25,7 +25,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
 
   describe("ZotLit and ZotLit Reader in one vault", () => {
-    it("opens an Annotation from ZotLit in ZotLit Reader on its page, with its mark, the Creation Toolbar and the Annotation View beside the tab (I-1)", async () => {
+    it("opens an Annotation from ZotLit in ZotLit Reader on its page, with its mark, the tools and the Annotation View beside the tab (I-1)", async () => {
       const outcome = await obRun(
         run.vaultId,
         async (
@@ -80,12 +80,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 ) != null,
             10000,
           );
-          const toolbar = await page.until(
-            "the Creation Toolbar",
-            () =>
-              reader.root.querySelector(
-                '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-              ) !== null,
+          const tools = await page.until(
+            "the tools of ZotLit",
+            () => page.reader.zotlitToolsId(reader) !== null,
             10000,
           );
           const annotView = await page.until(
@@ -109,7 +106,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             page: landed.page,
             selected: landed.selected,
             mark,
-            toolbar,
+            tools,
             cards,
           };
         },
@@ -127,7 +124,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         page: SECOND_PAGE_INDEX + 1,
         selected: [SECOND_PAGE.key],
         mark: true,
-        toolbar: true,
+        tools: true,
         cards: true,
       });
     }, 120_000);
@@ -184,19 +181,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 null,
               20000,
             );
-            const toolbar = await page.until(
-              "the Creation Toolbar in the restored tab",
-              () =>
-                reader.root.querySelector(
-                  '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-                ) !== null,
+            const tools = await page.until(
+              "the tools of ZotLit in the restored tab",
+              () => page.reader.zotlitToolsId(reader) !== null,
               20000,
             );
             const loaded = Object.keys(app.plugins.plugins);
             return {
               viewType: view.getViewType(),
               bound,
-              toolbar,
+              tools,
               zotlitFirst:
                 loaded.indexOf("zotlit") < loaded.indexOf("zotlit-reader"),
             };
@@ -236,7 +230,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           restored: {
             viewType: READER_VIEW_TYPE,
             bound: true,
-            toolbar: true,
+            tools: true,
             zotlitFirst: false,
           },
           errors: "No errors captured.",
@@ -246,7 +240,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           restored: {
             viewType: READER_VIEW_TYPE,
             bound: true,
-            toolbar: true,
+            tools: true,
             zotlitFirst: true,
           },
           errors: "No errors captured.",
@@ -296,12 +290,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             if (!app.plugins.plugins["zotlit-reader"])
               await app.plugins.enablePlugin("zotlit-reader");
           });
-          const toolbarIn = (view: import("obsidian").View) =>
-            page.reader
-              .readerOf(view)
-              ?.root.querySelector(
-                '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-              ) != null;
+          const toolsIn = (view: import("obsidian").View) => {
+            const reader = page.reader.readerOf(view);
+            return !!reader && page.reader.zotlitToolsId(reader) !== null;
+          };
           await s.bridge.runPromise(
             s.pdfReader.open(file, { subpath: "#page=2", pane: "tab" }),
           );
@@ -315,7 +307,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           const leaf = open.leaf;
           await page.until("ZotLit's layer in the open tab", () =>
-            toolbarIn(leaf.view),
+            toolsIn(leaf.view),
           );
           const throwing = () => {
             throw new Error("A third handshake listener failed");
@@ -339,7 +331,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await reopened.whenReady();
           const openLayer = await page.until(
             "ZotLit's layer in the open tab after the Reader came back",
-            () => toolbarIn(leaf.view),
+            () => toolsIn(leaf.view),
             20000,
           );
           const openBound =
@@ -363,7 +355,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           const newLayer = await page.until(
             "ZotLit's layer in the new tab",
-            () => toolbarIn(fresh),
+            () => toolsIn(fresh),
             20000,
           );
           return {
@@ -552,7 +544,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       });
     }, 180_000);
 
-    it("takes ZotLit's layer and toolbar out of an open Reader tab when ZotLit turns off, keeps the tab on its page with no read recorded and no error, and puts the layer back when ZotLit turns on (I-6)", async () => {
+    it("takes ZotLit's layer and tools out of an open Reader tab when ZotLit turns off, keeps the tab on its page with no read recorded and no error, and puts the layer back when ZotLit turns on (I-6)", async () => {
       const outcome = await obRun(
         run.vaultId,
         async (
@@ -670,7 +662,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const layerGone = await page.until(
             "ZotLit's layer to leave the tab",
             () =>
-              off.root.querySelector(".zt-pdf-creation-toolbar") === null &&
+              page.reader.zotlitToolsId(off) === null &&
               off.container.querySelector("[data-zotero-annotation-key]") ===
                 null,
             10000,
@@ -684,11 +676,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.plugins.enablePlugin("zotlit");
           const after = await bound();
           const painted = await page.until(
-            "a mark and the Creation Toolbar after the re-enable",
+            "a mark and the tools of ZotLit after the re-enable",
             () =>
-              after.reader!.root.querySelector(
-                '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-              ) !== null &&
+              page.reader.zotlitToolsId(after.reader!) !== null &&
               after
                 .reader!.pageAt(1)
                 ?.div.querySelector(
@@ -774,10 +764,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             if (!app.plugins.plugins.zotlit)
               await app.plugins.enablePlugin("zotlit");
           });
-          const toolbarOf = (reader: { root: HTMLElement }) =>
-            reader.root.querySelector(
-              '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-            );
           const s = zotlit.services;
           await s.bridge.runPromise(
             s.pdfReader.open(file, { subpath: "#page=2", pane: "tab" }),
@@ -794,7 +780,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             page.reader.readerOf(view),
           );
           await reader.whenReady();
-          await page.until("ZotLit's layer", () => toolbarOf(reader) !== null);
+          await page.until(
+            "ZotLit's layer",
+            () => page.reader.zotlitToolsId(reader) !== null,
+          );
           const errors: string[] = [];
           const originalError = console.error;
           cleanup.defer(() => {
@@ -829,7 +818,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const layerGone = await page.until(
             "ZotLit's layer to leave the tab",
             () =>
-              toolbarOf(reader) === null &&
+              page.reader.zotlitToolsId(reader) === null &&
               reader.container.querySelector("[data-zotero-annotation-key]") ===
                 null,
             10000,
@@ -857,7 +846,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           const layerBack = await page.until(
             "ZotLit's layer back in the tab",
-            () => toolbarOf(reader) !== null,
+            () => page.reader.zotlitToolsId(reader) !== null,
             20000,
           );
           console.error = originalError;

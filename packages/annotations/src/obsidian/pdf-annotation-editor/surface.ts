@@ -1,20 +1,14 @@
 import { Menu } from "obsidian";
 
-import { menuSections } from "@zotlit/obsidian-kit/menu-events.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ReaderTextSelection } from "@zotlit/reader-api";
 
-import { annotationColorMenu, buildColorMenu } from "./color-menu.ts";
+import { buildColorMenu } from "./color-menu.ts";
 import type { PdfPoint } from "./geometry-edit.ts";
 import type { PageBox, Point } from "./hit-test.ts";
 import type { OverlayPageView } from "./render.ts";
 import { pageUnitSize } from "./render.ts";
 import { applyTransform, inverseTransform } from "./selection-capture.ts";
-import type { InkWidth, TextFontSize } from "./tools.ts";
-import { INK_WIDTHS, TEXT_FONT_SIZES } from "./tools.ts";
-
-const SECTION = menuSections(annotationColorMenu);
 
 /**
  * Where a popup can anchor under a box that shows in a view: the point under
@@ -75,52 +69,6 @@ export function colorMenu(
   const menu = new Menu();
   buildColorMenu(menu, { colors: [current], onSelect: onPick });
   return menu;
-}
-
-export function addInkWidths(
-  menu: Menu,
-  current: InkWidth,
-  onPick: (width: InkWidth) => void,
-): void {
-  menu.setNoIcon();
-  menu.addItem((item) =>
-    item
-      .setSection(SECTION["ink-width"])
-      .setTitle(m.pdf_toolbar_ink_width())
-      .setIsLabel(true),
-  );
-  for (const width of INK_WIDTHS) {
-    menu.addItem((item) =>
-      item
-        .setSection(SECTION["ink-width"])
-        .setTitle(m.pdf_toolbar_ink_width_step({ width: String(width) }))
-        .setChecked(width === current)
-        .onClick(() => onPick(width)),
-    );
-  }
-}
-
-export function addTextFontSizes(
-  menu: Menu,
-  current: TextFontSize,
-  onPick: (size: TextFontSize) => void,
-): void {
-  menu.setNoIcon();
-  menu.addItem((item) =>
-    item
-      .setSection(SECTION["font-size"])
-      .setTitle(m.pdf_toolbar_text_font_size())
-      .setIsLabel(true),
-  );
-  for (const size of TEXT_FONT_SIZES) {
-    menu.addItem((item) =>
-      item
-        .setSection(SECTION["font-size"])
-        .setTitle(m.pdf_toolbar_text_font_size_step({ size: String(size) }))
-        .setChecked(size === current)
-        .onClick(() => onPick(size)),
-    );
-  }
 }
 
 export function pageBoxOf(page: OverlayPageView): PageBox {

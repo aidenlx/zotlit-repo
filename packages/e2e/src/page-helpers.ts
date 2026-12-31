@@ -787,10 +787,14 @@ export function createPageHelpers(
       y: box.top + ((frame.y + frame.height - y) * box.height) / frame.height,
     };
   }
-  function toolButton(view: PagePdfReaderView, tool: string) {
-    return view.containerEl.querySelector<HTMLButtonElement>(
-      `[data-zt-tool="${CSS.escape(tool)}"]`,
-    );
+  /** The reader draws no button for a tool yet, so this tells the tool and not the shell. */
+  function holdTool(view: PagePdfReaderView, id: string, on = true) {
+    const tool = view
+      .reader!.contributed.get()
+      .tools.flatMap(({ value }) => value)
+      .find((candidate) => candidate.id === id);
+    if (!tool) throw new Error(`Missing: the tool ${id}`);
+    return tool.held(on);
   }
   function pageContainer(view: PagePdfReaderView) {
     return view.reader!.container;
@@ -1281,7 +1285,7 @@ export function createPageHelpers(
     pdfView,
     pdfReader,
     clientOfFirstPage,
-    toolButton,
+    holdTool,
     pageContainer,
     activateLeafWindow,
     activateMainWindow,

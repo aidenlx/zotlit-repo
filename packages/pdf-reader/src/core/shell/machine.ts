@@ -4,6 +4,7 @@ import { Equal } from "effect";
 import {
   backPlace,
   formOf,
+  hasList,
   isAtRest,
   hidesHostBars,
   isPhone,
@@ -79,6 +80,10 @@ type OutsideEvent =
         | "mark-goes"
         | "link-arrives"
         | "message-ends"
+        | "tool-goes"
+        | "card-goes"
+        | "message-goes"
+        | "words-go"
         | "need-comes"
         | "need-goes";
     }
@@ -309,9 +314,6 @@ const isOffered = (state: ShellState) =>
   (isAtRest(state) && state.bar === "full") ||
   (!isPhone(state) && !isTyping(state));
 
-const hasList = ({ panel, sidebar }: ShellState) =>
-  panel === "list" || sidebar !== "closed";
-
 const closesOnScroll = ({ surface, writing }: ShellState) =>
   surface === "said" || (surface === "card" && !writing);
 
@@ -515,8 +517,6 @@ function after(state: ShellState, event: ShellEvent): ShellState {
       return state.passage === "looking"
         ? { ...state, passage: "told" }
         : state;
-    case "mark-goes":
-      return state.surface === "card" ? shut(state, "card") : state;
     case "link-arrives":
       return { ...clear(state), passage: "looking" };
     case "message-ends":
@@ -524,6 +524,17 @@ function after(state: ShellState, event: ShellEvent): ShellState {
         (state.surface === "said" || state.surface === "toast")
         ? shut(state, state.surface)
         : state;
+    case "tool-goes":
+      return state.tool === "off" ? state : shut(state, "tool");
+    case "card-goes":
+    case "mark-goes":
+      return state.surface === "card" ? shut(state, "card") : state;
+    case "message-goes":
+      return state.surface === "said" || state.surface === "toast"
+        ? shut(state, state.surface)
+        : state;
+    case "words-go":
+      return state.surface === "strip" ? shut(state, "strip") : state;
     case "need-comes":
       return { ...state, need: true };
     case "need-goes":

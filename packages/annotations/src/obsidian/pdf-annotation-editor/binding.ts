@@ -2,7 +2,6 @@ import type { PdfReads } from "#core/pdf-annotation-editor/reads.ts";
 import type { ReaderSession } from "#core/reader-session/session.ts";
 import type { InsertRunner } from "#obsidian/annot-view/insert-run.ts";
 import type { HistorySurface } from "#obsidian/annotation-repository/actions.ts";
-import type { CapabilityAffordance } from "#obsidian/annotation-repository/capability-copy.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type {
   CapabilityNotices,
@@ -43,16 +42,16 @@ import type {
   AttachmentResolver,
 } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import type { KeptValues, ReaderDocument } from "@zotlit/reader-api";
+import type {
+  DisplaySetting,
+  KeptValues,
+  ReaderDocument,
+} from "@zotlit/reader-api";
 
 import { borrowReaderDocument } from "./borrow.ts";
-import {
-  isEditGesture,
-  removeCapabilityAffordance,
-  renderCapabilityAffordance,
-} from "./capability-affordance.ts";
 import type { ReaderPage } from "./creation.ts";
 import { MarkCreation } from "./creation.ts";
+import { isEditGesture } from "./edit-gesture.ts";
 import type { TextRotation } from "./geometry-edit.ts";
 import { isRangeGrip, rangeHandles } from "./geometry-edit.ts";
 import type { HostedReader } from "./hosted-reader.ts";
@@ -92,6 +91,7 @@ import {
   selectMarkHandles,
   selectSelectedKey,
   selectTextDraft,
+  showMarks,
 } from "./reader-surface-state.ts";
 import type { PdfPageAnnotation } from "./render.ts";
 import {
@@ -127,7 +127,7 @@ const KEPT_MISSES = new Set<MarkLandingMiss>([
   "annotations-pending",
 ]);
 
-const COUNTDOWN_INTERVAL = Temporal.Duration.from({ seconds: 1 });
+const COOLDOWN_CHECK_INTERVAL = Temporal.Duration.from({ seconds: 1 });
 
 export type AnnotationReads = Pick<
   AnnotationRepository["Service"],
@@ -278,11 +278,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#held?.structure.textRotation(pageIndex, rect) ?? 0;
   #refreshing = Promise.resolve();
   #refreshSerial = 0;
-  #drawCapability: (affordance: CapabilityAffordance | null) => void = () =>
-    undefined;
-  #capabilitySlot: HTMLElement | null = null;
   #tools: DisposableStack | null = null;
-  #toolbarMounted = false;
   #historyOpen = false;
   #gesturing: WriteRun | null = null;
   readonly #presses = oneAtATime();
@@ -599,7 +595,6 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     const reader = this.#reader;
     this.#surfaces.defer(() => this.#closeStructure());
     this.#structure();
-    this.#mountToolbar();
     this.#surfaces.defer(
       reader.on("page-rendered", ({ page }) => {
         this.#structure();
@@ -627,7 +622,12 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     const tools = new DisposableStack();
     this.#tools = tools;
     this.#creation = tools.use(this.#newCreation(attachmentKey, surface));
-    this.#mountToolbar();
+    this.#watchCooldownEnd(tools, surface);
+    tools.use(
+      registerDomEvent(this.#view.containerEl, "keydown", (event) => {
+        if (isEditGesture(event)) this.#editGesture();
+      }),
+    );
     this.#creation.offerSelected();
   }
 
@@ -635,60 +635,32 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     const tools = this.#tools;
     this.#tools = null;
     this.#creation = null;
-    this.#toolbarMounted = false;
     tools?.dispose();
   }
 
-  #mountToolbar(): void {
-    const tools = this.#tools;
-    const creation = this.#creation;
-    const surface = this.#surface;
-    if (this.#toolbarMounted || !tools || !creation || !surface) return;
-    const { registry, model } = surface;
-    if (!this.#attached) return;
-    const slot = this.#reader.slot("toolbar-end");
-    this.#toolbarMounted = true;
+  #watchCooldownEnd(
+    tools: DisposableStack,
+    { registry, model }: ReaderSurface,
+  ): void {
+    const { win } = this.#view.containerEl;
     let ticking: number | null = null;
-    const stopTicking = (): void => {
-      if (ticking === null) return;
-      slot.win.clearInterval(ticking);
+    const stop = (): void => {
+      if (ticking !== null) win.clearInterval(ticking);
       ticking = null;
     };
-
-    this.#drawCapability = (affordance) => {
-      const capabilitySlot = this.#capabilitySlot;
-      if (this.#surfaces.disposed || !capabilitySlot) return;
-      renderCapabilityAffordance(capabilitySlot, affordance);
+    const follow = ({ kind }: EditingCapability): void => {
+      if (kind !== "cooldown") {
+        stop();
+        return;
+      }
+      ticking ??= win.setInterval(
+        () => this.#ingestCapability(),
+        COOLDOWN_CHECK_INTERVAL.total("milliseconds"),
+      );
     };
-    const runClock = (capability: EditingCapability): void => {
-      if (capability.kind === "cooldown") {
-        ticking ??= slot.win.setInterval(
-          () => this.#ingestCapability(),
-          COUNTDOWN_INTERVAL.total("milliseconds"),
-        );
-      } else stopTicking();
-    };
-
-    tools.defer(() => {
-      stopTicking();
-      this.#drawCapability = () => undefined;
-      if (this.#capabilitySlot)
-        removeCapabilityAffordance(this.#capabilitySlot);
-      this.#capabilitySlot = null;
-    });
-    tools.defer(
-      watch(registry, model.capabilityAffordance, (affordance) =>
-        this.#drawCapability(affordance),
-      ),
-    );
-    runClock(registry.get(model.capability));
-    tools.defer(watch(registry, model.capability, runClock));
-    tools.use(
-      registerDomEvent(this.#view.containerEl, "keydown", (event) => {
-        if (isEditGesture(event)) this.#editGesture();
-      }),
-    );
-    creation.mountToolbar(slot);
+    follow(registry.get(model.capability));
+    tools.defer(stop);
+    tools.defer(watch(registry, model.capability, follow));
   }
 
   #mountSelection(attachmentKey: string): void {
@@ -806,6 +778,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
         for (const pageIndex of pages) this.#paint(pageIndex);
       }),
     );
+    this.#offerShowMarks(surface);
     this.#showArmed(registry.get(model.armed));
     this.#surfaces.defer(
       watch(registry, model.armed, (armed) => this.#showArmed(armed)),
@@ -857,6 +830,27 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#surfaces.defer(watch(registry, model.toolsOffered, followRights));
   }
 
+  #offerShowMarks(surface: ReaderSurface): void {
+    const { registry, model } = surface;
+    const offered = (): readonly DisplaySetting[] => [
+      {
+        id: "show-marks",
+        name: m.pdf_toolbar_show_marks(),
+        value: registry.get(model.marksVisible),
+        set: (value) => update(surface, showMarks(value)),
+      },
+    ];
+    const setting = this.#surfaces.use(
+      this.#reader.contribute("display-settings", offered()),
+    );
+    this.#surfaces.defer(
+      watch(registry, model.marksVisible, () => {
+        this.#repaint();
+        setting.replace(offered());
+      }),
+    );
+  }
+
   #newCreation(attachmentKey: string, surface: ReaderSurface): MarkCreation {
     return new MarkCreation({
       app: this.#view.app,
@@ -896,12 +890,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       pagesEl: () => (this.#attached ? this.#reader.container : null),
       currentPage: () =>
         this.#attached ? this.#reader.state.get().pageIndex : null,
-      renderCapability: (slot) => {
-        this.#capabilitySlot = slot;
-        this.#drawCapability(
-          surface.registry.get(surface.model.capabilityAffordance),
-        );
-      },
+      reader: this.#reader,
       focusReader: () => {
         this.#view.app.workspace.setActiveLeaf(this.#view.leaf, {
           focus: true,

@@ -1,7 +1,7 @@
 import type { App, Modifier } from "obsidian";
 import { Scope } from "obsidian";
 
-import { inTextEntry } from "./capability-affordance.ts";
+import { inTextEntry } from "./edit-gesture.ts";
 
 export type HistoryVerb = "undo" | "redo";
 

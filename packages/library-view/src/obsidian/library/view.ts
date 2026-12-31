@@ -6,7 +6,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { Component, Menu, Modifier, WorkspaceLeaf } from "obsidian";
 import { ItemView, Keymap, Scope } from "obsidian";
 
-import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
+import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/edit-gesture.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
 import {

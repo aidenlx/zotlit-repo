@@ -571,7 +571,8 @@ async function vaultReadsWhileHidden(
     const host = document.createElement("div");
     addStyle(host, "display: none;");
     document.body.append(host);
-    using mounted = layer.mount({
+    const { mount } = await layer.mounts();
+    using mounted = mount({
       element: host,
       file: Object.assign(new TFile(), {
         path: "papers/navigation.pdf",

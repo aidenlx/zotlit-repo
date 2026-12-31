@@ -77,7 +77,6 @@ type SaveCase =
 interface Added {
   readonly contributions: readonly number[];
   readonly layers: number;
-  readonly buttons: number;
   readonly nodes: number;
 }
 
@@ -510,9 +509,6 @@ async function failure(engine: PdfEngine, how: How): Promise<Failure> {
         }),
       );
       for (const page of own.renderedPages()) page.layer("marks");
-      const button = document.createElement("button");
-      button.dataset.of = id;
-      own.slot("toolbar-end").append(button);
     };
     extensions.add(
       {
@@ -540,8 +536,7 @@ async function failure(engine: PdfEngine, how: How): Promise<Failure> {
   const added = (id: string): Added => ({
     contributions: countsOf(reader, id),
     layers: count(`[data-zpr-layer="${id}/marks"]`),
-    buttons: count(`button[data-of="${id}"]`),
-    nodes: count(`div[data-zpr-extension="${id}"]:not([data-zpr-slot] *)`),
+    nodes: count(`div[data-zpr-extension="${id}"]`),
   });
 
   adds("other", () => {});

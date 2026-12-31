@@ -119,7 +119,7 @@ function Thumbnails(): JSX.Element | null {
     <div
       ref={list}
       data-zpr-part="thumbnails"
-      className="zpr:flex zpr:min-h-0 zpr:flex-1 zpr:flex-col zpr:items-center zpr:overflow-y-auto zpr:p-2 zpr:pb-[calc(--spacing(2)+var(--zpr-bottom-room,0px))]"
+      className="zpr:flex zpr:min-h-0 zpr:flex-1 zpr:flex-col zpr:items-center zpr:overflow-y-auto zpr:p-2 zpr:pb-[calc(--spacing(2)+var(--zpr-lower-room,0px))]"
     >
       {Array.from({ length: pageCount }, (_, index) => (
         <Thumbnail
@@ -304,7 +304,7 @@ function Outline(): JSX.Element | null {
   return (
     <div
       data-zpr-part="outline"
-      className="zpr:min-h-0 zpr:flex-1 zpr:overflow-y-auto zpr:p-2 zpr:pb-[calc(--spacing(2)+var(--zpr-bottom-room,0px))]"
+      className="zpr:min-h-0 zpr:flex-1 zpr:overflow-y-auto zpr:p-2 zpr:pb-[calc(--spacing(2)+var(--zpr-lower-room,0px))]"
     >
       {shown.kind === "offered" && (
         <p className="zpr:px-1 zpr:pb-2 zpr:text-xs zpr:text-muted">

@@ -5,13 +5,15 @@ import type { EmbedContext } from "#/obsidian/private.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { TFile } from "obsidian";
-import { Component, Menu, setIcon, setTooltip } from "obsidian";
+import { Component, Menu } from "obsidian";
+
+import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
 
 import { acquireDocument } from "#/core/engine/acquire.ts";
+import { PdfLoadError } from "#/core/engine/error.ts";
 import { renderPage } from "#/core/engine/render.ts";
-import { parseSubpath, PdfLoadError } from "#/core/index.ts";
 import { readerServices, reportFailure } from "#/core/internal/scheduler.ts";
-import { showBelow } from "#/obsidian/host.ts";
+import { parseSubpath } from "#/core/subpath/parse.ts";
 import { keptValues } from "#/obsidian/kept.ts";
 
 const isPdfLoadError = Schema.is(PdfLoadError);
@@ -68,8 +70,10 @@ export class PdfEmbed extends Component {
       await this.#paintStatic();
       return;
     }
+    const { mount } = await this.#layer.mounts();
+    if (this.#stopped.signal.aborted) return;
     const { containerEl, sourcePath } = this.#context;
-    const mounted = this.#layer.mount({
+    const mounted = mount({
       element: containerEl,
       kind: this.kind,
       file: this.#file,
@@ -86,10 +90,9 @@ export class PdfEmbed extends Component {
     this.register(
       containerEl.onWindowMigrated(() => this.reader?.windowMigrated()),
     );
-    reader.set({ sidebar: { open: false } });
     if (this.kind === "embed") {
       reader.root.addClass("interactive-child");
-      this.#addMoreButton(reader);
+      this.#contributeCommands(reader);
       this.#fitHeight(reader);
     } else if (this.kind === "canvas") {
       reader.container.addEventListener("pointerdown", (event) => {
@@ -132,28 +135,33 @@ export class PdfEmbed extends Component {
     reader.on("ready", apply);
   }
 
-  #addMoreButton(reader: PdfReader): void {
+  #contributeCommands(reader: PdfReader): void {
     const { app, linktext, sourcePath } = this.#context;
     const { t } = this.#layer;
-    const button = reader
-      .slot("toolbar-end")
-      .createDiv({ cls: "clickable-icon" });
-    setTooltip(button, t("pdf_reader_embed_more_options"));
-    setIcon(button, "lucide-more-vertical");
-    button.addEventListener("click", () => {
-      const menu = new Menu();
-      menu.addItem((item) =>
-        item
-          .setSection("open")
-          .setTitle(t("pdf_reader_embed_open"))
-          .setIcon("lucide-file-symlink")
-          .onClick(() => {
-            void app.workspace.openLinkText(linktext, sourcePath);
-          }),
-      );
-      app.workspace.handleLinkContextMenu(menu, linktext, sourcePath);
-      showBelow(menu, button);
-    });
+    reader.contribute(
+      "commands",
+      [
+        {
+          id: "open",
+          icon: "lucide-file-symlink",
+          name: t("pdf_reader_embed_open"),
+          blocked: null,
+          run: () => app.workspace.openLinkText(linktext, sourcePath),
+        },
+        {
+          id: "link-options",
+          icon: "lucide-link",
+          name: t("pdf_reader_embed_link_options"),
+          blocked: null,
+          run: (from) => {
+            const menu = new Menu();
+            app.workspace.handleLinkContextMenu(menu, linktext, sourcePath);
+            showMenuAtButton(menu, from, "end");
+          },
+        },
+      ],
+      { kinds: ["embed"] },
+    );
   }
 
   async #paintStatic(): Promise<void> {

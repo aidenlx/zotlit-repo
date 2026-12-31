@@ -28,6 +28,9 @@ AllFaults == {
   "answer-takes-the-place",    \* a late answer closes what is open
   "answer-ends-away",          \* a late answer hides the bars of Obsidian, also behind another tab
   "sync-at-once",              \* a mark that is deleted in Zotero goes during the writing
+  "owner-waits",               \* what an extension drew stays behind another tab and during the writing, although the extension went
+  "words-wait",                \* the steps of the chosen words stay behind another tab, although the words went
+  "tool-takes-the-rest",       \* wide: a tool whose owner puts it down closes what stands beside it too
   "turn-hides-the-host-bars",  \* a turn with the bars of Obsidian out hides them again
   "away-is-a-dead-end",        \* phone: with the bars of Obsidian out, the person can do nothing
   "no-way-to-the-bar",         \* phone: with the bars of Obsidian out, no button brings the bar of the reader back
@@ -422,6 +425,15 @@ PassageMissing == Here /\ s.passage = "looking" /\ s' = [s EXCEPT !.passage = "t
 MarkGoes ==
   s.surface = "card" /\ (~s.writing \/ Has("sync-at-once")) /\ s' = Shut(s, "card")
 
+\* The reader has nothing left to draw here, so these never wait. ToolGoes also comes when the owner puts the tool down.
+OwnerWaits == Has("owner-waits") /\ (~Here \/ s.writing)
+ToolGoes ==
+  s.tool # "off" /\ ~OwnerWaits /\ s' = IF Has("tool-takes-the-rest") THEN Drop(s, Open(s)) ELSE Shut(s, "tool")
+CardGoes == s.surface = "card" /\ ~OwnerWaits /\ s' = Shut(s, "card")
+MessageGoes == s.surface \in {"said", "toast"} /\ ~OwnerWaits /\ s' = Shut(s, s.surface)
+\* The chosen words went already: another file came in place of the PDF, a plugin took them for its mark, or the person began to choose others.
+WordsGo == s.surface = "strip" /\ (Has("words-wait") => Here) /\ s' = Shut(s, "strip")
+
 \* The person pressed the link, in a note or in another app. So it does not wait: it ends the writing and saves the words.
 LinkArrives ==
   /\ ~s.writing \/ ~Has("link-waits")
@@ -442,6 +454,7 @@ Person ==
 Outside ==
   \/ TargetLeaves \/ TargetReturns \/ Resize \/ FormFollows \/ GoBehind \/ ComeBack \/ HostMoved
   \/ LateAnswer \/ PassageFound \/ PassageMissing \/ MarkGoes \/ LinkArrives \/ MessageEnds
+  \/ ToolGoes \/ CardGoes \/ MessageGoes \/ WordsGo
   \/ NeedComes \/ NeedGoes
 Next == Person \/ Outside
 
@@ -531,7 +544,7 @@ UndoAfterDelete == \* principle 10
 UnaskedStep == LateAnswer \/ PassageFound \/ PassageMissing \/ MarkGoes \/ NeedComes \/ NeedGoes
 
 \* Nothing that the person did not ask for takes the field in which the person writes. A link that the person
-\* pressed can, and TypedWordsAreSaved holds then. Principle 20.
+\* pressed can, and so can the end of the extension that drew the field. TypedWordsAreSaved holds then. Principle 20.
 NothingTakesTheField ==
   [][s.writing /\ (FormStep \/ UnaskedStep) => s'.writing /\ s'.surface = s.surface]_s
 \* The same for the fields of the search and of the page number.
@@ -541,6 +554,12 @@ ScrollKeepsTheField == [][s.writing /\ (ReadDown \/ ReadUp) => s'.writing]_s \* 
 \* The person pressed the link, so it does not wait for the writing.
 PressedLinkNeverWaits == ENABLED LinkArrives
 HostMoveNeverWaits == ENABLED HostMoved
+NothingOutlivesItsOwner ==
+  /\ s.tool # "off" => ENABLED ToolGoes
+  /\ s.surface = "card" => ENABLED CardGoes
+  /\ s.surface \in {"said", "toast"} => ENABLED MessageGoes
+StepsGoWithTheWords == s.surface = "strip" => ENABLED WordsGo
+ToolGoesAlone == [][ToolGoes => Things(s') = Things(s) \ {"tool"} /\ s'.surface = s.surface /\ s'.writing = s.writing]_s
 \* Who goes to another place is not taken away from there by a passage that is found later.
 GoingEndsTheLanding == s.passage = "looking" => ~ENABLED (Went /\ s'.passage = "looking")
 \* An answer that comes late closes nothing, and leaves the bars of Obsidian where they are.

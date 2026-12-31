@@ -26,11 +26,10 @@ export function eventsOfRemoval(
     ({ extension, value }) =>
       extension === hand?.extension && value.some(({ id }) => id === hand.id),
   );
-  if (hand && !hasHand) events.push({ type: "close-tool" });
+  if (hand && !hasHand) events.push({ type: "tool-goes" });
   if (before.card.length > 0 && after.card.length === 0)
-    events.push({ type: "end-writing" }, { type: "mark-goes" });
-  if (firstGoes("message"))
-    events.push({ type: "message-ends" }, { type: "close-message" });
+    events.push({ type: "card-goes" });
+  if (firstGoes("message")) events.push({ type: "message-goes" });
   if (before.need.length > 0 && after.need.length === 0)
     events.push({ type: "need-goes" });
   return events;

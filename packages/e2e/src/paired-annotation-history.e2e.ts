@@ -46,6 +46,7 @@ import {
 } from "./paired-zotero.ts";
 import {
   armToolOnFirstPage,
+  disarmTool,
   reopenPdfView,
   savedInZotero,
 } from "./reader-gestures.ts";
@@ -1169,6 +1170,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               },
               { attachmentPath, pointX: CLEAR[0], pointY: CLEAR[1] },
             );
+            await disarmTool(vaultId!, { attachmentPath, tool: "note" });
             const noteKey = await freshAnnotationKey(rdp, {
               item: ATTACHMENT_ITEM,
               before: baseline,

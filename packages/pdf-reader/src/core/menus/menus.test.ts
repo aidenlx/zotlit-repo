@@ -92,7 +92,6 @@ it.skipIf(!testElectron)(
       escape: true,
       gone: true,
       stale: false,
-      optionClosed: true,
     });
     expect(report.titled).toEqual([
       "[[chrome.pdf#page=1|chrome, 1 Introduction ]]",
@@ -102,7 +101,6 @@ it.skipIf(!testElectron)(
     expect(report.copyKey).toEqual({
       page: { text: "河流保存记忆", handled: true },
       caret: { text: "", handled: false },
-      findInput: { text: "", handled: false },
     });
     const passage = link(`#page=1&${CHOSEN}&md5=01234567`, "page 1");
     const marked = `#page=2&${MARKED}&md5=01234567`;
@@ -138,11 +136,9 @@ it.skipIf(!testElectron)(
     });
     const atTheLine: unknown = expect.closeTo(0, 0);
     expect(report.offered).toEqual({
-      before: true,
       pages: ["1", "4", "6"],
       pageIndex: 3,
       fromTop: atTheLine,
-      revealed: [false, false, true],
       link: {
         ids: ["copy-section-link"],
         copied: {

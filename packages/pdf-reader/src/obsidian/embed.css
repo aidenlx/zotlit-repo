@@ -13,5 +13,5 @@
 
 .pdf-embed.zpr-fit-height [data-zpr-part="content"] {
   flex: none;
-  height: var(--zpr-embed-height);
+  height: calc(var(--zpr-embed-height) + var(--zpr-bar-room, 0px));
 }

@@ -64,7 +64,7 @@ export interface PassageReport {
   readonly linkWithMd5: Readonly<
     Record<"sourceWithoutMd5" | "sourceMd5" | "sourceReadMd5", Seen>
   >;
-  readonly escaped: Seen;
+  readonly escaped: readonly Seen[];
   readonly left: Seen;
   readonly errors: readonly string[];
 }
@@ -201,7 +201,9 @@ export async function run(): Promise<PassageReport> {
   await landed(reader, LINKS.moved);
   reader.command("escape");
   await until("escaped", () => seen(reader).said === "");
-  const escaped = seen(reader);
+  const escaped = [seen(reader)];
+  reader.command("escape");
+  escaped.push(seen(reader));
 
   await landed(reader, LINKS.moved);
   const left = await landed(reader, "#page=2");
@@ -215,7 +217,6 @@ export async function run(): Promise<PassageReport> {
   await within("ready", closing.reader.whenReady());
   await within("navigated", closing.reader.navigate(LINKS.notFound));
   closing.reader.command("escape");
-  await until("cancelled", () => seen(closing.reader).said !== "");
   await within("settled after a cancel", closing.reader.settled());
   const cancelled = seen(closing.reader);
   void closing.reader.navigate(LINKS.notFound);

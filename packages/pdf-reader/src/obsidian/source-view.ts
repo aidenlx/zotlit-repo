@@ -1,6 +1,10 @@
 import type { SourceStatusCard } from "#/core/chrome/source-status.ts";
 import type { DocumentSource, PdfReader } from "#/core/index.ts";
-import type { MountedSource, ReaderLayer } from "#/obsidian/layer.ts";
+import type {
+  MountedSource,
+  ReaderLayer,
+  ReaderMounts,
+} from "#/obsidian/layer.ts";
 import type { ClosingViewStateResult } from "#/obsidian/private.ts";
 import type { WatchedReads } from "#/obsidian/source-reads.ts";
 import type {
@@ -45,6 +49,7 @@ interface StatusCard extends SourceStatusCard {
 
 export abstract class PdfSourceView extends ItemView {
   declare titleEl: HTMLElement;
+  #mounts: ReaderMounts | null = null;
   #phase: SourcePhase | null = null;
   #mounted: MountedSource | null = null;
   #reads: WatchedReads | null = null;
@@ -94,6 +99,7 @@ export abstract class PdfSourceView extends ItemView {
     result: ClosingViewStateResult,
   ): Promise<void> {
     await super.setState(state, result);
+    this.#mounts = await this.readerLayer().mounts();
     const offer = this.readerLayer().claimSource(this.leaf);
     const event: SourceEvent =
       offer === null
@@ -124,10 +130,6 @@ export abstract class PdfSourceView extends ItemView {
     if (subpath !== null) void reader.navigate(subpath);
     if (focus)
       focusWhenReady(reader, { from: this.containerEl.doc.activeElement });
-  }
-
-  showSearch(): void {
-    this.reader?.set({ find: { open: true } });
   }
 
   override onPaneMenu(menu: Menu, source: string): void {
@@ -215,12 +217,13 @@ export abstract class PdfSourceView extends ItemView {
             this.readerLayer(),
           )
         : null;
-    const mounted = this.readerLayer().mountSource({
-      element: this.contentEl,
-      source: reads?.source ?? source,
-      view: this,
-      ...mount,
-    });
+    const mounted =
+      this.#mounts?.mountSource({
+        element: this.contentEl,
+        source: reads?.source ?? source,
+        view: this,
+        ...mount,
+      }) ?? null;
     this.#mounted = mounted;
     this.#reads = mounted && reads;
     this.#drawn = mounted && this.#whenDrawn(mounted.reader);

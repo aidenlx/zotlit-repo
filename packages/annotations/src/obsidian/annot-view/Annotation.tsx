@@ -119,7 +119,7 @@ import {
   TagEditor,
 } from "#obsidian/annot-view/tag-editor.tsx";
 import { isTextField } from "#obsidian/annotation-repository/write.ts";
-import { inTextEntry } from "#obsidian/pdf-annotation-editor/capability-affordance.ts";
+import { inTextEntry } from "#obsidian/pdf-annotation-editor/edit-gesture.ts";
 
 const BLOCKED_VERB_DIM = lazyClasses(() => cn("zt:data-blocked:opacity-50"));
 

@@ -1,5 +1,4 @@
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
-import type { CapabilityAffordance } from "#obsidian/annotation-repository/capability-copy.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
 import type {
@@ -25,8 +24,8 @@ import type {
   CreatePopupRowInput,
 } from "./create-popup.tsx";
 import { createPopupRow } from "./create-popup.tsx";
-import type { CreationToolbarControl } from "./creation-toolbar.ts";
-import { creationToolbar } from "./creation-toolbar.ts";
+import type { CreationTool } from "./creation-tools.ts";
+import { creationTools } from "./creation-tools.ts";
 import type { TextMeasure } from "./free-text-layout.ts";
 import { fitStoredTextBox } from "./free-text-layout.ts";
 import type {
@@ -51,7 +50,6 @@ import {
   annotationBlocks,
   editingLive,
 } from "#obsidian/annot-view/card-controls.ts";
-import { editingCapabilityAffordance } from "#obsidian/annotation-repository/capability-copy.ts";
 import {
   capabilityReason,
   editingOffered,
@@ -152,7 +150,6 @@ export interface ReaderSurfaceState {
   capabilityAt: Temporal.Instant;
   send: SendCondition | null;
   revealsInView: boolean;
-  now: Temporal.Instant;
   floating: Floating;
   liveStroke: LiveStroke | null;
   pendingStrokes: readonly PendingStroke[];
@@ -173,10 +170,10 @@ export function initialReaderSurfaceState({
   capability,
   revealsInView = true,
   now,
-}: Pick<ReaderSurfaceState, "colors" | "capability" | "now"> &
-  Partial<
-    Pick<ReaderSurfaceState, "recentColors" | "revealsInView">
-  >): ReaderSurfaceState {
+}: Pick<ReaderSurfaceState, "colors" | "capability"> &
+  Partial<Pick<ReaderSurfaceState, "recentColors" | "revealsInView">> & {
+    readonly now: Temporal.Instant;
+  }): ReaderSurfaceState {
   return {
     armed: null,
     marksVisible: true,
@@ -186,7 +183,6 @@ export function initialReaderSurfaceState({
     capabilityAt: now,
     send: null,
     revealsInView,
-    now,
     floating: NONE,
     liveStroke: null,
     pendingStrokes: [],
@@ -226,22 +222,16 @@ export const colorTool =
       : next;
   };
 
-export const toggleMarks: Transition = (state) => ({
-  ...state,
-  marksVisible: !state.marksVisible,
-});
+export const showMarks =
+  (marksVisible: boolean): Transition =>
+  (state) => ({ ...state, marksVisible });
 
 export const ingestCapability =
   (capability: EditingCapability, now: Temporal.Instant): Transition =>
   (state) =>
     sameCapability(state.capability, capability)
-      ? tick(now)(state)
-      : { ...state, capability, capabilityAt: now, now };
-
-export const tick =
-  (now: Temporal.Instant): Transition =>
-  (state) =>
-    state.now === now ? state : { ...state, now };
+      ? state
+      : { ...state, capability, capabilityAt: now };
 
 const NONE: Floating = { kind: "none" };
 
@@ -876,30 +866,12 @@ export function selectToolsOffered({
   );
 }
 
-export function selectCreationToolbar({
-  armed,
+export const selectCreationTools = ({
   colors,
-  marksVisible,
   capability,
   capabilityAt,
-}: ReaderSurfaceState): readonly CreationToolbarControl[] {
-  return creationToolbar({
-    armed,
-    colors,
-    marksVisible,
-    capability,
-    now: capabilityAt,
-  });
-}
-
-export function selectCapabilityAffordance({
-  capability,
-  now,
-}: ReaderSurfaceState): CapabilityAffordance | null {
-  return capability.kind === "authorizing" || capability.kind === "cooldown"
-    ? editingCapabilityAffordance(capability, now)
-    : null;
-}
+}: ReaderSurfaceState): readonly CreationTool[] =>
+  creationTools({ colors, capability, now: capabilityAt });
 
 export interface FloatingHead {
   kind: Floating["kind"];

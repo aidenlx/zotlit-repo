@@ -24,9 +24,7 @@ import type {
   SourceResolver,
 } from "@zotlit/reader-api";
 
-import { mountExtensible } from "#/core/index.ts";
 import { makeFrontFirst } from "#/obsidian/front-first.ts";
-import { obsidianHost } from "#/obsidian/host.ts";
 import { vaultSource } from "#/obsidian/source.ts";
 
 export interface ObsidianHostContext {
@@ -78,6 +76,11 @@ export interface Mounted extends Disposable {
 
 export interface MountedSource extends Mounted, FrontTurn {}
 
+export interface ReaderMounts {
+  readonly mount: (request: MountRequest) => Mounted | null;
+  readonly mountSource: (request: SourceMountRequest) => MountedSource | null;
+}
+
 export interface ReaderPlatform extends EnginePlatform {
   readonly isMobile: boolean;
   readonly isPhone: boolean;
@@ -103,8 +106,7 @@ export interface ReaderLayer {
   resolverOf(owner: string): SourceResolver | null;
   onResolvers(listener: () => void): () => void;
   addressOf: LinkAddress;
-  mount(request: MountRequest): Mounted | null;
-  mountSource(request: SourceMountRequest): MountedSource | null;
+  mounts(): Promise<ReaderMounts>;
   /** The source of a vault file, for a reader or a static embed. */
   vaultSource(file: TFile): WatchedSource;
 }
@@ -192,6 +194,96 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
   let unloading = false;
   const sourceOf = (file: TFile): WatchedSource =>
     vaultSource(options.app, file, options.rangeProbe ?? file.path);
+  const loadMounts = async (): Promise<ReaderMounts> => {
+    const [{ mountExtensible }, { obsidianHost }] = await Promise.all([
+      import("#/core/reader.ts"),
+      import("#/obsidian/host.ts"),
+    ]);
+    return {
+      mount: (request) => {
+        if (unloading) return null;
+        const { app } = options;
+        const hostContext: ObsidianHostContext = {
+          kind: request.kind,
+          app,
+          file: request.file,
+          view: request.view,
+          component: request.component,
+          sourcePath: request.sourcePath,
+          restored: request.restored,
+          kept: request.kept,
+          unloading: () => unloading,
+        };
+        const mounted = mountExtensible<ObsidianHostContext>(request.element, {
+          engine: options.engine,
+          source: sourceOf(request.file),
+          host: obsidianHost(layer, {
+            pdf: { file: request.file },
+            sourcePath: request.sourcePath,
+            element: request.element,
+          }),
+          hostContext,
+          kind: request.kind,
+          subpath: request.subpath,
+          place: request.place,
+          extensions: [...extensions],
+          deferUntilVisible: request.kind !== "view",
+        });
+        const { reader } = mounted;
+        readers.set(reader, { extensions: mounted.extensions, hostContext });
+        return {
+          reader,
+          [Symbol.dispose]: () => {
+            readers.delete(reader);
+            reader[Symbol.dispose]();
+          },
+        };
+      },
+      mountSource: ({ element, source, view, restored, subpath, place }) => {
+        if (unloading) return null;
+        const { key, name, owner = null } = source;
+        const hostContext: ReaderSourceContext = {
+          kind: "view",
+          source: { key, name, owner },
+          view,
+          restored,
+          unloading: () => unloading,
+        };
+        let own: PdfReader | null = null;
+        const mounted = mountExtensible<ReaderSourceContext>(element, {
+          engine: options.engine,
+          source: frontFirst.readsAfterFront(source, () => own),
+          host: obsidianHost(layer, {
+            pdf: { source: hostContext.source },
+            sourcePath: null,
+            element,
+          }),
+          hostContext,
+          kind: "view",
+          subpath,
+          place,
+          extensions: [...sourceSides.values()],
+        });
+        const { reader } = mounted;
+        own = reader;
+        const turn = frontFirst.track(reader);
+        sourceReaders.set(reader, {
+          extensions: mounted.extensions,
+          hostContext,
+        });
+        return {
+          reader,
+          setLoading: turn.setLoading,
+          [Symbol.dispose]: () => {
+            turn[Symbol.dispose]();
+            sourceReaders.delete(reader);
+            reader[Symbol.dispose]();
+          },
+        };
+      },
+    };
+  };
+  let mounts: Promise<ReaderMounts> | null = null;
   const layer: OwnedLayer = {
     app: options.app,
     viewType: options.viewType,
@@ -224,88 +316,8 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       }
       return null;
     },
-    mount: (request) => {
-      if (unloading) return null;
-      const { app } = options;
-      const hostContext: ObsidianHostContext = {
-        kind: request.kind,
-        app,
-        file: request.file,
-        view: request.view,
-        component: request.component,
-        sourcePath: request.sourcePath,
-        restored: request.restored,
-        kept: request.kept,
-        unloading: () => unloading,
-      };
-      const mounted = mountExtensible<ObsidianHostContext>(request.element, {
-        engine: options.engine,
-        source: sourceOf(request.file),
-        host: obsidianHost(layer, {
-          pdf: { file: request.file },
-          sourcePath: request.sourcePath,
-          element: request.element,
-        }),
-        hostContext,
-        kind: request.kind,
-        subpath: request.subpath,
-        place: request.place,
-        extensions: [...extensions],
-        deferUntilVisible: request.kind !== "view",
-      });
-      const { reader } = mounted;
-      readers.set(reader, { extensions: mounted.extensions, hostContext });
-      return {
-        reader,
-        [Symbol.dispose]: () => {
-          readers.delete(reader);
-          reader[Symbol.dispose]();
-        },
-      };
-    },
+    mounts: () => (mounts ??= loadMounts()),
     vaultSource: sourceOf,
-    mountSource: ({ element, source, view, restored, subpath, place }) => {
-      if (unloading) return null;
-      const { key, name, owner = null } = source;
-      const hostContext: ReaderSourceContext = {
-        kind: "view",
-        source: { key, name, owner },
-        view,
-        restored,
-        unloading: () => unloading,
-      };
-      let own: PdfReader | null = null;
-      const mounted = mountExtensible<ReaderSourceContext>(element, {
-        engine: options.engine,
-        source: frontFirst.readsAfterFront(source, () => own),
-        host: obsidianHost(layer, {
-          pdf: { source: hostContext.source },
-          sourcePath: null,
-          element,
-        }),
-        hostContext,
-        kind: "view",
-        subpath,
-        place,
-        extensions: [...sourceSides.values()],
-      });
-      const { reader } = mounted;
-      own = reader;
-      const turn = frontFirst.track(reader);
-      sourceReaders.set(reader, {
-        extensions: mounted.extensions,
-        hostContext,
-      });
-      return {
-        reader,
-        setLoading: turn.setLoading,
-        [Symbol.dispose]: () => {
-          turn[Symbol.dispose]();
-          sourceReaders.delete(reader);
-          reader[Symbol.dispose]();
-        },
-      };
-    },
     offerSource: (leaf, offer) => {
       offers.set(leaf, offer);
       return () => {

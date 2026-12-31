@@ -16,6 +16,7 @@ const LEAF = (type: string) => `.workspace-leaf-content[data-type=${type}]`;
 const LIBRARY = LEAF("zotlit-library");
 const ACTIVE = ".workspace-leaf.mod-active";
 const READER = LEAF(READER_VIEW_TYPE);
+const MOVED_WORDS = "#page=2&exact=fox+and+the+Fox&prefix=The+&suffix=.+foxes";
 
 export const HARNESS_FILES: Record<string, string> = {
   "ui-diff-cards.zotquery":
@@ -659,17 +660,16 @@ export const SCENES: SceneGroup[] = [
     title: "ZotLit Reader: the four surfaces of the chrome",
     captures: {
       default:
-        "A PDF with the outline in the sidebar and a search: desk, paper and bar",
-      "find-options": "The Search options box: the pop surface over the page",
+        "A PDF with its contents, More options and the line of a link: desk, paper, bar and pop",
     },
     steps: [
-      `Open attachments/pdf-reader/chrome.pdf with view type ${READER_VIEW_TYPE} in a new tab (setViewState); wait for page 1.`,
-      "Open the Table of contents in the sidebar and search 'page' (reader.set). Capture 'default'.",
-      "Click Search options (aria-label). Capture 'find-options'.",
+      `Close the right sidebar, so that the contents have room beside the page. Open attachments/pdf-reader/chrome.pdf with view type ${READER_VIEW_TYPE} in a new tab (setViewState); wait for page 1.`,
+      "Give the reader one command (reader.contribute), and open the contents in the sidebar (reader.set).",
+      `Follow a link to words that moved to another page (reader.navigate), wait for its line. Capture 'default'.`,
     ],
     async run(c, cap) {
       await c.js(
-        `const leaf = app.workspace.getLeaf("tab"); await leaf.setViewState({ type: "${READER_VIEW_TYPE}", state: { file: "attachments/pdf-reader/chrome.pdf" }, active: true }); app.workspace.revealLeaf(leaf); return 1`,
+        `app.workspace.rightSplit.collapse(); const leaf = app.workspace.getLeaf("tab"); await leaf.setViewState({ type: "${READER_VIEW_TYPE}", state: { file: "attachments/pdf-reader/chrome.pdf" }, active: true }); app.workspace.revealLeaf(leaf); return 1`,
       );
       await c.waitFor(
         "app.workspace.activeLeaf.view.reader?.renderedPages().length > 0",
@@ -677,18 +677,12 @@ export const SCENES: SceneGroup[] = [
         15000,
       );
       await c.js(
-        'app.workspace.activeLeaf.view.reader.set({ sidebar: { open: true, panel: "outline", width: 220 }, find: { open: true, query: "page" } }); return 1',
+        `const { reader } = app.workspace.activeLeaf.view; reader.contribute("commands", [{ id: "scene", icon: "lucide-link", name: "Scene", blocked: null, run: () => {} }]); reader.set({ sidebar: { open: true, panel: "outline", width: 220 } }); await reader.navigate("${MOVED_WORDS}"); return 1`,
       );
       await c.waitLoc({ sel: "[data-zpr-part=outline-item]", within: READER });
+      await c.waitLoc({ sel: "[data-zpr-part=passage-bar]", within: READER });
       await c.wait(2500);
       await cap("default");
-      await c.click({ label: "Search options", within: READER });
-      await c.waitLoc({ sel: "[data-zpr-part=find-settings]", within: READER });
-      await c.wait(400);
-      await cap("find-options");
-      await c.js(
-        "app.workspace.activeLeaf.view.reader.set({ find: { open: false, query: '' } }); return 1",
-      );
     },
   },
   {

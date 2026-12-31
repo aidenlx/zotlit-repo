@@ -79,7 +79,7 @@ export type SheetCloseReason =
   | "sidebar";
 
 export interface SheetRequest {
-  /** The sheet stands in the window of this element, and gives the focus back to it. */
+  /** The sheet stands in the window of this element, and gives the focus back to it. It stays there when the reader moves to another window: hide it and ask for it again. */
   readonly owner: HTMLElement;
   /** Stands under the grabber. A drag of it moves the sheet, and its buttons stay buttons. */
   readonly header?: HTMLElement;
@@ -120,6 +120,7 @@ export interface ReaderHost {
   icon(element: HTMLElement, name: string): void;
   menu(at: MouseEvent | HTMLElement, items: readonly MenuItem[]): void;
   popover(request: PopoverRequest): PopoverHandle;
+  /** Only for a phone: on a computer Obsidian gives the sheet no height, also in a narrow pane. */
   sheet(request: SheetRequest): SheetHandle;
   copy(text: string): Promise<void>;
   link(subpath: string, alias: string): string | null;

@@ -1,4 +1,5 @@
 import type { ReaderHost } from "#/core/host.ts";
+import type { EnglishText } from "#/generated/strings.ts";
 
 import { regex } from "@zotlit/config/regex";
 
@@ -6,8 +7,9 @@ import { englishStrings } from "#/generated/strings.ts";
 
 const PLACEHOLDER = regex("\\{(?<name>\\w+)}", "g");
 
-export const englishT: ReaderHost["t"] = (key, vars = {}) => {
-  const text = englishStrings[key];
+type Vars = Readonly<Record<string, string | number>>;
+
+export function englishForm(text: EnglishText, vars: Vars): string {
   const form =
     typeof text === "string"
       ? text
@@ -17,4 +19,7 @@ export const englishT: ReaderHost["t"] = (key, vars = {}) => {
   return form.replaceAll(PLACEHOLDER, (whole, name: string) =>
     name in vars ? String(vars[name]) : whole,
   );
-};
+}
+
+export const englishT: ReaderHost["t"] = (key, vars = {}) =>
+  englishForm(englishStrings[key], vars);

@@ -68,7 +68,6 @@ export interface ViewerReport {
     readonly pageIndex: readonly [number, number];
     readonly scale: readonly [number, number];
     readonly reads: number;
-    readonly slotKept: boolean;
     readonly migrated: readonly string[];
     readonly migratedPage: number;
   };
@@ -383,9 +382,6 @@ async function reload(engine: PdfEngine): Promise<ViewerReport["reload"]> {
   await reader.navigate({ pageIndex: 2 });
   await within("settled at page 3", reader.settled());
   const before = reader.state.get();
-  const slot = reader.slot("toolbar-end");
-  const button = slot.ownerDocument.createElement("button");
-  slot.append(button);
   const pending = reader.whenRendered(7);
   const ready = nextEvent(reader, "ready");
   source.change();
@@ -393,10 +389,6 @@ async function reload(engine: PdfEngine): Promise<ViewerReport["reload"]> {
   const { document } = await within("reloaded", ready);
   await within("settled after reload", reader.settled());
   const after = reader.state.get();
-  const slotKept =
-    reader.slot("toolbar-end") === slot &&
-    button.parentNode === slot &&
-    slot.isConnected;
   const reloaded = [...events];
   const newCurrent = document.current();
   events.length = 0;
@@ -419,7 +411,6 @@ async function reload(engine: PdfEngine): Promise<ViewerReport["reload"]> {
     pageIndex: [before.pageIndex, after.pageIndex],
     scale: [before.scale, after.scale],
     reads: source.reads,
-    slotKept,
     migrated: [...events],
     migratedPage: reader.state.get().pageIndex,
   };

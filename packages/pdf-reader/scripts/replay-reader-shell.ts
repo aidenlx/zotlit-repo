@@ -81,6 +81,10 @@ const payloadsOf = (
   "mark-goes": PLAIN,
   "link-arrives": PLAIN,
   "message-ends": PLAIN,
+  "tool-goes": PLAIN,
+  "card-goes": PLAIN,
+  "message-goes": PLAIN,
+  "words-go": PLAIN,
   "need-comes": PLAIN,
   "need-goes": PLAIN,
 });

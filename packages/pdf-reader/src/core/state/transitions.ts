@@ -1,9 +1,5 @@
-import type {
-  FindState,
-  ReaderIntent,
-  ReaderState,
-  ReaderZoom,
-} from "#/core/types.ts";
+import type { KeptState } from "#/core/state/atoms.ts";
+import type { ReaderIntent, ReaderState, ReaderZoom } from "#/core/types.ts";
 
 function patch<T extends object>(value: T, changes: Partial<T>): T {
   for (const key of Object.keys(changes) as (keyof T)[]) {
@@ -12,7 +8,7 @@ function patch<T extends object>(value: T, changes: Partial<T>): T {
   return value;
 }
 
-export function loading(state: ReaderState): ReaderState {
+export function loading(state: KeptState): KeptState {
   return patch(state, {
     status: "loading",
     failure: null,
@@ -20,7 +16,7 @@ export function loading(state: ReaderState): ReaderState {
   });
 }
 
-export function askPassword(state: ReaderState, retry: boolean): ReaderState {
+export function askPassword(state: KeptState, retry: boolean): KeptState {
   return patch(state, {
     status: "password",
     failure: null,
@@ -29,9 +25,9 @@ export function askPassword(state: ReaderState, retry: boolean): ReaderState {
 }
 
 export function fail(
-  state: ReaderState,
+  state: KeptState,
   failure: NonNullable<ReaderState["failure"]>,
-): ReaderState {
+): KeptState {
   const same =
     state.failure?.reason === failure.reason &&
     state.failure.message === failure.message;
@@ -42,17 +38,17 @@ export function fail(
   });
 }
 
-export function ready(state: ReaderState): ReaderState {
+export function ready(state: KeptState): KeptState {
   return patch(state, { status: "ready", failure: null });
 }
 
 export function opened(
-  state: ReaderState,
+  state: KeptState,
   document: {
     readonly pageCount: number;
     readonly labels: readonly string[] | null;
   },
-): ReaderState {
+): KeptState {
   const pageIndex = Math.min(state.pageIndex, document.pageCount - 1);
   return patch(state, {
     pageCount: document.pageCount,
@@ -63,33 +59,30 @@ export function opened(
 }
 
 export function turned(
-  state: ReaderState,
+  state: KeptState,
   pageIndex: number,
   labels: readonly string[] | null,
-): ReaderState {
+): KeptState {
   return patch(state, { pageIndex, pageLabel: labels?.[pageIndex] ?? null });
 }
 
 export function scaled(
-  state: ReaderState,
+  state: KeptState,
   scale: number,
   zoom: ReaderZoom,
-): ReaderState {
+): KeptState {
   return patch(state, { scale, zoom });
 }
 
-export function intended(
-  state: ReaderState,
-  intent: ReaderIntent,
-): ReaderState {
+export function intended(state: KeptState, intent: ReaderIntent): KeptState {
+  const { open: _list, ...sidebar } = intent.sidebar ?? {};
+  const { open: _search, ...find } = intent.find ?? {};
   return patch(state, {
     zoom: intent.zoom ?? state.zoom,
     spread: intent.spread ?? state.spread,
     themed: intent.themed ?? state.themed,
     showPageLabels: intent.showPageLabels ?? state.showPageLabels,
-    sidebar: intent.sidebar
-      ? patch(state.sidebar, intent.sidebar)
-      : state.sidebar,
-    find: intent.find ? patch<FindState>(state.find, intent.find) : state.find,
+    sidebar: patch<KeptState["sidebar"]>(state.sidebar, sidebar),
+    find: patch<KeptState["find"]>(state.find, find),
   });
 }

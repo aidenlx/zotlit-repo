@@ -346,9 +346,10 @@ export class ReaderSelection implements Disposable {
     reported: "adjusting" | null = null,
   ): void {
     this.#window.clearTimeout(this.#timer);
+    // First: null makes the shell clear the selection, which would end this drag.
+    this.#deps.setSelected(reported);
     this.#state = state;
     this.#gestureSelected = true;
-    this.#deps.setSelected(reported);
     this.draw();
   }
 

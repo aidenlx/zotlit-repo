@@ -294,8 +294,3 @@ export function part<E extends Element = HTMLElement>(
   if (!element) throw new Error(`The reader has no ${name} part`);
   return element;
 }
-
-export function typeInto(input: HTMLInputElement, value: string): void {
-  input.value = value;
-  input.dispatchEvent(new InputEvent("input", { bubbles: true }));
-}

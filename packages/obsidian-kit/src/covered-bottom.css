@@ -6,8 +6,10 @@ body {
     0px,
     var(--zotlit-navbar-clearance) - var(--keyboard-height, 0px)
   );
+  /* An iPad has a safe area and no bar of Obsidian over it. */
   --zotlit-window-covered-bottom: max(
     var(--zotlit-navbar-clearance),
+    var(--safe-area-inset-bottom, 0px),
     var(--keyboard-height, 0px)
   );
   --zotlit-keyboard-height: var(--keyboard-height, 0px);

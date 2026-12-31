@@ -51,18 +51,12 @@ export async function armToolOnFirstPage(
       { what: "PDF point centered" },
     );
   }
-  expect(
-    await obRun(
-      vaultId,
-      ({ page }, { attachmentPath, tool }) => {
-        const button = page.toolButton(page.pdfView(attachmentPath)!, tool)!;
-        if (button.getAttribute("aria-pressed") !== "true")
-          page.press(button, `tool ${tool}`);
-        return button.getAttribute("aria-pressed");
-      },
-      { attachmentPath, tool },
-    ),
-  ).toBe("true");
+  await obRun(
+    vaultId,
+    ({ page }, { attachmentPath, tool }) =>
+      page.holdTool(page.pdfView(attachmentPath)!, tool),
+    { attachmentPath, tool },
+  );
 }
 
 export async function disarmTool(
@@ -71,10 +65,8 @@ export async function disarmTool(
 ): Promise<void> {
   await obRun(
     vaultId,
-    ({ page }, { attachmentPath, tool }) => {
-      const button = page.toolButton(page.pdfView(attachmentPath)!, tool);
-      if (button?.getAttribute("aria-pressed") === "true") button.click();
-    },
+    ({ page }, { attachmentPath, tool }) =>
+      page.holdTool(page.pdfView(attachmentPath)!, tool, false),
     { attachmentPath, tool },
   );
 }

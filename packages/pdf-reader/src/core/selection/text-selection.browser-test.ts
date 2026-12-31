@@ -97,6 +97,12 @@ export interface TextSelectionReport {
     readonly barAfter: boolean;
   };
   readonly native: string;
+  readonly fileReplacedBehindAnotherTab: {
+    readonly chosen: string | null;
+    readonly left: string | null;
+    readonly takesBack: { readonly before: boolean; readonly after: boolean };
+    readonly takesEscape: boolean;
+  };
 }
 
 interface HandleDrag {
@@ -849,6 +855,43 @@ async function menus(): Promise<TextSelectionReport["menus"]> {
   };
 }
 
+async function fileReplacedBehindAnotherTab(): Promise<
+  TextSelectionReport["fileReplacedBehindAnotherTab"]
+> {
+  const source = fixtureSource("pdf-reader/chrome.pdf");
+  const { fixture, reader, host, hand } = await mounted(source);
+  using _ = fixture;
+  let holds = 0;
+  Object.assign(host, {
+    holdBack: () => {
+      holds++;
+      return () => {
+        holds--;
+      };
+    },
+  });
+  const at = middle(boxOf(reader, 0, "resume"));
+  const chosen = await (await hand.press(at)).lift();
+  const before = holds > 0;
+  const show = async (display: "none" | "") => {
+    fixture.element.style.display = display;
+    await frame();
+    await frame();
+  };
+  await show("none");
+  source.change();
+  await until("the new file", () => source.reads > 1);
+  await show("");
+  await within("ready", reader.whenReady());
+  await within("settled in front", reader.settled());
+  return {
+    chosen,
+    left: hand.text,
+    takesBack: { before, after: holds > 0 },
+    takesEscape: reader.command("escape"),
+  };
+}
+
 let engine: ReturnType<typeof testEngine>;
 
 export async function run(): Promise<TextSelectionReport> {
@@ -864,6 +907,7 @@ export async function run(): Promise<TextSelectionReport> {
       fromEdge: await fromEdge(),
       systemEdge: await besideSystemEdge(),
       menus: await menus(),
+      fileReplacedBehindAnotherTab: await fileReplacedBehindAnotherTab(),
     };
   } finally {
     engine[Symbol.dispose]();

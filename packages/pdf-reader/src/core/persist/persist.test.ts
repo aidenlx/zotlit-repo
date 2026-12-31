@@ -26,14 +26,15 @@ const trial = async () => {
 };
 
 it.skipIf(!testElectron)(
-  "reopens a file at its page with its spread, keeps the sidebar and theme for every view, resets the zoom to fit width, and saves the position of a scroll while the view stays open",
+  "reopens a file at its page with its spread, keeps the tab and width of the list and the theme for every view, resets the zoom to fit width, and saves the position of a scroll while the view stays open",
   async () => {
     const report = await trial();
 
-    const sidebar = { open: true, panel: "outline", width: 220 };
+    const list = { panel: "outline", width: 220 };
+    const sidebar = { ...list, open: false };
     expect(report.before).toMatchObject({
       spread: "odd",
-      sidebar,
+      sidebar: { ...list, open: true },
       zoom: 1.5,
       scale: 1.5,
       themed: true,

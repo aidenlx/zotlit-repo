@@ -26,10 +26,9 @@ import {
   sameFlat,
   sameFlatList,
   selectAdjust,
-  selectCapabilityAffordance,
   selectCapture,
   selectCreateRow,
-  selectCreationToolbar,
+  selectCreationTools,
   selectDraft,
   selectFloatingHead,
   selectSelectedKey,
@@ -63,10 +62,8 @@ export interface ReaderSurfaceModel {
   readonly state: Atom.Writable<ReaderSurfaceState>;
   readonly armed: Atom.Atom<ReaderSurfaceState["armed"]>;
   readonly toolsOffered: Atom.Atom<boolean>;
-  readonly toolbar: Atom.Atom<ReturnType<typeof selectCreationToolbar>>;
-  readonly capabilityAffordance: Atom.Atom<
-    ReturnType<typeof selectCapabilityAffordance>
-  >;
+  readonly tools: Atom.Atom<ReturnType<typeof selectCreationTools>>;
+  readonly marksVisible: Atom.Atom<boolean>;
   readonly capability: Atom.Atom<ReaderSurfaceState["capability"]>;
   readonly editingLive: Atom.Atom<boolean>;
   readonly floatingHead: Atom.Atom<ReturnType<typeof selectFloatingHead>>;
@@ -97,8 +94,8 @@ export function makeReaderSurfaceModel(
     state,
     armed: derive(({ armed }) => armed),
     toolsOffered: derive(selectToolsOffered),
-    toolbar: derive(selectCreationToolbar, sameFlatList),
-    capabilityAffordance: derive(selectCapabilityAffordance, sameFlat),
+    tools: derive(selectCreationTools, sameFlatList),
+    marksVisible: derive(({ marksVisible }) => marksVisible),
     capability: derive(({ capability }) => capability, sameCapability),
     editingLive: derive(({ capability }) => editingLive(capability)),
     floatingHead: derive(selectFloatingHead, sameFlat),

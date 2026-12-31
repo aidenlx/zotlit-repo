@@ -12,7 +12,6 @@ const THEMED_KEY = "themed";
 export const MIN_SIDEBAR_WIDTH = 140;
 
 const Sidebar = Schema.Struct({
-  open: Schema.Boolean,
   panel: Schema.Literals(["thumbnails", "outline"]),
   width: Schema.Finite,
 });
@@ -39,15 +38,17 @@ function read<A>(
   );
 }
 
-export function readSidebar(host: ReaderHost): ReaderState["sidebar"] | null {
+type SidebarSettings = Pick<ReaderState["sidebar"], "panel" | "width">;
+
+export function readSidebar(host: StorageHost): SidebarSettings | null {
   return read(host, SIDEBAR_KEY, Sidebar);
 }
 
 export function writeSidebar(
-  host: ReaderHost,
-  sidebar: ReaderState["sidebar"],
+  host: StorageHost,
+  { panel, width }: SidebarSettings,
 ): void {
-  host.storage.set(SIDEBAR_KEY, { ...sidebar });
+  host.storage.set(SIDEBAR_KEY, { panel, width });
 }
 
 export function readFindOptions(host: ReaderHost): FindOptions | null {

@@ -6,9 +6,11 @@ import type { JSX } from "preact";
 
 import type { UnresolvableReason } from "@zotlit/pdf-structure";
 
-import { Icon, IconButton } from "./controls.tsx";
+import { Icon } from "./controls.tsx";
+import { IconButton } from "./native/icon-button.tsx";
 
 import { pageText, useChrome } from "#/core/chrome/model.ts";
+import { isSmall } from "#/core/shell/state.ts";
 
 const REASONS: Readonly<Record<UnresolvableReason, ReaderStringKey>> = {
   "scanned-no-text": "pdf_reader_passage_no_text",
@@ -27,16 +29,6 @@ function NoticeText(props: { readonly notice: PassageNotice }): JSX.Element {
   switch (notice.kind) {
     case "searching":
       return <>{host.t("pdf_reader_passage_searching")}</>;
-    case "cancelled":
-      return (
-        <>
-          {host.t(
-            notice.pastEnd
-              ? "pdf_reader_passage_cancelled_past_end"
-              : "pdf_reader_passage_cancelled",
-          )}
-        </>
-      );
     case "moved":
       return (
         <>
@@ -99,12 +91,16 @@ function PlaceSteps(props: {
 }
 
 export function PassageBar(): JSX.Element {
-  const { host, actions, passage } = useChrome();
-  const notice = useAtomValue(passage);
+  const { host, actions, passage, shell } = useChrome();
+  const state = useAtomValue(shell);
+  const words = useAtomValue(passage);
+  const notice = state.passage === "none" ? null : words;
+  const small = isSmall(state);
   return (
     <div
       role="status"
-      className="zpr:pointer-events-none zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-10 zpr:mb-[max(var(--zotlit-covered-bottom,0px),var(--zpr-bottom-room,0px))] zpr:flex zpr:justify-center zpr:p-3 zpr:portrait:pb-[max(--spacing(3),var(--zotlit-keyboard-button-height,0px))] zpr:landscape:pr-[max(--spacing(3),var(--zotlit-keyboard-button-width,0px))]"
+      data-small={small ? "" : undefined}
+      className="zpr:pointer-events-none zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-20 zpr:flex zpr:justify-center zpr:not-data-small:mb-(--zpr-lower-room,0px) zpr:not-data-small:px-16 zpr:not-data-small:py-3"
     >
       {notice && (
         <div
@@ -113,14 +109,15 @@ export function PassageBar(): JSX.Element {
           data-reason={
             notice.kind === "unresolvable" ? notice.reason : undefined
           }
-          className="zpr:pointer-events-auto zpr:flex zpr:max-w-full zpr:items-center zpr:gap-1 zpr:rounded-md zpr:border zpr:border-border zpr:bg-pop zpr:py-1 zpr:ps-3 zpr:pe-1 zpr:text-sm zpr:text-foreground zpr:shadow-md"
+          data-small={small ? "" : undefined}
+          className="zpr:pointer-events-auto zpr:flex zpr:max-w-full zpr:items-center zpr:gap-1 zpr:border-border zpr:text-sm zpr:text-foreground zpr:data-small:min-h-(--zpr-bar-height) zpr:data-small:w-full zpr:data-small:border-t zpr:data-small:bg-bar zpr:data-small:ps-3 zpr:data-small:pe-1 zpr:data-small:pb-(--zpr-lower-room,0px) zpr:data-small:portrait:pb-[max(var(--zpr-lower-room,0px),var(--zotlit-keyboard-button-height,0px))] zpr:data-small:landscape:pe-[max(--spacing(1),var(--zotlit-keyboard-button-width,0px))] zpr:not-data-small:rounded-md zpr:not-data-small:border zpr:not-data-small:bg-pop zpr:not-data-small:py-1 zpr:not-data-small:ps-3 zpr:not-data-small:pe-1 zpr:not-data-small:shadow-md"
         >
           {notice.kind === "searching" && (
             <span className="zpr:me-1 zpr:inline-flex zpr:shrink-0 zpr:animate-spin zpr:text-muted">
               <Icon name="lucide-loader" />
             </span>
           )}
-          <span className="zpr:me-1 zpr:min-w-0 zpr:max-w-prose zpr:py-1">
+          <span className="zpr:me-1 zpr:min-w-0 zpr:max-w-prose zpr:flex-1 zpr:py-1">
             <NoticeText notice={notice} />
           </span>
           {notice.kind === "ambiguous" && <PlaceSteps {...notice} />}
@@ -132,7 +129,7 @@ export function PassageBar(): JSX.Element {
                 ? "pdf_reader_passage_cancel"
                 : "pdf_reader_passage_close",
             )}
-            onClick={() => actions.closePassageNotice()}
+            onClick={() => actions.send({ type: "close-passage" })}
           />
         </div>
       )}

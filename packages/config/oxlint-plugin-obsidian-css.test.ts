@@ -98,7 +98,7 @@ tester.run("no-obsidian-class", noObsidianClass, {
       errors: [
         {
           message:
-            /with zpr: utilities over Obsidian's variables \("Choose a control"/,
+            /with zpr: utilities over Obsidian's variables, or use the wrapper in packages\/pdf-reader\/src\/core\/chrome\/native\/ \("Choose a control"/,
         },
       ],
     },
@@ -181,7 +181,12 @@ tester.run("no-setting-in-react", noSettingInReact, {
     {
       code: "new Setting(el)",
       settings: reader,
-      errors: [{ message: /a bare control, .+, and zpr: utilities/ }],
+      errors: [
+        {
+          message:
+            /the control from packages\/pdf-reader\/src\/core\/chrome\/native\/, and zpr: utilities/,
+        },
+      ],
     },
   ],
 });
