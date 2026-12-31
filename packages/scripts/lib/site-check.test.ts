@@ -30,6 +30,7 @@ const check = (overrides: Partial<SiteCheckInput> = {}) =>
   checkSite({
     pairBranch: "feat/x",
     source: line,
+    base: provides(manifest),
     head: provides(manifest),
     pluginVersion: { base: "2.3.0-beta.0", head: "2.3.0-beta.0" },
     ...overrides,
@@ -100,43 +101,57 @@ describe("readProductNames", () => {
 
   it("reads the message keys of the base locale only, and the skills with both files", async () => {
     using workspace = product(files);
-    const names = await readProductNames(workspace.path);
+    const names = await readProductNames(workspace.path, "Next step.");
     expect([...names.messages]).toEqual(["kept"]);
     expect([...names.skills]).toEqual(["whole"]);
   });
 
-  it("names a missing product file and the next step", async () => {
+  it("names a missing product file and the next step of the caller", async () => {
     const { "packages/item-query/generated/query.schema.json": _, ...rest } =
       files;
     using workspace = product(rest);
-    await expect(readProductNames(workspace.path)).rejects.toThrow(
-      /query\.schema\.json is missing\. .*Merge the base branch/,
-    );
+    await expect(
+      readProductNames(workspace.path, "Next step."),
+    ).rejects.toThrow(/query\.schema\.json is missing\. Next step\./);
   });
 });
 
 describe("checkSite", () => {
   it("passes a merge result that provides each name of the manifest", () => {
-    expect(check()).toEqual([]);
+    expect(check()).toEqual({ failures: [], notes: [] });
   });
 
-  it.each([["messages", "message key", manifest.messages[0]]] as const)(
-    "names a %s entry that the merge result removes",
-    (key, noun, name) => {
-      const head = provides(manifest);
-      const left = new Set(head[key]);
-      left.delete(name ?? "");
-      expect(check({ head: { ...head, [key]: left } })).toEqual([
-        expect.stringContaining(
-          `reads the ${noun} ${name}, and the merge result has no such name`,
-        ),
-      ]);
-    },
-  );
+  describe("a template field that the site reads", () => {
+    const [name = "", ...left] = manifest.templateFields;
+    const without = { ...provides(manifest), templateFields: new Set(left) };
+
+    it("fails when the base provides it and the merge result does not", () => {
+      expect(check({ head: without })).toEqual({
+        failures: [
+          expect.stringContaining(
+            `reads the template field ${name}, and the merge result has no such name`,
+          ),
+        ],
+        notes: [],
+      });
+    });
+
+    it("gives a note when the base already lacks it", () => {
+      expect(check({ base: without, head: without })).toEqual({
+        failures: [],
+        notes: [
+          expect.stringContaining(
+            `reads the template field ${name}, and the base already lacks it`,
+          ),
+        ],
+      });
+    });
+  });
 
   it("fails a raised plugin version that has no changelog page", () => {
     expect(
-      check({ pluginVersion: { base: "2.3.0-beta.1", head: "2.3.0-beta.2" } }),
+      check({ pluginVersion: { base: "2.3.0-beta.1", head: "2.3.0-beta.2" } })
+        .failures,
     ).toEqual([
       expect.stringContaining(
         "from 2.3.0-beta.1 to 2.3.0-beta.2, and the site has no changelog page for 2.3.0-beta.2",
@@ -147,6 +162,6 @@ describe("checkSite", () => {
   it.each([
     ["raised to a version with a page", "2.3.0-beta.0", "2.3.0-beta.1"],
   ])("passes a plugin version that is %s", (_, base, head) => {
-    expect(check({ pluginVersion: { base, head } })).toEqual([]);
+    expect(check({ pluginVersion: { base, head } }).failures).toEqual([]);
   });
 });

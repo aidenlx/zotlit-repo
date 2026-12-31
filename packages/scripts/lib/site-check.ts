@@ -100,12 +100,11 @@ export async function readJsonFile<T>(
   return JSON.parse(text) as T;
 }
 
-export async function readProductNames(root: string): Promise<ProductNames> {
-  const read = <T>(path: string) =>
-    readJsonFile<T>(
-      join(root, path),
-      "The site check reads it from the merge result of the pull request. Merge the base branch into the pull request branch and run the check again.",
-    );
+export async function readProductNames(
+  root: string,
+  missing: string,
+): Promise<ProductNames> {
+  const read = <T>(path: string) => readJsonFile<T>(join(root, path), missing);
   const { baseLocale } = await read<{ baseLocale: string }>(
     "project.inlang/settings.json",
   );
@@ -153,39 +152,53 @@ export function sourceLines(source: ManifestSource): string[] {
 export interface SiteCheckInput {
   readonly pairBranch: string | undefined;
   readonly source: ManifestSource;
+  readonly base: ProductNames;
   readonly head: ProductNames;
   readonly pluginVersion: { readonly base: string; readonly head: string };
 }
 
-export function checkSite(input: SiteCheckInput): string[] {
-  const { pairBranch, source, head, pluginVersion } = input;
+export interface SiteCheckResult {
+  readonly failures: readonly string[];
+  readonly notes: readonly string[];
+}
+
+export function checkSite(input: SiteCheckInput): SiteCheckResult {
+  const { pairBranch, source, base, head, pluginVersion } = input;
   const { manifest } = source;
   const pair =
     pairBranch === undefined
       ? undefined
       : `a branch named ${pairBranch} in zotlit-site`;
-  const failures = NAME_KINDS.flatMap(({ key, noun, source: file }) =>
-    manifest[key]
-      .filter((name) => !head[key].has(name))
-      .map(
-        (name) =>
-          `The site reads the ${noun} ${name}, and the merge result has no such name in ${file}. ${
-            pair === undefined
-              ? "Keep the name."
-              : `Keep the name, or push ${pair} that stops reading it and run this check again after its Preview build.`
-          }`,
-      ),
-  );
-  const { base, head: version } = pluginVersion;
-  if (gt(version, base) && !manifest.changelog.includes(version)) {
+  const failures: string[] = [];
+  const notes: string[] = [];
+  for (const { key, noun, source: file } of NAME_KINDS) {
+    for (const name of manifest[key]) {
+      if (head[key].has(name)) continue;
+      if (!base[key].has(name)) {
+        notes.push(
+          `The site reads the ${noun} ${name}, and the base already lacks it in ${file}, so this pull request did not remove it. If another pull request removed it, the zotlit-site pair of that pull request fixes the site.`,
+        );
+        continue;
+      }
+      failures.push(
+        `The site reads the ${noun} ${name}, and the merge result has no such name in ${file}. ${
+          pair === undefined
+            ? "Keep the name."
+            : `Keep the name, or push ${pair} that stops reading it and run this check again after its Preview build.`
+        }`,
+      );
+    }
+  }
+  const { base: baseVersion, head: version } = pluginVersion;
+  if (gt(version, baseVersion) && !manifest.changelog.includes(version)) {
     const page = `content/changelog/${version}.mdx and its zh-CN page (the changelog-entry skill)`;
     failures.push(
-      `The pull request raises the version of the Obsidian plugin from ${base} to ${version}, and the site has no changelog page for ${version}. ${
+      `The pull request raises the version of the Obsidian plugin from ${baseVersion} to ${version}, and the site has no changelog page for ${version}. ${
         pair === undefined
           ? `Add ${page} to zotlit-site first.`
           : `Push ${pair} with ${page}, and run this check again after its Preview build.`
       }`,
     );
   }
-  return failures;
+  return { failures, notes };
 }
