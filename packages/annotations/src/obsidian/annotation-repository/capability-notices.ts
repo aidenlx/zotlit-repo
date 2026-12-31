@@ -7,8 +7,12 @@ import type {
 } from "@zotlit/plugin-services/core/library-source/access.ts";
 import type { SettledAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import { editingGiven } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
-import type { AccessPrompt } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import type {
+  AccessPrompt,
+  AnnotationAsking,
+} from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import type { LocalApiResult } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { EditingCapability } from "./capability.ts";
@@ -33,6 +37,10 @@ export interface CapabilityNotice {
   lines: readonly string[];
   durationMs?: number;
   action: string | null;
+}
+
+export interface AccessNotice extends CapabilityNotice {
+  asked: AskedLibrary | null;
 }
 
 export function allowEditingNotice(
@@ -74,9 +82,14 @@ function askedLines(
   }
 }
 
-export function onlineAccessNotice(
+export const onlineAccessNotice = (
   settled: SettledAccess,
   asked: AskedLibrary | null = null,
+): AccessNotice => ({ ...settledNotice(settled, asked), asked });
+
+function settledNotice(
+  settled: SettledAccess,
+  asked: AskedLibrary | null,
 ): CapabilityNotice {
   if (settled.kind === "blocked")
     return {
@@ -118,10 +131,12 @@ function enabledNotice(): CapabilityNotice {
 export const accessNotice = ({
   reason,
   action,
-}: AccessPrompt): CapabilityNotice => ({
+  annotationKey,
+}: AccessPrompt & AnnotationAsking): AccessNotice => ({
   ...plainNotice(reason),
   lines: [m.notice_unsent_stays()],
   action,
+  asked: parseIndexedKey(annotationKey),
 });
 
 export function decisionNotice({

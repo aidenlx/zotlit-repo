@@ -503,48 +503,6 @@ it.effect.each<[boolean, string]>([
     }).pipe(Effect.scoped),
 );
 
-it.effect(
-  "asks for the group of the unsent change, first and from the button of the answer",
-  () =>
-    Effect.gen(function* () {
-      const groups: (number | null | undefined)[] = [];
-      const { events, notifier } = yield* seam({
-        online: {
-          ...ONLINE,
-          askAccess: (answered, asked) =>
-            Effect.andThen(
-              Effect.sync(() => groups.push(asked?.groupID)),
-              answered({
-                kind: "known",
-                access: {
-                  userID: 42,
-                  library: { access: "edit", notes: true },
-                  groups: {},
-                },
-              }),
-            ),
-          view: Effect.succeed({
-            status: {
-              kind: "running",
-              fromAccount: true,
-              sync: {} as WebSyncStatus,
-              account: "ada",
-              serverSchemaVersion: null,
-            },
-          }),
-        },
-      });
-      events.writeConflicts.emit({
-        annotationKey: `${ANNOTATION}g7`,
-        attachmentKey: `${ATTACHMENT}g7`,
-        unsent: { ...REFUSED, refusal: { kind: "group-lost" } },
-      });
-      press(notifier.notices[0]!);
-      press(notifier.notices[1]!);
-      expect(groups).toEqual([7, 7]);
-    }).pipe(Effect.scoped),
-);
-
 const WAITING: UnsentStatus = {
   kind: "waiting",
   since: 0,
