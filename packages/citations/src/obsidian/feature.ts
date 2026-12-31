@@ -16,7 +16,6 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { layerAnnotationLinkReading } from "./annotation-popover/reading.ts";
 import { CitationEngine } from "./citation-engine/service.ts";
-import { layerCitationsCli } from "./citation-index/cli/register.ts";
 import {
   CitationLookup,
   layerCitationLookup,
@@ -146,7 +145,6 @@ export const citations = defineFeature({
   ],
   registrations: [
     registration("AnnotationLinkReading", layerAnnotationLinkReading),
-    registration("CitationsCli", layerCitationsCli),
     registration("CitationStyleNotice", layerCitationStyleNotice),
     registration("CitekeyCandidatePicker", layerCitekeyCandidatePicker),
     registration("CitekeyEditorExtension", layerCitekeyEditorExtension),

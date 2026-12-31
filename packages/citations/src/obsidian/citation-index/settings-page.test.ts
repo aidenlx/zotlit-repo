@@ -34,16 +34,3 @@ it.each([
   expect(ids).toContain("settings_citation_editor");
   expect(ids.includes("settings_citation_hover")).toBe(offered);
 });
-
-it.each([
-  [true, false],
-  [false, true],
-])(
-  "on a mobile device %s, offers the export settings %s, as ZotLit Pandoc Pack is for desktop only",
-  (isMobile, offered) => {
-    setMockPlatform({ isMobile });
-    const ids = citationsPageItems(pageContext()).map(({ id }) => id);
-    expect(ids).toContain("settings_citation_references");
-    expect(ids.includes("settings_citation_export")).toBe(offered);
-  },
-);

@@ -176,8 +176,10 @@ function mobileTree(c: SettingTabContext): SettingDefinitionItem[] {
   );
 }
 
-it("shows the local server rows on desktop only, where a local server runs", () => {
-  const group = "settings_advanced_local_server";
+it.each([
+  ["local server", "settings_advanced_local_server"],
+  ["citation export", "settings_citation_export"],
+])("shows the %s rows on desktop only", (_rows, group) => {
   expect(outline(realTree(ctx())).map((id) => id.trim())).toContain(group);
   expect(outline(mobileTree(ctx())).map((id) => id.trim())).not.toContain(
     group,

@@ -123,12 +123,6 @@ export const HOST_READS: readonly HostRead[] = [
     until,
   },
   {
-    file: "packages/citations/src/obsidian/citation-index/settings-page.ts",
-    reads: { isMobile: 1 },
-    why: "the desktop host fills the export group of the settings",
-    until,
-  },
-  {
     file: "packages/citations/src/obsidian/references/References.tsx",
     reads: { isMobile: 1 },
     why: "CitationStyles.choose replaces it",

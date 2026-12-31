@@ -17,12 +17,12 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 
 import { citationLocaleError } from "#core/citation-index/settings.ts";
 import { GRAPH_CORE_PLUGIN_ID } from "#obsidian/graph-citations/install.ts";
-import { pandocEngineDefinition } from "#obsidian/pandoc/engine-settings-row.ts";
 
 declare module "@zotlit/plugin-services/obsidian/setting-tab/context.ts" {
   interface SettingTabSlots {
     "citations.suggestions": unknown;
     "citations.citation-text": unknown;
+    "citations.export": unknown;
     "citations.native-pandoc": unknown;
   }
 }
@@ -30,6 +30,7 @@ declare module "@zotlit/plugin-services/obsidian/setting-tab/context.ts" {
 export const citationsPageSlots = {
   suggestions: "citations.suggestions",
   citationText: "citations.citation-text",
+  export: "citations.export",
   nativePandoc: "citations.native-pandoc",
 } as const;
 
@@ -171,7 +172,7 @@ export function citationsPageItems(
       ],
     },
     ...ctx.slot(citationsPageSlots.citationText),
-    ...(Platform.isMobile ? [] : [exportGroup(ctx)]),
+    ...ctx.slot(citationsPageSlots.export),
     ...ctx.slot(citationsPageSlots.nativePandoc),
   ];
 }
@@ -196,17 +197,6 @@ function hoverGroup(
       },
       requireModPage(ctx),
     ],
-  };
-}
-
-function exportGroup(
-  ctx: SettingTabContext,
-): SettingDefinitionGroup<SettingsKey> {
-  return {
-    type: "group",
-    id: "settings_citation_export",
-    heading: m.settings_citation_export_heading(),
-    items: [pandocEngineDefinition(ctx)],
   };
 }
 
