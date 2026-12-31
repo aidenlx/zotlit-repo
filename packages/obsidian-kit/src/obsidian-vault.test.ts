@@ -10,6 +10,7 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { dirname } from "node:path/posix";
 import { TFile } from "obsidian";
 import { assert, expect, vi } from "vitest";
 
@@ -152,6 +153,35 @@ it.effect("reuses a case-variant folder instead of creating another", () =>
     );
     expect(createFolder).not.toHaveBeenCalled();
   }),
+);
+
+it.effect(
+  "gives one new folder to each note that needs it at the same time",
+  () =>
+    Effect.gen(function* () {
+      const source = new MemoryVault();
+      const disk = new Set<string>();
+      vi.spyOn(source, "createFolder").mockImplementation(async (path) => {
+        await Promise.resolve();
+        if (disk.has(path)) throw new Error("Folder already exists.");
+        for (let held = path; held !== "."; held = dirname(held))
+          disk.add(held);
+        await Promise.resolve();
+        for (const held of disk)
+          if (!source.getFolderByPath(held)) source.addFolder(held);
+        return source.getFolderByPath(path)!;
+      });
+      const { vault } = yield* open(layerVaultFrom(source));
+      yield* Effect.forEach(
+        ["Articles/2020/a.md", "Articles/2020/b.md", "Articles/c.md"],
+        (path) => ensureVaultParentFolder(path),
+        { concurrency: "unbounded" },
+      ).pipe(Effect.provideService(Vault, vault));
+      expect([...source.folders.keys()].sort()).toEqual([
+        "Articles",
+        "Articles/2020",
+      ]);
+    }),
 );
 
 it.effect("fails with VaultFolderBlockedError on a case-variant file", () =>

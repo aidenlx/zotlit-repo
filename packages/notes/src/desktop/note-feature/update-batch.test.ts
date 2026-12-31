@@ -1398,6 +1398,30 @@ it.effect(
 );
 
 it.effect(
+  "does not say that a paper is missing from Zotero when its note keeps another Profile",
+  () =>
+    Effect.gen(function* () {
+      const books = "Bk3Qn7XvT2Lp" as ProfileId;
+      const deps = makeDeps();
+      deps.profile = profileReader({
+        ...defaults,
+        profiles: [{ id: books, label: "Books" }],
+      });
+      deps.noteIndex.getNotesByItemKey = () => [noteAt("Literature/Old.md")];
+      itemsIn(
+        new Map([
+          [1, USER_LIBRARY_ID],
+          [2, USER_LIBRARY_ID],
+        ]),
+      );
+      yield* runBatchUpdate(deps, [1, 2], { profile: books });
+      const { tasks, intro } = yield* Effect.promise(() => classifyLastModal());
+      expect(tasks).toEqual([]);
+      expect(intro).not.toContain("in Zotero");
+    }),
+);
+
+it.effect(
   "classifies conflicting Companion Profiles as kept rows before any write or picker",
   () =>
     Effect.gen(function* () {

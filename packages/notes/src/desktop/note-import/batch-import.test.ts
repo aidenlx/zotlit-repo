@@ -1259,6 +1259,26 @@ describe("up-to-date classification", () => {
     expect(importNote).toHaveBeenCalledTimes(1);
   });
 
+  it("says that the notes are up to date when an import finds nothing new", async () => {
+    seedNotes([50, 51]);
+    const target = makeFile("Imported/Note.md");
+    const { deps } = makeDeps(
+      {},
+      {
+        existing: [target],
+        frontmatter: new Map([
+          [target, { "zotero-lastmod": "2024-02-03T08:30:00Z" }],
+        ]),
+      },
+    );
+
+    await importOver(deps).runBatchImport("note", [50, 51]);
+    const { onClassify, text } = openedModals.at(-1)!;
+    const { counts } = await onClassify(classifyControls());
+    const intro = text.confirmIntro(counts);
+    expect(intro).toContain("2 notes are up to date");
+  });
+
   it("classifies as overwrite when zotero-lastmod is missing (self-healing)", async () => {
     const ref50 = makeRef(50);
     seedNotes([50, 51]);
