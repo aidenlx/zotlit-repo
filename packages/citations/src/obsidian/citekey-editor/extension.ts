@@ -183,7 +183,7 @@ const multiline = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
-const pendingScans = new WeakMap<EditorView, Promise<void>>();
+export const pendingScans = new WeakMap<EditorView, Promise<void>>();
 
 export function citekeyAtCursor(
   view: EditorView,
