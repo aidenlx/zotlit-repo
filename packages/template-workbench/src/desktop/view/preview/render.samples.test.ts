@@ -67,6 +67,21 @@ describe("a Profile over the Sample Items", () => {
     },
   );
 
+  it.each([
+    { code: "missing-partial", call: '{% render "absent" %}' },
+    { code: "removed-field", call: "{{ zt.libraryID }}" },
+  ])(
+    "names the annotation section as the part that failed for a $code",
+    async ({ code, call }) => {
+      const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
+        "{{ zt.imgLink | embed }}{{ zt.text }}",
+        call,
+      );
+      const { diagnostics } = await render(source, SAMPLE_ITEMS[1]!);
+      expect(diagnostics).toMatchObject([{ code, part: "annotation" }]);
+    },
+  );
+
   it("places a removed field at the expression that reads it", async () => {
     const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
       "## Annotations",
