@@ -50,14 +50,19 @@ await runHeld({
         ...SLOT_HOST,
         env: { ZOTLIT_DEVICE_SLOT: process.env.ZOTLIT_DEVICE_SLOT },
         memoryGate: () => {
-          if (process.env.HELD_DEVICE_GATE === "closed") {
-            note("gate");
-            return new Promise<boolean>(() => {
-              setInterval(() => undefined, 1000);
-            });
-          }
-          recordAdmittedRun(desktopStateDir());
-          return Promise.resolve(true);
+          let noted = false;
+          return {
+            try: () => {
+              if (process.env.HELD_DEVICE_GATE === "closed") {
+                if (!noted) note("gate");
+                noted = true;
+                return Promise.resolve({ wait: "the test keeps it closed" });
+              }
+              recordAdmittedRun(desktopStateDir());
+              return Promise.resolve({ admitted: true });
+            },
+            leave: () => undefined,
+          };
         },
       },
     });

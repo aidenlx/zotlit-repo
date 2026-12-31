@@ -555,12 +555,11 @@ describe("the Emulator Slot", () => {
   });
 
   it.skipIf(process.platform === "win32")(
-    "keeps the cap of a hand hold when a waiter writes its notice during the admission",
+    "keeps the cap of a hand hold when a waiter writes its notice",
     { timeout: 30_000 },
     async () => {
       const dir = await tempDir();
       const record = join(dir, "emulator-5570/slot-0/owner.json");
-      const gate = Promise.withResolvers<boolean>();
       let now = SLOT_HOST.now();
       let tick = () => Promise.resolve();
       let ended = false;
@@ -584,7 +583,10 @@ describe("the Emulator Slot", () => {
               tick = task;
               return () => undefined;
             },
-            memoryGate: () => gate.promise,
+            memoryGate: () => ({
+              try: () => Promise.resolve({ admitted: true }),
+              leave: () => undefined,
+            }),
           },
         },
         { dir },
@@ -598,7 +600,6 @@ describe("the Emulator Slot", () => {
       await expect
         .poll(() => existsSync(join(dir, "paused")), { timeout: 10_000 })
         .toBe(true);
-      gate.resolve(true);
       using _slot = await holding;
       await writeFile(join(dir, "resume"), "");
       expect((await waited)[0]).toBe(0);
@@ -693,7 +694,10 @@ describe("the Emulator Slot", () => {
           env: {},
           memoryGate: ({ dir: gate }) => {
             dirs.push(gate);
-            return Promise.resolve(true);
+            return {
+              try: () => Promise.resolve({ admitted: true }),
+              leave: () => undefined,
+            };
           },
         },
       },

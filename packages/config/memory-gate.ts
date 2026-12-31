@@ -566,34 +566,53 @@ const waitKind = (wait: string) =>
     .replaceAll(/\d+ admitted runs? (?:is|are)/g, "admitted runs")
     .replaceAll(/[\d.]+/g, "#");
 
-export const passMemoryGate = Effect.fnUntraced(function* (
-  options: MemoryGateOptions = {},
+/** Passes a run with no wait and no admission of its own: inside a run that the gate admitted ("inside"), or with the gate off ("off"), where it records the run for the Memory Guard. */
+const passWithoutAdmission = Effect.fnUntraced(function* (
+  dir: string,
+  log: (message: string) => void,
 ) {
   const admitted = yield* Config.String(MEMORY_GATE_ADMITTED_ENV).pipe(
     Config.withDefault(""),
   );
-  if (admitted) return false;
+  if (admitted) return "inside" as const;
+  const gate = yield* Config.String(MEMORY_GATE_ENV).pipe(
+    Config.withDefault(""),
+  );
+  if (gate !== "off") return undefined;
+  log(GATE_OFF);
+  yield* io("record the run", () => recordAdmittedRun(dir)).pipe(
+    Effect.catchTag("MemoryGateIoError", (error) =>
+      Effect.sync(() =>
+        log(
+          `Memory Gate: warning: the run is not recorded, so the Memory Guard cannot see it: ${String(error.cause)}`,
+        ),
+      ),
+    ),
+  );
+  return "off" as const;
+});
+
+/** Reads the memory config, and logs its problems when they change. */
+function configReader(log: (message: string) => void) {
+  let problems = "";
+  return io("read the memory config", () => {
+    const reading = readMemoryConfig();
+    const found = reading.problems.join("; ");
+    if (found && found !== problems) log(`Memory Gate: warning: ${found}.`);
+    problems = found;
+    return reading.config;
+  });
+}
+
+export const passMemoryGate = Effect.fnUntraced(function* (
+  options: MemoryGateOptions = {},
+) {
   const configuredDir = yield* Config.String(DESKTOP_DIR_ENV).pipe(
     Config.withDefault(""),
   );
   const dir = options.dir ?? (configuredDir || defaultDesktopStateDir());
   const log = options.log ?? ((message: string) => console.error(message));
-  const gate = yield* Config.String(MEMORY_GATE_ENV).pipe(
-    Config.withDefault(""),
-  );
-  if (gate === "off") {
-    log(GATE_OFF);
-    yield* io("record the run", () => recordAdmittedRun(dir)).pipe(
-      Effect.catchTag("MemoryGateIoError", (error) =>
-        Effect.sync(() =>
-          log(
-            `Memory Gate: warning: the run is not recorded, so the Memory Guard cannot see it: ${String(error.cause)}`,
-          ),
-        ),
-      ),
-    );
-    return false;
-  }
+  if (yield* passWithoutAdmission(dir, log)) return false;
   const waitText = yield* Config.String(DESKTOP_WAIT_ENV).pipe(
     Config.withDefault(""),
   );
@@ -619,22 +638,16 @@ export const passMemoryGate = Effect.fnUntraced(function* (
     Effect.fnUntraced(function* ({ waiter }) {
       let reported: string | undefined;
       let wait: string | undefined;
-      let problems = "";
+      const readConfig = configReader(log);
       for (;;) {
         if ((yield* Clock.currentTimeMillis) >= deadline)
           return yield* Effect.fail(
             new MemoryGateClosedError(wait ?? "Admission Deadline passed"),
           );
-        const reading = yield* io("read the memory config", () =>
-          readMemoryConfig(),
-        );
-        const found = reading.problems.join("; ");
-        if (found && found !== problems) log(`Memory Gate: warning: ${found}.`);
-        problems = found;
         const verdict = yield* tryStart(dir, waiter, {
           alone: options.alone ?? false,
           width: options.width ?? 1,
-          config: reading.config,
+          config: yield* readConfig,
         });
         wait = verdict.wait;
         if (!wait) {
@@ -659,6 +672,82 @@ export const passMemoryGate = Effect.fnUntraced(function* (
       }),
   );
 });
+
+/** One try at the Memory Gate: why it waits, or whether the run took an admission of its own, which its children inherit. */
+export type MemoryGateTry =
+  | { readonly wait: string }
+  | { readonly wait?: undefined; readonly admitted: boolean };
+
+/**
+ * A ticket of the Memory Gate for a run that waits for something else too, such as a Desktop Slot, and so must not wait in the gate.
+ * Each try is one admission attempt by the rules of passMemoryGate. The ticket keeps its place in the queue between tries.
+ * leave() takes the ticket out of the queue and gives back the admission of the last try; a later try joins the back of the queue.
+ */
+export function memoryGateTicket(options: {
+  dir: string;
+  deadline: number;
+  width?: number;
+  log?: (message: string) => void;
+}) {
+  const { dir } = options;
+  const width = options.width ?? 1;
+  const log = options.log ?? ((message: string) => console.error(message));
+  const readConfig = configReader(log);
+  const waiter: MemoryWaiter = {
+    token: randomUUID(),
+    pid: process.pid,
+    deadline: options.deadline,
+    width,
+  };
+  let recorded = false;
+  let listening = false;
+  const dropTicket = () => {
+    if (waiter.path) rmSync(waiter.path, { force: true });
+  };
+  const forget = () => {
+    if (listening) process.off("exit", dropTicket);
+    listening = false;
+    delete waiter.path;
+    delete waiter.queuedAt;
+  };
+  const tryOnce = Effect.fnUntraced(function* (): Effect.fn.Return<
+    MemoryGateTry,
+    MemoryGateIoError | Config.ConfigError
+  > {
+    const without = yield* passWithoutAdmission(dir, log);
+    if (without) {
+      recorded = without === "off";
+      return { admitted: false };
+    }
+    if (!listening) {
+      yield* io("create memory waiter", () =>
+        mkdirSync(dir, { recursive: true }),
+      );
+      process.on("exit", dropTicket);
+      listening = true;
+    }
+    const verdict = yield* tryStart(dir, waiter, {
+      alone: false,
+      width,
+      config: yield* readConfig,
+    });
+    if (verdict.wait) return { wait: verdict.wait };
+    if (verdict.warning) log(`Memory Gate: warning: ${verdict.warning}.`);
+    forget();
+    recorded = true;
+    return { admitted: true };
+  });
+  return {
+    tryOnce,
+    leave: () => {
+      dropTicket();
+      forget();
+      if (recorded)
+        rmSync(join(dir, MEMORY_RUNNING, String(process.pid)), { force: true });
+      recorded = false;
+    },
+  };
+}
 
 export const passMemoryGateOrExit = (options: MemoryGateOptions = {}) =>
   passMemoryGate(options).pipe(

@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +17,7 @@ import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import type { FakeProcess, SlotMachine } from "./__fixtures__/slot-machine.ts";
 import {
   at,
+  fakeGate,
   FakeExit,
   MACHINE_START,
   NO_PAINT,
@@ -824,33 +826,122 @@ describe("an automated holder", () => {
     using slot = await turn;
     expect(slot.owner.pid).toBe(next.pid);
   });
+});
 
-  it("starts its Lease after the Memory Gate, so no waiter evicts it there", async () => {
+describe("a waiter at the Memory Gate", () => {
+  it("claims no slot while its gate is closed, lets a later waiter whose gate is open take the free slot, and gets the slot once its own gate opens", async () => {
     await using machine = await slotMachine();
-    const gate = machine.latch<boolean>();
-    const holder = machine.process({ memoryGate: () => gate.wait() });
-    const admitted = holder.acquire({ silenceMs: 30 * MINUTE });
-    await machine.settled();
-    expect((await holders(machine))[0]?.leaseEndsAt).toBe(
-      at(ADMISSION_DEADLINE_MS + 30 * MINUTE),
+    let open = false;
+    const earlyGate = fakeGate(() =>
+      open ? { admitted: true } : { wait: "macOS memory pressure is warning" },
     );
-
-    await machine.advance(33 * MINUTE);
-    const error = refusal(
-      machine.process().acquire({ silenceMs: MINUTE, waitMs: MINUTE }),
-    );
+    const early = machine.process({ memoryGate: earlyGate.memoryGate });
+    const admitted = early.acquire({
+      silenceMs: 30 * MINUTE,
+      command: "early",
+    });
     await machine.advance(MINUTE);
-    expect(await error).toBeInstanceOf(DesktopSlotBlockedError);
-    expect(machine.signals).toEqual([]);
+    expect(await holders(machine)).toEqual([]);
+    expect(earlyGate.state).toEqual({ tries: 31, leaves: 0, holding: false });
+    expect(early.logs).toEqual([
+      `Desktop Slot: waiting for the Memory Gate at position 1 of 1 in the Desktop Queue, Admission Deadline ${at(
+        ADMISSION_DEADLINE_MS,
+      )}; the slot is free, and the gate is closed: macOS memory pressure is warning. This run claims the slot only when the gate lets it in.`,
+    ]);
 
-    gate.open(true);
+    const late = machine.process({
+      memoryGate: fakeGate(() => ({ admitted: true })).memoryGate,
+    });
+    const lateSlot = await late.acquire({ silenceMs: MINUTE, command: "late" });
+    expect(lateSlot.owner).toMatchObject({
+      pid: late.pid,
+      admittedAt: at(MINUTE),
+      leaseEndsAt: at(2 * MINUTE),
+    });
+    expect(late.host.env[MEMORY_GATE_ADMITTED_ENV]).toBe("1");
+    await machine.advance(2 * SECOND);
+    expect(earlyGate.state).toEqual({ tries: 31, leaves: 1, holding: false });
+
+    open = true;
+    await machine.advance(10 * SECOND);
+    expect(earlyGate.state.tries).toBe(31);
+    lateSlot.release();
+    await machine.advance(2 * SECOND);
     using slot = await admitted;
     expect(slot.owner).toMatchObject({
-      pid: holder.pid,
-      admittedAt: at(34 * MINUTE),
-      leaseEndsAt: at(64 * MINUTE),
+      pid: early.pid,
+      admittedAt: at(MINUTE + 14 * SECOND),
+      leaseEndsAt: at(31 * MINUTE + 14 * SECOND),
     });
-    expect(holder.host.env[MEMORY_GATE_ADMITTED_ENV]).toBe("1");
+    expect(early.host.env[MEMORY_GATE_ADMITTED_ENV]).toBe("1");
+    expect(earlyGate.state).toEqual({ tries: 32, leaves: 1, holding: true });
+  });
+
+  it("gives its gate admission back and keeps waiting when another run takes the slot before its claim", async () => {
+    await using machine = await slotMachine();
+    const other = machine.process();
+    const gate = fakeGate(() => {
+      mkdirSync(join(machine.dir, "slot-0"));
+      writeFileSync(
+        join(machine.dir, "slot-0/owner.json"),
+        JSON.stringify({
+          ...AUTOMATED,
+          pid: other.pid,
+          processStart: other.start,
+          leaseEndsAt: at(30 * MINUTE),
+        }),
+      );
+      return { admitted: true };
+    });
+    const waiter = machine.process({ memoryGate: gate.memoryGate });
+    const turn = refusal(waiter.acquire({ silenceMs: MINUTE, waitMs: MINUTE }));
+    await machine.settled();
+    expect(gate.state).toEqual({ tries: 1, leaves: 1, holding: false });
+    expect((await holders(machine)).map((holder) => holder.pid)).toEqual([
+      other.pid,
+    ]);
+    expect(await waiterPids(machine)).toEqual([waiter.pid]);
+
+    await machine.advance(MINUTE);
+    expect(await turn).toBeInstanceOf(DesktopSlotBlockedError);
+    expect(gate.state.tries).toBe(1);
+    expect(waiter.host.env[MEMORY_GATE_ADMITTED_ENV]).toBeUndefined();
+  });
+
+  it("gives up at the Admission Deadline, naming the closed Memory Gate and when to run again", async () => {
+    await using machine = await slotMachine();
+    const ahead = machine.process({
+      memoryGate: fakeGate(() => ({ wait: "the queue is long" })).memoryGate,
+    });
+    void refusal(ahead.acquire({ silenceMs: MINUTE, command: "ahead" }));
+    await machine.settled();
+    const late = machine.process({
+      memoryGate: fakeGate(() => ({
+        wait: "8 of 8 CPU slots in use, and this run needs 2",
+      })).memoryGate,
+    });
+    const error = refusal(
+      late.acquire({ silenceMs: MINUTE, waitMs: MINUTE, command: "late" }),
+    );
+
+    await machine.advance(MINUTE);
+    expect(await error).toEqual(
+      new DesktopSlotBlockedError(
+        [
+          `Desktop Slot: not admitted within 1 min (Admission Deadline ${at(
+            MINUTE,
+          )}); the slot was free, but the Memory Gate stayed closed: 8 of 8 CPU slots in use, and this run needs 2.`,
+          "Ahead in the Desktop Queue, waiting for the Memory Gate too:",
+          `  1. pid ${ahead.pid} (ahead) in /worktree/${
+            ahead.pid
+          }, for an Exclusive Hold, at the Memory Gate, waiting since ${at(
+            0,
+          )}, deadline ${at(ADMISSION_DEADLINE_MS)}`,
+          `Report this as blocked by the Memory Gate, not as a test failure. Do not start the run again at once: do other work, and start it again when "node packages/scripts/scripts/memory-gate.ts --probe --width 2" in ZotLit Repo prints open. Exit 75.`,
+        ].join("\n"),
+      ),
+    );
+    expect(await holders(machine)).toEqual([]);
   });
 });
 
@@ -964,9 +1055,9 @@ describe("a manual hold", () => {
     await using machine = await slotMachine();
     const dirs: string[] = [];
     const holder = machine.process({
-      memoryGate: ({ dir }) => {
-        dirs.push(dir);
-        return Promise.resolve(true);
+      memoryGate: (options) => {
+        dirs.push(options.dir);
+        return fakeGate(() => ({ admitted: true })).memoryGate(options);
       },
     });
     using _slot = await holder.acquire({
