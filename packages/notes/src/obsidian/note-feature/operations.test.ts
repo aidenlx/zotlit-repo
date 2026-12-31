@@ -1184,7 +1184,7 @@ describe("createNote", () => {
 
   it("gives a property of a Profile document the link of its image when it updates a note", async () => {
     await using cleanup = new AsyncDisposableStack();
-    const { app, deps, feature, state } = await createExcerptNote(
+    const { app, deps, feature, root, state } = await createExcerptNote(
       "unused",
       cleanup,
     );
@@ -1213,8 +1213,9 @@ describe("createNote", () => {
 
     await feature.updateNote(file, { indexedKey: "RTKEY234" });
 
-    expect(parseFrontMatter(app.host.text(file.path)!).cover).toContain(
-      "zotlit-excerpt-",
+    const [image] = await readdir(`${root}/Images`);
+    expect(parseFrontMatter(app.host.text(file.path)!).cover).toBe(
+      `[[Images/${image}]]`,
     );
   });
 
