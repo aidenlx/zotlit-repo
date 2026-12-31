@@ -20,6 +20,54 @@ import { obRunUntil } from "./obsidian-cli.ts";
 import { cliCommand, waitFor } from "./obsidian-cli.ts";
 import type { CodeMirrorContent } from "./page-query-types.ts";
 
+const exportCsv = () =>
+  obRun<undefined, { name: string; text: string }>(
+    run.vaultId,
+    async ({ page: pageHelpers }) => {
+      const { press, until } = pageHelpers;
+      const { dialog } =
+        require("@electron/remote") as typeof import("@electron/remote");
+      const fs = require("node:fs") as typeof import("node:fs");
+      const { basename, join } =
+        require("node:path") as typeof import("node:path");
+      const { tmpdir } = require("node:os") as typeof import("node:os");
+      const folder = fs.mkdtempSync(join(tmpdir(), "zotlit-csv-"));
+      const show = dialog.showSaveDialog.bind(dialog);
+      let chosen: string | null = null;
+      dialog.showSaveDialog = async ({
+        defaultPath,
+      }: import("electron").SaveDialogOptions) => {
+        chosen = join(folder, basename(defaultPath ?? ""));
+        return { canceled: false, filePath: chosen };
+      };
+      try {
+        press(
+          activeDocument.querySelector<HTMLElement>(
+            "[data-query-results-popup] [data-query-export]",
+          ),
+          "Export CSV",
+        );
+        const path = await until(
+          "the CSV export in the file of the save dialog",
+          () =>
+            chosen !== null &&
+            (fs.statSync(chosen, { throwIfNoEntry: false })?.size ?? 0) > 0 &&
+            chosen,
+        );
+        return {
+          name: basename(path),
+          text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+            fs.readFileSync(path),
+          ),
+        };
+      } finally {
+        dialog.showSaveDialog = show;
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
+    },
+    undefined,
+  );
+
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
 
@@ -257,50 +305,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       countText: `2 of ${figures.length} results`,
     });
 
-    const exported = (await obRun(
-      run.vaultId,
-      async ({ page: pageHelpers }) => {
-        const { press } = pageHelpers;
-        // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
-        const create = URL.createObjectURL;
-        // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
-        const click = HTMLAnchorElement.prototype.click;
-        const captured: { blob: Blob | null } = { blob: null };
-        let name: string | null = null;
-        URL.createObjectURL = (b) => {
-          captured.blob = b as Blob;
-          return create.call(URL, b);
-        };
-        HTMLAnchorElement.prototype.click = new Proxy(click, {
-          apply(_target, receiver: HTMLAnchorElement) {
-            name = receiver.download;
-          },
-        });
-        try {
-          press(
-            activeDocument.querySelector<HTMLElement>(
-              "[data-query-results-popup] [data-query-export]",
-            ),
-            "Export CSV",
-          );
-        } finally {
-          URL.createObjectURL = create;
-          HTMLAnchorElement.prototype.click = click;
-        }
-        const { blob } = captured;
-        return {
-          name,
-          type: blob?.type ?? null,
-          text:
-            blob !== null
-              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-                  await blob.arrayBuffer(),
-                )
-              : null,
-        };
-      },
-      undefined,
-    )) as { name: string | null; type: string | null; text: string | null };
+    const exported = await exportCsv();
     const rows = await queryRows("pageLabel,colorName", "2");
     const cell = (value: unknown) => {
       const text =
@@ -315,7 +320,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     };
     expect(exported).toEqual({
       name: "Shared figures.csv",
-      type: "text/csv",
       text:
         BYTE_ORDER_MARK +
         [
@@ -1460,62 +1464,11 @@ views:
       },
     )) as string;
     await openResults();
-    const exportedCsv = (await obRun(
-      run.vaultId,
-      async ({ page: pageHelpers }, { resultsPopupSelector }) => {
-        const { press } = pageHelpers;
-        // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
-        const create = URL.createObjectURL;
-        // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
-        const click = HTMLAnchorElement.prototype.click;
-        const captured: { blob: Blob | null } = { blob: null };
-        let name: string | null = null;
-        URL.createObjectURL = (b) => {
-          captured.blob = b as Blob;
-          return create.call(URL, b);
-        };
-        HTMLAnchorElement.prototype.click = new Proxy(click, {
-          apply(_target, receiver: HTMLAnchorElement) {
-            name = receiver.download;
-          },
-        });
-        try {
-          press(
-            activeDocument
-              .querySelector<HTMLElement>(resultsPopupSelector)!
-              .querySelector<HTMLElement>("[data-query-export]"),
-            "Export CSV",
-          );
-        } finally {
-          URL.createObjectURL = create;
-          HTMLAnchorElement.prototype.click = click;
-        }
-        const { blob } = captured;
-        return {
-          name,
-          type: blob?.type ?? null,
-          text:
-            blob !== null
-              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-                  await blob.arrayBuffer(),
-                )
-              : null,
-        };
-      },
-      {
-        resultsPopupSelector: `${"[data-query-results-popup]"}`,
-      },
-    )) as { name: string | null; type: string | null; text: string | null };
-    const written = { copied, ...exportedCsv } as {
-      copied: string | null;
-      name: string | null;
-      type: string | null;
-      text: string | null;
-    };
+    const exportedCsv = await exportCsv();
+    const written = { copied, ...exportedCsv };
     expect(written).toEqual({
       copied: lines("\t", "\n").slice(0, -1),
       name: "Cards.csv",
-      type: "text/csv",
       text: BYTE_ORDER_MARK + lines(",", "\r\n"),
     });
     expect(written.text).toContain(`"Error: ${message.replaceAll('"', '""')}"`);
@@ -1786,46 +1739,8 @@ views:
     );
 
     await openResults();
-    const exported = await obRun(
-      run.vaultId,
-      async ({ page: pageHelpers }, { resultsPopupSelector }) => {
-        const { press } = pageHelpers;
-        // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
-        const create = URL.createObjectURL;
-        // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
-        const click = HTMLAnchorElement.prototype.click;
-        const captured: { blob: Blob | null } = { blob: null };
-        URL.createObjectURL = (b) => {
-          captured.blob = b as Blob;
-          return create.call(URL, b);
-        };
-        HTMLAnchorElement.prototype.click = function () {};
-        try {
-          press(
-            activeDocument
-              .querySelector<HTMLElement>(resultsPopupSelector)!
-              .querySelector<HTMLElement>("[data-query-export]"),
-            "Export CSV",
-          );
-        } finally {
-          URL.createObjectURL = create;
-          HTMLAnchorElement.prototype.click = click;
-        }
-        const { blob } = captured;
-        return {
-          text:
-            blob !== null
-              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-                  await blob.arrayBuffer(),
-                )
-              : null,
-        };
-      },
-      {
-        resultsPopupSelector: `${"[data-query-results-popup]"}`,
-      },
-    );
-    expect(exported.text?.split("\r\n")[0]).toBe(
+    const exported = await exportCsv();
+    expect(exported.text.split("\r\n")[0]).toBe(
       `${BYTE_ORDER_MARK}Work,Year of source`,
     );
 
