@@ -50,7 +50,7 @@ it.skipIf(!testElectron)(
     expect(wide.searchCleared).toMatchObject({ at: "docked", query: "" });
     expect(wide.left).toEqual({ at: "docked", focus: "scroller" });
     expect(wide.unpinned.at).toBe("floating");
-    expect(wide.scaleAgain).toBeCloseTo(1, 6);
+    expect(wide.scaleToBeforeOpen).toBeCloseTo(1, 6);
     expect(wide.overAfterPress).toEqual({
       at: null,
       focus: "scroller",
@@ -64,8 +64,8 @@ it.skipIf(!testElectron)(
 it.skipIf(!testElectron)(
   "keeps the contents while the search of the host loads, and then finds the words typed before it, with no accents",
   async () => {
-    const { firstSearch } = await trial();
-    expect(firstSearch).toEqual({
+    const { searchBeforeFindWords } = await trial();
+    expect(searchBeforeFindWords).toEqual({
       typed: ["resultats", ...ROWS],
       found: ["Résultats"],
     });
@@ -83,8 +83,8 @@ it.skipIf(!testElectron)(
     expect(pages.paintedAtTheEnd).toContain(7);
     expect(pages.paintedAtTheEnd).not.toContain(0);
     expect(new Set(pages.topWidthsAtTheEnd)).toEqual(new Set([0]));
-    expect(pages.heldPages).toContain(0);
-    expect(pages.heldPages).not.toContain(7);
+    expect(pages.decodedPagesAtTheEnd).toContain(0);
+    expect(pages.decodedPagesAtTheEnd).not.toContain(7);
     expect(pages.drawnAtOnce).toBe(1);
     expect(pages.byKeys).toEqual({ focus: "3", pageIndex: 2 });
   },

@@ -28,7 +28,6 @@ import { listTabs, openTab } from "#/core/shell/list-tabs.ts";
 export type ListAt = "docked" | "floating" | "sheet";
 
 interface TabStrip {
-  /** From a file that loads later, because only that file may read Base UI. */
   readonly IconTabs: typeof IconTabs;
 }
 
@@ -196,7 +195,6 @@ const LOOK: Record<ListAt, string> = {
     "zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-20 zpr:rounded-t-lg zpr:border-t zpr:shadow-md",
 };
 
-/** One element for all places, so that a change of place keeps the content mounted. */
 export function List({ IconTabs }: TabStrip): JSX.Element {
   const { host, kind, shell, state, actions } = useChrome();
   const { sidebar } = useAtomValue(shell);

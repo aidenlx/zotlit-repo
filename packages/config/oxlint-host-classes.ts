@@ -34,7 +34,7 @@ export const hostStateClasses = new Set([
   "is-collapsed",
 ]);
 
-/** Classes of a row of an Obsidian tree. A test finds a row by its role, so isHostClass leaves them out. */
+/** Not in isHostClass: a test finds a row by its role. */
 export const hostTreeClasses = new Set([
   "tree-item-self",
   "tree-item-icon",

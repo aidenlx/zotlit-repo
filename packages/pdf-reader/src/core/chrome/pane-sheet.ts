@@ -9,8 +9,7 @@ import type {
 import { dragOffset, releaseVelocity, settle } from "@zotlit/ui/sheet-drag.ts";
 
 const DETENTS: SheetDetents = ["closed", "half", "full"];
-/** A press on it closes the sheet. */
-const PAPER_ABOVE_SHEET_PX = 48;
+const PAPER_TO_PRESS_PX = 48;
 
 interface Pull {
   readonly startY: number;
@@ -33,7 +32,7 @@ export function usePaneSheet(onClose: () => void): {
     atMs: event.timeStamp,
     dy: event.clientY - startY,
   });
-  const share = detent === "half" ? "50%" : `100% - ${PAPER_ABOVE_SHEET_PX}px`;
+  const share = detent === "half" ? "50%" : `100% - ${PAPER_TO_PRESS_PX}px`;
   return {
     raise: () => setDetent("full"),
     style: { height: `calc(${share} - ${pulled ?? 0}px)` },
@@ -46,7 +45,7 @@ export function usePaneSheet(onClose: () => void): {
         strip.setPointerCapture(event.pointerId);
         pullRef.current = {
           startY: event.clientY,
-          heights: { half: pane / 2, full: pane - PAPER_ABOVE_SHEET_PX },
+          heights: { half: pane / 2, full: pane - PAPER_TO_PRESS_PX },
           samples: [{ atMs: event.timeStamp, dy: 0 }],
         };
       },

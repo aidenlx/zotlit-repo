@@ -59,7 +59,7 @@ function isInSight({ pageIndex, top }: SectionPlace, seen: SeenArea): boolean {
   return pageIndex === seen.pageIndex + 1 && seen.top < seen.height;
 }
 
-/** A short last page cannot bring the entry that the person went to to the upper edge. */
+/** A short last page cannot scroll `wentTo` to the upper edge. */
 export function sectionAt(
   places: readonly (SectionPlace | null)[],
   seen: SeenArea,

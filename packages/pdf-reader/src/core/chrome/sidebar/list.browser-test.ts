@@ -53,13 +53,11 @@ export interface ListReport {
     readonly searchCleared: Seen & { readonly query: string };
     readonly left: Seen;
     readonly unpinned: Seen;
-    /** The scale after the list left its place, by the scale before it opened. */
-    readonly scaleAgain: number;
+    readonly scaleToBeforeOpen: number;
     readonly overAfterPress: Seen & { readonly pageIndex: number };
     readonly cornerButton: boolean;
   };
-  /** The words "resultats" are typed before the host gives its search. */
-  readonly firstSearch: {
+  readonly searchBeforeFindWords: {
     readonly typed: readonly string[];
     readonly found: readonly string[];
   };
@@ -68,8 +66,7 @@ export interface ListReport {
     readonly paintedAtTheTop: readonly number[];
     readonly paintedAtTheEnd: readonly number[];
     readonly topWidthsAtTheEnd: readonly number[];
-    /** The pages of which pdf.js holds the decoded content at the end. */
-    readonly heldPages: readonly number[];
+    readonly decodedPagesAtTheEnd: readonly number[];
     readonly drawnAtOnce: number;
     readonly byKeys: {
       readonly focus: string | null;
@@ -135,7 +132,6 @@ const row = ({ root }: PdfReader, title: string) =>
     element.textContent.includes(title),
   )!;
 
-/** The tab that the right arrow opens from the first one. */
 async function tabByArrow(root: ParentNode): Promise<string | null> {
   const openTab = () =>
     partsIn(root, "tab").find(({ dataset }) => dataset.active === "");
@@ -296,7 +292,7 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
     stateWhere(reader, (state) => state.scale > beside),
   );
   const unpinned = seen(reader);
-  const scaleAgain = reader.state.get().scale / scale;
+  const scaleToBeforeOpen = reader.state.get().scale / scale;
   row(reader, "Introduction").focus();
   row(reader, "Introduction").click();
   await until("the closed list", () => seen(reader).at === null);
@@ -325,15 +321,15 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
     searchCleared,
     left,
     unpinned,
-    scaleAgain,
+    scaleToBeforeOpen,
     overAfterPress,
     cornerButton: corner.isConnected,
   };
 }
 
-async function firstSearch(
+async function searchBeforeFindWords(
   engine: PdfEngine,
-): Promise<ListReport["firstSearch"]> {
+): Promise<ListReport["searchBeforeFindWords"]> {
   const host = testHost();
   const { promise: asked, resolve: give } = Promise.withResolvers<void>();
   using mounted = mountAt(engine, "width: 760px; height: 420px;", {
@@ -409,7 +405,7 @@ async function pages(engine: PdfEngine): Promise<ListReport["pages"]> {
   const topWidthsAtTheEnd = paintedAtTheTop.map(
     (index) => canvases()[index]!.width,
   );
-  const heldPages = pdfPages.flatMap(({ _intentStates }, index) =>
+  const decodedPagesAtTheEnd = pdfPages.flatMap(({ _intentStates }, index) =>
     _intentStates.size > 0 ? [index] : [],
   );
   list.scrollTop = 0;
@@ -430,7 +426,7 @@ async function pages(engine: PdfEngine): Promise<ListReport["pages"]> {
     paintedAtTheTop,
     paintedAtTheEnd,
     topWidthsAtTheEnd,
-    heldPages,
+    decodedPagesAtTheEnd,
     drawnAtOnce: drawnAtOnce(),
     byKeys: { focus: pageNumber ?? null, pageIndex },
   };
@@ -617,7 +613,7 @@ export async function run(): Promise<ListReport> {
   using engine = testEngine();
   return {
     wide: await wide(engine),
-    firstSearch: await firstSearch(engine),
+    searchBeforeFindWords: await searchBeforeFindWords(engine),
     pages: await pages(engine),
     narrow: await narrow(engine),
     pull: await pull(engine),

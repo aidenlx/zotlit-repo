@@ -11,7 +11,7 @@ export const MIN_LIST_PX = 200;
 const COMFORTABLE_PAPER_PX = 540;
 const LEAST_PAPER_PX = 360;
 
-/** Tabs of the size of a finger, the name of the open one, the pin and Close need more room. */
+/** 368 fits tabs for a finger, the name of the open one, the pin and Close. */
 export const firstListWidth = (touchScreen: boolean): number =>
   touchScreen ? 368 : 280;
 

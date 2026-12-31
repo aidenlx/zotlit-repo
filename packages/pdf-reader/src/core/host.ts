@@ -103,7 +103,7 @@ export interface SheetHandle {
   hide(): void;
 }
 
-/** The parts of the text where the words are, in the order of the text, as each other search of the host finds them. */
+/** In the order of the text, matched as each other search of the host does. */
 export type FindWords = (
   text: string,
   words: string,

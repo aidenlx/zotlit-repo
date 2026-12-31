@@ -14,7 +14,6 @@ interface ShellOptions {
   readonly host: Pick<ReaderHost, "platform" | "holdBack">;
   readonly atoms: ReaderAtoms;
   readonly list: ListWish | undefined;
-  /** With none, the pane has no width yet. */
   readonly size: Size | null;
   readonly dropSelection: () => void;
   readonly stepped: () => void;

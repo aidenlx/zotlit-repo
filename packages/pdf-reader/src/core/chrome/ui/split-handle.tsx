@@ -29,7 +29,7 @@ export function SidebarHandle(props: {
       value={props.width}
       min={MIN_LIST_PX}
       step={16}
-      first={firstListWidth(host.platform.touchScreen)}
+      doublePressValue={firstListWidth(host.platform.touchScreen)}
       measure={(handle) => {
         const pane = handle.closest("[data-zpr-part='content']")!;
         const { left, right } = pane.getBoundingClientRect();
