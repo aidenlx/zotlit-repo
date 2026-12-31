@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import type { PinnedFile } from "@zotlit/config/pinned-file";
 import { copyPinnedFiles } from "@zotlit/config/pinned-file";
 import { formatAnnotationSubpath, USER_LIBRARY_ID } from "@zotlit/db/domain";
+import { readerUri } from "@zotlit/protocol";
 import type { FrontmatterField } from "@zotlit/templates/constants";
 import {
   DEFAULT_ANNOTATION_ETA,
@@ -1419,7 +1420,7 @@ function literatureNote(
   });
   const { profile } = options;
   if (item.literatureNoteRendered === true) {
-    return renderedLiteratureNote(item, layout, options);
+    return renderedLiteratureNote(item);
   }
   return [
     "---",
@@ -1492,11 +1493,7 @@ function renderedAnnotationsSection(): string {
 
 const RENDERED_NOTE_EMBED = "Lab annotations.zotquery#This item";
 
-function renderedLiteratureNote(
-  item: FixtureItem,
-  layout: FixtureLayout,
-  options: { linkedAttachmentVaultDir?: string },
-): string {
+function renderedLiteratureNote(item: FixtureItem): string {
   if (item.libraryID !== USER_LIBRARY_ID) {
     throw new Error(
       `Rendered Literature Note ${item.key} must be in My Library`,
@@ -1507,18 +1504,11 @@ function renderedLiteratureNote(
       `Rendered Literature Note ${item.key} must have no child Notes`,
     );
   }
-  const fileLinks = ATTACHMENTS.filter(
+  const readerLinks = ATTACHMENTS.filter(
     (attachment) =>
       attachment.parentItemID === item.itemID &&
       attachment.sourceAsset !== null,
-  ).map((attachment) => {
-    const path = attachmentFilePath(
-      attachment,
-      layout,
-      options.linkedAttachmentVaultDir,
-    )!;
-    return `[${basename(path)}](${pathToFileURL(path).href})`;
-  });
+  ).map(({ key, path }) => `[${basename(path!)}](${readerUri(key, null)})`);
   return [
     "---",
     `title: ${JSON.stringify(item.title)}`,
@@ -1528,9 +1518,10 @@ function renderedLiteratureNote(
     "---",
     `# ${item.title}`,
     "",
-    [`[Zotero](zotero://select/library/items/${item.key})`, ...fileLinks].join(
-      " ",
-    ),
+    [
+      `[Zotero](zotero://select/library/items/${item.key})`,
+      ...readerLinks,
+    ].join(" "),
     "",
     "%%zt-managed%%",
     renderedAnnotationsSection(),

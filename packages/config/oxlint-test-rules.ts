@@ -44,7 +44,7 @@ export const HELD_REPORTS = {
   "zotlit-tests/no-ui-surface-assertion": {
     "packages/e2e/src/mobile/account.mobile.ts": 5,
     "packages/e2e/src/mobile/library-view.mobile.ts": 8,
-    "packages/e2e/src/mobile/open-attachment.mobile.ts": 16,
+    "packages/e2e/src/mobile/open-attachment.mobile.ts": 15,
     "packages/e2e/src/mobile/query-block.mobile.ts": 9,
     "packages/e2e/src/mobile/search-view.mobile.ts": 5,
   },

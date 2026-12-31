@@ -1,14 +1,18 @@
 import { createHash } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import {
   FakeZoteroApi,
   READ_ALL_ACCESS,
 } from "@zotlit/web-library/fake-zotero-api";
 import type { FakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
-import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
+import {
+  startFakeFileHost,
+  startFakeZoteroServer,
+} from "@zotlit/web-library/fake-zotero-api/server";
 
 import {
   activeFile,
@@ -21,13 +25,20 @@ import {
   tap,
   waitForDevice,
 } from "./android.ts";
+import { PDF_PATH, replaceFileHost } from "./online-library.ts";
+import { pageShown } from "./reader-tabs.ts";
 
 import { e2eResultsDir } from "#results-dir.ts";
 
 const ZOTERO = { userID: 7_700_105, username: "e2e-literature-note" } as const;
 const ZOTERO_KEY = "e2e0000000000000000000n8";
 const SETUP_MARKER = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
-const FIRST = { item: "LNFRST22", title: "Tidal marsh survey" };
+const FIRST = {
+  item: "LNFRST22",
+  pdf: "LNFRPD22",
+  name: "Tidal marsh 2021.pdf",
+  title: "Tidal marsh survey",
+};
 const READING = { id: "rEadInGpRof1", name: "Reading log" };
 const SEMINAR = { id: "sEmInArPrOf2", name: "Seminar prep" };
 const PICKS = [
@@ -123,22 +134,26 @@ function libraryOf(api: FakeZoteroApi) {
       dateAdded: added,
       dateModified: added,
     });
-  api.user.putItem({
-    key: FIGURE.pdf,
-    itemType: "attachment",
-    parentItem: FIGURE.item,
-    linkMode: "imported_file",
-    title: "Full Text PDF",
-    contentType: "application/pdf",
-    charset: "",
-    filename: "Dune 2021.pdf",
-    md5: null,
-    mtime: null,
-    tags: [],
-    relations: {},
-    dateAdded: added,
-    dateModified: added,
-  });
+  for (const { item, pdf, name } of [
+    FIRST,
+    { ...FIGURE, name: "Dune 2021.pdf" },
+  ])
+    api.user.putItem({
+      key: pdf,
+      itemType: "attachment",
+      parentItem: item,
+      linkMode: "imported_file",
+      title: "Full Text PDF",
+      contentType: "application/pdf",
+      charset: "",
+      filename: name,
+      md5: null,
+      mtime: null,
+      tags: [],
+      relations: {},
+      dateAdded: added,
+      dateModified: added,
+    });
   for (const [index, key] of [
     FIGURE.annotation,
     FIGURE.annotationNotSynced,
@@ -281,20 +296,30 @@ const readNote = (path: string) =>
 describe("Literature notes on Android", () => {
   let zotero: FakeZoteroServer;
   let api: FakeZoteroApi;
+  let fileHost: Awaited<ReturnType<typeof startFakeFileHost>>;
 
   beforeAll(async () => {
     api = new FakeZoteroApi(ZOTERO);
     api.addKey(ZOTERO_KEY, READ_ALL_ACCESS);
     libraryOf(api);
+    const stored = await readFile(PDF_PATH);
+    api.user.updateItem(
+      FIRST.pdf,
+      { md5: createHash("md5").update(stored).digest("hex"), mtime: 1 },
+      { file: { size: stored.byteLength, bytes: new Uint8Array(stored) } },
+    );
     zotero = await startFakeZoteroServer(api);
+    fileHost = await startFakeFileHost(api);
     await reverse(zotero.port);
+    await reverse(new URL(fileHost.url).port);
   });
 
   afterAll(async () => {
+    await fileHost?.close();
     await zotero?.close();
   });
 
-  it("creates the literature note of a paper from the Reading Card, opens that note from the same button afterwards, and creates the notes of three papers that match two profiles under the profile tapped in the picker", async ({
+  it("creates the literature note of a paper from the Reading Card with the built-in template, downloads and opens its PDF from the attachment link of the note, opens that note from the same button afterwards, and creates the notes of three papers that match two profiles under the profile tapped in the picker", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -303,10 +328,13 @@ describe("Literature notes on Android", () => {
     });
 
     await inObsidian(
-      ({ app }, { path, marker }) =>
-        app.vault.adapter.write(path, JSON.stringify(marker)),
+      ({ app }, { path, marker, sourceKey }) => {
+        app.saveLocalStorage(sourceKey, "zotero-storage");
+        return app.vault.adapter.write(path, JSON.stringify(marker));
+      },
       {
         path: SETUP_MARKER,
+        sourceKey: FILE_SYNC_SOURCE_KEY,
         marker: { address: zotero.url, key: ZOTERO_KEY, reset: true },
       },
     );
@@ -321,6 +349,17 @@ describe("Literature notes on Android", () => {
       profile: null,
     };
     expect(await noteFiles()).toEqual([created]);
+    expect(await readNote(created.path)).toContain(
+      `[${FIRST.name}](obsidian://zotlit/open-in-reader?attachment-key=${FIRST.pdf})`,
+    );
+    await replaceFileHost(fileHost.url);
+    await closeNotices();
+    await tap(".cm-link .cm-underline", FIRST.name);
+    await pageShown(
+      FIRST.name,
+      "ZotLit Reader to show page 1 of the PDF that the link names",
+    );
+    await capture("link-opened");
 
     await pressNoteButton(FIRST);
     await opened(FIRST.title);

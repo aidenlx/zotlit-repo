@@ -8,6 +8,7 @@ import {
   SOURCE_ID_HEADER,
 } from "@zotlit/protocol";
 import {
+  ATTACHMENTS,
   COLLECTIONS,
   DEMO_ITEMS,
   ITEMS,
@@ -728,6 +729,84 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(noteBody(after)).toBe(noteBody(before));
     expect(after).toContain(personal);
     expect(await markdownFiles()).toBe(String(Number(filesBefore) + 1));
+  });
+
+  it("opens the PDF of the paper in ZotLit Reader from the attachment link that the built-in template writes", async () => {
+    const pdf = ATTACHMENTS.find(({ key }) => key === "IANPDF25")!;
+    const result = await createFixtureNote(
+      run.vaultId,
+      pdf.parentItemID,
+      "default",
+    );
+    if (result.outcome !== "created")
+      throw new Error("The default Profile did not create a Literature Note");
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app }, { path }) => {
+          await app.vault.delete(app.vault.getFileByPath(path)!);
+        },
+        { path: result.path },
+      ),
+    );
+    const url = `obsidian://zotlit/open-in-reader?attachment-key=${pdf.key}`;
+    const text = await readFile(join(e2eVaultPath, result.path), "utf-8");
+    expect(text).toContain(`[${pdf.path}](${url})`);
+    expect(text).not.toContain("file://");
+
+    const opened = await obRun(
+      run.vaultId,
+      async ({ app, page }, { path, url }) => {
+        const { until } = page;
+        await using cleanup = new AsyncDisposableStack();
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
+          leaf.detach(),
+        );
+        await leaf.setViewState({
+          type: "markdown",
+          state: { file: path, mode: "preview" },
+          active: true,
+        });
+        const link = await until("the attachment link to render", () =>
+          [
+            ...leaf.view.containerEl.querySelectorAll<HTMLAnchorElement>(
+              "a.external-link",
+            ),
+          ].find((anchor) => anchor.getAttribute("href") === url),
+        );
+        const open = window.open.bind(window);
+        cleanup.defer(() => {
+          window.open = open;
+        });
+        const followed: string[] = [];
+        window.open = (target) => {
+          followed.push(String(target));
+          return null;
+        };
+        link.click();
+        const [target] = followed;
+        if (target === undefined) throw new Error("The click followed no link");
+        const { host, pathname, searchParams } = new URL(target);
+        app.workspace.protocolHandler.handlers.get(`${host}${pathname}`)!(
+          Object.fromEntries(searchParams),
+        );
+        const readers = () =>
+          app.workspace.getLeavesOfType(page.reader.viewType);
+        cleanup.defer(() => {
+          for (const reader of readers()) reader.detach();
+        });
+        return await until("ZotLit Reader to show the PDF", () => {
+          const reader = readers().find(
+            ({ view }) =>
+              (page.reader.readerOf(view)?.state.get().pageCount ?? 0) > 0,
+          );
+          return reader?.getDisplayText();
+        });
+      },
+      { path: result.path, url },
+    );
+    expect(opened).toContain("ioannidis-2005");
   });
 
   it("creates through the citekey command with an explicitly chosen Profile", async () => {
