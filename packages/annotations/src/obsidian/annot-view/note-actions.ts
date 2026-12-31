@@ -7,6 +7,7 @@ import type { ExcerptSummary } from "#obsidian/excerpt-image/contract.ts";
 import type { Effect, Option } from "effect";
 import { Context } from "effect";
 
+import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import type { UnknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
 
@@ -48,7 +49,7 @@ export type AnnotationInsertOutcome =
   | { kind: "fallback"; landed: boolean }
   | { kind: "inserted"; summary: ExcerptSummary }
   | { kind: "profile-error"; error: ProfileAnnotationProblem; landed: boolean }
-  | { kind: "failed" }
+  | { kind: "failed"; notice?: NoticeMessage | undefined }
   | { kind: "cancelled" };
 
 export type AnnotationInsertFailure = DeviceStorageError | WriteReadError;

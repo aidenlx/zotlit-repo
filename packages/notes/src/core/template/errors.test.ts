@@ -1,14 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { withRemovedFields } from "@zotlit/db/template-data";
 import { TemplateFacade } from "@zotlit/templates/facade";
 import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 
-import {
-  engineFaultSpan,
-  removedTemplateField,
-  reportedFaultSpan,
-} from "./errors.ts";
+import { engineFaultSpan, reportedFaultSpan } from "./errors.ts";
 
 function compileFault(source: string, language: "liquid" | "eta"): unknown {
   try {
@@ -58,30 +53,4 @@ describe("reportedFaultSpan", () => {
   it("names no span for a line past the source", () => {
     expect(reportedFaultSpan("at line 3 col 1:", "a\nb")).toBe(undefined);
   });
-});
-
-describe("removedTemplateField", () => {
-  it.each([
-    ["liquid", "{{ zt.libraryID }}"],
-    ["eta", "<%= zt.libraryID %>"],
-  ] as const)(
-    "reads it from the failure of a %s render",
-    (language, source) => {
-      const templates = new TemplateFacade({
-        javascript: grantJavaScriptTemplates(),
-      });
-      templates.define("note", source, language);
-      let failure: unknown;
-      try {
-        templates.render("note", withRemovedFields({ groupID: null }));
-      } catch (error) {
-        failure = error;
-      }
-
-      expect(removedTemplateField(failure)).toMatchObject({
-        field: "libraryID",
-        replacement: "groupID",
-      });
-    },
-  );
 });

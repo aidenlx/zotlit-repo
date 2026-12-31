@@ -86,7 +86,7 @@ export function insertOutcomeMessage(
         : message;
     }
     case "failed":
-      return m.annot_view_insert_failed();
+      return outcome.notice ?? m.annot_view_insert_failed();
     case "cancelled":
       return null;
   }

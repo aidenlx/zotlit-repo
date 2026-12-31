@@ -5,6 +5,7 @@ import type { App, Workspace } from "obsidian";
 import { ButtonComponent, ConfirmationModal, TFile } from "obsidian";
 import { expect, vi } from "vitest";
 
+import { RemovedTemplateFieldError } from "@zotlit/db/template-data";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { noticeContentOf } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { communityUrl } from "@zotlit/obsidian-kit/docs-url.ts";
@@ -17,7 +18,10 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+import {
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 import { MissingTemplateError } from "@zotlit/templates/facade";
 import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -132,6 +136,13 @@ it.each([
     expect(
       notice(InertTemplateError.make({ message: "Turn on the templates" })),
     ).toEqual({ title: title(), lines: ["Turn on the templates"] });
+
+    expect(
+      notice(new RemovedTemplateFieldError("libraryID", "groupID")),
+    ).toEqual({
+      title: title(),
+      lines: [stringContaining("libraryID"), stringContaining("groupID")],
+    });
 
     const unexplained = notice(new Error("EACCES"));
     expect(unexplained.title).toBe(title());

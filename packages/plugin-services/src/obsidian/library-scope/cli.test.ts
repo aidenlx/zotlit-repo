@@ -37,7 +37,7 @@ describe("Library Scope CLI registration", () => {
 
         const handlerResult = yield* handler(cliInput({}));
         expect(JSON.parse(handlerResult)).toEqual({
-          contractVersion: 1,
+          contractVersion: 2,
           command: LIBRARY_SCOPE_COMMAND,
           ok: true,
           mode: "selected",
@@ -79,7 +79,7 @@ describe("Library Scope CLI registration", () => {
 
       const handlerResult = yield* handler(cliInput({}));
       expect(JSON.parse(handlerResult)).toEqual({
-        contractVersion: 1,
+        contractVersion: 2,
         command: LIBRARY_SCOPE_COMMAND,
         ok: false,
         diagnostic: {
@@ -103,7 +103,7 @@ describe("Library Scope CLI registration", () => {
       const handlerResult = yield* handler(cliInput({ bogus: "1" }));
       const output: unknown = JSON.parse(handlerResult);
       expect(output).toMatchObject({
-        contractVersion: 1,
+        contractVersion: 2,
         command: LIBRARY_SCOPE_COMMAND,
         ok: false,
         diagnostic: {

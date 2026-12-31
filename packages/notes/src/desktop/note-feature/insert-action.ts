@@ -17,7 +17,11 @@ import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { prepareAnnotationInsert } from "./insert-annotation.ts";
 
-import { plainTemplateError } from "#core/template/errors.ts";
+import {
+  plainTemplateError,
+  removedTemplateField,
+} from "#core/template/errors.ts";
+import { operationFailure } from "#obsidian/note-feature/update-single.ts";
 import { ProfileAnnotationError } from "#obsidian/template/service.ts";
 
 function fallbackText(annotation: AnnotationRecord): string {
@@ -89,7 +93,12 @@ export const commitAnnotation = Effect.fn("AnnotationNoteActions.insert")(
         yield* Effect.logWarning("Annotation insert failed").pipe(
           Effect.annotateLogs({ annotationKey: annotation.key, error }),
         );
-        outcome = { kind: "failed" };
+        outcome = {
+          kind: "failed",
+          notice:
+            removedTemplateField(error) &&
+            operationFailure(m.annot_view_insert_failed(), error),
+        };
       }
     } else if (!result.insert) {
       outcome = {

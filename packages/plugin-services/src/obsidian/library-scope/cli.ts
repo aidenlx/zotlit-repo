@@ -19,7 +19,7 @@ import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 
 import { LibraryScope } from "./service.ts";
 
-export const CONTRACT_VERSION = 1;
+export const CONTRACT_VERSION = 2;
 
 export const LIBRARY_SCOPE_COMMAND = "zotlit:library-scope" as const;
 export const LIBRARY_SCOPE_GUIDE_COMMAND =
