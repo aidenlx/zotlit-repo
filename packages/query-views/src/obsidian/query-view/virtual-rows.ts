@@ -177,13 +177,20 @@ function useLazyVirtualizer(
   return virtualizer;
 }
 
-function marginOf(scroller: HTMLElement, list: HTMLElement): number {
+function marginOf(scroller: HTMLElement, list: Element): number {
   return Math.round(
     list.getBoundingClientRect().top -
       scroller.getBoundingClientRect().top +
       scroller.scrollTop,
   );
 }
+
+const rowsInPage = (scroller: HTMLElement) =>
+  [...scroller.querySelectorAll<HTMLElement>("[data-index]")].map((row) => {
+    const start = marginOf(scroller, row);
+    const size = row.getBoundingClientRect().height;
+    return { index: Number(row.dataset.index), start, end: start + size, size };
+  });
 
 export function useVirtualRows({
   count,
@@ -301,6 +308,7 @@ export function useVirtualRows({
       return size > 0 ? size : kept;
     },
     initialRect: { width: 0, height: initialHeight },
+    initialOffset: () => scroller?.scrollTop ?? 0,
   });
   useLayoutEffect(() => {
     if (!enabled || !scroller || !list) return;
@@ -312,6 +320,39 @@ export function useVirtualRows({
       scroller.removeEventListener("scroll", read);
     };
   }, [enabled, scroller, list, sticky]);
+
+  const [crossing, setCrossing] = useState<{
+    enabled: boolean;
+    row: HeldRow | null;
+  }>({ enabled, row: null });
+  if (crossing.enabled !== enabled) {
+    const rows = scroller ? rowsInPage(scroller) : [];
+    setCrossing({ enabled, row: heldRow(rows, scroller?.scrollTop ?? 0) });
+    const sizes = rows.flatMap(({ index, size }) => {
+      const kind = index < count ? kindOf(index) : null;
+      return kind === null ? [] : [{ kind, size }];
+    });
+    setLearned(new Map([...learn(sizes), ...learned]));
+  }
+  const movedFor = useRef(crossing);
+  useLayoutEffect(() => {
+    if (movedFor.current === crossing) return;
+    movedFor.current = crossing;
+    const { row } = crossing;
+    if (!row || !scroller || !list) return;
+    const item = virtualizer?.measurementsCache[row.index];
+    const drawnRow = scroller.querySelector(`[data-index="${row.index}"]`);
+    if (enabled && item)
+      scroller.scrollTo({
+        top:
+          marginOf(scroller, list) -
+          virtualizer.options.scrollMargin +
+          item.start +
+          row.inside,
+      });
+    else if (drawnRow)
+      scroller.scrollTo({ top: marginOf(scroller, drawnRow) + row.inside });
+  }, [crossing, enabled, scroller, list, virtualizer]);
 
   const held = useRef<HeldRow | null>(null);
   useLayoutEffect(() => {
@@ -379,7 +420,8 @@ export function useVirtualRows({
 
   const [drawn, setDrawn] = useState(0);
   const step = screenRows(count, estimateSize, initialHeight);
-  const shown = enabled ? count : drawnRows({ count, drawn, step, all });
+  const wasVirtual = virtualizer !== null;
+  const shown = drawnRows({ count, drawn, step, all: all || wasVirtual });
   const complete = shown >= count;
   useEffect(() => {
     if (complete) return;

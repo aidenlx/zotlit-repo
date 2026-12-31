@@ -50,6 +50,133 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
   describe.skipIf(debuggerPort === null || debuggerPort === 0 || !vaultId)(
     "a Query File",
     () => {
+      it("keeps the place and the focused cell of a reader in a Table while Zotero adds papers past the row count of a virtual list and removes them again", async () => {
+        const path = "query-files/Growing table.zotquery";
+        const rdp = await openZoteroRdp(debuggerPort!);
+        const addPapers = (from: number, to: number) =>
+          rdp.json<string[]>(`(async () => {
+            const keys = [];
+            await Zotero.DB.executeTransaction(async () => {
+              for (let n = ${from}; n < ${to}; n++) {
+                const item = new Zotero.Item("journalArticle");
+                item.libraryID = Zotero.Libraries.userLibraryID;
+                item.setField("title", "Growing " + String(n).padStart(3, "0"));
+                await item.save();
+                keys.push(item.key);
+              }
+            });
+            return keys;
+          })()`);
+        const erasePapers = (from: number) =>
+          rdp.json<string>(`(async () => {
+            const search = new Zotero.Search({ libraryID: Zotero.Libraries.userLibraryID });
+            search.addCondition("title", "contains", "Growing ");
+            const items = await Zotero.Items.getAsync(await search.search());
+            await Zotero.Items.erase(
+              items
+                .filter((item) => Number(item.getField("title").slice(8)) >= ${from})
+                .map((item) => item.id),
+            );
+            return "erased";
+          })()`);
+        await using cleanup = new AsyncDisposableStack();
+        cleanup.defer(() => erasePapers(0).then(() => {}));
+        const read = (await addPapers(0, 95))[50]!;
+        const placeWhen = (papers: number, scrollTop?: number) =>
+          obRunUntil(
+            vaultId!,
+            ({ app }, { path, key }: { path: string; key: string }) => {
+              const el = app.workspace
+                .getLeavesOfType("zotlit-query-file")
+                .map((leaf) => leaf.view as QueryFileView)
+                .find((view) => view.file?.path === path)!.contentEl;
+              const box = el.querySelector(".zt-table-scroller")!;
+              const row = el.querySelector(`[data-query-key="${key}"]`);
+              return {
+                results: Number(
+                  el.querySelector<HTMLElement>("[data-query-count]")?.dataset
+                    .queryCount,
+                ),
+                scrollTop: box.scrollTop,
+                focused:
+                  row?.contains(row.ownerDocument.activeElement) ?? false,
+              };
+            },
+            { path, key: read },
+            {
+              ready: (place) =>
+                place.results === papers &&
+                place.scrollTop === (scrollTop ?? place.scrollTop),
+              what: `the Table to show ${papers} papers at its scroll position ${scrollTop ?? ""}`,
+              tries: 120,
+            },
+          );
+        cleanup.defer(async () => {
+          await obRun(
+            vaultId!,
+            async ({ app }, { path }: { path: string }) => {
+              for (const leaf of app.workspace.getLeavesOfType(
+                "zotlit-query-file",
+              ))
+                if ((leaf.view as FileView).file?.path === path) leaf.detach();
+              const file = app.vault.getFileByPath(path);
+              if (file) await app.vault.delete(file);
+            },
+            { path },
+          );
+        });
+
+        await obRun(
+          vaultId!,
+          async ({ app }, { path }: { path: string }) => {
+            const file = await app.vault.create(
+              path,
+              `views:
+  - type: table
+    name: Growing
+    from: items
+    filters: 'title.startsWith("Growing ")'
+    order:
+      - title
+      - vault.tags
+    sort:
+      - property: title
+        direction: ASC
+`,
+            );
+            const leaf = app.workspace.getLeaf("tab");
+            await leaf.openFile(file);
+            app.workspace.setActiveLeaf(leaf, { focus: true });
+          },
+          { path },
+        );
+        await placeWhen(95);
+        await obRun(
+          vaultId!,
+          ({ app }, { path, key }: { path: string; key: string }) => {
+            const row = app.workspace
+              .getLeavesOfType("zotlit-query-file")
+              .map((leaf) => leaf.view as QueryFileView)
+              .find((view) => view.file?.path === path)!
+              .contentEl.querySelector(`[data-query-key="${key}"]`)!;
+            row.scrollIntoView({ block: "center" });
+            row
+              .querySelector<HTMLElement>("[data-query-vault-cell]")!
+              .focus({ preventScroll: true });
+          },
+          { path, key: read },
+        );
+        const start = await placeWhen(95);
+        expect(start.focused).toBe(true);
+        expect(start.scrollTop).toBeGreaterThan(0);
+
+        await addPapers(95, 110);
+        expect((await placeWhen(110, start.scrollTop)).focused).toBe(true);
+
+        await erasePapers(95);
+        expect((await placeWhen(95, start.scrollTop)).focused).toBe(true);
+      }, 180000);
+
       it("shows the library's cards in a new Query File tab, and a comment typed on one reaches Zotero", async () => {
         await prepareAuthorizationFixture();
         await using cleanup = new AsyncDisposableStack();
