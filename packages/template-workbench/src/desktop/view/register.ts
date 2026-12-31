@@ -9,7 +9,6 @@ import {
   fileProfileValueAtom,
 } from "@zotlit/notes/obsidian/profile/atoms.ts";
 import { templateFolderAtom } from "@zotlit/notes/obsidian/template/atoms.ts";
-import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import type { RunningVersion } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts";
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
@@ -103,7 +102,6 @@ export function registerTemplateWorkbenchView(
   plugin: Plugin & RunningVersion,
   deps: RegistrationDeps,
 ): void {
-  if (!Platform.isDesktopApp) return;
   const { isPlainDocument, isProfile, workbenchOpen } = workbenchTargets(
     plugin.app,
     deps,
@@ -194,7 +192,6 @@ export function templateWorkbenchFileMenu(
   app: App,
   deps: RegistrationDeps,
 ): FileMenuSegment {
-  if (!Platform.isDesktopApp) return () => {};
   const { workbenchOpen } = workbenchTargets(app, deps);
   return (menu, { file, leaf: menuLeaf }) => {
     if (menuLeaf?.view instanceof TemplateWorkbenchView) return;
