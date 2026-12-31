@@ -759,8 +759,12 @@ function renderFault(
 ): RenderDiagnostic {
   const evidence = engineEvidence(error, caller);
   const diagnostic = renderFailureDiagnosticWithCallSite(error, caller);
+  const { callSite } = diagnostic;
   return {
     ...diagnostic,
+    ...(callSite && {
+      callIdentity: caller.source.slice(callSite.from, callSite.to),
+    }),
     evidence,
     part: diagnostic.engine?.template === "annotation" ? "annotation" : part,
   };
