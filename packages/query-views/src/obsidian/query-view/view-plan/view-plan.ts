@@ -61,12 +61,18 @@ export interface ViewPlanFault {
   readonly diagnostic: ViewDiagnostic;
 }
 
+/** The request asks which of the notes the rest of the view would show. */
+export interface SkippedNotesRead {
+  readonly request: QueryViewRequest;
+  readonly notes: readonly SkippedNote[];
+}
+
 export interface ViewPlan {
   readonly key: string;
   readonly request: QueryViewRequest;
   readonly fault: ViewPlanFault | null;
   readonly keys: string | null;
-  readonly skipped: readonly SkippedNote[];
+  readonly skipped: SkippedNotesRead | null;
   layout<R extends QueryViewRow>(
     rows: readonly R[],
   ): LayoutRows & { dropped: boolean };
@@ -127,6 +133,8 @@ export class ViewPlanner {
     };
     const planned = vaultSort.length > 0 ? vaultSortRequest(request) : request;
     const notes = this.#sources.notes;
+    const skipped = "skipped" in vaultFilter ? vaultFilter.skipped : null;
+    const { sort: _sort, ...unsorted } = request;
     return {
       key: JSON.stringify([
         planned,
@@ -147,7 +155,15 @@ export class ViewPlanner {
       request: planned,
       fault: "fault" in vaultFilter ? vaultFilter.fault : null,
       keys,
-      skipped: "fault" in vaultFilter ? [] : vaultFilter.skipped,
+      skipped: skipped && {
+        request: {
+          ...unsorted,
+          filter: split.engine(skipped.condition)!.text,
+          fields: [],
+          limit: null,
+        },
+        notes: skipped.notes,
+      },
       layout: (rows) =>
         vaultSort.length > 0
           ? vaultSortedLayout(rows, view, {

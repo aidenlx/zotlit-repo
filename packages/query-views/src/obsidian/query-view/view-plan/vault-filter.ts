@@ -28,7 +28,10 @@ export interface SkippedNote {
 export type VaultFilter =
   | {
       readonly condition: string | null;
-      readonly skipped: readonly SkippedNote[];
+      readonly skipped: {
+        readonly condition: string;
+        readonly notes: readonly SkippedNote[];
+      } | null;
     }
   | { readonly fault: VaultFilterFault };
 
@@ -57,7 +60,7 @@ export function planVaultFilter({
       message: m.query_view_vault_filter_nested(),
       hint: m.query_view_vault_filter_nested_hint(),
     });
-  if (conditions.length === 0) return { condition: null, skipped: [] };
+  if (conditions.length === 0) return { condition: null, skipped: null };
   const answers = new Answers();
   const tests: VaultTest[] = [];
   for (const condition of conditions) {
@@ -97,7 +100,16 @@ export function planVaultFilter({
       withoutNote && listed.length === 0
         ? null
         : keyFilter(keyPath, listed, { except: withoutNote }),
-    skipped,
+    skipped:
+      skipped.length === 0
+        ? null
+        : {
+            condition: keyFilter(
+              keyPath,
+              skipped.map(({ itemKey }) => itemKey),
+            ),
+            notes: skipped,
+          },
   };
 }
 
