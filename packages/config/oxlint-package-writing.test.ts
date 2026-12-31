@@ -23,29 +23,6 @@ import { regex } from "./src/worker/regex.ts";
 
 type RuleMap = Record<string, unknown>;
 
-/** The rules whose messages still name an import that the reader core or @zotlit/ui refuses. */
-const OPEN_RULES = new Set([
-  "obsidianmd/no-restricted-globals",
-  "zotlit-effect-tests/no-local-logger",
-  "zotlit-effect-tests/service-stub",
-  "zotlit-effect-tests/typed-fake",
-  "zotlit-errors/no-effect-die",
-  "zotlit-errors/no-effect-or-die",
-  "zotlit-errors/no-exists-check-before-file-op",
-  "zotlit-errors/no-throw-in-effect",
-  "zotlit-obsidian/no-obsidian-sleep",
-  "zotlit-owners/file-menu",
-  "zotlit-owners/library-log-sink",
-  "zotlit-owners/zotero-profile",
-  "zotlit-regex/arkregex-import",
-  "zotlit-regex/as-source",
-  "zotlit-regex/capture-group",
-  "zotlit-regex/dynamic-pattern",
-  "zotlit-runtime/no-dynamic-module",
-  "zotlit-services/build-runtime-in-tests",
-  "zotlit-tests/no-markup-assertion",
-]);
-
 const packageSubpath = "@zotlit/[\\w-]+/[\\w./-]*\\w";
 const moduleName = "(?:@zotlit/[\\w-]+|obsidian)";
 const moduleAfterFrom = `(?<=\\b(?:from|of) )${moduleName}\\b(?![/-]|\\.\\w)`;
@@ -55,6 +32,7 @@ const namedImport = regex(
   "g",
 );
 const namedPrefix = regex("\\bz(?:t|pr):", "g");
+const namedClass = regex("\\bz(?:t|pr)-", "g");
 
 const pluginFiles = readdirSync(import.meta.dirname).filter(
   (name) =>
@@ -119,10 +97,12 @@ interface Limits {
   readonly packageName: string;
   readonly imports: RestrictedImports;
   readonly ownUtilities: string;
+  /** The utilities of the package, whose prefix also starts the classes of its stylesheets, those of a folder with its own record too. */
+  readonly packageUtilities: string;
 }
 
 function refusedNames(message: string, limits: Limits): string[] {
-  const { packageName, imports, ownUtilities } = limits;
+  const { packageName, imports, ownUtilities, packageUtilities } = limits;
   const modules = [...message.matchAll(namedImport)]
     .map(([name]) => name)
     .filter(
@@ -134,7 +114,10 @@ function refusedNames(message: string, limits: Limits): string[] {
   const prefixes = [...message.matchAll(namedPrefix)]
     .map(([name]) => name)
     .filter((name) => !ownUtilities.includes(name));
-  return [...modules, ...prefixes];
+  const classes = [...message.matchAll(namedClass)]
+    .map(([name]) => name)
+    .filter((name) => !packageUtilities.includes(name.replace("-", ":")));
+  return [...modules, ...prefixes, ...classes];
 }
 
 const root = findWorkspaceRoot();
@@ -192,10 +175,6 @@ describe("each message names what the package of the file may write", async () =
     assert.ok(own.length > 0);
   });
 
-  it("lists no more rules than it did when it was made", () => {
-    assert.ok(OPEN_RULES.size <= 19);
-  });
-
   for (const { directory, config } of own)
     for (const [writing, ruleSets] of Map.groupBy(
       distinctRuleSets(directory, config),
@@ -215,6 +194,7 @@ describe("each message names what the package of the file may write", async () =
               packageName: `@zotlit/${basename(directory)}`,
               imports,
               ownUtilities: writing.utilities,
+              packageUtilities: writingOf(config).utilities,
             }))
               found.set(
                 `${source} names ${name}: ${message}`,
@@ -225,7 +205,7 @@ describe("each message names what the package of the file may write", async () =
             check(`the record (${field})`, text);
           for (const [rule, entry] of Object.entries(entries)) {
             const [severity, ...options] = [entry].flat();
-            if (severity === "off" || OPEN_RULES.has(rule)) continue;
+            if (severity === "off") continue;
             for (const message of messagesOf(rules.get(rule)))
               check(rule, message);
             for (const message of optionMessages(options)) check(rule, message);
@@ -240,37 +220,53 @@ describe("each message names what the package of the file may write", async () =
       });
 });
 
+/** The texts of a source that name an import or a class prefix. */
+function adviceIn(file: string): string[] {
+  const found: string[] = [];
+  const check = (text: string) => {
+    if (
+      /\s/.test(text) &&
+      [namedImport, namedPrefix, namedClass].some(
+        (name) => text.search(name) >= 0,
+      )
+    )
+      found.push(text);
+  };
+  new Visitor({
+    Literal({ value }) {
+      if (typeof value === "string") check(value);
+    },
+    TemplateElement({ value }) {
+      check(value.cooked ?? value.raw);
+    },
+  }).visit(parseSync(file, readFileSync(file, "utf8")).program);
+  return found;
+}
+
 it("no rule passes such advice to its message as data, where the test above cannot read it", () => {
   const known = [...rules.values()].flatMap((rule) => [
     ...messagesOf(rule),
     rule.meta?.docs?.description ?? "",
   ]);
-  const hidden: string[] = [];
-  for (const name of pluginFiles.filter(
-    (file) => file !== "oxlint-plugin-code.ts",
-  )) {
-    const file = join(import.meta.dirname, name);
-    const check = (text: string) => {
-      if (
-        /\s/.test(text) &&
-        (text.search(namedImport) >= 0 || text.search(namedPrefix) >= 0) &&
-        !known.some((message) => message.includes(text))
-      )
-        hidden.push(`${name}: ${text}`);
-    };
-    new Visitor({
-      Literal({ value }) {
-        if (typeof value === "string") check(value);
-      },
-      TemplateElement({ value }) {
-        check(value.cooked ?? value.raw);
-      },
-    }).visit(parseSync(file, readFileSync(file, "utf8")).program);
-  }
+  const hidden = pluginFiles
+    .filter((name) => name !== "oxlint-plugin-code.ts")
+    .flatMap((name) =>
+      adviceIn(join(import.meta.dirname, name))
+        .filter((text) => !known.some((message) => message.includes(text)))
+        .map((text) => `${name}: ${text}`),
+    );
   assert.deepEqual(
     hidden,
     [],
     "Write the advice in meta.messages, or in the record of each package (packages/config/oxlint-package-writing.ts).",
+  );
+});
+
+it("the stylesheet check takes such advice from the record of the package", () => {
+  assert.deepEqual(
+    adviceIn(join(root, "packages/scripts/scripts/check-styles.ts")),
+    [],
+    "Write the advice in the record of each package (packages/config/oxlint-package-writing.ts).",
   );
 });
 
@@ -286,7 +282,7 @@ const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "tsx" } },
 });
 
-for (const { rule, code, messages } of [
+for (const { rule, code, options, messages } of [
   {
     rule: "zotlit-obsidian/no-html-popover",
     code: "<div popover />",
@@ -356,15 +352,95 @@ for (const { rule, code, messages } of [
     code: 'createPopper(input, list, { modifiers: [{ name: "sameWidth" }] });',
     messages: [[reader, /Show the list with ReaderHost\.popover/]],
   },
+  {
+    rule: "zotlit-errors/no-effect-die",
+    code: 'import { Effect } from "effect";\nEffect.die(error);',
+    messages: [[reader, /reportFailure\(effect, report\)/]],
+  },
+  {
+    rule: "zotlit-errors/no-effect-or-die",
+    code: 'import { Effect } from "effect";\nEffect.orDie(load);',
+    messages: [[reader, /reportFailure\(effect, report\)/]],
+  },
+  {
+    rule: "zotlit-errors/no-throw-in-effect",
+    code: 'import { Effect } from "effect";\nEffect.gen(function* () { throw error; });',
+    messages: [[reader, /reportFailure\(effect, report\)/]],
+  },
+  {
+    rule: "zotlit-obsidian/no-obsidian-sleep",
+    code: "sleep(10);",
+    messages: [
+      [reader, /Wait with Effect\.sleep/],
+      [headless, /windowOf in src\/window-of\.ts/],
+    ],
+  },
+  {
+    rule: "obsidianmd/no-restricted-globals",
+    code: "fetch(url);",
+    messages: [[reader, /'fetch'\. Take the bytes from the `read`/]],
+  },
+  {
+    rule: "zotlit-effect-tests/service-stub",
+    code: 'const fake = {} as Vault["Service"];',
+    messages: [
+      [reader, /^Build the fake with Tag\.of/],
+      [headless, /its props as typed values/],
+    ],
+  },
+  {
+    rule: "zotlit-effect-tests/no-local-logger",
+    code: 'import { Logger } from "effect";\nLogger.layer([]);',
+    messages: [[reader, /recordWaiter \(test\/records\.ts\)/]],
+  },
+  {
+    rule: "zotlit-tests/no-markup-assertion",
+    code: 'expect(el.className).toBe("a");',
+    messages: [
+      [reader, /data-zpr-part/],
+      [headless, /src\/states\.ts/],
+    ],
+  },
+  {
+    rule: "zotlit-effect-tests/typed-fake",
+    code: "take({ path } as never);",
+    options: [{ stubService: true }],
+    messages: [[reader, /testHost \(test\/host\.ts\)/]],
+  },
+  {
+    rule: "zotlit-errors/no-exists-check-before-file-op",
+    code: 'import { existsSync, readFileSync } from "node:fs";\nif (existsSync(path)) readFileSync(path);',
+    messages: [
+      [reader, /test its `code` \("ENOENT"\)/],
+      [headless, /test its `code` \("ENOENT"\)/],
+    ],
+  },
+  {
+    rule: "zotlit-regex/capture-group",
+    code: "/(a)/.exec(text);",
+    messages: [[headless, /read the text in the plugin/]],
+  },
+  {
+    rule: "zotlit-regex/arkregex-import",
+    code: 'import { regex } from "arkregex";',
+    messages: [[headless, /^Read the text in the plugin/]],
+  },
+  {
+    rule: "zotlit-regex/dynamic-pattern",
+    code: "new RegExp(source);",
+    messages: [[headless, /Take a function that matches/]],
+  },
 ] satisfies readonly {
   rule: string;
   code: string;
+  options?: { stubService: boolean }[];
   messages: readonly (readonly [object, RegExp])[];
 }[])
   tester.run(rule, rules.get(rule)!, {
     valid: [],
     invalid: messages.map(([settings, message]) => ({
       code,
+      ...(options && { options }),
       settings,
       errors: [{ message }],
     })),
