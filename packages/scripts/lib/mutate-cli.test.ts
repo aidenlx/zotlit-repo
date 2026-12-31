@@ -12,6 +12,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, it, onTestFinished } from "vitest";
 
+import { FULL_RUN_ENV } from "@zotlit/config/focused-run";
+
 const exec = promisify(execFile);
 const cli = join(import.meta.dirname, "../scripts/mutate.ts");
 
@@ -57,7 +59,9 @@ it("refuses to mutate dependencies shared with the workspace copy", async () => 
   const shared = join(dependency, "code.ts");
   const source = "export const value = true;";
   await writeFile(shared, source);
-  const run = exec(process.execPath, [cli, shared]);
+  const run = exec(process.execPath, [cli, shared], {
+    env: { ...process.env, [FULL_RUN_ENV]: "maintainer" },
+  });
   await expect(run).rejects.toHaveProperty("code", 2);
   await expect(run).rejects.toThrow("workspace copy does not include");
   expect(await readFile(shared, "utf8")).toBe(source);
