@@ -106,19 +106,27 @@ export class QueryFileDocument {
     if (this.#cleared || text === null || text === this.#text) return;
     this.#text = text;
     const file = parseQueryFile(text);
-    this.#ids = this.#idsByName(file);
+    this.#ids = this.#idsOf(file);
     this.#file = file;
     this.#choose({ fromOutside: true });
   }
 
-  #idsByName(next: QueryFile): ViewId[] {
-    const before = (this.#file?.views ?? []).map(({ name }, at) => ({
-      name,
-      id: this.#ids[at]!,
-    }));
-    return next.views.map(({ name }) => {
-      const at = before.findIndex((view) => view.name === name);
-      return at < 0 ? this.#nextId++ : before.splice(at, 1)[0]!.id;
+  #idsOf(next: QueryFile): ViewId[] {
+    const views = this.#file?.views ?? [];
+    const gone = new Set(this.#ids);
+    const byName = next.views.map(({ name }) => {
+      const id = this.#ids.find(
+        (id, at) => gone.has(id) && views[at]!.name === name,
+      );
+      if (id !== undefined) gone.delete(id);
+      return id;
+    });
+    return byName.map((id, at) => {
+      if (id !== undefined) return id;
+      const renamed = this.#ids[at];
+      return renamed !== undefined && gone.has(renamed)
+        ? renamed
+        : this.#nextId++;
     });
   }
 
@@ -132,6 +140,7 @@ export class QueryFileDocument {
     this.#cleared = true;
     this.#text = null;
     this.#file = null;
+    this.#ids = [];
   }
 
   get viewName(): string | null {

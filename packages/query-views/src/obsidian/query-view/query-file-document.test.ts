@@ -229,6 +229,30 @@ describe("the id of a view", () => {
     opened.document.setText(peer.document.text!);
     expect(idsOf(opened)).toEqual({ Blue, Everything });
   });
+
+  it("stays with a view that another tab renames, and is new for a view that another tab adds", () => {
+    const opened = open(FILE);
+    const { Yellow, Everything, Blue } = idsOf(opened);
+    const peer = open(FILE);
+    peer.document.renameView(0, "Gold");
+    opened.document.setText(peer.document.text!);
+    expect(idsOf(opened)).toEqual({ Gold: Yellow, Everything, Blue });
+    peer.document.deleteView(0);
+    peer.document.addView("Red");
+    opened.document.setText(peer.document.text!);
+    const after = idsOf(opened);
+    expect(after).toMatchObject({ Everything, Blue });
+    expect([Yellow, Everything, Blue]).not.toContain(after.Red);
+  });
+
+  it("is new for each view of a file opened after the file is cleared", () => {
+    const opened = open(FILE);
+    const before = Object.values(idsOf(opened));
+    opened.document.clear();
+    opened.document.setText(FILE.replace("Yellow", "Gold"));
+    for (const id of Object.values(idsOf(opened)))
+      expect(before).not.toContain(id);
+  });
 });
 
 describe("the view on screen of a file whose views have no name", () => {
