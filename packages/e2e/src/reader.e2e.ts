@@ -2294,6 +2294,11 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             },
             10000,
           );
+          await page.until(
+            "the height of the embed's page",
+            () => live.querySelector(".textLayer span"),
+            10000,
+          );
           live.scrollIntoView({ block: "center", behavior: "instant" });
           await dragText(live);
           const livePreview = {
