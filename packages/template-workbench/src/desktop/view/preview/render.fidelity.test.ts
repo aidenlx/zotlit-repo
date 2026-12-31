@@ -71,7 +71,11 @@ function realNotes(
   });
   const profile = profileReader(current, host.metadataCache);
   const template = stubService<NoteFeatureSources["template"]>("Template", {
-    frontmatterFields: [],
+    get frontmatterFields() {
+      return fixture.deps.bridge.runSync(
+        fixture.deps.templates.frontmatterFields,
+      );
+    },
     getLiteratureNoteTemplate: () => document,
     renderFilename: (data: object) => document.renderFilename(data),
     render: (name: string, data: object) =>
@@ -191,10 +195,16 @@ const listChangingSource = (call: string) =>
 const FIRST_QUOTE = "> beta alpha on Use readable figures.\n";
 const SECOND_QUOTE = "> beta on Label the axes.\n";
 
-async function twoAnnotations() {
+async function twoAnnotations(
+  options: Pick<
+    NonNullable<Parameters<typeof createRenderFixture>[0]>,
+    "frontmatterFields"
+  > = {},
+) {
   const fixture = await createRenderFixture({
     existing: STAMPED_NOTE,
     javascript: true,
+    ...options,
   });
   fixture.client.sqlite.exec(`
     insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
@@ -374,6 +384,38 @@ describe("Note Preview fidelity against the real create and update paths", () =>
       expect(preview.creationBody).toBe(note.body);
     },
   );
+
+  it("shows the date that an update writes for a frontmatter field of the settings", async () => {
+    await using fixture = await twoAnnotations({
+      frontmatterFields: [
+        {
+          key: "added",
+          expr: "zt.dateAdded",
+          merge: "replace",
+          language: "liquid",
+        },
+      ],
+    });
+    const withFields = reversingSource();
+    const source =
+      withFields.slice(0, withFields.indexOf("frontmatter:")) +
+      withFields.slice(withFields.indexOf("---\n{% managed %}"));
+    const preview = await renderPreviewProfile(fixture.deps, {
+      source,
+      snapshot: fixture.snapshot,
+      mode: "update",
+    });
+    const note = splitNote(await realUpdate(fixture, source, STAMPED_NOTE));
+    const written = parse(note.block) as Record<string, unknown>;
+
+    expect(preview.diagnostics).toEqual([]);
+    expect(written.added).toBe("2024-01-01T00:00:00Z");
+    expect(parse(preview.frontmatterBlock!)).toEqual(written);
+    expect(
+      Object.fromEntries(preview.fold.map(({ key, value }) => [key, value])),
+    ).toEqual(written);
+    expect(preview.creationBody).toBe(note.body);
+  });
 
   it.each(["create", "update"] as const)(
     "marks each annotation of the %s preview when the template reverses lists in place",
