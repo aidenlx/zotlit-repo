@@ -21,10 +21,10 @@ const PLUGIN_PACKAGE = "apps/obsidian/package.json";
 
 const argv = await yargs(hideBin(process.argv))
   .usage(
-    `$0 --base-dir <dir> --branch <name> --base <line> [--fork]\n\nFail when a pull request breaks the site: the site manifest lists a name that the merge result does not provide, or the pull request raises the version of the Obsidian plugin and the site has no changelog page for it.`,
+    `$0 --base-dir <dir> --branch <name> --base <line> [--fork]\n\nFail when a pull request breaks the site: the site manifest lists a name that the base provides and the merge result does not, the pair reads a new name that the merge result does not provide, or the pull request raises the version of the Obsidian plugin and the site has no changelog page for it.`,
   )
   .option("base-dir", {
-    describe: `folder with ${PLUGIN_PACKAGE} of the base, at its repository path`,
+    describe: "root of a checkout of the base",
     type: "string",
     demandOption: true,
   })
@@ -45,7 +45,7 @@ const argv = await yargs(hideBin(process.argv))
     default: false,
   })
   .epilogue(
-    `Run it from the root of the merge result of the pull request: the check reads the names that the merge result provides from there. It tries each manifest ${LIVE_FETCH.attempts} times; a manifest that does not answer fails the check, and a 404 of a Preview means that the pull request has no pair.`,
+    `Run it from the root of the merge result of the pull request: the check reads the names that the merge result provides from there. A name that the base already lacks gives a note when the manifest of the line reads it. It tries each manifest ${LIVE_FETCH.attempts} times; a manifest that does not answer fails the check, and a 404 of a Preview means that the pull request has no pair.`,
   )
   .strict()
   .version(false)
@@ -58,28 +58,29 @@ async function run(): Promise<boolean> {
   );
   for (const note of choice.notes) console.log(note);
   for (const line of sourceLines(choice.source)) console.log(line);
-  const version = async (dir: string, missing: string) =>
-    (
-      await readJsonFile<{ version: string }>(
-        join(dir, PLUGIN_PACKAGE),
-        missing,
-      )
-    ).version;
-  const failures = checkSite({
+  const product = async (dir: string, missing: string) => {
+    const { version } = await readJsonFile<{ version: string }>(
+      join(dir, PLUGIN_PACKAGE),
+      missing,
+    );
+    return { names: await readProductNames(dir, missing), version };
+  };
+  const base = await product(
+    argv["base-dir"],
+    "The site check reads it from the checkout of the base. Give the root of that checkout as --base-dir and run the check again.",
+  );
+  const head = await product(
+    ".",
+    "The site check reads it from the merge result of the pull request. Merge the base branch into the pull request branch and run the check again from its root.",
+  );
+  const { failures, notes } = checkSite({
     pairBranch: choice.pairBranch,
     source: choice.source,
-    head: await readProductNames("."),
-    pluginVersion: {
-      base: await version(
-        argv["base-dir"],
-        "The step that writes the files of the base did not write it. Run the check again.",
-      ),
-      head: await version(
-        ".",
-        "Run the check from the root of the merge result.",
-      ),
-    },
+    base: base.names,
+    head: head.names,
+    pluginVersion: { base: base.version, head: head.version },
   });
+  for (const note of notes) console.log(`NOTE ${note}`);
   for (const failure of failures) console.log(`FAIL ${failure}`);
   return failures.length === 0;
 }
