@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
+import type { TFile } from "obsidian";
 import { describe, expect } from "vitest";
 
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
@@ -44,9 +45,11 @@ function vaultWith(
     readonly text?: string;
     readonly frontmatter?: Record<string, unknown>;
   }[],
+  readWhileSettling: Readonly<Record<string, string>> = {},
 ) {
   const vault = new MemoryVault();
   const metadata = new MemoryMetadataCache();
+  const held = new Map<string, TFile[]>();
   for (const { path, text = "", frontmatter } of notes) {
     const file = vault.add(path, text);
     file.extension = "md";
@@ -84,7 +87,13 @@ function vaultWith(
     Layer.mock(LibraryScope, { effective: Effect.succeed(MY_LIBRARY_SCOPE) }),
     Layer.mock(NoteIndex, {
       whenIndexed: Effect.void,
-      getNotesByItemKey: () => Effect.succeed([]),
+      settle: () =>
+        Effect.sync(() => {
+          for (const [indexedKey, path] of Object.entries(readWhileSettling))
+            held.set(indexedKey, [vault.getFileByPath(path)!]);
+        }),
+      getNotesByItemKey: (indexedKey) =>
+        Effect.sync(() => held.get(indexedKey) ?? []),
     }),
   );
 }
@@ -146,6 +155,30 @@ describe("scanFolder", () => {
           taken: [],
           shared: [],
         });
+      }),
+  );
+  it.effect(
+    "offers no second note for a paper whose literature note Obsidian reads only after the command starts",
+    () =>
+      Effect.gen(function* () {
+        const { plan } = yield* scanFolder("reading/").pipe(
+          Effect.provide(
+            vaultWith(
+              [
+                {
+                  path: "reading/My notes.md",
+                  text: "[Smith](zotero://select/library/items/SMTH2345)",
+                },
+                { path: "literatures/smith2020.md" },
+              ],
+              { SMTH2345: "literatures/smith2020.md" },
+            ),
+          ),
+        );
+        expect(plan.ready).toEqual([]);
+        expect(plan.taken.map(({ notes }) => notes)).toEqual([
+          ["literatures/smith2020.md"],
+        ]);
       }),
   );
   it.effect(
