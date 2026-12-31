@@ -1,0 +1,7 @@
+{
+  "name": "@zotlit/dev-vault-build",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Turbo rule of the dev builds that also write the Development Vault",
+  "license": "AGPL-3.0-or-later"
+}

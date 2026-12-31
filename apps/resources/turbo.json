@@ -1,6 +1,6 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
-  "extends": ["//"],
+  "extends": ["//", "@zotlit/dev-vault-build"],
   "tasks": {
     "build": {
       "env": ["$TURBO_EXTENDS$", "MIN_APP_VERSION"],
@@ -22,11 +22,11 @@
       ]
     },
     "build:dev": {
-      "cache": false,
       "env": ["ZOTLIT_PACK_SCRIPTS", "MIN_APP_VERSION", "ZT_VAULT_CASE"],
       "dependsOn": ["$TURBO_EXTENDS$", "@zotlit/search-tokenizer#libraries"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/licences/**",
         {
           "mode": "jit",
           "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]

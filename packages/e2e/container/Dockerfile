@@ -79,7 +79,7 @@ ENV BETTER_BIBTEX_XPI=/opt/better-bibtex.xpi
 
 ARG PNPM_VERSION
 RUN --mount=type=cache,target=/root/.npm npm install --global "pnpm@${PNPM_VERSION}"
-RUN install -d -o node -g node -m 0775 /workspace /workspace/worktree /pnpm-store
+RUN install -d -o node -g node -m 0775 /workspace /workspace/worktree /pnpm-store /turbo-cache
 
 USER node
 WORKDIR /workspace/worktree

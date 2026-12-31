@@ -61,6 +61,8 @@ export function runContainerArgs(input: RunContainerInput): string[] {
     `type=bind,source=${results},target=/results`,
     "--mount",
     `type=volume,source=zotlit-e2e-pnpm-${input.arch}-u${uid},target=/pnpm-store`,
+    "--mount",
+    `type=volume,source=zotlit-e2e-turbo-${input.arch}-u${uid},target=/turbo-cache`,
     ...(worktreeVolume === undefined
       ? []
       : [
