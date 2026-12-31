@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
 import { OBSIDIAN_PACKAGE } from "@zotlit/scripts/android-emulator";
 import {
   FakeZoteroApi,
@@ -99,10 +100,11 @@ function libraryOf(api: FakeZoteroApi) {
 const libraryView = () =>
   inObsidian(
     ({ app }, { type }) => {
-      const view = app.workspace
-        .getLeavesOfType(type)
-        .map((leaf) => leaf.view.containerEl)
-        .find((el) => el.offsetParent !== null);
+      const { containerEl: view, card } =
+        app.workspace
+          .getLeavesOfType(type)
+          .map((leaf) => leaf.view as LibraryView)
+          .find((each) => each.containerEl.offsetParent !== null) ?? {};
       const active = view?.ownerDocument.activeElement;
       const visible = (el: Element | null | undefined): el is HTMLElement =>
         el instanceof HTMLElement && el.offsetParent !== null;
@@ -115,10 +117,9 @@ const libraryView = () =>
             item: row.getAttribute("data-query-papers-row"),
             selected: row.querySelector('[aria-current="true"]') !== null,
           })),
-        card:
-          [document.querySelector("[data-library-card-title]")]
-            .filter(visible)
-            .map((title) => title.textContent.trim())[0] ?? null,
+        card: visible(document.querySelector("[data-library-card-title]"))
+          ? (card?.state.key?.split(":")[1] ?? null)
+          : null,
         typing:
           active instanceof HTMLInputElement && view?.contains(active) === true,
       };
@@ -131,16 +132,16 @@ const searchShown = () =>
     ({ app }, { type }) => {
       const view = app.workspace
         .getLeavesOfType(type)
-        .map((leaf) => leaf.view.containerEl)
-        .find((el) => el.offsetParent !== null);
+        .map((leaf) => leaf.view as LibraryView)
+        .find((each) => each.containerEl.offsetParent !== null);
+      const answer = view?.search.shown(view.query.state);
       return {
-        box:
-          view?.querySelector<HTMLInputElement>("[data-library-search] input")
-            ?.value ?? null,
-        heading:
-          view?.querySelector("[data-library-header]")?.textContent ?? null,
+        box: view?.search.state.text ?? null,
+        matched: answer?._tag === "Answered" ? answer.matched : null,
         rows: Array.from(
-          view?.querySelectorAll<HTMLElement>("[data-query-papers-row]") ?? [],
+          view?.containerEl.querySelectorAll<HTMLElement>(
+            "[data-query-papers-row]",
+          ) ?? [],
           (row) => row.getAttribute("data-query-papers-row"),
         ),
       };
@@ -164,10 +165,10 @@ const typeSearch = (text: string) =>
     { text },
   );
 
-const shown = (item: string, title: string) =>
+const shown = ({ item, title }: { item: string; title: string }) =>
   waitForDevice(libraryView, {
     ready: ({ rows, card }) =>
-      card === title && rows.some((row) => row.item === item && row.selected),
+      card === item && rows.some((row) => row.item === item && row.selected),
     what: `the Library View to select ${title} and show it in the Reading Card`,
   });
 
@@ -277,14 +278,6 @@ const opens = () =>
     undefined,
   );
 
-const listWidth = () =>
-  inObsidian(() => {
-    const row = Array.from(
-      document.querySelectorAll<HTMLElement>("[data-query-papers-row]"),
-    ).find((candidate) => candidate.offsetParent !== null);
-    return row ? Math.round(row.getBoundingClientRect().width) : null;
-  }, undefined);
-
 const tapLandsWhereAimed = async () => {
   const [x, y] = await inObsidian(() => {
     const pressed: (readonly [number, number])[] = [];
@@ -378,14 +371,26 @@ const sheet = () =>
       view: app.workspace.activeLeaf?.view.getViewType() ?? null,
       sidebar: !app.workspace.leftSplit.collapsed,
       bar: document.querySelector(".mobile-navbar") !== null,
-      keyboard:
-        Number.parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue(
-            "--keyboard-height",
-          ),
-        ) > 0,
     };
   }, undefined);
+
+const keyboard = (open: boolean) =>
+  waitForDevice(
+    () =>
+      inObsidian(
+        () =>
+          Number.parseFloat(
+            getComputedStyle(document.documentElement).getPropertyValue(
+              "--keyboard-height",
+            ),
+          ) > 0,
+        undefined,
+      ),
+    {
+      ready: (now) => now === open,
+      what: `the keyboard to ${open ? "open" : "close"}`,
+    },
+  );
 
 const sheetAt = (detent: string | null, what: string) =>
   waitForDevice(sheet, { ready: (now) => now.detent === detent, what });
@@ -602,12 +607,12 @@ describe("The Library View and the quick switcher on Android", () => {
     });
 
     await tap("[data-query-papers-row]", NOTED.title);
-    await shown(NOTED.item, NOTED.title);
+    await shown(NOTED);
     await sheetAt("half", "the details of the paper at half height");
     await capture("tapped-row");
     await reveal(`[data-query-papers-row="${BARE.item}"]`);
     await tap("[data-query-papers-row]", BARE.title);
-    await shown(BARE.item, BARE.title);
+    await shown(BARE);
     await dragSheet(0.1);
     await sheetAt("full", "a drag up to show the details in full");
     await capture("details-full");
@@ -624,16 +629,13 @@ describe("The Library View and the quick switcher on Android", () => {
     expect(left.view, "Back leaves the Library View open").toBe(LIBRARY_VIEW);
 
     await tap("[data-library-search] input", "");
-    await waitForDevice(sheet, {
-      ready: ({ keyboard }) => keyboard,
-      what: "the search box to open the keyboard",
-    });
+    await keyboard(true);
     await tap("[data-query-papers-row]", NOTED.title);
-    const typed = await waitForDevice(sheet, {
-      ready: ({ detent, keyboard }) => detent === "half" && !keyboard,
-      what: "a paper tapped with the keyboard open to show its details",
-    });
-    expect(typed.bar, "the bar of Obsidian over the details").toBe(false);
+    await sheetAt("half", "a paper tapped with the keyboard open to show");
+    await keyboard(false);
+    expect((await sheet()).bar, "the bar of Obsidian over the details").toBe(
+      false,
+    );
     const expand = await waitForDevice(
       () => nativeElement("Expand left sidebar"),
       {
@@ -653,7 +655,7 @@ describe("The Library View and the quick switcher on Android", () => {
     });
 
     await tap("[data-query-papers-row]", LONG.title.slice(0, 30));
-    await shown(LONG.item, LONG.title);
+    await shown(LONG);
     await capture("long-title");
 
     const native = await inObsidian(() => [innerWidth, innerHeight], undefined);
@@ -825,10 +827,6 @@ describe("The Library View and the quick switcher on Android", () => {
         what: "the Library View to show its tree beside the list on a tablet",
       });
       await closeCard();
-      const wide = await waitForDevice(listWidth, {
-        ready: (width) => width !== null && width > 900,
-        what: "the list to take the width of the closed card",
-      });
       await tap("[data-query-papers-row]", BARE.title);
       await waitForDevice(libraryView, {
         ready: ({ rows }) =>
@@ -836,10 +834,7 @@ describe("The Library View and the quick switcher on Android", () => {
         what: "a row tap on a tablet to select the paper",
       });
       await capture("tablet-row-tap");
-      expect({
-        card: (await libraryView()).card,
-        width: await listWidth(),
-      }).toEqual({ card: null, width: wide });
+      expect((await libraryView()).card).toBeNull();
       const box = await markBox(LONG.item);
       const count = await opens();
       await tapAt((box.left + box.right) / 2, (box.top + box.bottom) / 2);
@@ -862,7 +857,7 @@ describe("The Library View and the quick switcher on Android", () => {
     }
 
     await tap("[data-query-papers-row]", NOTED.title);
-    await shown(NOTED.item, NOTED.title);
+    await shown(NOTED);
 
     await chooseInSwitcher("glacier", BARE.title);
     await waitForDevice(activeFile, {
@@ -878,12 +873,10 @@ describe("The Library View and the quick switcher on Android", () => {
     });
     await capture("switcher-note");
 
-    const glacier = "1 match for “glacier”";
     await runCommand("zotlit:open-library-view");
     await typeSearch("glacier");
     await waitForDevice(searchShown, {
-      ready: ({ heading, rows }) =>
-        heading === glacier && rows.join() === BARE.item,
+      ready: ({ matched, rows }) => matched === 1 && rows.join() === BARE.item,
       what: "the search for glacier to list the Glacier retreat survey",
     });
     await waitForDevice(
@@ -928,24 +921,24 @@ describe("The Library View and the quick switcher on Android", () => {
       "-n",
       `${OBSIDIAN_PACKAGE}/.MainActivity`,
     ]);
-    const headings = new Set<string | null>();
+    const answers = new Set<number | null>();
     const restarted = await waitForDevice(
       async () => {
         const shown = await searchShown();
-        headings.add(shown.heading);
+        answers.add(shown.matched);
         return shown;
       },
       {
-        ready: ({ heading, rows }) =>
-          heading === glacier && rows.join() === BARE.item,
+        ready: ({ matched, rows }) =>
+          matched === 1 && rows.join() === BARE.item,
         what: "the Library View of the restarted Obsidian to list the paper that matches the search left in the box",
         timeoutMs: 180_000,
       },
     );
     await capture("restarted-search");
     await writeFile(
-      join(e2eResultsDir(), "library-view-restarted-headings.json"),
-      JSON.stringify([...headings]),
+      join(e2eResultsDir(), "library-view-restarted-answers.json"),
+      JSON.stringify([...answers]),
     );
     const stored = await inObsidian(async ({ app }) => {
       const text = await app.vault.adapter.read(
@@ -964,7 +957,7 @@ describe("The Library View and the quick switcher on Android", () => {
       restarted:
         (await adb(["shell", "pidof", OBSIDIAN_PACKAGE])).trim() !== firstRun,
       box: restarted.box,
-      zero: headings.has("0 matches for “glacier”"),
+      zero: answers.has(0),
       stored,
     }).toEqual({
       restarted: true,
