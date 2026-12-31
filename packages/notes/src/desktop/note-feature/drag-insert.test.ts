@@ -1,5 +1,4 @@
 import { history, undo } from "@codemirror/commands";
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Cause, Effect, Exit, Fiber, FiberSet, Scope } from "effect";
 import type {
@@ -321,9 +320,20 @@ it.effect("cancels the action after a target switch", () =>
     expect(f.cm.state.doc.toString()).toBe("one two");
   }),
 );
+
+function dataTransferOf(): DataTransfer {
+  const data = new Map<string, string>();
+  return stubService<DataTransfer>("DataTransfer", {
+    dropEffect: "none",
+    getData: (format) => data.get(format) ?? "",
+    setData: (format, value) => void data.set(format, value),
+  });
+}
+
 function dragFixture() {
   const runner = insertRunner();
-  const cm = stateEditor({ doc: "one two", extensions: [history()] });
+  const win = new EventTarget();
+  const cm = stateEditor({ doc: "one two", extensions: [history()] }, win);
   const file = new TFile();
   file.path = "Drop.md";
   const editor = stubService<Editor>("Editor", { cm });
@@ -389,11 +399,11 @@ function dragFixture() {
       sourceScope: "/zotero",
     }),
   });
-  const source = document.createElement("button");
-  Object.defineProperty(source, "win", { value: window });
-  document.body.append(source);
+  const source = stubService<HTMLElement>("HTMLElement", {
+    win: win as Window,
+  });
   const start = (annotation = card) => {
-    const dataTransfer = new DataTransfer();
+    const dataTransfer = dataTransferOf();
     const preventDefault = vi.fn();
     handler(
       { currentTarget: source, dataTransfer, preventDefault },
@@ -419,8 +429,6 @@ function dragFixture() {
   };
   return {
     cm,
-    info,
-    source,
     prepare,
     pending,
     interrupted,
@@ -435,13 +443,11 @@ function dragFixture() {
       ),
     start,
     drop,
-    emit,
-    handler,
+    endDrag: () => win.dispatchEvent(new Event("dragend")),
     async [Symbol.asyncDispose]() {
       await runner.close();
       handler.cancel();
       cm.destroy();
-      source.remove();
     },
   };
 }
@@ -491,12 +497,13 @@ it.effect(
       await using f = dragFixture();
       vi.spyOn(f.cm, "posAtCoords").mockReturnValue(4);
       f.start();
-      const native = new DataTransfer();
+      const native = dataTransferOf();
       native.setData("text/plain", "native");
       const dropped = f.drop(native);
       expect(dropped.defaultPrevented).toBe(false);
       expect(f.prepare).not.toHaveBeenCalled();
-      window.dispatchEvent(new DragEvent("dragend"));
+      f.endDrag();
+      expect(f.listenerCount()).toBe(0);
     }),
 );
 

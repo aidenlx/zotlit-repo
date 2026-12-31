@@ -1,5 +1,4 @@
 import type { ImporterFakes } from "#__fixtures__/note-import/importer.ts";
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import {
@@ -12,7 +11,6 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import type { App, FileManager, TFile } from "obsidian";
-import Turndown from "turndown";
 import { expect, vi } from "vitest";
 
 import { availableOutcome } from "@zotlit/annotations/__fixtures__/excerpt-image/outcome.ts";
@@ -48,14 +46,26 @@ import {
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 
 import { hostAppParts } from "#__fixtures__/host-app.ts";
+import { childNote } from "#__fixtures__/note-import/child-note.ts";
 import { diskImageHost } from "#__fixtures__/note-import/disk-image-host.ts";
 import { noteImporterOver } from "#__fixtures__/note-import/importer.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 
-const paragraph = (key: string, image: string) =>
-  `<p><img data-attachment-key="${image}" data-annotation="${encodeURIComponent(JSON.stringify({ attachmentURI: "http://zotero.org/users/local/LOCAL/items/RGRPDF24", annotationKey: key }))}"></p>`;
-const html = `<div data-schema-version="9">${paragraph("FDRFQ7C2", "SNAP2345")}${paragraph("TYY6Z6ZF", "SNAP3456")}<p>Saved snapshot <img data-attachment-key="FRZN2345"></p><p>Keep this prose.</p></div>`;
+const paragraph = (key: string, image: string) => ({
+  annotationKey: key,
+  attachmentKey: image,
+  html: `<p><img data-attachment-key="${image}" data-annotation="${encodeURIComponent(JSON.stringify({ attachmentURI: "http://zotero.org/users/local/LOCAL/items/RGRPDF24", annotationKey: key }))}"></p>`,
+});
+const html = childNote(
+  paragraph("FDRFQ7C2", "SNAP2345"),
+  paragraph("TYY6Z6ZF", "SNAP3456"),
+  {
+    html: `<p>Saved snapshot <img data-attachment-key="FRZN2345"></p>`,
+    attachmentKey: "FRZN2345",
+  },
+  { html: "<p>Keep this prose.</p>" },
+);
 
 async function setupFixture(mode = "normal") {
   await using stack = new AsyncDisposableStack();
@@ -186,19 +196,6 @@ async function setupFixture(mode = "normal") {
   const { reads } = await stack.use(
     inProcessReadsService(sharedClientOpener(client)),
   ).ready;
-  const priorTurndown = Object.getOwnPropertyDescriptor(
-    globalThis,
-    "TurndownService",
-  );
-  Object.defineProperty(globalThis, "TurndownService", {
-    value: Turndown,
-    configurable: true,
-  });
-  stack.defer(() => {
-    if (priorTurndown)
-      Object.defineProperty(globalThis, "TurndownService", priorTurndown);
-    else Reflect.deleteProperty(globalThis, "TurndownService");
-  });
   const cleanup = stack.move();
   return {
     app,

@@ -76,6 +76,7 @@ import {
 import { readDisplayRef } from "@zotlit/zotero-reads/client/display-ref.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
+import type { NoteReferences, ParseNoteDeps } from "./note-parser.ts";
 import {
   noteAnnotationKeys,
   noteReferences,
@@ -144,6 +145,19 @@ export interface PreparedExplicitImport {
     options: ImportNoteOptions,
   ): Effect.Effect<WriteOutcome, NoteImportError>;
 }
+
+/** Reads the HTML of a Zotero note. */
+export const NoteParser = Context.Reference<{
+  references(html: string, groupID: number | null): NoteReferences;
+  annotationKeys(html: string): string[];
+  markdown(html: string, deps: ParseNoteDeps): string;
+}>("zotlit/obsidian/NoteParser", {
+  defaultValue: () => ({
+    references: noteReferences,
+    annotationKeys: noteAnnotationKeys,
+    markdown: (html, deps) => parseNote(TurndownService, html, deps),
+  }),
+});
 
 export class NoteImporter extends Context.Service<
   NoteImporter,
@@ -376,6 +390,7 @@ const writeNote = Effect.fnUntraced(function* (
 ) {
   const path = mode.action === "create" ? mode.path : mode.file.path;
 
+  const parser = yield* NoteParser;
   let body = "";
   let commitImages: ReturnType<AttachmentImportBatch["commit"]> = Effect.void;
   let replaceOldImages: PreparedExcerpts["replaceOldImages"] = Effect.void;
@@ -424,7 +439,7 @@ const writeNote = Effect.fnUntraced(function* (
     const unknownImages = new Set<string>();
     body = yield* Effect.try({
       try: () =>
-        parseNote(TurndownService, html, {
+        parser.markdown(html, {
           citedItems: inputs.citedItems,
           groupID: note.groupID,
           attachments: inputs.attachments,
@@ -557,11 +572,12 @@ const readParseInputs = Effect.fnUntraced(function* (
   options: { html: string; annotations: boolean },
 ) {
   const { html } = options;
-  const { citedIndexedKeys, attachmentKeys } = noteReferences(
+  const parser = yield* NoteParser;
+  const { citedIndexedKeys, attachmentKeys } = parser.references(
     html,
     note.groupID,
   );
-  const annotationKeys = options.annotations ? noteAnnotationKeys(html) : [];
+  const annotationKeys = options.annotations ? parser.annotationKeys(html) : [];
   const [citedItems, attachments, annotations] = yield* Effect.all(
     [
       citedIndexedKeys.length > 0

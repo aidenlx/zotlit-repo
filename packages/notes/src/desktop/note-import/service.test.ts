@@ -6,7 +6,6 @@ import { it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 import type { TFile } from "obsidian";
 import { stringifyYaml } from "obsidian";
-import TurndownService from "turndown";
 import { afterAll, beforeEach, describe, expect, vi } from "vitest";
 
 import { USER_LIBRARY_ID } from "@zotlit/db";
@@ -21,7 +20,6 @@ import type {
   AttachmentImport,
   AttachmentImportBatch,
 } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
-// @vitest-environment happy-dom
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import {
   inProcessReadsService,
@@ -31,19 +29,13 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { NoteImportMintError, NoteImportParseError } from "./service.ts";
 
+import { childNote } from "#__fixtures__/note-import/child-note.ts";
 import { noteImporterOver } from "#__fixtures__/note-import/importer.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { childNoteLink } from "#obsidian/note-import/child-note-link.ts";
 
-vi.stubGlobal("TurndownService", TurndownService);
-afterAll(() => vi.unstubAllGlobals());
-
 const ATTACHMENT_URI = "http://zotero.org/users/local/XmplLib8/items/ATCH2345";
-
-function schemaNote(body: string): string {
-  return `<div data-schema-version="10">${body}</div>`;
-}
 
 function excerpt(color = "#2ea8e5"): string {
   const payload = encodeURIComponent(
@@ -56,13 +48,21 @@ function excerpt(color = "#2ea8e5"): string {
   return `<span class="highlight" data-annotation="${payload}">excerpt</span>`;
 }
 
-function image(key: string): string {
-  return `<p><img data-attachment-key="${key}" alt=""></p>`;
-}
+const image = (key: string) => ({
+  html: `<p><img data-attachment-key="${key}" alt=""></p>`,
+  attachmentKey: key,
+});
 
-const NOTE_BODY = schemaNote("<h1>Methods</h1><p>body</p>");
-const ANNOTATION_NOTE = schemaNote(`<p>${excerpt()}</p>`);
-const MIXED_NOTE = schemaNote(`<p>${excerpt()}</p><p>lead-in ${excerpt()}</p>`);
+const excerptParagraph = {
+  html: `<p>${excerpt()}</p>`,
+  annotationKey: "ANNT2345",
+};
+
+const NOTE_BODY = childNote({ html: "<h1>Methods</h1><p>body</p>" });
+const ANNOTATION_NOTE = childNote(excerptParagraph);
+const MIXED_NOTE = childNote(excerptParagraph, {
+  html: `<p>lead-in ${excerpt()}</p>`,
+});
 const BLUE_EXCERPT_LINK =
   "[==🔵excerpt==](zotero://open/library/items/ATCH2345?annotation=ANNT2345)";
 
@@ -638,7 +638,7 @@ describe("NoteImporter", () => {
           template,
         })).importNote(
           makeNote({
-            note: schemaNote(`<p>${excerpt()}</p>${image("MGST2345")}`),
+            note: childNote(excerptParagraph, image("MGST2345")),
           }),
           {
             reads,
@@ -771,10 +771,10 @@ describe("NoteImporter", () => {
         const attachmentImport = yield* makeBlockingAttachmentImport();
         const service = yield* makeService(app, { attachmentImport });
         const images =
-          image("MGNE2345") + image("GNNE2345") + image("MGTW2345");
+          childNote(image("MGNE2345"), image("GNNE2345"), image("MGTW2345"));
 
         const error = yield* Effect.flip(
-          service.importNote(makeNote({ note: schemaNote(images) }), {
+          service.importNote(makeNote({ note: images }), {
             reads,
             settings: importSettings(),
           }),
@@ -1206,9 +1206,10 @@ describe("NoteImporter", () => {
           }),
         );
         const note = makeNote({
-          note: schemaNote(
-            `<p><span class="citation" data-citation="${citation}">(cite)</span></p>`,
-          ),
+          note: childNote({
+            html: `<p><span class="citation" data-citation="${citation}">(cite)</span></p>`,
+            citedIndexedKey: "PRNT2345",
+          }),
         });
 
         const error = yield* Effect.flip(

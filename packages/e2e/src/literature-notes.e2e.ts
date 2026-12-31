@@ -947,6 +947,182 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await waitForOneIndexedNote(run.vaultId, booksIndexedKey);
   });
 
+  it("shares a Profile, imports the shared copy from the Profile picker, and replaces it with a later one", async () => {
+    const shared = { id: "Sh4Rd2QpX9Mn", label: "Shared books" };
+    const importedPath = "templates/zotlit-profile.shared-books.md";
+    const imported = () =>
+      readFile(join(e2eVaultPath, importedPath), "utf-8").catch(() => "");
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(() =>
+      obRunUntil(
+        run.vaultId,
+        async ({ app, zotlit }, { importedPath, sharedId }) => {
+          app.setting.close();
+          const file = app.vault.getFileByPath(importedPath);
+          if (file) await app.vault.delete(file);
+          return !zotlit.services.bridge
+            .runSync(zotlit.services.profile.profiles)
+            .some(({ id }) => id === sharedId);
+        },
+        { importedPath, sharedId: shared.id },
+        { what: "the imported Profile to leave the Profile list" },
+      ).then(() => {}),
+    );
+    await obRun(
+      run.vaultId,
+      () => window.__ztMemoryClipboard!.clear(),
+      undefined,
+    );
+    const books = await readFile(
+      join(e2eVaultPath, `templates/${booksProfile.document}`),
+      "utf-8",
+    );
+
+    await openProfilesSettings(run.vaultId, "settings_page_profiles");
+    await obRunUntil(
+      run.vaultId,
+      async ({ app, page }, { profileLabel, moreActionsLabel, shareLabel }) => {
+        const row = Array.from(
+          app.setting.containerEl.querySelectorAll<HTMLElement>(
+            ".setting-item",
+          ),
+        ).find(
+          (row) =>
+            row.querySelector(".setting-item-name")?.textContent ===
+            profileLabel,
+        );
+        const button = row?.querySelector<HTMLElement>(
+          `[aria-label="${moreActionsLabel}"]`,
+        );
+        if (!button) return false;
+        page.press(button, moreActionsLabel);
+        (await page.menu(moreActionsLabel)).press(shareLabel);
+        return true;
+      },
+      {
+        profileLabel: booksProfile.label,
+        moreActionsLabel: run.m.workbench_more_actions(),
+        shareLabel: run.m.settings_profile_share(),
+      },
+      { what: "Share in the menu of the Books Profile" },
+    );
+    await obRunUntil(
+      run.vaultId,
+      ({ app }, { authorLabel }) => {
+        const modal = Array.from(
+          app.setting.containerEl.ownerDocument.querySelectorAll(".modal"),
+        ).at(-1);
+        const input = Array.from(
+          modal?.querySelectorAll<HTMLElement>(".setting-item") ?? [],
+        )
+          .find(
+            (row) =>
+              row.querySelector(".setting-item-name")?.textContent ===
+              authorLabel,
+          )
+          ?.querySelector("input");
+        if (!input) return false;
+        input.value = "Research group";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      },
+      { authorLabel: run.m.profile_share_author() },
+      { what: "the Author field of the Share dialog" },
+    );
+    await clickModalButton(run.vaultId, run.m.profile_share_copy(), "settings");
+    const bundle = await obRunUntil(
+      run.vaultId,
+      () => window.__ztMemoryClipboard!.readText(),
+      undefined,
+      {
+        ready: (text) => text !== "",
+        what: "the shared Profile to reach the clipboard",
+      },
+    );
+    expect(bundle).toContain(`id: ${booksProfile.id}`);
+    expect(bundle).toContain("author: Research group");
+    expect(books).not.toContain("author: Research group");
+    await clickModalButton(run.vaultId, run.m.modal_cancel(), "settings");
+
+    const received = bundle
+      .replace(booksProfile.id, shared.id)
+      .replace(/^name: .*$/m, `name: ${shared.label}`);
+    const copyText = (text: string) =>
+      obRun(
+        run.vaultId,
+        (_context, { text }) => window.__ztMemoryClipboard!.writeText(text),
+        { text },
+      );
+    await copyText(received);
+    await obRunUntil(
+      run.vaultId,
+      async ({ app }, { notePath }) => {
+        app.setting.close();
+        await app.workspace
+          .getLeaf(false)
+          .openFile(app.vault.getFileByPath(notePath)!);
+        return app.commands.executeCommandById(
+          "zotlit:switch-literature-note-profile",
+        );
+      },
+      { notePath: run.booksNotePath },
+      { what: "the command that switches the Profile of the open note" },
+    );
+    await obRunUntil(
+      run.vaultId,
+      (_context, { importLabel }) => {
+        const button = Array.from(
+          activeDocument.querySelectorAll<HTMLButtonElement>(".prompt button"),
+        ).find(({ textContent }) => textContent === importLabel);
+        button?.focus();
+        return button !== undefined && activeDocument.activeElement === button;
+      },
+      { importLabel: run.m.profile_import_from_text_file() },
+      { what: "the import button of the Profile picker to take focus" },
+    );
+    await obRun(
+      run.vaultId,
+      ({ page }) => page.input.sendKey("Enter"),
+      undefined,
+    );
+    await selectSuggestion(run.vaultId, run.m.profile_import_clipboard());
+    await pressPromptKey(run.vaultId, "Enter");
+    await clickModalButton(run.vaultId, run.m.profile_import_confirm());
+    expect(
+      await waitFor(async () =>
+        (await imported()).includes("author: Research group"),
+      ),
+    ).toBe(true);
+    expect(await imported()).toContain(`id: ${shared.id}`);
+    expect(
+      await readFile(join(e2eVaultPath, run.booksNotePath), "utf-8"),
+    ).toContain(`zotlit-profile: ${booksProfile.label} (${booksProfile.id})`);
+
+    await copyText(
+      received.replace("author: Research group", "author: Second group"),
+    );
+    await obRunUntil(
+      run.vaultId,
+      ({ app }) => app.commands.executeCommandById("zotlit:import-profile"),
+      undefined,
+      { what: "the command that imports a Profile" },
+    );
+    await selectSuggestion(run.vaultId, run.m.profile_import_clipboard());
+    await pressPromptKey(run.vaultId, "Enter");
+    await clickModalButton(run.vaultId, run.m.profile_import_replace());
+    expect(
+      await waitFor(async () =>
+        (await imported()).includes("author: Second group"),
+      ),
+    ).toBe(true);
+    expect(
+      await readFile(
+        join(e2eVaultPath, `templates/${booksProfile.document}`),
+        "utf-8",
+      ),
+    ).toBe(books);
+  });
+
   it("refuses an update whose open note switched its Profile in unsaved text", async () => {
     const original = await readFile(
       join(e2eVaultPath, run.booksNotePath),

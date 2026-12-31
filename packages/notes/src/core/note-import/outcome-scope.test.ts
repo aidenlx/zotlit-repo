@@ -1,5 +1,4 @@
 import type { ImporterFakes } from "#__fixtures__/note-import/importer.ts";
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import {
@@ -12,7 +11,6 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import type { App, FileManager, TFile } from "obsidian";
-import Turndown from "turndown";
 import { expect, vi } from "vitest";
 
 import { NodeExcerptImageFixture as ExcerptImageService } from "@zotlit/annotations/__fixtures__/excerpt-image/node-service.ts";
@@ -38,6 +36,7 @@ import {
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 
 import { hostAppParts } from "#__fixtures__/host-app.ts";
+import { childNote } from "#__fixtures__/note-import/child-note.ts";
 import { diskImageHost } from "#__fixtures__/note-import/disk-image-host.ts";
 import { noteImporterOver } from "#__fixtures__/note-import/importer.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
@@ -49,7 +48,14 @@ const paragraph = `<p><img data-attachment-key="SNAP2345" data-annotation="${enc
     annotationKey: "FDRFQ7C2",
   }),
 )}"></p>`;
-const childNoteHtml = `<div data-schema-version="9">${paragraph}<p>Keep this prose.</p></div>`;
+const childNoteHtml = childNote(
+  {
+    html: paragraph,
+    annotationKey: "FDRFQ7C2",
+    attachmentKey: "SNAP2345",
+  },
+  { html: "<p>Keep this prose.</p>" },
+);
 
 async function setupFixture(
   options: { failWrites?: boolean; unreadablePdf?: boolean } = {},
@@ -190,19 +196,6 @@ async function setupFixture(
   const { reads } = await stack.use(
     inProcessReadsService(sharedClientOpener(client)),
   ).ready;
-  const priorTurndown = Object.getOwnPropertyDescriptor(
-    globalThis,
-    "TurndownService",
-  );
-  Object.defineProperty(globalThis, "TurndownService", {
-    value: Turndown,
-    configurable: true,
-  });
-  stack.defer(() => {
-    if (priorTurndown)
-      Object.defineProperty(globalThis, "TurndownService", priorTurndown);
-    else Reflect.deleteProperty(globalThis, "TurndownService");
-  });
   const cleanup = stack.move();
   return {
     app,

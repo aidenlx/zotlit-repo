@@ -2,7 +2,6 @@ import type { App, Workspace } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 
 import { noticeContentOf } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-// @vitest-environment happy-dom
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 

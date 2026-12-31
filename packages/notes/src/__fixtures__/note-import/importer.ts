@@ -22,7 +22,7 @@ import type {
   NoteExcerptOptions,
   PreparedExcerpts,
 } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
-import { layerNoteImporter, NoteImporter } from "#desktop/note-import/service.ts";
+import { layerNoteImporter, NoteImporter, NoteParser } from "#desktop/note-import/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 import type { ProfileReader } from "#obsidian/profile/service.ts";
@@ -32,6 +32,7 @@ import type { Settings } from "@zotlit/plugin-services/obsidian/settings/service
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { defaults } from "#__fixtures__/settings.ts";
+import { childNoteParser } from "#__fixtures__/note-import/child-note.ts";
 import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 
 export interface RealAttachmentImport {
@@ -120,6 +121,7 @@ export function layerNoteImporterOver(
             ),
         }),
         Layer.mock(ZoteroPref, { current, get: () => Effect.undefined }),
+        Layer.succeed(NoteParser, childNoteParser),
       ),
     ),
   );

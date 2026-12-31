@@ -1,11 +1,8 @@
-import type { ProfileNoteDraft } from "#obsidian/note-feature/service.ts";
 import type { ResolvedProfile } from "#obsidian/profile/bindings.ts";
 import type {
   LiteratureNoteProfile,
   PreparedProfileImport,
-  ProfileImportOptions,
 } from "#obsidian/profile/service.ts";
-import { Effect } from "effect";
 import type { App, ButtonComponent } from "obsidian";
 import {
   DropdownComponent,
@@ -29,37 +26,19 @@ import {
 } from "@zotlit/obsidian-kit/dialog-frame.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
-import { isUserStop } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+
+import type { ProfileImportPorts } from "./import-session.ts";
+import { ProfileImportSession } from "./import-session.ts";
 
 import { describeMatch } from "#obsidian/profile-selection/index.ts";
 import { previewPanel } from "#obsidian/profile/preview-panel.ts";
 
 export type ImportSource = "clipboard" | "file";
 
-export interface ImportProfileDeps {
+export interface ImportProfileDeps extends ProfileImportPorts {
   app: App;
   base: ResolvedProfile;
-  prepareImport(
-    source: string,
-    options: ProfileImportOptions,
-  ): Promise<PreparedProfileImport>;
-  previewNote?(
-    profile: ResolvedProfile,
-    source: string,
-  ): Promise<ProfileNoteDraft>;
-}
-
-export function missingImportStyle(
-  incoming: string | null,
-  styles: readonly Pick<InstalledCslStyle, "id">[] | undefined,
-): string | undefined {
-  if (incoming === null || !styles) return undefined;
-  return styles.some(({ id }) => id === incoming) ? undefined : incoming;
 }
 
 export class ImportSourceModal extends SuggestModal<ImportSource> {
@@ -101,19 +80,16 @@ export class ImportSourceModal extends SuggestModal<ImportSource> {
 }
 
 export class ImportProfileModal extends Modal {
-  readonly #deps: ImportProfileDeps;
-  readonly #source: string;
+  readonly #base: ResolvedProfile;
   readonly #plan: PreparedProfileImport;
   readonly #styles: readonly InstalledCslStyle[] | undefined;
+  readonly #session: ProfileImportSession;
   readonly #decision = Promise.withResolvers<
     LiteratureNoteProfile | undefined
   >();
   readonly result = this.#decision.promise;
-  readonly #options: ProfileImportOptions = { includeMatch: true };
-  readonly #replacePartials = new Set<string>();
-  #closed = false;
-  #saving = false;
-  #revision = 0;
+  #refresh = () => {};
+
   constructor(
     deps: ImportProfileDeps,
     options: {
@@ -123,16 +99,22 @@ export class ImportProfileModal extends Modal {
     },
   ) {
     super(deps.app);
-    this.#deps = deps;
-    this.#source = options.source;
+    this.#base = deps.base;
     this.#plan = options.plan;
     this.#styles = options.styles;
+    this.#session = new ProfileImportSession(deps, {
+      ...options,
+      onChange: () => this.#refresh(),
+    });
   }
+
   override onOpen(): void {
     this.setTitle(m.command_import_profile_name());
-    if (this.#plan.kind === "replace") this.#replace(this.#plan);
-    else this.#fresh(this.#source, this.#plan);
+    const { state } = this.#session;
+    if (state.kind === "replace") this.#replace(state.plan);
+    else this.#fresh(this.#plan);
   }
+
   #replace(plan: Extract<PreparedProfileImport, { kind: "replace" }>): void {
     frameDialog(this, { wide: false });
     this.contentEl.empty();
@@ -157,14 +139,13 @@ export class ImportProfileModal extends Modal {
     this.#partials(this.contentEl);
     const error = note(this.contentEl, { status: true });
     const footer = dialogFooter(this);
-    const button: ButtonComponent = footerButton(
-      footer,
-      m.profile_import_replace(),
-      () => this.#save(plan, button, error),
+    const button = footerButton(footer, m.profile_import_replace(), () =>
+      this.#save(),
     ).setDestructive();
     footerButton(footer, m.profile_import_cancel(), () => this.close());
+    this.#refresh = () => this.#showStatus(button, error);
   }
-  #fresh(source: string, initial: PreparedProfileImport): void {
+  #fresh(initial: PreparedProfileImport): void {
     frameDialog(this, { wide: true });
     this.contentEl.empty();
     const { controls, preview } = twoColumns(this.contentEl);
@@ -188,14 +169,9 @@ export class ImportProfileModal extends Modal {
         cls: cn("zt:text-sm zt:leading-(--line-height-tight) zt:text-pretty"),
         text: initial.manifest.description,
       });
-    const base = this.#deps.base;
-    const options = this.#options;
-    const missingStyle = missingImportStyle(
-      initial.profile.bindings["citation.references-style"],
-      this.#styles,
-    );
-    if (missingStyle) options.citationStyle = null;
-    this.#match(controls, () => void update());
+    const base = this.#base;
+    const { missingStyle } = this.#session;
+    this.#match(controls);
     new TextComponent(field(controls, m.settings_profile_folder_name()))
       .setValue(initial.manifest.folder ?? "")
       .setPlaceholder(
@@ -203,10 +179,7 @@ export class ImportProfileModal extends Modal {
           value: base.bindings["note.literature-folder"] || "/",
         }),
       )
-      .onChange((value) => {
-        options.folder = value || null;
-        void update();
-      });
+      .onChange((folder) => void this.#session.setFolder(folder));
     const styleField = field(
       controls,
       m.settings_profile_citation_style_name(),
@@ -231,10 +204,10 @@ export class ImportProfileModal extends Modal {
           : (initial.manifest.citationStyle ?? "inherit"),
       )
       .onChange((value) => {
-        options.inheritCitationStyle = value === "inherit";
-        if (value === "inherit") delete options.citationStyle;
-        else options.citationStyle = value === "none" ? null : value;
-        void update();
+        const chosen = value === "none" ? null : value;
+        void this.#session.setCitationStyle(
+          chosen === "inherit" ? undefined : chosen,
+        );
       });
     if (missingStyle)
       note(controls, {
@@ -251,63 +224,39 @@ export class ImportProfileModal extends Modal {
       cls: NOTE_CLASS,
       text: m.profile_import_none_changed(),
     });
-    this.#partials(controls, () => void update());
+    this.#partials(controls);
     const error = note(controls, { status: true });
     const panel = previewPanel(preview, {
       path: m.settings_profile_preview_path(),
       properties: m.settings_profile_preview_properties(),
       body: m.settings_profile_preview_body(),
     });
-    let current: PreparedProfileImport | undefined;
     const footer = dialogFooter(this);
-    const button = footerButton(footer, m.profile_import_confirm(), () => {
-      if (current) void this.#save(current, button, error);
-    })
-      .setCta()
-      .setDisabled(true);
+    const button = footerButton(footer, m.profile_import_confirm(), () =>
+      this.#save(),
+    ).setCta();
     footerButton(footer, m.profile_import_cancel(), () => this.close());
-    const update = async () => {
-      const revision = ++this.#revision;
-      current = undefined;
-      button.setDisabled(true);
-      panel.set(undefined);
-      try {
-        const plan = await this.#deps.prepareImport(source, options);
-        if (this.#closed || revision !== this.#revision) return;
-        if (plan.kind === "replace") {
-          this.#replace(plan);
-          return;
-        }
-        if (!this.#deps.previewNote)
-          throw new Error(m.settings_profile_preview_unavailable());
-        const preview = await this.#deps.previewNote(
-          plan.profile,
-          plan.previewSource({
-            replacePartials: [...this.#replacePartials],
-          }),
-        );
-        if (this.#closed || revision !== this.#revision) return;
-        panel.set(preview);
-        current = plan;
-        error.set(preview.refused?.message ?? "");
-        button.setDisabled(this.#saving);
-      } catch (cause) {
-        Effect.runSyncWith(logServices)(
-          Effect.logDebug("Refused Profile import preview").pipe(
-            Effect.annotateLogs({ cause }),
-            withLogCategory("setting-tab", "profile-import"),
-          ),
-        );
-        if (revision === this.#revision && !this.#closed)
-          error.set(
-            Error.isError(cause) ? cause.message : m.profile_import_invalid(),
-            "error",
-          );
+    this.#refresh = () => {
+      const { state } = this.#session;
+      if (state.kind === "replace") {
+        this.#replace(state.plan);
+        return;
       }
+      panel.set(state.kind === "ready" ? state.preview : undefined);
+      this.#showStatus(button, error);
     };
-    void update();
+    void this.#session.check();
   }
-  #match(container: HTMLElement, onChange?: () => void): void {
+
+  #showStatus(
+    button: ButtonComponent,
+    error: { set(text: string, tone?: "muted" | "error"): void },
+  ): void {
+    button.setDisabled(!this.#session.canImport);
+    error.set(this.#session.problem, "error");
+  }
+
+  #match(container: HTMLElement): void {
     const match = this.#plan.manifest.match;
     const group = container.createDiv({
       cls: cn("zt:flex zt:flex-col zt:gap-2"),
@@ -326,13 +275,10 @@ export class ImportProfileModal extends Modal {
       cls: cn("zt:text-sm zt:leading-(--line-height-tight)"),
     });
     new ToggleComponent(row)
-      .setValue(this.#options.includeMatch!)
-      .onChange((value) => {
-        this.#options.includeMatch = value;
-        onChange?.();
-      });
+      .setValue(this.#session.includesMatch)
+      .onChange((value) => void this.#session.includeMatch(value));
   }
-  #partials(container: HTMLElement, onChange?: () => void): void {
+  #partials(container: HTMLElement): void {
     const plan = this.#plan.partials;
     if (plan.length === 0) return;
     const group = container.createDiv({
@@ -350,49 +296,21 @@ export class ImportProfileModal extends Modal {
         cls: cn("zt:text-sm zt:leading-(--line-height-tight)"),
       });
       new ToggleComponent(row)
-        .setValue(this.#replacePartials.has(name))
-        .onChange((value) => {
-          if (value) this.#replacePartials.add(name);
-          else this.#replacePartials.delete(name);
-          onChange?.();
-        });
+        .setValue(this.#session.replacesPartial(name))
+        .onChange((value) => void this.#session.replacePartial(name, value));
     }
   }
 
-  async #save(
-    plan: PreparedProfileImport,
-    button: ButtonComponent,
-    error: { set(text: string, tone?: "muted" | "error"): void },
-  ): Promise<void> {
-    if (this.#saving) return;
-    this.#saving = true;
-    button.setDisabled(true);
-    try {
-      const profile = await plan.import({
-        includeMatch: this.#options.includeMatch,
-        replacePartials: [...this.#replacePartials],
-      });
-      this.#decision.resolve(profile);
-      this.close();
-      new BaseNotice(profileImportNotice(profile));
-    } catch (cause) {
-      if (isUserStop(cause)) return;
-      Effect.runSyncWith(logServices)(
-        Effect.logError("Failed to write imported Profile").pipe(
-          Effect.annotateLogs({ cause }),
-          withLogCategory("setting-tab", "profile-import"),
-        ),
-      );
-      error.set(
-        Error.isError(cause) ? cause.message : m.notice_profile_action_failed(),
-        "error",
-      );
-      this.#saving = false;
-      button.setDisabled(false);
-    }
+  async #save(): Promise<void> {
+    const profile = await this.#session.save();
+    if (!profile) return;
+    this.#decision.resolve(profile);
+    this.close();
+    new BaseNotice(profileImportNotice(profile));
   }
+
   override onClose(): void {
-    this.#closed = true;
+    this.#session.close();
     this.#decision.resolve(undefined);
     this.contentEl.empty();
   }

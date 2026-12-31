@@ -1,151 +1,60 @@
-import type { LiteratureNoteProfile } from "#obsidian/profile/service.ts";
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer } from "effect";
-import type { App } from "obsidian";
-import { expect, vi } from "vitest";
+import { Deferred, Effect, Fiber } from "effect";
+import { expect } from "vitest";
 
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import {
-  ButtonComponent,
-  Modal,
-  controlsOf,
-} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
-import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
-import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
+import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
+import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
 
-import { profileReader } from "#__fixtures__/profile/reader.ts";
-import { NoteFeature } from "#obsidian/note-feature/service.ts";
-import { addProfileDestination } from "#obsidian/profile/dialogs.ts";
-import { ProfileDestinationModal } from "#obsidian/profile/profile-destination-modal.ts";
-import { Profile } from "#obsidian/profile/service.ts";
-import { Template } from "#obsidian/template/service.ts";
-import { TemplateWorkbenchLauncher } from "#obsidian/template/workbench-launcher.ts";
+import type { DialogRun } from "./dialogs.ts";
+import { runDialog } from "./dialogs.ts";
 
-const BOOKS: LiteratureNoteProfile = {
-  id: "Bk3Qn7XvT2Lp" as ProfileId,
-  label: "Books",
-  document: "zotlit-profile.books.md",
-  path: "templates/zotlit-profile.books.md",
-  bindings: {},
-  match: { state: "absent", summary: "No match" },
-};
-
-const spy = <A extends Disposable>(acquire: () => A) =>
-  Effect.acquireDisposable(Effect.sync(acquire));
-
-const opening = Effect.gen(function* () {
-  const shown = yield* Deferred.make<void>();
-  const open = Reflect.get(Modal.prototype, "open");
-  const opened = yield* spy(() =>
-    vi.spyOn(Modal.prototype, "open").mockImplementation(function (
-      this: Modal,
-    ) {
-      open.call(this);
-      Deferred.doneUnsafe(shown, Effect.void);
-    }),
-  );
-  return { opened, shown };
+/** A dialog that is saving: its own `close` waits for the save, and `teardown` does not. */
+const savingDialog = Effect.gen(function* () {
+  const answer = Promise.withResolvers<string>();
+  const opened = yield* Deferred.make<DialogRun<never>>();
+  const started = yield* Deferred.make<void>();
+  const dialog = { isOpen: false };
+  const pending = yield* runDialog<string, never>((run) => ({
+    result: answer.promise,
+    open() {
+      dialog.isOpen = true;
+      Deferred.doneUnsafe(opened, Effect.succeed(run));
+    },
+    close() {},
+    teardown() {
+      dialog.isOpen = false;
+    },
+  })).pipe(Effect.forkChild({ startImmediately: true }));
+  const run = yield* Deferred.await(opened);
+  const saved = run(
+    Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+  ).catch((error: unknown) => error);
+  yield* Deferred.await(started);
+  return {
+    dialog,
+    pending,
+    answer: answer.resolve,
+    saved: Effect.promise(() => saved),
+  };
 });
 
-const addEnabled = Effect.gen(function* () {
-  const enabled = yield* Deferred.make<void>();
-  const setDisabled = Reflect.get(ButtonComponent.prototype, "setDisabled");
-  yield* spy(() =>
-    vi
-      .spyOn(ButtonComponent.prototype, "setDisabled")
-      .mockImplementation(function (this: ButtonComponent, disabled: boolean) {
-        setDisabled.call(this, disabled);
-        if (!disabled && this.text === m.settings_profile_add())
-          Deferred.doneUnsafe(enabled, Effect.void);
-        return this;
-      }),
-  );
-  return enabled;
-});
+it.effect("closes a dialog that saves when its Scope ends", () =>
+  Effect.gen(function* () {
+    const { dialog, pending, saved } = yield* savingDialog;
+    yield* Fiber.interrupt(pending);
+    expect(dialog.isOpen).toBe(false);
+    const reason = yield* saved;
+    expect(reason).toBeInstanceOf(AbortError);
+  }),
+);
 
-function footerButton(modal: Modal, label: string): ButtonComponent {
-  const footer = modal.modalEl.querySelector<HTMLElement>(
-    ".modal-button-container",
-  )!;
-  const button = controlsOf(footer).find(
-    (control): control is ButtonComponent =>
-      control instanceof ButtonComponent && control.text === label,
-  );
-  if (!button) throw new Error(`No ${label} button`);
-  return button;
-}
-
-it.effect(
-  "closes Add profile when its Scope ends during the save, and the started write finishes",
-  () =>
-    Effect.gen(function* () {
-      const { shown } = yield* opening;
-      const enabled = yield* addEnabled;
-      const gate = yield* Deferred.make<void>();
-      let written = false;
-      const write = yield* Effect.forkChild(
-        Deferred.await(gate).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              written = true;
-              return BOOKS;
-            }),
-          ),
-        ),
-      );
-      const started = yield* Deferred.make<void>();
-      const reader = profileReader();
-      const services = Layer.mergeAll(
-        Layer.mock(Profile, {
-          resolveProfile: () =>
-            Effect.succeed(reader.resolveProfile("default")),
-          prepareCreate: () =>
-            Effect.succeed({
-              profile: reader.resolveProfile("default")!,
-              source: "",
-              inherited: [],
-              create: () =>
-                Deferred.succeed(started, undefined).pipe(
-                  Effect.andThen(Fiber.join(write)),
-                ),
-            }),
-        }),
-        Layer.mock(Template, {}),
-        Layer.mock(NoteFeature, {}),
-        Layer.mock(Vault, {}),
-        Layer.mock(Workspace, {}),
-        Layer.mock(TemplateWorkbenchLauncher, {}),
-        Layer.succeed(
-          PluginHost,
-          stubService<PluginHost["Service"]>("PluginHost", {}),
-        ),
-        testNotifier().layer,
-      );
-      const pending = yield* addProfileDestination(
-        stubService<App>("App", {}),
-      ).pipe(
-        Effect.provide(services),
-        Effect.forkChild({ startImmediately: true }),
-      );
-      yield* Deferred.await(shown);
-      const modal = Modal.instances.at(-1)!;
-      expect(modal).toBeInstanceOf(ProfileDestinationModal);
-      modal.onOpen();
-      const add = footerButton(modal, m.settings_profile_add());
-      yield* Deferred.await(enabled);
-      add.click();
-      yield* Deferred.await(started);
-      yield* Fiber.interrupt(pending);
-      expect(modal.isOpen).toBe(false);
-      expect(written).toBe(false);
-      yield* Deferred.succeed(gate, undefined);
-      const writeResult = yield* Fiber.join(write);
-      expect(writeResult).toBe(BOOKS);
-      expect(written).toBe(true);
-    }),
+it.effect("stops the work of a dialog that the user closes", () =>
+  Effect.gen(function* () {
+    const { pending, answer, saved } = yield* savingDialog;
+    answer("closed");
+    const result = yield* Fiber.join(pending);
+    expect(result).toBe("closed");
+    const reason = yield* saved;
+    expect(reason).toBeInstanceOf(UserCancelled);
+  }),
 );
