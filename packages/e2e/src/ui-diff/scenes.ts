@@ -16,7 +16,6 @@ const LEAF = (type: string) => `.workspace-leaf-content[data-type=${type}]`;
 const LIBRARY = LEAF("zotlit-library");
 const ACTIVE = ".workspace-leaf.mod-active";
 const READER = LEAF(READER_VIEW_TYPE);
-/** chrome.pdf has these words on page 1. */
 const MOVED_WORDS = "#page=2&exact=fox+and+the+Fox&prefix=The+&suffix=.+foxes";
 
 export const HARNESS_FILES: Record<string, string> = {

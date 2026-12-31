@@ -431,7 +431,7 @@ ToolGoes ==
   s.tool # "off" /\ ~OwnerWaits /\ s' = IF Has("tool-takes-the-rest") THEN Drop(s, Open(s)) ELSE Shut(s, "tool")
 CardGoes == s.surface = "card" /\ ~OwnerWaits /\ s' = Shut(s, "card")
 MessageGoes == s.surface \in {"said", "toast"} /\ ~OwnerWaits /\ s' = Shut(s, s.surface)
-\* The chosen words went already: another file came in place of the PDF, or a plugin took them for its mark.
+\* The chosen words went already: another file came in place of the PDF, a plugin took them for its mark, or the person began to choose others.
 WordsGo == s.surface = "strip" /\ (Has("words-wait") => Here) /\ s' = Shut(s, "strip")
 
 \* The person pressed the link, in a note or in another app. So it does not wait: it ends the writing and saves the words.

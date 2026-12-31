@@ -28,7 +28,7 @@ it.skipIf(!testElectron)(
       onItsSide: { form: "side", lowerRoomPx: 30 },
       embed: { form: "wide", lowerRoomPx: 0 },
       input: { finger: "finger", mouseAtOnce: "finger" },
-      touch: { desktop: false, phone: true },
+      rootSaysTouch: { desktop: false, phone: true },
       link: {
         behindAnotherTab: { marked: false, said: false },
         inFront: { marked: true, said: true },

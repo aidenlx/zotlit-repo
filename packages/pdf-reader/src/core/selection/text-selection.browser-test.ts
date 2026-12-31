@@ -97,8 +97,7 @@ export interface TextSelectionReport {
     readonly barAfter: boolean;
   };
   readonly native: string;
-  /** The file is replaced behind another tab, and the reader is in front again. */
-  readonly replaced: {
+  readonly fileReplacedBehindAnotherTab: {
     readonly chosen: string | null;
     readonly left: string | null;
     readonly takesBack: { readonly before: boolean; readonly after: boolean };
@@ -856,7 +855,9 @@ async function menus(): Promise<TextSelectionReport["menus"]> {
   };
 }
 
-async function replaced(): Promise<TextSelectionReport["replaced"]> {
+async function fileReplacedBehindAnotherTab(): Promise<
+  TextSelectionReport["fileReplacedBehindAnotherTab"]
+> {
   const source = fixtureSource("pdf-reader/chrome.pdf");
   const { fixture, reader, host, hand } = await mounted(source);
   using _ = fixture;
@@ -906,7 +907,7 @@ export async function run(): Promise<TextSelectionReport> {
       fromEdge: await fromEdge(),
       systemEdge: await besideSystemEdge(),
       menus: await menus(),
-      replaced: await replaced(),
+      fileReplacedBehindAnotherTab: await fileReplacedBehindAnotherTab(),
     };
   } finally {
     engine[Symbol.dispose]();

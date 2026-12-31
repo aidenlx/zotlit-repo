@@ -29,7 +29,7 @@ it.skipIf(!testElectron)(
       fromEdge,
       systemEdge,
       menus,
-      replaced,
+      fileReplacedBehindAnotherTab,
       ...gestures
     } = report;
     expect(gestures).toEqual({
@@ -113,7 +113,7 @@ it.skipIf(!testElectron)(
       barWithOtherControls: false,
       barAfter: true,
     });
-    expect(replaced).toEqual({
+    expect(fileReplacedBehindAnotherTab).toEqual({
       chosen: "resume",
       left: null,
       takesBack: { before: true, after: false },

@@ -28,8 +28,10 @@ export interface SurroundingsReport {
     readonly finger: string | undefined;
     readonly mouseAtOnce: string | undefined;
   };
-  /** Whether the root says that the device has a touch screen. */
-  readonly touch: { readonly desktop: boolean; readonly phone: boolean };
+  readonly rootSaysTouch: {
+    readonly desktop: boolean;
+    readonly phone: boolean;
+  };
   /** Of a link that lands on a passage: whether the reader marks it and speaks of it. */
   readonly link: {
     readonly behindAnotherTab: Landed;
@@ -134,7 +136,7 @@ export async function run(): Promise<SurroundingsReport> {
     onItsSide: await onPhone("inset: auto 0 0; height: 300px;"),
     embed: await seenIn(embed)("inset: 0;"),
     input: { finger, mouseAtOnce },
-    touch: { desktop: hasTouch(desktop), phone: hasTouch(phone) },
+    rootSaysTouch: { desktop: hasTouch(desktop), phone: hasTouch(phone) },
     link: { behindAnotherTab, inFront },
   };
 }
