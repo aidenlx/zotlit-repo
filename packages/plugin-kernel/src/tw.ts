@@ -14,6 +14,23 @@ const shadow = [
 
 export const cn = createCn({
   prefix: "zt",
+  override: {
+    classGroups: {
+      // Tailwind reads a variable in `decoration-(…)` as a colour. The default
+      // group takes it for a thickness, so a later `decoration-1` removes it.
+      "text-decoration-thickness": [
+        {
+          decoration: [
+            "from-font",
+            "auto",
+            validators.isNumber,
+            validators.isArbitraryLength,
+            validators.isArbitraryVariableLength,
+          ],
+        },
+      ],
+    },
+  },
   extend: {
     classGroups: {
       shadow,
