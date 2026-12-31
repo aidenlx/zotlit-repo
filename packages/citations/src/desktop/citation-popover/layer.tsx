@@ -181,7 +181,8 @@ export const layerCitationPopover: Layer.Layer<
       request: PopoverRequest,
     ) {
       if (bridge.closed()) return undefined;
-      const currentVisit = visits.open(request.hoverParent, request.targetEl);
+      const currentVisit = yield* visits.open(request);
+      if (!currentVisit) return undefined;
       const { popover, subscriptions } = currentVisit;
       if ("work" in request && request.lead) {
         request.lead({

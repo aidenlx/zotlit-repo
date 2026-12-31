@@ -751,7 +751,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     ]);
   });
 
-  it("shows the entries of a hovered citation and lets the pointer reach them across the next citation", async () => {
+  it("shows the entries of a hovered citation, lets the pointer reach them across the next citation, and shows that one when the pointer stops there", async () => {
     const outcome = await obRun(
       vaultId,
       async ({ app: host, page }) => {
@@ -850,23 +850,27 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           view.hoverPopover?.hoverEl.isConnected
             ? entriesOf(view.hoverPopover.hoverEl)
             : null;
+        const uncaught: string[] = [];
+        const collect = (event: ErrorEvent) => uncaught.push(event.message);
+        window.addEventListener("error", collect);
+        cleanup.defer(() => window.removeEventListener("error", collect));
 
         await moveTo(x, from.y + from.height / 2);
-        await moveTo(x, nextY);
         if (!citations[1]!.contains(document.elementFromPoint(x, nextY)))
           throw new Error("The pointer does not cross the next citation");
-        await observeFor(100, "the pointer crosses the next citation");
+        await moveTo(x, nextY);
         await moveTo(x, card.top + 20);
         await observeFor(700, "the first popover stays under the pointer");
         const reached = shown();
 
+        await moveTo(x, from.y + from.height / 2);
         await moveTo(x, nextY);
         await until(
           "the Citation Popover of the next citation",
           () => shown()?.length === 1,
           5_000,
         );
-        return { reached, rested: shown() };
+        return { reached, stopped: shown(), uncaught };
       },
       undefined,
       { timeoutMs: 60_000 },
@@ -874,7 +878,8 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
 
     expect(outcome).toEqual({
       reached: ["rougier2014", "ioannidis2005"],
-      rested: ["ioannidis2005"],
+      stopped: ["ioannidis2005"],
+      uncaught: [],
     });
   });
 

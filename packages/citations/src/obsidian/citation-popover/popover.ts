@@ -6,9 +6,15 @@ import { createRoot } from "react-dom/client";
 
 import { SingletonHoverPopover } from "@zotlit/obsidian-kit/singleton-hover-popover.ts";
 
+import type { Point } from "./safe-polygon.ts";
+import { SafePolygon } from "./safe-polygon.ts";
 import "./style.css";
 
 export const CITATION_POPOVER_WAIT_TIME = 300;
+
+const POINTER_REST_MS = 50;
+
+export type PointerRelease = "released" | "closed";
 
 export function citationPopoverPlacement(style: {
   readonly top: string;
@@ -21,9 +27,14 @@ export function citationPopoverPlacement(style: {
 
 export class CitationHoverPopover extends SingletonHoverPopover {
   #root: Root | null;
+  readonly #polygon: SafePolygon;
+  readonly #waiting = new Set<(release: PointerRelease) => void>();
+  #approached = false;
+  #rest = 0;
 
-  constructor(parent: HoverParent, targetEl: HTMLElement) {
+  constructor(parent: HoverParent, targetEl: HTMLElement, pointer: Point) {
     super(parent, targetEl, CITATION_POPOVER_WAIT_TIME);
+    this.#polygon = new SafePolygon(pointer);
     this.hoverEl.classList.add("zt-citation-popover");
     this.hoverEl.dataset.citationPopover = "";
     const mount = this.hoverEl.createDiv();
@@ -34,11 +45,72 @@ export class CitationHoverPopover extends SingletonHoverPopover {
       this.#root?.unmount();
       this.#root = null;
     });
+    this.#followPointer(targetEl.win);
     this.load();
   }
 
-  get shown(): boolean {
-    return this.hoverEl.isConnected;
+  get approached(): boolean {
+    return this.#approached;
+  }
+
+  onRelease(callback: (release: PointerRelease) => void): () => void {
+    this.#waiting.add(callback);
+    return () => this.#waiting.delete(callback);
+  }
+
+  override shouldShowSelf(): boolean {
+    return this.#approached || super.shouldShowSelf();
+  }
+
+  #followPointer(win: Window): void {
+    const capture = { capture: true };
+    const track = (event: PointerEvent) => {
+      if (event.pointerType === "mouse")
+        this.#track(win, { x: event.clientX, y: event.clientY });
+    };
+    // Chromium sends the events of one move in this order: `pointerover`,
+    // `mouseleave`, `mouseover`, `pointermove`, `mousemove`.
+    this.registerDomEvent(win, "pointerover", track, capture);
+    this.registerDomEvent(win, "pointermove", track, capture);
+    this.registerDomEvent(
+      win,
+      "mousemove",
+      () => {
+        if (!this.#approached) this.#release("released");
+      },
+      capture,
+    );
+    this.register(() => {
+      win.clearTimeout(this.#rest);
+      this.#release("closed");
+    });
+  }
+
+  #track(win: Window, at: Point): void {
+    win.clearTimeout(this.#rest);
+    if (!this.hoverEl.isConnected) {
+      this.#polygon.rest(at);
+      return;
+    }
+    this.#approach(
+      this.#polygon.move(at, this.hoverEl.getBoundingClientRect()),
+    );
+    if (!this.#approached) return;
+    this.#rest = win.setTimeout(() => {
+      this.#polygon.rest(at);
+      this.#approach(false);
+      this.#release("released");
+    }, POINTER_REST_MS);
+  }
+
+  #approach(approached: boolean): void {
+    if (approached === this.#approached) return;
+    this.#approached = approached;
+    this.transition();
+  }
+
+  #release(release: PointerRelease): void {
+    for (const callback of this.#waiting) callback(release);
   }
 
   render(content: ReactNode): boolean {

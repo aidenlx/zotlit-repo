@@ -157,7 +157,8 @@ export const layerWikilinkReading = Layer.effectDiscard(
         open: (citekey, pane) => {
           bridge.runAndForget(citekeyEditor.openCitekey(citekey, pane));
         },
-        showPopover: (request) => run(citationPopover.show(request)),
+        showPopover: (request) =>
+          bridge.runAndForget(citationPopover.show(request)),
         hoverPreferences: () => display.hover,
         hoverTarget: () => {
           const hoverParent = markdownViewOf(
