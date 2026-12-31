@@ -31,13 +31,13 @@ export class Fence {
   run<A>(
     phase: string,
     callback: () => A,
-    isCurrent: () => boolean = () => true,
+    isCurrent: () => boolean = () => this.#live,
   ): A | undefined {
     try {
       const answer = callback();
       if (Predicate.isPromiseLike(answer)) {
         answer.then(undefined, (error: unknown) => {
-          if (this.#live && isCurrent()) this.fail(phase, error);
+          if (isCurrent()) this.fail(phase, error);
         });
       }
       return answer;

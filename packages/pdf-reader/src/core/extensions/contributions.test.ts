@@ -637,6 +637,13 @@ it.skipIf(!testElectron)(
         "card:save, 0 tab",
         "no field, no card",
       ],
+      rejectsLate: [
+        "save river",
+        "unmount",
+        "no field, no card",
+        "card:save",
+        "no field, no card",
+      ],
       neverSettles: [...waits, "closed", "no field, no card"],
     });
 

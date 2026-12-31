@@ -71,6 +71,7 @@ type SaveCase =
   | "ownDispose"
   | "ownReplace"
   | "rejects"
+  | "rejectsLate"
   | "neverSettles";
 
 interface Added {
@@ -465,6 +466,13 @@ async function saves(engine: PdfEngine): Promise<ContributionsReport["saves"]> {
       open.log.push(
         `${reports.map(({ phase }) => phase).join()}, ${open.reader.contributed.get()["sidebar-tab"].length} tab`,
       );
+    }),
+    rejectsLate: await trial(async (open, save) => {
+      open.reader[Symbol.dispose]();
+      save.reject(new Error("The words are not saved"));
+      await open.look();
+      const { reports } = open.mounted.host;
+      open.log.push(reports.map(({ phase }) => phase).join());
     }),
     neverSettles: await trial(async (open) => {
       open.close();

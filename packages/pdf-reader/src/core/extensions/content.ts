@@ -88,8 +88,10 @@ export class DrawnNode implements DrawnContent {
     const { content, saved } = mount;
     if (!content || saved) return undefined;
     mount.saved = true;
-    const answer = this.#fence.run(`${this.#name}:save`, () =>
-      content.save?.(),
+    const answer = this.#fence.run(
+      `${this.#name}:save`,
+      () => content.save?.(),
+      () => true,
     );
     return Predicate.isPromiseLike(answer)
       ? settledWithin(answer, SAVE_LIMIT)
