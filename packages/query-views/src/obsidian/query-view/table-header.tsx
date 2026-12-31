@@ -9,8 +9,8 @@ import { useEffect, useRef } from "react";
 
 import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { useIsPhone } from "@zotlit/obsidian-kit/phone-store.ts";
 import { menuAfterStillDrag } from "@zotlit/obsidian-kit/menu.ts";
+import { useIsPhone } from "@zotlit/obsidian-kit/phone-store.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { pointerDrag } from "@zotlit/obsidian-kit/pointer-drag.ts";
 import { tapTooltip } from "@zotlit/obsidian-kit/tap-tooltip.ts";

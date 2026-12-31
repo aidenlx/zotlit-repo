@@ -202,7 +202,7 @@ function GroupNamesSection({
         variant="heading"
         open={open}
         onOpenChange={setOpen}
-        className="zt:tablet:min-h-(--zt-popover-row-height)"
+        className="zt:tablet:min-h-(--zt-popover-row-height) zt:tablet:items-center"
       >
         {m.query_view_group_names()}
       </Disclosure>

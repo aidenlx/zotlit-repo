@@ -7,6 +7,8 @@ import { BackStep } from "./back-step.ts";
 import { HoverPopover } from "./hover-popover.ts";
 import { observeResize } from "./observe-resize.ts";
 import { Platform } from "./platform.ts";
+import { popoverPlace } from "./popover-place.ts";
+import "./pinned-hover-popover.css";
 
 export interface PageKey {
   readonly modifiers: Modifier[];
@@ -47,12 +49,15 @@ export interface PinnedHoverPopoverOptions {
 
 const PINNED = "data-pinned-hover-popover";
 
+const OBSIDIAN_ANCHOR_GAP = 10;
+
 const OBSIDIAN_FLOATING = `.menu, .suggestion-container, .popover:not([${PINNED}])`;
 
 export class PinnedHoverPopover extends HoverPopover {
   readonly #options: PinnedHoverPopoverOptions;
   readonly #owner: HTMLElement;
   readonly #scope: Scope;
+  #free: HTMLElement | null = null;
 
   constructor(options: PinnedHoverPopoverOptions) {
     const { anchor } = options;
@@ -87,13 +92,22 @@ export class PinnedHoverPopover extends HoverPopover {
       this.#scope.register(modifiers, key, () => true);
     app.keymap.pushScope(this.#scope);
     this.register(() => app.keymap.popScope(this.#scope));
+    const { doc } = this.hoverEl;
+    if (Platform.isMobile && !placement) {
+      const free = doc.body.createDiv({ cls: "zt-popover-free-area" });
+      this.#free = free;
+      this.register(() => free.remove());
+    }
     const resize = observeResize(
       this.#owner,
-      [body, ...(placement?.resizeTargets ?? [])],
+      [
+        body,
+        ...(placement?.resizeTargets ?? []),
+        ...(this.#free ? [this.#free] : []),
+      ],
       () => this.position(),
     );
     this.register(() => resize[Symbol.dispose]());
-    const { doc } = this.hoverEl;
     if (placement?.followsScroll)
       this.registerDomEvent(doc, "scroll", () => this.position(), {
         capture: true,
@@ -113,16 +127,31 @@ export class PinnedHoverPopover extends HoverPopover {
     }
     super.position();
     if (placement) placement.place(this.hoverEl);
-    else if (Platform.isMobile) this.#endAboveKeyboard();
+    else if (this.#free) this.#placeInside(this.#free);
   }
 
-  #endAboveKeyboard(): void {
-    const { style } = this.hoverEl;
-    const room =
-      style.top === ""
-        ? style.maxHeight
-        : `calc(100vh - ${style.top} - max(var(--zotlit-window-covered-bottom, 0px), var(--size-4-2)))`;
-    if (room !== "") style.setProperty("--zt-popover-room", room);
+  #placeInside(free: HTMLElement): void {
+    const { hoverEl } = this;
+    const { anchor } = this.#options;
+    const { top, bottom } =
+      "rect" in anchor
+        ? new DOMRect(0, anchor.rect().bottom)
+        : anchor.getBoundingClientRect();
+    hoverEl.setCssProps({ "max-height": "", "--zt-popover-room": "" });
+    const { side, edge, room, scrollsWhole } = popoverPlace({
+      anchor: {
+        top: top - OBSIDIAN_ANCHOR_GAP,
+        bottom: bottom + OBSIDIAN_ANCHOR_GAP,
+      },
+      free: free.getBoundingClientRect(),
+      height: hoverEl.offsetHeight,
+    });
+    hoverEl.setCssProps({
+      top: side === "below" ? `${edge}px` : "",
+      bottom: side === "above" ? `${hoverEl.win.innerHeight - edge}px` : "",
+      "--zt-popover-room": `${room}px`,
+    });
+    hoverEl.toggleAttribute("data-scrolls-whole", scrollsWhole);
   }
 
   contains(node: Node | null): boolean {

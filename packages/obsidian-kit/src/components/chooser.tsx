@@ -212,7 +212,8 @@ function pageSizeOf(list: HTMLElement | null): number {
   const box = list?.querySelector<HTMLElement>("[data-chooser-scroll]") ?? list;
   const row = box?.querySelector<HTMLElement>('[role="option"]');
   if (!box || !row || row.offsetHeight === 0) return 0;
-  return Math.floor(box.clientHeight / row.offsetHeight);
+  const shown = Math.min(box.clientHeight, list?.clientHeight ?? 0);
+  return Math.floor(shown / row.offsetHeight);
 }
 
 export interface ChooserProps {
@@ -746,7 +747,7 @@ function List<Row extends ChooserRow>({
         className={cn(
           pinned.length === 0
             ? "zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:p-(--menu-padding)"
-            : "zt:flex zt:min-h-0 zt:flex-1 zt:flex-col",
+            : "zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:in-data-scrolls-whole:block zt:in-data-scrolls-whole:overflow-y-auto",
           className,
         )}
       >
@@ -759,7 +760,7 @@ function List<Row extends ChooserRow>({
                 role="presentation"
                 data-chooser-scroll=""
                 className={cn(
-                  "zt:flex-1 zt:overflow-y-auto zt:p-(--menu-padding)",
+                  "zt:flex-1 zt:overflow-y-auto zt:p-(--menu-padding) zt:in-data-scrolls-whole:overflow-visible",
                   inSheet ? "zt:min-h-33" : "zt:min-h-0",
                 )}
               >

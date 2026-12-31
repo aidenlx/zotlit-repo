@@ -1,0 +1,13 @@
+.zt-popover-free-area {
+  position: fixed;
+  inset: calc(var(--safe-area-inset-top, 0px) + var(--size-4-2)) 0
+    calc(
+      max(
+          var(--zotlit-window-covered-bottom, 0px),
+          var(--zotlit-sheet-covered-bottom, 0px)
+        ) +
+        var(--size-4-2)
+    );
+  visibility: hidden;
+  pointer-events: none;
+}
