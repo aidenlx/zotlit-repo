@@ -101,6 +101,7 @@ it.skipIf(!testElectron)(
     ]);
     expect(report.boxes).toHaveLength(1);
     expect(report.boxes[0]).toEqual(report.textBox);
+    expect(report.wholePageBoxes).toEqual(report.spanTextBoxes);
     expect(report.pageBox).toEqual(report.insideBorder);
     expect(report.withNoTextLayer).toEqual([]);
   },

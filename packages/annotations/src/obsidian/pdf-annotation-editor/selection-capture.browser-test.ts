@@ -15,6 +15,8 @@ export interface SelectionCaptureReport {
   readonly twoPages: readonly SelectedPage[];
   readonly boxes: readonly ClientBox[];
   readonly textBox: ClientBox;
+  readonly wholePageBoxes: readonly ClientBox[];
+  readonly spanTextBoxes: readonly ClientBox[];
   readonly pageBox: ClientBox;
   readonly insideBorder: ClientBox;
   readonly withNoTextLayer: readonly unknown[];
@@ -45,6 +47,7 @@ function addPage(spans: readonly string[] | null) {
     layer.append(
       Object.assign(document.createElement("div"), {
         className: "endOfContent",
+        style: "position: absolute; inset: 0",
       }),
     );
   } else div.textContent = "no layer";
@@ -85,6 +88,9 @@ export function run(): SelectionCaptureReport {
     [textOf(first.layer, 1), 9],
   );
   const [read] = selectionPagesOf(word, pages);
+  const whole = document.createRange();
+  whole.selectNodeContents(first.layer);
+  const [readWhole] = selectionPagesOf(whole, pages);
   const outer = first.div.getBoundingClientRect();
   const all = document.createRange();
   all.selectNodeContents(bare.div);
@@ -103,6 +109,12 @@ export function run(): SelectionCaptureReport {
     ),
     boxes: read!.clientRects,
     textBox: boxOf(word.getBoundingClientRect()),
+    wholePageBoxes: readWhole!.clientRects,
+    spanTextBoxes: [...first.layer.querySelectorAll("span")].map((span) => {
+      const text = document.createRange();
+      text.selectNodeContents(span);
+      return boxOf(text.getBoundingClientRect());
+    }),
     pageBox: boxOf(read!.box as DOMRect),
     insideBorder: {
       left: outer.left + BORDER,
