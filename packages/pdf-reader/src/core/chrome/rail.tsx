@@ -1,15 +1,37 @@
-/** @jsxImportSource preact */
 import type { JSX } from "preact";
 
-import { More } from "./more.tsx";
+/** @jsxImportSource preact */
+import type { ShellPlace } from "./places.tsx";
+import { buttonsAt, openAt } from "./places.tsx";
 
-export function Rail(): JSX.Element {
+export function Rail(props: { readonly place: ShellPlace }): JSX.Element {
+  const { place } = props;
+  const buttons = buttonsAt(place);
   return (
-    <div
-      data-zpr-part="rail"
-      className="zpr:absolute zpr:end-4 zpr:bottom-3 zpr:z-10 zpr:mb-(--zpr-lower-room,0px) zpr:flex zpr:flex-col zpr:rounded-md zpr:border zpr:border-border zpr:bg-bar zpr:p-0.5 zpr:shadow-md"
-    >
-      <More />
+    <div className="zpr:pointer-events-none zpr:absolute zpr:inset-x-4 zpr:inset-y-3 zpr:z-10 zpr:mb-(--zpr-lower-room,0px) zpr:flex zpr:items-end zpr:justify-end zpr:gap-2 zpr:*:max-h-full">
+      {openAt(place, "Beside").map(([thing, Beside]) => (
+        <div
+          key={thing}
+          className="zpr:pointer-events-auto zpr:flex zpr:min-w-0 zpr:flex-col"
+        >
+          <Beside />
+        </div>
+      ))}
+      <div
+        data-zpr-part="rail"
+        className="zpr:flex zpr:shrink-0 zpr:flex-col zpr:items-end zpr:gap-2 zpr:*:pointer-events-auto"
+      >
+        {buttons.length > 0 && (
+          <div
+            data-zpr-part="rail-buttons"
+            className="zpr:flex zpr:flex-col zpr:rounded-md zpr:border zpr:border-border zpr:bg-bar zpr:p-0.5 zpr:shadow-md"
+          >
+            {buttons.map(({ id, Button }) => (
+              <Button key={id} />
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
