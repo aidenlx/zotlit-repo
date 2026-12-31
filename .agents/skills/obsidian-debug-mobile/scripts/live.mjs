@@ -44,6 +44,7 @@ const TO_LETTERS = /^letter keyboard$|^abc$/iu;
  *   await phone.at("[data-library-search]");             the centre of the one match in a page; it throws when that point is covered
  *   await phone.tap("Settings");                         by name, { css }, or a point; { hold: 1300 } is a long press
  *   await phone.drag([200, 600], [200, 200]);            from and to are a point or { css }; { hold: 800 } first rests, which selects text; { over } is its time in ms
+ *   await phone.drop([120, 40], [120, 300]);             a native drag and drop of a draggable element: a long press lifts it, and the drop lands on the second point
  *   await phone.touch([[0, 100, 300], [400, 40, 300]], [[0, 200, 300], [400, 260, 300]]);   each finger is a list of [ms, x, y]; on Android, two fingers need the full screen
  *   await phone.type("x-ray");                           on the keys of the soft keyboard, which must be open; { clear: true } first empties the field, { gap: 120 } waits so many ms after each key. Lowercase letters, digits and signs
  *   await phone.press("Back");                           or "Enter", "Escape", "Delete"
@@ -130,6 +131,15 @@ export async function connect(device) {
     const [a, b] = [await place(from), await place(to)];
     // A finger that lifts while it moves throws the content, so it rests at the end.
     await touch([[0, ...a], [hold, ...a], [hold + over, ...b], [hold + over + rest, ...b]]);
+  }
+
+  /** iPadOS gives the page the dragover and the drop of an injected native drag at their place divided by the pixel ratio, so the finger ends at the target times that ratio. */
+  async function drop(from, to, { hold = 900, over = 1800, rest = 700 } = {}) {
+    const [a, b] = [await place(from), await place(to)];
+    const { width, height, ratio } = await screen();
+    const end = android ? b : b.map((each) => each * ratio);
+    if (end[0] >= width || end[1] >= height) throw new Error("drop() reaches only the points left of " + Math.floor(width / ratio) + " and above " + Math.floor(height / ratio) + " on iOS: move the target there first");
+    await touch([[0, ...a], [hold, ...a], [hold + over, ...end], [hold + over + rest, ...end]]);
   }
 
   const onAndroid = (call) => {
@@ -311,7 +321,7 @@ export async function connect(device) {
   }
 
   return {
-    device, vault, zotero, install, put, until, relaunch: startAgain, eval: evaluate, screen, at, tap, drag, touch, type, press, keyboard, boxes, front, turn, size, shot, elements, putBackScreen,
+    device, vault, zotero, install, put, until, relaunch: startAgain, eval: evaluate, screen, at, tap, drag, drop, touch, type, press, keyboard, boxes, front, turn, size, shot, elements, putBackScreen,
     names: async () => (await elements()).elements.map((each) => each.name),
   };
 }
