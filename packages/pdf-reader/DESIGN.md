@@ -318,6 +318,10 @@ that adds a control.
   that pans moves it. It follows its button when only that moves in the reader.
 - A menu is Obsidian's `Menu`, through `ReaderHost.menu`. A dialog is
   Obsidian's `Modal`, which the host opens.
+- **The words beside a tool** are the one box that the reader places itself:
+  the name of the tool for a finger, or why it cannot be taken. Nothing in it
+  takes a press. The name goes after a moment, and the reason with the next
+  press or key.
 
 **Held by:** `zotlit-obsidian/no-html-popover` for the attribute,
 `src/obsidian/popover.test.ts` for the pop-over that `ReaderHost.popover` opens

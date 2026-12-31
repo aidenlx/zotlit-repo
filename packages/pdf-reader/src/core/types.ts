@@ -155,6 +155,7 @@ export interface ReaderIntent {
 }
 
 export type ReaderCommand =
+  | `take-tool-${1 | 2 | 3 | 4 | 5 | 6}`
   | "zoom-in"
   | "zoom-out"
   | "next-page"

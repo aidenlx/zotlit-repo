@@ -3,7 +3,10 @@ import type { Contributed } from "#/core/extensions/contribution.ts";
 import type { SearchResults } from "#/core/find/find.ts";
 import type { ListChoices } from "#/core/find/list.ts";
 import type { SearchDisplay } from "#/core/persist/settings.ts";
+import type { BarPlace } from "#/core/shell/edge.ts";
+import type { ToolInHand } from "#/core/shell/removal.ts";
 import type { ShellState } from "#/core/shell/state.ts";
+import type { OfferedTool, ToolWords } from "#/core/shell/tools.ts";
 import type { OutlineSources, ShownOutline } from "#/core/state/outline.ts";
 import type { PassageNotice } from "#/core/subpath/passage.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
@@ -21,7 +24,9 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { NO_CHOICES } from "#/core/find/list.ts";
 import { scheduleBrowserTask } from "#/core/internal/scheduler.ts";
 import { MIN_SIDEBAR_WIDTH } from "#/core/persist/settings.ts";
+import { FIRST_PLACE } from "#/core/shell/edge.ts";
 import { hasList, shellAt } from "#/core/shell/state.ts";
+import { nextTool } from "#/core/shell/tools.ts";
 import { shownOutline, unreadOutline } from "#/core/state/outline.ts";
 import { plainPage } from "#/core/theme/theme.ts";
 
@@ -91,6 +96,12 @@ export interface ReaderAtoms extends Disposable {
   readonly searchDisplayAtom: Atom.Writable<SearchDisplay>;
   readonly recentAtom: Atom.Writable<readonly string[]>;
   readonly searchFocusAskedAtom: Atom.Writable<boolean>;
+  readonly handAtom: Atom.Writable<ToolInHand | null>;
+  readonly lastToolAtom: Atom.Writable<ToolInHand | null>;
+  readonly nextToolAtom: Atom.Atom<OfferedTool | null>;
+  readonly toolWordsAtom: Atom.Writable<ToolWords | null>;
+  readonly barPlaceAtom: Atom.Writable<BarPlace>;
+  readonly barPullAtom: Atom.Writable<BarPlace | null>;
   write<A>(atom: Atom.Writable<A>, value: A): void;
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
@@ -178,6 +189,14 @@ export function makeReaderAtoms(
   });
   const recentAtom = Atom.make<readonly string[]>([]);
   const searchFocusAskedAtom = Atom.make(false);
+  const handAtom = Atom.make<ToolInHand | null>(null);
+  const lastToolAtom = Atom.make<ToolInHand | null>(null);
+  const nextToolAtom = Atom.make((get) =>
+    nextTool(get(contributedAtom), get(lastToolAtom)),
+  );
+  const toolWordsAtom = Atom.make<ToolWords | null>(null);
+  const barPlaceAtom = Atom.make(FIRST_PLACE);
+  const barPullAtom = Atom.make<BarPlace | null>(null);
   const held = [
     registry.mount(keptAtom),
     registry.mount(shellAtom),
@@ -196,6 +215,12 @@ export function makeReaderAtoms(
     registry.mount(searchDisplayAtom),
     registry.mount(recentAtom),
     registry.mount(searchFocusAskedAtom),
+    registry.mount(handAtom),
+    registry.mount(lastToolAtom),
+    registry.mount(nextToolAtom),
+    registry.mount(toolWordsAtom),
+    registry.mount(barPlaceAtom),
+    registry.mount(barPullAtom),
   ];
   let live = true;
   const isLive = () => live;
@@ -232,6 +257,12 @@ export function makeReaderAtoms(
     searchDisplayAtom,
     recentAtom,
     searchFocusAskedAtom,
+    handAtom,
+    lastToolAtom,
+    nextToolAtom,
+    toolWordsAtom,
+    barPlaceAtom,
+    barPullAtom,
     write: (atom, value) => {
       if (live && registry.get(atom) !== value) registry.set(atom, value);
     },

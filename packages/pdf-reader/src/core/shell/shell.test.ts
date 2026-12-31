@@ -68,8 +68,8 @@ function shellWith() {
 
 it("tells a tool when it comes into the hand, and when another tool or an Escape takes it out", () => {
   const { shell, held, send } = shellWith();
-  shell.take(HIGHLIGHT);
-  shell.take(UNDERLINE);
+  shell.takeIfOffered(HIGHLIGHT);
+  shell.takeIfOffered(UNDERLINE);
   expect(shell.state.tool).toBe("on");
   send("escape");
   expect(held).toEqual([
@@ -82,13 +82,13 @@ it("tells a tool when it comes into the hand, and when another tool or an Escape
 
 it("puts down only the tool that its owner names, and a tool that goes", () => {
   const { shell, held, contribute, offer } = shellWith();
-  shell.take(HIGHLIGHT);
+  shell.takeIfOffered(HIGHLIGHT);
   shell.putDownAsked({ extension: "marks", toolIds: ["underline"] });
   shell.putDownAsked({ extension: "other", toolIds: ["highlight"] });
   expect(shell.state.tool).toBe("on");
   shell.putDownAsked({ extension: "marks", toolIds: ["highlight"] });
   expect(shell.state.tool).toBe("off");
-  shell.take(UNDERLINE);
+  shell.takeIfOffered(UNDERLINE);
   contribute(offer("highlight"));
   expect(shell.state.tool).toBe("off");
   expect(held).toEqual(["highlight true", "highlight false", "underline true"]);

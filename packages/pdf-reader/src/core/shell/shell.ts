@@ -7,7 +7,7 @@ import type { PutDownRequest } from "#/core/types.ts";
 
 import { scheduleBrowserTask } from "#/core/internal/scheduler.ts";
 import { step } from "#/core/shell/machine.ts";
-import { eventsOfRemoval } from "#/core/shell/removal.ts";
+import { eventsOfRemoval, isSameTool } from "#/core/shell/removal.ts";
 import { shellAt } from "#/core/shell/state.ts";
 
 interface ShellOptions {
@@ -20,7 +20,6 @@ interface ShellOptions {
 export class Shell implements Disposable {
   readonly #options: ShellOptions;
   readonly #stopRegistry: () => void;
-  #hand: ToolInHand | null = null;
   #cancelForm: (() => void) | null = null;
   #releaseBack: (() => void) | null = null;
 
@@ -42,6 +41,11 @@ export class Shell implements Disposable {
     return registry.get(shellAtom);
   }
 
+  get #hand(): ToolInHand | null {
+    const { registry, handAtom } = this.#options.atoms;
+    return registry.get(handAtom);
+  }
+
   send(event: ShellEvent): boolean {
     const { atoms, dropSelection, stepped } = this.#options;
     const { state, effects } = step(this.state, event);
@@ -57,9 +61,11 @@ export class Shell implements Disposable {
     return true;
   }
 
-  take(tool: ToolInHand): void {
+  takeIfOffered(tool: ToolInHand): boolean {
     if (this.state.tool === "off") this.send({ type: "press-tools" });
-    if (this.state.tool !== "off") this.#give(tool);
+    if (this.state.tool === "off") return false;
+    if (!isSameTool(this.#hand, tool)) this.#give(tool);
+    return true;
   }
 
   putDownAsked({ extension, toolIds }: PutDownRequest): void {
@@ -75,8 +81,9 @@ export class Shell implements Disposable {
   }
 
   #give(tool: ToolInHand | null): void {
+    const { atoms } = this.#options;
     const before = this.#hand;
-    this.#hand = tool;
+    atoms.write(atoms.handAtom, tool);
     if (before) this.#tell(before, false);
     if (tool) this.#tell(tool, true);
   }

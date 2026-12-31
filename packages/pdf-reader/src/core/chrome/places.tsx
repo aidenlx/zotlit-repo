@@ -8,6 +8,7 @@ import { Display } from "./display.tsx";
 import { More } from "./more.tsx";
 import { PageRow } from "./page-panel.tsx";
 import { SearchButton, SearchList, SearchPanel, SearchRow } from "./search.tsx";
+import { ToolBar, ToolRow, ToolsButton } from "./tools.tsx";
 
 import { isSmall, openThings } from "#/core/shell/state.ts";
 
@@ -39,6 +40,13 @@ interface OpenParts {
 /** In the order in which they stand: down the rail, and along the bar to its end. */
 const BUTTONS: readonly ShellButton[] = [
   {
+    id: "tools",
+    Button: ToolsButton,
+    end: "start",
+    stands: ({ contributed }) =>
+      contributed.tools.some(({ value }) => value.length > 0),
+  },
+  {
     id: "search",
     Button: SearchButton,
     end: "end",
@@ -63,6 +71,7 @@ const OPEN: Partial<Record<Thing, OpenParts>> = {
   search: { Row: SearchRow, Beside: SearchPanel },
   results: { Above: SearchList },
   pages: { Row: PageRow },
+  tool: { Row: ToolRow, Over: ToolBar },
 };
 
 export function buttonsAt(place: ShellPlace): readonly ShellButton[] {

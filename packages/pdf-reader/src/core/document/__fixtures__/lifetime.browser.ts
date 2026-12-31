@@ -20,6 +20,7 @@ import {
   testEngine,
   until,
   within,
+  press,
 } from "#test/reader.ts";
 
 export type WaiterEnd = "ready" | "failed" | "disposed" | "reloaded";
@@ -118,6 +119,18 @@ function press(reader: PdfReader, pageIndex: number): void {
       new PointerEvent(type, { bubbles: true, clientX, clientY, button: 0 }),
     );
   }
+}
+
+function resized(element: HTMLElement): Promise<void> {
+  const width = element.clientWidth;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const observer = new ResizeObserver(() => {
+    if (element.clientWidth === width) return;
+    observer.disconnect();
+    resolve();
+  });
+  observer.observe(element);
+  return promise;
 }
 
 async function waitersAt(

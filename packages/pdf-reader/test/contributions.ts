@@ -6,6 +6,7 @@ import type {
   DrawnContributions,
   ReaderAction,
   ReaderContributions,
+  ReaderTool,
 } from "#/core/extensions/contribution.ts";
 import type { Observable, PdfReader } from "#/core/index.ts";
 
@@ -49,6 +50,18 @@ export function cell<T>(first: T): Cell<T> {
     },
   };
 }
+
+export const namedTool = (
+  name: string,
+  options: Pick<ReaderTool, "blocked" | "held">,
+): ReaderTool => ({
+  id: name,
+  icon: "star",
+  name,
+  color: "#ffd400",
+  options: null,
+  ...options,
+});
 
 export const wideFrame = {
   form: cell("wide"),

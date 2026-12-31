@@ -485,7 +485,8 @@ export interface ReaderTool {
   /**
    * True when the user takes the tool, false when it is put down, such as for
    * Escape, for Done or for another tool. The reader puts one tool down before it
-   * gives the next.
+   * gives the next. A tool that takes a press on a page prevents the default of
+   * its `pointerdown`, and the reader then opens nothing for that press.
    */
   held(on: boolean): void | Promise<void>;
 }
