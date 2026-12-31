@@ -31,14 +31,17 @@ export interface IosPage {
   width: number;
   height: number;
   safeAreaInsets: Insets;
+  keyboardHeight: number;
 }
 
 /** iOS names no gesture zone. */
 const IOS_EDGE = 48;
 const IOS_ABOVE_HOME_INDICATOR = 24;
+/** After a turn, the page of an iPhone SE reports no inset under the status bar that iOS draws. */
+const IOS_STATUS_BAR = 20;
 
 export function iosScreen(page: IosPage): SystemScreen {
-  const { visibility, width, height, safeAreaInsets } = page;
+  const { visibility, width, height, safeAreaInsets, keyboardHeight } = page;
   const strips = (
     name: string,
     takesStillFinger: boolean,
@@ -52,12 +55,25 @@ export function iosScreen(page: IosPage): SystemScreen {
         [0, 0, left, height],
       ] as const
     ).map((box) => ({ name, box, takesStillFinger }));
-  const [top, right, bottom, left] = safeAreaInsets;
+  const [top, right, lower, left] = safeAreaInsets;
+  // Obsidian counts the open keyboard in the lower inset, and its keys take a tap.
+  const bottom = Math.max(0, lower - keyboardHeight);
   return {
     front: visibility === "visible" ? OBSIDIAN : "another app",
     box: [0, 0, width, height],
     zones: [
-      ...strips("the safe area that the page reports", true, safeAreaInsets),
+      ...strips("the safe area that the page reports", true, [
+        top,
+        right,
+        bottom,
+        left,
+      ]),
+      ...strips(`the ${IOS_STATUS_BAR} px status bar of iOS`, true, [
+        IOS_STATUS_BAR,
+        0,
+        0,
+        0,
+      ]),
       ...strips(`the ${IOS_EDGE} px edge of iOS`, false, [
         Math.max(IOS_EDGE, top),
         Math.max(IOS_EDGE, right),

@@ -196,7 +196,7 @@ export async function bringObsidianForward(device) {
   else await bringForwardOnIos(device, APP);
 }
 
-const IOS_SCREEN = `(() => { const style = getComputedStyle(document.body); return JSON.stringify({ visibility: document.visibilityState, width: innerWidth, height: innerHeight, safeAreaInsets: ["top", "right", "bottom", "left"].map((edge) => parseFloat(style.getPropertyValue("--safe-area-inset-" + edge)) || 0) }); })()`;
+const IOS_SCREEN = `(() => { const style = getComputedStyle(document.body); const px = (name) => parseFloat(style.getPropertyValue(name)) || 0; return JSON.stringify({ visibility: document.visibilityState, width: innerWidth, height: innerHeight, safeAreaInsets: ["top", "right", "bottom", "left"].map((edge) => px("--safe-area-inset-" + edge)), keyboardHeight: px("--keyboard-height") }); })()`;
 
 export async function readSystemScreen(device, seconds) {
   if (device.platform === "android") return androidScreen(await adb(device, ["shell", ANDROID_SCREEN_COMMAND]));

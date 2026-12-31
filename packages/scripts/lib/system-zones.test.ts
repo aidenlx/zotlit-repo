@@ -53,12 +53,14 @@ const IPAD: IosPage = {
   width: 1180,
   height: 820,
   safeAreaInsets: [32, 0, 25, 0],
+  keyboardHeight: 0,
 };
 const IPHONE_SE: IosPage = {
   visibility: "visible",
   width: 375,
   height: 667,
   safeAreaInsets: [20, 0, 0, 0],
+  keyboardHeight: 0,
 };
 const pixel = androidScreen(pixelOnItsSide(OBSIDIAN_WINDOW));
 
@@ -83,6 +85,15 @@ describe("an input goes to Obsidian or nowhere", () => {
       where: "a tap on the bottom bar of an iPhone SE",
       screen: iosScreen(IPHONE_SE),
       finger: tapAt(62, 631),
+    },
+    {
+      where: "a tap on the return key of an iPhone SE",
+      screen: iosScreen({
+        ...IPHONE_SE,
+        safeAreaInsets: [20, 0, 233, 0],
+        keyboardHeight: 233,
+      }),
+      finger: tapAt(327, 642),
     },
     {
       where: "a tap on the left sidebar button of an iPad",
@@ -140,6 +151,12 @@ describe("an input goes to Obsidian or nowhere", () => {
       screen: iosScreen(IPAD),
       finger: dragOver([500, 772], [500, 300]),
       zone: "the 48 px edge of iOS",
+    },
+    {
+      where: "a tap on the status bar of an iPhone SE after a turn",
+      screen: iosScreen({ ...IPHONE_SE, safeAreaInsets: [0, 0, 0, 0] }),
+      finger: tapAt(188, 5),
+      zone: "status bar of iOS",
     },
     {
       where: "a tap on the home indicator of an iPad",

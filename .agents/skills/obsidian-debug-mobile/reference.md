@@ -84,7 +84,7 @@ So `live.mjs` reads the system before each input. When it refuses, it throws, an
 | | Obsidian is in front when | A tap or a long press keeps out of | A drag begins and ends outside |
 | --- | --- | --- | --- |
 | Android | the window with the focus belongs to it (`dumpsys window`) | the status bar and the navigation bar | these, and the gesture zones that Android names: on the Pixel 7a 30 px at the left and right, 32 px at the lower edge |
-| iOS, iPadOS | `document.visibilityState` is `visible` | the safe area of the page | 48 px from each edge, and 24 px above the home indicator. iOS names no zone |
+| iOS, iPadOS | `document.visibilityState` is `visible` | the safe area of the page, and its upper 20 px: after a turn, an iPhone SE draws the status bar and its page reports no inset | 48 px from each edge, and 24 px above the home indicator. iOS names no zone |
 
 - **A native part gives the page no touch:** a bar or a menu of the native interface, a key, a handle of a text selection. Tap it by its name, because a point there throws `STOP`.
 - A drag to scroll starts in the middle of the content, not near its lower end.
