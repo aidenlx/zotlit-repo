@@ -45,7 +45,7 @@ export function busyReason(
   limit = BUSY_LOAD_LIMIT,
 ): string | undefined {
   if (loadAverage < limit) return undefined;
-  return `the machine is busy: the 1-minute load average is ${loadAverage.toFixed(1)}, at or above ${limit}, so a start-up time would measure the other work. Nothing was measured; run again when the machine is idle.`;
+  return `the machine is busy: the 1-minute load average is ${loadAverage.toFixed(1)}, at or above ${limit}, so a time would measure the other work. Nothing was measured; run again when the machine is idle.`;
 }
 
 export function pluginStartupMs(

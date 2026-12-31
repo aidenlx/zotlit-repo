@@ -39,4 +39,6 @@ For a lesson walkthrough, capture, recording, or recut, use the [docs-walk guide
 
 ## Host measurements
 
+`mise run reader-bench -- --help` measures ZotLit Reader on a phone, an iPad or this Mac.
+
 `pnpm --filter @zotlit/e2e measure:query` measures the query planner in the Obsidian of the host.

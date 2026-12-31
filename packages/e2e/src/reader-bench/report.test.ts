@@ -1,0 +1,100 @@
+import { expect, it } from "vitest";
+
+import type { StoredCell } from "./baseline.ts";
+import { boundsOf } from "./baseline.ts";
+import { budgetLine, floorReport, reportOf } from "./report.ts";
+import type { Visit } from "./verdict.ts";
+import { judge } from "./verdict.ts";
+
+const base = { commit: "new", digest: "new reader" };
+const stored = (count: number, digest: string): StoredCell => ({
+  commit: "old",
+  digest,
+  budgets: {},
+  runs: Array.from({ length: count }, () => ({
+    measured: "2026-12-31",
+    visits: [],
+  })),
+});
+
+it.each([
+  ["without a stored run", undefined, "not judged: no stored run"],
+  ["with one stored run", stored(1, "new reader"), "not judged: 1 stored run"],
+  [
+    "with the runs of an older reader",
+    stored(3, "old reader"),
+    "the baseline is of old, the reader changed since: store a new one",
+  ],
+  ["with three runs", stored(3, "new reader"), "Budget from 3 stored runs"],
+])("says what the budget rests on %s", (_, cell, line) => {
+  expect(budgetLine(cell, base)).toContain(line);
+});
+
+it.each([
+  [2, "| 2 | not known |"],
+  [3, "| 3 | 2 ms (2 to 2) |"],
+])("gives a floor from %i stored runs as %s", (count, floor) => {
+  const samples = { scrollGapDown: [17, 17, 17, 17] };
+  const run = {
+    measured: "2026-12-31",
+    visits: (["base", "new", "new", "base"] as const).map((side) => ({
+      side,
+      samples,
+    })),
+  };
+  const report = floorReport({
+    device: "ipad",
+    model: "iPad",
+    os: "27",
+    webView: "27",
+    loopMs: 100,
+    cells: {
+      "scroll/text/0": {
+        ...stored(0, "reader"),
+        runs: Array.from({ length: count }, () => run),
+      },
+    },
+  });
+  expect(report).toContain(floor);
+});
+
+it("names a metric that can lose half of its value in a pass with one stored run", () => {
+  const visits = (["base", "new", "new", "base"] as const).map(
+    (side): Visit => ({
+      side,
+      samples: { scrollGapDown: [17, 17, 40, 40] },
+      load: [2, 3],
+      loopMs: [100, 100],
+      lost: 0,
+      gestures: 4,
+      reloaded: false,
+    }),
+  );
+  const kept: StoredCell = {
+    ...stored(0, "new reader"),
+    runs: [{ measured: "2026-12-31", visits }],
+  };
+  const version = { model: "iPad", os: "27", webView: "27" };
+  const result = { cell: "scroll/text/0", visits };
+  const report = reportOf(
+    {
+      device: "ipad",
+      version,
+      base,
+      fresh: "new",
+      date: "2026-12-31",
+      stored: {
+        device: "ipad",
+        ...version,
+        loopMs: 100,
+        cells: { [result.cell]: kept },
+      },
+    },
+    [result],
+    [judge(result, boundsOf(kept))],
+  );
+  expect(report).toContain("scroll/text/0: pass");
+  expect(report).toMatch(
+    /\*\*Blind in this run:.* scroll down: median frame gap \(fails from 46 ms\)/,
+  );
+});

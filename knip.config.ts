@@ -170,6 +170,7 @@ const config = {
       entry: [
         "src/*.e2e.ts",
         "src/query-measure.ts",
+        "src/reader-bench/session.ts",
         "src/walk/cli.ts",
         "src/walk/host.ts",
         "src/docs-walks/*.walk.ts",
