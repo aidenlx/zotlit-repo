@@ -612,12 +612,31 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         fromMenu.detach();
         app.workspace.setActiveLeaf(noteLeaf, { focus: true });
 
-        const link = await scrolledTo("the link to page 3", () =>
-          preview.querySelector<HTMLElement>(
-            '.internal-link[data-href="excerpt-rendering.pdf#page=3"]',
-          ),
+        const linktext = "excerpt-rendering.pdf#page=3";
+        // Obsidian draws the note again when its tab is shown and restores the view's saved scroll, so a DOM scroll at this moment is lost and the link can leave the document.
+        noteLeaf.setEphemeralState({
+          scroll: app.metadataCache
+            .getCache(note)!
+            .links!.find((found) => found.link === linktext)!.position.start
+            .line,
+        });
+        const { renderer } = (
+          noteLeaf.view as import("obsidian").MarkdownView & {
+            previewMode: {
+              renderer: { rendered: unknown[] | null; renderedWidth: number };
+            };
+          }
+        ).previewMode;
+        const link = await page.until(
+          "the link to page 3 in the drawn note",
+          () =>
+            renderer.rendered === null &&
+            renderer.renderedWidth === preview.offsetWidth &&
+            preview.querySelector<HTMLElement>(
+              `.internal-link[data-href="${linktext}"]`,
+            ),
+          10000,
         );
-        link.scrollIntoView({ block: "center", behavior: "instant" });
         const box = link.getBoundingClientRect();
         cleanup.defer(() => {
           (
@@ -634,7 +653,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           source: "preview",
           hoverParent: noteLeaf.view,
           targetEl: link,
-          linktext: "excerpt-rendering.pdf#page=3",
+          linktext,
           sourcePath: note,
         });
         const popover = await page
