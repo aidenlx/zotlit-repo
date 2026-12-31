@@ -16,6 +16,7 @@
     "dist/oxfmt.base.d.ts",
     "dist/oxlint-ast.d.ts",
     "dist/oxlint-configs.d.ts",
+    "dist/oxlint-host-classes.d.ts",
     "dist/oxlint-test-rules.d.ts",
     "dist/oxlint.base.d.ts",
     "dist/restrict-imports.d.ts",
@@ -109,6 +110,10 @@
       "./oxlint-configs": {
         "types": "./dist/oxlint-configs.d.ts",
         "default": "./dist/oxlint-configs.js"
+      },
+      "./oxlint-host-classes": {
+        "types": "./dist/oxlint-host-classes.d.ts",
+        "default": "./dist/oxlint-host-classes.js"
       },
       "./oxlint-test-rules": {
         "types": "./dist/oxlint-test-rules.d.ts",
