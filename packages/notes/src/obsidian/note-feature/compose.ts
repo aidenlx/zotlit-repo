@@ -77,11 +77,9 @@ interface ComposeRefusal {
 interface PreparedComposition {
   readonly outcome: "prepared";
   readonly prepared: PreparedManagedFrontmatter;
-  readonly body: string;
 }
 
 export function prepareLiteratureNote(
-  deps: ComposeNoteDeps,
   input: Pick<ComposeNoteInput, "context" | "document" | "now">,
 ): PreparedComposition | ComposeRefusal {
   const result = prepareManagedFrontmatter(
@@ -99,19 +97,19 @@ export function prepareLiteratureNote(
         keys: result.evaluation.keys,
       },
     };
-  const body = input.document
-    ? input.document.renderForCreate(input.context)
-    : deps.template.render("note", input.context);
-  return { outcome: "prepared", prepared: result.prepared, body };
+  return { outcome: "prepared", prepared: result.prepared };
 }
 
 export function composeLiteratureNote(
   deps: ComposeNoteDeps,
   input: ComposeNoteInput,
 ): ComposedNote | ComposeRefusal {
-  const base = prepareLiteratureNote(deps, input);
+  const base = prepareLiteratureNote(input);
   if (base.outcome === "refused") return base;
-  const { prepared, body } = base;
+  const { prepared } = base;
+  const body = input.document
+    ? input.document.renderForCreate(input.context)
+    : deps.template.render("note", input.context);
   const frontmatter: Record<string, unknown> = {};
   applyComposedFrontmatter(deps, frontmatter, {
     context: input.context,
