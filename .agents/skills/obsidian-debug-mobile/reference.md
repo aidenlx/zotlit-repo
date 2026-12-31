@@ -60,10 +60,20 @@ await phone.shot(".scratch/card.png");
 - **Soft keyboard (Android):** `type()` taps the keys of the open keyboard, so the text goes through the input method, as for a person. It reads the keys by their names with `uiautomator`, about 3 s for the letters and 3 s more for the signs, one time for each size of the screen. Give `gap` to type slowly. The first Back closes the keyboard, the next one goes to Obsidian.
 - **Above the keyboard:** the window keeps its height under the keyboard, so `elementFromPoint()` and `checkVisibility()` find elements that nobody sees. `boxes()` gives the part above the keyboard in `seen`. It does not know a cover, such as the floating header of a view or a native notice: look at a screenshot too.
 - `touch()` is the base of `tap` and `drag`: each finger is a list of `[ms, x, y]`. On Android, more than one finger needs the full screen, not a smaller `size()`.
-- An iPad window reaches the asked size within some 12 pixels: read `phone.screen()`. Below 600 pixels, Obsidian treats it as a phone.
+- An iPad window reaches the asked width within some 12 pixels. A height well under the full one comes out shorter, and never under 486 ([Windows of iPadOS](#windows-of-ipados)): read `phone.screen()`. Below 600 pixels, Obsidian treats it as a phone.
 - `phone.device` goes to `adb()` or `pymobiledevice3()` of `phone.mjs` for all that has no call here.
 
-Seen on an iPad 10 (iPadOS 27.3) on 2026-12-24: the touchscreen of iOS counts from the corner of the upright device, a screenshot follows the direction of the screen, and `window.orientation` tells the direction. `live.mjs` converts the points. iPadOS keeps a window in the middle and at the top while its lower right corner is dragged, and a page does not know the place of its window.
+Seen on an iPad 10 (iPadOS 27.3) on 2026-12-24: the touchscreen of iOS counts from the corner of the upright device, a screenshot follows the direction of the screen, and `window.orientation` tells the direction. `live.mjs` converts the points.
+
+### Windows of iPadOS
+
+Measured on an iPad 10 (iPadOS 27.3) on 2026-12-31, with drags of the lower right corner from the full screen.
+
+- **Place:** the window stays in the middle. A height well under the full one lifts it off the top: in landscape, `size(700, 440)` gave 701 by 486 at 110 points from the top, and in portrait, `size(820, 600)` gave 820 by 486 at 300 points. `size(700, 700)` stayed at the top.
+- **No page knows its place:** `screenX`, `screenY` and `outerWidth` say the same in each place. While the window is smaller than the screen, `live.mjs` paints a mark in the page for each touch and finds it in a screenshot, which it writes to no file. This takes less than a second. With no mark on the screen, it touches nothing.
+- **Each direction keeps its own size:** a window that is small in landscape stays so when portrait has the full screen. A drag that fills one direction fills both. The end of a hold puts back each direction that `size()` changed.
+- **Soft keyboard:** it can cover the corner, and a drag there types. `size()` closes it first.
+- **The three buttons of the window are out of bounds.** Their first tap makes them large for some seconds, and no script can tell if they still are. A second tap there closed or minimized Obsidian and left the Home Screen. Use `phone.size()`, and touch nothing outside the page of Obsidian.
 
 ## Leaves and taps
 

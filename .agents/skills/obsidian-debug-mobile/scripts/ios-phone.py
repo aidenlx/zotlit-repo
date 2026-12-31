@@ -24,6 +24,7 @@ from pymobiledevice3.services.house_arrest import DOCUMENTS_ROOT, HouseArrestSer
 TOUCH_RANGE = 65535
 HIGHLIGHT_CONTRAST = 24
 HIGHLIGHT_SECONDS = 0.4
+COLOR_DISTANCE = 40
 CELL_PIXELS = 6
 MOST_REPEATS = 3
 # Each element takes about 80 ms, and a page of a PDF has some hundred.
@@ -108,8 +109,16 @@ async def box_of(inspector, shot, identifier: bytes):
 
 def largest_change(plain, marked):
     """A blinking caret and the clock change too, so only the largest change counts."""
-    change = ImageChops.difference(plain, marked).convert("L").point(lambda v: 255 if v > HIGHLIGHT_CONTRAST else 0)
-    small = change.resize((change.width // CELL_PIXELS, change.height // CELL_PIXELS), Image.Resampling.BOX).point(lambda v: 255 if v else 0)
+    return largest_area(ImageChops.difference(plain, marked).convert("L").point(lambda v: 255 if v > HIGHLIGHT_CONTRAST else 0))
+
+
+def box_of_color(image, color):
+    near = [channel.point(lambda v, want=want: 255 if abs(v - want) <= COLOR_DISTANCE else 0) for channel, want in zip(image.split(), color)]
+    return largest_area(ImageChops.darker(ImageChops.darker(near[0], near[1]), near[2]))
+
+
+def largest_area(mask):
+    small = mask.resize((mask.width // CELL_PIXELS, mask.height // CELL_PIXELS), Image.Resampling.BOX).point(lambda v: 255 if v else 0)
     pixels = small.load()
     best = None
     for y in range(small.height):
@@ -297,6 +306,10 @@ class Phone:
             case "shot":
                 with open(job["path"], "wb") as file:
                     return file.write(await (await self.shot()).get_screenshot())
+            case "find-color":
+                image = Image.open(io.BytesIO(await (await self.shot()).get_screenshot())).convert("RGB")
+                box = box_of_color(image, job["color"])
+                return box and [edge / image.size[index % 2] for index, edge in enumerate(box)]
             case "turn":
                 return await turn(await self.rsd(), job["steps"])
             case "push":

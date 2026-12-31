@@ -127,6 +127,7 @@
     "./desktop-paint": "./lib/desktop-paint.ts",
     "./desktop-slot": "./lib/desktop-slot.ts",
     "./host-obsidian": "./lib/host-obsidian.ts",
+    "./ipad-window": "./lib/ipad-window.ts",
     "./device-slot": "./lib/device-slot.ts",
     "./kept-builds": "./lib/kept-builds.ts",
     "./slot-run": "./lib/slot-run.ts",
