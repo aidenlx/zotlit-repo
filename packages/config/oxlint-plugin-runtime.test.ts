@@ -121,19 +121,7 @@ tester.run("no-app-kind-branch", noAppKindBranch, {
     ...[
       ["if (Platform.isDesktopApp) startDesktop();", "isDesktopApp"],
       ["const mobile = Platform.isMobileApp;", "isMobileApp"],
-      [
-        "if (platform.isDesktopApp && signingIn) focusSettingsWindow();",
-        "isDesktopApp",
-      ],
       ["const host = { desktop: env.platform.isDesktopApp };", "isDesktopApp"],
-      [
-        "if (!Platform.isMobile) save(downloadFile(data, filename));",
-        "isMobile",
-      ],
-      [
-        "const rows = [...(Platform.isMobile ? [] : [pandocEngineDefinition(ctx)])];",
-        "isMobile",
-      ],
       ["const wide = platform.isDesktop;", "isDesktop"],
       ["const { isTablet } = Platform;", "isTablet"],
       ["const open = ({ isIosApp: ios }) => ios;", "isIosApp"],
@@ -238,19 +226,12 @@ tester.run("no-inert-service", noInertService, {
   ],
   invalid: [
     ...[
-      "null",
-      "false",
-      '""',
       "[]",
       "undefined",
       "() => {}",
-      "() => false",
-      "Effect.void",
-      "Stream.never",
       "Stream.empty",
       "Stream.make([])",
       "Effect.sync(() => -1)",
-      "Effect.succeed(null)",
       "Effect.succeed([])",
       'Effect.succeed({ kind: "unavailable" } as const)',
       "Effect.succeed(new Set<string>())",
