@@ -369,13 +369,18 @@ export const layerCitekeyReading = Layer.effectDiscard(
     };
 
     const parser = yield* CitationParse;
-    const pending = new Map<
-      string,
-      {
-        input: ElementInput;
-        entry: ReturnType<typeof Promise.withResolvers<ElementCitation[]>>;
-      }
-    >();
+    interface PendingElement {
+      input: ElementInput;
+      entry: ReturnType<typeof Promise.withResolvers<ElementCitation[]>>;
+    }
+    const pending = new Map<string, PendingElement>();
+    const send = (batch: PendingElement[]) => {
+      const finish = (groups: ElementCitation[][]) =>
+        batch.forEach(({ entry }, i) => entry.resolve(groups[i] ?? []));
+      void bridge
+        .runPromise(parser.parseElements(batch.map(({ input }) => input)))
+        .then(finish, () => finish([]));
+    };
     const parseElement = (input: ElementInput) => {
       const text = JSON.stringify(input);
       const known = pending.get(text);
@@ -386,18 +391,16 @@ export const layerCitekeyReading = Layer.effectDiscard(
         queueMicrotask(() => {
           const batch = [...pending.values()];
           pending.clear();
-          const finish = (groups: ElementCitation[][]) =>
-            batch.forEach(({ entry }, i) => entry.resolve(groups[i] ?? []));
-          void bridge
-            .runPromise(parser.parseElements(batch.map(({ input }) => input)))
-            .then(finish, () => finish([]));
+          const firstScreen = 24;
+          send(batch.slice(0, firstScreen));
+          if (batch.length > firstScreen) send(batch.slice(firstScreen));
         });
       return request.promise;
     };
-    const process = async (
+    const process = (
       el: HTMLElement,
       ctx: MarkdownPostProcessorContext,
-    ): Promise<void> => {
+    ): void | Promise<void> => {
       if (isDraftMarkdown(el)) return;
       if (active !== true) return;
       if (!el.textContent?.includes("@")) return;
@@ -411,9 +414,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
       };
       ctx.addChild(child);
       const info = ctx.getSectionInfo(el);
-      await Promise.resolve();
-      if (discarded || !active) return;
-      let current = run(citationText.peek(ctx.sourcePath));
+      const current = run(citationText.peek(ctx.sourcePath));
       const record = current?.value.placement;
       const exact = record && record.text === info?.text ? record : undefined;
       const range =
@@ -427,42 +428,47 @@ export const layerCitekeyReading = Layer.effectDiscard(
         info && range && range.to > range.from
           ? info.text.slice(range.from, range.to)
           : undefined;
-      let citations =
-        source && range && exact ? plainSection(el, range, exact) : undefined;
-      if (!citations) {
-        const section = renderedSection(el, source, record?.escapes);
-        if (!section.input.markdown.includes("@")) return;
-        const groups = await parseElement(section.input);
-        if (discarded || !active) return;
-        current = run(citationText.peek(ctx.sourcePath));
-        citations = section.place(groups);
-      }
-      if (citations.length === 0) return;
-      let rewrite: Effect.Effect<void> = Effect.void;
-      const lookup = run(citationLookup.observe(() => run(rewrite)));
-      child.onunload = () => lookup[Symbol.dispose]();
-      const held: HeldSection = {
-        citations,
-        rebuilt: source === undefined,
-        lookup,
-        placed: [],
-      };
-      rewrite = Effect.gen(function* () {
-        if (active !== true) return;
-        const text = yield* citationText.peek(ctx.sourcePath);
-        show(el, ctx, { ...held, text });
-      });
-      lookup.set({
-        citekeys: [
-          ...new Set(
-            citations.flatMap((citation) =>
-              citation.keys.map(({ citekey }) => citekey),
+      const place = (
+        citations: readonly SectionCitation[],
+        text: Held<DocumentCitations> | null,
+      ) => {
+        if (citations.length === 0) return;
+        let rewrite: Effect.Effect<void> = Effect.void;
+        const lookup = run(citationLookup.observe(() => run(rewrite)));
+        child.onunload = () => lookup[Symbol.dispose]();
+        const held: HeldSection = {
+          citations,
+          rebuilt: source === undefined,
+          lookup,
+          placed: [],
+        };
+        rewrite = Effect.gen(function* () {
+          if (active !== true) return;
+          const text = yield* citationText.peek(ctx.sourcePath);
+          show(el, ctx, { ...held, text });
+        });
+        lookup.set({
+          citekeys: [
+            ...new Set(
+              citations.flatMap((citation) =>
+                citation.keys.map(({ citekey }) => citekey),
+              ),
             ),
-          ),
-        ],
+          ],
+        });
+        sections.hold(el, ctx, rewrite);
+        show(el, ctx, { ...held, range, text });
+      };
+      const direct =
+        source && range && exact ? plainSection(el, range, exact) : undefined;
+      if (direct) return place(direct, current);
+
+      const section = renderedSection(el, source, record?.escapes);
+      if (!section.input.markdown.includes("@")) return;
+      return parseElement(section.input).then((groups) => {
+        if (discarded || !active) return;
+        place(section.place(groups), run(citationText.peek(ctx.sourcePath)));
       });
-      sections.hold(el, ctx, rewrite);
-      show(el, ctx, { ...held, range, text: current });
     };
 
     host.registerMarkdownPostProcessor((el, ctx) => process(el, ctx));

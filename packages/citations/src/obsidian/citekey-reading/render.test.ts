@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { lookupForWorks } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
-import { replaceCitations, renderedSection } from "./render.ts";
+import { plainSection, replaceCitations, renderedSection } from "./render.ts";
 
 import { rendered } from "#__fixtures__/citation-text.ts";
 import {
@@ -17,6 +17,7 @@ import {
   citationContent,
   citationElement,
 } from "#obsidian/citation-text/present.ts";
+import { readingSource } from "#obsidian/citation-text/reading-source.ts";
 
 const unread = {
   lookup: lookupForWorks(new Map()),
@@ -251,4 +252,14 @@ it("replaces one citation across different parents", () => {
     () => replacement,
   );
   expect(root.contains(replacement)).toBe(true);
+});
+
+it("keeps direct citation offsets when Obsidian retains a trailing space", () => {
+  const source = "  See [@a] \n\n";
+  const root = section("<p>  See [@a] </p>");
+  const record = readingSource(source, scanNote(source).citations);
+  const direct = plainSection(root, record.range(0, 0), record);
+  expect(direct?.map(({ from, to }) => [from.offset, to.offset])).toEqual([
+    [6, 10],
+  ]);
 });

@@ -423,11 +423,21 @@ describe("CitekeyReading", () => {
     }),
   );
 
+  it.effect("formats a plain paragraph before the post-processor returns", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ body: "Later [@alpha]" });
+      const el = section("<p>Later [@alpha]</p>");
+      const result = h.postProcessor(el, h.ctx);
+      expect(h.renders.in(el)).toEqual([rendered(`«[@${ALPHA_KEY}]»`).content]);
+      expect(result).toBeUndefined();
+    }),
+  );
+
   it.effect("drops a section unloaded while parsing", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ body: "Later [@alpha]" });
       const el = section("<p>Later [@alpha]</p>");
-      const pending = h.postProcessor(el, h.ctx);
+      const pending = h.postProcessor(el, h.sectionCtx(null));
       h.unloadSections();
       yield* Effect.promise(async () => {
         await pending;

@@ -51,7 +51,7 @@ export function plainSection(
     part.nextSibling ||
     root.childNodes.length !== 1 ||
     part.parentElement?.tagName !== "P" ||
-    part.nodeValue !== source.trimEnd() ||
+    part.nodeValue?.trimEnd() !== source.trimEnd() ||
     root.closest(excluded)
   )
     return;
