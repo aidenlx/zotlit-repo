@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { it as effectIt } from "@effect/vitest";
 import {
   Cause,
@@ -94,6 +93,8 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+
+import { stubEveryStyleStandalone } from "./__fixtures__/style-parser.ts";
 
 import { defaults } from "#obsidian/settings/schema.ts";
 
@@ -397,6 +398,7 @@ afterEach(async () => {
 });
 
 beforeAll(async () => {
+  stubEveryStyleStandalone();
   dataDir = await mkdtemp(join(tmpdir(), "zotlit-export-styles-"));
   await mkdir(join(dataDir, "styles"));
   await Promise.all(
@@ -405,7 +407,10 @@ beforeAll(async () => {
     ),
   );
 });
-afterAll(() => rm(dataDir, { recursive: true, force: true }));
+afterAll(async () => {
+  vi.unstubAllGlobals();
+  await rm(dataDir, { recursive: true, force: true });
+});
 
 beforeEach(() => {
   Modal.instances.length = 0;

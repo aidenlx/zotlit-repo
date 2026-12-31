@@ -1,4 +1,5 @@
 import { Context, Effect, FileSystem, Layer, Option, Stream } from "effect";
+import { vi } from "vitest";
 
 import { Account } from "@zotlit/account/core/account.ts";
 import { AccountState } from "@zotlit/account/core/state.ts";
@@ -159,6 +160,23 @@ export const unimplementedTabServices = Layer.mergeAll(
     stubService<FileSystem.FileSystem>("FileSystem", {}),
   ),
 );
+
+const inertElement: () => unknown = new Proxy(() => {}, {
+  get: () => inertElement,
+  set: () => true,
+  apply: () => inertElement,
+});
+
+export function stubInertElementFactories(): () => void {
+  for (const name of [
+    "createFragment",
+    "createEl",
+    "createDiv",
+    "createSpan",
+  ] as const)
+    vi.stubGlobal(name, () => inertElement);
+  return () => vi.unstubAllGlobals();
+}
 
 export const { scopedSettingTab, rebuildingSettingTab, testSettingTab } =
   settingTabHarness(unimplementedTabServices);

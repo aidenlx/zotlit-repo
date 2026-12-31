@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { Context, Effect, Stream } from "effect";
 import type {
   App,
@@ -6,7 +5,7 @@ import type {
   SettingTab,
   SettingsModal,
 } from "obsidian";
-import { expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
@@ -24,13 +23,19 @@ import {
 } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import { profileRowServices, testSettingTab } from "./__fixtures__.ts";
+import {
+  profileRowServices,
+  stubInertElementFactories,
+  testSettingTab,
+} from "./__fixtures__.ts";
 
 import { features } from "#features.ts";
 import { host } from "#host.ts";
 import { mobileFeatures } from "#mobile/features.ts";
 import { mobileHost } from "#mobile/host.ts";
 import { defaults } from "#obsidian/settings/schema.ts";
+
+beforeAll(stubInertElementFactories);
 
 function ctx(): SettingTabContext {
   return stubService<SettingTabContext>("SettingTabContext", {
@@ -148,8 +153,12 @@ function realTree(c: SettingTabContext): SettingDefinitionItem[] {
 let visited = 0;
 
 it("every setting definition carries an id unique among its siblings", () => {
-  check("root", realTree(ctx()));
+  const tree = realTree(ctx());
+  check("root", tree);
   expect(visited).toBeGreaterThan(100);
+  expect(outline(tree).filter((id) => id.includes("settings_failed"))).toEqual(
+    [],
+  );
 });
 
 function outline(items: readonly SettingDefinitionItem[], depth = 0): string[] {

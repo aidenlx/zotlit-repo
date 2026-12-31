@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { onTestFinished } from "vitest";

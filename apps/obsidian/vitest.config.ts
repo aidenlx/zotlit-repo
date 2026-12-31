@@ -11,11 +11,6 @@ import { acceptedBinaries } from "./scripts/accepted-binaries.ts";
 
 const packageRoot = import.meta.dirname;
 
-const HAPPY_DOM_NATIVE_RESPONSE_FILES = [
-  "src/services/citations/document-citation-set.integration.test.ts",
-  "src/mobile/host.query-block.test.ts",
-];
-
 export default defineConfig(
   { packageRoot },
   {
@@ -76,23 +71,7 @@ export default defineConfig(
     test: {
       environment: "node",
       clearMocks: true,
-      projects: [
-        {
-          extends: true,
-          test: {
-            include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
-            exclude: HAPPY_DOM_NATIVE_RESPONSE_FILES,
-          },
-        },
-        {
-          extends: true,
-          test: {
-            name: "happy-dom-native-response",
-            include: HAPPY_DOM_NATIVE_RESPONSE_FILES,
-            environment: "./vitest.env.happy-dom-native-response.ts",
-          },
-        },
-      ],
+      include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
     },
   },
 );

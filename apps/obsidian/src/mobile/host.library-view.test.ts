@@ -1,8 +1,7 @@
-// @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Layer, Option, Stream } from "effect";
 import type { App, Workspace as ObsidianWorkspace } from "obsidian";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 
 import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
@@ -43,6 +42,11 @@ import { MobileOpens } from "./open-attachment.ts";
 import { makeOpens } from "./open-progress.ts";
 import { mobileStandIns } from "./stand-ins.ts";
 
+import { stubBrowserWindow } from "#__fixtures__/browser-window.ts";
+
+beforeEach(() => {
+  stubBrowserWindow();
+});
 afterEach(() => {
   vi.unstubAllGlobals();
 });
