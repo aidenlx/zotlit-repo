@@ -98,9 +98,8 @@ export function editorFixtureLayer(options: EditorFixtureOptions) {
       reportBlockedGesture: (key) =>
         Effect.sync(() => options.capabilityGestures.reportBlockedGesture(key)),
       tellClosedEdit: options.capabilityGestures.tellClosedEdit,
-      showEditingCapability: Effect.sync(() =>
-        options.capabilityGestures.allowEditing(),
-      ),
+      showEditingCapability: (key = "") =>
+        Effect.sync(() => options.capabilityGestures.allowEditing(key)),
     }),
   );
   const layer = layerPdfAnnotationEditor({

@@ -1,6 +1,6 @@
 import type { WebApiAccess } from "#core/attachment-file/zotero-storage.ts";
 import type {} from "#core/database/settings.ts";
-import type { EditAccess } from "#core/library-source/access.ts";
+import type { AskedLibrary, EditAccess } from "#core/library-source/access.ts";
 import type { Redacted } from "effect";
 import {
   Cause,
@@ -1329,6 +1329,7 @@ const makeLibrarySource = (
 
     const askAccess = Effect.fn("LibrarySource.askAccess")(function* (
       answered: (access: SettledAccess) => Effect.Effect<void>,
+      asked: AskedLibrary | null = null,
     ) {
       const source = yield* keySource;
       const zotero = source.kind === "account" ? source.zotero : null;
@@ -1349,7 +1350,7 @@ const makeLibrarySource = (
           const now = yield* access.current;
           if (answer !== null || now.kind === "blocked") yield* tell(now);
           if (answer === null || now.kind !== "known") return "wait";
-          const given = editingGiven(now.access);
+          const given = editingGiven(now.access, asked);
           return given === "all" ||
             (given === "some" && !Equal.equals(now, before))
             ? "done"

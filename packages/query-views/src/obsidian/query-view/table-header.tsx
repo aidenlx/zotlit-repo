@@ -9,6 +9,7 @@ import { useEffect, useRef } from "react";
 
 import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { useIsPhone } from "@zotlit/obsidian-kit/phone-store.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { pointerDrag } from "@zotlit/obsidian-kit/pointer-drag.ts";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
@@ -237,6 +238,7 @@ export function TableHeader({
       labelOf: (named) => named,
       typeOf: (name) => literatureNotes.propertyType(name),
     }).some((option) => option.path === path);
+  const isPhone = useIsPhone();
   const editor = useRef<ColumnPropertyHandle>(null);
   const drag = useRef<AbortController | null>(null);
   useEffect(() => () => drag.current?.abort(), []);
@@ -491,7 +493,7 @@ export function TableHeader({
               defaults[
                 defaultColumnWidth(property.path, {
                   at,
-                  phone: Platform.isPhone,
+                  phone: isPhone,
                 })
               ],
               SIZED(),

@@ -235,7 +235,7 @@ export interface MarkGestures extends Pick<
   revealAnnotation: ((annotationKey: string) => void) | null;
   reportBlockedGesture: () => void;
   blockedPress: (block: CardBlock) => void;
-  allowEditing: () => void;
+  allowEditing: (annotationKey: string) => void;
 }
 
 export interface MarkSelectionDeps {
@@ -1168,7 +1168,7 @@ export class MarkSelection implements Disposable {
   #decisionActions({ annotation, unsent }: SelectedRowInput): ConflictActions {
     const { annotations, app, bridge, gestures } = this.#deps;
     return {
-      allowEditing: () => gestures.allowEditing(),
+      allowEditing: () => gestures.allowEditing(annotation.key),
       applyAgain: () => this.#write(annotations.retryWrite(annotation.key)),
       keepBoth: () => this.#write(annotations.keepBothComments(annotation.key)),
       discardConflict: () =>
@@ -1191,7 +1191,7 @@ export class MarkSelection implements Disposable {
     return {
       save: () =>
         this.#write(annotations.submitTextField("comment", annotation.key)),
-      allowEditing: () => gestures.allowEditing(),
+      allowEditing: () => gestures.allowEditing(annotation.key),
       discard,
       applyAgain: () =>
         this.#write(annotations.retryTextDraft("comment", annotation.key)),
@@ -1204,7 +1204,7 @@ export class MarkSelection implements Disposable {
     const { annotations, gestures } = this.#deps;
     return {
       save: () => this.#write(annotations.submitTags(annotation.key)),
-      allowEditing: () => gestures.allowEditing(),
+      allowEditing: () => gestures.allowEditing(annotation.key),
       discard: () =>
         this.#deps.bridge.runSync(annotations.discardTagDraft(annotation.key)),
     };

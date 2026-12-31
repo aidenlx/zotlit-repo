@@ -614,13 +614,14 @@ const classifyActions = Effect.fnUntraced(function* (
     profile,
     profilesEnabled,
   }: {
-    controls: Pick<BatchClassifyControls, "onProgress">;
+    controls: Pick<BatchClassifyControls, "onProgress" | "onReading">;
     createMissing: boolean;
     profile?: ProfileSelector;
     profilesEnabled: boolean;
   },
 ) {
   const noteIndex = yield* NoteIndex;
+  yield* noteIndex.settle(controls.onReading);
   const profiles = yield* Profile;
   return yield* Effect.scoped(
     Effect.gen(function* () {

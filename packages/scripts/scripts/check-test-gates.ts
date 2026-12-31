@@ -1,15 +1,27 @@
 #!/usr/bin/env node
+import type { TestUse, VitestProject } from "#simulated-dom";
 import type { CollectionConfig } from "#test-gates";
-import type { VitestProject } from "#test-policy";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { loadConfigFromFile as viteLoadConfigFromFile } from "vite";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import { regex } from "@zotlit/config/regex";
 
+import {
+  countTestUse,
+  lowerSimulatedDomBaseline,
+  readSimulatedDomBaseline,
+  SIMULATED_DOM_BASELINE,
+  simulatedDomCounts,
+  simulatedDomErrors,
+  testEnvironment,
+  writeSimulatedDomBaseline,
+} from "#simulated-dom";
 import {
   matchesCollection,
   matchesNodeTest,
@@ -17,6 +29,14 @@ import {
 } from "#test-gates";
 import { checkTestPolicy } from "#test-policy";
 
+const { lowerBaseline } = await yargs(hideBin(process.argv))
+  .option("lower-baseline", {
+    type: "boolean",
+    default: false,
+    describe: `Lower the numbers of ${SIMULATED_DOM_BASELINE} to the present ones`,
+  })
+  .strict()
+  .parse();
 const root = resolve(import.meta.dirname, "../../..");
 const gitFiles = execFileSync(
   "git",
@@ -141,7 +161,6 @@ async function collectVitest(cwd: string, args: string[]) {
         extensions.map((extension) => `${name}.config.${extension}`),
       )
       .find((file) => existsSync(join(cwd, file)));
-  const configPath = relative(root, selected ? resolve(cwd, selected) : cwd);
   const previous = process.cwd();
   let config: CollectionConfig;
   try {
@@ -208,17 +227,15 @@ async function collectVitest(cwd: string, args: string[]) {
       );
   }
   function collect(project: CollectionConfig, cwd: string) {
-    vitestProjects.push({
-      config: configPath,
-      name: project.test?.name,
-      environment: project.test?.environment,
-    });
     const collection = {
       ...projectCollection(project, cwd, configDefaults),
       filters,
     };
-    for (const file of tests)
-      if (matchesCollection(join(root, file), collection)) collected.add(file);
+    const files = tests.filter((file) =>
+      matchesCollection(join(root, file), collection),
+    );
+    for (const file of files) collected.add(file);
+    vitestProjects.push({ environment: project.test?.environment, files });
   }
 }
 
@@ -270,7 +287,29 @@ if (ungated.length > 0) {
     `check-test-gates: ${tests.length} test files, all collected by a gate.`,
   );
 
-const policyErrors = await checkTestPolicy(root, gitFiles, vitestProjects);
+const simulated = new Map<string, TestUse>();
+for (const file of tests) {
+  const owners = vitestProjects.filter(({ files }) => files.includes(file));
+  if (owners.length === 0) continue;
+  const source = readFileSync(join(root, file), "utf8");
+  if (testEnvironment(source, owners) !== "node")
+    simulated.set(file, countTestUse(file, source));
+}
+const counts = simulatedDomCounts(simulated);
+const baselineFolder = join(root, SIMULATED_DOM_BASELINE);
+let baseline = readSimulatedDomBaseline(baselineFolder);
+if (lowerBaseline) {
+  baseline = lowerSimulatedDomBaseline(counts, baseline);
+  writeSimulatedDomBaseline(baselineFolder, baseline);
+}
+console.log(
+  `check-test-gates: ${simulated.size} test files run in a simulated DOM, ${Object.keys(counts.cases).length} of them outside packages/ui and packages/obsidian-kit.`,
+);
+
+const policyErrors = [
+  ...(await checkTestPolicy(root, gitFiles)),
+  ...simulatedDomErrors(counts, baseline),
+];
 if (policyErrors.length > 0) {
   console.error(
     `Test policy violations:\n${policyErrors.map((error) => `  ${error}`).join("\n")}`,

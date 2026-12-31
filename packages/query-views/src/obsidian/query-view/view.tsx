@@ -53,6 +53,7 @@ import {
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notifier.ts";
+import { useIsPhone } from "@zotlit/obsidian-kit/phone-store.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import {
   correctionsText,
@@ -155,7 +156,7 @@ import type { LiteratureNotes, VaultHost } from "./table-notes.ts";
 import type { ResultTable } from "./table.ts";
 import { resultTable } from "./table.ts";
 import { queryToolbarControls } from "./toolbar.ts";
-import { vaultText } from "./vault-cell.tsx";
+import { onVaultChange, vaultText } from "./vault-cell.tsx";
 import { ViewMenu } from "./view-menu.tsx";
 import {
   unusedNoteText,
@@ -444,6 +445,7 @@ export class QueryView extends Component implements HistorySurface {
     () => (this.state.getState().results ?? NO_RESULTS).records,
   );
   readonly #listRerun = new DelayedAction(RERUN_DELAY_MS);
+  readonly #notesReplan = new DelayedAction(RERUN_DELAY_MS);
   readonly #mount = new DelayedAction(0);
   #el: HTMLElement | null = null;
   constructor(deps: QueryViewDeps, host: QueryViewHost) {
@@ -606,13 +608,15 @@ export class QueryView extends Component implements HistorySurface {
           rerun();
       }),
     );
-    const replan = () => {
-      this.#planner.notesChanged();
-      this.contextChanged();
-    };
-    const notes = this.#deps.literatureNotes;
-    subscriptions.defer(notes.on("changed", replan));
-    subscriptions.defer(notes.on("frontmatter-changed", replan));
+    subscriptions.defer(
+      onVaultChange(this.#deps.literatureNotes, () => {
+        this.#planner.notesChanged();
+        this.#notesReplan.scheduleUnlessPending(this.#win(), () =>
+          this.contextChanged(),
+        );
+      }),
+    );
+    subscriptions.defer(() => this.#notesReplan.cancel());
     subscriptions.defer(() => this.#cancelRerun());
     subscriptions.defer(this.#document.follow());
   }
@@ -1598,10 +1602,11 @@ function QueryViewBody({ view }: { view: QueryView }) {
   const find = useFindBar();
   const shows = useQueryViewState(view, bodyShows);
   const toolbarName = useUniqueId();
+  const isPhone = useIsPhone();
   const controls = queryToolbarControls(view.can, {
     openFile: view.openFile !== undefined,
     saveAs: view.saveAs !== undefined,
-    layout: Platform.isPhone ? "phone" : "full",
+    layout: isPhone ? "phone" : "full",
   });
   const has = (control: Parameters<typeof controls.includes>[0]) =>
     controls.includes(control);

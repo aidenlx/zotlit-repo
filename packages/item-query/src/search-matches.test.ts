@@ -488,6 +488,24 @@ describe("the snippet of a match", () => {
       shown: ["研究数据"],
       linked: "研究数据",
     },
+    {
+      what: "a word that comes again, with a link to one place of it",
+      words: "光催化",
+      near: "",
+      far: "光催化剂的光催化活性高，光催化",
+      marked: ["光催化", "光催化", "光催化"],
+      shown: ["光催化", "光催化", "光催化"],
+      linked: "光催化",
+    },
+    {
+      what: "two words that come again, with a link to their closest places",
+      words: "broken gauge",
+      near: "",
+      far: "Broken pumps, a gauge with broken gauges and a gauge",
+      marked: ["Broken", "gauge", "broken", "gauges", "gauge"],
+      shown: ["Broken", "gauge", "broken", "gauges", "gauge"],
+      linked: "broken gauges",
+    },
   ])(
     "cuts a page around $what",
     async ({ words, near, far, marked, shown, linked }) => {

@@ -55,3 +55,20 @@ it("cancels a pending action", () => {
   expect(host.clearTimeout).toHaveBeenCalledWith(7);
   expect(callback).not.toHaveBeenCalled();
 });
+
+it("runs once in each delay for a series of calls that does not end", () => {
+  vi.useFakeTimers();
+  using timers = new DisposableStack();
+  timers.defer(() => vi.useRealTimers());
+  const host: TimerHost = {
+    setTimeout: (callback, delay) => Number(setTimeout(callback, delay)),
+    clearTimeout: (id) => clearTimeout(id),
+  };
+  const replan = vi.fn();
+  const action = new DelayedAction(300);
+  for (let at = 0; at < 1200; at += 10) {
+    action.scheduleUnlessPending(host, replan);
+    vi.advanceTimersByTime(10);
+  }
+  expect(replan).toHaveBeenCalledTimes(4);
+});

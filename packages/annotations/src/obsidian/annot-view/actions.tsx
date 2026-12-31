@@ -105,7 +105,7 @@ export interface AnnotActions {
   onViewMenu(evt: MouseEvent<HTMLElement>): void;
   onChooseAttachment(): void;
   onOpenPdf(): void;
-  onAllowEditing(): void;
+  onAllowEditing(annot?: AnnotationRecord): void;
   onBlockedPress(block: CardBlock): void;
   onColorMenu(
     evt: MouseEvent<HTMLElement>,

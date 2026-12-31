@@ -1,8 +1,9 @@
 import { missingCustomField } from "./custom-field-uses.ts";
 import type { FaultDiagnostic } from "./diagnose.ts";
 import { ItemQueryError } from "./error.ts";
-import type { QueryItem } from "./fields.ts";
+import type { FieldNeeds, QueryItem } from "./fields.ts";
 import { matches } from "./filter-evaluate.ts";
+import type { PlanFilterOptions } from "./filter-plan.ts";
 import { planFilter } from "./filter-plan.ts";
 import type { QueryItemSeed } from "./item-seed.ts";
 import { queryItemFrom } from "./item-seed.ts";
@@ -13,16 +14,24 @@ export interface ItemFilter {
   readonly matches: (item: QueryItem, clock?: QueryClock) => boolean;
 }
 
-export function planItemFilter(text: string): ItemFilter | FaultDiagnostic {
-  const planned = plan(text);
+type PlanItemFilterOptions = Pick<
+  PlanFilterOptions<QueryItem, FieldNeeds>,
+  "skipLiteralLimit"
+>;
+
+export function planItemFilter(
+  text: string,
+  options: PlanItemFilterOptions = {},
+): ItemFilter | FaultDiagnostic {
+  const planned = plan(text, options);
   if ("code" in planned) return planned;
   return {
     matches: (item, clock = nowClock()) => matches(planned.root, item, clock),
   };
 }
 
-function plan(text: string) {
-  const planned = planFilter(text);
+function plan(text: string, options: PlanItemFilterOptions = {}) {
+  const planned = planFilter(text, options);
   if ("kind" in planned)
     return ItemQueryError.make({
       dataset: ITEMS,

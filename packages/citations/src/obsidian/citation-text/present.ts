@@ -16,7 +16,7 @@ import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-l
 import type { readingSource } from "./reading-source.ts";
 
 import { renderInlineContent } from "#obsidian/pandoc/inline-content.tsx";
-import { normalize } from "#worker/citation-index/display.ts";
+import { MARKUP, normalize } from "#worker/citation-index/display.ts";
 
 export type { CitationSource } from "@zotlit/plugin-kernel/citation-source.ts";
 
@@ -61,8 +61,11 @@ export interface ShownCitation {
   at?: CitationCoordinate;
 }
 
-export function readingKey(display: string, footnote: boolean) {
-  return (footnote ? "note:" : "body:") + normalize(display);
+/** The lookup keys of a citation, the exact text before the text without markup. */
+export function readingKeys(display: string, footnote: boolean) {
+  const place = footnote ? "note" : "body";
+  const text = normalize(display);
+  return [`${place}:${text}`, `${place}-plain:${text.replaceAll(MARKUP, "")}`];
 }
 
 export interface DocumentCitations {

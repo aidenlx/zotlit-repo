@@ -5,13 +5,16 @@ import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import {
+  accessNotice,
   allowEditingNotice,
   CapabilityNoticeLedger,
+  onlineAccessNotice,
 } from "./capability-notices.ts";
 import type { EditingCapability } from "./capability.ts";
 import { capabilityOfFailure } from "./capability.ts";
 
 import { cooldownFailureOf } from "#__fixtures__/annotation-repository/capability.ts";
+import { refusalText } from "#obsidian/annot-view/card-conflict.ts";
 
 const ATTACHMENT = "ABCD2345";
 const OTHER_ATTACHMENT = "WXYZ6789";
@@ -65,6 +68,49 @@ it("tells how long Zotero lets no one ask for permission", () => {
     title: label,
     lines: [detail],
   });
+});
+
+it("tells why the group that needs edit access is still closed", () => {
+  const settled = {
+    kind: "known",
+    access: {
+      userID: 42,
+      library: { access: "edit", notes: true },
+      groups: { 8: "edit" },
+    },
+  } as const;
+  expect(onlineAccessNotice(settled, { groupID: 7 }).lines).toEqual([
+    refusalText({ kind: "group-lost" }),
+  ]);
+  const given = onlineAccessNotice(settled, { groupID: 8 });
+  expect(given).toEqual({
+    ...onlineAccessNotice(settled),
+    asked: { groupID: 8 },
+  });
+  expect(given.action).toBeNull();
+});
+
+it("asks for the group of the refused change, first and from the answer", () => {
+  const first = accessNotice({
+    reason: refusalText({ kind: "group-lost" }),
+    action: "Connect",
+    annotationKey: "PUPR5FG5g7",
+  });
+  expect(first.asked).toMatchObject({ groupID: 7 });
+
+  const answer = onlineAccessNotice(
+    {
+      kind: "known",
+      access: {
+        userID: 42,
+        library: { access: "edit", notes: true },
+        groups: {},
+      },
+    },
+    first.asked,
+  );
+  expect(answer.action).not.toBeNull();
+  expect(answer.asked).toMatchObject({ groupID: 7 });
 });
 
 describe("a blocked keyboard gesture", () => {

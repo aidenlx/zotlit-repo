@@ -13,9 +13,9 @@ export function bindCapabilityNotices(
   notices: CapabilityNotices["Service"],
 ): CapabilityNoticesHandle {
   return {
-    allowEditing: () => bridge.runPromise(notices.allowEditing),
+    allowEditing: () => bridge.runPromise(notices.allowEditing()),
     showEditingCapability: () =>
-      bridge.runPromise(notices.showEditingCapability),
+      bridge.runPromise(notices.showEditingCapability()),
     reportBlockedGesture: (attachmentKey) =>
       bridge.runSync(notices.reportBlockedGesture(attachmentKey)),
   };

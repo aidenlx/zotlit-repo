@@ -1,5 +1,5 @@
 // An Obsidian plugin that records each element which Obsidian gives to a Markdown post-processor, on each surface.
-// `placement-record.mjs` installs it in the vault of a walk. It runs beside ZotLit, whose own post-processor changes an element only later.
+// `placement-record.mjs` installs it in the vault of a walk. ZotLit is off while it records, because ZotLit formats some elements at once.
 const {
   Component,
   MarkdownRenderer,
@@ -37,6 +37,7 @@ module.exports = class PlacementRecorder extends Plugin {
   }
 
   async start() {
+    await this.app.plugins.disablePlugin("zotlit");
     // Without it, the first math of the session stays source text.
     await loadMathJax();
     this.reading = this.app.workspace.getLeaf(true);
@@ -52,6 +53,7 @@ module.exports = class PlacementRecorder extends Plugin {
     window.require("electron").webFrame.setZoomFactor(1);
     this.reading.detach();
     this.editing.detach();
+    await this.app.plugins.enablePlugin("zotlit");
   }
 
   async settled() {

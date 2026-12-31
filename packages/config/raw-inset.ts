@@ -1,3 +1,4 @@
+import type { PackageWriting } from "./oxlint-package-writing.ts";
 import { regex } from "./src/worker/regex.ts";
 
 export const rawInset = regex(
@@ -5,5 +6,8 @@ export const rawInset = regex(
   "g",
 );
 
-export const RAW_INSET_MESSAGE =
-  'Reads "{{name}}" outside packages/obsidian-kit/src/covered-bottom.css and keyboard-height.ts, which counts the keyboard once. Use --zotlit-covered-bottom for an element over a pane, --zotlit-view-padding-bottom for the end of a scroll box, --zotlit-window-covered-bottom for an element placed against the window, and keyboardHeight(doc) in code (see the obsidian-css skill).';
+export const rawInsetMessage = (
+  name: string,
+  { insteadOfRawInset }: PackageWriting,
+): string =>
+  `Reads "${name}" outside packages/obsidian-kit/src/covered-bottom.css and keyboard-height.ts, which counts the keyboard once. ${insteadOfRawInset}.`;

@@ -14,6 +14,7 @@ import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 // @vitest-environment happy-dom
 import type {
   AccessPrompt,
+  AnnotationAsking,
   PaperToDecide,
 } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
@@ -72,7 +73,7 @@ function seam(
     cardShown?: boolean;
     online?: CapabilityNoticePorts["online"];
     toDecide?: readonly PaperToDecide[];
-    access?: AccessPrompt;
+    access?: AccessPrompt & AnnotationAsking;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -195,7 +196,7 @@ it.effect("re-checks Zotero before it opens the editing settings row", () =>
       ),
     });
 
-    const gesture = yield* Effect.forkChild(notices.showEditingCapability, {
+    const gesture = yield* Effect.forkChild(notices.showEditingCapability(), {
       startImmediately: true,
     });
     expect(ran).toEqual(["probe"]);
@@ -229,7 +230,7 @@ it.effect(
         { value: undefined },
       );
 
-      yield* notices.allowEditing;
+      yield* notices.allowEditing();
       expect(shown()).toHaveLength(1);
       expect(asked.count).toBe(1);
 
@@ -445,7 +446,11 @@ it.effect(
           view: Effect.succeed({ status: { kind: "starting" } }),
         },
         toDecide: [],
-        access: { reason: "The library is lost.", action: "Connect" },
+        access: {
+          reason: "The library is lost.",
+          action: "Connect",
+          annotationKey: ANNOTATION,
+        },
       });
 
       expect(notifier.notices.map(drawn)).toMatchObject([
@@ -457,7 +462,7 @@ it.effect(
 );
 
 it.effect.each<[boolean, string]>([
-  [true, "ask"],
+  [true, "ask 7"],
   [false, "open"],
 ])(
   "asks for edit access from the first annotation, and shows the steps for an own key (account: %s)",
@@ -467,9 +472,9 @@ it.effect.each<[boolean, string]>([
       const { events, notifier, ran } = yield* seam({
         online: {
           followAccess: Effect.void,
-          askAccess: (answered) =>
+          askAccess: (answered, asked) =>
             Effect.andThen(
-              Effect.sync(() => steps.push("ask")),
+              Effect.sync(() => steps.push(`ask ${asked?.groupID}`)),
               answered({
                 kind: "known",
                 access: { userID: 42, library: null, groups: { 7: "edit" } },
@@ -487,8 +492,8 @@ it.effect.each<[boolean, string]>([
         },
       });
       events.writeConflicts.emit({
-        annotationKey: ANNOTATION,
-        attachmentKey: ATTACHMENT,
+        annotationKey: `${ANNOTATION}g7`,
+        attachmentKey: `${ATTACHMENT}g7`,
         unsent: REFUSED,
       });
       expect(notifier.notices).toHaveLength(1);

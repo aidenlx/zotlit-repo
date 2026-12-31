@@ -85,7 +85,7 @@ export function layerAnnotServices<R = never>(
       ...options.notes,
     }),
     Layer.mock(CapabilityNotices, {
-      allowEditing: Effect.void,
+      allowEditing: () => Effect.void,
       reportBlockedGesture: () => Effect.void,
       tellClosedEdit: options.tellClosedEdit ?? (() => Effect.void),
     }),

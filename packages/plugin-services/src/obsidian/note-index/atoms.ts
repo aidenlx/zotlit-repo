@@ -96,7 +96,7 @@ export interface NoteIndexSnapshot {
   readonly notes: ReadonlyMap<string, readonly TFile[]>;
   readonly paths: Readonly<Record<string, number>>;
   readonly structureRevision: number;
-  readonly change: NoteIndexChange | null;
+  readonly changes: readonly NoteIndexChange[];
   readonly ready: boolean;
 }
 
@@ -106,15 +106,32 @@ const EMPTY_INDEX_SNAPSHOT: NoteIndexSnapshot = {
   notes: new Map(),
   paths: {},
   structureRevision: 0,
-  change: null,
+  changes: [],
   ready: false,
 };
+
+export const isStructural = ({ type }: NoteIndexChange): boolean =>
+  type !== "frontmatter-changed";
+
+function changedPaths(
+  previous: NoteIndexSnapshot["paths"],
+  changes: readonly NoteIndexChange[],
+): NoteIndexSnapshot["paths"] {
+  const paths = { ...previous };
+  for (const change of changes)
+    if (change.type !== "indexed")
+      paths[change.file.path] = (paths[change.file.path] ?? 0) + 1;
+  return paths;
+}
 
 export const noteIndexSnapshotAtom = held<NoteIndexSnapshot>(
   Stream.unwrap(
     Effect.map(NoteIndex, (index) =>
-      Stream.concat(Stream.make(null), index.changes).pipe(
-        Stream.mapEffect((change) =>
+      Stream.concat(
+        Stream.succeed<readonly NoteIndexChange[]>([]),
+        Stream.chunks(index.changes),
+      ).pipe(
+        Stream.mapEffect((changes) =>
           Effect.gen(function* () {
             const keys = yield* index.getIndexedItemKeys;
             const names = yield* index.getPropertyNames;
@@ -123,26 +140,17 @@ export const noteIndexSnapshotAtom = held<NoteIndexSnapshot>(
               const notesByItemKey = yield* index.getNotesByItemKey(key);
               notes.set(key, notesByItemKey);
             }
-            return { keys, names, notes, change };
+            return { keys, names, notes, changes };
           }),
         ),
         Stream.scan(
           () => EMPTY_INDEX_SNAPSHOT,
           (previous, snapshot): NoteIndexSnapshot => ({
             ...snapshot,
-            paths:
-              snapshot.change && snapshot.change.type !== "indexed"
-                ? {
-                    ...previous.paths,
-                    [snapshot.change.file.path]:
-                      (previous.paths[snapshot.change.file.path] ?? 0) + 1,
-                  }
-                : previous.paths,
+            paths: changedPaths(previous.paths, snapshot.changes),
             structureRevision:
               previous.structureRevision +
-              (snapshot.change && snapshot.change.type !== "frontmatter-changed"
-                ? 1
-                : 0),
+              Number(snapshot.changes.some(isStructural)),
             ready: true,
           }),
         ),

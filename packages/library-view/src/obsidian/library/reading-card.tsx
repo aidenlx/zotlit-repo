@@ -30,6 +30,7 @@ import {
 import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { itemTypeIcon, PDF_ICON } from "@zotlit/obsidian-kit/item-type-icon.ts";
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
+import { useIsPhone } from "@zotlit/obsidian-kit/phone-store.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -569,6 +570,7 @@ function CardBody({ card }: { card: ReadingCard }) {
   const item = useCardState((s) => s.item);
   const loading = useCardState((s) => s.loading);
   const disclosures = useCardState((s) => s.disclosures);
+  const isPhone = useIsPhone();
   const titleId = useUniqueId();
   const fieldsId = useUniqueId();
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -620,7 +622,7 @@ function CardBody({ card }: { card: ReadingCard }) {
         {item?.pdf && (
           <OpenPdfButton files={card.onDevice} itemKey={key} items={items} />
         )}
-        {Platform.isPhone && item?.pdf ? (
+        {isPhone && item?.pdf ? (
           <IconButton
             icon={note.icon}
             className={TOUCH_TARGET_CLASS()}

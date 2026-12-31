@@ -61,6 +61,11 @@ import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { AttachmentImportBatch } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import {
+  cache,
+  createNoteHost,
+  noteIndexOf,
+} from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
@@ -320,6 +325,7 @@ function makeDeps(
       Layer.mock(Workspace, {}),
       Layer.mock(NoteIndex, {
         whenIndexed: Effect.promise(() => deps.noteIndex.whenIndexed()),
+        settle: () => Effect.void,
         getNotesByItemKey: (indexedKey) =>
           Effect.sync(() => deps.noteIndex.getNotesByItemKey(indexedKey)),
       }),
@@ -433,6 +439,7 @@ async function classifyLastModal(): Promise<{
   if (!opts) throw new Error("no modal was opened");
   const manifest = classifiedOf(
     await opts.onClassify({
+      onReading: vi.fn(),
       onProgress: vi.fn(),
       signal: new AbortController().signal,
     }),
@@ -526,6 +533,7 @@ describe("classify through the DisplayRefs stream", () => {
         const modal = openedModals.at(-1)!;
         yield* Effect.promise(() =>
           modal.onClassify({
+            onReading: vi.fn(),
             onProgress: (classified) => progress.push(classified),
             signal: new AbortController().signal,
           }),
@@ -578,6 +586,7 @@ describe("classify through the DisplayRefs stream", () => {
 
         yield* runBatchUpdate(deps, [1, 2]);
         const classified = openedModals.at(-1)!.onClassify({
+          onReading: vi.fn(),
           onProgress: () => sliced.resolve(),
           signal: yield* Effect.abortSignal.pipe(Scope.provide(cancel)),
         });
@@ -620,6 +629,7 @@ describe("classify through the DisplayRefs stream", () => {
 
         yield* runBatchUpdate(deps, [1, 2]);
         const classified = openedModals.at(-1)!.onClassify({
+          onReading: vi.fn(),
           onProgress: vi.fn(),
           signal,
         });
@@ -648,6 +658,7 @@ describe("unload during a batch run", () => {
     const modal = openedModals.at(-1)!;
     yield* Effect.promise(() =>
       modal.onClassify({
+        onReading: vi.fn(),
         onProgress: vi.fn(),
         signal: new AbortController().signal,
       }),
@@ -716,6 +727,7 @@ describe("a write that rejects", () => {
         const modal = openedModals.at(-1)!;
         yield* Effect.promise(() =>
           modal.onClassify({
+            onReading: vi.fn(),
             onProgress: vi.fn(),
             signal: new AbortController().signal,
           }),
@@ -812,6 +824,7 @@ describe("a write that rejects", () => {
         const modal = openedModals.at(-1)!;
         yield* Effect.promise(() =>
           modal.onClassify({
+            onReading: vi.fn(),
             onProgress: vi.fn(),
             signal: new AbortController().signal,
           }),
@@ -862,6 +875,7 @@ describe("a write that rejects", () => {
         const modal = openedModals.at(-1)!;
         yield* Effect.promise(() =>
           modal.onClassify({
+            onReading: vi.fn(),
             onProgress: vi.fn(),
             signal: new AbortController().signal,
           }),
@@ -905,7 +919,11 @@ describe("the run's Snapshot", () => {
     const modal = openedModals.at(-1)!;
     const signal = yield* Effect.abortSignal;
     yield* Effect.promise(() =>
-      modal.onClassify({ onProgress: vi.fn(), signal }),
+      modal.onClassify({
+        onReading: vi.fn(),
+        onProgress: vi.fn(),
+        signal,
+      }),
     );
     return yield* Effect.promise(() =>
       modal
@@ -1358,6 +1376,7 @@ it.effect(
       const modal = openedModals.at(-1)!;
       yield* Effect.promise(() =>
         modal.onClassify({
+          onReading: vi.fn(),
           onProgress: vi.fn(),
           signal: new AbortController().signal,
         }),
@@ -1459,6 +1478,7 @@ it.effect(
       const modal = openedModals.at(-1)!;
       const onClassify = yield* Effect.promise(() =>
         modal.onClassify({
+          onReading: vi.fn(),
           onProgress: vi.fn(),
           signal: new AbortController().signal,
         }),
@@ -1546,6 +1566,7 @@ it.effect.each([true])(
       const options = openedModals.at(-1)!;
       const onClassify = yield* Effect.promise(() =>
         options.onClassify({
+          onReading: vi.fn(),
           onProgress: vi.fn(),
           signal: new AbortController().signal,
         }),
@@ -1687,6 +1708,7 @@ const classifyMixedBatch = Effect.fnUntraced(function* (
   const modal = openedModals.at(-1)!;
   const onClassify = yield* Effect.promise(() =>
     modal.onClassify({
+      onReading: vi.fn(),
       onProgress: vi.fn(),
       signal: new AbortController().signal,
     }),
@@ -2020,6 +2042,39 @@ describe("runBatchUpdateAll", () => {
         expect.stringContaining("create"),
       ]);
     }),
+  );
+
+  it.effect(
+    "offers a paper for update when Obsidian reads its note only while the batch loads",
+    () =>
+      Effect.gen(function* () {
+        itemsIn(
+          new Map([
+            [1, USER_LIBRARY_ID],
+            [2, USER_LIBRARY_ID],
+          ]),
+        );
+        db.sqlite.exec("update items set key = 'ABCD2345' where itemID = 1");
+        const host = createNoteHost({}, { enabledAtRuntime: true });
+        const noteIndex = yield* noteIndexOf(host);
+        const deps = makeDeps();
+        deps.layer = Layer.merge(
+          deps.layer,
+          Layer.succeed(NoteIndex, noteIndex),
+        );
+        yield* runBatchUpdateAll(deps);
+
+        const file = host.vault.addFile("Literature/Item 1.md");
+        host.metadataCache.onCleanCache = (callback) => {
+          host.metadataCache.change(file, cache({ itemKey: "ABCD2345" }));
+          callback();
+        };
+        const { tasks } = yield* Effect.promise(() => classifyLastModal());
+        expect(tasks.map(({ kind }) => kind)).toEqual([
+          `${USER_LIBRARY_ID}:update`,
+          `${USER_LIBRARY_ID}:create`,
+        ]);
+      }),
   );
 
   it.effect(

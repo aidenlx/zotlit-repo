@@ -22,6 +22,7 @@ import {
   noTestOutput,
   noRealClock,
   noUiSurfaceAssertion,
+  withHeldReports,
 } from "./oxlint-plugin-tests.ts";
 
 RuleTester.describe = (name, fn) => {
@@ -795,6 +796,9 @@ tester.run("no-mutation-observer", noMutationObserver, {
   ],
 });
 
+const OPENED_VIEW =
+  "class OpenedLibraryView extends LibraryView { override onOpen(): Promise<void> { return super.onOpen(); } }";
+
 tester.run("no-mounted-view-test", noMountedViewTest, {
   valid: [
     {
@@ -809,8 +813,22 @@ tester.run("no-mounted-view-test", noMountedViewTest, {
       code: 'import { describe, expect, it } from "vitest";',
       filename: "packages/citations/src/obsidian/references/model.test.ts",
     },
+    {
+      code: "class FakeEmptyView { async onOpen() {} }\nnew FakeEmptyView().onOpen();",
+      filename:
+        "packages/query-views/src/obsidian/query-view/empty-view-action.test.ts",
+    },
+    {
+      code: OPENED_VIEW,
+      filename: "packages/obsidian-kit/src/view-root.test.ts",
+    },
   ],
   invalid: [
+    {
+      code: OPENED_VIEW,
+      filename: "packages/library-view/src/obsidian/library/view.test.ts",
+      errors: [{ messageId: "openedView" }],
+    },
     {
       code: 'import { createRoot } from "react-dom/client";',
       filename: "packages/annotations/src/desktop/annot-view/AnnotView.test.ts",
@@ -856,6 +874,38 @@ const stopTest = inRepo("packages/item-query/src/query-stop.test.ts");
 const itemQueryImport =
   'import { deadlineStop, ItemQueryStop } from "./index.ts";\n';
 const read = [{ messageId: "read" }];
+
+const HELD_JOURNEY = "packages/e2e/src/mobile/search-view.mobile.ts";
+const heldOne = {
+  filename: inRepo(HELD_JOURNEY),
+  options: [{ held: { [HELD_JOURNEY]: 1 } }],
+};
+
+tester.run("withHeldReports", withHeldReports(noMutationObserver), {
+  valid: [{ ...heldOne, code: "new MutationObserver(cb)" }],
+  invalid: [
+    {
+      ...heldOne,
+      code: "new MutationObserver(cb); new MutationObserver(cb)",
+      errors: [
+        { messageId: "raised", data: { now: 2, held: 1 } },
+        { messageId: "mutationObserver" },
+        { messageId: "mutationObserver" },
+      ],
+    },
+    {
+      ...heldOne,
+      code: "new ResizeObserver(cb)",
+      errors: [{ messageId: "lowered", data: { now: 0, held: 1 } }],
+    },
+    {
+      ...heldOne,
+      filename: inRepo("packages/e2e/src/mobile/new.mobile.ts"),
+      code: "new MutationObserver(cb)",
+      errors: [{ messageId: "mutationObserver" }],
+    },
+  ],
+});
 
 tester.run("no-real-clock", noRealClock, {
   valid: [

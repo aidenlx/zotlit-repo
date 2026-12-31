@@ -1,0 +1,21 @@
+{
+  "cases": {
+    "apps/obsidian/src/host.test.ts": 2,
+    "apps/obsidian/src/obsidian/mobile/host.library-view.test.ts": 5,
+    "apps/obsidian/src/obsidian/mobile/host.query-block.test.ts": 1,
+    "apps/obsidian/src/obsidian/mobile/host.test.ts": 11,
+    "apps/obsidian/src/obsidian/mobile/keep-on-device.test.ts": 71,
+    "apps/obsidian/src/obsidian/mobile/keep-pane-menu.test.ts": 3,
+    "apps/obsidian/src/obsidian/mobile/open-attachment.test.ts": 136,
+    "apps/obsidian/src/obsidian/mobile/stand-ins.test.ts": 6,
+    "apps/obsidian/src/services/citations/document-citation-set.integration.test.ts": 13,
+    "apps/obsidian/src/services/citations/pandoc-export-register.test.ts": 16,
+    "apps/obsidian/src/services/citations/render-cache.test.ts": 38,
+    "apps/obsidian/src/setting-tab/controls.test.ts": 2,
+    "apps/obsidian/src/setting-tab/ids.test.ts": 8,
+    "apps/obsidian/src/setting-tab/layer.test.ts": 5
+  },
+  "polls": {
+    "apps/obsidian/src/obsidian/mobile/host.query-block.test.ts": 2
+  }
+}

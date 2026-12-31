@@ -25,6 +25,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { LibrarySourceKind } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type {
+  AnnotationAsking,
   AnnotationToOpen,
   PaperToDecide,
   SendCondition,
@@ -180,7 +181,7 @@ export const layerUnsentLibrary = (
       const { reads } = yield* ZoteroReads;
       const opener = yield* TargetOpener;
       const { revealAnnotation } = yield* AnnotationViewReveal;
-      const editAccessRequests = yield* PubSub.unbounded<void>();
+      const editAccessRequests = yield* PubSub.unbounded<AnnotationAsking>();
 
       const papersOn = (attachmentKeys: readonly string[]) =>
         reads.AttachmentSources({ attachmentKeys, username: null }).pipe(
@@ -262,7 +263,10 @@ export const layerUnsentLibrary = (
             },
             app,
           );
-          if (connects) yield* PubSub.publish(editAccessRequests, undefined);
+          if (connects)
+            yield* PubSub.publish(editAccessRequests, {
+              annotationKey: record.key,
+            });
           if (!discards) return false;
           const shown = fieldsOf(record);
           yield* unsent.change(
@@ -425,8 +429,11 @@ export const layerUnsentLibrary = (
               summary,
               elsewhere,
               access: Option.getOrNull(
-                Arr.findFirst(stuck, ({ status }) =>
-                  Option.fromNullOr(accessPrompt(status)),
+                Arr.findFirst(stuck, ({ record, status }) =>
+                  Option.map(
+                    Option.fromNullOr(accessPrompt(status)),
+                    (prompt) => ({ ...prompt, annotationKey: record.key }),
+                  ),
                 ),
               ),
               toDecide: yield* papersOf(stuck),

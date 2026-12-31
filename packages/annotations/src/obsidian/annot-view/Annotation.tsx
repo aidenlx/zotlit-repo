@@ -315,7 +315,7 @@ function ConflictSlot({ annot }: { annot: AnnotationRecord }) {
       block={decisionBlock(blocks, decision)}
       surface="card"
       actions={{
-        allowEditing: () => actions.onAllowEditing(),
+        allowEditing: () => actions.onAllowEditing(annot),
         applyAgain: () => actions.onApplyAgain(annot),
         keepBoth: () => actions.onKeepBoth(annot),
         discardConflict: () => actions.onDiscardConflict(annot),
@@ -331,7 +331,7 @@ function fieldDraftActions(
 ): TextDraftActions {
   return {
     save: () => actions.onSaveField(annot, field, text),
-    allowEditing: () => actions.onAllowEditing(),
+    allowEditing: () => actions.onAllowEditing(annot),
     discard: () => actions.onDiscardDraft(annot, field),
     applyAgain: () => actions.onApplyAgain(annot, field),
     keepBoth: () => actions.onKeepBoth(annot),
@@ -345,7 +345,7 @@ function cardHeldTagsActions(
 ): HeldDraftActions {
   return {
     save: () => actions.onSaveTags(annot),
-    allowEditing: () => actions.onAllowEditing(),
+    allowEditing: () => actions.onAllowEditing(annot),
     discard: () => actions.onDiscardTags(annot),
   };
 }

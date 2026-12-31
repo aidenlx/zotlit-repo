@@ -1,0 +1,26 @@
+{
+  "cases": {
+    "packages/notes/src/core/note-import/excerpts.test.ts": 8,
+    "packages/notes/src/core/note-import/note-marks.test.ts": 13,
+    "packages/notes/src/core/note-import/outcome-scope.test.ts": 4,
+    "packages/notes/src/core/note-import/turndown/index.test.ts": 17,
+    "packages/notes/src/desktop/batch/modal/shell.test.ts": 7,
+    "packages/notes/src/desktop/feature.test.ts": 1,
+    "packages/notes/src/desktop/note-feature/actions-view.test.ts": 9,
+    "packages/notes/src/desktop/note-feature/companion-view.test.ts": 8,
+    "packages/notes/src/desktop/note-feature/drag-insert.test.ts": 12,
+    "packages/notes/src/desktop/note-feature/switch-view.test.ts": 7,
+    "packages/notes/src/desktop/note-import/note-parser.test.ts": 58,
+    "packages/notes/src/desktop/note-import/service.test.ts": 33,
+    "packages/notes/src/desktop/profile/dialogs.test.ts": 3,
+    "packages/notes/src/desktop/profile/import-profile-modal.test.ts": 9,
+    "packages/notes/src/obsidian/note-feature/creation-view.test.ts": 13,
+    "packages/notes/src/obsidian/profile/profile-picker.test.ts": 4,
+    "packages/notes/src/obsidian/profile/share-profile-modal.test.ts": 7,
+    "packages/notes/src/obsidian/template/workbench-recovery.test.ts": 1
+  },
+  "polls": {
+    "packages/notes/src/desktop/batch/modal/shell.test.ts": 3,
+    "packages/notes/src/desktop/profile/import-profile-modal.test.ts": 12
+  }
+}

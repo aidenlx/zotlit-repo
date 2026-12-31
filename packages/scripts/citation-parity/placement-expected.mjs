@@ -1,4 +1,5 @@
 // Which written citations official Pandoc 3.15 reads as a citation of the same range.
+import { P, W } from "./placement-more-cases.mjs";
 import { truth } from "./truth.mjs";
 
 /** For each case, the indexes in `written` that Pandoc confirms. */
@@ -10,7 +11,7 @@ export async function confirmed(cases) {
       throw new Error(`Pandoc gives no positions for ${kind} in ${container}`);
     const unwritten = groups.find(
       ({ items }) =>
-        /^(?:wittNebulin|wallgren)/.test(items[0].id) &&
+        (items[0].id === W || items[0].id === P) &&
         !written.some(
           ({ start, end }) => items[0].at >= start && items[0].at < end,
         ),

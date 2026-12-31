@@ -29,6 +29,7 @@ const KEY_CODES: Record<string, number> = {
 };
 
 const SHIFT = 8;
+const STOPS_REVEALED_BY_FOCUS = 1;
 
 export class Driver {
   known: number[] = [];
@@ -158,11 +159,16 @@ export class Driver {
     await this.ev(
       `(() => { const el = __u.find(${found}); const all = [...document.querySelectorAll("button, input, textarea, select, a[href], [tabindex]")].filter((e) => e.tabIndex >= 0 && __u.isVisible(e)); const prev = all[all.indexOf(el) - 1]; (prev ?? el).focus(); return true; })()`,
     );
-    const already = await this.ev<boolean>(
-      `document.activeElement === __u.find(${found})`,
-    );
+    const reached = () =>
+      this.ev<boolean>(`document.activeElement === __u.find(${found})`);
+    const already = await reached();
     await this.key("Tab", already);
-    if (already) await this.key("Tab");
+    for (
+      let tabs = 0;
+      tabs <= STOPS_REVEALED_BY_FOCUS && !(await reached());
+      tabs++
+    )
+      await this.key("Tab");
     await this.waitFor(
       `document.activeElement === __u.find(${found}) && document.activeElement.matches(":focus-visible")`,
       `keyboard focus on ${found}`,
@@ -171,7 +177,7 @@ export class Driver {
   }
   async screenshot(): Promise<Buffer> {
     await this.ev(
-      `(() => { const s = document.createElement("style"); s.id = "__u_shot"; s.textContent = "*{caret-color:transparent!important}.cm-cursor,.cm-dropCursor{visibility:hidden!important}.cm-lintRange{background-image:none!important}"; document.head.append(s); return true; })()`,
+      `(() => { const s = document.createElement("style"); s.id = "__u_shot"; s.textContent = "*{caret-color:transparent!important}.cm-cursor,.cm-dropCursor{visibility:hidden!important}.cm-lintRange,.cm-editor [class*=decoration-wavy]{background-image:none!important;text-decoration-line:none!important}"; document.head.append(s); return true; })()`,
     );
     await this.#send("Emulation.setDeviceMetricsOverride", {
       width: WINDOW.width,

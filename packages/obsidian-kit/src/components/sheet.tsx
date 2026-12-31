@@ -26,6 +26,7 @@ import {
   dragSheet,
   hideNavbar,
   holdFocusAndKeys,
+  keepFocusAboveKeyboard,
   watchSidebars,
 } from "#sheet-host.ts";
 import { cn, tooltipAttrs } from "#utils.ts";
@@ -115,6 +116,9 @@ export function SheetButton({
     />
   );
 }
+
+const bodyRef = (body: HTMLElement | null) =>
+  body ? keepFocusAboveKeyboard(body) : undefined;
 
 const Held = memo(
   function Held({ children }: { closing: boolean; children: ReactNode }) {
@@ -248,7 +252,10 @@ export function Sheet({
         <div className="menu-grabber" />
         <div ref={setHeaderSlot} className="zt:empty:h-(--size-4-4)" />
       </div>
-      <div className="zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:overflow-y-auto zt:pb-[calc(var(--zotlit-sheet-covered-bottom)+var(--zt-sheet-below))]">
+      <div
+        ref={bodyRef}
+        className="zt:flex zt:min-h-0 zt:flex-1 zt:scroll-pb-(--zt-sheet-covered) zt:flex-col zt:overflow-y-auto zt:pb-(--zt-sheet-covered)"
+      >
         <SheetContext value={context}>
           <Held closing={closing}>
             {title !== undefined && (

@@ -1,0 +1,18 @@
+{
+  "cases": {
+    "packages/library-view/src/desktop/library/welcome-register.test.ts": 1,
+    "packages/library-view/src/desktop/welcome/settings-resources.test.ts": 4,
+    "packages/library-view/src/obsidian/library/item-actions.test.ts": 16,
+    "packages/library-view/src/obsidian/library/item-drag.test.ts": 4,
+    "packages/library-view/src/obsidian/library/search-answer.test.ts": 10,
+    "packages/library-view/src/obsidian/library/show-in-library-actions.test.ts": 4,
+    "packages/library-view/src/obsidian/library/view.test.ts": 22,
+    "packages/library-view/src/obsidian/quick-switch/modal.test.ts": 11,
+    "packages/library-view/src/obsidian/release/service.test.ts": 15,
+    "packages/library-view/src/obsidian/welcome/companion.test.ts": 1
+  },
+  "polls": {
+    "packages/library-view/src/obsidian/library/search-answer.test.ts": 12,
+    "packages/library-view/src/obsidian/library/view.test.ts": 16
+  }
+}

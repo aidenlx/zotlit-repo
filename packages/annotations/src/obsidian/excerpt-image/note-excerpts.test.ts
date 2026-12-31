@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { createHash } from "node:crypto";
+import { basename } from "node:path";
 
 import type { Annotation } from "@zotlit/db";
 import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-file-manager.ts";
@@ -42,19 +43,36 @@ function relativeLink(
   return `[[${"../".repeat(folders)}${file.path}]]`;
 }
 
+/** Obsidian names a file alone only for the file object that the vault holds. */
+const shortestLink =
+  (vault: MemoryVault): FileManagerSource["generateMarkdownLink"] =>
+  (file) =>
+    `[[${vault.getFileByPath(file.path) === file ? basename(file.path) : file.path}]]`;
+
 const prepareUpdate = Effect.fnUntraced(function* (
-  vault: MemoryVault,
-  previousNote: ReturnType<MemoryVault["add"]>,
+  {
+    vault,
+    previousNote,
+    generateMarkdownLink = relativeLink,
+  }: {
+    vault: MemoryVault;
+    previousNote: ReturnType<MemoryVault["add"]>;
+    generateMarkdownLink?: FileManagerSource["generateMarkdownLink"];
+  },
   annotationKeys: string[],
 ) {
   const host = layerHost({
     vault,
     fileManager: Object.assign(new MemoryFileManager(), {
-      generateMarkdownLink: relativeLink,
+      generateMarkdownLink,
     }),
     metadataCache: Object.assign(new MemoryMetadataCache(), {
       getFirstLinkpathDest: (path: string) =>
-        vault.getFileByPath(path.replace("../", "")),
+        vault.getFileByPath(path.replace("../", "")) ??
+        [...vault.files.values()].find(
+          (file) => basename(file.path) === path,
+        ) ??
+        null,
     }),
   });
   return yield* Effect.gen(function* () {
@@ -96,7 +114,7 @@ it.effect(
     );
     return Effect.gen(function* () {
       const kept = Object.keys(embeds);
-      const { links, summary } = yield* prepareUpdate(vault, previousNote, [
+      const { links, summary } = yield* prepareUpdate({ vault, previousNote }, [
         ...kept,
         "HASHED22",
         "NEWXXX22",
@@ -115,6 +133,27 @@ it.effect(
 );
 
 it.effect(
+  "keeps the link target that the note has for an excerpt image, by its name or by its path",
+  () => {
+    const vault = new MemoryVault();
+    vault.add("assets/BYNAME22.png");
+    vault.add("assets/BYPATH22.png");
+    const previousNote = vault.add(
+      "Notes/Paper.md",
+      "![[BYNAME22.png]]\n\nMy words on [[BYPATH22.png]].\n\n![[assets/BYPATH22.png]]",
+    );
+    return Effect.gen(function* () {
+      const { links } = yield* prepareUpdate(
+        { vault, previousNote, generateMarkdownLink: shortestLink(vault) },
+        ["BYNAME22", "BYPATH22"],
+      );
+
+      expect(links).toEqual(["[[BYNAME22.png]]", "[[assets/BYPATH22.png]]"]);
+    });
+  },
+);
+
+it.effect(
   "replaces an excerpt image that the note links by a URL with the link to Zotero",
   () => {
     const vault = new MemoryVault();
@@ -126,7 +165,7 @@ it.effect(
       ].join("\n\n"),
     );
     return Effect.gen(function* () {
-      const { links, summary } = yield* prepareUpdate(vault, previousNote, [
+      const { links, summary } = yield* prepareUpdate({ vault, previousNote }, [
         "CACHED22",
         "REMXTE22",
       ]);

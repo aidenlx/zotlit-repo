@@ -45,7 +45,6 @@ export const moreKinds = {
   "url-paren": "(see https://ex.org/a_(b)@c)",
   "url-comma": "https://ex.org/@a, x",
   "url-star": "https://ex.org/a*b*c@d",
-  // Not in a citation prefix: Obsidian reads `_a_` in a URL there as emphasis, and a rebuilt element writes emphasis with asterisks.
   "url-underscore": np("https://ex.org/_a_@b"),
   "url-quote": `"https://ex.org/@me"`,
   "url-percent": "https://ex.org/%40a?x=@b",

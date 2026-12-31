@@ -44,7 +44,7 @@ import { formatPandocCitation } from "@zotlit/templates/pandoc-citation";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { DocumentCitations, FormattedOccurrence } from "./present.ts";
-import { citationKey, presentedCitationEqual, readingKey } from "./present.ts";
+import { citationKey, presentedCitationEqual, readingKeys } from "./present.ts";
 import { readingSource } from "./reading-source.ts";
 
 import { mapsEqual } from "#core/citation-text/maps-equal.ts";
@@ -441,10 +441,14 @@ export const layerCitationText = (open?: OpenDocuments) =>
           const source = body.slice(group.start, group.end);
           const ordinal = ordinals.get(group.start);
           if (ordinal === undefined) continue;
-          const key = readingKey(group.display, group.inFootnote === true);
-          const entries = reading.get(key) ?? [];
-          entries.push({ source, ordinal });
-          reading.set(key, entries);
+          for (const key of readingKeys(
+            group.display,
+            group.inFootnote === true,
+          )) {
+            const entries = reading.get(key) ?? [];
+            entries.push({ source, ordinal });
+            reading.set(key, entries);
+          }
         }
         anchorsOf.set(file.path, anchors);
         yield* log("debug", "Document citations read", {

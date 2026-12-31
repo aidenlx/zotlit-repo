@@ -60,6 +60,7 @@
     "./query-diagnostic": "./query-diagnostic.ts",
     "./secret-lists": "./secret-lists.ts",
     "./oxlint-test-rules": "./oxlint-test-rules.ts",
+    "./oxlint-package-writing": "./oxlint-package-writing.ts",
     "./oxlint-rule-docs": "./oxlint-rule-docs.ts",
     "./restrict-imports": "./restrict-imports.ts",
     "./runtime-zones": "./runtime-zones.ts"

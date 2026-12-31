@@ -21,6 +21,10 @@ export class DelayedAction {
     this.#timer = { id, host };
   }
 
+  scheduleUnlessPending(host: TimerHost, action: () => void): void {
+    if (this.#timer?.host !== host) this.schedule(host, action);
+  }
+
   cancel(): void {
     const timer = this.#timer;
     if (timer === null) return;

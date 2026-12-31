@@ -1,10 +1,18 @@
 import type { DateTime } from "effect";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type {
+  AskedLibrary,
+  OnlineAccess,
+} from "@zotlit/plugin-services/core/library-source/access.ts";
 import type { SettledAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import { editingGiven } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
-import type { AccessPrompt } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import type {
+  AccessPrompt,
+  AnnotationAsking,
+} from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import type { LocalApiResult } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { EditingCapability } from "./capability.ts";
@@ -17,6 +25,7 @@ import type { ClosedEdit, UnsentStatus } from "./core/model.ts";
 import { librariesText, withoutPermission } from "./online-editing.ts";
 import { writeFailureReason } from "./write.ts";
 
+import { libraryWordOf } from "#core/unsent-annotation/delivery.ts";
 import {
   refusalText,
   unsentTitle,
@@ -28,6 +37,10 @@ export interface CapabilityNotice {
   lines: readonly string[];
   durationMs?: number;
   action: string | null;
+}
+
+export interface AccessNotice extends CapabilityNotice {
+  asked: AskedLibrary | null;
 }
 
 export function allowEditingNotice(
@@ -52,26 +65,54 @@ export function allowEditingNotice(
   }
 }
 
-export function onlineAccessNotice(settled: SettledAccess): CapabilityNotice {
+function askedLines(
+  access: OnlineAccess,
+  asked: AskedLibrary | null,
+): string[] {
+  const word = asked
+    ? libraryWordOf({ kind: "known", access }, asked.groupID)
+    : "open";
+  switch (word) {
+    case "my-library-lost":
+    case "group-lost":
+    case "library-read-only":
+      return [refusalText({ kind: word })];
+    default:
+      return [];
+  }
+}
+
+export const onlineAccessNotice = (
+  settled: SettledAccess,
+  asked: AskedLibrary | null = null,
+): AccessNotice => ({ ...settledNotice(settled, asked), asked });
+
+function settledNotice(
+  settled: SettledAccess,
+  asked: AskedLibrary | null,
+): CapabilityNotice {
   if (settled.kind === "blocked")
     return {
       ...plainNotice(settled.problem),
       action: m.capability_enable_editing(),
     };
   const { access } = settled;
-  switch (editingGiven(access)) {
+  switch (editingGiven(access, asked)) {
     case "all":
       return enabledNotice();
-    case "some":
+    case "some": {
+      const libraries = librariesText(withoutPermission(access));
       return {
         ...plainNotice(m.notice_online_editing_some()),
         lines: [
-          m.settings_online_editing_no_permission({
-            libraries: librariesText(withoutPermission(access)),
-          }),
+          ...askedLines(access, asked),
+          ...(libraries
+            ? [m.settings_online_editing_no_permission({ libraries })]
+            : []),
         ],
         action: m.capability_enable_editing(),
       };
+    }
     case "none":
       return {
         ...plainNotice(m.notice_online_editing_none()),
@@ -90,10 +131,12 @@ function enabledNotice(): CapabilityNotice {
 export const accessNotice = ({
   reason,
   action,
-}: AccessPrompt): CapabilityNotice => ({
+  annotationKey,
+}: AccessPrompt & AnnotationAsking): AccessNotice => ({
   ...plainNotice(reason),
   lines: [m.notice_unsent_stays()],
   action,
+  asked: parseIndexedKey(annotationKey),
 });
 
 export function decisionNotice({

@@ -18,6 +18,10 @@
 
 The reader core runs outside Obsidian too, so its chrome uses `zpr:` utilities over `--zpr-*` tokens (each defaults to an Obsidian variable) under a `.zpr-root` preflight. A bare native element keeps Obsidian's look and takes layout utilities only. `data-zpr-control` is for a `<button>` whose whole look is the reader's: `src/core/styles/obsidian-reset.css` returns it to the layered utilities with `all: revert-layer`. The build drops or rewrites the costly `:has()` rules of `pdf_viewer.css` from the table in `build/build-css.ts` ([`:has()` selectors](../../policies/has-selectors.md)).
 
+## Reader benchmark
+
+After a change of zoom, scroll, page drawing, page layers or canvas memory, run `mise run reader-bench -- --device <device>` and put its table in the pull request; `--help` says which device can judge which question. "same" covers no metric that the report names blind. When a number gets better, lower its budget with `--store`. Only the maintainer raises a budget.
+
 ## Browser tests
 
 To add a browser case, export `run()` from a `*.browser-test.ts` file that mounts a PDF with `mountFixture` (`test/reader.ts`). Then call `runInElectron` with `plugins: [binaryAssets]` and `alias: readerAlias` (`test/vite.ts`) from an `it.skipIf(!testElectron)` test in the host `*.test.ts`, as `src/core/menus/menus.test.ts` does.

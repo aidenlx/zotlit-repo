@@ -1,0 +1,7 @@
+{
+  "cases": {
+    "packages/plugin-kernel/src/brand.test.ts": 3,
+    "packages/plugin-kernel/src/clipboard.test.ts": 3
+  },
+  "polls": {}
+}

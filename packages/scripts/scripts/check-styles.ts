@@ -4,7 +4,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { RAW_INSET_MESSAGE, rawInset } from "@zotlit/config/raw-inset";
+import { loadOxlintConfig } from "@zotlit/config/oxlint-configs";
+import { writingOf } from "@zotlit/config/oxlint-package-writing";
+import { rawInset, rawInsetMessage } from "@zotlit/config/raw-inset";
 import { regex } from "@zotlit/config/regex";
 
 import { listsComponent } from "#component-registry";
@@ -55,10 +57,13 @@ for (const file of tracked.filter((name) => stylesheet.test(name))) {
     );
   }
   if (file !== coveredBottom)
-    for (const { index, 0: name } of css.matchAll(rawInset))
+    for (const { index, 0: name } of css.matchAll(rawInset)) {
+      const [workspace] = file.split("/src/");
+      const config = await loadOxlintConfig(`${workspace}/oxlint.config.ts`);
       errors.push(
-        `${file}:${css.slice(0, index).split("\n").length} ${RAW_INSET_MESSAGE.replace("{{name}}", name)}`,
+        `${file}:${css.slice(0, index).split("\n").length} ${rawInsetMessage(name, writingOf(config))}`,
       );
+    }
   for (const { index, 1: list = "" } of css.matchAll(applied))
     for (const utility of list.trim().split(/\s+/))
       if (utility.endsWith("!") || /(?:^|:)!/.test(utility))
