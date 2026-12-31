@@ -642,7 +642,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             );
           };
 
-          await leaveRoom(220, "shown");
+          await leaveRoom(190, "shown");
           await leaveRoom(60, "any");
         }, 120000);
 
