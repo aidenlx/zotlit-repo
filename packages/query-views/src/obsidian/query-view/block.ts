@@ -27,10 +27,10 @@ import {
   QUERY_FILE_EXTENSION,
 } from "#core/query-view/query-file.ts";
 import {
+  BlockPane,
   codeStartsLine,
   indentAs,
   replaceInNote,
-  replaceInPane,
   saveNote,
   snapshotOf,
 } from "#obsidian/query-view/block-write.ts";
@@ -98,6 +98,7 @@ export function registerQueryBlock(
 class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   readonly #deps: QueryViewDeps;
   readonly #ctx: MarkdownPostProcessorContext;
+  readonly #pane: BlockPane;
   readonly #searches: BlockSearches;
   readonly #previews: Iterable<HoverParent>;
   #source: string;
@@ -109,7 +110,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   #snapshot: BlockSnapshot | "unsure" | null = null;
   /** The newest first, and the one before it: Obsidian draws an embed again some milliseconds after it indexes the note, and a click can come between the two. */
   #indexed: readonly IndexedNote[] = [];
-  #leaving = false;
+  readonly #leaving = new AbortController();
 
   constructor(
     el: HTMLElement,
@@ -129,6 +130,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     super(el);
     this.#deps = deps;
     this.#ctx = ctx;
+    this.#pane = new BlockPane(deps.app, { ctx, el });
     this.#source = source;
     this.#searches = searches;
     this.#previews = previews;
@@ -189,7 +191,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   }
 
   override unload(): void {
-    this.#leaving = true;
+    this.#leaving.abort();
     this.#searches.release(this);
     super.unload();
   }
@@ -198,7 +200,8 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   get slot(): BlockSlot | null {
     const { containerEl: pane } = this.#ctx;
     const section = this.#ctx.getSectionInfo(this.containerEl);
-    if (this.#leaving || !pane || !this.#note || !section) return null;
+    if (this.#leaving.signal.aborted || !pane || !this.#note || !section)
+      return null;
     const place = blockPlace(section);
     return place && { pane, note: this.#note, place };
   }
@@ -212,7 +215,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   }
 
   #canSave(): boolean {
-    if (this.#leaving) return this.#snapshot !== null;
+    if (this.#leaving.signal.aborted) return this.#snapshot !== null;
     const el = this.containerEl;
     if (!this.#writable || el.closest(IN_COMMENT) !== null) return false;
     const block = { ctx: this.#ctx, el };
@@ -230,11 +233,12 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     this.#host?.showsAs(text);
     const { app } = this.#deps;
     const { sourcePath } = this.#ctx;
-    const block = { ctx: this.#ctx, el: this.containerEl };
     const edit = { previous, next: text };
     let inPane = false;
     try {
-      inPane = !this.#leaving && replaceInPane(app, block, edit);
+      inPane =
+        !this.#leaving.signal.aborted &&
+        (await this.#pane.tryWrite(edit, this.#leaving.signal));
       if (inPane) await saveNote(app, sourcePath);
       else {
         const snapshot = this.#snapshot;

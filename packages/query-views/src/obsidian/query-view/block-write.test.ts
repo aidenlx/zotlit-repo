@@ -4,14 +4,18 @@ import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-h
 
 import {
   belowHeading,
+  BlockPane,
   codeStartsLine,
   findCodeRange,
   indentAs,
   inWholeNote,
   replaceInNote,
+  saveNote,
 } from "./block-write.ts";
+import { QueryFileText } from "./query-file-text.ts";
 
 import { openTextFileView } from "#__fixtures__/query-view/open-text-view.ts";
+import { openReadingPane } from "#__fixtures__/query-view/reading-pane.ts";
 
 const PATH = "literatures/Paper.md";
 const OLD = "views:\n  - type: annotations\n    name: All";
@@ -212,5 +216,69 @@ describe("replaceInNote", () => {
     const host = createObsidianHost({ [PATH]: changed });
     await expect(replaceInNote(host.app, at, EDIT)).rejects.toThrow();
     expect(host.text(PATH)).toBe(changed);
+  });
+});
+
+describe("BlockPane in Reading view", () => {
+  const code = (year: string) => `filters: date.year == ${year}`;
+  const note = (year: string) => NOTE.replace(OLD, code(year));
+  const edit = (from: string, to: string) => ({
+    previous: code(from),
+    next: code(to),
+  });
+  const stays = new AbortController().signal;
+
+  it("keeps the block during quick edits, and saves those that come while one waits for the draw as one", async () => {
+    const host = createObsidianHost({ [PATH]: note("2") });
+    const reading = openReadingPane(host, PATH);
+    const pane = new BlockPane(host.app, reading.block);
+    const saved: (string | undefined)[] = [];
+    host.vault.on("modify", () => saved.push(host.text(PATH)));
+    let previous = code("2");
+    const text = new QueryFileText({
+      write: async (next) => {
+        const change = { previous, next };
+        previous = next;
+        if (await pane.tryWrite(change, stays)) await saveNote(host.app, PATH);
+        else await replaceInNote(host.app, at, change);
+      },
+    });
+    text.give(previous);
+    for (const year of ["20", "202"]) text.edit(code(year), null);
+    await Promise.race([reading.firstFrameRequested, text.flush()]);
+    for (const year of ["2023", "2024"]) text.edit(code(year), null);
+    await text.flush();
+    reading.draw();
+    expect(reading.builds).toBe(1);
+    expect(saved).toEqual([note("20"), note("202"), note("2024")]);
+  });
+
+  it.each([
+    { what: "pane", state: "has no width" },
+    { what: "window", state: "is hidden" },
+  ] as const)(
+    "leaves a quick edit to the note when its $what $state before the draw",
+    async ({ what }) => {
+      const host = createObsidianHost({ [PATH]: note("2") });
+      const reading = openReadingPane(host, PATH);
+      const pane = new BlockPane(host.app, reading.block);
+      await pane.tryWrite(edit("2", "20"), stays);
+      const quick = pane.tryWrite(edit("20", "202"), stays);
+      reading.hide(what);
+      expect(await quick).toBe(false);
+    },
+  );
+
+  it("leaves a quick edit to the note when its window closes before the draw", async () => {
+    const host = createObsidianHost({ [PATH]: note("2") });
+    const reading = openReadingPane(host, PATH);
+    const pane = new BlockPane(host.app, reading.block);
+    const left = new AbortController();
+    await pane.tryWrite(edit("2", "20"), left.signal);
+    const quick = pane.tryWrite(edit("20", "202"), left.signal);
+    reading.hide("closed");
+    left.abort();
+    expect(await quick).toBe(false);
+    expect(reading.view.getViewData()).toBe(note("20"));
   });
 });
