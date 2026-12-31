@@ -4,10 +4,12 @@ import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
   addStyle,
   answered,
+  frame,
   installStyles,
   mountFixture,
   observeFor,
   testEngine,
+  topEdge,
   within,
 } from "#test/reader.ts";
 
@@ -16,6 +18,15 @@ export interface ResizeReport {
     Record<
       "width" | "fixed",
       { readonly settled: string; readonly painted: number }
+    >
+  >;
+  readonly returned: Readonly<
+    Record<
+      "width" | "fixed",
+      {
+        readonly pageIndex: number;
+        readonly movedPoints: number;
+      }
     >
   >;
   readonly fitted: Readonly<
@@ -115,6 +126,36 @@ async function grown(engine: PdfEngine): Promise<ResizeReport["grown"]> {
   return { width: await grow("page-width"), fixed: await grow(0.5) };
 }
 
+async function returned(engine: PdfEngine): Promise<ResizeReport["returned"]> {
+  const takeOutAndPutBack = async (zoom: ReaderZoom) => {
+    using mounted = mountFixture(engine, {
+      source: bytesSource("returned.pdf", pagesPdf(4)),
+      kind: "embed",
+    });
+    const { reader, element } = mounted;
+    await within("returned ready", reader.whenReady());
+    reader.set({ zoom });
+    await reader.navigate({ pageIndex: 2, top: 500 });
+    await within("returned settled", reader.settled());
+    const before = topEdge(reader, 2);
+    element.remove();
+    await frame();
+    await frame();
+    addStyle(element, "width: 620px;");
+    document.body.append(element);
+    await within("returned layout", layoutObserved(reader.container));
+    await within("returned settled again", reader.settled());
+    return {
+      pageIndex: reader.state.get().pageIndex,
+      movedPoints: Math.abs(topEdge(reader, 2) - before),
+    };
+  };
+  return {
+    width: await takeOutAndPutBack("page-width"),
+    fixed: await takeOutAndPutBack(0.5),
+  };
+}
+
 async function fitted(engine: PdfEngine): Promise<ResizeReport["fitted"]> {
   const style = document.createElement("style");
   style.textContent =
@@ -150,5 +191,9 @@ async function fitted(engine: PdfEngine): Promise<ResizeReport["fitted"]> {
 export async function run(): Promise<ResizeReport> {
   installStyles();
   using engine = testEngine();
-  return { grown: await grown(engine), fitted: await fitted(engine) };
+  return {
+    grown: await grown(engine),
+    returned: await returned(engine),
+    fitted: await fitted(engine),
+  };
 }

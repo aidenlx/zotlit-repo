@@ -1,5 +1,5 @@
-import type { PdfEngine, WatchedSource } from "#/core/index.ts";
-import type { ReaderLayer } from "#/obsidian/layer.ts";
+import type { PdfEngine, PdfReader, WatchedSource } from "#/core/index.ts";
+import type { ReaderLayer, ReaderMounts } from "#/obsidian/layer.ts";
 import type { PDFPageProxy } from "#/pdfjs.ts";
 import type { App } from "obsidian";
 import { TFile } from "obsidian";
@@ -7,7 +7,13 @@ import { TFile } from "obsidian";
 import { PdfEmbed } from "#/obsidian/embed.ts";
 import { vaultSource } from "#/obsidian/source.ts";
 import { bytesSource, pagesPdf, pdfDataUrl } from "#test/pdf.ts";
-import { onRender, testEngine, within } from "#test/reader.ts";
+import {
+  installStyles,
+  mountFixture,
+  onRender,
+  testEngine,
+  within,
+} from "#test/reader.ts";
 
 export interface EmbedReport {
   readonly painted: { readonly images: number; readonly reports: number };
@@ -26,6 +32,7 @@ export interface EmbedReport {
     readonly reports: number;
     readonly text: string;
   };
+  readonly putBackAtOnce: { readonly before: number; readonly after: number };
 }
 
 function staticEmbed(
@@ -103,6 +110,68 @@ function staticEmbed(
   return { embed, containerEl };
 }
 
+async function putBackAtOnce(
+  engine: PdfEngine,
+): Promise<EmbedReport["putBackAtOnce"]> {
+  installStyles();
+  using mounted = mountFixture(engine, {
+    source: bytesSource("paper.pdf", pagesPdf(4)),
+    kind: "embed",
+    subpath: "#page=3",
+  });
+  const { reader, element: containerEl } = mounted;
+  const note = createDiv({ cls: "markdown-preview-sizer" });
+  const section = note.createDiv();
+  document.body.append(note);
+  section.append(containerEl);
+  let inserted = () => {};
+  containerEl.onNodeInserted = (listener) => {
+    inserted = listener;
+    return () => {};
+  };
+  const told = Promise.withResolvers<void>();
+  const mounts: ReaderMounts = {
+    mount: () => ({
+      reader: Object.assign(Object.create(reader) as PdfReader, {
+        reattached: () => {
+          reader.reattached();
+          told.resolve();
+        },
+      }),
+      [Symbol.dispose]: () => {},
+    }),
+    mountSource: () => null,
+  };
+  const embed = new PdfEmbed({
+    layer: {
+      mounts: async () => mounts,
+      t: (key: string) => key,
+    } satisfies Partial<ReaderLayer> as ReaderLayer,
+    context: {
+      app: {} satisfies Partial<App> as App,
+      containerEl,
+      linktext: "paper.pdf",
+      sourcePath: "note.md",
+      depth: 0,
+    },
+    file: new TFile(),
+    subpath: "#page=3",
+  });
+  embed.load();
+  await embed.loadFile();
+  inserted();
+  await within("ready", reader.whenReady());
+  await within("settled", reader.settled());
+  const before = reader.container.scrollTop;
+  section.remove();
+  note.append(section);
+  await within("the reader hears that it is back", told.promise);
+  const after = reader.container.scrollTop;
+  embed.unload();
+  note.remove();
+  return { before, after };
+}
+
 async function pageProto(engine: PdfEngine): Promise<PDFPageProxy> {
   await using probe = await engine.load(bytesSource("probe.pdf", pagesPdf(1)));
   return Object.getPrototypeOf(await probe.page(0)) as PDFPageProxy;
@@ -158,6 +227,7 @@ export async function run(): Promise<EmbedReport> {
   });
   await tooLarge.embed.loadFile();
   return {
+    putBackAtOnce: await putBackAtOnce(engine),
     tooLarge: {
       images: tooLarge.containerEl.querySelectorAll("img").length,
       reports: tooLargeReports.length,

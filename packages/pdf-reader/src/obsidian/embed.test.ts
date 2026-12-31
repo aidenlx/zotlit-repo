@@ -15,7 +15,7 @@ import {
 const entry = resolve(import.meta.dirname, "embed.browser-test.ts");
 
 it.skipIf(!testElectron)(
-  "paints a static embed, stops the paint and its render task when the embed unloads during the render, disposes a document that loads just before the embed unloads, and says why it shows no page for a large PDF on Obsidian Mobile",
+  "paints a static embed, stops the paint and its render task when the embed unloads during the render, disposes a document that loads just before the embed unloads, says why it shows no page for a large PDF on Obsidian Mobile, and keeps its place when Obsidian takes its section out and puts it back between two layouts",
   async () => {
     const report = (await runInElectron({
       entry,
@@ -40,6 +40,8 @@ it.skipIf(!testElectron)(
       reports: 0,
       text: "pdf_reader_error_too_large",
     });
+    expect(report.putBackAtOnce.before).toBeGreaterThan(0);
+    expect(report.putBackAtOnce.after).toBe(report.putBackAtOnce.before);
     expect(report.acquired).toEqual({
       steps: ["loaded", "disposed"],
       images: 0,

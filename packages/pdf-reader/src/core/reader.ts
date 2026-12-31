@@ -1091,6 +1091,9 @@ class Reader<H> {
       focus: () => {
         if (!this.#disposed) this.#chrome.scroller.focus();
       },
+      reattached: () => {
+        if (!this.#disposed) this.#navigation.resized();
+      },
       windowMigrated: () => this.#windowMigrated(),
       on: (event, listener) => this.#emitter.on(event, listener),
       [Symbol.dispose]: () => this.#dispose(),

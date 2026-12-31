@@ -196,6 +196,7 @@ if (typeof Element !== "undefined") {
 if (typeof HTMLElement !== "undefined") {
   /**
    * @type {HTMLElement & {
+   *   onNodeInserted?: () => () => void;
    *   onWindowMigrated?: () => () => void;
    *   show?: (this: HTMLElement) => void;
    *   hide?: (this: HTMLElement) => void;
@@ -205,6 +206,7 @@ if (typeof HTMLElement !== "undefined") {
    * }}
    */
   const proto = HTMLElement.prototype;
+  proto.onNodeInserted ??= () => () => {};
   proto.onWindowMigrated ??= () => () => {};
   proto.show ??= function () {
     this.style.display = "";

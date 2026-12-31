@@ -316,10 +316,11 @@ export class Navigation {
   }
 
   resized(): void {
-    if (!this.#held) return;
-    const { atoms, viewer } = this.#options;
+    const { atoms, viewer, scroller } = this.#options;
+    if (!this.#held || scroller.clientHeight === 0) return;
     const { zoom } = atoms.state.get();
     this.#motion.run("restore", () => {
+      this.#returnToPlace();
       if (typeof zoom !== "number") this.#applyZoom(zoom);
       // pdf.js draws nothing for a scale that stays the same, also when more pages came into view.
       viewer.pdfViewer.update();
@@ -398,6 +399,20 @@ export class Navigation {
     const stored: Spot | null = left ?? saved;
     const first = lifetime.hadReady || returned ? null : mount;
     return { saved, left, stored, first };
+  }
+
+  /** Obsidian takes an embed far from the view out of its note. The embed comes back with the offset 0 and no scroll event, so pdf.js still has the place. */
+  #returnToPlace(): void {
+    const { viewer, scroller } = this.#options;
+    const location: ViewArea["location"] | null | undefined =
+      viewer.pdfViewer._location;
+    if (!location || scroller.scrollTop !== 0 || scroller.scrollLeft !== 0)
+      return;
+    viewer.scrollTo(
+      location.pageNumber - 1,
+      [null, { name: "XYZ" }, location.left, location.top, null],
+      { allowNegativeOffset: true },
+    );
   }
 
   #applyZoom(zoom: ReaderZoom): void {
