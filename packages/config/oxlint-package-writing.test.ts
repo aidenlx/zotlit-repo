@@ -4,24 +4,21 @@ import { readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, matchesGlob } from "node:path";
 import { describe, it } from "node:test";
 import { parseSync, Visitor } from "oxc-parser";
-import type { OxlintConfig } from "oxlint";
 import { RuleTester } from "oxlint/plugins-dev";
 
 import type { Rule } from "./oxlint-ast.ts";
 import { findWorkspaceRoot } from "./oxlint-ast.ts";
 import { loadOxlintConfig, oxlintConfigFiles } from "./oxlint-configs.ts";
-import type { PackageWriting } from "./oxlint-package-writing.ts";
 import {
   headlessWriting,
+  hostWritingOf,
   readerSettings,
   writingOf,
 } from "./oxlint-package-writing.ts";
 import { isLintPlugin } from "./oxlint-rule-docs.ts";
+import { resolvedRules } from "./resolved-rules.ts";
 import type { ImportPattern, RestrictedImports } from "./restrict-imports.ts";
-import { layersOf } from "./restrict-imports.ts";
 import { regex } from "./src/worker/regex.ts";
-
-type RuleMap = Record<string, unknown>;
 
 const packageSubpath = "@zotlit/[\\w-]+/[\\w./-]*\\w";
 const moduleName = "(?:@zotlit/[\\w-]+|obsidian)";
@@ -128,73 +125,67 @@ const sources = execFileSync(
   .split("\n")
   .filter((file) => /\.[cm]?[jt]sx?$/.test(file));
 
-function distinctRuleSets(directory: string, config: OxlintConfig) {
-  const steps = layersOf(config).flatMap(({ rules, overrides = [] }) => [
-    { files: ["**"], excludeFiles: [] as string[], rules },
-    ...overrides,
-  ]);
-  const shapes = new Map<
-    string,
-    { file: string; writing: PackageWriting; entries: RuleMap }
-  >();
-  for (const file of sources) {
-    if (!file.startsWith(`${directory}/`)) continue;
-    const inPackage = file.slice(directory.length + 1);
-    const matches = (globs: readonly string[] = []) =>
-      globs
-        .map((glob) => (glob.includes("/") ? glob : `**/${glob}`))
-        .some(
-          (glob) => matchesGlob(inPackage, glob) || matchesGlob(file, glob),
-        );
-    const applied = steps.map(
-      (step) => matches(step.files) && !matches(step.excludeFiles),
-    );
-    const writing = writingOf({ ...config, filename: file });
-    const shape = [writing.utilities, ...applied].join();
-    if (shapes.has(shape)) continue;
-    const entries: RuleMap = {};
-    for (const [index, step] of steps.entries())
-      if (applied[index]) Object.assign(entries, step.rules);
-    shapes.set(shape, { file, writing, entries });
-  }
-  return [...shapes.values()];
-}
-
-describe("each message names what the package of the file may write", async () => {
-  const own = (
+const own = new Map(
+  (
     await Promise.all(
-      oxlintConfigFiles.map(async (file) => ({
-        directory: dirname(file),
-        config: await loadOxlintConfig(file),
-      })),
+      oxlintConfigFiles.map(
+        async (file) => [dirname(file), await loadOxlintConfig(file)] as const,
+      ),
     )
-  ).filter(({ config }) => writingOf(config) !== writingOf({}));
+  ).filter(([, config]) => writingOf(config) !== writingOf({})),
+);
+const filesOf = (directory: string): string[] =>
+  sources.filter(
+    (file) =>
+      file.startsWith(`${directory}/`) && !oxlintConfigFiles.includes(file),
+  );
+const resolved = resolvedRules(own, [...own.keys()].flatMap(filesOf));
 
+const placeholder = regex("\\{\\{(\\w+)}}", "g");
+/** A placeholder that no record fills stays as it is. */
+const filled = (message: string, writing: object): string =>
+  message.replaceAll(placeholder, (all, field: string) =>
+    field in writing ? String(Reflect.get(writing, field)) : all,
+  );
+/** The suggested edit is not offered where the record has none. */
+const { languageEdit: _, ...required } = hostWritingOf({});
+const recordFields = new Set(Object.keys(required));
+const unfilled = (message: string): string[] =>
+  [...message.matchAll(placeholder)]
+    .map(([, field = ""]) => field)
+    .filter((field) => recordFields.has(field));
+
+describe("each message names what the package of the file may write", () => {
   it("reads the packages that have a record of their own", () => {
-    assert.ok(own.length > 0);
+    assert.ok(own.size > 0);
   });
 
-  for (const { directory, config } of own)
-    for (const [writing, ruleSets] of Map.groupBy(
-      distinctRuleSets(directory, config),
-      (each) => each.writing,
+  for (const [directory, config] of own)
+    for (const [writing, files] of Map.groupBy(filesOf(directory), (filename) =>
+      writingOf({ ...config, filename }),
     ))
-      it(`${directory}, with ${writing.utilities}`, () => {
+      it(`${files[0]} and the files with its record`, () => {
         const found = new Map<string, string>();
-        let read = 0;
-        for (const { file, entries } of ruleSets) {
-          const [, imports] = entries["no-restricted-imports"] as [
-            string,
+        const checked = new Set<string>();
+        for (const file of files) {
+          const entries = resolved.get(file)!;
+          const [imports] = entries.get("no-restricted-imports") as [
             RestrictedImports,
           ];
-          const check = (source: string, message: string) => {
-            read++;
-            for (const name of refusedNames(message, {
-              packageName: `@zotlit/${basename(directory)}`,
-              imports,
-              ownUtilities: writing.utilities,
-              stylesheetUtilities: writingOf(config).utilities,
-            }))
+          const zone = JSON.stringify(imports);
+          const check = (source: string, text: string) => {
+            if (checked.has(zone + text)) return;
+            checked.add(zone + text);
+            const message = filled(text, writing);
+            for (const name of [
+              ...unfilled(message),
+              ...refusedNames(message, {
+                packageName: `@zotlit/${basename(directory)}`,
+                imports,
+                ownUtilities: writing.utilities,
+                stylesheetUtilities: writingOf(config).utilities,
+              }),
+            ])
               found.set(
                 `${source} names ${name}: ${message}`,
                 `${source} in ${file} names ${name}: ${message}`,
@@ -202,15 +193,14 @@ describe("each message names what the package of the file may write", async () =
           };
           for (const [field, text] of Object.entries(writing))
             check(`the record (${field})`, text);
-          for (const [rule, entry] of Object.entries(entries)) {
-            const [severity, ...options] = [entry].flat();
-            if (severity === "off") continue;
-            for (const message of messagesOf(rules.get(rule)))
+          for (const [rule, options] of entries)
+            for (const message of [
+              ...messagesOf(rules.get(rule)),
+              ...optionMessages(options),
+            ])
               check(rule, message);
-            for (const message of optionMessages(options)) check(rule, message);
-          }
         }
-        assert.ok(read > 0);
+        assert.ok(checked.size > 0);
         assert.deepEqual(
           [...found.values()],
           [],
@@ -340,17 +330,26 @@ for (const { rule, code, options, messages } of [
   {
     rule: "zotlit-errors/no-effect-die",
     code: 'import { Effect } from "effect";\nEffect.die(error);',
-    messages: [[reader, /reportFailure\(effect, report\)/]],
+    messages: [
+      [reader, /reportFailure\(effect, report\)/],
+      [headless, /a catch that gives the failure to the plugin/],
+    ],
   },
   {
     rule: "zotlit-errors/no-effect-or-die",
     code: 'import { Effect } from "effect";\nEffect.orDie(load);',
-    messages: [[reader, /reportFailure\(effect, report\)/]],
+    messages: [
+      [reader, /reportFailure\(effect, report\)/],
+      [headless, /a catch that gives the failure to the plugin/],
+    ],
   },
   {
     rule: "zotlit-errors/no-throw-in-effect",
     code: 'import { Effect } from "effect";\nEffect.gen(function* () { throw error; });',
-    messages: [[reader, /reportFailure\(effect, report\)/]],
+    messages: [
+      [reader, /reportFailure\(effect, report\)/],
+      [headless, /a catch that gives the failure to the plugin/],
+    ],
   },
   {
     rule: "zotlit-obsidian/no-obsidian-sleep",
@@ -430,6 +429,53 @@ for (const { rule, code, options, messages } of [
       errors: [{ message }],
     })),
   });
+
+for (const [rule, code, message] of [
+  [
+    "zotlit-regex/capture-group",
+    "/(a)/.exec(text);",
+    /build the pattern with regex/,
+  ],
+  [
+    "zotlit-regex/dynamic-pattern",
+    "new RegExp(source);",
+    /Build the pattern with regex/,
+  ],
+  [
+    "zotlit-regex/arkregex-import",
+    'import { regex } from "arkregex";',
+    /^Import regex from @zotlit\/config\/regex/,
+  ],
+] as const)
+  tester.run(
+    `${rule} in the tests and the lint plugin of @zotlit/ui`,
+    rules.get(rule)!,
+    {
+      valid: [],
+      invalid: ["src/tabs.test.tsx", "lint/oxlint-plugin.ts"].map((file) => ({
+        code,
+        filename: join(root, "packages/ui", file),
+        settings: headless,
+        errors: [{ message }],
+      })),
+    },
+  );
+
+tester.run(
+  "no-effect-die in the build of the reader",
+  rules.get("zotlit-errors/no-effect-die")!,
+  {
+    valid: [],
+    invalid: [
+      {
+        code: 'import { Effect } from "effect";\nEffect.die(error);',
+        filename: join(root, "packages/pdf-reader/build/build-css.ts"),
+        settings: reader,
+        errors: [{ message: /cannotFail\(reason\)/ }],
+      },
+    ],
+  },
+);
 
 tester.run(
   "the record of a folder",
