@@ -42,6 +42,39 @@ function relativeLink(
   return `[[${"../".repeat(folders)}${file.path}]]`;
 }
 
+const prepareUpdate = Effect.fnUntraced(function* (
+  vault: MemoryVault,
+  previousNote: ReturnType<MemoryVault["add"]>,
+  annotationKeys: string[],
+) {
+  const host = layerHost({
+    vault,
+    fileManager: Object.assign(new MemoryFileManager(), {
+      generateMarkdownLink: relativeLink,
+    }),
+    metadataCache: Object.assign(new MemoryMetadataCache(), {
+      getFirstLinkpathDest: (path: string) =>
+        vault.getFileByPath(path.replace("../", "")),
+    }),
+  });
+  return yield* Effect.gen(function* () {
+    const excerpts = yield* (yield* ExcerptPreparation).forNote({
+      reads: stubService<ExcerptPreparationReads>("reads", {}),
+      notePath: previousNote.path,
+      settings: defaults,
+      previousNote,
+    });
+    const links = annotationKeys.map((key) =>
+      excerpts.annotationImageLink(imageAnnotation(key))!,
+    );
+    yield* excerpts.prepare;
+    return {
+      links: links.map((link) => link()),
+      summary: excerpts.summary(),
+    };
+  }).pipe(Effect.provide(layerExcerptsWithoutFiles.pipe(Layer.provide(host))));
+});
+
 it.effect(
   "keeps each excerpt image that the note names by its annotation, also while its file is not in the vault, and reports only the images that the note loses",
   () => {
@@ -62,45 +95,47 @@ it.effect(
       ].join("\n\n"),
     );
     return Effect.gen(function* () {
-      const excerpts = yield* (yield* ExcerptPreparation).forNote({
-        reads: stubService<ExcerptPreparationReads>("reads", {}),
-        notePath: previousNote.path,
-        settings: defaults,
-        previousNote,
-      });
-      const linkOf = (key: string) =>
-        excerpts.annotationImageLink(imageAnnotation(key))!;
-      const kept = Object.keys(embeds).map(linkOf);
-      const lost = ["HASHED22", "NEWXXX22"].map(linkOf);
-      yield* excerpts.prepare;
+      const kept = Object.keys(embeds);
+      const { links, summary } = yield* prepareUpdate(vault, previousNote, [
+        ...kept,
+        "HASHED22",
+        "NEWXXX22",
+      ]);
 
-      expect(kept.map((link) => `!${link()}`)).toEqual(Object.values(embeds));
-      expect(lost.map((link) => link())).toEqual([
+      expect(links.slice(0, kept.length).map((link) => `!${link}`)).toEqual(
+        Object.values(embeds),
+      );
+      expect(links.slice(kept.length)).toEqual([
         expect.stringContaining("annotation=HASHED22"),
         expect.stringContaining("annotation=NEWXXX22"),
       ]);
-      expect(excerpts.summary()).toEqual({
-        zotero: 0,
-        unchecked: 0,
-        unavailable: 2,
-      });
-    }).pipe(
-      Effect.provide(
-        layerExcerptsWithoutFiles.pipe(
-          Layer.provide(
-            layerHost({
-              vault,
-              fileManager: Object.assign(new MemoryFileManager(), {
-                generateMarkdownLink: relativeLink,
-              }),
-              metadataCache: Object.assign(new MemoryMetadataCache(), {
-                getFirstLinkpathDest: (path: string) =>
-                  vault.getFileByPath(path.replace("../", "")),
-              }),
-            }),
-          ),
-        ),
-      ),
+      expect(summary).toEqual({ zotero: 0, unchecked: 0, unavailable: 2 });
+    });
+  },
+);
+
+it.effect(
+  "replaces an excerpt image that the note links by a URL with the link to Zotero",
+  () => {
+    const vault = new MemoryVault();
+    const previousNote = vault.add(
+      "Notes/Paper.md",
+      [
+        "![CACHED22.png](file:///Users/me/Zotero/cache/library/CACHED22.png)",
+        `![](https://example.com/${desktopImage("REMXTE22")})`,
+      ].join("\n\n"),
     );
+    return Effect.gen(function* () {
+      const { links, summary } = yield* prepareUpdate(vault, previousNote, [
+        "CACHED22",
+        "REMXTE22",
+      ]);
+
+      expect(links).toEqual([
+        expect.stringContaining("annotation=CACHED22"),
+        expect.stringContaining("annotation=REMXTE22"),
+      ]);
+      expect(summary).toEqual({ zotero: 0, unchecked: 0, unavailable: 2 });
+    });
   },
 );
