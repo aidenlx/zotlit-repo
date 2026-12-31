@@ -9,7 +9,6 @@ import {
   noClassAssertion,
   noMarkupAssertion,
   noMountedViewTest,
-  noMutationObserver,
   noSourceText,
   noInternalMock,
   noTypedArgName,
@@ -775,27 +774,6 @@ tester.run("no-test-output", noTestOutput, {
   ],
 });
 
-tester.run("no-mutation-observer", noMutationObserver, {
-  valid: [
-    'const sample = "new MutationObserver(changed)"',
-    "new ResizeObserver(() => {})",
-  ],
-  invalid: [
-    {
-      code: "new MutationObserver(() => {})",
-      errors: [{ messageId: "mutationObserver" }],
-    },
-    {
-      code: "new window.MutationObserver(cb)",
-      errors: [{ messageId: "mutationObserver" }],
-    },
-    {
-      code: "new globalThis.MutationObserver(cb)",
-      errors: [{ messageId: "mutationObserver" }],
-    },
-  ],
-});
-
 const OPENED_VIEW =
   "class OpenedLibraryView extends LibraryView { override onOpen(): Promise<void> { return super.onOpen(); } }";
 
@@ -881,28 +859,28 @@ const heldOne = {
   options: [{ held: { [HELD_JOURNEY]: 1 } }],
 };
 
-tester.run("withHeldReports", withHeldReports(noMutationObserver), {
-  valid: [{ ...heldOne, code: "new MutationObserver(cb)" }],
+tester.run("withHeldReports", withHeldReports(noRealClock), {
+  valid: [{ ...heldOne, code: "Date.now()" }],
   invalid: [
     {
       ...heldOne,
-      code: "new MutationObserver(cb); new MutationObserver(cb)",
+      code: "Date.now(); Date.now()",
       errors: [
         { messageId: "raised", data: { now: 2, held: 1 } },
-        { messageId: "mutationObserver" },
-        { messageId: "mutationObserver" },
+        ...read,
+        ...read,
       ],
     },
     {
       ...heldOne,
-      code: "new ResizeObserver(cb)",
+      code: "clock.now()",
       errors: [{ messageId: "lowered", data: { now: 0, held: 1 } }],
     },
     {
       ...heldOne,
       filename: inRepo("packages/e2e/src/mobile/new.mobile.ts"),
-      code: "new MutationObserver(cb)",
-      errors: [{ messageId: "mutationObserver" }],
+      code: "Date.now()",
+      errors: read,
     },
   ],
 });
