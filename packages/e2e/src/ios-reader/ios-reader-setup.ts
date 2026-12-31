@@ -14,6 +14,7 @@ import type { Device } from "./simulator.ts";
 import { bootSimulator, deviceOf, startDriver } from "./simulator.ts";
 
 import { holdDevice } from "#device-hold.ts";
+import { requireFocusedRun } from "#full-run.ts";
 import { e2eResultsDir } from "#results-dir.ts";
 
 declare module "vitest" {
@@ -85,11 +86,13 @@ async function startSession(
 export default async function setup(project: TestProject) {
   if (process.platform !== "darwin")
     throw new Error("The iOS Reader journeys need a Mac with Xcode.");
+  const command = "pnpm --filter @zotlit/e2e ios-reader";
+  requireFocusedRun(command, "src/ios-reader/<file>.ios.ts");
   const device = deviceOf(process.env.ZOTLIT_IOS_READER_DEVICE);
   const evidence = e2eResultsDir();
   await mkdir(evidence, { recursive: true });
   const hold = await holdDevice({
-    command: "pnpm --filter @zotlit/e2e ios-reader",
+    command,
     device: "simulator",
     slotName: "Simulator Slot",
     acquire: acquireSimulatorSlot,

@@ -1,6 +1,6 @@
 # iOS Reader journeys
 
-`pnpm --filter @zotlit/e2e ios-reader [file]` runs the journeys of the ZotLit Reader core in a Capacitor app on an iOS simulator, with real touches from XCUITest. They need a Mac with Xcode and the iOS runtime of its SDK (`xcodebuild -downloadPlatform iOS`), so they run outside `pnpm e2e`, CI and the nightly runs. `ZOTLIT_IOS_READER_DEVICE=ipad` selects the iPad.
+`pnpm --filter @zotlit/e2e ios-reader <file>` runs the journeys of the ZotLit Reader core in a Capacitor app on an iOS simulator, with real touches from XCUITest. They need a Mac with Xcode and the iOS runtime of its SDK (`xcodebuild -downloadPlatform iOS`), so they run outside `pnpm e2e`, CI and the nightly runs. `ZOTLIT_IOS_READER_DEVICE=ipad` selects the iPad.
 
 A run waits for the Simulator Slot, which `pnpm device-slot status` shows. It then holds one simulator and one XCUITest session, which all test files share.
 

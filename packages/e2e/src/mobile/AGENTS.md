@@ -1,6 +1,6 @@
 # Android journey
 
-`pnpm e2e:mobile` runs the Android journeys in Obsidian for Android on an emulator of this Mac. They run on the Mac only, outside `pnpm e2e` and the nightly runs. The backend of the Account journey comes from the private zotlit-cloud repository.
+`pnpm e2e:mobile src/mobile/<journey>.mobile.ts` runs an Android journey in Obsidian for Android on an emulator of this Mac. The journeys run on the Mac only, outside `pnpm e2e` and the nightly runs. The backend of the Account journey comes from the private zotlit-cloud repository.
 
 ## Before a run
 

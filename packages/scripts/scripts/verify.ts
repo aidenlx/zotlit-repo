@@ -214,7 +214,10 @@ await localSteps();
 await ciSteps();
 
 if (release) {
-  await step("End-to-end Run", () => sh`pnpm e2e`);
+  await step(
+    "End-to-end Run",
+    () => sh({ env: { ...env, ZOTLIT_E2E_FULL: "release" } })`pnpm e2e`,
+  );
   await step("Publish shell", () => sh`pnpm release:check-shell`);
   await step(
     "Search Tokenizer in the Resource Pack",

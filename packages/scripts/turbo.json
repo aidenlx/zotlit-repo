@@ -44,13 +44,16 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/.claude/settings.json",
         "$TURBO_ROOT$/.github/scripts/download-gz.sh",
-        "$TURBO_ROOT$/.github/workflows/ci.yml",
+        "$TURBO_ROOT$/.github/actions/**",
+        "$TURBO_ROOT$/.github/workflows/**",
         "$TURBO_ROOT$/apps/zotero/scripts/build-update-json.ts",
         "$TURBO_ROOT$/apps/zotero/scripts/release-constants.ts",
         "$TURBO_ROOT$/apps/zotero/scripts/release-host-notes.eta",
         "$TURBO_ROOT$/apps/*/turbo.json",
         "$TURBO_ROOT$/pnpm-workspace.yaml",
+        "$TURBO_ROOT$/package.json",
         "$TURBO_ROOT$/packages/*/turbo.json",
+        "$TURBO_ROOT$/packages/e2e/package.json",
         "$TURBO_ROOT$/project.inlang/settings.json"
       ]
     }
