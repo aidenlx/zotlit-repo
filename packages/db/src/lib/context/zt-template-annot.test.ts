@@ -51,6 +51,8 @@ const parentAttachment: TemplateAttachment = {
   backlink: "zotero://open-pdf/library/items/ATCH0001",
   filePath: "/abs/paper.pdf",
   fileLink: () => "[paper.pdf](file:///abs/paper.pdf)",
+  readerLink: () =>
+    "[paper.pdf](obsidian://zotlit/open-in-reader?attachment-key=ATCH0001)",
 };
 
 function makeTemplateData(
