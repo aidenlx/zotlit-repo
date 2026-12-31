@@ -664,13 +664,13 @@ export const SCENES: SceneGroup[] = [
         "A PDF with its contents, More options and the line of a link: desk, paper, bar and pop",
     },
     steps: [
-      `Open attachments/pdf-reader/chrome.pdf with view type ${READER_VIEW_TYPE} in a new tab (setViewState); wait for page 1.`,
+      `Close the right sidebar, so that the contents have room beside the page. Open attachments/pdf-reader/chrome.pdf with view type ${READER_VIEW_TYPE} in a new tab (setViewState); wait for page 1.`,
       "Give the reader one command (reader.contribute), and open the contents in the sidebar (reader.set).",
       `Follow a link to words that moved to another page (reader.navigate), wait for its line. Capture 'default'.`,
     ],
     async run(c, cap) {
       await c.js(
-        `const leaf = app.workspace.getLeaf("tab"); await leaf.setViewState({ type: "${READER_VIEW_TYPE}", state: { file: "attachments/pdf-reader/chrome.pdf" }, active: true }); app.workspace.revealLeaf(leaf); return 1`,
+        `app.workspace.rightSplit.collapse(); const leaf = app.workspace.getLeaf("tab"); await leaf.setViewState({ type: "${READER_VIEW_TYPE}", state: { file: "attachments/pdf-reader/chrome.pdf" }, active: true }); app.workspace.revealLeaf(leaf); return 1`,
       );
       await c.waitFor(
         "app.workspace.activeLeaf.view.reader?.renderedPages().length > 0",
