@@ -1,5 +1,5 @@
-import type { ChromeModel } from "#/core/chrome/model.ts";
 /** @jsxImportSource preact */
+import type { ChromeModel } from "#/core/chrome/model.ts";
 import { useAtomValue } from "@effect/atom-react";
 import type { JSX } from "preact";
 import { createPortal } from "preact/compat";
