@@ -243,9 +243,10 @@ const fixture = Effect.fnUntraced(function* (
     ) => {
       const report: ExcerptSummary[] = [];
       f.reports.push(report);
+      f.settings["attachment.folder-path"] = folder;
       return importer.importNote(getNotesByKey(f.client, 1, [noteKey])[0]!, {
         reads: f.reads,
-        settings: { ...f.settings, "attachment.folder-path": folder },
+        settings: f.settings,
         outcomes,
         reportExcerpts: (summary) => report.push(summary),
       });
