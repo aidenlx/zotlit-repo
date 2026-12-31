@@ -752,9 +752,9 @@ export function warningReply(source: Warning) {
 
 function reportedFault(
   { code, params }: Diagnostic,
-  formula?: string,
+  inFormula?: string,
 ): ReportedFault | undefined {
-  const within = formula === undefined ? {} : { formula };
+  const within = inFormula === undefined ? {} : { inFormula };
   switch (code) {
     case "in-formula":
       return reportedFault(params[1], params[0].value);
@@ -767,7 +767,7 @@ function reportedFault(
       return {
         fault: { kind: "plain", reason: ["match-place", null] },
         customPrefix: "",
-        formula: params[0].value,
+        inFormula: params[0].value,
       };
     default:
       return undefined;

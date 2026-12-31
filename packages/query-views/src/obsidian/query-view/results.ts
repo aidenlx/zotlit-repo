@@ -29,7 +29,6 @@ import { serializeReply } from "#worker/item-query/render.ts";
 
 export interface QueryViewWarning {
   readonly code: QueryViewResult["warnings"][number]["code"];
-  /** In the language of the reader. */
   readonly message: string;
 }
 

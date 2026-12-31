@@ -173,8 +173,7 @@ function correctionForm(text: string): string {
   return shell ? shellValue(shell[1]) : text;
 }
 
-/** The text of a fault that a Query View says in its own words. */
-function viewText({ fault }: ReportedFault): string | undefined {
+function viewSpecificFaultText({ fault }: ReportedFault): string | undefined {
   if (fault.kind === "unknown" && fault.role === "formula" && fault.name !== "")
     return m.query_view_failure_formula_undefined({
       name: fault.name,
@@ -192,7 +191,7 @@ export function readerSource(
   const failure = readerFailure(diagnostic.code, library);
   if (failure.kind === "message") return FAILURE_MESSAGES[failure.key]();
   const { [REPORTED_FAULT]: reported, ...facts } = diagnostic;
-  const text = reported && viewText(reported);
+  const text = reported && viewSpecificFaultText(reported);
   return {
     ...facts,
     ...(text === undefined

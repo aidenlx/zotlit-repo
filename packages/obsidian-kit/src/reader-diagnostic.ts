@@ -2,7 +2,7 @@ import { REPORTED_FAULT } from "@zotlit/item-query";
 import type { Diagnostic } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { queryFaultText, sentences } from "./query-fault-text.ts";
+import { joinSentences, queryFaultText } from "./query-fault-text.ts";
 
 export type ReaderDiagnosticSource = Pick<Diagnostic, "message" | "hint"> &
   Partial<
@@ -22,7 +22,7 @@ export function readerDiagnostic(
 ): ReaderDiagnostic {
   const { message, hint, excerpt, suggestions: corrections = [] } = source;
   const fault = source[REPORTED_FAULT];
-  const sentence = fault ? queryFaultText(fault) : sentences(message, hint);
+  const sentence = fault ? queryFaultText(fault) : joinSentences(message, hint);
   if (!excerpt) return { sentence, corrections };
   const head = excerpt.before.slice(excerpt.before.lastIndexOf("\n") + 1);
   const [at = ""] = excerpt.at.split("\n");
@@ -44,7 +44,7 @@ export function readerDiagnostic(
 
 export function readerText(source: ReaderDiagnosticSource): string {
   const { sentence, corrections } = readerDiagnostic(source);
-  return sentences(sentence, correctionsText(corrections));
+  return joinSentences(sentence, correctionsText(corrections));
 }
 
 export function correctionsText(corrections: readonly string[]): string {

@@ -132,13 +132,11 @@ export interface FaultedFormulaRead {
 }
 export type PlainFault = Extract<Fault, { kind: "plain" }>;
 export type ItemQueryFault = Exclude<Fault, { kind: "constant" }>;
-/** The fault of a Diagnostic, with the facts that a host needs to say it in the language of the reader. */
 export interface ReportedFault {
   readonly fault:
     | Exclude<ItemQueryFault, PlainFault | FaultedFormulaRead>
     | Pick<PlainFault, "kind" | "reason">
     | Pick<FaultedFormulaRead, "kind" | "name">;
   readonly customPrefix: string;
-  /** The Formula that holds the fault. */
-  readonly formula?: string;
+  readonly inFormula?: string;
 }

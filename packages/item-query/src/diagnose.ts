@@ -130,7 +130,7 @@ export function diagnose(
     return diagnostic;
   return {
     ...inFormula(diagnostic, context.path),
-    [REPORTED_FAULT]: { fault, customPrefix, formula: context.path },
+    [REPORTED_FAULT]: { fault, customPrefix, inFormula: context.path },
   };
 }
 
@@ -406,7 +406,6 @@ function definitionOf(
   throw new Error(`No registered definition for ${callee.name}.`);
 }
 
-/** The call of a function with the names of its parameters, such as title.contains(text). */
 export function callSignature(callee: Callee): string {
   return signature(callName(callee), definitionOf(callee));
 }
@@ -1260,13 +1259,11 @@ interface RoleGuidance {
   readonly usage?: string;
 }
 
-/** The form that a name has where it is valid, such as max(...values) for a method max. */
-export const usageOf = (
+export const validUsageOf = (
   fault: Extract<Fault, { readonly kind: "unknown" }>,
 ): string | undefined => crossRoleGuidance(fault, "")?.usage;
 
-/** True for a value of a search result that stands where only a field can. */
-export const isMisplacedColumn = (
+export const isMisplacedSearchColumn = (
   fault: Extract<Fault, { readonly kind: "unknown" }>,
 ): boolean => (searchColumnOf(fault) ?? searchColumnBelow(fault)) !== null;
 

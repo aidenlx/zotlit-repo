@@ -2,10 +2,10 @@ import type { Comparison, ReportedFault, StaticType } from "@zotlit/item-query";
 import {
   callSignature,
   FORMS,
-  isMisplacedColumn,
+  isMisplacedSearchColumn,
   METHOD_ENTRIES,
   PROPERTY_ENTRIES,
-  usageOf,
+  validUsageOf,
 } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -47,12 +47,10 @@ const SYNTAX_WORDS: ReadonlyMap<string, () => string> = new Map([
   ["end of filter", m.query_view_formula_takes_end],
 ]);
 
-/** The forms that a place of an expression takes, in the language of the reader. */
-export const syntaxForms = (expected: readonly string[]): string =>
+export const syntaxFormsText = (expected: readonly string[]): string =>
   expected.map((word) => SYNTAX_WORDS.get(word)?.() ?? word).join(", ");
 
-/** Joins sentences as the language of the reader does. */
-export const sentences = (
+export const joinSentences = (
   ...parts: readonly (string | false | undefined)[]
 ): string =>
   parts
@@ -63,12 +61,11 @@ export const sentences = (
       "",
     );
 
-/** The text of a fault of a filter, a Formula or another part of a query that a person wrote. */
 export function queryFaultText(reported: ReportedFault): string {
   const text = faultText(reported);
-  return reported.formula === undefined
+  return reported.inFormula === undefined
     ? text
-    : m.query_fault_in_formula({ name: reported.formula, text });
+    : m.query_fault_in_formula({ name: reported.inFormula, text });
 }
 
 function faultText({ fault, customPrefix }: ReportedFault): string {
@@ -101,7 +98,7 @@ function faultText({ fault, customPrefix }: ReportedFault): string {
     case "reads-faulted-formula":
       return m.query_fault_formula_faulted({ name: fault.name });
     case "formula-name":
-      return sentences(
+      return joinSentences(
         m.query_fault_formula_name({ name: fault.name }),
         m.query_view_formula_name_invalid(),
       );
@@ -113,7 +110,7 @@ function faultText({ fault, customPrefix }: ReportedFault): string {
 }
 
 function syntaxText({ found, expected, opened }: FaultOf<"syntax">["fault"]) {
-  const forms = syntaxForms(expected);
+  const forms = syntaxFormsText(expected);
   if (found !== null) return m.query_fault_syntax({ found, expected: forms });
   return opened
     ? m.query_fault_syntax_unclosed({ closer: opened.closer })
@@ -125,10 +122,11 @@ const customNameText = (prefix: string) =>
 
 function unknownText(fault: FaultOf<"unknown">, customPrefix: string): string {
   const { role, name, receiver } = fault;
-  if (isMisplacedColumn(fault)) return m.query_fault_column_only({ name });
-  const usage = usageOf(fault);
+  if (isMisplacedSearchColumn(fault))
+    return m.query_fault_column_only({ name });
+  const usage = validUsageOf(fault);
   if (usage !== undefined)
-    return sentences(
+    return joinSentences(
       m.query_fault_usage({ name, usage }),
       role === "field" && customFormText(name, `${customPrefix}custom.${name}`),
     );
@@ -159,7 +157,7 @@ function unknownText(fault: FaultOf<"unknown">, customPrefix: string): string {
           ? m.query_fault_unknown_function({ name })
           : m.query_fault_unknown_field({ name });
       const names = memberNames(role, type);
-      return sentences(
+      return joinSentences(
         m.query_fault_wrong_receiver({ name, type: typeText(type) }),
         names.length > 0 && m.query_fault_members({ names: names.join(", ") }),
       );
@@ -200,7 +198,7 @@ function argumentText({ callee, index, problem }: FaultOf<"argument-type">) {
 
 function operandText({ operator, operands }: FaultOf<"operand-type">) {
   const [left, right] = operands.map(({ type }) => typeText(type));
-  return sentences(
+  return joinSentences(
     right === undefined
       ? m.query_fault_operand({ operator, type: left! })
       : m.query_fault_operands({ operator, left: left!, right }),
@@ -223,7 +221,7 @@ const customFormText = (name: string, form: string) =>
   m.query_fault_custom_form({ name, form });
 
 const matchText = (text: string, custom: string | null) =>
-  sentences(text, custom !== null && customFormText("match", custom));
+  joinSentences(text, custom !== null && customFormText("match", custom));
 
 function reasonText(reason: Reason): string {
   switch (reason[0]) {
@@ -234,7 +232,7 @@ function reasonText(reason: Reason): string {
     case "depth":
       return m.query_fault_depth();
     case "invalid-regexp":
-      return sentences(
+      return joinSentences(
         m.query_fault_regexp_invalid({ pattern: reason[1] }),
         regexpCause(reason[2]),
       );
@@ -346,7 +344,6 @@ function regexpCause([cause]: Extract<
   }
 }
 
-/** The text of a comparison that gives the same answer for each row. */
 export function comparisonText({
   left,
   right,
@@ -360,7 +357,7 @@ export function comparisonText({
     rightType: typeText(fault.right.type),
     operator: fault.operator,
   };
-  return sentences(
+  return joinSentences(
     fault.value
       ? m.query_fault_always_true(input)
       : m.query_fault_never_true(input),

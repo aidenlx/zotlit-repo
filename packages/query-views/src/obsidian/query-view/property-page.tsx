@@ -10,7 +10,7 @@ import {
 import type { ChooserPageMenuItem } from "@zotlit/obsidian-kit/components/chooser.tsx";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { syntaxForms } from "@zotlit/obsidian-kit/query-fault-text.ts";
+import { syntaxFormsText } from "@zotlit/obsidian-kit/query-fault-text.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PlacedFault } from "@zotlit/template-workbench/core/language/index.ts";
@@ -63,7 +63,7 @@ export function formulaCheck(
     };
   const { error } = parseExpression(text);
   if (error) {
-    const expected = syntaxForms(error.expected);
+    const expected = syntaxFormsText(error.expected);
     const issue =
       error.found === null
         ? m.query_view_formula_syntax_end({ expected })

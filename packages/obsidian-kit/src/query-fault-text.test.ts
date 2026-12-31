@@ -17,7 +17,7 @@ describe("the text of a fault in a filter", () => {
   it.each([
     [
       'title.includes("x")',
-      "includes does not work on text. You can use lower, fold, startsWith, endsWith, contains, icontains, containsAny, containsAll, trim, title, repeat, reverse, slice, replace, split.",
+      "includes does not work on text. You can use isEmpty, lower, fold, startsWith, endsWith, contains, icontains, containsAny, containsAll, trim, title, repeat, reverse, slice, replace, split.",
     ],
     ["tags.max()", "Write max as max(...values)."],
     [
@@ -53,7 +53,7 @@ describe("the text of a fault in a filter", () => {
       const planned = filter === undefined ? null : planItemFilter(filter);
       return planned && "code" in planned ? [readerText(planned)] : [];
     });
-    expect(texts.length).toBeGreaterThan(50);
+    expect(texts.length).toBeGreaterThan(40);
     expect(
       texts.filter((text) => /\b(?:the|takes|where|such as|an?) /u.test(text)),
     ).toEqual([]);

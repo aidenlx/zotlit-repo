@@ -1,3 +1,4 @@
+import { sqlPlugin } from "@zotlit/config/sql-module";
 import { buildConstants } from "@zotlit/config/vitest";
 
 import { defineConfig } from "./vitest.preset.ts";
@@ -5,6 +6,7 @@ import { defineConfig } from "./vitest.preset.ts";
 export default defineConfig(
   { packageRoot: import.meta.dirname },
   {
+    plugins: [sqlPlugin()],
     define: buildConstants,
     test: {
       environment: "node",
