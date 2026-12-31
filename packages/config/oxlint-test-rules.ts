@@ -26,6 +26,7 @@ const on = (files: string[], ...rules: Entry[]): OxlintOverride => ({
 });
 
 const TESTS = ["**/*.test.{ts,tsx}"];
+const BROWSER_TESTS = ["**/*.browser-test.{ts,tsx}"];
 const JOURNEYS = ["**/*.{e2e,mobile}.ts"];
 const FIXTURES = ["**/__fixtures__/**", "**/__fixtures__.ts"];
 
@@ -83,14 +84,15 @@ export const testRules = {
       holding("zotlit-tests/no-fixed-wait"),
     ),
     on(
-      ["**/*.spec.{ts,tsx}", ...JOURNEYS, "**/*.browser-test.{ts,tsx}"],
+      ["**/*.spec.{ts,tsx}", ...JOURNEYS, ...BROWSER_TESTS],
       holding("zotlit-tests/no-fixed-wait"),
     ),
+    on(BROWSER_TESTS, holding("zotlit-tests/no-mutation-observer")),
     on(
       [
         "**/*.{test,spec}.{ts,tsx,mts,mjs,js}",
         ...JOURNEYS,
-        "**/*.browser-test.{ts,tsx}",
+        ...BROWSER_TESTS,
         ...FIXTURES,
       ],
       holding("zotlit-tests/no-real-clock"),
