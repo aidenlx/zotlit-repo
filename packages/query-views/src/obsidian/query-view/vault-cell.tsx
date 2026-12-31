@@ -505,7 +505,8 @@ export function VaultEditCell(props: VaultCellProps) {
             REST(),
             type === "number" && "zt:justify-end",
             checkbox && value.note && "zt:justify-center",
-            managed && "zt:group-hover/vault:pe-4 zt:[.is-mobile_&]:pe-4",
+            managed &&
+              "zt:group-hover/vault:pe-4 zt:[.is-mobile_&]:pe-[calc(var(--icon-xs)+var(--size-4-3))]",
             editing && "zt:invisible",
           )}
           aria-hidden={editing || undefined}

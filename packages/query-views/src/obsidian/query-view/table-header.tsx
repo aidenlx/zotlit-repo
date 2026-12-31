@@ -552,8 +552,11 @@ export function TableHeader({
                 Platform.isMobile
                   ? columnMenu(event, property.path)
                   : toggleSort(event, property.path),
-              onContextMenu: (event: MouseEvent<HTMLElement>) =>
-                columnMenu(event, property.path),
+              // Android sends contextmenu at the start of each drag, where the menu would end the drag.
+              ...(!Platform.isAndroidApp && {
+                onContextMenu: (event: MouseEvent<HTMLElement>) =>
+                  columnMenu(event, property.path),
+              }),
             })}
           >
             {property.issue === null ? (
@@ -664,6 +667,7 @@ const RESIZER = lazyClasses(() =>
   cn(
     "zt:absolute zt:-end-px zt:inset-y-0 zt:z-(--layer-cover) zt:w-2 zt:cursor-col-resize zt:touch-none zt:after:absolute zt:after:inset-y-1 zt:after:end-px zt:after:w-0.5 zt:after:rounded-full zt:hover:after:bg-(--interactive-accent) zt:[&.is-active]:after:inset-y-0 zt:[&.is-active]:after:bg-(--interactive-accent)",
     // The header cell clips the part of the handle beyond its own edge, so the tap area grows into the column.
-    "zt:tablet:before:absolute zt:tablet:before:inset-y-0 zt:tablet:before:-start-3.5 zt:tablet:before:end-0 zt:tablet:before:content-[''] zt:tablet:[&.is-active]:before:-start-9",
+    "zt:tablet:before:absolute zt:tablet:before:inset-y-0 zt:tablet:before:-start-3.5 zt:tablet:before:end-0 zt:tablet:before:content-['']",
+    "zt:[.is-mobile_&.is-active]:before:absolute zt:[.is-mobile_&.is-active]:before:inset-y-0 zt:[.is-mobile_&.is-active]:before:-start-9 zt:[.is-mobile_&.is-active]:before:end-0 zt:[.is-mobile_&.is-active]:before:content-['']",
   ),
 );
