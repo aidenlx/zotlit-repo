@@ -1795,11 +1795,12 @@ export const noMutationObserver: Rule = {
     },
     messages: {
       mutationObserver:
-        "Await the completion signal of the code under test (a model, a store or a service) instead of a DOM change: a test that watches the DOM structure tests the markup of the view, not our behavior (policies/ui-testing.md, policies/test-timing.md). Only DOM that third-party code changes (Obsidian, CodeMirror, PDF.js) may be watched: give the file its number of observers in HELD_REPORTS of packages/config/oxlint-test-rules.ts, where the number of this rule may go up.",
+        "Await the completion signal of the code under test ({{completionSignal}}) instead of a DOM change: a test that watches the DOM structure tests the markup of the view, not our behavior (policies/ui-testing.md, policies/test-timing.md). Only DOM that third-party code changes (Obsidian, CodeMirror, PDF.js) may be watched: give the file its number of observers in HELD_REPORTS of packages/config/oxlint-test-rules.ts, where the number of this rule may go up.",
     },
     schema: [],
   },
   create(context) {
+    const { completionSignal } = writingOf(context);
     return {
       NewExpression(node) {
         const { callee } = node;
@@ -1808,7 +1809,12 @@ export const noMutationObserver: Rule = {
             callee.name === "MutationObserver") ||
           (callee.type === "MemberExpression" &&
             staticName(callee) === "MutationObserver");
-        if (isObserver) context.report({ node, messageId: "mutationObserver" });
+        if (isObserver)
+          context.report({
+            node,
+            messageId: "mutationObserver",
+            data: { completionSignal },
+          });
       },
     };
   },

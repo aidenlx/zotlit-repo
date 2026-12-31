@@ -17,6 +17,7 @@ export type PackageWriting = {
   readonly insteadOfSleep: string;
   readonly insteadOfServiceCast: string;
   readonly insteadOfHookString: string;
+  readonly completionSignal: string;
   readonly errnoTest: string;
   readonly insteadOfGroup: string;
   readonly insteadOfDynamicPattern: string;
@@ -101,6 +102,7 @@ const pluginWriting: HostWriting = {
     'Build the fake with stubService<Tag["Service"]>("Tag", { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts: it checks each member and names a missing one when read. A package below @zotlit/plugin-kernel builds it with Tag.of({ … }) or Layer.mock(Tag, { … })',
   insteadOfHookString:
     "Read a documented theme hook from themeHook (@zotlit/plugin-kernel/theme-hooks.ts) in place of its string",
+  completionSignal: "a model, a store or a service",
   insteadOfCannotFail: "cannotFail(reason) from @zotlit/shared/cannot-fail",
   insteadOfFetch:
     "For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/device-grant/transport.ts`. It uses fetch with CORS. For other Obsidian requests, take `HttpClient` from the Layer graph, which each platform provides. In a Worker, use `layerPortHttpClient` from `@zotlit/plugin-kernel/worker/http-port.ts`. It sends them through the window",
@@ -146,6 +148,8 @@ export const readerWriting: HostWriting = {
     "Build the fake with Tag.of({ … }) or Layer.mock(Tag, { … })",
   insteadOfHookString:
     "Find a part of the reader by its data-zpr-part attribute",
+  completionSignal:
+    "an atom of makeReaderAtoms (src/core/state/atoms.ts), or a log record with recordWaiter (test/records.ts)",
   insteadOfCannotFail:
     "reportFailure(effect, report) (src/core/internal/scheduler.ts), which gives it to `report` of the host",
   insteadOfFetch:
@@ -203,6 +207,7 @@ export const headlessWriting: PackageWriting = {
     "A part takes no service: give the test its props as typed values",
   insteadOfHookString:
     "Read the state of a part from its data-* attribute (src/states.ts)",
+  completionSignal: "a callback in the props of the part",
   insteadOfCannotFail:
     "a catch that gives the failure to the plugin through the props of the part",
   typedFake: "`{ … } satisfies Partial<T> as T`",

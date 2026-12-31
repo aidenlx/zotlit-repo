@@ -398,6 +398,15 @@ for (const { rule, code, options, messages } of [
     ],
   },
   {
+    rule: "zotlit-tests/no-mutation-observer",
+    code: "new MutationObserver(changed);",
+    messages: [
+      [reader, /\(an atom of makeReaderAtoms .+ recordWaiter/],
+      [headless, /\(a callback in the props of the part\)/],
+      [{}, /\(a model, a store or a service\)/],
+    ],
+  },
+  {
     rule: "zotlit-regex/capture-group",
     code: "/(a)/.exec(text);",
     messages: [[headless, /read the text in the plugin/]],
