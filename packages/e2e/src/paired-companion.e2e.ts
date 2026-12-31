@@ -215,7 +215,7 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
       await expect.poll(() => marked(UNNOTED), { timeout: 15_000 }).toBe(true);
     }, 180_000);
 
-    it("carries a change of a paper to Obsidian when the researcher writes the database file from Database Status", async () => {
+    it("carries a change of a paper to an Obsidian that reads only the database file, when the researcher writes the file from Database Status", async () => {
       const REVISED = "The Visual Display, second edition";
       await using stack = new AsyncDisposableStack();
       const saveTitle = (title: string) =>
@@ -239,6 +239,12 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
           await menuEntry("zotlit-database-status-write-now"),
         );
       };
+      const refreshObsidian = () =>
+        obRun(vaultId!, async ({ zotlit }) => {
+          const { bridge, zoteroReads } = zotlit.services;
+          await bridge.runPromise(zoteroReads.refresh);
+          return bridge.runSync(zoteroReads.current).activeReadMode;
+        });
       const titleInObsidian = async () => {
         const report = JSON.parse(
           await cliCommand(vaultId!, "zotlit:query", {
@@ -248,6 +254,24 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
         return report.rows?.[0]?.values.title;
       };
 
+      const readMode = await obRun(vaultId!, ({ zotlit }) => {
+        const { bridge, settings } = zotlit.services;
+        return bridge.runSync(settings.current)["zotero.read-mode"];
+      });
+      const setReadMode = (mode: typeof readMode) =>
+        obRun(
+          vaultId!,
+          async ({ zotlit }, { mode }) => {
+            const { bridge, settings, zoteroReads } = zotlit.services;
+            bridge.runSync(settings.update({ "zotero.read-mode": mode }));
+            const settingDelivered = zoteroReads.reads.SourceIdentity({});
+            await bridge.runPromise(settingDelivered);
+          },
+          { mode },
+        );
+      stack.defer(() => setReadMode(readMode));
+      await setReadMode("immutable");
+      expect(await refreshObsidian()).toBe("immutable");
       expect(await titleInObsidian()).toBe(UNNOTED.title);
       await automaticWrites(false);
       stack.defer(async () => {
@@ -257,7 +281,7 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
       });
       await selectInZotero(UNNOTED.itemID);
       await saveTitle(REVISED);
-      await walk.command(vaultId!, "zotlit:refresh-zotero-data");
+      await refreshObsidian();
       expect(await titleInObsidian()).toBe(UNNOTED.title);
 
       await writeNow();
