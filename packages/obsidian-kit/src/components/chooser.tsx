@@ -31,16 +31,23 @@ import type {
   ChooserGroup,
   ChooserMove,
   ChooserRow,
+  ChooserStart,
 } from "./chooser-logic.ts";
 import {
   activatedRow,
+  changedLevel,
   chooserActionKey,
   chooserItemKey,
   chooserLayout,
   chooserRowKey,
   clampedHighlight,
+  leftPage,
   movedHighlight,
-  rehomedHighlight,
+  openedPage,
+  openingLevels,
+  publishedRows,
+  replacedPage,
+  topLevel,
 } from "./chooser-logic.ts";
 import { Field } from "./field.tsx";
 import type { PinnedPopoverHandle } from "./pinned-popover.tsx";
@@ -77,17 +84,7 @@ interface ChooserState {
   pagesOnly: boolean;
 }
 
-interface ChooserStart {
-  page: string | null;
-  query: string;
-}
-
 const NO_START: ChooserStart = { page: null, query: "" };
-
-interface ChooserLevel {
-  readonly page: string | null;
-  readonly query: string;
-}
 
 const ChooserLevelContext = createContext<string | null>(null);
 
@@ -110,7 +107,7 @@ interface ChooserSessionState {
   scope: Scope;
   activeValue: () => string | null;
   page: string | null;
-  depth: number;
+  goesBack: boolean;
   openPage: (page: string) => void;
   back: () => void;
   replacePage: (page: string) => void;
@@ -283,51 +280,38 @@ function ChooserSession({ children }: { children: ReactNode }) {
     leavePageRef,
     pagesOnly,
   } = useChooser();
-  const [levels, setLevels] = useState<readonly ChooserLevel[]>(() => [
-    { page: null, query: start.query },
-    ...(start.page === null ? [] : [{ page: start.page, query: "" }]),
-  ]);
-  const { page, query } = levels.at(-1)!;
-  const depth = levels.length - 1;
-  useLayoutEffect(() => {
-    if (pagesOnly && depth === 0) close();
-  }, [pagesOnly, depth, close]);
+  const [levels, setLevels] = useState(() =>
+    openingLevels(start, { pagesOnly }),
+  );
+  const { page, query, rows, highlight } = topLevel(levels);
+  const goesBack = leftPage(levels) !== null;
 
   const openPage = useCallback(
-    (page: string) =>
+    (page: string) => setLevels((now) => openedPage(now, page)),
+    [],
+  );
+  const back = useCallback(() => {
+    if (goesBack) setLevels((now) => leftPage(now) ?? now);
+    else close();
+  }, [goesBack, close]);
+  const replacePage = useCallback(
+    (page: string) => setLevels((now) => replacedPage(now, page)),
+    [],
+  );
+  const setHighlight = useCallback(
+    (next: number) =>
+      setLevels((now) => changedLevel(now, { highlight: next })),
+    [],
+  );
+  const setQuery = useCallback(
+    (next: string) =>
       setLevels((now) =>
-        now.at(-1)!.page === page ? now : [...now, { page, query: "" }],
+        changedLevel(now, {
+          query: next,
+          highlight: next.length > 0 ? 0 : -1,
+        }),
       ),
     [],
-  );
-  const back = useCallback(
-    () => setLevels((now) => (now.length > 1 ? now.slice(0, -1) : now)),
-    [],
-  );
-  const replacePage = useCallback(
-    (page: string) =>
-      setLevels((now) => [...now.slice(0, -1), { page, query: "" }]),
-    [],
-  );
-
-  const [{ rows, highlight }, setList] = useState<{
-    rows: readonly ChooserRow[];
-    highlight: number;
-  }>(() => ({ rows: [], highlight: query.length > 0 ? 0 : -1 }));
-  const setHighlight = useCallback(
-    (next: number) => setList((list) => ({ ...list, highlight: next })),
-    [],
-  );
-
-  const setQuery = useCallback(
-    (next: string) => {
-      setLevels((now) => [
-        ...now.slice(0, -1),
-        { page: now.at(-1)!.page, query: next },
-      ]);
-      setHighlight(next.length > 0 ? 0 : -1);
-    },
-    [setHighlight],
   );
 
   const latest = useRef({ rows, highlight, selected, onValueChange, page });
@@ -335,18 +319,11 @@ function ChooserSession({ children }: { children: ReactNode }) {
     latest.current = { rows, highlight, selected, onValueChange, page };
   });
 
-  const publishRows = useCallback((next: readonly ChooserRow[]) => {
-    setList(({ rows: previous, highlight: at }) => {
-      const held = previous[clampedHighlight(at, previous.length)];
-      return {
-        rows: next,
-        highlight:
-          previous.length === 0 && at >= 0
-            ? 0
-            : rehomedHighlight(held ? chooserRowKey(held) : null, next),
-      };
-    });
-  }, []);
+  const publishRows = useCallback(
+    (next: readonly ChooserRow[]) =>
+      setLevels((now) => publishedRows(now, next)),
+    [],
+  );
 
   const optionId = useCallback(
     (index: number) => `${popupId}-option-${index}`,
@@ -400,8 +377,7 @@ function ChooserSession({ children }: { children: ReactNode }) {
     };
     const escape = (event: KeyboardEvent) => {
       if (composing(event)) return;
-      if (latest.current.page === null) close();
-      else back();
+      back();
       return false;
     };
     const stack = new DisposableStack();
@@ -472,7 +448,7 @@ function ChooserSession({ children }: { children: ReactNode }) {
       scope,
       activeValue,
       page,
-      depth,
+      goesBack,
       openPage,
       back,
       replacePage,
@@ -487,7 +463,7 @@ function ChooserSession({ children }: { children: ReactNode }) {
       scope,
       activeValue,
       page,
-      depth,
+      goesBack,
       openPage,
       back,
       replacePage,
@@ -1051,11 +1027,10 @@ function PageHeader({
   closeLabel,
   actions,
 }: ChooserPageHeaderProps) {
-  const { close, pagesOnly } = useChooser();
-  const { back, depth } = useChooserSession();
+  const { close } = useChooser();
+  const { back, goesBack } = useChooserSession();
   const shown = useLevelShown();
   const inSheet = useInSheet();
-  const goesBack = depth > (pagesOnly ? 1 : 0);
   if (!shown) return null;
   if (inSheet)
     return (

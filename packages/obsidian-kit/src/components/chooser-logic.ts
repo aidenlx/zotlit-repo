@@ -159,3 +159,73 @@ export function rehomedHighlight(
   const at = rows.findIndex((row) => chooserRowKey(row) === rowKey);
   return at < 0 ? 0 : at;
 }
+
+export interface ChooserStart {
+  readonly page: string | null;
+  readonly query: string;
+}
+
+export interface ChooserLevel extends ChooserStart {
+  readonly rows: readonly ChooserRow[];
+  readonly highlight: number;
+}
+
+export type ChooserLevels = readonly [...ChooserLevel[], ChooserLevel];
+
+const chooserLevel = (page: string | null, query = ""): ChooserLevel => ({
+  page,
+  query,
+  rows: [],
+  highlight: query.length > 0 ? 0 : -1,
+});
+
+export const topLevel = (levels: ChooserLevels): ChooserLevel => levels.at(-1)!;
+
+export function openingLevels(
+  { page, query }: ChooserStart,
+  { pagesOnly }: { pagesOnly: boolean },
+): ChooserLevels {
+  if (page === null) return [chooserLevel(null, query)];
+  const opened = chooserLevel(page);
+  return pagesOnly ? [opened] : [chooserLevel(null, query), opened];
+}
+
+export function openedPage(levels: ChooserLevels, page: string): ChooserLevels {
+  return topLevel(levels).page === page
+    ? levels
+    : [...levels, chooserLevel(page)];
+}
+
+export function replacedPage(
+  levels: ChooserLevels,
+  page: string,
+): ChooserLevels {
+  return [...levels.slice(0, -1), chooserLevel(page)];
+}
+
+export function leftPage(levels: ChooserLevels): ChooserLevels | null {
+  const below = levels.at(-2);
+  return below === undefined ? null : [...levels.slice(0, -2), below];
+}
+
+export function changedLevel(
+  levels: ChooserLevels,
+  change: Partial<Pick<ChooserLevel, "query" | "rows" | "highlight">>,
+): ChooserLevels {
+  return [...levels.slice(0, -1), { ...topLevel(levels), ...change }];
+}
+
+export function publishedRows(
+  levels: ChooserLevels,
+  rows: readonly ChooserRow[],
+): ChooserLevels {
+  const { rows: previous, highlight } = topLevel(levels);
+  const held = previous[clampedHighlight(highlight, previous.length)];
+  return changedLevel(levels, {
+    rows,
+    highlight:
+      previous.length === 0 && highlight >= 0
+        ? 0
+        : rehomedHighlight(held ? chooserRowKey(held) : null, rows),
+  });
+}

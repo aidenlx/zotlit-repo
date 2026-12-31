@@ -3,13 +3,19 @@ import { expect, it } from "vitest";
 import type { ChooserMatcher, ChooserRow } from "./chooser-logic.ts";
 import {
   activatedRow,
+  changedLevel,
   chooserItemKey,
   chooserLayout,
   chooserRowKey,
   clampedHighlight,
+  leftPage,
   movedHighlight,
+  openedPage,
+  openingLevels,
+  publishedRows,
   rehomedHighlight,
   toggledValues,
+  topLevel,
 } from "./chooser-logic.ts";
 
 const ROWS: ChooserRow[] = [
@@ -214,4 +220,27 @@ it("takes the highlight back to the first row when its row is gone", () => {
 
 it("highlights no row when the rebuilt list is empty", () => {
   expect(rehomedHighlight(chooserItemKey("review"), [])).toBe(-1);
+});
+
+it("highlights no row of the list on a page that opens, and Back returns to the row that opened it", () => {
+  const root = publishedRows(
+    openingLevels({ page: null, query: "" }, { pagesOnly: false }),
+    ROWS,
+  );
+  const page = publishedRows(
+    openedPage(changedLevel(root, { highlight: 2 }), "tags"),
+    [CLEAR, { value: "tag", label: "tag" }],
+  );
+  expect(topLevel(page).highlight).toBe(-1);
+
+  const returned = publishedRows(leftPage(page)!, ROWS);
+  expect(topLevel(returned).highlight).toBe(2);
+});
+
+it("leaves no empty list behind the page of a chooser that has only pages", () => {
+  const start = { page: "title", query: "" };
+  expect(leftPage(openingLevels(start, { pagesOnly: true }))).toBeNull();
+  expect(
+    topLevel(leftPage(openingLevels(start, { pagesOnly: false }))!).page,
+  ).toBeNull();
 });

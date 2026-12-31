@@ -31,7 +31,6 @@ import {
   NO_MATCH_DATA,
 } from "@zotlit/template-workbench/obsidian/workbench-ui/index.tsx";
 import type {
-  FilterDraft,
   FilterField,
   FilterValues,
   MatchFilter,
@@ -51,6 +50,7 @@ import {
   expressionVocabulary,
   useFilterExpressions,
 } from "./expression-vocabulary.ts";
+import type { FilterDrafts, SectionDrafts } from "./filter-drafts.ts";
 import { savedView, shownFile, useQueryViewState } from "./model.ts";
 import { propertyIcon } from "./property-icon.ts";
 import type { LiteratureNotes, VaultPropertyType } from "./table-notes.ts";
@@ -170,8 +170,6 @@ const filterLook = lazyClasses((): MatchLook => ({
   ),
 }));
 
-export type FilterDrafts = Map<FilterSection, FilterDraft>;
-
 export interface FilterEditorProps {
   run: ViewRun;
   dataset: QueryFileDataset;
@@ -186,7 +184,7 @@ export interface FilterEditorProps {
   vaultType?: (name: string) => VaultPropertyType;
   expressions?: (dataset: QueryFileDataset) => ExpressionVocabulary;
   searchWords?: boolean;
-  drafts?: FilterDrafts;
+  drafts?: SectionDrafts;
   onChange: (section: FilterSection, next: MatchTree | undefined) => boolean;
 }
 
@@ -296,7 +294,7 @@ export function FilterEditor({
               initiallyOpen={
                 section === "view" ||
                 value !== undefined ||
-                drafts?.has(section) === true
+                drafts?.get(section) !== undefined
               }
             >
               {body(section, value)}
@@ -423,7 +421,7 @@ export function FilterPanel({
       vaultType={(name) => literatureNotes.propertyType(name)}
       expressions={expressions}
       searchWords={searchHasWord(saved.search)}
-      drafts={drafts}
+      drafts={drafts?.of(saved.name)}
       onChange={(section, next) => view.document.setFilters(section, next)}
     />
   );
