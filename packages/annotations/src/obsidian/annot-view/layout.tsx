@@ -46,7 +46,7 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { zoteroDataDirAtom } from "@zotlit/plugin-services/obsidian/zotero-pref/atoms.ts";
 
-import type { AnnotActionDeps, AnnotActions } from "./actions.tsx";
+import type { AnnotActionDeps, AnnotActions, CardInsert } from "./actions.tsx";
 import { AnnotActionsContext, createAnnotActions } from "./actions.tsx";
 import { blocksNow } from "./Annotation.tsx";
 import { AnnotList } from "./AnnotView.tsx";
@@ -268,22 +268,8 @@ export class AnnotationsLayout extends Component {
     this.#subscriptions = subscriptions;
     const gestures = { ...NO_HOST_GESTURES, ...this.#host.gestures };
 
-    const { run } = this.#runner;
-    const insertDeps: InsertDeps<ViewServices> = {
-      app: deps.app,
-      execute: annotationInsert,
-      run,
-      notify: (message) => {
-        new BaseNotice(message);
-      },
-      snapshot: (annotation) =>
-        annotationInsertSnapshot(this.store.getState(), annotation),
-    };
-    const insert = createInsertHandler(insertDeps);
-    this.#aimInsert = insert.aim;
-    const drag = createDragInsertHandler(insertDeps);
-    subscriptions.defer(insert.cancel);
-    subscriptions.defer(drag.cancel);
+    const { run, runSync } = this.#runner;
+    const execute = runSync(annotationInsert);
 
     this.#actions = createAnnotActions({
       app: deps.app,
@@ -318,17 +304,18 @@ export class AnnotationsLayout extends Component {
       closeEditors: () => void this.#closeEditors(),
       openEditor: (annot, field) =>
         this.store.setState({ editing: { annotationKey: annot.key, field } }),
-      onDragStart: drag,
-      offerAnnotationInsert: () => {
-        const offered = insert.offer();
-        if (!offered) return null;
-        return (annotation) => {
-          const current = this.store
-            .getState()
-            .annotations?.find(({ key }) => key === annotation.key);
-          offered(current ?? annotation);
-        };
-      },
+      insert:
+        execute &&
+        this.#cardInsert(subscriptions, {
+          app: deps.app,
+          execute,
+          run,
+          notify: (message) => {
+            new BaseNotice(message);
+          },
+          snapshot: (annotation) =>
+            annotationInsertSnapshot(this.store.getState(), annotation),
+        }),
       renderComment: createCommentRenderer({
         app: deps.app,
         component: this,
@@ -353,6 +340,30 @@ export class AnnotationsLayout extends Component {
       subscriptions.defer(deps.registry.mount(command));
     this.#mountKeys(subscriptions);
     this.#subscribe(subscriptions);
+  }
+
+  #cardInsert(
+    subscriptions: DisposableStack,
+    deps: InsertDeps<ViewServices>,
+  ): CardInsert {
+    const insert = createInsertHandler(deps);
+    this.#aimInsert = insert.aim;
+    const drag = createDragInsertHandler(deps);
+    subscriptions.defer(insert.cancel);
+    subscriptions.defer(drag.cancel);
+    return {
+      drag,
+      offer: () => {
+        const offered = insert.offer();
+        if (!offered) return null;
+        return (annotation) => {
+          const current = this.store
+            .getState()
+            .annotations?.find(({ key }) => key === annotation.key);
+          offered(current ?? annotation);
+        };
+      },
+    };
   }
 
   override onunload(): void {

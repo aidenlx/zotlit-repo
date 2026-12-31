@@ -173,16 +173,18 @@ export const queryViews = extendFeature(obsidianQueryViews, {
   ],
   handles: (ctx) => {
     const { bridge, runtime, read } = ctx;
-    const annotationNotes = read(AnnotationNoteActions);
-    const annotationInsertRunner: InsertRunner<never> = {
-      execute: (request) => annotationNotes.insert(request),
-      run: runtime.runSync(
-        FiberSet.make().pipe(
-          Effect.flatMap((fibers) => FiberSet.runtime(fibers)<never>()),
-          Scope.provide(runtime.scope),
+    const annotationInsertRunner = Option.map(
+      read(AnnotationNoteActions).insert,
+      (execute): InsertRunner<never> => ({
+        execute,
+        run: runtime.runSync(
+          FiberSet.make().pipe(
+            Effect.flatMap((fibers) => FiberSet.runtime(fibers)<never>()),
+            Scope.provide(runtime.scope),
+          ),
         ),
-      ),
-    };
+      }),
+    );
     return {
       query: bindQuery(bridge, read(QueryService)),
       annotationInsertRunner,
@@ -198,7 +200,7 @@ export const queryViews = extendFeature(obsidianQueryViews, {
     const settings = read(PluginSettings);
     const workspace = read(Workspace);
     const itemLookup = bindItemLookup(bridge, read(ItemLookup));
-    if (ANNOTATION_SUGGESTER_ENABLED) {
+    if (ANNOTATION_SUGGESTER_ENABLED && Option.isSome(annotationInsertRunner)) {
       registerAnnotationSuggest(plugin, {
         app,
         activeEditor: () => bridge.runSync(workspace.activeEditor),
@@ -209,7 +211,7 @@ export const queryViews = extendFeature(obsidianQueryViews, {
           ),
         query,
         bridge,
-        runner: annotationInsertRunner,
+        runner: annotationInsertRunner.value,
         settings,
         notify: (message) => {
           new BaseNotice(message);

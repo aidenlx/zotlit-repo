@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import type { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
@@ -26,8 +26,10 @@ export const layerAnnotationNoteActions: Layer.Layer<
           Effect.provideContext(context),
         ),
       ),
-      insert: Effect.fn("AnnotationNoteActions.insert")((options) =>
-        commitAnnotation(options).pipe(Effect.provideContext(context)),
+      insert: Option.some(
+        Effect.fn("AnnotationNoteActions.insert")((options) =>
+          commitAnnotation(options).pipe(Effect.provideContext(context)),
+        ),
       ),
     });
   }),

@@ -257,10 +257,10 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
           openedAt: restored ? null : now(),
           anchor,
           registry,
-          inserts: {
-            execute: (request) => annotationNotes.insert(request),
-            run: runInsert,
-          },
+          inserts: Option.match(annotationNotes.insert, {
+            onNone: () => null,
+            onSome: (execute) => ({ execute, run: runInsert }),
+          }),
           sourceScope: () => bridge.runSync(zoteroPref.current).dataDir,
         });
         yield* Scope.addFinalizer(

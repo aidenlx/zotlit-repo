@@ -780,7 +780,7 @@ export function readerSurfaces({
   readerSelection = null,
 }: ReaderSurfacesOptions) {
   const parent: HoverParent = { hoverPopover: null };
-  const draggedOut = vi.fn<MarkSelectionDeps["dragOut"]>();
+  const draggedOut = vi.fn<NonNullable<MarkSelectionDeps["dragOut"]>>();
   const scope = EffectScope.makeUnsafe();
   let closed = false;
   const { registry, writes } = Effect.runSync(

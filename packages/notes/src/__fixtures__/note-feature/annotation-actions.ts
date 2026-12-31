@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
@@ -57,7 +57,7 @@ export function annotationAction(
     services.repository ? Layer.succeed(AnnotationRepository, services.repository) : Layer.mock(AnnotationRepository, {}),
     services.ledger ? Layer.succeed(UseLedger, services.ledger) : Layer.mock(UseLedger, {}),
   );
-  return Effect.flatMap(AnnotationNoteActions, (notes) => notes.insert(request)).pipe(
+  return Effect.flatMap(AnnotationNoteActions, ({ insert }) => Option.getOrThrow(insert)(request)).pipe(
     Effect.provide(layerAnnotationNoteActions.pipe(Layer.provide(dependencies))),
   );
 }

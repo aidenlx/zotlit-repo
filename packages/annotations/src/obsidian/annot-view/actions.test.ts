@@ -95,7 +95,6 @@ function inertActionDeps(): Partial<AnnotActionDeps> {
     setSelectedAttachmentKey: () => {},
     toggleSelectedTag: () => {},
     refresh: async () => {},
-    onDragStart: () => {},
     renderComment: () => () => {},
     fillViewMenu: () => {},
     onSetFollowMode: () => {},
@@ -111,7 +110,7 @@ function inertActionDeps(): Partial<AnnotActionDeps> {
     closeEditors: () => {},
     openEditor: () => {},
     onExploreAnnotation: () => {},
-    offerAnnotationInsert: () => null,
+    insert: null,
   };
 }
 
@@ -165,7 +164,6 @@ function setup(
     closeEditors: () => {},
     openEditor,
     onExploreAnnotation: () => {},
-    offerAnnotationInsert: () => null,
     ...overrides,
   });
   return {

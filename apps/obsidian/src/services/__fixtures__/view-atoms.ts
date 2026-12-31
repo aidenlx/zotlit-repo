@@ -56,7 +56,7 @@ export const layerUnreadViewServices = Layer.mergeAll(
     ExcerptDisplays,
     stubService<ExcerptDisplays["Service"]>("ExcerptDisplays", {}),
   ),
-  Layer.mock(AnnotationNoteActions, {}),
+  Layer.mock(AnnotationNoteActions, { insert: Option.none() }),
   Layer.mock(CapabilityNotices, {}),
   Layer.mock(AnnotationRepository, {}),
   Layer.mock(LocalServer, {}),

@@ -1,4 +1,4 @@
-import { Effect, Layer, Scope, Stream } from "effect";
+import { Effect, Layer, Option, Scope, Stream } from "effect";
 import type * as Atom from "effect/reactivity/Atom";
 
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
@@ -81,7 +81,7 @@ export function layerAnnotServices<R = never>(
     ),
     Layer.mock(AnnotationNoteActions, {
       citation: () => Effect.succeed({ kind: "not-in-database" }),
-      insert: () => Effect.succeed({ kind: "cancelled" }),
+      insert: Option.some(() => Effect.succeed({ kind: "cancelled" as const })),
       ...options.notes,
     }),
     Layer.mock(CapabilityNotices, {

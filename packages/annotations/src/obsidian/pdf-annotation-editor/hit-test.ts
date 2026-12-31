@@ -76,6 +76,23 @@ export function resolveMarkClick({
   return { kind: "select", key: hits[(from + 1) % hits.length]!, stack: hits };
 }
 
+export interface DragOutInput {
+  page: HitPage | null;
+  selectedKey: string;
+  canInsert: boolean;
+}
+
+export function dragOutPageIndex({
+  page,
+  selectedKey,
+  canInsert,
+}: DragOutInput): number | null {
+  if (!canInsert || !page) return null;
+  return marksAtPoint(page.targets, page.at).includes(selectedKey)
+    ? page.index
+    : null;
+}
+
 export function marksAtPoint(
   targets: readonly MarkTarget[],
   { point, pad }: PagePoint,

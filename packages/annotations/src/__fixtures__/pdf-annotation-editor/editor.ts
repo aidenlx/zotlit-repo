@@ -1,4 +1,4 @@
-import { Clock, DateTime, Effect, Layer } from "effect";
+import { Clock, DateTime, Effect, Layer, Option } from "effect";
 import type { App, TFile, View } from "obsidian";
 
 import type { PdfReader } from "@zotlit/pdf-reader";
@@ -85,7 +85,7 @@ export function editorFixtureLayer(options: EditorFixtureOptions) {
     Layer.mock(ZoteroLocalApi, {
       state: Effect.succeed({ kind: "probing" } as const),
     }),
-    Layer.mock(AnnotationNoteActions, {}),
+    Layer.mock(AnnotationNoteActions, { insert: Option.none() }),
     Layer.mock(ZoteroPref, {
       current: Effect.succeed(
         stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {

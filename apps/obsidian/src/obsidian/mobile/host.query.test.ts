@@ -1,10 +1,9 @@
 import { expect, it } from "@effect/vitest";
 import type { Context } from "effect";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import { afterAll, beforeAll, vi } from "vitest";
 
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
-import type { AnnotationInsertRequest } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import {
   compileProfileMatch,
@@ -176,7 +175,7 @@ it("selects the Profile whose Profile Match holds for an item of the online libr
   ]);
 });
 
-it("renders the citation of an annotation of the online library through the Citation Template on the Mobile host, and inserts nothing", async () => {
+it("renders the citation of an annotation of the online library through the Citation Template on the Mobile host, which has no insert", async () => {
   await using stack = new AsyncDisposableStack();
   const scenario = stack.use(openScenarioApi());
   const reads = stack.use(
@@ -216,11 +215,5 @@ it("renders the citation of an annotation of the online library through the Cita
   await expect(
     runtime.runPromise(actions.citation("NONE2345")),
   ).resolves.toEqual({ kind: "not-in-database" });
-  await expect(
-    runtime.runPromise(
-      actions.insert(
-        stubService<AnnotationInsertRequest>("AnnotationInsertRequest", {}),
-      ),
-    ),
-  ).resolves.toEqual({ kind: "unavailable" });
+  expect(actions.insert).toEqual(Option.none());
 });

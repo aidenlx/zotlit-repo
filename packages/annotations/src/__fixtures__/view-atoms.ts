@@ -1,4 +1,4 @@
-import { Layer, Stream } from "effect";
+import { Layer, Option, Stream } from "effect";
 
 import { layerUnreadKitViewServices } from "@zotlit/obsidian-kit/__fixtures__/view-atoms.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
@@ -31,7 +31,7 @@ export const layerUnreadViewServices = Layer.mergeAll(
     ExcerptDisplays,
     stubService<ExcerptDisplays["Service"]>("ExcerptDisplays", {}),
   ),
-  Layer.mock(AnnotationNoteActions, {}),
+  Layer.mock(AnnotationNoteActions, { insert: Option.none() }),
   Layer.mock(CapabilityNotices, {}),
   Layer.mock(AnnotationRepository, {}),
   Layer.mock(LocalServer, {}),

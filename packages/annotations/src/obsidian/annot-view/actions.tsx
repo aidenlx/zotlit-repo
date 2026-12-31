@@ -111,7 +111,7 @@ export interface AnnotActions {
     evt: MouseEvent<HTMLElement>,
     annot: AnnotationRecord,
   ): CardBlock | null;
-  onDragStart(evt: DragEvent<HTMLElement>, annot: AnnotationRecord): void;
+  onDragStart: CardInsert["drag"] | null;
   onRefresh(): void;
   onSetFollowMode(mode: Exclude<FollowMode, "pinned">): void;
   onPinCurrentItem(): void;
@@ -150,6 +150,11 @@ export interface AnnotActions {
   renderComment: CommentRenderer;
 }
 
+export interface CardInsert {
+  drag: (evt: DragEvent<HTMLElement>, annot: AnnotationRecord) => void;
+  offer: () => ((annot: AnnotationRecord) => void) | null;
+}
+
 export interface AnnotActionDeps {
   app: App;
   opener: Pick<TargetOpener["Service"], "open">;
@@ -164,8 +169,7 @@ export interface AnnotActionDeps {
   setSelectedAttachmentKey: (key: string) => void;
   toggleSelectedTag: (tag: string) => void;
   refresh: () => Promise<void>;
-  onDragStart: AnnotActions["onDragStart"];
-  offerAnnotationInsert: () => ((annot: AnnotationRecord) => void) | null;
+  insert: CardInsert | null;
   renderComment: CommentRenderer;
   fillViewMenu: (menu: Menu) => void;
   onSetFollowMode: AnnotActions["onSetFollowMode"];
@@ -435,15 +439,17 @@ export function createAnnotActions(deps: AnnotActionDeps): AnnotActions {
         );
     });
 
-    menu.addItem((item) => {
-      const insert = deps.offerAnnotationInsert();
-      item
-        .setSection(SECTION.insert)
-        .setTitle(m.annot_view_menu_insert())
-        .setIcon("file-input")
-        .setDisabled(!insert)
-        .onClick(() => insert?.(annot));
-    });
+    if (deps.insert) {
+      const insert = deps.insert.offer();
+      menu.addItem((item) => {
+        item
+          .setSection(SECTION.insert)
+          .setTitle(m.annot_view_menu_insert())
+          .setIcon("file-input")
+          .setDisabled(!insert)
+          .onClick(() => insert?.(annot));
+      });
+    }
 
     menu.addItem((item) => {
       item
@@ -620,7 +626,7 @@ export function createAnnotActions(deps: AnnotActionDeps): AnnotActions {
         showMenu(evt, (menu) => fillColorMenu(menu, annots)),
       );
     },
-    onDragStart: deps.onDragStart,
+    onDragStart: deps.insert?.drag ?? null,
     renderComment: deps.renderComment,
     onSetFollowMode: deps.onSetFollowMode,
     onPinCurrentItem: deps.onPinCurrentItem,
@@ -663,7 +669,7 @@ export const NOOP_ACTIONS: AnnotActions = {
   onAllowEditing: () => {},
   onBlockedPress: () => {},
   onColorMenu: () => null,
-  onDragStart: () => {},
+  onDragStart: null,
   onSetFollowMode: () => {},
   onPinCurrentItem: () => {},
   onPinItem: () => {},

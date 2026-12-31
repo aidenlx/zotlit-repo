@@ -88,6 +88,7 @@ import type {
 } from "./hit-test.ts";
 import {
   distance,
+  dragOutPageIndex,
   markAnchor,
   markTop,
   marksAtPoint,
@@ -266,7 +267,9 @@ export interface MarkSelectionDeps {
   adjustRange: (adjustment: RangeAdjustment) => Promise<SelectedText | null>;
   textRotation: TextRotation;
   now: () => Temporal.Instant;
-  dragOut: (event: AnnotationDragStart, annotation: AnnotationRecord) => void;
+  dragOut:
+    | ((event: AnnotationDragStart, annotation: AnnotationRecord) => void)
+    | null;
 }
 
 export class MarkSelection implements Disposable {
@@ -335,13 +338,14 @@ export class MarkSelection implements Disposable {
         this.#disarmDragOut();
         const record = armed ? this.#record() : null;
         const { dataTransfer } = event;
-        if (!record || !dataTransfer) return;
+        const { dragOut } = this.#deps;
+        if (!record || !dataTransfer || !dragOut) return;
         dragGhost(
           containerEl.doc,
           { dataTransfer, clientX: event.clientX, clientY: event.clientY },
           record,
         );
-        this.#deps.dragOut(
+        dragOut(
           {
             dataTransfer,
             currentTarget: containerEl,
@@ -1470,10 +1474,12 @@ export class MarkSelection implements Disposable {
     if (!this.#nothingSelected()) return;
     const record = this.#record();
     if (!record) return;
-    const page = this.#pageUnder({ x: event.clientX, y: event.clientY });
-    if (!page || !marksAtPoint(page.targets, page.at).includes(record.key))
-      return;
-    const div = this.#deps.pageAt(page.index)?.div;
+    const index = dragOutPageIndex({
+      page: this.#pageUnder({ x: event.clientX, y: event.clientY }),
+      selectedKey: record.key,
+      canInsert: this.#deps.dragOut !== null,
+    });
+    const div = index === null ? null : this.#deps.pageAt(index)?.div;
     if (!div) return;
     div.draggable = true;
     this.#dragOutPage = div;

@@ -1,7 +1,4 @@
-import type {
-  AnnotationCitation,
-  AnnotationInsertRequest,
-} from "#obsidian/annot-view/note-actions.ts";
+import type { AnnotationCitation } from "#obsidian/annot-view/note-actions.ts";
 import type { LoadTarget } from "#obsidian/annot-view/resolve-target.ts";
 import type { FollowMode } from "#obsidian/annot-view/state.ts";
 import type {
@@ -382,8 +379,10 @@ export const refreshExcerptDisplayCommand = viewRuntime.fn(() =>
   Effect.flatMap(ExcerptDisplays, (display) => display.refresh),
 );
 
-export const annotationInsert = (request: AnnotationInsertRequest) =>
-  Effect.flatMap(AnnotationNoteActions, (notes) => notes.insert(request));
+export const annotationInsert = Effect.map(
+  AnnotationNoteActions,
+  ({ insert }) => Option.getOrNull(insert),
+);
 
 export type CitationRead =
   | { kind: "read"; citation: AnnotationCitation }
