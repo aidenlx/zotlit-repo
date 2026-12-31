@@ -12,7 +12,7 @@ Each unit registers itself: a service tag adds itself to `ViewServiceRegistry`, 
 
 ## Tests
 
-The browser trials (`__fixtures__/*.browser.ts`) run in an Electron renderer when `testElectron` of `@zotlit/electron-renderer` finds one, and skip otherwise.
+The browser trials (`__fixtures__/*.browser.ts`) run in an Electron renderer through `@zotlit/electron-renderer`.
 
 ## Feature
 

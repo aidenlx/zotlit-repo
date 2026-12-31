@@ -255,10 +255,7 @@ async function ciSteps(): Promise<void> {
   await gateStep("Test", async () => {
     const electron = electronEnv();
     const gated = sh({ env: { ...env, ...electron } });
-    const run = [
-      ...(electron.ZOTLIT_TEST_ELECTRON_PATH ? xvfbRun() : []),
-      "pnpm",
-    ];
+    const run = [...xvfbRun(), "pnpm"];
     const excluded = shipped ? await linuxOnlyWorkspaces(root) : [];
     await gated`${run} exec turbo run ${shardTestArgs(shard ?? { index: 1, total: 1 }, { excluded })} ${scope} ${pr || (ci && tests) ? [CI_CONTINUE] : []} --concurrency=${testConcurrency}`;
   });
@@ -274,15 +271,13 @@ function xvfbRun(): string[] {
     : [];
 }
 
-function electronEnv(): { ZOTLIT_TEST_ELECTRON_PATH?: string } {
+function electronEnv(): { ZOTLIT_TEST_ELECTRON_PATH: string } {
   const binary = process.env.ZOTLIT_TEST_ELECTRON_PATH ?? installedElectron();
-  if (binary) return { ZOTLIT_TEST_ELECTRON_PATH: binary };
-  if (ci)
+  if (!binary)
     throw new Error(
       `The Electron renderer tests need an Electron binary: ${ELECTRON_MISSING}`,
     );
-  console.log(`The Electron renderer tests skip: ${ELECTRON_MISSING}`);
-  return {};
+  return { ZOTLIT_TEST_ELECTRON_PATH: binary };
 }
 
 async function gateStep(

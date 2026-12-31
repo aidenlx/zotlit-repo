@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtempDisposable, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "vitest";
 
-import { electronEnvironment, runElectronProcess } from "./index.ts";
+import {
+  electronBinary,
+  electronEnvironment,
+  runElectronProcess,
+} from "./index.ts";
 
 test("starts the test Electron with ELECTRON_RUN_AS_NODE absent, as Windows reads an empty value as set", () => {
   for (const parent of [
@@ -12,6 +19,23 @@ test("starts the test Electron with ELECTRON_RUN_AS_NODE absent, as Windows read
     assert.equal(Object.hasOwn(env, "ELECTRON_RUN_AS_NODE"), false);
     assert.equal(env.PATH, "/bin");
   }
+});
+
+test("fails with the install command until the checkout has an Electron binary", async () => {
+  await using electron = await mkdtempDisposable(join(tmpdir(), "electron-"));
+  const installCommand =
+    /node packages\/electron-renderer\/node_modules\/electron\/install\.js/;
+  assert.throws(() => electronBinary({}, electron.path), installCommand);
+
+  await writeFile(join(electron.path, "path.txt"), "electron");
+  assert.throws(() => electronBinary({}, electron.path), installCommand);
+
+  await mkdir(join(electron.path, "dist"));
+  await writeFile(join(electron.path, "dist", "electron"), "");
+  assert.equal(
+    electronBinary({}, electron.path),
+    join(electron.path, "dist", "electron"),
+  );
 });
 
 test("reports a timeout when the process exits 0 on SIGTERM", async () => {
