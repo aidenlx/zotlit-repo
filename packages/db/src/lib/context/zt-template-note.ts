@@ -28,6 +28,7 @@ import {
   withItemPreview,
 } from "#lib/context/zt-template-item.ts";
 import { defineToString } from "#lib/to-string.ts";
+import { withRemovedFields } from "#template-data/removed-fields.ts";
 
 /**
  * A single entry in {@link NoteTemplateContext.relatedItems}: the related
@@ -147,14 +148,14 @@ function toFilenameItemData(
   collections: readonly TemplateCollection[],
   authorsShort: string,
 ): TemplateFilenameItemData {
-  return {
+  return withRemovedFields({
     ...baseData,
     authors: resolvePrimaryCreators(baseData),
     authorsShort,
     notePath: "",
     noteLink: () => "",
     collections,
-  };
+  });
 }
 
 export function buildNoteContext(input: NoteContextInput): NoteTemplateContext {

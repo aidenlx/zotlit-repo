@@ -30,7 +30,6 @@
       "publicationTitle": "PLoS Medicine",
       "key": "IANNP5A2",
       "groupID": null,
-      "libraryID": 1,
       "indexedKey": "IANNP5A2",
       "itemType": "journalArticle",
       "dateAdded": "2025-02-13T12:00:00Z",
@@ -132,7 +131,6 @@
       "publicationTitle": "PLoS Medicine",
       "key": "IANNP5A2",
       "groupID": null,
-      "libraryID": 1,
       "indexedKey": "IANNP5A2",
       "itemType": "journalArticle",
       "dateAdded": "2025-02-13T12:00:00Z",
@@ -250,7 +248,10 @@
           "type": "Temporal.Instant"
         }
       ],
-      "graphReferences": []
+      "graphReferences": [],
+      "removedFields": [
+        []
+      ]
     },
     "filename": {
       "stringCoercions": [
@@ -296,7 +297,10 @@
           "type": "Temporal.Instant"
         }
       ],
-      "graphReferences": []
+      "graphReferences": [],
+      "removedFields": [
+        []
+      ]
     },
     "annotations": []
   },
@@ -344,5 +348,5 @@
       ]
     ]
   },
-  "revision": "ebc006e2d86fc2673bdefda04965513f7afd7d12228bf13ffeb6a161d80666f6"
+  "revision": "c1d717e969cca002e75402a80bd9f9be559d2a67b42885bf45567684d514df4f"
 }

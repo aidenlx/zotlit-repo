@@ -33,7 +33,7 @@ const ENTRY_KINDS = {
   unresolved:
     "A citation key or Annotation Citation that names no item in the connected Zotero source. Adds citekey for a literal citation key, or annotationKey for an Annotation Citation.",
   ambiguous:
-    "A citation key several items carry in the current library scope, so it names none of them and the document cites no one work here. Adds citekey and candidates, each candidate { key, libraryID }; pass one candidate key to cited-by or zotlit:template-data to work with that item.",
+    "A citation key several items carry in the current library scope, so it names none of them and the document cites no one work here. Adds citekey and candidates, each candidate { key }; pass one candidate key to cited-by or zotlit:template-data to work with that item.",
   missing:
     "A work the index cites that the Zotero source no longer holds. Adds key.",
   malformed:

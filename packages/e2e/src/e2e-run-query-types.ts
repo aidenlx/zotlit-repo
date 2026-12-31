@@ -1,7 +1,7 @@
 import { expect } from "vitest";
 
 import type { QueryViewResult } from "@zotlit/query-views/worker/item-query/query-view.ts";
-import type { LIBRARIES } from "@zotlit/scripts/fixture";
+import type { LIBRARIES, LibrarySelector } from "@zotlit/scripts/fixture";
 import { ITEMS } from "@zotlit/scripts/fixture";
 
 function itemsByModified(
@@ -135,7 +135,7 @@ interface LibraryScopeReport {
   ok: boolean;
   mode?: "all" | "selected";
   invalid?: boolean;
-  available?: { selector: unknown; libraryID: number; name: string | null }[];
+  available?: { selector: LibrarySelector; name: string | null }[];
   unavailable?: unknown[];
 }
 

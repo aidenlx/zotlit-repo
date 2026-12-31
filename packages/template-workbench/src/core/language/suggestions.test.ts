@@ -272,6 +272,7 @@ describe("suggestions: contract roots", () => {
         stringCoercions: [],
         temporalValues: [],
         graphReferences: [],
+        removedFields: [],
       },
     );
     const options = suggestions("{{ zt.noteLi", 12, {

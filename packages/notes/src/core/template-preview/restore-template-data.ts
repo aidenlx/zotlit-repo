@@ -1,5 +1,8 @@
 import type { TemplatePathSegment } from "@zotlit/db/template-data";
-import { formatAccessorPath } from "@zotlit/db/template-data";
+import {
+  formatAccessorPath,
+  withRemovedFields,
+} from "@zotlit/db/template-data";
 import type { SnapshotRootDescriptors } from "@zotlit/zotero-reads/contract/snapshot/descriptors.ts";
 import { formatWikiLink } from "@zotlit/zotero-reads/contract/snapshot/wiki-link.ts";
 
@@ -25,6 +28,9 @@ export function restoreTemplateData(
   const restoredCoercions = new WeakSet<object>();
   for (const descriptor of descriptors.stringCoercions) {
     defineStringCoercion(root, descriptor, restoredCoercions);
+  }
+  for (const path of descriptors.removedFields) {
+    withRemovedFields(descriptorValue(root, path) as object);
   }
   return root;
 }

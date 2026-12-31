@@ -32,6 +32,7 @@ const snapshotRootDescriptorsSchema = Schema.Struct({
   stringCoercions: Schema.Array(snapshotStringCoercionSchema),
   temporalValues: Schema.Array(snapshotTemporalValueSchema),
   graphReferences: Schema.Array(snapshotGraphReferenceSchema),
+  removedFields: Schema.Array(templatePathSchema),
 });
 export type SnapshotRootDescriptors = typeof snapshotRootDescriptorsSchema.Type;
 

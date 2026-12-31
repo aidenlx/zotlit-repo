@@ -224,7 +224,7 @@ export type PlainReason =
   | readonly ["relevance", read: boolean]
   | readonly ["limit", limit: number]
   | readonly ["conditions"]
-  | readonly ["duplicate-library", id: number];
+  | readonly ["duplicate-library", groupID: number | null];
 export function plainDiagnostic(reason: PlainReason) {
   switch (reason[0]) {
     case "search":
@@ -405,9 +405,9 @@ export function plainDiagnostic(reason: PlainReason) {
       };
     }
     case "duplicate-library": {
-      const [, id] = reason;
+      const [, groupID] = reason;
       return {
-        message: `The request names the Library with the local ID ${id} twice.`,
+        message: `The request names the Library ${groupID === null ? "personal" : `group:${groupID}`} twice.`,
         hint: "Name each Target Library once.",
       };
     }

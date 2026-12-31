@@ -58,16 +58,12 @@ export interface Diagnostic {
 
 export interface AmbiguousCandidateKey {
   key: string;
-  libraryID: number;
 }
 
 export function reportCandidates(
   candidates: readonly SnapshotItem[],
 ): AmbiguousCandidateKey[] {
-  return candidates.map(({ indexedKey, libraryID }) => ({
-    key: indexedKey,
-    libraryID,
-  }));
+  return candidates.map(({ indexedKey }) => ({ key: indexedKey }));
 }
 
 export const { diagnostic, rejectionDiagnostic } = createCliDiagnostics<

@@ -662,7 +662,7 @@ export function planRequest(
         fault: {
           kind: "plain",
           code: "duplicate-library",
-          reason: ["duplicate-library", libraryIDs[repeated]!],
+          reason: ["duplicate-library", request.libraries[repeated]!.groupID],
         },
       });
     }

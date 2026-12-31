@@ -80,6 +80,16 @@ describe("Sample Items", () => {
     },
   );
 
+  it("places a removed field at the expression that reads it", () => {
+    const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
+      "## Annotations",
+      "{{ zt.libraryID }}",
+    );
+    const { diagnostics } = renderProfile(source, SAMPLE_ITEMS[1]!);
+    const { from, to } = diagnostics[0]!.sourceSite!;
+    expect(source.slice(from, to)).toBe("zt.libraryID");
+  });
+
   it.each([
     ["JSON-e", 'value: {"$eval":"zt.libraryID"}'],
     ["Liquid", "expr: zt.libraryID"],
@@ -572,6 +582,7 @@ describe("Sample Items", () => {
         stringCoercions: [{ path: ["author"], value: "Mara Rivera" }],
         temporalValues: [{ path: ["dateAdded"], type: "Temporal.Instant" }],
         graphReferences: [{ path: ["parentItem"], target: [] }],
+        removedFields: [],
       },
     );
 
@@ -612,6 +623,7 @@ describe("Sample Items", () => {
             target: ["attachments", 0],
           },
         ],
+        removedFields: [],
       },
     );
 

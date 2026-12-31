@@ -14,6 +14,7 @@ import { parseItemDate, parseOriginalDate } from "#lib/zt-date.ts";
 import { parseItemExtra } from "#lib/zt-extra.ts";
 import { toTemplateTag } from "#lib/zt-tag.ts";
 import { itemWebUrl } from "#lib/zt-uri.ts";
+import { withRemovedFields } from "#template-data/removed-fields.ts";
 
 /**
  * One creator of an item, in the template vocabulary. Coerces to
@@ -40,8 +41,6 @@ export interface TemplateItemBaseData {
   key: string;
   /** Group library ID; `null` for the personal library. */
   groupID: number | null;
-  /** Zotero library ID holding the item. */
-  libraryID: number;
   /** {@link key} for the personal library, `KEYgGROUPID` for a group library. */
   indexedKey: string;
   /** Zotero item type, e.g. `"journalArticle"`, `"book"`. */
@@ -239,7 +238,6 @@ export function itemToTemplateBaseData({
     ...allFields,
     key: item.key,
     groupID: item.groupID,
-    libraryID: item.libraryID,
     indexedKey: item.indexedKey,
     itemType: item.fields.itemType,
     dateAdded: item.dateAdded,
@@ -273,7 +271,7 @@ export function itemToTemplateBaseData({
 }
 
 export function withItemPreview<T extends TemplateItemBaseData>(item: T): T {
-  return defineToString(item, function () {
+  return defineToString(withRemovedFields(item), function () {
     return this.title ?? this.key;
   });
 }

@@ -16,6 +16,7 @@ export type RenderDiagnosticCode =
   | "property-append-conflict"
   | "property-error"
   | "property-javascript"
+  | "removed-field"
   | "render-error";
 
 export interface RenderEngineLocation {

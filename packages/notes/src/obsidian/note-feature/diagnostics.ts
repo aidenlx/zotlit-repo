@@ -21,6 +21,8 @@ import type {
   UpdateResult,
 } from "./types.ts";
 
+import { removedTemplateField } from "#core/template/errors.ts";
+
 const logged = withLogCategory("note-feature");
 
 export const composeWarn: Effect.Effect<ComposeWarn> = Effect.gen(function* () {
@@ -72,7 +74,16 @@ const frontmatterRefusal = Effect.fnUntraced(function* (
         Effect.annotateLogs({ key, itemKey: input.itemKey, error }),
         logged,
       );
-  const mapped = failures.map(({ key: field, reason }) => {
+  const mapped = failures.map(({ key: field, reason, error }) => {
+    const removed = removedTemplateField(error);
+    if (removed)
+      return {
+        field,
+        message: `${m.managed_frontmatter_eval_failure({ field })} ${m.template_removed_field({ field: removed.field })}`,
+        hint: m.template_removed_field_suggestion({
+          replacement: removed.replacement,
+        }),
+      };
     if (reason === "evaluation") {
       return {
         field,

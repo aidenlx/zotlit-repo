@@ -117,7 +117,10 @@ function createLibraryScopeHandler(
       ok: true,
       mode: current.mode,
       invalid: current.invalid,
-      available: current.available,
+      available: current.available.map(({ selector, name }) => ({
+        selector,
+        name,
+      })),
       unavailable: current.unavailable,
     });
   }, answerRejection(LIBRARY_SCOPE_COMMAND));
@@ -161,7 +164,7 @@ function renderGuide(): string {
     "    invalid: whether the saved value failed validation, so the report",
     "      describes the runtime My Library fallback rather than the saved value",
     "    available: Libraries the connected Zotero source holds that are in",
-    "      scope, each { selector, libraryID, name }",
+    "      scope, each { selector, name }",
     "    unavailable: selected selectors the connected source holds no",
     "      Library for",
     "  ok: false",

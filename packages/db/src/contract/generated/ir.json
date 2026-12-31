@@ -1106,15 +1106,6 @@
           }
         },
         {
-          "name": "libraryID",
-          "description": "Zotero library ID holding the item.",
-          "optional": false,
-          "type": {
-            "kind": "primitive",
-            "type": "number"
-          }
-        },
-        {
           "name": "indexedKey",
           "description": "{@link key} for the personal library, `KEYgGROUPID` for a group library.",
           "optional": false,
@@ -1798,12 +1789,21 @@
           }
         },
         {
-          "name": "libraryID",
-          "description": "Zotero library ID holding the annotation.",
+          "name": "groupID",
+          "description": "Group library ID; `null` for the personal library.",
           "optional": false,
           "type": {
-            "kind": "primitive",
-            "type": "number"
+            "kind": "union",
+            "options": [
+              {
+                "kind": "primitive",
+                "type": "number"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
           }
         },
         {
@@ -2103,15 +2103,6 @@
                 "type": "null"
               }
             ]
-          }
-        },
-        {
-          "name": "libraryID",
-          "description": "Zotero library ID holding the item.",
-          "optional": false,
-          "type": {
-            "kind": "primitive",
-            "type": "number"
           }
         },
         {
@@ -3416,15 +3407,6 @@
           }
         },
         {
-          "name": "libraryID",
-          "description": "Zotero library ID holding the item.",
-          "optional": false,
-          "type": {
-            "kind": "primitive",
-            "type": "number"
-          }
-        },
-        {
           "name": "indexedKey",
           "description": "{@link key} for the personal library, `KEYgGROUPID` for a group library.",
           "optional": false,
@@ -4219,12 +4201,21 @@
           }
         },
         {
-          "name": "libraryID",
-          "description": "Zotero library ID holding the annotation.",
+          "name": "groupID",
+          "description": "Group library ID; `null` for the personal library.",
           "optional": false,
           "type": {
-            "kind": "primitive",
-            "type": "number"
+            "kind": "union",
+            "options": [
+              {
+                "kind": "primitive",
+                "type": "number"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
           }
         },
         {
@@ -4542,15 +4533,6 @@
                 "type": "null"
               }
             ]
-          }
-        },
-        {
-          "name": "libraryID",
-          "description": "Zotero library ID holding the item.",
-          "optional": false,
-          "type": {
-            "kind": "primitive",
-            "type": "number"
           }
         },
         {

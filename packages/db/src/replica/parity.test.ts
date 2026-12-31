@@ -320,7 +320,6 @@ describe("the columns that the replica fills differently from the client", () =>
   });
 });
 
-/** The template data of each item of both libraries, as a template and the command line read it. */
 function templateData(side: Side): unknown[] {
   const annotation = {
     filePath: () => null,

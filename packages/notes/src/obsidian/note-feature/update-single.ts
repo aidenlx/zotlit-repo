@@ -30,7 +30,10 @@ import type {
 import type { UpdateNoteOptions } from "./write-pipeline.ts";
 
 import { EmptyFilenameError } from "#core/note-feature/filename.ts";
-import { isInertTemplateError } from "#core/template/errors.ts";
+import {
+  isInertTemplateError,
+  removedTemplateField,
+} from "#core/template/errors.ts";
 import { missingPartialNotice } from "#obsidian/template/workbench-recovery.ts";
 
 export interface UpdateNoteCopy extends ProgressCopy<UpdateResult> {
@@ -42,10 +45,19 @@ export interface UpdateNoteCopy extends ProgressCopy<UpdateResult> {
 export const operationFailure = (
   title: string,
   error: unknown,
-): NoticeContent =>
-  isInertTemplateError(error)
-    ? { title, lines: [error.message] }
-    : failureWithHelp(title);
+): NoticeContent => {
+  if (isInertTemplateError(error)) return { title, lines: [error.message] };
+  const removed = removedTemplateField(error);
+  if (removed === undefined) return failureWithHelp(title);
+  const { field, replacement } = removed;
+  return {
+    title,
+    lines: [
+      m.template_removed_field({ field }),
+      m.template_removed_field_suggestion({ replacement }),
+    ],
+  };
+};
 
 export function renderFailureNotice(
   title: string,

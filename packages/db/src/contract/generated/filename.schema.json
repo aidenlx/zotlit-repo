@@ -53,10 +53,6 @@
           "type": ["number", "null"],
           "description": "Group library ID; `null` for the personal library."
         },
-        "libraryID": {
-          "type": "number",
-          "description": "Zotero library ID holding the item."
-        },
         "indexedKey": {
           "type": "string",
           "description": "`key` for the personal library, `KEYgGROUPID` for a group library."
@@ -248,7 +244,6 @@
         "collections",
         "key",
         "groupID",
-        "libraryID",
         "indexedKey",
         "itemType",
         "dateAdded",

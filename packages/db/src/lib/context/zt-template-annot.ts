@@ -18,14 +18,15 @@ import { markupToMarkdown, markupToPlainText } from "#lib/zt-annot-markup.ts";
 import { annotationTypeToName } from "#lib/zt-annot.ts";
 import { annotationColorToName } from "#lib/zt-color.ts";
 import { toTemplateTag } from "#lib/zt-tag.ts";
+import { withRemovedFields } from "#template-data/removed-fields.ts";
 
 export interface TemplateAnnotationBaseData {
   /** Zotero item key of the annotation. */
   key: string;
   /** {@link key} for the personal library, `KEYgGROUPID` for a group library. */
   indexedKey: string;
-  /** Zotero library ID holding the annotation. */
-  libraryID: number;
+  /** Group library ID; `null` for the personal library. */
+  groupID: number | null;
   /**
    * Annotation kind: `"highlight"`, `"note"`, `"image"`, `"ink"`,
    * `"underline"`, or `"text"`; `"unknown"` for a type Zotero added after this
@@ -207,7 +208,7 @@ function annotationToTemplateBaseData(
   return {
     key: annotation.key,
     indexedKey: annotation.indexedKey,
-    libraryID: annotation.libraryID,
+    groupID: annotation.groupID,
     type: annotationTypeToName(annotation.type),
     ...annotationMarkupFields(annotation),
     colorHex: annotation.color,
@@ -241,7 +242,7 @@ export function annotationToTemplateData({
 }: AnnotationTemplateDataInput): TemplateAnnotation {
   const baseData = annotationToTemplateBaseData(annotation, tags);
   return defineToString(
-    {
+    withRemovedFields({
       ...baseData,
       get backlink() {
         return annotationOpenUri({
@@ -263,7 +264,7 @@ export function annotationToTemplateData({
       get parentAttachment() {
         return getParentAttachment();
       },
-    },
+    }),
     function () {
       return this.text ?? this.comment ?? this.type;
     },
