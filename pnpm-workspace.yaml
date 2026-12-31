@@ -21,6 +21,7 @@ allowBuilds:
   workerd: true
 
 catalog:
+  "@base-ui/react": 1.10.0
   "@zotlit/citeproc": "https://packages.zotlit.com/citeproc/1da22cebaa926e53122651f7aa18831654ef2332.tgz"
   "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz"
   "@zotlit/pdfjs": "https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz"

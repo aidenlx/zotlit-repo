@@ -30,6 +30,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@base-ui/react": "catalog:",
     "@effect/atom-react": "catalog:",
     "@noble/hashes": "catalog:",
     "@zotlit/obsidian-kit": "workspace:*",

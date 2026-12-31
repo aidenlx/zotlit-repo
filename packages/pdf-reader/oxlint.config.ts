@@ -109,14 +109,19 @@ const stateStores = [
     message: readerState,
   },
 ];
+const baseUi = {
+  group: ["@base-ui/react", "@base-ui/react/**"],
+  message:
+    "A part of Base UI gets its zpr: skin in src/core/chrome/ui/, for tabs, a segmented control and a tool bar only (packages/pdf-reader/DESIGN.md, Choose a control). Import that part.",
+};
 // The reader's Obsidian code shows notices through BaseNotice and gets its atom registries from obsidian-kit, as plugin code does.
 const readerImports = restrictImports(baseImports, {
-  add: [noticePath, readerPlatformPath, registryProviderPath],
+  add: [noticePath, readerPlatformPath, registryProviderPath, baseUi],
 });
 const obsidianImports = restrictImports(readerImports, { add: stateStores });
 const coreImports = restrictImports(hostFreeImports, {
   allow: [noticePath, readerPlatformPath, registryProviderPath],
-  add: [obsidianBan, readerRegistryPath, otherPackages, ...stateStores],
+  add: [obsidianBan, readerRegistryPath, otherPackages, baseUi, ...stateStores],
 });
 
 export default defineConfig({
@@ -202,6 +207,15 @@ export default defineConfig({
       files: ["src/core/**"],
       rules: {
         "no-restricted-imports": ["error", coreImports],
+      },
+    },
+    {
+      files: ["src/core/chrome/ui/**"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(coreImports, { allow: [baseUi] }),
+        ],
       },
     },
     {
