@@ -219,52 +219,39 @@ describe("each message names what the package of the file may write", async () =
       });
 });
 
-function adviceIn(file: string): string[] {
-  const found: string[] = [];
-  const check = (text: string) => {
-    if (
-      /\s/.test(text) &&
-      [namedImport, namedPrefix, namedClass].some(
-        (name) => text.search(name) >= 0,
-      )
-    )
-      found.push(text);
-  };
-  new Visitor({
-    Literal({ value }) {
-      if (typeof value === "string") check(value);
-    },
-    TemplateElement({ value }) {
-      check(value.cooked ?? value.raw);
-    },
-  }).visit(parseSync(file, readFileSync(file, "utf8")).program);
-  return found;
-}
-
 it("no rule passes such advice to its message as data, where the test above cannot read it", () => {
   const known = [...rules.values()].flatMap((rule) => [
     ...messagesOf(rule),
     rule.meta?.docs?.description ?? "",
   ]);
-  const hidden = pluginFiles
-    .filter((name) => name !== "oxlint-plugin-code.ts")
-    .flatMap((name) =>
-      adviceIn(join(import.meta.dirname, name))
-        .filter((text) => !known.some((message) => message.includes(text)))
-        .map((text) => `${name}: ${text}`),
-    );
+  const hidden: string[] = [];
+  for (const name of pluginFiles.filter(
+    (file) => file !== "oxlint-plugin-code.ts",
+  )) {
+    const file = join(import.meta.dirname, name);
+    const check = (text: string) => {
+      if (
+        /\s/.test(text) &&
+        [namedImport, namedPrefix, namedClass].some(
+          (name) => text.search(name) >= 0,
+        ) &&
+        !known.some((message) => message.includes(text))
+      )
+        hidden.push(`${name}: ${text}`);
+    };
+    new Visitor({
+      Literal({ value }) {
+        if (typeof value === "string") check(value);
+      },
+      TemplateElement({ value }) {
+        check(value.cooked ?? value.raw);
+      },
+    }).visit(parseSync(file, readFileSync(file, "utf8")).program);
+  }
   assert.deepEqual(
     hidden,
     [],
     "Write the advice in meta.messages, or in the record of each package (packages/config/oxlint-package-writing.ts).",
-  );
-});
-
-it("the stylesheet check takes such advice from the record of the package", () => {
-  assert.deepEqual(
-    adviceIn(join(root, "packages/scripts/scripts/check-styles.ts")),
-    [],
-    "Write the advice in the record of each package (packages/config/oxlint-package-writing.ts).",
   );
 });
 

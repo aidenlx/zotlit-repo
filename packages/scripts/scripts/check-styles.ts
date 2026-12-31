@@ -11,6 +11,7 @@ import { regex } from "@zotlit/config/regex";
 
 import { listsComponent } from "#component-registry";
 import { bareVariables, undefinedVariables } from "#css-variables";
+import { importantRules } from "#important-rules";
 import { OBSIDIAN_RUNTIME_VERSION } from "#obsidian-runtime";
 import obsidian from "#obsidian-variables" with { type: "json" };
 import { unimportedStylesheets } from "#stylesheet-importers";
@@ -37,41 +38,19 @@ for (const file of await unimportedStylesheets(
 ))
   errors.push(`${file} has no importer: import it from the file that owns it`);
 
-// A cursor that must hold over every element while a drag runs is the one use of !important.
 const blankComment = (comment: string) => comment.replaceAll(/[^\n]/g, " ");
 const coveredBottom = "packages/obsidian-kit/src/covered-bottom.css";
-const adviceFor = async (file: string) => {
-  const [workspace] = file.split("/src/");
-  const config = await loadOxlintConfig(`${workspace}/oxlint.config.ts`);
-  return writingOf({ ...config, filename: file });
-};
-const applied = regex("@apply\\s+([^;{}]+)", "g");
 for (const file of tracked.filter((name) => stylesheet.test(name))) {
   const css = read(file).replaceAll(/\/\*[\s\S]*?\*\//g, blankComment);
-  for (const { index } of css.matchAll(/!\s*important/gi)) {
-    const start =
-      Math.max(
-        css.lastIndexOf(";", index),
-        css.lastIndexOf("{", index),
-        css.lastIndexOf("}", index),
-      ) + 1;
-    const declaration = css.slice(start, index).trim();
-    if (/^cursor\s*:/i.test(declaration)) continue;
-    errors.push(
-      `${file}:${css.slice(0, index).split("\n").length} declares "${declaration}" with !important, which a user snippet cannot override: ${(await adviceFor(file)).insteadOfImportant}`,
-    );
-  }
+  const [workspace] = file.split("/src/");
+  const config = await loadOxlintConfig(`${workspace}/oxlint.config.ts`);
+  const writing = writingOf({ ...config, filename: file });
+  errors.push(...importantRules(file, css, writing));
   if (file !== coveredBottom)
     for (const { index, 0: name } of css.matchAll(rawInset))
       errors.push(
-        `${file}:${css.slice(0, index).split("\n").length} ${rawInsetMessage(name, await adviceFor(file))}`,
+        `${file}:${css.slice(0, index).split("\n").length} ${rawInsetMessage(name, writing)}`,
       );
-  for (const { index, 1: list = "" } of css.matchAll(applied))
-    for (const utility of list.trim().split(/\s+/))
-      if (utility.endsWith("!") || /(?:^|:)!/.test(utility))
-        errors.push(
-          `${file}:${css.slice(0, index).split("\n").length} applies "${utility}" with the important modifier, which a user snippet cannot override: ${(await adviceFor(file)).insteadOfImportant}`,
-        );
 }
 
 if (obsidian.version !== OBSIDIAN_RUNTIME_VERSION)

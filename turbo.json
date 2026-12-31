@@ -190,6 +190,7 @@
         "packages/scripts/scripts/check-styles.ts",
         "packages/scripts/lib/component-registry.ts",
         "packages/scripts/lib/css-variables.ts",
+        "packages/scripts/lib/important-rules.ts",
         "packages/scripts/lib/obsidian-runtime.ts",
         "packages/scripts/lib/obsidian-variables.json",
         "packages/scripts/lib/scope-walk.ts",

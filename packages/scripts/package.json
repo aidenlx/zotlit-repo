@@ -53,6 +53,7 @@
     "#desktop-paint": "./lib/desktop-paint.ts",
     "#desktop-slot": "./lib/desktop-slot.ts",
     "#host-obsidian": "./lib/host-obsidian.ts",
+    "#important-rules": "./lib/important-rules.ts",
     "#android-emulator": "./lib/android-emulator.ts",
     "#android-screen": "./lib/android-screen.ts",
     "#device-slot": "./lib/device-slot.ts",
