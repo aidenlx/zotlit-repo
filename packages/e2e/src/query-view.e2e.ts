@@ -2688,18 +2688,34 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     await obRun(
       run.vaultId,
-      async ({ app, page: pageHelpers }, { removeConditionLabel }) => {
-        const { until, trusted } = pageHelpers;
+      async (
+        { app, page: pageHelpers },
+        { addConditionLabel, removeConditionLabel },
+      ) => {
+        const { press, until, trusted } = pageHelpers;
         const el = (
           app.workspace.getMostRecentLeaf()!.view as import("obsidian").ItemView
         ).contentEl;
         const input = trusted(el.win);
         await until("the window takes keys", () => activeWindow === el.win);
         const popover = await pageHelpers.openToolbarPopover(el, "filter");
+        const section = popover.querySelector<HTMLElement>(
+          '[data-filter-section="view"]',
+        )!;
+        press(
+          [...section.querySelectorAll<HTMLElement>("button")].find(
+            (button) => button.textContent.trim() === addConditionLabel,
+          ),
+          "Add condition",
+        );
         await input.click(
-          popover.querySelector<HTMLElement>(
-            `[data-filter-section="view"] button[aria-label="${removeConditionLabel}"]`,
-          )!,
+          await until(
+            "Remove condition of the second row",
+            () =>
+              section.querySelectorAll<HTMLElement>(
+                `button[aria-label="${removeConditionLabel}"]`,
+              )[1],
+          ),
         );
         await input.key("Escape");
         await until("the Filter popover closes", () => !popover.isConnected);
@@ -2708,7 +2724,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           el.doc.querySelector<HTMLElement>('[data-query-popover="filter"]'),
         );
       },
-      { removeConditionLabel: run.m.workbench_match_remove_condition() },
+      {
+        addConditionLabel: run.m.workbench_match_add_condition(),
+        removeConditionLabel: run.m.workbench_match_remove_condition(),
+      },
     );
 
     const chooseKind = async (kind: string) =>
@@ -2770,6 +2789,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await chooseKind("text");
     await switchTo("Figures");
     await typeValue("unfinished in Figures");
+    await tabWhen((tab) =>
+      tab.text.includes('comment.icontains("unfinished in Figures")'),
+    );
     await switchTo("Others");
     await typeValue("unfinished in Others");
     const finished = await tabWhen((tab) =>
