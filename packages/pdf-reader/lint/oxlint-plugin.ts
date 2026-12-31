@@ -1,3 +1,5 @@
+import type { Declaration } from "lightningcss";
+import { transform } from "lightningcss";
 import { createRequire } from "node:module";
 import { sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
@@ -81,32 +83,122 @@ export const documentScope: Rule = {
   },
 };
 
+type Visitor = ReturnType<NonNullable<Rule["create"]>>;
+type TextNode =
+  | Parameters<NonNullable<Visitor["Literal"]>>[0]
+  | Parameters<NonNullable<Visitor["TemplateElement"]>>[0];
+
+function eachText(check: (node: TextNode, text: string) => void): Visitor {
+  return {
+    Literal(node) {
+      if (typeof node.value === "string") check(node, node.value);
+    },
+    TemplateElement(node) {
+      check(node, node.value.cooked ?? "");
+    },
+  };
+}
+
 const pluginPrefix = /(?:^|\s)!?zt:/u;
+const readerPrefix = /(?:^|\s)!?zpr:/u;
+const bracketedVariants = /^.*[\])]:/u;
 
 export const zprPrefix: Rule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Forbid a class string with the plugin's zt: prefix in the reader, which compiles only zpr: utilities.",
+        "Forbid a class string that no stylesheet of the reader compiles: the plugin's zt: prefix, and a zpr: utility outside src/core.",
     },
     messages: {
       pluginPrefix:
         "Write the zpr: utility: this package's stylesheet (src/core/styles/index.css) compiles only zpr: classes, and no zt: stylesheet reads this package.",
+      outsideCore:
+        "Draw this element in src/core/chrome, with its zpr: classes there, and call it from here: Tailwind scans only src/core (@source in src/core/styles/index.css), so no stylesheet reads the classes of this folder.",
     },
     schema: [],
   },
   create(context) {
-    return {
-      Literal(node) {
-        if (typeof node.value === "string" && pluginPrefix.test(node.value))
-          context.report({ node, messageId: "pluginPrefix" });
+    const scanned = context.filename
+      .split(sep)
+      .join("/")
+      .includes("/src/core/");
+    return eachText((node, text) => {
+      if (pluginPrefix.test(text))
+        context.report({ node, messageId: "pluginPrefix" });
+      if (!scanned && readerPrefix.test(text))
+        context.report({ node, messageId: "outsideCore" });
+    });
+  },
+};
+
+/** A class in a template can end inside a bracket: the end of the text closes it, as CSS defines. */
+function parseDeclaration(declaration: string): Declaration | undefined {
+  let parsed: Declaration | undefined;
+  transform({
+    filename: "class.css",
+    code: Buffer.from(`a{${declaration}`),
+    errorRecovery: true,
+    visitor: {
+      Declaration(read) {
+        parsed ??= read;
       },
-      TemplateElement(node) {
-        if (pluginPrefix.test(node.value.cooked ?? ""))
-          context.report({ node, messageId: "pluginPrefix" });
-      },
-    };
+    },
+  });
+  return parsed;
+}
+
+function* typedNodes(
+  value: unknown,
+): Generator<{ readonly type: unknown; readonly value?: unknown }> {
+  if (typeof value !== "object" || value === null) return;
+  if ("type" in value) yield value;
+  for (const child of Object.values(value)) yield* typedNodes(child);
+}
+
+function isNamedColor(name: string): boolean {
+  if (name.toLowerCase() === "transparent") return false;
+  const parsed = parseDeclaration(`color:${name}`);
+  return (
+    parsed?.property === "color" &&
+    typeof parsed.value === "object" &&
+    parsed.value.type === "rgb"
+  );
+}
+
+function holdsColor(name: string): boolean {
+  const utility = name
+    .replace(bracketedVariants, "")
+    .replaceAll("!", "")
+    .replaceAll("_", " ");
+  if (!/[[(]/u.test(utility)) return false;
+  return typedNodes(parseDeclaration(`--utility:${utility}`)).some(
+    ({ type, value }) =>
+      type === "color" ||
+      type === "unresolved-color" ||
+      (type === "ident" && typeof value === "string" && isNamedColor(value)),
+  );
+}
+
+export const noRawColor: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Forbid a color value in the brackets of a zpr: utility: a hex color, a color function or a named color.",
+    },
+    messages: {
+      rawColor:
+        '"{{name}}" holds a color that does not follow the theme of the user. Name a role of src/core/styles/index.css, such as zpr:bg-pop or zpr:text-muted. Pass a color of the user\'s data, such as a highlight, as a custom property, and read it with zpr:bg-(--zpr-mark-color).',
+    },
+    schema: [],
+  },
+  create(context) {
+    return eachText((node, text) => {
+      for (const name of text.split(/\s+/u))
+        if (readerPrefix.test(name) && holdsColor(name))
+          context.report({ node, messageId: "rawColor", data: { name } });
+    });
   },
 };
 
@@ -114,6 +206,7 @@ const plugin: { meta: { name: string }; rules: Record<string, Rule> } = {
   meta: { name: "zotlit-reader" },
   rules: {
     "document-scope": documentScope,
+    "no-raw-color": noRawColor,
     "zpr-prefix": zprPrefix,
   },
 };
