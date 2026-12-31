@@ -428,14 +428,6 @@ function ChooserSession({ children }: { children: ReactNode }) {
     };
   }, [leavePageRef, back]);
 
-  const onPage = useRef(page !== null);
-  useLayoutEffect(() => {
-    const was = onPage.current;
-    onPage.current = page !== null;
-    if (!was || page !== null) return;
-    (openingField(popupRef.current, "input") ?? listRef.current)?.focus();
-  }, [page, popupRef, listRef]);
-
   const session = useMemo<ChooserSessionState>(
     () => ({
       query,
@@ -664,7 +656,7 @@ function List<Row extends ChooserRow>({
   className,
   ...rest
 }: ChooserListProps<Row>) {
-  const { listId, listRef } = useChooser();
+  const { listId, listRef, popupRef } = useChooser();
   const { query, active, activeOptionId, optionId, publishRows } =
     useChooserSession();
   const shown = useLevelShown();
@@ -678,6 +670,15 @@ function List<Row extends ChooserRow>({
   useLayoutEffect(() => {
     if (shown) publishRows(rows);
   }, [rows, publishRows, shown]);
+
+  const wasShown = useRef(shown);
+  useLayoutEffect(() => {
+    const returned = shown && !wasShown.current;
+    wasShown.current = shown;
+    if (!returned) return;
+    const field = `input[aria-controls="${listId}"]`;
+    (openingField(popupRef.current, field) ?? listRef.current)?.focus();
+  }, [shown, popupRef, listRef, listId]);
 
   const scrolled = sections.filter((section) => !section.pinned);
   const pinned = sections.filter((section) => section.pinned);
