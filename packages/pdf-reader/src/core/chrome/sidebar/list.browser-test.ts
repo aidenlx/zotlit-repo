@@ -57,6 +57,11 @@ export interface ListReport {
     readonly overAfterPress: Seen & { readonly pageIndex: number };
     readonly cornerButton: boolean;
   };
+  /** The words "resultats" are typed before the host gives its search. */
+  readonly firstSearch: {
+    readonly typed: readonly string[];
+    readonly found: readonly string[];
+  };
   readonly pages: {
     readonly count: number;
     readonly paintedAtTheTop: readonly number[];
@@ -138,6 +143,14 @@ async function tabByArrow(root: ParentNode): Promise<string | null> {
   press(first, "ArrowRight");
   await until("another tab", () => openTab() !== first);
   return document.activeElement === openTab() ? openTab()!.dataset.tab! : null;
+}
+
+function searchFor({ root }: PdfReader, words: string): HTMLInputElement {
+  const [field] = partsIn(root, "contents-search") as HTMLInputElement[];
+  field!.focus();
+  field!.value = words;
+  field!.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  return field!;
 }
 
 const press = (target: HTMLElement, key: string) =>
@@ -259,12 +272,7 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
       ({ dataset }) => dataset.active === "",
     )[0]?.textContent ?? null;
 
-  const field = partsIn(reader.root, "contents-search")[0]!
-    .closest("div")!
-    .querySelector("input")!;
-  field.focus();
-  field.value = "analyse";
-  field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  const field = searchFor(reader, "analyse");
   await until("the found rows", () => titles(reader).length === 2);
   const found = titles(reader);
   const foundParts = [
@@ -320,6 +328,32 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
     overAfterPress,
     cornerButton: corner.isConnected,
   };
+}
+
+async function firstSearch(
+  engine: PdfEngine,
+): Promise<ListReport["firstSearch"]> {
+  const host = testHost();
+  const { promise: asked, resolve: give } = Promise.withResolvers<void>();
+  using mounted = mountAt(engine, "width: 760px; height: 420px;", {
+    host: {
+      ...host,
+      findWords: async () => {
+        await asked;
+        return host.findWords();
+      },
+    },
+  });
+  const reader = await ready(mounted);
+  reader.set({ sidebar: { open: true, panel: "outline" } });
+  await shownPart(reader.root, "outline-item");
+  const field = searchFor(reader, "resultats");
+  await frame();
+  await frame();
+  const typed = [field.value, ...titles(reader)];
+  give();
+  await until("the found row", () => titles(reader).length === 1);
+  return { typed, found: titles(reader) };
 }
 
 function mostDrawingsAtOnce(pages: readonly PDFPageProxy[]): () => number {
@@ -580,6 +614,7 @@ export async function run(): Promise<ListReport> {
   using engine = testEngine();
   return {
     wide: await wide(engine),
+    firstSearch: await firstSearch(engine),
     pages: await pages(engine),
     narrow: await narrow(engine),
     pull: await pull(engine),

@@ -67,7 +67,6 @@ export interface MenusReport {
   };
   readonly offered: {
     readonly pages: readonly string[];
-    readonly pageIndex: number;
     readonly fromTop: number;
     readonly link: Chosen;
     readonly afterReload: number;
@@ -464,9 +463,7 @@ async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
   ];
   const wide = reader.state.get().scale;
   const fitted = stateWhere(reader, ({ scale }) => scale < wide);
-  reader.set({
-    sidebar: { open: true, panel: "outline", place: "beside", width: 220 },
-  });
+  reader.set({ sidebar: { open: true, panel: "outline", place: "beside" } });
   await within("the fit to the open sidebar", fitted);
   reader.offerOutline([
     { title: "Introduction", pageIndex: 0, top: null, items: [] },
@@ -485,7 +482,6 @@ async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
   rows()[1]!.click();
   await until("page 4", () => reader.state.get().pageIndex === 3);
   await within("settled at the section", reader.settled());
-  const { pageIndex } = reader.state.get();
   const fromTop = topEdge(reader, 3) - 300;
   await openMenu(host, rows()[1]!, center(rows()[1]!));
   const link = await chooseAll(host);
@@ -496,7 +492,6 @@ async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
   await within("settled after the reload", reader.settled());
   return {
     pages,
-    pageIndex,
     fromTop,
     link,
     afterReload: rows().length,

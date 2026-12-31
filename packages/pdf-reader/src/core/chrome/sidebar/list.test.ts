@@ -62,6 +62,18 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
+  "keeps the contents while the search of the host loads, and then finds the words typed before it, with no accents",
+  async () => {
+    const { firstSearch } = await trial();
+    expect(firstSearch).toEqual({
+      typed: ["resultats", ...ROWS],
+      found: ["Résultats"],
+    });
+  },
+  150_000,
+);
+
+it.skipIf(!testElectron)(
   "draws the pictures of the pages near the part in sight one at a time, releases the others and what was decoded for each, and walks the pages by keys",
   async () => {
     const { pages } = await trial();

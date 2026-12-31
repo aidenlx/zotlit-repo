@@ -1,7 +1,7 @@
 /** @jsxImportSource preact */
 import { Tabs } from "@base-ui/react/tabs";
 import type { JSX } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 
 export function IconTabs<T extends string>(props: {
   readonly tabs: readonly {
@@ -16,7 +16,7 @@ export function IconTabs<T extends string>(props: {
 }): JSX.Element {
   const { value, takesFocus, onFocusTaken } = props;
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!takesFocus) return;
     list.current
       ?.querySelector<HTMLElement>("[role='tab'][data-active]")
