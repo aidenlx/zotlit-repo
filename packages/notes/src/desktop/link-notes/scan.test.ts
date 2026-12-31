@@ -36,6 +36,8 @@ const paper = (indexedKey: string) =>
     item: { itemID: 1, libraryID: 1, key: indexedKey, indexedKey },
   }) as const;
 
+const ignoreReading = () => {};
+
 const CITATIONS_NOTE =
   "---\ntitle: Smith: A study\nauthors: Jane Smith\nyear: 2020\n---\n\n";
 
@@ -86,7 +88,6 @@ function vaultWith(
     }),
     Layer.mock(LibraryScope, { effective: Effect.succeed(MY_LIBRARY_SCOPE) }),
     Layer.mock(NoteIndex, {
-      whenIndexed: Effect.void,
       settle: () =>
         Effect.sync(() => {
           for (const [indexedKey, path] of Object.entries(readWhileSettling))
@@ -103,7 +104,7 @@ describe("scanFolder", () => {
     "sorts the notes of a folder by the first source that finds a paper",
     () =>
       Effect.gen(function* () {
-        const { plan } = yield* scanFolder("literatures/").pipe(
+        const { plan } = yield* scanFolder("literatures/", ignoreReading).pipe(
           Effect.provide(
             vaultWith([
               {
@@ -161,7 +162,7 @@ describe("scanFolder", () => {
     "offers no second note for a paper whose literature note Obsidian reads only after the command starts",
     () =>
       Effect.gen(function* () {
-        const { plan } = yield* scanFolder("reading/").pipe(
+        const { plan } = yield* scanFolder("reading/", ignoreReading).pipe(
           Effect.provide(
             vaultWith(
               [
@@ -185,7 +186,7 @@ describe("scanFolder", () => {
     "lists an Imported Note as linked so it never gets a zotero-key",
     () =>
       Effect.gen(function* () {
-        const { plan } = yield* scanFolder("literatures/").pipe(
+        const { plan } = yield* scanFolder("literatures/", ignoreReading).pipe(
           Effect.provide(
             vaultWith([
               {
@@ -213,7 +214,7 @@ describe("scanFolder", () => {
         const vault = yield* Vault;
         const file = (yield* vault.getFileByPath("literatures/@smith2020.md"))!;
         for (let run = 1; run <= 2; run++) {
-          const { plan } = yield* scanFolder("literatures/");
+          const { plan } = yield* scanFolder("literatures/", ignoreReading);
           expect(plan.unreadable).toEqual(["literatures/@smith2020.md"]);
           expect(
             plan.ready.map(({ path }) => path),
@@ -227,7 +228,7 @@ describe("scanFolder", () => {
         yield* vault.process(file, (text) =>
           text.replace("Smith: A study", '"Smith: A study"'),
         );
-        const { plan } = yield* scanFolder("literatures/");
+        const { plan } = yield* scanFolder("literatures/", ignoreReading);
         expect(plan.unreadable).toEqual([]);
         expect(plan.shared.map(({ path }) => path)).toEqual([
           "literatures/@smith2020.md",
@@ -248,7 +249,7 @@ describe("scanFolder", () => {
     "lists a note whose properties take no more lines as unreadable, not as ready",
     () =>
       Effect.gen(function* () {
-        const { plan } = yield* scanFolder("literatures/").pipe(
+        const { plan } = yield* scanFolder("literatures/", ignoreReading).pipe(
           Effect.provide(
             vaultWith([
               {
@@ -269,7 +270,7 @@ describe("scanFolder", () => {
       Effect.gen(function* () {
         const before =
           "---\nzotero-note-key: NOTE2345\n---\n[Smith](zotero://select/library/items/SMTH2345)";
-        const { plan } = yield* scanFolder("literatures/");
+        const { plan } = yield* scanFolder("literatures/", ignoreReading);
         expect(plan.ready.map(({ path }) => path)).toEqual([
           "literatures/smith2020.md",
         ]);

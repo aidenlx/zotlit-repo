@@ -120,7 +120,7 @@ export const layerLinkNotes: Layer.Layer<
         total,
         onClassify: (controls) =>
           run(
-            scanFolder(folder).pipe(
+            scanFolder(folder, controls.onReading).pipe(
               Effect.map((scan) => {
                 manifest = new LinkManifest(scan);
                 controls.onProgress(total);

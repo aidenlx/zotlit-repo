@@ -15,6 +15,7 @@ import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import type { ReadingProgress } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { LibraryScope as SavedLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { WorkLabelSource } from "@zotlit/zotero-reads/contract/rpc.ts";
@@ -58,10 +59,12 @@ export const notesInFolder = Effect.fn("LinkNotes.notesInFolder")(function* (
 
 export const scanFolder = Effect.fn("LinkNotes.scanFolder")(function* (
   folder: string,
+  onReading: (progress: ReadingProgress) => void,
 ) {
   const vault = yield* Vault;
   const metadata = yield* MetadataCache;
   const noteIndex = yield* NoteIndex;
+  yield* noteIndex.settle(onReading);
   const lookup = yield* CitationLookup;
   const reads = yield* ZoteroReads;
   const scope = yield* (yield* LibraryScope).effective;
@@ -137,7 +140,6 @@ export const scanFolder = Effect.fn("LinkNotes.scanFolder")(function* (
         }
       : { path: note.file.path, state: note.state },
   );
-  yield* noteIndex.whenIndexed;
   const literatureNotes = new Map<string, readonly string[]>();
   for (const note of scanned)
     if (note.state === "searched" && note.match.kind === "unique") {
