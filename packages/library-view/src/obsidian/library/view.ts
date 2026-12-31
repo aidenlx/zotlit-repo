@@ -18,6 +18,7 @@ import {
   Workspace,
   workspaceTrigger,
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { phoneStore } from "@zotlit/obsidian-kit/phone-store.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -165,6 +166,11 @@ interface TreeElements {
   readonly pane: HTMLElement;
   readonly el: HTMLElement;
   readonly toggle: HTMLElement;
+}
+
+interface LibraryPlace {
+  readonly paper: string;
+  readonly detailsOpen: boolean;
 }
 
 const ENTER_ACTIONS: readonly (readonly [
@@ -780,22 +786,30 @@ export class LibraryView extends ItemView {
     );
   }
 
-  /** Obsidian turns a phone into a tablet, and back, as its window or its fold changes. */
-  #followPlatform(): void {
-    const phone = Platform.isPhone;
-    const { body } = this.contentEl.doc;
-    const classes = new MutationObserver(() => {
-      if (Platform.isPhone === phone) return;
-      classes.disconnect();
-      void this.leaf.rebuildView();
-    });
-    classes.observe(body, { attributeFilter: ["class"] });
-    this.register(() => classes.disconnect());
+  async #rebuild(): Promise<void> {
+    const { leaf } = this;
+    const { key: paper } = this.selected;
+    const detailsOpen = this.#detailsOpen;
+    await leaf.rebuildView();
+    if (paper === null) return;
+    // Obsidian keeps the state of a hidden tab until it builds the view.
+    const libraryPlace: LibraryPlace = { paper, detailsOpen };
+    leaf.setEphemeralState({ libraryPlace });
+  }
+
+  override setEphemeralState(state?: {
+    readonly libraryPlace?: LibraryPlace;
+  }): void {
+    super.setEphemeralState(state);
+    const place = state?.libraryPlace;
+    if (!place) return;
+    this.#selectRow({ key: place.paper });
+    if (this.#detailsSheet && place.detailsOpen) this.#setDetails(true);
   }
 
   protected override async onOpen(): Promise<void> {
     this.#release ??= this.#hold();
-    if (Platform.isMobile) this.#followPlatform();
+    this.register(phoneStore.subscribe(() => void this.#rebuild()));
     this.registerDomEvent(this.contentEl, "dragover", refuseItemDrop);
     const column = this.contentEl.createDiv({
       cls: cn(

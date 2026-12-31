@@ -20,8 +20,8 @@ import { Sheet } from "./sheet.tsx";
 import { surface } from "./surface.tsx";
 
 import { useObsidianApp } from "#app-context.ts";
+import { useIsPhone } from "#phone-store.ts";
 import { PinnedHoverPopover } from "#pinned-hover-popover.ts";
-import { Platform } from "#platform.ts";
 import { cn } from "#utils.ts";
 
 import "./pinned-popover.css";
@@ -141,7 +141,7 @@ const EnclosingPopover = createContext<PopoverNode | null>(null);
 const SHEET_DETENTS = ["closed", "full"] as const;
 
 export function PinnedPopover(props: PinnedPopoverProps) {
-  if (!Platform.isPhone) return <AnchoredPopover {...props} />;
+  if (!useIsPhone()) return <AnchoredPopover {...props} />;
   const {
     inset: _inset,
     beside: _beside,
