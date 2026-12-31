@@ -12,7 +12,7 @@ import {
 
 const channel = "https://medium.com/@user/post";
 
-/** `tight` puts no space beside the element, `after` is text at the end of the note, `prefix: false` keeps the element out of a citation. */
+/** `tight` puts no space beside the element, `before` and `after` are text at the start and the end of the note, `prefix: false` keeps the element out of a citation. */
 const kinds = {
   plain: "word",
   "cjk-tight": { text: "参见", tight: true },
@@ -64,6 +64,7 @@ const kinds = {
   "emphasis-nested": "*a **b** c*",
   "emphasis-citation": { text: `**see ⟦[@${W}, p. 109]⟧**`, prefix: false },
   "highlight-citation": { text: `==see ⟦[@${W}, p. 109]⟧ x==`, prefix: false },
+  "highlight-key": { text: `==shown by ⟦@${P}⟧==`, prefix: false },
   "strikethrough-citation": { text: `~~⟦@${W} [p. 109]⟧~~`, prefix: false },
   math: "$x < y$",
   "math-at": "$a@b$",
@@ -72,6 +73,12 @@ const kinds = {
   "html-br": { text: "one<br>two", tight: false },
   "html-br-tight": { text: "<br>", tight: true },
   "html-br-end": { text: "one<br>", tight: true },
+  // Pandoc reads the first key as `<key><br`, so only the second key is a citation.
+  "html-br-keys": {
+    text: `@${P}<br>⟦@${W}⟧ says`,
+    before: `⟦@${P}⟧ says.`,
+    prefix: false,
+  },
   "html-span": "<span>word</span>",
   "html-span-at": '<span title="@x">wo@rd</span>',
   "html-span-citation": {
@@ -138,6 +145,31 @@ const kinds = {
     text: `⟦[see [[Note name|al]] and [x](${site}) @${P}, p. 109]⟧`,
     prefix: false,
   },
+  "citation-suffix-url-underscore": {
+    text: `⟦[see @${P}, p. 109, https://archive.org/details/in.ernet.dli.2015_1_/page/n5]⟧`,
+    prefix: false,
+  },
+  "citation-suffix-url-underscore-last": {
+    text: `⟦[@${P}, p. 109, https://ex.org/a_1_]⟧`,
+    prefix: false,
+  },
+  "citation-suffix-url-two": {
+    text: `⟦[@${P}, p. 109, https://ex.org/_a and https://ex.org/b_]⟧`,
+    prefix: false,
+  },
+  "citation-suffix-text-underscore": {
+    text: `⟦[@${P}, p. 109, doi 10.1000/j_1_.x]⟧`,
+    prefix: false,
+  },
+  "citation-prefix-url-underscore": {
+    text: `⟦[see https://ex.org/_a_@b @${P}, p. 109]⟧`,
+    prefix: false,
+  },
+  "citation-tilde-range": {
+    text: `⟦[@${P}, p. 3~5]⟧`,
+    before: `⟦[@${P}, p. 35]⟧`,
+    prefix: false,
+  },
   "citation-prefix-math": {
     text: `⟦[where $x$ in @${P}, p. 109]⟧`,
     prefix: false,
@@ -181,6 +213,27 @@ const containers = {
   heading: { wrap: (body) => `## ${body}`, one: true },
 };
 
+// Pandoc ends the cell at the block tag, so the list and the text after it hold no citation.
+const cellKinds = {
+  "html-list-citation": {
+    text: `<ul><li>a ⟦[@${P}, p. 109]⟧</li><li>b</li></ul>`,
+    prefix: false,
+  },
+};
+
+const inlineTags =
+  "abbr b bdi bdo big cite data dfn font i ins kbd q s samp small span strike sub sup time tt u var".split(
+    " ",
+  );
+const tagKinds = {
+  "inline-html-keys": {
+    text: inlineTags
+      .map((tag, i) => `<${tag}>by ⟦@${P}⟧</${tag}> ⟦[@${W}, p. ${200 + i}]⟧`)
+      .join(" "),
+    prefix: false,
+  },
+};
+
 const cite = (n) => `⟦[@${W}, p. ${n}]⟧`;
 
 const positions = {
@@ -211,6 +264,7 @@ function noteOf(entry, { wrap, indent, one, pipe }) {
   const {
     text,
     tight = false,
+    before,
     after,
     prefix = true,
     item = text.replaceAll(/[⟦⟧]/g, "").includes("\n") ? "plain" : text,
@@ -225,7 +279,7 @@ function noteOf(entry, { wrap, indent, one, pipe }) {
       return wrap(body, item, position);
     });
   return strip(
-    `Start.\n\n${blocks.join("\n\nNext.\n\n")}\n\nLast line.\n${after ? `\n${after}\n` : ""}`,
+    `Start.\n\n${before ? `${before}\n\n` : ""}${blocks.join("\n\nNext.\n\n")}\n\nLast line.\n${after ? `\n${after}\n` : ""}`,
   );
 }
 
@@ -254,9 +308,17 @@ export function placementCases() {
     "table-cell": cell,
     "callout-body": callout,
     "list-item": list,
+    "footnote-definition": footnote,
   } = containers;
   return [
     ...crossed(kinds, containers),
+    ...crossed(cellKinds, { "table-cell": cell }),
+    ...crossed(tagKinds, {
+      paragraph,
+      "table-cell": cell,
+      "callout-body": callout,
+      "footnote-definition": footnote,
+    }),
     ...crossed(plainItem(moreKinds), {
       paragraph,
       "table-cell": cell,

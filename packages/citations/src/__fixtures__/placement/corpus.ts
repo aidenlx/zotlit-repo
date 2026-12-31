@@ -5,6 +5,7 @@ import { brotliDecompressSync } from "node:zlib";
 /**
  * What Obsidian renders for each note of `packages/scripts/citation-parity/placement-cases.mjs`, as ZotLit receives it.
  * To record it again: `mise run walk start`, `node packages/scripts/citation-parity/placement-record.mjs`, `mise run walk stop`.
+ * After you add notes, `--new` records only them.
  */
 export interface PlacementCorpus {
   readonly obsidian: string;

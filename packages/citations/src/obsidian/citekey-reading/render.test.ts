@@ -13,7 +13,7 @@ import { plainSection, replaceCitations, renderedSection } from "./render.ts";
 
 import { rendered } from "#__fixtures__/citation-text.ts";
 import {
-  readingKey,
+  readingKeys,
   citationContent,
   citationElement,
 } from "#obsidian/citation-text/present.ts";
@@ -242,7 +242,9 @@ it("reads the root embed while excluding its nested embed", () => {
   );
 });
 it("looks up a smart double quote by its straight source quote", () => {
-  expect(readingKey("[“see” @a]", false)).toBe(readingKey('["see" @a]', false));
+  expect(readingKeys("[“see” @a]", false)).toEqual(
+    readingKeys('["see" @a]', false),
+  );
 });
 it("replaces one citation across different parents", () => {
   const root = section("<p><em>before [see</em> @a] after</p>");

@@ -59,6 +59,7 @@ function elementsOf(note, recorded, copy) {
 export const pairedCases = (cases, found) =>
   new Map(
     cases.flatMap(({ note }, i) => {
+      if (!found[`note-${i}`]) return [];
       const elements = elementsOf(
         note,
         found[`note-${i}`],

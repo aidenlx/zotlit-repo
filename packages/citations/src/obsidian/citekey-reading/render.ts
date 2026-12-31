@@ -24,19 +24,35 @@ const excluded =
   "pre, mjx-container, .frontmatter, .metadata-container, .footnote-ref, .footnote-backref, img";
 const blocks = "p, li, td, th, blockquote, div, h1, h2, h3, h4, h5, h6";
 
-function delimiters(el: Element): [string, string] {
-  switch (el.tagName) {
-    case "EM":
-      return ["*", "*"];
-    case "STRONG":
-      return ["**", "**"];
-    case "DEL":
-      return ["~~", "~~"];
-    case "BR":
-      return [" ", ""];
-    default:
-      return el.matches(blocks) ? ["\n\n", "\n\n"] : ["", ""];
+const marks: Readonly<Record<string, string>> = {
+  EM: "*",
+  STRONG: "**",
+  DEL: "~~",
+  MARK: "==",
+};
+const inlineHtml =
+  "abbr, b, bdi, bdo, big, cite, data, dfn, font, i, ins, kbd, q, s, samp, small, span, strike, sub, sup, time, tt, u, var";
+
+function inUrl(text: string) {
+  const space = Math.max(text.lastIndexOf(" "), text.lastIndexOf("\n"));
+  return /:\/\/|\bdoi:/i.test(text.slice(space + 1));
+}
+
+function delimiters(el: Element, before: string): [string, string] {
+  const mark = marks[el.tagName];
+  if (mark) {
+    // Pandoc ends a URL before a last asterisk, but keeps a last underscore in it.
+    const written = inUrl(before) ? mark.replaceAll("*", "_") : mark;
+    return [written, written];
   }
+  if (el.tagName === "BR") {
+    // Obsidian writes a newline after the `<br>` of a line break, and none after the tag of a note.
+    const lineBreak = el.nextSibling?.nodeValue?.startsWith("\n");
+    return [lineBreak ? " " : "<br>", ""];
+  }
+  if (el.matches(blocks)) return ["\n\n", "\n\n"];
+  const tag = el.localName;
+  return el.matches(inlineHtml) ? [`<${tag}>`, `</${tag}>`] : ["", ""];
 }
 
 export function plainSection(
@@ -145,7 +161,7 @@ export function renderedSection(
       append(`${fence} ${value} ${fence}`);
       return;
     }
-    const [open, close] = rebuilt ? delimiters(el) : ["", ""];
+    const [open, close] = rebuilt ? delimiters(el, text) : ["", ""];
     if (open) append(open);
     for (const child of el.childNodes) visit(child, note);
     if (close) append(close);

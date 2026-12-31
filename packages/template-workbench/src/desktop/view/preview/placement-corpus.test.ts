@@ -14,7 +14,8 @@ import { inProcessParseClient } from "@zotlit/citations/core/citation-parse/in-p
 
 import { presentCitations } from "./markdown.tsx";
 
-const works = /^(?:wittNebulin|wallgren-pettersson)/;
+const works =
+  /^(?:wittNebulinRegulatesThin2006|wallgren-petterssonDistalMyopathyCaused2007)$/;
 
 afterEach(() => {
   document.body.replaceChildren();

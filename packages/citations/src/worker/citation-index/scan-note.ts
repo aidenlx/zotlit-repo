@@ -14,7 +14,7 @@ import type { ScannedPandocCitation } from "@zotlit/templates/pandoc-citation";
 import { align } from "./align.ts";
 import type { AnnotationLink } from "./annotation-link.ts";
 import { classifyAnnotationLink } from "./annotation-link.ts";
-import { normalize, MARKDOWN_ESCAPE_OR_REFERENCE } from "./display.ts";
+import { MARKDOWN_ESCAPE_OR_REFERENCE, MARKUP, normalize } from "./display.ts";
 import { pandocCitation } from "./pandoc.ts";
 
 import { hide } from "#worker/citation-reader-obsidian/hide.ts";
@@ -1039,6 +1039,12 @@ export function scanElement({
       from = map(at);
       to = map(at + value.length - 1) + 1;
       const target = note ? visible.notes : visible.body;
+      const drawn = (start: number, end?: number) =>
+        value
+          .slice(start, end)
+          .replaceAll(MARKUP, (mark, i: number) =>
+            map(at + start + i) < 0 ? "" : mark,
+          );
 
       if (
         !keys.every((key, i) => {
@@ -1053,18 +1059,15 @@ export function scanElement({
             map(at + cursor - 1) !== first + token.length - 1
           )
             return false;
-          // Extend an aligned key through identical text on either side of an ambiguous edit.
-          if (
-            i === 0 &&
-            first >= index &&
-            target.startsWith(value.slice(0, cursor), first - index)
-          )
-            from = first - index;
-          if (
-            i === keys.length - 1 &&
-            target.startsWith(value.slice(index), first)
-          )
-            to = first + value.length - index;
+          // Extend an aligned key through the text on either side of an ambiguous edit, less the markup that Obsidian did not show.
+          if (i === 0) {
+            const lead = drawn(0, index);
+            if (target.endsWith(lead, first)) from = first - lead.length;
+          }
+          if (i === keys.length - 1) {
+            const rest = drawn(index);
+            if (target.startsWith(rest, first)) to = first + rest.length;
+          }
           return true;
         })
       )
