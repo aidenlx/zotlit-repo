@@ -6,6 +6,7 @@ import {
   fitsBeside,
   maxListWidth,
   MIN_LIST_PX,
+  pinPress,
 } from "#/core/shell/dock-place.ts";
 
 const width = firstListWidth(false);
@@ -43,4 +44,11 @@ it("starts wider for a finger, which still leaves an upright iPad room for a pin
   expect(touch).toBeGreaterThan(width);
   expect(fitsBeside(744, { width: touch, place: "beside" })).toBe(true);
   expect(fitsBeside(744, { width: touch, place: "auto" })).toBe(false);
+});
+
+it("pins a list only where it has room, asks for the room elsewhere, and always lets go of a pinned one", () => {
+  expect(pinPress(false, true)).toBe("pin");
+  expect(pinPress(false, false)).toBe("ask-for-room");
+  expect(pinPress(true, true)).toBe("unpin");
+  expect(pinPress(true, false)).toBe("unpin");
 });

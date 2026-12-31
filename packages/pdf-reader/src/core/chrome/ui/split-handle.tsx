@@ -25,7 +25,7 @@ export function SidebarHandle(props: {
       data-zpr-part="sidebar-resizer"
       data-ignore-swipe="true"
       aria-label={host.t("pdf_reader_resize_sidebar")}
-      className="zpr:absolute zpr:inset-y-0 zpr:-end-1 zpr:w-2 zpr:cursor-col-resize zpr:touch-none zpr:focus-visible:outline-2 zpr:focus-visible:outline-accent zpr:finger:-end-3 zpr:finger:w-6"
+      className="zpr:absolute zpr:inset-y-0 zpr:-end-1 zpr:z-10 zpr:w-2 zpr:cursor-col-resize zpr:touch-none zpr:focus-visible:outline-2 zpr:focus-visible:outline-accent zpr:finger:-end-8 zpr:finger:w-11"
       value={props.width}
       min={MIN_LIST_PX}
       step={16}

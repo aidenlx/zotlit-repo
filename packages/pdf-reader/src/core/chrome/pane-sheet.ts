@@ -13,6 +13,8 @@ const PAPER_TO_PRESS_PX = 48;
 
 interface Pull {
   readonly startY: number;
+  /** The card of a canvas scales what the pointer moves over. */
+  readonly scale: number;
   readonly heights: { readonly half: number; readonly full: number };
   readonly samples: DragSamples;
 }
@@ -28,9 +30,9 @@ export function usePaneSheet(onClose: () => void): {
   const [detent, setDetent] = useState<Exclude<Detent, "closed">>("half");
   const [pulled, setPulled] = useState<number | null>(null);
   const pullRef = useRef<Pull | null>(null);
-  const at = (event: PointerEvent, { startY }: Pull) => ({
+  const at = (event: PointerEvent, { startY, scale }: Pull) => ({
     atMs: event.timeStamp,
-    dy: event.clientY - startY,
+    dy: (event.clientY - startY) / scale,
   });
   const share = detent === "half" ? "50%" : `100% - ${PAPER_TO_PRESS_PX}px`;
   return {
@@ -45,6 +47,7 @@ export function usePaneSheet(onClose: () => void): {
         strip.setPointerCapture(event.pointerId);
         pullRef.current = {
           startY: event.clientY,
+          scale: strip.getBoundingClientRect().height / strip.offsetHeight,
           heights: { half: pane / 2, full: pane - PAPER_TO_PRESS_PX },
           samples: [{ atMs: event.timeStamp, dy: 0 }],
         };

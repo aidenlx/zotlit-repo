@@ -15,6 +15,12 @@ const LEAST_PAPER_PX = 360;
 export const firstListWidth = (touchScreen: boolean): number =>
   touchScreen ? 368 : 280;
 
+/** What a press on the pin does. */
+export type PinPress = "pin" | "unpin" | "ask-for-room";
+
+export const pinPress = (docked: boolean, fits: boolean): PinPress =>
+  docked ? "unpin" : fits ? "pin" : "ask-for-room";
+
 export const maxListWidth = (pane: number, docked: boolean): number => {
   const half = Math.floor(pane / 2);
   return Math.max(

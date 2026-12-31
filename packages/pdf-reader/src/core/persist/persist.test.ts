@@ -67,6 +67,8 @@ it("reopens a file at its page with its spread, keeps a pinned list open with it
     sidebarOpen: false,
     positionsAfter: 0,
   });
+  expect(report.embed.storedSidebar).toMatchObject({ width: 220 });
+  expect(report.embed.sidebarAfter).toEqual(report.embed.storedSidebar);
   expect(report.twoViews).toEqual({ pageIndex: 4 });
   expect(Math.abs(report.scrolled.stored - report.scrolled.top)).toBeLessThan(
     2,

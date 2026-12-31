@@ -12,7 +12,6 @@ import { IconButton } from "#/core/chrome/native/icon-button.tsx";
 import { gridMove } from "#/core/shell/list-keys.ts";
 
 const PRELOAD_MARGIN = "50%";
-const LETTER_RATIO = 612 / 792;
 
 function Thumbnail(props: {
   readonly pageIndex: number;
@@ -29,6 +28,7 @@ function Thumbnail(props: {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [near, setNear] = useState(false);
   const [page, setPage] = useState<ThumbnailPage | null>(null);
+  const [drawnRatio, setDrawnRatio] = useState<number | null>(null);
   useLayoutEffect(() => {
     const element = cell.current!;
     const View = element.ownerDocument.defaultView!.IntersectionObserver;
@@ -47,7 +47,9 @@ function Thumbnail(props: {
       .renderThumbnail(pageIndex, target, { signal: lifetime.signal, theme })
       .then(
         (drawn) => {
-          if (!lifetime.signal.aborted) setPage(drawn);
+          if (lifetime.signal.aborted || !drawn) return;
+          setPage(drawn);
+          setDrawnRatio(drawn.aspectRatio);
         },
         () => {},
       );
@@ -87,7 +89,7 @@ function Thumbnail(props: {
           ref={canvas}
           data-painted={page ? "" : undefined}
           className="zpr:block zpr:w-full zpr:rounded-sm zpr:border zpr:border-dashed zpr:border-border zpr:bg-paper zpr:data-painted:border-solid zpr:data-painted:shadow-thumbnail zpr:group-hover:border-accent zpr:group-data-active:border-2 zpr:group-data-active:border-accent"
-          style={{ aspectRatio: page?.aspectRatio ?? LETTER_RATIO }}
+          style={{ aspectRatio: drawnRatio ?? actions.pageRatio(pageIndex) }}
         />
         {page &&
           props.marks.flatMap(({ color, rects }, mark) =>

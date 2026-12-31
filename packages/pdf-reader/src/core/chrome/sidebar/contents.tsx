@@ -1,7 +1,8 @@
 /** @jsxImportSource preact */
 import type { FindWords, MenuItem } from "#/core/host.ts";
-import type { ContentsView } from "#/core/state/contents.ts";
+import type { ShownContents } from "#/core/state/contents.ts";
 import { useAtomValue } from "@effect/atom-react";
+import { cx } from "class-variance-authority";
 import type { JSX } from "preact";
 import {
   useCallback,
@@ -34,21 +35,21 @@ export function Contents(props: {
   readonly nameId: string;
 }): JSX.Element | null {
   const { at, nameId } = props;
+  const inSheet = at === "sheet";
   const { host, actions, outline, contents, labels, state, registry } =
     useChrome();
-  const shown = useAtomValue(outline);
-  const sections = useAtomValue(contents.sections);
-  const places = useAtomValue(contents.places);
+  const { kind } = useAtomValue(outline);
+  const shown = useAtomValue(contents.shown);
+  const { sections, places } = shown;
   const current = useAtomValue(contents.current);
-  const view = useAtomValue(contents.view);
+  const query = useAtomValue(contents.query);
   const pageLabels = useAtomValue(labels);
   const { showPageLabels } = useAtomValue(state);
-  const { query } = view;
   const words = query.trim();
   const [find, setFind] = useState<FindWords | null>(null);
   const folded = useMemo(
-    () => view.folded ?? foldedAtFirst(sections),
-    [view.folded, sections],
+    () => shown.folded ?? foldedAtFirst(sections),
+    [shown.folded, sections],
   );
   const rows = useMemo(
     () => contentsRows(sections, { folded, words, find }),
@@ -60,8 +61,16 @@ export function Contents(props: {
   const list = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null!);
   const change = useCallback(
-    (next: Partial<ContentsView>) =>
-      registry.set(contents.view, { ...registry.get(contents.view), ...next }),
+    (next: Partial<Pick<ShownContents, "folded" | "wentTo">>) =>
+      registry.set(contents.shown, {
+        ...registry.get(contents.shown),
+        sections,
+        ...next,
+      }),
+    [contents, registry, sections],
+  );
+  const search = useCallback(
+    (next: string) => registry.set(contents.query, next),
     [contents, registry],
   );
   const rowElement = (index: number) =>
@@ -89,11 +98,11 @@ export function Contents(props: {
       actions.onEscape(() => {
         const focused = list.current?.ownerDocument.activeElement;
         if (!focused || focused !== field.current) return false;
-        if (registry.get(contents.view).query === "") return false;
-        change({ query: "" });
+        if (registry.get(contents.query) === "") return false;
+        search("");
         return true;
       }),
-    [actions, change, contents, registry],
+    [actions, contents, registry, search],
   );
   useLayoutEffect(() => {
     if (wanted === null) return;
@@ -101,8 +110,8 @@ export function Contents(props: {
     focusRow(wanted);
   }, [wanted]);
 
-  if (shown.kind === "loading") return null;
-  if (shown.kind === "none")
+  if (kind === "loading") return null;
+  if (kind === "none")
     return (
       <Nothing
         text={host.t("pdf_reader_no_contents")}
@@ -179,7 +188,8 @@ export function Contents(props: {
         title: host.t("pdf_reader_show_section"),
         disabled: current === null,
         run: () => {
-          change({ query: "", folded: unfoldedTo(sections, folded, current!) });
+          search("");
+          change({ folded: unfoldedTo(sections, folded, current!) });
           setWanted(current);
         },
       },
@@ -188,14 +198,21 @@ export function Contents(props: {
     await actions.showSectionMenu(node, button, items);
   };
   const tools = (
-    <div className="zpr:flex zpr:shrink-0 zpr:items-center zpr:gap-1 zpr:px-2 zpr:pb-1">
+    <div
+      className={cx(
+        "zpr:flex zpr:shrink-0 zpr:items-center zpr:gap-1 zpr:px-2",
+        inSheet
+          ? "zpr:order-last zpr:pb-[calc(--spacing(1)+var(--zpr-lower-room,0px))]"
+          : "zpr:pb-1",
+      )}
+    >
       <SearchField
         value={query}
         label={host.t("pdf_reader_search_contents")}
         clearLabel={host.t("pdf_reader_clear_search")}
         part="contents-search"
         inputRef={field}
-        onChange={(next) => change({ query: next })}
+        onChange={search}
         onKeyDown={(event) => {
           const [first] = rows;
           if (event.key !== "ArrowDown" || !first) return;
@@ -214,13 +231,16 @@ export function Contents(props: {
   );
   return (
     <>
-      {at !== "sheet" && tools}
+      {tools}
       <div
         ref={list}
         data-zpr-part="outline"
-        className="zpr:min-h-0 zpr:flex-1 zpr:overflow-y-auto zpr:p-2 zpr:pb-[calc(--spacing(2)+var(--zpr-lower-room,0px))]"
+        className={cx(
+          "zpr:min-h-0 zpr:flex-1 zpr:overflow-y-auto zpr:p-2",
+          !inSheet && "zpr:pb-[calc(--spacing(2)+var(--zpr-lower-room,0px))]",
+        )}
       >
-        {shown.kind === "offered" && (
+        {kind === "offered" && (
           <p className="zpr:px-1 zpr:pb-2 zpr:text-xs zpr:text-muted">
             {host.t("pdf_reader_outline_from_text")}
           </p>
@@ -233,7 +253,7 @@ export function Contents(props: {
             action={{
               label: host.t("pdf_reader_clear_search"),
               run: () => {
-                change({ query: "" });
+                search("");
                 field.current.focus();
               },
             }}
@@ -276,7 +296,6 @@ export function Contents(props: {
           })}
         </div>
       </div>
-      {at === "sheet" && tools}
     </>
   );
 }

@@ -12,6 +12,7 @@ import type { ShownPlace } from "#test/reader.ts";
 import { testHost } from "#test/host.ts";
 import {
   fixtureSource,
+  frame,
   installStyles,
   mountFixture,
   placeOf,
@@ -37,6 +38,8 @@ export interface PersistReport {
   readonly embed: Pick<ReaderState, "spread" | "pageIndex"> & {
     readonly sidebarOpen: boolean;
     readonly positionsAfter: number;
+    readonly storedSidebar: unknown;
+    readonly sidebarAfter: unknown;
   };
   readonly stored: unknown;
   readonly twoViews: { readonly pageIndex: number };
@@ -264,6 +267,11 @@ export async function run(): Promise<PersistReport> {
   embed.reader.container.scrollTop += 400;
   await within("the embed scroll", handled);
   const embedState = embed.reader.state.get();
+  const storedSidebar = host.storage.get("sidebar");
+  embed.reader.set({
+    sidebar: { open: true, panel: "thumbnails", width: 260, place: "over" },
+  });
+  await frame();
   const positions = host.storage.get("positions") as {
     readonly fingerprint: string;
   }[];
@@ -281,6 +289,8 @@ export async function run(): Promise<PersistReport> {
       pageIndex: embedState.pageIndex,
       sidebarOpen: embedState.sidebar.open,
       positionsAfter: positions.length - positionsBefore,
+      storedSidebar,
+      sidebarAfter: host.storage.get("sidebar"),
     },
     stored,
     twoViews: await twoViews(engine),

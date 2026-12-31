@@ -114,7 +114,6 @@ import { isAtRest } from "#/core/shell/state.ts";
 import { firstSize, Surroundings } from "#/core/shell/surroundings.ts";
 import { Tools } from "#/core/shell/tools.ts";
 import { makeReaderAtoms } from "#/core/state/atoms.ts";
-import { untouchedContents } from "#/core/state/contents.ts";
 import { displayRows } from "#/core/state/display.ts";
 import { offeredNodes, unreadOutline } from "#/core/state/outline.ts";
 import { intended, opened, scaled } from "#/core/state/transitions.ts";
@@ -553,6 +552,10 @@ class Reader<H> {
         placeSections: () => this.#placeSections(),
         showSectionMenu: (node, at, items) =>
           this.#showSectionMenu(node, at, items),
+        pageRatio: (pageIndex) => {
+          const { width, height } = this.#pages.view(pageIndex)!.viewport;
+          return width / height;
+        },
         renderThumbnail: (pageIndex, canvas, options) =>
           this.#renderThumbnail(pageIndex, canvas, options),
         onEscape: (used) => {
@@ -1166,7 +1169,7 @@ class Reader<H> {
   #placeSections(): void {
     const { registry, contents } = this.#atoms;
     const held = this.#lifetime.current;
-    const sections = registry.get(contents.sections);
+    const { sections } = registry.get(contents.shown);
     if (!held || sections === this.#placedSections) return;
     this.#placedSections = sections;
     const places = Effect.forEach(
@@ -1183,8 +1186,12 @@ class Reader<H> {
       held.scope,
       places.pipe(
         Effect.map((found) => {
-          if (sections === this.#placedSections)
-            this.#atoms.write(contents.places, found);
+          const shown = registry.get(contents.shown);
+          this.#atoms.write(contents.shown, {
+            ...shown,
+            sections,
+            places: found,
+          });
         }),
       ),
     );
@@ -1347,11 +1354,10 @@ class Reader<H> {
     this.#find.reset();
     this.#atoms.setOutline(unreadOutline);
     this.#atoms.write(this.#atoms.labelsAtom, null);
-    const { places, seen, view } = this.#atoms.contents;
+    const { query, seen } = this.#atoms.contents;
     this.#placedSections = null;
-    this.#atoms.write(places, null);
     this.#atoms.write(seen, null);
-    this.#atoms.write(view, untouchedContents);
+    this.#atoms.write(query, "");
   }
 
   #reload(): void {

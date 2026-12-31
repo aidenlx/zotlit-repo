@@ -106,7 +106,7 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
-  "shows a pulled width at once, keeps it at the release, and takes it back by Escape with the list still open",
+  "shows a pulled width at once, keeps it at the release, takes it back by Escape with the list still open, gives the first width at a double press, and follows the pointer in a right-to-left layout",
   async () => {
     const { pull } = await trial();
     expect(pull).toEqual({
@@ -114,6 +114,8 @@ it.skipIf(!testElectron)(
       takenBack: { shown: 240, kept: 240 },
       done: { shown: 300, kept: 300 },
       stillOpen: "docked",
+      doublePressed: 280,
+      rightToLeft: 300,
     });
   },
   150_000,
@@ -130,6 +132,85 @@ it.skipIf(!testElectron)(
       places: ["docked", "floating", "docked", "floating", "sheet"],
       placeWhileWriting: "floating",
       text: "a note",
+    });
+  },
+  150_000,
+);
+
+it.skipIf(!testElectron)(
+  "opens a tab by its key, closes the list by the key of the open tab, and leaves the letters to a field",
+  async () => {
+    const { keys } = await trial();
+    expect(keys).toEqual({
+      opened: { at: "docked", focus: "tab", panel: "outline" },
+      typed: "outline",
+      changed: "thumbnails",
+      closed: { at: null, focus: "scroller" },
+    });
+  },
+  150_000,
+);
+
+it.skipIf(!testElectron)(
+  "raises the sheet of a narrow pane by a pull up and for the search field of a touch screen, and follows the pointer in a card of half the size",
+  async () => {
+    const { risen } = await trial();
+    expect(risen).toEqual({
+      half: 300,
+      byPull: 552,
+      byField: 552,
+      pulledInCard: 80,
+    });
+  },
+  150_000,
+);
+
+it.skipIf(!testElectron)(
+  "keeps the focus in the list when a change of width moves it between the side and the sheet",
+  async () => {
+    const { formFocus } = await trial();
+    expect(formFocus).toEqual({
+      tab: [true, true],
+      "list-close": [true, true],
+      "contents-search": [true, true],
+      "contents-more": [true, true],
+    });
+  },
+  150_000,
+);
+
+it.skipIf(!testElectron)(
+  "puts the pin and Close of the narrowest list on a line of their own when the tabs for a finger need the first",
+  async () => {
+    const { fullHead } = await trial();
+    expect(fullHead).toEqual({ covered: [], rows: 2 });
+  },
+  150_000,
+);
+
+it.skipIf(!testElectron)(
+  "answers a finger on 44 px at the edge and at the arrow of an entry, and a mouse on the row beside the title",
+  async () => {
+    const { targets } = await trial();
+    expect(targets.mouse.edge).toBe(8);
+    expect(targets.mouse.fold).toEqual([24, 25]);
+    expect(targets.finger.edge).toBeGreaterThanOrEqual(44);
+    expect(Math.min(...targets.finger.fold)).toBeGreaterThanOrEqual(44);
+  },
+  150_000,
+);
+
+it.skipIf(!testElectron)(
+  "tells in the list why it cannot be pinned when the pin is pressed in a pane with no room, until there is room",
+  async () => {
+    const { noRoom } = await trial();
+    expect(noRoom).toEqual({
+      before: null,
+      pressed: "Widen the view to pin",
+      place: "over",
+      focus: "list-pin",
+      widened: null,
+      narrowAgain: null,
     });
   },
   150_000,

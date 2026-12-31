@@ -15,6 +15,8 @@ export interface SectionPlace {
 export interface SeenArea extends SectionPlace {
   readonly top: number;
   readonly height: number;
+  /** `null`: this is the last page. */
+  readonly nextPageHeight: number | null;
 }
 
 export const placeOf = (
@@ -59,6 +61,17 @@ function isInSight({ pageIndex, top }: SectionPlace, seen: SeenArea): boolean {
   return pageIndex === seen.pageIndex + 1 && seen.top < seen.height;
 }
 
+function isReached(
+  { pageIndex, top }: SectionPlace,
+  { nextPageHeight, ...seen }: SeenArea,
+): boolean {
+  if (pageIndex < seen.pageIndex) return true;
+  const edge = seen.top - HEADING_BELOW_TOP_POINTS;
+  if (pageIndex === seen.pageIndex) return top === null || top >= edge;
+  if (pageIndex > seen.pageIndex + 1 || nextPageHeight === null) return false;
+  return (top ?? nextPageHeight) >= edge + nextPageHeight;
+}
+
 /** A short last page cannot scroll `wentTo` to the upper edge. */
 export function sectionAt(
   places: readonly (SectionPlace | null)[],
@@ -68,12 +81,7 @@ export function sectionAt(
   const wanted = wentTo === null ? null : places[wentTo];
   if (wanted && isInSight(wanted, seen)) return wentTo;
   const at = places.findLastIndex(
-    (place) =>
-      place !== null &&
-      (place.pageIndex < seen.pageIndex ||
-        (place.pageIndex === seen.pageIndex &&
-          (place.top === null ||
-            place.top >= seen.top - HEADING_BELOW_TOP_POINTS))),
+    (place) => place !== null && isReached(place, seen),
   );
   return at < 0 ? null : at;
 }

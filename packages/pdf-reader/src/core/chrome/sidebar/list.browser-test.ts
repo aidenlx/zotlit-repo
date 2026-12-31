@@ -1,37 +1,33 @@
 import type { ContentNode } from "#/core/extensions/contribution.ts";
 import type { PdfEngine, PdfReader } from "#/core/index.ts";
 import type { PDFPageProxy } from "#/pdfjs.ts";
-import type { Mounted } from "#test/reader.ts";
 
-import { oneOfEach } from "#test/contributions.ts";
 import { testHost } from "#test/host.ts";
 import {
-  fixtureSource,
+  addTab,
+  focusIn,
+  frames,
+  markedRow,
+  mountAt,
+  partsIn,
+  point,
+  press,
+  ready,
+  row,
+  searchFor,
+  shownPart,
+  textOf,
+  titles,
+} from "#test/list.ts";
+import {
   frame,
   installStyles,
-  mountFixture,
   stateWhere,
   testEngine,
   topEdge,
   until,
   within,
 } from "#test/reader.ts";
-
-const PDF = "pdf-reader/navigation.pdf";
-
-const OUTLINE = [
-  { title: "Introduction", pageIndex: 0, top: null, items: [] },
-  {
-    title: "Methods",
-    pageIndex: 2,
-    top: null,
-    items: [
-      { title: "Sampling", pageIndex: 3, top: null, items: [] },
-      { title: "Analyse", pageIndex: 4, top: null, items: [] },
-    ],
-  },
-  { title: "Résultats", pageIndex: 5, top: null, items: [] },
-];
 
 interface Seen {
   readonly at: string | null;
@@ -81,11 +77,47 @@ export interface ListReport {
     readonly afterPress: Seen & { readonly pageIndex: number };
     readonly escaped: Seen;
   };
+  readonly keys: {
+    readonly opened: Seen & { readonly panel: string };
+    readonly typed: string;
+    readonly changed: string;
+    readonly closed: Seen;
+  };
+  readonly risen: {
+    readonly half: number;
+    readonly byPull: number;
+    readonly byField: number;
+    readonly pulledInCard: number;
+  };
+  /** Where the focus is after the pane gets narrow and after it gets wide again. */
+  readonly formFocus: Readonly<
+    Record<string, readonly [narrow: boolean, wide: boolean]>
+  >;
+  readonly fullHead: {
+    readonly covered: readonly string[];
+    readonly rows: number;
+  };
+  readonly targets: Readonly<
+    Record<
+      "mouse" | "finger",
+      { readonly edge: number; readonly fold: readonly [number, number] }
+    >
+  >;
+  readonly noRoom: {
+    readonly before: string | null;
+    readonly pressed: string | null;
+    readonly place: string;
+    readonly focus: string | null;
+    readonly widened: string | null;
+    readonly narrowAgain: string | null;
+  };
   readonly pull: {
     readonly during: { readonly shown: number; readonly kept: number };
     readonly takenBack: { readonly shown: number; readonly kept: number };
     readonly done: { readonly shown: number; readonly kept: number };
     readonly stillOpen: string | null;
+    readonly doublePressed: number;
+    readonly rightToLeft: number;
   };
   readonly extension: {
     readonly mounts: number;
@@ -104,35 +136,10 @@ export interface ListReport {
   };
 }
 
-const partsIn = (root: ParentNode, name: string) => [
-  ...root.querySelectorAll<HTMLElement>(`[data-zpr-part="${name}"]`),
-];
-
-async function shownPart(root: ParentNode, name: string): Promise<HTMLElement> {
-  await until(`the part ${name}`, () => partsIn(root, name).length > 0);
-  return partsIn(root, name)[0]!;
-}
-
-function focusIn(): string | null {
-  const { activeElement } = document;
-  const part = activeElement?.closest<HTMLElement>("[data-zpr-part]");
-  return part?.dataset.zprPart ?? null;
-}
-
 const seen = ({ root }: PdfReader): Seen => ({
   at: partsIn(root, "sidebar")[0]?.dataset.at ?? null,
   focus: focusIn(),
 });
-
-const titles = ({ root }: PdfReader) =>
-  partsIn(root, "outline-item").map(
-    (row) => row.querySelector(".tree-item-inner")!.textContent,
-  );
-
-const row = ({ root }: PdfReader, title: string) =>
-  partsIn(root, "outline-item").find((element) =>
-    element.textContent.includes(title),
-  )!;
 
 async function tabByArrow(root: ParentNode): Promise<string | null> {
   const openTab = () =>
@@ -142,37 +149,6 @@ async function tabByArrow(root: ParentNode): Promise<string | null> {
   press(first, "ArrowRight");
   await until("another tab", () => openTab() !== first);
   return document.activeElement === openTab() ? openTab()!.dataset.tab! : null;
-}
-
-function searchFor({ root }: PdfReader, words: string): HTMLInputElement {
-  const [field] = partsIn(root, "contents-search") as HTMLInputElement[];
-  field!.focus();
-  field!.value = words;
-  field!.dispatchEvent(new InputEvent("input", { bubbles: true }));
-  return field!;
-}
-
-const press = (target: HTMLElement, key: string) =>
-  target.dispatchEvent(
-    new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
-  );
-
-function point(
-  target: HTMLElement,
-  type: string,
-  at: Partial<PointerEventInit>,
-) {
-  target.dispatchEvent(
-    new PointerEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      pointerId: 1,
-      isPrimary: true,
-      button: 0,
-      buttons: type === "pointerup" ? 0 : 1,
-      ...at,
-    }),
-  );
 }
 
 function lineUnderTheEye(reader: PdfReader): readonly [number, number] {
@@ -189,27 +165,6 @@ function lineUnderTheEye(reader: PdfReader): readonly [number, number] {
     return [index, inPage];
   }
   throw new Error("No page is under the line");
-}
-
-async function ready(mounted: Mounted): Promise<PdfReader> {
-  const { reader } = mounted;
-  await within("ready", reader.whenReady());
-  await within("settled", reader.settled());
-  reader.offerOutline(OUTLINE);
-  return reader;
-}
-
-function mountAt(
-  engine: PdfEngine,
-  size: string,
-  options: Partial<Parameters<typeof mountFixture>[1]> = {},
-): Mounted {
-  const mounted = mountFixture(engine, {
-    source: fixtureSource(PDF),
-    ...options,
-  });
-  mounted.element.style.cssText = `position: fixed; inset: 0 auto auto 0; ${size}`;
-  return mounted;
 }
 
 async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
@@ -266,10 +221,7 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
     "the mark of the last section",
     () => row(reader, "Résultats").dataset.active === "",
   );
-  const marked =
-    partsIn(reader.root, "outline-item").filter(
-      ({ dataset }) => dataset.active === "",
-    )[0]?.textContent ?? null;
+  const marked = markedRow(reader);
 
   const field = searchFor(reader, "analyse");
   await until("the found rows", () => titles(reader).length === 2);
@@ -487,6 +439,206 @@ async function narrow(engine: PdfEngine): Promise<ListReport["narrow"]> {
   return { opened, pulledDown, afterPress, escaped: seen(reader) };
 }
 
+async function keys(engine: PdfEngine): Promise<ListReport["keys"]> {
+  using mounted = mountAt(engine, "width: 1000px; height: 420px;");
+  const reader = await ready(mounted);
+  const panel = () => reader.state.get().sidebar.panel;
+  reader.container.focus();
+  press(reader.container, "t");
+  await shownPart(reader.root, "outline-item");
+  const opened = { ...seen(reader), panel: panel() };
+  press(searchFor(reader, "x"), "p");
+  await frames(2);
+  const typed = panel();
+  press(partsIn(reader.root, "sidebar")[0]!, "p");
+  await shownPart(reader.root, "thumbnail");
+  const changed = panel();
+  press(partsIn(reader.root, "sidebar")[0]!, "p");
+  await until("the closed list", () => seen(reader).at === null);
+  return { opened, typed, changed, closed: seen(reader) };
+}
+
+async function openSheet(root: HTMLElement): Promise<{
+  readonly strip: HTMLElement;
+  readonly height: () => number;
+}> {
+  const browse = await shownPart(root, "browse");
+  browse.click();
+  const strip = (await shownPart(root, "list-head")).parentElement!;
+  strip.setPointerCapture = () => {};
+  const [list] = partsIn(root, "sidebar");
+  return { strip, height: () => list!.offsetHeight };
+}
+
+async function risen(engine: PdfEngine): Promise<ListReport["risen"]> {
+  const size = "width: 440px; height: 600px;";
+  const touch = {
+    host: { ...testHost(), platform: { phone: false, touchScreen: true } },
+  };
+  const byPull = await (async () => {
+    using mounted = mountAt(engine, size);
+    const { root } = await ready(mounted);
+    const { strip, height } = await openSheet(root);
+    const half = height();
+    point(strip, "pointerdown", { clientY: 300 });
+    point(strip, "pointermove", { clientY: 150 });
+    point(strip, "pointerup", { clientY: 100 });
+    await frames(2);
+    return { half, full: height() };
+  })();
+  const byField = await (async () => {
+    using mounted = mountAt(engine, size, touch);
+    const reader = await ready(mounted);
+    reader.set({ sidebar: { panel: "outline" } });
+    const { height } = await openSheet(reader.root);
+    (await shownPart(reader.root, "contents-search")).focus();
+    await frames(2);
+    return height();
+  })();
+  using card = mountAt(engine, `${size} transform: scale(0.5);`, {
+    kind: "canvas",
+  });
+  const { root } = await ready(card);
+  const { strip, height } = await openSheet(root);
+  const before = height();
+  point(strip, "pointerdown", { clientY: 300 });
+  point(strip, "pointermove", { clientY: 340 });
+  await frames(2);
+  return {
+    half: byPull.half,
+    byPull: byPull.full,
+    byField,
+    pulledInCard: before - height(),
+  };
+}
+
+const HEAD_AND_SEARCH = [
+  "tab",
+  "list-close",
+  "contents-search",
+  "contents-more",
+] as const;
+
+async function formFocus(engine: PdfEngine): Promise<ListReport["formFocus"]> {
+  const kept: Record<string, readonly [boolean, boolean]> = {};
+  for (const name of HEAD_AND_SEARCH) {
+    using mounted = mountAt(engine, "width: 560px; height: 420px;");
+    const reader = await ready(mounted);
+    const at = (place: string) =>
+      until(`the list as ${place}`, () => seen(reader).at === place);
+    reader.set({ sidebar: { open: true, panel: "outline", place: "over" } });
+    const part = await shownPart(reader.root, name);
+    part.focus();
+    mounted.element.style.width = "440px";
+    await at("sheet");
+    const narrow = document.activeElement === part;
+    mounted.element.style.width = "560px";
+    await at("floating");
+    kept[name] = [narrow, document.activeElement === part];
+  }
+  return kept;
+}
+
+const middleOf = (element: Element) => {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  return [left + width / 2, top + height / 2] as const;
+};
+
+async function fullHead(engine: PdfEngine): Promise<ListReport["fullHead"]> {
+  using mounted = mountAt(engine, "width: 560px; height: 420px;", {
+    host: { ...testHost(), platform: { phone: false, touchScreen: true } },
+  });
+  const reader = await ready(mounted);
+  addTab(mounted);
+  reader.set({ sidebar: { open: true, width: 200, place: "over" } });
+  await shownPart(reader.root, "list-head");
+  const controls = ["tab", "list-pin", "list-close"].flatMap((name) =>
+    partsIn(reader.root, name),
+  );
+  return {
+    covered: controls.flatMap((control) =>
+      control.contains(document.elementFromPoint(...middleOf(control)))
+        ? []
+        : [control.ariaLabel ?? ""],
+    ),
+    rows: new Set(
+      controls.map((control) => control.getBoundingClientRect().top),
+    ).size,
+  };
+}
+
+const OBSIDIAN_ROW_CSS = `
+  .tree-item-self { display: flex; align-items: baseline; position: relative; padding: 4px 8px 4px 24px; line-height: 17px; }
+  .tree-item-self .tree-item-icon { position: absolute; margin-inline-start: -20px; width: 16px; }`;
+
+/** The pixels in one line around the middle of a part that belong to the part. */
+function pressed(part: Element, along: "x" | "y"): number {
+  const [x, y] = middleOf(part);
+  let count = 0;
+  for (let by = -60; by <= 60; by++) {
+    const under = document.elementFromPoint(
+      along === "x" ? x + by : x,
+      along === "y" ? y + by : y,
+    );
+    if (under === part) count++;
+  }
+  return count;
+}
+
+async function targets(engine: PdfEngine): Promise<ListReport["targets"]> {
+  const style = document.createElement("style");
+  style.textContent = OBSIDIAN_ROW_CSS;
+  document.head.append(style);
+  const of = async (touchScreen: boolean) => {
+    using mounted = mountAt(engine, "width: 1000px; height: 420px;", {
+      host: { ...testHost(), platform: { phone: false, touchScreen } },
+    });
+    const reader = await ready(mounted);
+    reader.set({
+      sidebar: { open: true, panel: "outline", width: 280, place: "beside" },
+    });
+    const fold = await shownPart(reader.root, "fold");
+    const [edge] = partsIn(reader.root, "sidebar-resizer");
+    return {
+      edge: pressed(edge!, "x"),
+      fold: [pressed(fold, "x"), pressed(fold, "y")] as const,
+    };
+  };
+  const report = { mouse: await of(false), finger: await of(true) };
+  style.remove();
+  return report;
+}
+
+async function noRoom(engine: PdfEngine): Promise<ListReport["noRoom"]> {
+  using mounted = mountAt(engine, "width: 900px; height: 420px;");
+  const reader = await ready(mounted);
+  const resize = async (width: number, pinLabel: string) => {
+    mounted.element.style.width = `${width}px`;
+    await until(`"${pinLabel}" at ${width} px`, () =>
+      partsIn(reader.root, "list-pin").some(
+        ({ ariaLabel }) => ariaLabel === pinLabel,
+      ),
+    );
+    await frames(2);
+  };
+  reader.set({ sidebar: { open: true, width: 240 } });
+  (await shownPart(reader.root, "list-pin")).click();
+  await resize(540, "Widen the view to pin");
+  const [pin] = partsIn(reader.root, "list-pin");
+  const said = () => textOf(reader.root, "list-notice");
+  const before = said();
+  pin!.focus();
+  pin!.click();
+  await frames(2);
+  const pressed = said();
+  const { place } = reader.state.get().sidebar;
+  const focus = focusIn();
+  await resize(900, "Pin to side");
+  const widened = said();
+  await resize(540, "Widen the view to pin");
+  return { before, pressed, place, focus, widened, narrowAgain: said() };
+}
+
 async function pull(engine: PdfEngine): Promise<ListReport["pull"]> {
   using mounted = mountAt(engine, "width: 1000px; height: 420px;");
   const reader = await ready(mounted);
@@ -521,7 +673,31 @@ async function pull(engine: PdfEngine): Promise<ListReport["pull"]> {
     stateWhere(reader, ({ sidebar }) => sidebar.width === 300),
   );
   await frame();
-  return { during, takenBack, done: now(), stillOpen: seen(reader).at };
+  const done = now();
+  const stillOpen = seen(reader).at;
+  handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  await until("the first width", () => list.offsetWidth !== 300);
+  return {
+    during,
+    takenBack,
+    done,
+    stillOpen,
+    doublePressed: list.offsetWidth,
+    rightToLeft: await pullRightToLeft(engine),
+  };
+}
+
+async function pullRightToLeft(engine: PdfEngine): Promise<number> {
+  using mounted = mountAt(engine, "width: 1000px; height: 420px;");
+  mounted.element.dir = "rtl";
+  const reader = await ready(mounted);
+  reader.set({ sidebar: { open: true, width: 240, place: "beside" } });
+  const handle = await shownPart(reader.root, "sidebar-resizer");
+  handle.setPointerCapture = () => {};
+  point(handle, "pointerdown", { clientX: 760 });
+  point(handle, "pointermove", { clientX: 700 });
+  await frames(2);
+  return partsIn(reader.root, "sidebar")[0]!.offsetWidth;
 }
 
 async function extension(engine: PdfEngine): Promise<ListReport["extension"]> {
@@ -545,16 +721,7 @@ async function extension(engine: PdfEngine): Promise<ListReport["extension"]> {
       };
     },
   };
-  mounted.extensions.add(
-    {
-      id: "notes",
-      attach: ({ reader: own }) => {
-        const tab = oneOfEach(() => {}, node)["sidebar-tab"];
-        own.contribute("sidebar-tab", { ...tab, thumbnailMarks: [] });
-      },
-    },
-    { host: null, subpath: null },
-  );
+  addTab(mounted, { node });
   reader.set({ sidebar: { open: true } });
   await shownPart(reader.root, "tab");
   partsIn(reader.root, "tab").at(-1)!.click();
@@ -631,6 +798,12 @@ export async function run(): Promise<ListReport> {
     searchBeforeFindWords: await searchBeforeFindWords(engine),
     pages: await pages(engine),
     narrow: await narrow(engine),
+    keys: await keys(engine),
+    risen: await risen(engine),
+    formFocus: await formFocus(engine),
+    fullHead: await fullHead(engine),
+    targets: await targets(engine),
+    noRoom: await noRoom(engine),
     pull: await pull(engine),
     extension: await extension(engine),
     phone: await phone(engine),

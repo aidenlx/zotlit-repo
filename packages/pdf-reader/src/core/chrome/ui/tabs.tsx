@@ -27,7 +27,10 @@ export function IconTabs<T extends string>(props: {
     <Tabs.Root
       value={value}
       onValueChange={(next: T) => props.onValueChange(next)}
-      render={<div className="zpr:min-w-0 zpr:flex-1" />}
+      style={{ "--zpr-tabs": props.tabs.length }}
+      render={
+        <div className="zpr:min-w-[calc(var(--zpr-tabs)*--spacing(9)---spacing(1))] zpr:flex-1 zpr:finger:min-w-[calc(var(--zpr-tabs)*--spacing(12)---spacing(1))]" />
+      }
     >
       <Tabs.List
         ref={list}

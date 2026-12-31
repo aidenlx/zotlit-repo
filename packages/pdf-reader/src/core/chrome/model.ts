@@ -71,6 +71,8 @@ export interface ChromeActions extends SearchActions {
   bindProgressVariable(element: HTMLElement): () => void;
   paperInView(): Sides;
   focusPaper(): void;
+  /** The ratio of the first page until the size of this one is known. */
+  pageRatio(pageIndex: number): number;
   goToDestination(dest: string | readonly unknown[]): void;
   openUrl(url: string): void;
   runAction(action: string): void;

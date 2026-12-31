@@ -46,19 +46,25 @@ export function TreeRow(props: {
       onContextMenu={props.onContextMenu}
     >
       {onFold && (
-        <div
-          data-zpr-part="fold"
-          className={cx(
-            "tree-item-icon collapse-icon zpr:finger:self-center zpr:finger:before:absolute zpr:finger:before:-inset-y-3 zpr:finger:before:-start-3 zpr:finger:before:-end-2",
-            isFolded && "is-collapsed",
-          )}
-          onClick={(event) => {
-            event.stopPropagation();
-            onFold();
-          }}
-        >
-          <Icon name="right-triangle" />
-        </div>
+        <>
+          <div
+            className={cx(
+              "tree-item-icon collapse-icon zpr:finger:self-center",
+              isFolded && "is-collapsed",
+            )}
+          >
+            <Icon name="right-triangle" />
+          </div>
+          <div
+            data-zpr-part="fold"
+            style={{ insetInlineStart: `calc(${level} * var(--size-4-4))` }}
+            className="zpr:absolute zpr:inset-y-0 zpr:w-6 zpr:finger:-ms-2 zpr:finger:w-11"
+            onClick={(event) => {
+              event.stopPropagation();
+              onFold();
+            }}
+          />
+        </>
       )}
       <div
         className={cx(

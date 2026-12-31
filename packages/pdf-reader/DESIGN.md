@@ -238,8 +238,15 @@ density, and the progress stays on the foot line.
 ### Targets
 
 A control that a finger presses is at least 44 px in each direction, and one
-for a mouse at least 32 px. The progress line is the one exception: its
-target is 36 px high, because its room comes from the reading area.
+for a mouse at least 32 px. A control can look smaller than its target. The
+exceptions:
+
+- The progress line: 36 px high, because it stands in the reading area.
+- A row with the tree look of Obsidian, for a mouse: the height that Obsidian
+  gives it, so that it stands as close as in the outline of a note. The arrow
+  that folds it has the full height of the row and 24 px of width, because the
+  row beside it does something else.
+- The edge that a mouse pulls: 8 px, as the edges of the panes of Obsidian.
 
 ### What stays in place
 

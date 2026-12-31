@@ -6,11 +6,18 @@ import type {
   Offer,
   ReaderForm,
 } from "#/core/extensions/contribution.ts";
+import type { PinPress } from "#/core/shell/dock-place.ts";
 import type { ListTab } from "#/core/shell/list-tabs.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { cx } from "class-variance-authority";
 import type { JSX } from "preact";
-import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "preact/hooks";
 
 import { useUniqueId } from "@zotlit/ui";
 
@@ -23,9 +30,13 @@ import { IconButton } from "#/core/chrome/native/icon-button.tsx";
 import { usePaneSheet } from "#/core/chrome/pane-sheet.ts";
 import { openPanel } from "#/core/chrome/panel.tsx";
 import { SidebarHandle } from "#/core/chrome/ui/split-handle.tsx";
+import { pinPress } from "#/core/shell/dock-place.ts";
 import { listTabs, openTab } from "#/core/shell/list-tabs.ts";
 
 export type ListAt = "docked" | "floating" | "sheet";
+
+/** As Obsidian dims an icon. A press on it still answers. */
+const DIMMED = "zpr:opacity-40";
 
 interface TabStrip {
   readonly IconTabs: typeof IconTabs;
@@ -41,67 +52,100 @@ function useTabs() {
   return { tabs, open, nameOf };
 }
 
-function Pin({ docked }: { readonly docked: boolean }): JSX.Element {
-  const { host, actions, listRoom } = useChrome();
-  const { fitsBeside } = useAtomValue(listRoom);
-  const label = docked
-    ? "pdf_reader_unpin_sidebar"
-    : fitsBeside
-      ? "pdf_reader_pin_sidebar"
-      : "pdf_reader_widen_to_pin";
+const PIN = {
+  unpin: { icon: "lucide-pin-off", label: "pdf_reader_unpin_sidebar" },
+  pin: { icon: "lucide-pin", label: "pdf_reader_pin_sidebar" },
+  "ask-for-room": { icon: "lucide-pin", label: "pdf_reader_widen_to_pin" },
+} as const;
+
+function Pin(props: {
+  readonly does: PinPress;
+  readonly onAskForRoom: () => void;
+}): JSX.Element {
+  const { does, onAskForRoom } = props;
+  const { host, actions } = useChrome();
+  const { icon, label } = PIN[does];
+  const asks = does === "ask-for-room";
   return (
-    <IconButton
-      icon={docked ? "lucide-pin-off" : "lucide-pin"}
-      part="list-pin"
-      label={host.t(label)}
-      disabled={!docked && !fitsBeside}
-      onClick={() =>
-        actions.set({ sidebar: { place: docked ? "over" : "beside" } })
-      }
-    />
+    <div className={cx("zpr:shrink-0", asks && DIMMED)}>
+      <IconButton
+        icon={icon}
+        part="list-pin"
+        label={host.t(label)}
+        onClick={() => {
+          if (asks) onAskForRoom();
+          else
+            actions.set({
+              sidebar: { place: does === "pin" ? "beside" : "over" },
+            });
+        }}
+      />
+    </div>
   );
 }
 
 function Head(props: TabStrip & { readonly at: ListAt }): JSX.Element {
   const { at, IconTabs } = props;
-  const { host, actions, registry, focusListOnDraw } = useChrome();
+  const { host, actions, registry, focusListOnDraw, listRoom } = useChrome();
   const { tabs, open, nameOf } = useTabs();
+  const { fitsBeside } = useAtomValue(listRoom);
+  const pin = at === "sheet" ? null : pinPress(at === "docked", fitsBeside);
+  const [asks, setAsks] = useState(false);
+  useEffect(() => {
+    if (pin !== "ask-for-room") setAsks(false);
+  }, [pin]);
   return (
-    <div
-      data-zpr-part="list-head"
-      className="zpr:flex zpr:shrink-0 zpr:items-center zpr:gap-1 zpr:p-1"
-    >
-      <IconTabs
-        tabs={tabs.map((tab) => ({
-          value: tab.panel,
-          name: nameOf(tab),
-          icon: (
-            <Icon
-              name={
-                tab.offer?.value.icon ??
-                (tab.panel === "outline"
-                  ? "lucide-list-tree"
-                  : "lucide-layout-grid")
-              }
-            />
-          ),
-        }))}
-        value={open.panel}
-        onValueChange={(panel) => actions.set({ sidebar: { panel } })}
-        takesFocus={useAtomValue(focusListOnDraw)}
-        onFocusTaken={useCallback(
-          () => registry.set(focusListOnDraw, false),
-          [focusListOnDraw, registry],
-        )}
-      />
-      {at !== "sheet" && <Pin docked={at === "docked"} />}
-      <IconButton
-        icon="lucide-x"
-        part="list-close"
-        label={host.t("pdf_reader_close")}
-        onClick={() => actions.send({ type: "close-list" })}
-      />
-    </div>
+    <>
+      <div
+        data-zpr-part="list-head"
+        className="zpr:flex zpr:shrink-0 zpr:flex-wrap zpr:items-center zpr:gap-1 zpr:p-1"
+      >
+        <IconTabs
+          tabs={tabs.map((tab) => ({
+            value: tab.panel,
+            name: nameOf(tab),
+            icon: (
+              <Icon
+                name={
+                  tab.offer?.value.icon ??
+                  (tab.panel === "outline"
+                    ? "lucide-list-tree"
+                    : "lucide-layout-grid")
+                }
+              />
+            ),
+          }))}
+          value={open.panel}
+          onValueChange={(panel) => actions.set({ sidebar: { panel } })}
+          takesFocus={useAtomValue(focusListOnDraw)}
+          onFocusTaken={useCallback(
+            () => registry.set(focusListOnDraw, false),
+            [focusListOnDraw, registry],
+          )}
+        />
+        <div className="zpr:ms-auto zpr:flex zpr:gap-1">
+          {pin && <Pin does={pin} onAskForRoom={() => setAsks(true)} />}
+          <IconButton
+            icon="lucide-x"
+            part="list-close"
+            label={host.t("pdf_reader_close")}
+            onClick={() => actions.send({ type: "close-list" })}
+          />
+        </div>
+      </div>
+      {pin && (
+        <div role="status" className="zpr:shrink-0">
+          {asks && pin === "ask-for-room" && (
+            <p
+              data-zpr-part="list-notice"
+              className="zpr:px-2 zpr:pb-1 zpr:text-xs zpr:text-muted"
+            >
+              {host.t(PIN[pin].label)}
+            </p>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -202,6 +246,7 @@ export function List({ IconTabs }: TabStrip): JSX.Element {
   const [pulled, setPulled] = useState<number | null>(null);
   const frame = useRef<HTMLDivElement>(null);
   const at = sidebar === "closed" ? "sheet" : sidebar;
+  const inSheet = at === "sheet";
   const sheet = usePaneSheet(() => actions.send({ type: "close-list" }));
   useLayoutEffect(() => {
     const element = frame.current!;
@@ -238,17 +283,19 @@ export function List({ IconTabs }: TabStrip): JSX.Element {
         LOOK[at],
       )}
     >
-      {at === "sheet" ? (
-        <div
-          {...sheet.strip}
-          className="zpr:shrink-0 zpr:cursor-grab zpr:touch-none"
-        >
+      {/* The same elements in each place, so that a change of place keeps the focus. */}
+      <div
+        {...(inSheet && sheet.strip)}
+        className={cx(
+          "zpr:shrink-0",
+          inSheet && "zpr:cursor-grab zpr:touch-none",
+        )}
+      >
+        {inSheet && (
           <div className="zpr:mx-auto zpr:mt-1.5 zpr:h-1 zpr:w-9 zpr:rounded-full zpr:bg-border" />
-          <Head at={at} IconTabs={IconTabs} />
-        </div>
-      ) : (
+        )}
         <Head at={at} IconTabs={IconTabs} />
-      )}
+      </div>
       <Body at={at} />
       {at !== "sheet" && kind === "view" && (
         <SidebarHandle

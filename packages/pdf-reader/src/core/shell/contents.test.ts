@@ -61,6 +61,7 @@ describe("rows", () => {
       "Analysis",
       "Results",
     ]);
+    expect(shown([METHODS])).toEqual(["Introduction", "Methods", "Results"]);
     expect(rowsOf([DATA]).map(({ fold }) => fold)).toEqual([
       "none",
       "open",
@@ -129,7 +130,11 @@ describe("the entry that is read", () => {
     top: number,
     asked: number | null = null,
   ) => {
-    const index = sectionAt(places, { pageIndex, top, height: 600 }, asked);
+    const index = sectionAt(
+      places,
+      { pageIndex, top, height: 600, nextPageHeight: 792 },
+      asked,
+    );
     return index === null ? null : paper[index]!.node.title;
   };
 
@@ -140,6 +145,14 @@ describe("the entry that is read", () => {
     expect(read(1, 495)).toBe("Methods");
     expect(read(1, 480)).toBe("Data");
     expect(read(2, 100)).toBe("Analysis");
+  });
+
+  it("is one near the upper edge also when the last lines of the page before stand above it", () => {
+    expect(read(0, 30)).toBe("Introduction");
+    expect(read(0, 10)).toBe("Methods");
+    expect(read(1, 91)).toBe("Data");
+    expect(read(1, 90)).toBe("Analysis");
+    expect(read(2, 10)).toBe("Analysis");
   });
 
   it("is the one that the person went to, for as long as it is in sight", () => {

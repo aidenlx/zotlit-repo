@@ -98,6 +98,8 @@ it("tells what covers the lower edge of a phone, a tablet and a desktop, and hol
       heard: [{ covered: 0, keyboard: 0 }],
       backs: 0,
     },
+    listButton: { afterTheArrows: true, withoutArrows: true },
+    pageKeys: { paper: ["next-page"], list: [], field: [] },
     back: { scopes: 0, presses: 2, pressesAfterRelease: 0 },
   });
 }, 90_000);
