@@ -40,12 +40,11 @@ Development Vault.
 4. Build the plugins, then use the live `open` command to prepare this worktree's Development Vault:
 
 ```bash
-pnpm --filter @zotlit/obsidian build:dev
-pnpm exec turbo run build:dev --filter=@zotlit/reader
+pnpm exec turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/reader
 ```
 
-They copy ZotLit and the reader into the vault, and both work on a fresh worktree: ZotLit's bundle
-needs no prerequisite build, and the reader's `build:dev` runs its generators first.
+It copies ZotLit and the reader into the vault. It works on a fresh worktree, because Turborepo runs
+the generators of both bundles first.
 
 The live `open` command installs the Resource Pack, the Reader Pack and the Pandoc Pack disabled, the
 state that they work in. ZotLit starts no feature without the Resource Pack, and ZotLit Reader none
@@ -69,7 +68,7 @@ ID `obsidian-vault.ts id` prints, typed out.
 Confirm the vault: `--code 'app.vault.adapter.basePath'` must print the Development Vault path that
 `obsidian-vault.ts open --help` gives as its default, which `data.json` edits also target.
 
-1. **Build** — the commands of Vault setup step 4. Prefix them with `ZT_VAULT_CASE=<case>` to copy
+1. **Build** — the command of Vault setup step 4. Prefix it with `ZT_VAULT_CASE=<case>` to copy
    into a Vault Case vault, such as `upgrader`. Hot Reload loads each bundle the moment it lands,
    so check the base build before the first rebuild.
 2. **Reload** — `obsidian-cli.ts vault=<id> plugin:reload id=zotlit`. A leaf or embed open across

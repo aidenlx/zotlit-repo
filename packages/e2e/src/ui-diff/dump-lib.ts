@@ -2,7 +2,7 @@ export const DUMP_LIB = String.raw`
 (() => {
   if (window.__dump) return;
   const PROPS = [
-    "font-family","font-size","font-weight","font-style","line-height","letter-spacing","text-transform","text-decoration-line","text-align","text-overflow","white-space",
+    "font-family","font-size","font-weight","font-style","line-height","letter-spacing","text-transform","text-decoration-line","text-decoration-style","text-decoration-color","text-decoration-thickness","text-underline-offset","text-align","text-overflow","white-space",
     "color","background-color","background-image",
     "border-top-width","border-right-width","border-bottom-width","border-left-width",
     "border-top-style","border-right-style","border-bottom-style","border-left-style",
@@ -61,7 +61,8 @@ export const DUMP_LIB = String.raw`
       const sp = strictPath + " > " + seg.strict;
       const lp = loosePath + " > " + seg.loose;
       const cs = getComputedStyle(e);
-      const vals = PROPS.map((p) => cs.getPropertyValue(p));
+      const computed = e.computedStyleMap?.();
+      const vals = PROPS.map((p) => (p.startsWith("margin-") && computed?.get(p)?.toString()) || cs.getPropertyValue(p));
       const k = JSON.stringify(vals);
       let id = styleIndex.get(k);
       if (id === undefined) { id = styles.length; styles.push(vals); styleIndex.set(k, id); }
