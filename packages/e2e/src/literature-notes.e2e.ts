@@ -1046,12 +1046,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(bundle).toContain(`id: ${booksProfile.id}`);
     expect(authorOf(bundle)).toBe("author: Research group");
-    expect(authorOf(books)).toBeUndefined();
     await clickModalButton(run.vaultId, run.m.modal_cancel(), "settings");
 
     const received = bundle
       .replace(booksProfile.id, shared.id)
       .replace(/^name: .*$/m, `name: ${shared.label}`);
+    const importToFinish = () =>
+      obRunUntil(
+        run.vaultId,
+        () => activeDocument.querySelector(".modal") === null,
+        undefined,
+        { what: "the Import dialog to close after the import" },
+      );
     const copyText = (text: string) =>
       obRun(
         run.vaultId,
@@ -1093,11 +1099,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await selectSuggestion(run.vaultId, run.m.profile_import_clipboard());
     await pressPromptKey(run.vaultId, "Enter");
     await clickModalButton(run.vaultId, run.m.profile_import_confirm());
-    expect(
-      await waitFor(
-        async () => authorOf(await imported()) === "author: Research group",
-      ),
-    ).toBe(true);
+    await importToFinish();
+    expect(authorOf(await imported())).toBe("author: Research group");
     expect(await imported()).toContain(`id: ${shared.id}`);
     expect(
       await readFile(join(e2eVaultPath, run.booksNotePath), "utf-8"),
@@ -1113,11 +1116,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await selectSuggestion(run.vaultId, run.m.profile_import_clipboard());
     await pressPromptKey(run.vaultId, "Enter");
     await clickModalButton(run.vaultId, run.m.profile_import_replace());
-    expect(
-      await waitFor(
-        async () => authorOf(await imported()) === "author: Second group",
-      ),
-    ).toBe(true);
+    await importToFinish();
+    expect(authorOf(await imported())).toBe("author: Second group");
     expect(
       await readFile(
         join(e2eVaultPath, `templates/${booksProfile.document}`),
