@@ -13,7 +13,10 @@ import { createContext, runInContext } from "node:vm";
 import type { ESTree } from "vite";
 import { parseSync } from "vite";
 
-import { ancestorVariant } from "@zotlit/config/oxlint-package-writing";
+import {
+  ancestorVariant,
+  outrankWithClass,
+} from "@zotlit/config/oxlint-package-writing";
 import { regex } from "@zotlit/config/regex";
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 import { floorApis } from "@zotlit/plugin-kernel/worker/fills.ts";
@@ -779,21 +782,31 @@ const UTILITY_PREFIXES = Object.values<PublishedPlugin>(
   PUBLISHED_PLUGINS,
 ).flatMap(({ utilityPrefix }) => utilityPrefix ?? []);
 
-export const STYLESHEET_ENTRIES = [
-  { stylesheet: "apps/obsidian/src/zt-main.css", base: "apps/obsidian" },
+interface StylesheetEntry {
+  readonly stylesheet: string;
+  readonly base: string;
+  readonly prefix: string;
+}
+
+export const STYLESHEET_ENTRIES: readonly StylesheetEntry[] = [
+  {
+    stylesheet: "apps/obsidian/src/zt-main.css",
+    base: "apps/obsidian",
+    prefix: "zt",
+  },
   {
     stylesheet: "packages/pdf-reader/src/core/styles/index.css",
     base: "packages/pdf-reader",
+    prefix: "zpr",
   },
-] as const;
+];
 
 const UNSHIPPED_SOURCE =
   /\.(?:test|browser-test|bench)\.[cm]?[jt]sx?$|(?:^|\/)(?:__fixtures__|__snapshots__|__mocks__)\/|\.md$/;
 
 export async function checkStyleSources(
   workspaceRoot: string,
-  stylesheet: string,
-  base: string,
+  { stylesheet, base, prefix }: StylesheetEntry,
 ): Promise<string[]> {
   const from = join(workspaceRoot, stylesheet);
   const compiler = await compile(await readFile(from, "utf8"), {
@@ -825,7 +838,7 @@ export async function checkStyleSources(
         ]),
     ...importantCandidates((more) => compiler.build(more), candidates).map(
       (candidate) =>
-        `${stylesheet} compiles "${candidate}" with !important, which a user snippet cannot override. Drop the important modifier; to outrank a rule of Obsidian, write the rule in the feature's stylesheet under a zt- class.`,
+        `${stylesheet} compiles "${candidate}" with !important, which a user snippet cannot override. Drop the important modifier, and in the feature's stylesheet ${outrankWithClass(prefix)}.`,
     ),
   ];
 }

@@ -551,11 +551,12 @@ export const noObsidianSleep: Rule = {
     },
     messages: {
       sleep:
-        "Obsidian's global sleep is absent in Node and in a Web Worker. Use delay from @zotlit/shared/async for a timed wait, or yieldToMain from @zotlit/plugin-kernel/yield-to-main.ts for a macrotask yield without timer clamping.",
+        "Obsidian's global sleep is absent in Node and in a Web Worker. {{insteadOfSleep}}.",
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfSleep } = writingOf(context);
     const onHost = (node: AstNode | undefined) =>
       SLEEP_HOSTS.has(hostName(context, node) ?? "");
     return {
@@ -565,7 +566,11 @@ export const noObsidianSleep: Rule = {
           isSleepKey(member.property, member.computed === true) &&
           onHost(member.object)
         )
-          context.report({ node, messageId: "sleep" });
+          context.report({
+            node,
+            messageId: "sleep",
+            data: { insteadOfSleep },
+          });
       },
       VariableDeclarator(node) {
         if (
@@ -577,7 +582,11 @@ export const noObsidianSleep: Rule = {
           ) &&
           onHost(node.init ?? undefined)
         )
-          context.report({ node: node.id, messageId: "sleep" });
+          context.report({
+            node: node.id,
+            messageId: "sleep",
+            data: { insteadOfSleep },
+          });
       },
       "Program:exit"() {
         for (const { identifier } of context.sourceCode.scopeManager.globalScope
@@ -586,6 +595,7 @@ export const noObsidianSleep: Rule = {
             context.report({
               node: identifier,
               messageId: "sleep",
+              data: { insteadOfSleep },
             });
       },
     };

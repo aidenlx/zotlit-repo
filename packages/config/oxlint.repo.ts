@@ -8,6 +8,7 @@ import { defineConfig } from "oxlint";
 import { resolveSource } from "./oxlint-ast.ts";
 import baseConfig, {
   envDeclaredOverride,
+  etaModules,
   jsPlugin,
   nonEffectConfig as generalNonEffectConfig,
   testSupportFiles,
@@ -257,12 +258,28 @@ const repoLayer = defineConfig({
   ],
 });
 
-/** Turns off the rules about what only a plugin holds, for code that cannot import it. */
+/** Turns off each rule whose case needs an import that this code refuses: Obsidian, Node or the kernel of the plugins. */
 export function hostFreeCode(files: string[]): OxlintOverride {
   return {
     files,
-    jsPlugins: [jsPlugin("oxlint-plugin-owners.ts")],
-    rules: { "zotlit-owners/vault-file-bytes": "off" },
+    jsPlugins: ["owners", "runtime", "services"].map((name) =>
+      jsPlugin(`oxlint-plugin-${name}.ts`),
+    ),
+    rules: {
+      "zotlit-owners/file-menu": "off",
+      "zotlit-owners/library-log-sink": "off",
+      "zotlit-owners/vault-file-bytes": "off",
+      "zotlit-owners/zotero-profile": "off",
+      "zotlit-runtime/no-dynamic-module": [
+        "error",
+        {
+          modules: etaModules,
+          message:
+            "The plugin renders each template: take the rendered text from it.",
+        },
+      ],
+      "zotlit-services/build-runtime-in-tests": "off",
+    },
   };
 }
 

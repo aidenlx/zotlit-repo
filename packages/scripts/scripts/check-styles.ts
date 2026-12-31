@@ -40,6 +40,11 @@ for (const file of await unimportedStylesheets(
 // A cursor that must hold over every element while a drag runs is the one use of !important.
 const blankComment = (comment: string) => comment.replaceAll(/[^\n]/g, " ");
 const coveredBottom = "packages/obsidian-kit/src/covered-bottom.css";
+const adviceFor = async (file: string) => {
+  const [workspace] = file.split("/src/");
+  const config = await loadOxlintConfig(`${workspace}/oxlint.config.ts`);
+  return writingOf({ ...config, filename: file });
+};
 const applied = regex("@apply\\s+([^;{}]+)", "g");
 for (const file of tracked.filter((name) => stylesheet.test(name))) {
   const css = read(file).replaceAll(/\/\*[\s\S]*?\*\//g, blankComment);
@@ -53,22 +58,19 @@ for (const file of tracked.filter((name) => stylesheet.test(name))) {
     const declaration = css.slice(start, index).trim();
     if (/^cursor\s*:/i.test(declaration)) continue;
     errors.push(
-      `${file}:${css.slice(0, index).split("\n").length} declares "${declaration}" with !important, which a user snippet cannot override: outrank the other rule with a zt- class on ZotLit's own element`,
+      `${file}:${css.slice(0, index).split("\n").length} declares "${declaration}" with !important, which a user snippet cannot override: ${(await adviceFor(file)).insteadOfImportant}`,
     );
   }
   if (file !== coveredBottom)
-    for (const { index, 0: name } of css.matchAll(rawInset)) {
-      const [workspace] = file.split("/src/");
-      const config = await loadOxlintConfig(`${workspace}/oxlint.config.ts`);
+    for (const { index, 0: name } of css.matchAll(rawInset))
       errors.push(
-        `${file}:${css.slice(0, index).split("\n").length} ${rawInsetMessage(name, writingOf({ ...config, filename: file }))}`,
+        `${file}:${css.slice(0, index).split("\n").length} ${rawInsetMessage(name, await adviceFor(file))}`,
       );
-    }
   for (const { index, 1: list = "" } of css.matchAll(applied))
     for (const utility of list.trim().split(/\s+/))
       if (utility.endsWith("!") || /(?:^|:)!/.test(utility))
         errors.push(
-          `${file}:${css.slice(0, index).split("\n").length} applies "${utility}" with the important modifier, which a user snippet cannot override: outrank the other rule with a zt- class on ZotLit's own element`,
+          `${file}:${css.slice(0, index).split("\n").length} applies "${utility}" with the important modifier, which a user snippet cannot override: ${(await adviceFor(file)).insteadOfImportant}`,
         );
 }
 

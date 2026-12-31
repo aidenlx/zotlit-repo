@@ -14,6 +14,7 @@ import {
   resolveSource,
 } from "./oxlint-ast.ts";
 import { isHostClass } from "./oxlint-host-classes.ts";
+import { writingOf } from "./oxlint-package-writing.ts";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
@@ -268,11 +269,12 @@ export const noMarkupAssertion: Rule = {
     },
     messages: {
       markup:
-        "Assert the structure or the state of the element (role, state, data attribute, link), not its classes; find it by role or data attribute, or by a class that Obsidian or CodeMirror owns. Read a documented theme hook from themeHook (@zotlit/plugin-kernel/theme-hooks.ts) in place of its string (policies/ui-testing.md).",
+        "Assert the structure or the state of the element (role, state, data attribute, link), not its classes; find it by role or data attribute, or by a class that Obsidian or CodeMirror owns. {{insteadOfHookString}} (policies/ui-testing.md).",
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfHookString } = writingOf(context);
     const declared = (
       node: Extract<AnyNode, { type: "Identifier" }>,
     ): AnyNode | undefined => {
@@ -359,7 +361,11 @@ export const noMarkupAssertion: Rule = {
           (isClassAttribute(node) || isClassQuery(node, isThemeHook)) &&
           asserted(node)
         )
-          context.report({ node, messageId: "markup" });
+          context.report({
+            node,
+            messageId: "markup",
+            data: { insteadOfHookString },
+          });
       },
       MemberExpression(node) {
         const name = staticName(node);
@@ -368,7 +374,11 @@ export const noMarkupAssertion: Rule = {
           !assertsThemeHook(context, node, isThemeHook) &&
           asserted(node)
         )
-          context.report({ node, messageId: "markup" });
+          context.report({
+            node,
+            messageId: "markup",
+            data: { insteadOfHookString },
+          });
       },
     };
   },

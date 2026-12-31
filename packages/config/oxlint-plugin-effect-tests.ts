@@ -17,7 +17,7 @@ import {
   resolveSource,
   subjectOf,
 } from "./oxlint-ast.ts";
-import { hostWritingOf } from "./oxlint-package-writing.ts";
+import { hostWritingOf, writingOf } from "./oxlint-package-writing.ts";
 
 const TEST_FUNCTIONS = new Set(["it", "test"]);
 const EFFECT_TESTERS = new Set(["effect", "live", "layer", "prop"]);
@@ -567,11 +567,12 @@ export const serviceStub: Rule = {
         'Build a fake service with stubService, not `as Tag["Service"]`.',
     },
     messages: {
-      stub: 'Build the fake with stubService<Tag["Service"]>("Tag", { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts: it checks each member and names a missing one when read. A package below @zotlit/plugin-kernel builds it with Tag.of({ … }) or Layer.mock(Tag, { … }).',
+      stub: "{{insteadOfServiceCast}}.",
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfServiceCast } = writingOf(context);
     return {
       TSAsExpression(node) {
         const value: unknown = node;
@@ -579,7 +580,11 @@ export const serviceStub: Rule = {
         const cast: TsNode = value;
         if (cast.parent?.type === "TSAsExpression") return;
         if (isServiceType(cast.typeAnnotation) && castObject(cast.expression))
-          context.report({ node, messageId: "stub" });
+          context.report({
+            node,
+            messageId: "stub",
+            data: { insteadOfServiceCast },
+          });
       },
     };
   },
@@ -675,11 +680,11 @@ export const typedFake: Rule = {
     messages: {
       layer:
         "Give the layer a typed fake: Layer.mock(Tag, { … }) or Layer.succeed(Tag, Tag.of({ … })); a capability layer takes its in-memory source (Memory…) or layerHostApp(app).",
-      host: "Type this Obsidian fake: a capability test layer (layerHostApp, Memory…) for Effect code, stubService<T>(name, { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts for an object with members, or a type annotation for plain data.",
+      host: "Type this Obsidian fake: a capability test layer (layerHostApp, Memory…) for Effect code, {{typedFake}} for an object with members, or a type annotation for plain data.",
       service:
-        "Build this fake with stubService<T>(name, { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts, or Layer.mock(Tag, { … }) where a layer takes it: the type check of lint holds each member to the real shape.",
+        "Build this fake with {{typedFake}}, or Layer.mock(Tag, { … }) where a layer takes it: the type check of lint holds each member to the real shape.",
       never:
-        "`as never` hides the fake's type: build it with stubService<T>(name, { … }), Layer.mock(Tag, { … }) or a typed value, so the type check of lint holds it to the real shape.",
+        "`as never` hides the fake's type: build it with {{typedFake}}, Layer.mock(Tag, { … }) or a typed value, so the type check of lint holds it to the real shape.",
       serviceTyped:
         "Give this fake its real type: `{ … } satisfies Partial<T> as T`, a typed factory of the package, or Layer.mock(Tag, { … }) where a layer takes it. The type check of lint then holds each member to the real shape.",
       hostTyped:
@@ -699,6 +704,9 @@ export const typedFake: Rule = {
     const { stubService = false } = (context.options[0] ?? {}) as {
       stubService?: boolean;
     };
+    const data = stubService
+      ? { typedFake: hostWritingOf(context).typedFake }
+      : {};
     const names = { layer: new Set<string>(), effect: new Set<string>() };
     const host = new Set<string>();
     return {
@@ -768,6 +776,7 @@ export const typedFake: Rule = {
           return context.report({
             node,
             messageId: stubService ? "host" : "hostTyped",
+            data,
           });
         if (
           hasServiceIndex(target) ||
@@ -776,11 +785,13 @@ export const typedFake: Rule = {
           return context.report({
             node,
             messageId: stubService ? "service" : "serviceTyped",
+            data,
           });
         if (target?.type === "TSNeverKeyword")
           context.report({
             node,
             messageId: stubService ? "never" : "neverTyped",
+            data,
           });
       },
     };
@@ -878,13 +889,15 @@ export const noLocalLogger: Rule = {
     },
     messages: {
       local:
-        "Capture plugin logs with captureLogRecords, forwardLogRecords or capturedLogQueue from @zotlit/plugin-kernel/__fixtures__/log-capture.ts, and Companion logs with replaceLogSink from apps/zotero/src/kit/log.ts. A local logger sees only the Effect that it is supplied to, so it misses the records of callbacks and other runtimes.",
+        "{{insteadOfLocalLogger}}. A local logger sees only the Effect that it is supplied to, so it misses the records of callbacks and other runtimes.",
     },
     schema: [],
   },
   create(context) {
     const filename = context.filename.split(sep).join("/");
     if (LOGGER_TESTS.some((test) => filename.endsWith(test))) return {};
+    const { insteadOfLocalLogger } = hostWritingOf(context);
+    const data = { insteadOfLocalLogger };
     return {
       ImportDeclaration(node) {
         const source = node.source.value;
@@ -897,21 +910,21 @@ export const noLocalLogger: Rule = {
               imported?.name ?? imported?.value,
             )
           )
-            context.report({ node, messageId: "local" });
+            context.report({ node, messageId: "local", data });
       },
       MemberExpression(node) {
         const member = node as AstNode;
         if (
           setsLoggers(effectModule(context, member.object), memberKey(member))
         )
-          context.report({ node, messageId: "local" });
+          context.report({ node, messageId: "local", data });
       },
       VariableDeclarator(node) {
         const { id, init } = node as { id: Expression; init: AstNode | null };
         if (id.type !== "ObjectPattern" || !init) return;
         const module = effectModule(context, init);
         if (id.properties?.some(({ key }) => setsLoggers(module, keyName(key))))
-          context.report({ node, messageId: "local" });
+          context.report({ node, messageId: "local", data });
       },
     };
   },

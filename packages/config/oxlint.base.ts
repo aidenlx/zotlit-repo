@@ -94,6 +94,7 @@ const nodeExemptFiles = [
 ];
 
 /** Eta compiles a template to JavaScript; only the engine of @zotlit/templates, which takes a JavaScriptConsent, may construct it. */
+export const etaModules = ["eta", "eta/core"];
 export const etaEngineFix =
   "Render Eta through TemplateEngine of @zotlit/templates (packages/templates/src/index.ts), which takes the JavaScriptConsent of the JavaScript Templates gate.";
 
@@ -615,7 +616,7 @@ const baseConfig = defineConfig({
     "zotlit-runtime/no-fresh-root-unmount": "error",
     "zotlit-runtime/no-dynamic-module": [
       "error",
-      { modules: ["eta", "eta/core"], message: etaEngineFix },
+      { modules: etaModules, message: etaEngineFix },
     ],
     "typescript/no-restricted-types": ["error", dateTypes],
     ...effectRules,
