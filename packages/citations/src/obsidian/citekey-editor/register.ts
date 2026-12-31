@@ -7,7 +7,7 @@ import {
   workspaceTrigger,
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import { scopedBridge, valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -59,23 +59,25 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
     const index = yield* CitationIndex;
     const extension = citekeyEditorExtension({
       parse: (text, generation, file) =>
-        bridge.runPromise(
-          Effect.gen(function* () {
-            if (file && generation === 1) {
-              const saved = yield* index
-                .getCitationDocument(file)
-                .pipe(Effect.option);
-              if (saved._tag === "Some" && saved.value.source === text)
-                return saved.value.citations;
-            }
-            const reply = yield* parser.parse({
-              path: file?.path ?? "",
-              text,
-              generation,
-            });
-            return reply.record.citations;
-          }).pipe(Effect.orElseSucceed(() => [])),
-        ),
+        bridge
+          .runPromiseExit(
+            Effect.gen(function* () {
+              if (file && generation === 1) {
+                const saved = yield* index
+                  .getCitationDocument(file)
+                  .pipe(Effect.option);
+                if (saved._tag === "Some" && saved.value.source === text)
+                  return saved.value.citations;
+              }
+              const reply = yield* parser.parse({
+                path: file?.path ?? "",
+                text,
+                generation,
+              });
+              return reply.record.citations;
+            }).pipe(Effect.orElseSucceed(() => [])),
+          )
+          .then((exit) => valueOr(exit, [])),
       workspace: workspaceTrigger(workspace, run),
       open: (citekey, pane) =>
         bridge.runAndForget(editor.openCitekey(citekey, pane)),

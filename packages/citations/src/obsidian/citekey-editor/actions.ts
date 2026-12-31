@@ -6,7 +6,7 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { citekeyAtPos } from "./extension.ts";
+import { citekeyAtCursor } from "./extension.ts";
 import type { CitekeyEditor } from "./service.ts";
 
 export interface CitekeyEditorActionDeps {
@@ -48,29 +48,32 @@ function addOpenCitekeyCommand(
   deps: CitekeyEditorActionDeps,
   command: { id: string; name: string; pane: NavigationPane },
 ): void {
+  const open = (citekey: string) => {
+    deps.bridge.runSync(
+      Effect.logDebug("Citekey command opens note").pipe(
+        Effect.annotateLogs({
+          citekey,
+          command: command.id,
+          pane: command.pane,
+        }),
+        withLogCategory("citekey-editor"),
+      ),
+    );
+    void deps.bridge.runPromiseExit(
+      deps.citekeyEditor.openCitekey(citekey, command.pane),
+    );
+  };
   plugin.addCommand({
     id: command.id,
     name: command.name,
     editorCheckCallback(checking, editor) {
       if (!deps.bridge.runSync(deps.citekeyEditor.navigationEnabled))
         return false;
-      const { state } = editor.cm;
-      const citekey = citekeyAtPos(state, state.selection.main.head);
-      if (!citekey) return false;
+      const citekey = citekeyAtCursor(editor.cm);
+      if (citekey === null) return false;
       if (checking) return true;
-      deps.bridge.runSync(
-        Effect.logDebug("Citekey command opens note").pipe(
-          Effect.annotateLogs({
-            citekey,
-            command: command.id,
-            pane: command.pane,
-          }),
-          withLogCategory("citekey-editor"),
-        ),
-      );
-      void deps.bridge.runPromiseExit(
-        deps.citekeyEditor.openCitekey(citekey, command.pane),
-      );
+      if (typeof citekey === "string") open(citekey);
+      else void citekey.then((key) => key !== null && open(key));
       return true;
     },
   });
