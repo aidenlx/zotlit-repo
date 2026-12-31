@@ -31,6 +31,7 @@ import { admitMemoryRun } from "#memory-admission";
 import { outcomeOf } from "#mutate";
 import { getPackageRoot, getWorkspaceRoot } from "#package-roots";
 import { killGroup } from "#process-group";
+import { exitHold } from "#slot-run";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const cwd = process.env.INIT_CWD ?? process.cwd();
@@ -170,6 +171,13 @@ function projectAt(dir: string) {
   return { args };
 }
 
+const ONE_FILE_RUN_WIDTH = 2;
+
+async function admitAllTestRuns(width: number) {
+  if (await admitMemoryRun({ width }))
+    process.env[MEMORY_GATE_ADMITTED_ENV] = "1";
+}
+
 interface RetainedCase {
   test: string;
   line: string;
@@ -189,6 +197,7 @@ async function checkRetained(
     );
   const location = `${relative(cwd, test)}:${line}`;
   const selection = ["run", `${relative(getPackageRoot(test), test)}:${line}`];
+  await admitAllTestRuns(ONE_FILE_RUN_WIDTH);
   const baseline = await runTests(project, selection, 600_000);
   if (
     baseline.outcome !== "survived" ||
@@ -256,6 +265,7 @@ async function mutateFile(
   };
   if (retained) return checkRetained(project, file, retained);
   const config = runner.args.indexOf("--config");
+  await admitAllTestRuns(TEST_WORKERS);
   await runStryker(project.dir, file, {
     subprocess,
     configFile: config < 0 ? undefined : runner.args[config + 1],
@@ -264,31 +274,23 @@ async function mutateFile(
   return 0;
 }
 
-const ONE_FILE_RUN_WIDTH = 2;
-
-async function admitAllTestRuns(width: number) {
-  if (await admitMemoryRun({ width }))
-    process.env[MEMORY_GATE_ADMITTED_ENV] = "1";
-}
-
 async function mutateFiles(
   files: string[],
   subprocess: boolean,
   retained?: RetainedCase,
 ) {
-  await admitAllTestRuns(retained ? ONE_FILE_RUN_WIDTH : TEST_WORKERS);
   const scratch = join(root, ".scratch");
   mkdirSync(scratch, { recursive: true });
   const reports = mkdtempSync(join(scratch, "mutate-"));
   const controller = new AbortController();
   const interrupt = () => {
     controller.abort();
-    process.exit(130);
+    exitHold(130);
   };
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   const cleanUp = () => rmSync(reports, { recursive: true, force: true });
   process.once("exit", cleanUp);
-  if (retained) for (const signal of signals) process.once(signal, interrupt);
+  for (const signal of signals) process.once(signal, interrupt);
   try {
     let code = 0;
     for (const file of files)

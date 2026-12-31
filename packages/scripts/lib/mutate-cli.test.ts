@@ -15,10 +15,13 @@ import { expect, it, onTestFinished } from "vitest";
 import { FULL_RUN_ENV } from "@zotlit/config/focused-run";
 import {
   DESKTOP_DIR_ENV,
+  DESKTOP_WAIT_ENV,
   MEMORY_GATE_ADMITTED_ENV,
   MEMORY_GATE_ENV,
+  recordAdmittedRun,
 } from "@zotlit/config/memory-gate";
 import { MEMORY_CONFIG_ENV } from "@zotlit/config/memory-host";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 const exec = promisify(execFile);
 const cli = join(import.meta.dirname, "../scripts/mutate.ts");
@@ -73,7 +76,7 @@ it("refuses to mutate dependencies shared with the workspace copy", async () => 
   expect(await readFile(shared, "utf8")).toBe(source);
 });
 
-it("gives a verdict when the Memory Gate closes between the test runs", async () => {
+async function gatedProject() {
   const root = await mkdtemp(join(tmpdir(), "zotlit-mutate-gate-"));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   const project = join(root, "project");
@@ -97,39 +100,58 @@ it("gives a verdict when the Memory Gate closes between the test runs", async ()
   );
   const source = join(project, "size.ts");
   await writeFile(source, "export const size = 1;");
-  const fillGate = `recordAdmittedRun(${JSON.stringify(state)}, ${process.pid}, { width: 2 });`;
   await writeFile(
     join(project, "size.test.ts"),
     `import { recordAdmittedRun } from "@zotlit/config/memory-gate";
 import { expect, it } from "vitest";
 import { size } from "./size.ts";
 it("has a size", () => {
-  ${fillGate}
+  recordAdmittedRun(${JSON.stringify(state)}, ${process.pid}, { width: 2 });
   expect(size).toBe(1);
 });
 `,
   );
+  return {
+    state,
+    mutate: (before: string, env: NodeJS.ProcessEnv = {}) =>
+      exec(
+        process.execPath,
+        [
+          cli,
+          source,
+          "--retained",
+          `${join(project, "size.test.ts")}:4`,
+          "--replace",
+          before,
+          "size = 2",
+        ],
+        {
+          env: {
+            ...process.env,
+            [DESKTOP_DIR_ENV]: state,
+            [MEMORY_CONFIG_ENV]: config,
+            [MEMORY_GATE_ENV]: "",
+            [MEMORY_GATE_ADMITTED_ENV]: "",
+            ...env,
+          },
+        },
+      ),
+  };
+}
 
-  const { stdout } = await exec(
-    process.execPath,
-    [
-      cli,
-      source,
-      "--retained",
-      `${join(project, "size.test.ts")}:4`,
-      "--replace",
-      "size = 1",
-      "size = 2",
-    ],
-    {
-      env: {
-        ...process.env,
-        [DESKTOP_DIR_ENV]: state,
-        [MEMORY_CONFIG_ENV]: config,
-        [MEMORY_GATE_ENV]: "",
-        [MEMORY_GATE_ADMITTED_ENV]: "",
-      },
-    },
-  );
+it("gives a verdict when the Memory Gate closes between the test runs", async () => {
+  const { mutate } = await gatedProject();
+  const { stdout } = await mutate("size = 1");
   expect(stdout).toContain("passed before the mutation and failed after it");
 }, 60_000);
+
+it("reports a wrong --replace fragment while the Memory Gate is full", async () => {
+  const { state, mutate } = await gatedProject();
+  recordAdmittedRun(state, process.ppid, { width: 2 });
+  await expect(
+    mutate("size = 3", { [DESKTOP_WAIT_ENV]: "1s" }),
+  ).rejects.toMatchObject({
+    code: 2,
+    stderr: stringContaining("Give one unique source fragment"),
+  });
+});
