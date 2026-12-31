@@ -30,8 +30,6 @@ declare global {
   }
 }
 
-export const SHARED_FOLDER = "zotlit-share";
-
 const inCache = (path: string): CacheFile => ({ directory: "CACHE", path });
 
 const nativeCall = (
@@ -50,19 +48,21 @@ export const layerShareSheet = Layer.effect(
   HostFiles,
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
-    const { closeSettings } = yield* PluginHost;
+    const { closeSettings, manifest } = yield* PluginHost;
+    // The cache belongs to the app, so all plugins write to the same one.
+    const sharedFolder = `${manifest.id}-share`;
     const remove = (path: string) =>
       Effect.ignore(
         nativeCall((native) =>
           native.rmdir({ ...inCache(path), recursive: true }),
         ),
       );
-    const lastSessionRemoved = yield* Effect.forkScoped(remove(SHARED_FOLDER));
+    const lastSessionRemoved = yield* Effect.forkScoped(remove(sharedFolder));
     let saves = 0;
     return hostFiles(
       Effect.fnUntraced(function* ({ name, bytes }) {
         yield* Fiber.join(lastSessionRemoved);
-        const folder = `${SHARED_FOLDER}/${++saves}`;
+        const folder = `${sharedFolder}/${++saves}`;
         const file = inCache(`${folder}/${name}`);
         yield* Effect.acquireRelease(
           nativeCall((native) =>

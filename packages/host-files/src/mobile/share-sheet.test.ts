@@ -5,7 +5,7 @@ import { afterEach, vi } from "vitest";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 
 import type { CapacitorFilesystem } from "./share-sheet.ts";
-import { layerShareSheet, SHARED_FOLDER } from "./share-sheet.ts";
+import { layerShareSheet } from "./share-sheet.ts";
 
 import { HostFiles } from "#obsidian/service.ts";
 
@@ -30,17 +30,23 @@ function iphoneWithSettingsOpen(cache: Map<string, Uint8Array> = new Map()) {
       if (!settingsOpen) shared.push(path);
     },
   };
-  const host = testPluginHost({
-    closeSettings: Effect.sync(() => {
-      settingsOpen = false;
-    }),
-  });
+  const layerOf = (id: string) =>
+    Layer.provide(
+      layerShareSheet,
+      testPluginHost({
+        manifest: { id },
+        closeSettings: Effect.sync(() => {
+          settingsOpen = false;
+        }),
+      }).layer,
+    );
   vi.stubGlobal("Capacitor", { Plugins: { Filesystem: native } });
   return {
     cache,
     shared,
     native,
-    layer: Layer.provide(layerShareSheet, host.layer),
+    layerOf,
+    layer: layerOf("zotlit"),
   };
 }
 
@@ -129,7 +135,7 @@ it.effect("removes the files of the last session when the plugin starts", () =>
   Effect.gen(function* () {
     const { cache, layer } = iphoneWithSettingsOpen(
       new Map([
-        [`${SHARED_FOLDER}/1/log.zip`, new Uint8Array([1])],
+        ["zotlit-share/1/log.zip", new Uint8Array([1])],
         ["other-app/keep.bin", new Uint8Array([2])],
       ]),
     );
@@ -140,5 +146,19 @@ it.effect("removes the files of the last session when the plugin starts", () =>
         expect([...cache.keys()]).toEqual(["other-app/keep.bin"]);
       }),
     );
+  }),
+);
+
+it.effect("leaves the shared file of another plugin in place", () =>
+  Effect.gen(function* () {
+    const { cache, shared, layerOf } = iphoneWithSettingsOpen();
+    const zotlit = yield* Layer.build(layerOf("zotlit"));
+    yield* save("log.zip", new Uint8Array([1])).pipe(Effect.provide(zotlit));
+    const [zotlitFile] = shared;
+    yield* save("log.zip", new Uint8Array([2])).pipe(
+      Effect.provide(layerOf("zotlit-reader")),
+    );
+    expect(shared).toHaveLength(2);
+    expect([...cache]).toEqual([[zotlitFile, new Uint8Array([1])]]);
   }),
 );
