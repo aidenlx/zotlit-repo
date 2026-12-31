@@ -224,8 +224,7 @@ export interface PlanFilterOptions<Item, Needs> {
   readonly context?: QueryContext | undefined;
   readonly formula?: FormulaResolver<Item, Needs> | undefined;
   readonly match?: MatchUse | undefined;
-  /** For a filter whose literals hold values that the caller already read, not text that a person wrote. */
-  readonly longLiterals?: boolean | undefined;
+  readonly skipLiteralLimit?: boolean | undefined;
 }
 
 export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
@@ -243,7 +242,7 @@ export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
     context,
     formula,
     match,
-    longLiterals = false,
+    skipLiteralLimit = false,
   }: PlanFilterOptions<Item, Needs> = {},
 ): FilterPlan<Item, Needs> | FilterProblem | FaultedFormulaRead {
   const parsed = parseExpressionAst(text);
@@ -257,7 +256,7 @@ export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
         }
       : { kind: "syntax", fault: parsed.error };
   const { ast } = parsed;
-  const oversized = longLiterals
+  const oversized = skipLiteralLimit
     ? undefined
     : literalProblem(ast, (name) => {
         const field = registry.field(name);

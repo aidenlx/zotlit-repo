@@ -17,7 +17,7 @@ export interface ItemFilter {
 
 type PlanItemFilterOptions = Pick<
   PlanFilterOptions<QueryItem, FieldNeeds>,
-  "longLiterals"
+  "skipLiteralLimit"
 >;
 
 export function planItemFilter(
