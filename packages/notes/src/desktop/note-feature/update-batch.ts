@@ -924,9 +924,11 @@ function updateOrCreateIntro(counts: {
   actionable: number;
   notFound: number;
 }): string {
-  return counts.actionable === 0
+  if (counts.actionable > 0)
+    return m.batch_update_confirm_intro({ count: counts.actionable });
+  return counts.notFound > 0
     ? m.batch_update_confirm_none({ count: counts.notFound })
-    : m.batch_update_confirm_intro({ count: counts.actionable });
+    : m.batch_update_existing_confirm_none();
 }
 
 function updateExistingIntro({ actionable }: { actionable: number }): string {
