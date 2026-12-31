@@ -53,7 +53,8 @@ export interface ListReport {
     readonly searchCleared: Seen & { readonly query: string };
     readonly left: Seen;
     readonly unpinned: Seen;
-    readonly widerAgain: boolean;
+    /** The scale after the list left its place, by the scale before it opened. */
+    readonly scaleAgain: number;
     readonly overAfterPress: Seen & { readonly pageIndex: number };
     readonly cornerButton: boolean;
   };
@@ -295,7 +296,7 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
     stateWhere(reader, (state) => state.scale > beside),
   );
   const unpinned = seen(reader);
-  const widerAgain = reader.state.get().scale === scale;
+  const scaleAgain = reader.state.get().scale / scale;
   row(reader, "Introduction").focus();
   row(reader, "Introduction").click();
   await until("the closed list", () => seen(reader).at === null);
@@ -324,7 +325,7 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
     searchCleared,
     left,
     unpinned,
-    widerAgain,
+    scaleAgain,
     overAfterPress,
     cornerButton: corner.isConnected,
   };

@@ -50,7 +50,7 @@ it.skipIf(!testElectron)(
     expect(wide.searchCleared).toMatchObject({ at: "docked", query: "" });
     expect(wide.left).toEqual({ at: "docked", focus: "scroller" });
     expect(wide.unpinned.at).toBe("floating");
-    expect(wide.widerAgain).toBe(true);
+    expect(wide.scaleAgain).toBeCloseTo(1, 6);
     expect(wide.overAfterPress).toEqual({
       at: null,
       focus: "scroller",
