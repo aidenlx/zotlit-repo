@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,10 +10,11 @@ import { pathToFileURL } from "node:url";
 import { createContext, runInContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const LIVE = join(
+const MOBILE = join(
   import.meta.dirname,
-  "../../../.agents/skills/obsidian-debug-mobile/scripts/live.mjs",
+  "../../../.agents/skills/obsidian-debug-mobile/scripts",
 );
+const LIVE = join(MOBILE, "live.mjs");
 
 type Point = readonly [x: number, y: number];
 
@@ -39,7 +41,7 @@ interface Job {
 
 async function fakeIphoneSe(
   visibility: "visible" | "hidden",
-  { fingersSeen = 2, offsetY = 0 } = {},
+  { fingersSeen = 2, offsetY = 0, scrolls = "" } = {},
 ) {
   const stack = new AsyncDisposableStack();
   const dir = stack.use(mkdtempDisposableSync(join(tmpdir(), "zt-live-")));
@@ -90,6 +92,11 @@ async function fakeIphoneSe(
     jobs.push(job);
     if (job.do === "touch")
       for (const finger of job.fingers.slice(0, fingersSeen)) see(finger[0]!);
+    if (scrolls === "under a finger")
+      view.dispatchEvent(
+        Object.assign(new Event("touchstart"), { touches: [{}] }),
+      );
+    if (scrolls !== "") view.dispatchEvent(new Event("scroll"));
     const refused = job.name === "Clock" ? [0.5, 0.01] : undefined;
     return {
       touched: refused === undefined,
@@ -224,17 +231,74 @@ describe("live.mjs after a touch", () => {
     expect(it.jobs).toHaveLength(1);
   });
 
-  it("stops when the page saw only one of two fingers", async () => {
-    await using it = await fakeIphoneSe("visible", { fingersSeen: 1 });
+  it("stops when the page saw only the one of two fingers that scrolls it", async () => {
+    await using it = await fakeIphoneSe("visible", {
+      fingersSeen: 1,
+      scrolls: "under a finger",
+    });
     await expect(
       it.phone.touch([[0, 180, 200]], [[0, 180, 400]]),
     ).rejects.toThrow("the page did not see the touch at 180, 400");
+  });
+
+  it("takes a stroke that iOS hides from the page, on content that still scrolls", async () => {
+    await using it = await fakeIphoneSe("visible", {
+      fingersSeen: 1,
+      scrolls: "after the finger",
+    });
+    await it.phone.touch(
+      [
+        [0, 180, 500],
+        [78, 180, 200],
+      ],
+      [
+        [330, 180, 500],
+        [408, 180, 200],
+      ],
+    );
+    expect(it.jobs).toHaveLength(1);
   });
 
   it("takes a touch that the page saw some pixels away", async () => {
     await using it = await fakeIphoneSe("visible", { offsetY: 8 });
     await it.phone.touch([[0, 180, 200]], [[0, 180, 400]]);
     expect(it.jobs).toHaveLength(1);
+  });
+});
+
+describe("ios-phone.py", () => {
+  it("puts a fast finger down at its first point when its first report comes late", () => {
+    const flick = [
+      [330, 0.5, 0.9],
+      [342, 0.5, 0.9],
+      [442, 0.5, 0.1],
+    ];
+    const reports = execFileSync(
+      "python3",
+      [
+        "-c",
+        `import json, sys
+from ios_touch import Fingers
+flick, times = json.loads(sys.argv[1])
+fingers = Fingers([flick])
+print(json.dumps([fingers.report(ms) for ms in times]))`,
+        JSON.stringify([flick, [320, 346, 392, 450]]),
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PYTHONDONTWRITEBYTECODE: "1",
+          PYTHONPATH: MOBILE,
+        },
+      },
+    );
+    expect(JSON.parse(reports)).toEqual([
+      [],
+      [[0, [0.5, 0.9], true]],
+      [[0, [0.5, 0.5], true]],
+      [[0, [0.5, 0.1], false]],
+    ]);
   });
 });
 

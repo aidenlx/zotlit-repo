@@ -7,6 +7,7 @@ import os
 import sys
 
 import ios_page
+from ios_touch import Fingers
 from PIL import Image, ImageChops
 from pymobiledevice3.cli.webinspector import webinspector_service
 from pymobiledevice3.lockdown import create_using_usbmux
@@ -148,30 +149,14 @@ def on_panel(x: float, y: float, angle: int):
     return [round(min(max(each, 0), 1) * TOUCH_RANGE) for each in turned]
 
 
-def place_at(points, ms: float):
-    for (start, *a), (end, *b) in zip(points, points[1:]):
-        if ms < end:
-            share = max(ms - start, 0) / (end - start)
-            return [p + (q - p) * share for p, q in zip(a, b)]
-    return points[-1][1:]
-
-
-async def touch(screen, fingers, angle: int) -> None:
+async def touch(screen, points_of_fingers, angle: int) -> None:
     begin = asyncio.get_running_loop().time()
-    down = dict(enumerate(fingers))
-    while down:
-        ms = (asyncio.get_running_loop().time() - begin) * 1000
-        contacts = []
-        for identity, points in list(down.items()):
-            if ms < points[0][0]:
-                continue
-            lifts = ms >= points[-1][0]
-            contacts.append(TouchscreenContact(identity, *on_panel(*place_at(points, ms), angle), not lifts))
-            if lifts:
-                del down[identity]
+    fingers = Fingers(points_of_fingers)
+    while fingers.active():
+        contacts = fingers.report((asyncio.get_running_loop().time() - begin) * 1000)
         # iOS ends a touch that sends no reports, so a finger that rests repeats its report.
         if contacts:
-            await screen.send_multitouch(contacts)
+            await screen.send_multitouch([TouchscreenContact(identity, *on_panel(*place, angle), touches) for identity, place, touches in contacts])
         await asyncio.sleep(REPORT_SECONDS)
 
 

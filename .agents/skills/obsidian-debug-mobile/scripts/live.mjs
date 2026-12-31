@@ -104,7 +104,7 @@ export async function connect(device) {
     const now = await screen();
     const scale = android ? now.ratio : 1;
     const send = async () => {
-      await evaluate("(" + watchTouches + ")(all, " + cornerOnScreen + ")");
+      await evaluate("(" + watchTouches + ")(all, " + cornerOnScreen + ", " + !android + ")");
       await (android ? touchAndroid : touchIos)(now, fingers);
       const report = await evaluate("(" + reportTouches + ")(" + fingers.length + ", " + TOUCH_SEEN_MS + ")", SYSTEM_SECONDS).catch((error) => ({ noAnswer: error.message }));
       const problem = unseenTouch(fingers, report);
@@ -437,23 +437,28 @@ function cornerOnScreen(page) {
 }
 
 /** A touch can close its window, so the record is in the main page. */
-function watchTouches(all, cornerOf) {
+function watchTouches(all, cornerOf, ios) {
   globalThis.zotlitTouches?.stop.abort();
-  const [fingersDown, stop] = [[], new AbortController()];
-  globalThis.zotlitTouches = { fingersDown, stop };
+  const [touches, stop] = [{ fingersDown: [], coasted: false }, new AbortController()];
+  globalThis.zotlitTouches = { touches, stop };
+  const listener = { capture: true, passive: true, signal: stop.signal };
+  let touched = false;
   for (const { ownerDocument: page } of all("html")) {
     const [left, top] = cornerOf(page);
-    page.defaultView.addEventListener("pointerdown", (event) => fingersDown.push([event.clientX + left, event.clientY + top]), { capture: true, signal: stop.signal });
+    const view = page.defaultView;
+    view.addEventListener("pointerdown", (event) => touches.fingersDown.push([event.clientX + left, event.clientY + top]), listener);
+    for (const type of ["touchstart", "touchend", "touchcancel"]) view.addEventListener(type, (event) => (touched = event.touches.length > 0), listener);
+    if (ios) view.addEventListener("scroll", () => (touches.coasted ||= !touched), listener);
   }
 }
 
 async function reportTouches(sent, limit) {
-  const touches = globalThis.zotlitTouches;
-  if (!touches) return { pageLoadedAgain: true };
-  for (const end = performance.now() + limit; touches.fingersDown.length < sent && performance.now() < end; ) await new Promise((next) => setTimeout(next, 50));
-  touches.stop.abort();
+  if (!globalThis.zotlitTouches) return { pageLoadedAgain: true };
+  const { touches, stop } = globalThis.zotlitTouches;
+  for (const end = performance.now() + limit; touches.fingersDown.length < sent && !touches.coasted && performance.now() < end; ) await new Promise((next) => setTimeout(next, 50));
+  stop.abort();
   delete globalThis.zotlitTouches;
-  return { fingersDown: touches.fingersDown };
+  return touches;
 }
 
 function placeInPage(all, cornerOf, { css, nth }) {

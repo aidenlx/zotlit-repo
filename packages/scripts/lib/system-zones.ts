@@ -183,7 +183,11 @@ export async function sendToObsidian(
 const TOUCH_TOLERANCE = 8;
 
 export type TouchReport =
-  | { fingersDown: readonly (readonly [x: number, y: number])[] }
+  | {
+      fingersDown: readonly (readonly [x: number, y: number])[];
+      /** The page scrolled with no finger on it. iOS gives the page no event of a touch on such content. */
+      coasted: boolean;
+    }
   | { pageLoadedAgain: true }
   | { noAnswer: string };
 
@@ -207,7 +211,7 @@ export function unseenTouch(
     return index === -1;
   });
   if (astray.length > 0) return `the page saw ${touch} at ${places(astray)}`;
-  return unseen.length > 0
+  return unseen.length > 0 && !report.coasted
     ? `the page did not see the touch at ${places(unseen)}: it went to a native part or to another app`
     : undefined;
 }
