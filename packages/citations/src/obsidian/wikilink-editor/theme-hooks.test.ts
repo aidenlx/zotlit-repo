@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { Option } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
@@ -169,7 +170,7 @@ function viewOf(
           enabled: () => enabled,
           citationText: () => (formatted ? held : null),
           open: () => undefined,
-          showPopover: () => undefined,
+          showPopover: Option.none(),
           hoverPreferences: () => hoverPreferences(defaults),
           popoverHover: () => false,
           clickIntercepted: () => false,
@@ -211,7 +212,7 @@ describe("wikilinkEditorExtension theme hooks", () => {
             enabled: () => true,
             citationText: () => null,
             open: () => undefined,
-            showPopover: () => undefined,
+            showPopover: Option.none(),
             hoverPreferences: () => hoverPreferences(defaults),
             popoverHover: () => false,
             clickIntercepted: () => false,

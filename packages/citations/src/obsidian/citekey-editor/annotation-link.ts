@@ -14,7 +14,7 @@ import {
   ViewPlugin,
   WidgetType,
 } from "@codemirror/view";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { editorInfoField, Keymap, livePreviewState } from "obsidian";
 
 import {
@@ -47,7 +47,7 @@ import {
 export type DurableAnnotationLink = AnnotationOpenUriOptions;
 
 export interface AnnotationLinkHoverHandlers {
-  showAnnotation: (request: AnnotationHoverRequest) => void;
+  showAnnotation: Option.Option<(request: AnnotationHoverRequest) => void>;
   showCitations: () => boolean;
   citationText: (path: string) => Held<DocumentCitations> | null;
   openItem: (indexedKey: string, pane: NavigationPane) => void;
@@ -71,12 +71,15 @@ export function annotationLinkHoverExtension(
       (view) =>
         view.plugin(annotationLinkMarks)?.decorations ?? Decoration.none,
     ),
-    EditorView.domEventHandlers({
-      mouseover(event, view) {
-        hoverAt(event, view, handlers);
-        return false;
-      },
-    }),
+    Option.toArray(handlers.showAnnotation).map((show) =>
+      EditorView.domEventHandlers({
+        mouseover(event, view) {
+          const request = hoverRequest(event, view, handlers.openItem);
+          if (request !== null) show(request);
+          return false;
+        },
+      }),
+    ),
   ];
 }
 
@@ -242,22 +245,22 @@ class AnnotationCitationWidget extends WidgetType {
   }
 }
 
-function hoverAt(
+function hoverRequest(
   event: MouseEvent,
   view: EditorView,
-  handlers: AnnotationLinkHoverHandlers,
-): void {
+  open: AnnotationLinkHoverHandlers["openItem"],
+): AnnotationHoverRequest | null {
   const targetEl = linkElementAt(event);
-  if (targetEl === null) return;
+  if (targetEl === null) return null;
   const span = annotationLinkSpanAt(view.state, view.posAtDOM(targetEl));
-  if (span === null) return;
+  if (span === null) return null;
   const { link } = span;
 
   const editorMode = view.dom.closest(".is-live-preview")
     ? "live-preview"
     : "source";
   const info = view.state.field(editorInfoField, false);
-  if (!info) return;
+  if (!info) return null;
   Effect.runSyncWith(logServices)(
     Effect.logTrace("Annotation link shows its annotation").pipe(
       Effect.annotateLogs({
@@ -267,14 +270,14 @@ function hoverAt(
       withLogCategory("citekey-editor"),
     ),
   );
-  handlers.showAnnotation({
+  return {
     event,
     hoverParent: info,
     targetEl,
     sourcePath: info.file?.path ?? "",
     link,
-    open: handlers.openItem,
-  });
+    open,
+  };
 }
 
 function linkElementAt(event: MouseEvent): HTMLElement | null {

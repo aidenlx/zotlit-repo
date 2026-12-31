@@ -1,5 +1,5 @@
 import type {
-  CitationPopover,
+  CitationPopoverShape,
   WorkHoverRequest,
 } from "#obsidian/citation-popover/service.ts";
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
@@ -36,7 +36,7 @@ export interface NodeHoverDeps {
   workspace: Pick<Workspace, "trigger">;
   metadataCache: Pick<MetadataCache, "getCache">;
   settings: Pick<PluginSettings["Service"], "current">;
-  citationPopover: Pick<CitationPopover["Service"], "showWork" | "hide">;
+  citationPopover: Pick<CitationPopoverShape, "showWork" | "hide">;
   bridge: PopoverBridge;
   open: (indexedKey: string, pane: NavigationPane) => void;
 }
@@ -213,7 +213,7 @@ class NodeStand implements Disposable {
 
   constructor(
     members: GraphLeafMembers,
-    citationPopover: Pick<CitationPopover["Service"], "hide">,
+    citationPopover: Pick<CitationPopoverShape, "hide">,
     bridge: Pick<PopoverBridge, "runSync">,
   ) {
     this.bridge = bridge;

@@ -5,10 +5,11 @@ import type {
   Citation,
   CitationIndexEvent,
 } from "#obsidian/citation-index/service.ts";
+import type { CitationPopoverShape } from "#obsidian/citation-popover/service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
 import { it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Scope, Stream } from "effect";
 import type {
   MarkdownPostProcessor,
   MarkdownPostProcessorContext,
@@ -80,7 +81,7 @@ interface ReadingFakes {
   citationText: Layer.Layer<CitationText>;
   citationLookup?: Layer.PartialEffectful<CitationLookup["Service"]>;
   citekeyEditor?: Layer.PartialEffectful<CitekeyEditor["Service"]>;
-  citationPopover?: Layer.PartialEffectful<CitationPopover["Service"]>;
+  showPopover?: CitationPopoverShape["show"];
   settings: Layer.Layer<PluginSettings>;
 }
 
@@ -114,7 +115,12 @@ const openReading = Effect.fnUntraced(function* ({
           fakes.citationText,
           Layer.mock(CitationLookup, fakes.citationLookup ?? {}),
           Layer.mock(CitekeyEditor, fakes.citekeyEditor ?? {}),
-          Layer.mock(CitationPopover, fakes.citationPopover ?? {}),
+          Layer.succeed(
+            CitationPopover,
+            Option.map(Option.fromUndefinedOr(fakes.showPopover), (show) =>
+              stubService<CitationPopoverShape>("CitationPopover", { show }),
+            ),
+          ),
           fakes.settings,
         ),
       ),
@@ -347,12 +353,10 @@ const makeHarness = Effect.fnUntraced(function* ({
           opened.push([citekey, pane]);
         }).pipe(Effect.andThen(open)),
     },
-    citationPopover: {
-      show: (request) =>
-        Effect.sync(() => {
-          popoverRequests.push(request);
-        }),
-    },
+    showPopover: (request) =>
+      Effect.sync(() => {
+        popoverRequests.push(request);
+      }),
     settings: settingsFeed(overrides).layer,
   });
 

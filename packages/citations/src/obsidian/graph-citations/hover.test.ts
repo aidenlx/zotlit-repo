@@ -1,5 +1,5 @@
 import type { HoverAction } from "#core/citation-index/settings.ts";
-import type { CitationPopover } from "#obsidian/citation-popover/service.ts";
+import type { CitationPopoverShape } from "#obsidian/citation-popover/service.ts";
 import { Effect } from "effect";
 import type { HoverPopover } from "obsidian";
 import { PopoverState } from "obsidian";
@@ -85,13 +85,10 @@ function hoveredGraph(action: HoverAction) {
           }),
         ),
       },
-      citationPopover: stubService<CitationPopover["Service"]>(
-        "CitationPopover",
-        {
-          showWork: ({ targetEl }) => Effect.sync(() => show(targetEl)),
-          hide: () => Effect.void,
-        },
-      ),
+      citationPopover: stubService<CitationPopoverShape>("CitationPopover", {
+        showWork: ({ targetEl }) => Effect.sync(() => show(targetEl)),
+        hide: () => Effect.void,
+      }),
       bridge: {
         runSync: (effect) => Effect.runSync(effect),
         runAndForget: (effect) => {

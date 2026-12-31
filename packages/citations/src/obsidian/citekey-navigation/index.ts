@@ -6,6 +6,7 @@ export {
   hoverWikilinkCitation,
   isInnerLinkEvent,
   markCitationClick,
+  showCitationPopover,
   type CitationClickAffordance,
   type CitationHover,
   type CitationHoverRequest,

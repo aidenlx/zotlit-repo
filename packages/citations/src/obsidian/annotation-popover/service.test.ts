@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import type { AnnotationPopoverContentProps } from "#desktop/annotation-popover/content.tsx";
-import type { WorkHoverRequest } from "#obsidian/citation-popover/service.ts";
+import type {
+  CitationPopoverShape,
+  WorkHoverRequest,
+} from "#obsidian/citation-popover/service.ts";
 import { it } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import type { App, HoverParent } from "obsidian";
 import type { ReactNode } from "react";
 import { isValidElement } from "react";
@@ -37,7 +40,7 @@ import { AnnotationPopoverCore } from "#desktop/annotation-popover/popover.tsx";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { HoverVisits } from "#obsidian/citation-popover/visits.ts";
 
-function leadOnlyPopover(): Partial<CitationPopover["Service"]> {
+function leadOnlyPopover(): Partial<CitationPopoverShape> {
   const visits = new HoverVisits(() => ({}));
   return {
     showWork: (request) =>
@@ -160,7 +163,7 @@ const EDITED =
 
 async function layerHarness(
   stack: AsyncDisposableStack,
-  citationPopover: Partial<CitationPopover["Service"]> = leadOnlyPopover(),
+  citationPopover: Partial<CitationPopoverShape> = leadOnlyPopover(),
 ) {
   const annotation: AnnotationRecord = {
     key: "LAYER001",
@@ -216,7 +219,15 @@ async function layerHarness(
           Layer.succeed(ZoteroReads, reads),
           Layer.succeed(ZoteroPref, pref),
           Layer.succeed(ObsidianApp, stubService<App>("App", {})),
-          Layer.mock(CitationPopover, citationPopover),
+          Layer.succeed(
+            CitationPopover,
+            Option.some(
+              stubService<CitationPopoverShape>(
+                "CitationPopover",
+                citationPopover,
+              ),
+            ),
+          ),
         ),
       ),
     ),
@@ -244,7 +255,7 @@ describe("AnnotationPopover", () => {
           requests.push(request);
         }),
     });
-    const popover = runtime.runSync(AnnotationPopover);
+    const popover = Option.getOrThrow(runtime.runSync(AnnotationPopover));
     const targetEl = document.body.appendChild(document.createElement("span"));
     stack.defer(() => targetEl.remove());
 

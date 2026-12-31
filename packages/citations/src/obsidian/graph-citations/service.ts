@@ -1,7 +1,16 @@
 import type { CitationLookupObservation } from "#obsidian/citation-index/lookup-service.ts";
 import type { CitationSyntax } from "#obsidian/citation-index/scan.ts";
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
-import { Context, Effect, Exit, FiberHandle, Layer, Ref, Stream } from "effect";
+import {
+  Context,
+  Effect,
+  Exit,
+  FiberHandle,
+  Layer,
+  Option,
+  Ref,
+  Stream,
+} from "effect";
 import { around } from "monkey-around";
 import type {
   GraphOptions,
@@ -414,16 +423,16 @@ export const layerGraphCitations = Layer.effect(
       yield* fillLabels;
     });
 
-    const hoverDeps = (): NodeHoverDeps => ({
+    const hoverDeps = Option.map(citationPopover, (popover): NodeHoverDeps => ({
       workspace: triggerWorkspace,
       metadataCache: { getCache: cacheOf },
       settings,
-      citationPopover,
+      citationPopover: popover,
       bridge,
       open: (indexedKey, pane) => {
         bridge.runAndForget(citekeyEditor.openIndexedKey(indexedKey, pane));
       },
-    });
+    }));
 
     const replaceRows = (
       installation: GraphInstallation,
@@ -473,7 +482,12 @@ export const layerGraphCitations = Layer.effect(
       );
       restores.defer(() => installation.rows[Symbol.dispose]());
       restores.use(installGroupsButton(engine, nodeColors));
-      restores.use(installDisplayRows(engine, { saved }));
+      restores.use(
+        installDisplayRows(engine, {
+          saved,
+          citationPopover: Option.isSome(citationPopover),
+        }),
+      );
       restores.use(installation.graphics);
       restores.use(
         installNodeColors(
@@ -518,9 +532,10 @@ export const layerGraphCitations = Layer.effect(
       };
       restores.use(wrapNodeClick(renderer, nodeDeps));
       restores.use(wrapNodeRightClick(renderer, nodeDeps));
-      restores.use(
-        wrapNodeHover(members, hoverDeps(), () => installation.additions),
-      );
+      if (Option.isSome(hoverDeps))
+        restores.use(
+          wrapNodeHover(members, hoverDeps.value, () => installation.additions),
+        );
       restores.use(releasedOnDispose(view, () => run(uninstall(installation))));
       return installation;
     };

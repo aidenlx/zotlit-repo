@@ -2,7 +2,7 @@ import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
 import type { PlacementElement } from "./corpus.ts";
 import { EditorState } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { editorInfoField, editorLivePreviewField } from "obsidian";
 
 import { elementOf } from "./replay.ts";
@@ -61,7 +61,7 @@ export const editorWidget = Effect.fnUntraced(function* (
               citekeyEditorExtension({
                 parse: async (text) => scanNote(text).citations,
                 open: () => undefined,
-                showPopover: () => undefined,
+                showPopover: Option.none(),
                 hoverPreferences: () => hoverPreferences(defaults),
                 hoverNotePath: () => null,
                 workspace: { trigger: () => {} },

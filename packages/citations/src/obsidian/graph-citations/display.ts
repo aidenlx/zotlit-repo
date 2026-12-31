@@ -16,6 +16,7 @@ export const DISPLAY_DEFAULTS = {
 
 export interface DisplayRowsOptions {
   saved: GraphOptions | null;
+  citationPopover: boolean;
 }
 
 export function installDisplayRows(
@@ -38,14 +39,15 @@ export function installDisplayRows(
       defaultValue: DISPLAY_DEFAULTS[COLOR_CITATION_LINKS],
     }),
   );
-  rows.use(
-    installToggleRow(target, {
-      key: CITATION_POPOVER,
-      name: m.graph_option_citation_popover_name(),
-      tooltip: m.graph_option_citation_popover_desc(),
-      defaultValue: DISPLAY_DEFAULTS[CITATION_POPOVER],
-    }),
-  );
+  if (options.citationPopover)
+    rows.use(
+      installToggleRow(target, {
+        key: CITATION_POPOVER,
+        name: m.graph_option_citation_popover_name(),
+        tooltip: m.graph_option_citation_popover_desc(),
+        defaultValue: DISPLAY_DEFAULTS[CITATION_POPOVER],
+      }),
+    );
   rows.use(
     installToggleRow(target, {
       key: AUTHOR_TITLE_LABELS,

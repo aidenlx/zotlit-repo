@@ -2,7 +2,7 @@ import type { CitationLookupState } from "#obsidian/citation-index/lookup-servic
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
 import type { Extension } from "@codemirror/state";
 import { it } from "@effect/vitest";
-import { Effect, Exit, Layer, Scope, Stream } from "effect";
+import { Effect, Exit, Layer, Option, Scope, Stream } from "effect";
 import type { HoverLinkSource } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
@@ -72,8 +72,8 @@ const openExtension = Effect.fnUntraced(function* (
             changes: lookup.stream,
             invalidated: lookup.stream.pipe(Stream.map(() => undefined)),
           }),
-          Layer.mock(CitationPopover, {}),
-          Layer.mock(AnnotationPopover, {}),
+          Layer.succeed(CitationPopover, Option.none()),
+          Layer.succeed(AnnotationPopover, Option.none()),
         ),
       ),
     ),

@@ -1,6 +1,6 @@
 import type { Extension } from "@codemirror/state";
 import { Compartment } from "@codemirror/state";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 
 import { trackEditors } from "@zotlit/obsidian-kit/editor-decoration.ts";
 import {
@@ -83,8 +83,12 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
       workspace: workspaceTrigger(workspace, run),
       open: (citekey, pane) =>
         bridge.runAndForget(editor.openCitekey(citekey, pane)),
-      showPopover: (request) =>
-        bridge.runAndForget(citationPopover.show(request)),
+      showPopover: Option.map(
+        citationPopover,
+        ({ show }) =>
+          (request) =>
+            bridge.runAndForget(show(request)),
+      ),
       hoverPreferences: () => treatment.hover,
       hoverNotePath: (citekey, answer) =>
         run(editor.hoverNotePath(citekey, answer)),
@@ -94,8 +98,12 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
       citationText: (path) => run(citationText.peek(path)),
     });
     const annotationLinkHover = annotationLinkHoverExtension({
-      showAnnotation: (request) =>
-        bridge.runAndForget(annotationPopover.show(request)),
+      showAnnotation: Option.map(
+        annotationPopover,
+        ({ show }) =>
+          (request) =>
+            bridge.runAndForget(show(request)),
+      ),
       showCitations: () => treatment.annotationCitations,
       citationText: (path) => run(citationText.peek(path)),
       openItem: (indexedKey, pane) =>

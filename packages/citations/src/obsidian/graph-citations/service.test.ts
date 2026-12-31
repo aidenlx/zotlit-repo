@@ -1,8 +1,18 @@
 import type { CitationOccurrence } from "#obsidian/citation-index/scan.ts";
 import type { CitationIndexEvent } from "#obsidian/citation-index/service.ts";
+import type { CitationPopoverShape } from "#obsidian/citation-popover/service.ts";
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
 import { it } from "@effect/vitest";
-import { Context, Deferred, Effect, Exit, Layer, Scope, Stream } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { around } from "monkey-around";
 import type {
@@ -577,6 +587,7 @@ class CitationIndexStub {
 interface FixtureOptions {
   graph?: Layer.Layer<GraphBuilt>;
   presentation?: boolean;
+  popover?: boolean;
   labelDatabase?: boolean;
   labelLibraryScope?: number[];
   graphEnabled?: boolean;
@@ -692,11 +703,11 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
     (_indexedKey: string): Effect.Effect<void> => Effect.void,
   );
   const citationPopover = stubService<
-    import("#obsidian/citation-popover/service.ts").CitationPopover["Service"] & {
-      showWork: Mock<CitationPopover["Service"]["showWork"]>;
+    CitationPopoverShape & {
+      showWork: Mock<CitationPopoverShape["showWork"]>;
     }
   >("CitationPopover", {
-    showWork: vi.fn<CitationPopover["Service"]["showWork"]>(() => Effect.void),
+    showWork: vi.fn<CitationPopoverShape["showWork"]>(() => Effect.void),
     hide: vi.fn(() => Effect.void),
   });
   const readsEvents = testEvent<ZoteroReadsEvent>();
@@ -782,7 +793,12 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
           }),
           Layer.mock(CitekeyEditor, { openCitekey, openIndexedKey }),
           Layer.mock(ShowInLibrary, { show: showInLibrary }),
-          Layer.mock(CitationPopover, citationPopover),
+          Layer.succeed(
+            CitationPopover,
+            (options.popover ?? true)
+              ? Option.some(citationPopover)
+              : Option.none(),
+          ),
           settings.layer,
         ),
       ),
@@ -1248,6 +1264,33 @@ describe("GraphCitations hovers", () => {
           ),
         ).toBe(anchor);
         expect(engine.nativeHovers).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "leaves the hover to Obsidian and shows no popover row on a host with no Citation Popover",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makePresentationFixture({ popover: false });
+        const engine = fixture.addLeaf("graph");
+        yield* fixture.layoutReady;
+        const nodeId = citedWorkNodeId("typo2024");
+
+        engine.renderer.onNodeHover(
+          new MouseEvent("mouseover"),
+          nodeId,
+          "unresolved",
+        );
+
+        expect(engine.nativeHovers).toEqual([[nodeId, "unresolved"]]);
+        expect(
+          Object.keys(engine.displayOptions.optionListeners).filter((key) =>
+            key.startsWith("zotlit-"),
+          ),
+        ).toEqual([
+          "zotlit-color-citation-links",
+          "zotlit-author-title-labels",
+        ]);
       }),
   );
 

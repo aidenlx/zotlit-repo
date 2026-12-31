@@ -1,5 +1,5 @@
 import type { Extension } from "@codemirror/state";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 
 import { trackEditors } from "@zotlit/obsidian-kit/editor-decoration.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
@@ -56,8 +56,12 @@ export const layerWikilinkEditor = Layer.effectDiscard(
         citationText: (path) => run(citationText.peek(path)),
         open: (citekey, pane) =>
           bridge.runAndForget(citekeyEditor.openCitekey(citekey, pane)),
-        showPopover: (request) =>
-          bridge.runAndForget(citationPopover.show(request)),
+        showPopover: Option.map(
+          citationPopover,
+          ({ show }) =>
+            (request) =>
+              bridge.runAndForget(show(request)),
+        ),
         hoverPreferences: () => display.hover,
         popoverHover: () => display.popoverHover,
         clickIntercepted: () => display.clickIntercepted,

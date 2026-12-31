@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { CitationPopoverShape } from "#obsidian/citation-popover/service.ts";
 import type { FormattedOccurrence } from "#obsidian/citation-text/present.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
 import type {
@@ -7,7 +8,7 @@ import type {
 } from "#obsidian/citekey-navigation/index.ts";
 import type { ProfilePresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import { it } from "@effect/vitest";
-import { Effect, Exit, Layer, Scope } from "effect";
+import { Effect, Exit, Layer, Option, Scope } from "effect";
 import type {
   MarkdownPostProcessor,
   MarkdownPostProcessorContext,
@@ -158,12 +159,17 @@ const harness = Effect.fnUntraced(function* ({
                 opened.push([citekey, pane]);
               }),
           }),
-          Layer.mock(CitationPopover, {
-            show: (request) =>
-              Effect.sync(() => {
-                requests.push(request);
-              }).pipe(Effect.andThen(openPopover)),
-          }),
+          Layer.succeed(
+            CitationPopover,
+            Option.some(
+              stubService<CitationPopoverShape>("CitationPopover", {
+                show: (request) =>
+                  Effect.sync(() => {
+                    requests.push(request);
+                  }).pipe(Effect.andThen(openPopover)),
+              }),
+            ),
+          ),
         ),
       ),
     ),

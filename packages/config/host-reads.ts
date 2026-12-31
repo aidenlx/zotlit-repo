@@ -194,18 +194,6 @@ export const INERT_SERVICES: readonly InertService[] = [
     why: "NoteAttachments replaces it as an Option",
   },
   {
-    ...standIns,
-    service: "CitationPopover",
-    members: 3,
-    why: "the tag becomes an Option",
-  },
-  {
-    ...standIns,
-    service: "AnnotationPopover",
-    members: 1,
-    why: "the tag becomes an Option",
-  },
-  {
     file: "packages/annotations/src/desktop/pdf-text/cloud-sync.ts",
     service: "PdfTextSync",
     members: 5,

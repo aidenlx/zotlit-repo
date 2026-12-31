@@ -1,6 +1,7 @@
 import type { Extension } from "@codemirror/state";
 import { EditorState, StateField } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
+import { Option } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -199,7 +200,7 @@ describe("citekeyEditorExtension theme hooks", () => {
         extensions: citekeyEditorExtension({
           parse: async (text) => scanNote(text).citations,
           open: () => undefined,
-          showPopover: () => undefined,
+          showPopover: Option.none(),
           hoverPreferences: () => hover(),
           hoverNotePath: () => null,
           workspace: { trigger: () => {} },
@@ -277,7 +278,7 @@ describe("citekeyEditorExtension delegated hover", () => {
           citekeyEditorExtension(
             lookupHandlers({
               open: () => undefined,
-              showPopover: (request) => requests.push(request),
+              showPopover: Option.some((request) => requests.push(request)),
               hoverPreferences: () => preferences,
               hoverNotePath: () => notePath,
               workspace: { trigger: () => {} },
@@ -372,7 +373,7 @@ describe("citekeyEditorExtension citation widgets", () => {
           citekeyEditorExtension(
             lookupHandlers({
               open: (citekey, pane) => opened.push([citekey, pane]),
-              showPopover: (request) => requests.push(request),
+              showPopover: Option.some((request) => requests.push(request)),
               hoverPreferences: () => hover(),
               hoverNotePath: () => NOTE_PATH,
               workspace: { trigger: () => {} },
@@ -531,7 +532,7 @@ describe("citekeyEditorExtension citation widgets", () => {
           citekeyEditorExtension(
             lookupHandlers({
               open: () => undefined,
-              showPopover: () => undefined,
+              showPopover: Option.none(),
               hoverPreferences: () => hover(),
               hoverNotePath: () => NOTE_PATH,
               workspace: { trigger: () => {} },
@@ -621,7 +622,7 @@ describe("citekeyEditorExtension work for each key", () => {
     const extension = citekeyEditorExtension({
       parse: async (text) => scanNote(text).citations,
       open: () => undefined,
-      showPopover: () => undefined,
+      showPopover: Option.none(),
       hoverPreferences: () => hover(),
       hoverNotePath: () => null,
       workspace: { trigger: () => {} },

@@ -3,7 +3,7 @@ import type {
   FormattedOccurrence,
 } from "#obsidian/citation-text/present.ts";
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import type { MarkdownPostProcessorContext, MarkdownView } from "obsidian";
 import { MarkdownRenderChild } from "obsidian";
 
@@ -47,7 +47,7 @@ const CITATION_CLASS = "zt-annotation-citation";
 export interface AnnotationLinkReadingDeps {
   host: Pick<PluginHostShape, "registerMarkdownPostProcessor">;
   markdownViews: () => readonly MarkdownView[];
-  show: (request: AnnotationHoverRequest) => void;
+  show: Option.Option<(request: AnnotationHoverRequest) => void>;
   citations: (
     path: string,
   ) => Pick<Held<DocumentCitations>, "value" | "status"> | null;
@@ -104,10 +104,14 @@ export class AnnotationLinkReadingCore implements Disposable {
         this.#showCitations(links, held, sectionRange(ctx, el));
     };
     const section = this.#hold(el, ctx, rewrite);
-    for (const rendered of links) {
-      section.registerDomEvent(rendered.anchor, "mouseover", (event) => {
-        this.#hoverAt(event, rendered, ctx.sourcePath);
-      });
+    const { show } = this.#deps;
+    if (Option.isSome(show)) {
+      for (const rendered of links) {
+        section.registerDomEvent(rendered.anchor, "mouseover", (event) => {
+          const request = this.#hoverRequest(event, rendered, ctx.sourcePath);
+          if (request !== null) show.value(request);
+        });
+      }
     }
     rewrite();
   }
@@ -151,23 +155,23 @@ export class AnnotationLinkReadingCore implements Disposable {
     return section;
   }
 
-  #hoverAt(
+  #hoverRequest(
     event: MouseEvent,
     { anchor, link }: RenderedLink,
     sourcePath: string,
-  ): void {
+  ): AnnotationHoverRequest | null {
     const related = event.relatedTarget;
-    if (related instanceof Node && anchor.contains(related)) return;
+    if (related instanceof Node && anchor.contains(related)) return null;
     const hoverParent = markdownViewOf(this.#deps.markdownViews(), anchor);
-    if (hoverParent === null) return;
-    this.#deps.show({
+    if (hoverParent === null) return null;
+    return {
       event,
       hoverParent,
       targetEl: anchor,
       sourcePath,
       link,
       open: this.#deps.openItem,
-    });
+    };
   }
 }
 
@@ -227,7 +231,12 @@ export const layerAnnotationLinkReading = Layer.effectDiscard(
           new AnnotationLinkReadingCore({
             host,
             markdownViews: () => bridge.runSync(workspace.markdownViews),
-            show: (request) => bridge.runAndForget(popover.show(request)),
+            show: Option.map(
+              popover,
+              ({ show }) =>
+                (request) =>
+                  bridge.runAndForget(show(request)),
+            ),
             citations: (path) =>
               showCitations ? run(citationText.peek(path)) : null,
             openItem: (indexedKey, pane) =>
