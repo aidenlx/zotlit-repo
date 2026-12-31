@@ -19,11 +19,12 @@ first: the guest runs the pinned Zotero, and API names follow that version.
 
 1. **Contract** — run `zotero-rdp.ts --help`. Done when you know how it finds the port, how
    to write a sync and an async expression, and what its exit codes mean.
-2. **Paired Run** — reuse a running one: the Fixture database admits one Zotero, so a second
-   launch fails. Otherwise start one in the background — it keeps running after readiness
-   (prerequisites: `docs/fixture.md`, "Run a Paired Run"):
-   `pnpm fixture dev > .scratch/fixture-dev.log 2>&1 &`. It holds a Desktop Slot while it runs, so it also wraps the walk (`pnpm desktop-slot --help` gives exits 75 and 76); after exit 76, start it again once that run ends. Done when `zotero-rdp.ts 'Zotero.version'` prints a version — the
-   Fixture's Zotero, which can differ from the source checkout.
+2. **Zotero on the Fixture** — run `mise run walk start --paired`. It starts Zotero in a Run
+   Container and prints the `Paired Zotero:` command: `zotero-rdp.ts` through `docker exec`, with
+   the port filled in. Run each probe as that command. Done when it prints a version for
+   `'Zotero.version'` — the Fixture's Zotero, which can differ from the source checkout.
+   A Paired Run on the host (`pnpm fixture dev`) opens a Development Vault in the host's
+   Obsidian, so it is a host check of [/obsidian-debug](../obsidian-debug/host.md).
    For a question that needs no Fixture library (an empty library, an add-on build, another
    Zotero version, a second Zotero), start one on its own profile with
    `pnpm zotero-profile open <name>` instead; its `--help` has the add-on option, the port and
@@ -32,7 +33,7 @@ first: the guest runs the pinned Zotero, and API names follow that version.
 3. **Probe** — evaluate until the runtime answers your question. Eval can also drive the app
    (open readers, select tabs, save items) and fires the same notifiers and observers as a
    user action does.
-4. **Stop** — once the question is answered, stop a Paired Run you started. Send SIGINT to
+4. **Stop** — once the question is answered, run `mise run walk stop`. To stop a host Paired Run you started, send SIGINT to
    the whole process group of `pnpm fixture dev`, as `Ctrl-C` does:
    `kill -INT -- -<pgid>`. SIGINT to the inner `fixture.ts` process alone leaves the run and
    its Zotero up. Close a Paired Zotero that `pnpm fixture open` started with

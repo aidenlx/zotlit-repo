@@ -52,7 +52,7 @@ While the keyboard is open, `--safe-area-inset-bottom` is as high as the keyboar
 
 ## Verify
 
-Run `/obsidian-debug` for the build, reload, eval and screenshot loop, with these probes:
+Run the eval and screenshot loop of `/obsidian-debug`, with these probes:
 
 - `getComputedStyle(el)` to confirm that a token resolved, and to catch a browser default that leaked (a bare `<blockquote>` outside `.zt-root` with `marginLeft: "40px"`).
 - `getBoundingClientRect()` to compare left edges and heights across components.

@@ -52,7 +52,7 @@ Run every call in the guest, from the guest's worktree, through
 `packages/scripts/scripts/obsidian-cli.ts` (written `obsidian-cli.ts` below):
 
 ```bash
-docker exec <container> node packages/scripts/scripts/obsidian-cli.ts vault=<id> …
+docker exec <container> node packages/scripts/scripts/obsidian-cli.ts [--option …] vault=<id> [command …]
 ```
 
 Write each call as one plain command with literal values, every `--` option before `vault=<id>`:
@@ -74,7 +74,8 @@ call.
    guest is the folder `results` of `.scratch/walk/current.json`, or the held run's evidence folder:
    read the PNG there. Answer a colour question — a fade, a blend, a border — with
    `--sample`, not by eye.
-5. **Errors** — `obsidian-cli.ts vault=<id> dev:errors` / `dev:console`.
+5. **Errors** — `obsidian-cli.ts vault=<id> dev:errors`, or `dev:console` after
+   `obsidian-cli.ts vault=<id> dev:debug on`.
 
 For the whole display, OS input or windows, use `scrot`, `xdotool` or `xwininfo` in the guest.
 

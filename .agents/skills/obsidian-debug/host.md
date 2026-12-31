@@ -11,8 +11,8 @@ and for `pnpm ui-diff`.
 2. **Maintainer's yes.** Ask the maintainer for this host check: name the check, why the Run
    Container cannot show it, and how long it holds the app. Done when the maintainer says yes for
    this task.
-3. **Override.** The vault commands and `pnpm ui-diff` refuse an agent. Their refusal message names
-   the variable that allows a host check: set it for the commands of this check only.
+3. **Override.** When a vault command or `pnpm ui-diff` refuses an agent, its refusal names the
+   variable that allows a host check: set it for the commands of this check only.
 
 ## Vault setup, once per worktree
 
