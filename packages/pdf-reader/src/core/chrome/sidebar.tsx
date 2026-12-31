@@ -7,23 +7,24 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { HeaderButton } from "./native/header-button.tsx";
 import { IconButton } from "./native/icon-button.tsx";
+import { List, openListSheet } from "./sidebar/list.tsx";
 
 import { useChrome } from "#/core/chrome/model.ts";
 import { hasListIn } from "#/core/shell/list-tabs.ts";
 import { isSmall } from "#/core/shell/state.ts";
 
-type ListModule = typeof import("./sidebar/list.tsx");
+type TabsPart = typeof import("./ui/tabs.tsx");
 
-let loaded: ListModule | null = null;
+let loaded: TabsPart | null = null;
 
-function useList(open: boolean): ListModule | null {
+function useTabsPart(open: boolean): TabsPart | null {
   const [, draw] = useState(loaded);
   useEffect(() => {
     if (!open || loaded) return;
     let live = true;
-    void import("./sidebar/list.tsx").then((module) => {
-      loaded = module;
-      if (live) draw(module);
+    void import("./ui/tabs.tsx").then((part) => {
+      loaded = part;
+      if (live) draw(part);
     });
     return () => {
       live = false;
@@ -78,13 +79,13 @@ export function Sidebar(): JSX.Element | null {
   const { width } = useAtomValue(state).sidebar;
   const inPane =
     at.sidebar !== "closed" || (at.panel === "list" && !host.platform.phone);
-  const list = useList(inPane);
+  const tabs = useTabsPart(inPane);
   if (!hasListIn(kind)) return null;
   return (
     <>
       {!isSmall(at) && <ListButton />}
-      {inPane && list && <list.List />}
-      {!list && at.sidebar === "docked" && (
+      {inPane && tabs && <List IconTabs={tabs.IconTabs} />}
+      {!tabs && at.sidebar === "docked" && (
         <div
           style={{ "--zpr-sidebar-width": `${width}px` }}
           className="zpr:w-(--zpr-sidebar-width) zpr:max-w-1/2 zpr:shrink-0 zpr:border-e zpr:border-border zpr:bg-bar"
@@ -99,13 +100,16 @@ export function Browse(): JSX.Element {
   const { host, shell } = model;
   const open = useAtomValue(shell).panel === "list";
   const inSheet = open && host.platform.phone;
-  const list = useList(open);
+  const tabs = useTabsPart(open);
   const button = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (!inSheet || !list || !button.current) return;
-    const sheet = list.openListSheet(model, button.current);
+    if (!inSheet || !tabs || !button.current) return;
+    const sheet = openListSheet(model, {
+      owner: button.current,
+      IconTabs: tabs.IconTabs,
+    });
     return () => sheet[Symbol.dispose]();
-  }, [inSheet, list, model]);
+  }, [inSheet, tabs, model]);
   return (
     <IconButton
       icon="lucide-notebook-tabs"

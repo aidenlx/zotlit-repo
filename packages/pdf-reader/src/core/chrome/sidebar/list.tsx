@@ -1,5 +1,6 @@
 /** @jsxImportSource preact */
 import type { ChromeModel } from "#/core/chrome/model.ts";
+import type { IconTabs } from "#/core/chrome/ui/tabs.tsx";
 import type {
   ContentFrame,
   Offer,
@@ -11,20 +12,25 @@ import { cx } from "class-variance-authority";
 import type { JSX } from "preact";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 
-import { useUniqueId } from "@zotlit/ui/use-unique-id.ts";
+import { useUniqueId } from "@zotlit/ui";
 
 import { Contents } from "./contents.tsx";
 import { Pages } from "./pages.tsx";
 
+import { Icon } from "#/core/chrome/controls.tsx";
 import { useChrome } from "#/core/chrome/model.ts";
 import { IconButton } from "#/core/chrome/native/icon-button.tsx";
 import { usePaneSheet } from "#/core/chrome/pane-sheet.ts";
 import { openPanel } from "#/core/chrome/panel.tsx";
 import { SidebarHandle } from "#/core/chrome/ui/split-handle.tsx";
-import { IconTabs } from "#/core/chrome/ui/tabs.tsx";
 import { listTabs, openTab } from "#/core/shell/list-tabs.ts";
 
 export type ListAt = "docked" | "floating" | "sheet";
+
+interface TabStrip {
+  /** From a file that loads later, because only that file may read Base UI. */
+  readonly IconTabs: typeof IconTabs;
+}
 
 function useTabs() {
   const { host, state, contributed } = useChrome();
@@ -57,7 +63,8 @@ function Pin({ docked }: { readonly docked: boolean }): JSX.Element {
   );
 }
 
-function Head({ at }: { readonly at: ListAt }): JSX.Element {
+function Head(props: TabStrip & { readonly at: ListAt }): JSX.Element {
+  const { at, IconTabs } = props;
   const { host, actions, registry, focusListOnDraw } = useChrome();
   const { tabs, open, nameOf } = useTabs();
   return (
@@ -69,11 +76,16 @@ function Head({ at }: { readonly at: ListAt }): JSX.Element {
         tabs={tabs.map((tab) => ({
           value: tab.panel,
           name: nameOf(tab),
-          icon:
-            tab.offer?.value.icon ??
-            (tab.panel === "outline"
-              ? "lucide-list-tree"
-              : "lucide-layout-grid"),
+          icon: (
+            <Icon
+              name={
+                tab.offer?.value.icon ??
+                (tab.panel === "outline"
+                  ? "lucide-list-tree"
+                  : "lucide-layout-grid")
+              }
+            />
+          ),
         }))}
         value={open.panel}
         onValueChange={(panel) => actions.set({ sidebar: { panel } })}
@@ -185,7 +197,7 @@ const LOOK: Record<ListAt, string> = {
 };
 
 /** One element for all places, so that a change of place keeps the content mounted. */
-export function List(): JSX.Element {
+export function List({ IconTabs }: TabStrip): JSX.Element {
   const { host, kind, shell, state, actions } = useChrome();
   const { sidebar } = useAtomValue(shell);
   const { width } = useAtomValue(state).sidebar;
@@ -232,10 +244,10 @@ export function List(): JSX.Element {
           className="zpr:shrink-0 zpr:cursor-grab zpr:touch-none"
         >
           <div className="zpr:mx-auto zpr:mt-1.5 zpr:h-1 zpr:w-9 zpr:rounded-full zpr:bg-border" />
-          <Head at={at} />
+          <Head at={at} IconTabs={IconTabs} />
         </div>
       ) : (
-        <Head at={at} />
+        <Head at={at} IconTabs={IconTabs} />
       )}
       <Body at={at} />
       {at !== "sheet" && kind === "view" && (
@@ -260,7 +272,7 @@ export function List(): JSX.Element {
 
 export function openListSheet(
   model: ChromeModel,
-  owner: HTMLElement,
+  { owner, IconTabs }: TabStrip & { readonly owner: HTMLElement },
 ): Disposable {
   return openPanel(
     model,
@@ -274,6 +286,6 @@ export function openListSheet(
         </div>
       ),
     },
-    { head: <Head at="sheet" /> },
+    { head: <Head at="sheet" IconTabs={IconTabs} /> },
   );
 }

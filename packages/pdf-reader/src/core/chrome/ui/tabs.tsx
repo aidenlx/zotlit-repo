@@ -1,14 +1,12 @@
-import { Tabs } from "@base-ui/react/tabs";
 /** @jsxImportSource preact */
+import { Tabs } from "@base-ui/react/tabs";
 import type { JSX } from "preact";
 import { useEffect, useRef } from "preact/hooks";
-
-import { Icon } from "#/core/chrome/controls.tsx";
 
 export function IconTabs<T extends string>(props: {
   readonly tabs: readonly {
     readonly value: T;
-    readonly icon: string;
+    readonly icon: JSX.Element;
     readonly name: string;
   }[];
   readonly value: T;
@@ -46,7 +44,7 @@ export function IconTabs<T extends string>(props: {
             aria-label={tab.name}
             className="zpr:flex zpr:h-8 zpr:min-w-8 zpr:items-center zpr:justify-center zpr:gap-1.5 zpr:rounded-icon zpr:px-2 zpr:text-icon zpr:hover:bg-hover zpr:hover:text-icon-hover zpr:focus-visible:outline-2 zpr:focus-visible:outline-accent zpr:data-active:min-w-0 zpr:data-active:bg-active zpr:data-active:text-foreground zpr:finger:h-11 zpr:finger:min-w-11"
           >
-            <Icon name={tab.icon} />
+            {tab.icon}
             {tab.value === value && (
               <span className="zpr:truncate zpr:text-sm">{tab.name}</span>
             )}

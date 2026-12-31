@@ -195,11 +195,10 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
   const sourceOf = (file: TFile): WatchedSource =>
     vaultSource(options.app, file, options.rangeProbe ?? file.path);
   const loadMounts = async (): Promise<ReaderMounts> => {
-    const [{ mountExtensible }, { obsidianHost }, { addListButtonPlace }] =
+    const [{ mountExtensible }, { addListButtonPlace, obsidianHost }] =
       await Promise.all([
         import("#/core/reader.ts"),
         import("#/obsidian/host.ts"),
-        import("#/obsidian/list-button-place.ts"),
       ]);
     return {
       mount: (request) => {
