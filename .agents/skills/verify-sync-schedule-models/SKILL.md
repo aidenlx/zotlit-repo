@@ -56,9 +56,9 @@ The runner prints the tool that it uses (`STATECHART_ENGINE=tlc` for TLC). On Gi
 Replay the shortest path against the code, one action at a time. `schedule.test.ts` drives `runSyncSchedule` with `TestClock`, a held sync and stream signals; `library-stream.test.ts` drives the session with a fake socket. Reproduce a path there with a test that you do not commit: `pnpm --filter @zotlit/plugin-services exec vitest run src/obsidian/library-source`.
 
 - A step that cannot happen in the code means the model is wrong. Fix the model from the code and say what was wrong.
-- When every step can happen, the code has a defect. Report the path in the code's words and the harm in one sentence. Change product code only when the user asks.
-  - A defect in a change under review: report it to the author, and keep the model edit out of `next` until the change is fixed. A broken bound rule is the report; there is no new bound to find.
-  - A defect in code that is on `next`: keep the model edit, add a constant whose code value keeps the defect, and record a code defect row that checks only the broken rule and a `-fixed` row that sets the proposed fix. Move the broken rule out of the design row, so that the design row still checks every other rule on the code. After the fix, follow Fixed defects in promises.md.
+- When every step can happen, the code has a defect. Report the path and the harm in the code's words, and run it on the product with normal inputs and timing. When it occurs, follow "Fix, then merge" of the workspace map. Otherwise record an observation row.
+  - A defect in a change under review: keep the model edit out of `next` until its fix. A broken bound rule needs no new bound.
+  - A defect in `next`: keep the model edit, add a constant whose code value keeps the defect, and record a code defect row that checks only the broken rule and a `-fixed` row that sets the proposed fix. Move the broken rule out of the design row, so that the design row still checks every other rule on the code. After the fix, follow Fixed defects in promises.md.
 
 A config that expects `breaks` and now holds has lost its ability to fail: find what made the rule unreachable before you change the Expected column.
 

@@ -61,8 +61,8 @@ Read each run folder with the pstack `/statechart` skill: it gives each broken r
 Replay the shortest path of the run against the code, one action at a time. Tests replay Tokens paths, and their titles name the config (`core/state.test.ts`, `core/account.test.ts`, `core/account-failures.test.ts`, `core/transport.test.ts`). No test names a PluginAttempt config: `core/sign-in-attempt.test.ts` and `core/account-failures.test.ts` test the same steps by their plain names.
 
 - A step that cannot happen in the code means the model is wrong. Fix the model from the code and say what was wrong.
-- When every step can happen, the code has a defect. Report the path in the code's words and the harm in one sentence. Change product code only when the user asks.
-- For a defect, keep the model edit that describes the code, and keep the Expected column at the promise (`holds`), so the check stays red until the code is fixed. Change the row to `accepted residual` only when the maintainer accepts the defect, and write the reason in the row.
+- When every step can happen, the code has a defect. Report the path in the code's words and the harm in one sentence, and run the path on the product with normal inputs and timing. When it occurs, follow "Fix, then merge" of the workspace map.
+- For a defect, keep the model edit that describes the code, and keep the Expected column at the promise (`holds`), so the check stays red until the code is fixed. When only held timing or an injected fault reaches the path, change the row to `accepted residual` and write that reason in it. A fix that changes a promise to the user is a call for the maintainer.
 
 A config that expects `breaks` and now holds has lost its ability to fail: find what made the rule unreachable before you change the Expected column.
 

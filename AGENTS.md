@@ -21,36 +21,23 @@ For code or data of another repository, add a package to `packages/scripts/upstr
 
 Run commands from the repository root.
 
-- **Iterate.** Make **focused runs**: the test files of the changed code, each with the Vitest config of its package, and `pnpm lint:files <paths>` for types and lint. Use `pnpm exec turbo run <task> --filter=<package>` for package builds so prerequisite generators run. Before the push, run `pnpm verify --local`, the checks with no tests.
-- **Verify.** CI gives each head its full run: `pnpm verify` checks the changed packages and dependents, generated artifacts, formatting, types, tests, and the built bundles. Run it yourself when the user asks for it. `pnpm quality:fix` applies lint and formatting fixes.
+- **Iterate.** Run a test file with the Vitest config of its package, and `pnpm lint:files <paths>` for types and lint. Use `pnpm exec turbo run <task> --filter=<package>` for package builds so prerequisite generators run. Before the push, run `pnpm verify --local`, the checks with no tests.
+- **Verify.** CI gives each head its full run: `pnpm verify` checks the changed packages and dependents, generated artifacts, formatting, types, tests, and the built bundles. `pnpm quality:fix` applies lint and formatting fixes.
 - **Release.** Follow [Releasing](CONTRIBUTING.md#releasing).
 
 ### Testing
 
 Prove behavior below the UI in the package that owns it. A test does not repeat what the declarative UI already states: its text, style or layout. Test a choice of a view (which message, which control) through the typed value of the function or store below the view ([UI testing](policies/ui-testing.md)).
 
-A journey proves that a user can complete one full workflow of a feature. It asserts the outcome of the task (the data that it writes, the state that it reaches, the navigation), not what each control shows or does. Give each workflow one journey, and extend an existing one when it covers that workflow. When a change updates a user workflow, edit or create its journey and run only that journey with a focused Run Container run ([Edit a journey](packages/e2e/AGENTS.md#edit-a-journey)). Run the full suite yourself for a shared start-up or lifecycle change, or when the user asks for it.
+A journey proves that a user can complete one full workflow of a feature. It asserts the outcome of the task (the data that it writes, the state that it reaches, the navigation), not what each control shows or does. Give each workflow one journey, and extend an existing one when it covers that workflow. When a change updates a user workflow, edit or create its journey and run only that journey with a focused Run Container run ([Edit a journey](packages/e2e/AGENTS.md#edit-a-journey)).
 
 - `pnpm test:linux` runs on this Mac the Linux tests that CI runs. Use it to reproduce a Linux-only CI failure.
 - Before you run `pnpm mutate`, read the [risk and expected behavior](policies/tautological-tests.md).
 
-## Speculative failures
+## Rules that review holds
 
-Spend complexity on failures that happen. When only a constructed test can trigger a failure (an injected fault, a crafted input, a simulated server or a timing that the test holds), tell the maintainer the concrete failure, how likely it is, and what the guard, retry, lock or check costs in complexity. Build it once the maintainer agrees to that finding. A guard of this kind that is already in code you touch stays in place: report its location, failure, likelihood and cost, and the maintainer decides. Keep the scope of the task to what was asked.
-
-## Rules and what enforces them
-
-Add a rule when its mistake happens the second time, with the strongest thing that can enforce it. Delete it when the mistake cannot happen any more.
-
-| Rule                                                                                                                                                 | What enforces it                                                                                                                                 |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Support only the current version of what is not released, such as ZotLit Reader or a stored format: change it in place, with one version in the code | `pnpm lint:format-versions` for a version number that is raised too early, and review for the rest                                               |
-| Block a merge only on a finding that occurs in real use                                                                                              | The merge gate of ZotLit Home                                                                                                                    |
-| Import a value of a workspace package from the narrowest public entry that exports it                                                                | `zotlit-imports/narrowest-entry`                                                                                                                 |
-| Show or hide an element that Obsidian renders with `el.toggle(visible)`, `el.show()` or `el.hide()`, not the HTML `hidden` attribute                 | `zotlit-css/no-hidden-attribute`                                                                                                                 |
-| Give an element or a scroll box its room at the lower edge of a phone from the variables of `covered-bottom.css`, already less the keyboard          | `zotlit-css/no-raw-inset` in code and `pnpm lint:styles` in CSS                                                                                  |
-| Make and start each Zotero profile, also in a scratch harness, with `pnpm zotero-profile` or `packages/scripts/lib/zotero-profile.ts`                | `launchZotero` prepares each profile that it starts, `zotlit-owners/zotero-profile` in lint, and `paired-zotero-profile.e2e.ts` on a real Zotero |
-| Read the bytes of a vault file through `openVaultFile` or `vaultFileRanges` of `@zotlit/obsidian-kit/obsidian-vault-file.ts`                         | `zotlit-owners/vault-file-bytes`                                                                                                                 |
+- Support only the current version of what is not released, such as ZotLit Reader or a stored format: change it in place, with one version in the code.
+- In a scratch harness, make and start each Zotero profile with `pnpm zotero-profile` or `packages/scripts/lib/zotero-profile.ts`.
 
 ## Target users
 
@@ -74,7 +61,7 @@ Remove a finished worktree with plain `wt remove <branch>`. When wt refuses, it 
 
 `next` is the default branch, and `stable` is the live line. The plan or kickoff names the base of each pull request.
 
-- **Base `next`:** squash-merge, with pstack's Autopilot-full playbook. A Release PR merges the same way.
+- **Base `next`:** merge as "Merge a pull request" of the workspace map (`zotlit-home/WORKSPACE.md`) says. A Release PR merges the same way.
 - **Base `stable`:** run Autopilot-stack; the maintainer approves and merges. Port each commit of `stable` to `next`: `pnpm promote --help` tells how. Only a promotion of `next` into `stable` uses a merge commit.
 
 For what a push to each branch builds or publishes, read [Releasing](CONTRIBUTING.md#releasing).
@@ -82,8 +69,6 @@ For what a push to each branch builds or publishes, read [Releasing](CONTRIBUTIN
 A PR that changes an interaction has a section "试用", written by the owner: what is new, where to find it, how to try it, and what to expect. The maintainer tries it after the merge; the merge does not wait.
 
 The `site` check compares a product PR with the site in `zotlit-site`. A `zotlit-site` branch with the same name as the PR branch is the pair of the PR. For a pair that reads a name that the PR adds, publish the data of the PR branch first: `node packages/scripts/scripts/pack-site-data.ts --help`. A push to the pair does not start the check. Run the check again after the Preview build of the pair.
-
-A deploy is an action that reaches users: a merge into `stable`, the approval of a plugin release in the environment `release`, or a cloud production deploy. Each is the maintainer's own action. CI updates beta.zotlit.com after a merge into `next`; that is integration, not a deploy.
 
 ## Effect
 
