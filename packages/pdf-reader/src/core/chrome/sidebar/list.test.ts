@@ -56,6 +56,7 @@ it.skipIf(!testElectron)(
       focus: "scroller",
       pageIndex: 0,
     });
+    expect(wide.edgeMovedPointsByPane).toBeLessThan(2);
     expect(wide.cornerButton).toBe(true);
   },
   150_000,

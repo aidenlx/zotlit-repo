@@ -12,6 +12,7 @@ import {
   mountFixture,
   stateWhere,
   testEngine,
+  topEdge,
   until,
   within,
 } from "#test/reader.ts";
@@ -55,6 +56,7 @@ export interface ListReport {
     readonly unpinned: Seen;
     readonly scaleToBeforeOpen: number;
     readonly overAfterPress: Seen & { readonly pageIndex: number };
+    readonly edgeMovedPointsByPane: number;
     readonly cornerButton: boolean;
   };
   readonly searchBeforeFindWords: {
@@ -301,6 +303,18 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
     stateWhere(reader, ({ pageIndex }) => pageIndex === 0),
   );
   const overAfterPress = { ...seen(reader), pageIndex: 0 };
+
+  await reader.navigate({ pageIndex: 3 });
+  await within("settled at page 4", reader.settled());
+  const edge = topEdge(reader, 3);
+  mounted.element.style.width = "800px";
+  await within(
+    "the fit to a narrower pane",
+    stateWhere(reader, (state) => state.scale < scale * 0.8),
+  );
+  await within("settled in the narrower pane", reader.settled());
+  const edgeMovedPointsByPane = Math.abs(topEdge(reader, 3) - edge);
+
   header.style.display = "none";
   mounted.element.style.width = "1090px";
   const corner = await shownPart(reader.root, "list-button");
@@ -323,6 +337,7 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
     unpinned,
     scaleToBeforeOpen,
     overAfterPress,
+    edgeMovedPointsByPane,
     cornerButton: corner.isConnected,
   };
 }
