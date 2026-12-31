@@ -247,7 +247,10 @@ const repoLayer = defineConfig({
     {
       ...shippedCode,
       jsPlugins: [jsPlugin("oxlint-plugin-owners.ts")],
-      rules: { "zotlit-owners/vault-file-bytes": "error" },
+      rules: {
+        "zotlit-owners/vault-file-bytes": "error",
+        "zotlit-owners/capacitor-bridge": "error",
+      },
     },
     {
       files: ["**/*.{ts,tsx,mts,js,mjs,cjs}"],

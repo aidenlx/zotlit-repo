@@ -2,15 +2,15 @@ import { Effect, Layer, Predicate } from "effect";
 import type { HttpClientRequest } from "effect/http";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 
+import { transportError } from "@zotlit/obsidian-kit/http-client.ts";
 import { bytesOfBase64 } from "@zotlit/plugin-kernel/worker/embedded-text.ts";
 import {
   sentHeaders,
   webResponse,
 } from "@zotlit/plugin-kernel/worker/web-response.ts";
 
-import { requestUrlHttpClient, transportError } from "./http-client.ts";
-import type { AppPage, NativeHttp, NativeHttpAnswer } from "./platform.ts";
-import { Platform } from "./platform.ts";
+import type { NativeHttpAnswer } from "./capacitor.ts";
+import { capacitorPlugins } from "./capacitor.ts";
 
 export const SILENCE_LIMIT_MS = 60_000;
 
@@ -54,14 +54,15 @@ const isRefusedHead = (error: HttpClientError.HttpClientError) =>
  * cancel: an interruption ends the wait, and the time limit ends a silent transfer.
  * It follows each redirect, as `requestUrl` does, and reads no `redirect` of a caller.
  */
-function capacitorHttpClient(native: NativeHttp): HttpClient.HttpClient {
-  return HttpClient.make(
+export const layerPhoneHttpClient = Layer.succeed(
+  HttpClient.HttpClient,
+  HttpClient.make(
     Effect.fnUntraced(function* (request, url) {
       const data = yield* textOf(request);
       const send = (method: string, headers: Record<string, string>) =>
         Effect.tryPromise({
           try: async () => {
-            const answer = await native.request({
+            const answer = await capacitorPlugins().CapacitorHttp.request({
               url: url.href,
               method,
               headers,
@@ -92,11 +93,5 @@ function capacitorHttpClient(native: NativeHttp): HttpClient.HttpClient {
         ),
       );
     }),
-  );
-}
-
-export const layerPhoneHttpClient: Layer.Layer<HttpClient.HttpClient> =
-  Layer.sync(HttpClient.HttpClient, () => {
-    const native = Platform.nativeHttp(window as AppPage);
-    return native ? capacitorHttpClient(native) : requestUrlHttpClient();
-  });
+  ),
+);

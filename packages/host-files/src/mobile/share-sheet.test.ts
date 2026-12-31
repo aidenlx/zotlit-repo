@@ -3,8 +3,8 @@ import { Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { afterEach, vi } from "vitest";
 
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
+import type { NativeFilesystem } from "@zotlit/obsidian-mobile/capacitor.ts";
 
-import type { CapacitorFilesystem } from "./share-sheet.ts";
 import { layerShareSheet } from "./share-sheet.ts";
 
 import { HostFiles } from "#obsidian/service.ts";
@@ -16,7 +16,7 @@ afterEach(() => {
 function iphoneWithSettingsOpen(cache: Map<string, Uint8Array> = new Map()) {
   const shared: string[] = [];
   let settingsOpen = true;
-  const native: CapacitorFilesystem = {
+  const native: NativeFilesystem = {
     writeFile: async ({ path, data }) => {
       cache.set(path, new Uint8Array(Buffer.from(data, "base64")));
     },

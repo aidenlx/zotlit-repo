@@ -1,4 +1,4 @@
-import type { NativeHttpAnswer, NativeHttpRequest } from "#platform.ts";
+import type { NativeHttpAnswer, NativeHttpRequest } from "#capacitor.ts";
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -10,12 +10,11 @@ const URL = "https://example.com/file";
 
 type Answers = (request: NativeHttpRequest) => Promise<NativeHttpAnswer>;
 
-const phone = (request: Answers, isPluginAvailable = () => true) =>
+const phone = (request: Answers) =>
   Layer.unwrap(
     Effect.acquireRelease(
       Effect.sync(() => {
         vi.stubGlobal("Capacitor", {
-          isPluginAvailable,
           Plugins: { CapacitorHttp: { request } },
         });
       }),
@@ -31,17 +30,6 @@ const answering = (answer: Partial<NativeHttpAnswer>) =>
 const JSON_TYPE = { "Content-Type": "application/json; charset=utf-8" };
 
 describe("layerPhoneHttpClient", () => {
-  it.effect("sends through requestUrl when the app has no CapacitorHttp", () =>
-    Effect.gen(function* () {
-      const request = answering({});
-      const error = yield* Effect.flip(HttpClient.get(URL)).pipe(
-        Effect.provide(phone(request, () => false)),
-      );
-      expect(request).not.toHaveBeenCalled();
-      expect(String(error.reason.cause)).toContain("requestUrl");
-    }),
-  );
-
   it.effect.each<[string, Partial<NativeHttpAnswer>, string]>([
     [
       "JSON that the plugin parsed",

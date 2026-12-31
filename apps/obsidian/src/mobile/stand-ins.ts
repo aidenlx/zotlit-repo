@@ -28,11 +28,11 @@ import {
 } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { TemplateWorkbenchLauncher } from "@zotlit/notes/obsidian/template/workbench-launcher.ts";
-import { layerPhoneHttpClient } from "@zotlit/obsidian-kit/http-client-phone.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { layerVaultFileSystem } from "@zotlit/obsidian-kit/vault-file-system.ts";
+import { layerPhoneHttpClient } from "@zotlit/obsidian-mobile/http-client-phone.ts";
 import {
   layerZoteroHttp,
   ZoteroHttp,

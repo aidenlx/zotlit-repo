@@ -1,0 +1,38 @@
+{
+  "name": "@zotlit/obsidian-mobile",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The helpers of the ZotLit plugins that need Obsidian Mobile: the bridge of Capacitor, and the HTTP client over it",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "imports": {
+    "#*": "./src/*"
+  },
+  "exports": {
+    "./*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "lint": "oxlint",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zotlit/obsidian-kit": "workspace:*",
+    "@zotlit/plugin-kernel": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@types/node-24": "catalog:",
+    "@zotlit/config": "workspace:*",
+    "obsidian": "catalog:",
+    "oxlint": "catalog:",
+    "tsrs": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "zotlit": {
+    "layer": "mobile"
+  }
+}

@@ -562,6 +562,9 @@ importers:
       '@zotlit/obsidian-kit':
         specifier: workspace:*
         version: link:../../packages/obsidian-kit
+      '@zotlit/obsidian-mobile':
+        specifier: workspace:*
+        version: link:../../packages/obsidian-mobile
       '@zotlit/pdf-outline':
         specifier: workspace:*
         version: link:../../packages/pdf-outline
@@ -1822,6 +1825,9 @@ importers:
       '@zotlit/obsidian-kit':
         specifier: workspace:*
         version: link:../obsidian-kit
+      '@zotlit/obsidian-mobile':
+        specifier: workspace:*
+        version: link:../obsidian-mobile
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -2362,6 +2368,46 @@ importers:
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
+
+  packages/obsidian-mobile:
+    dependencies:
+      '@zotlit/obsidian-kit':
+        specifier: workspace:*
+        version: link:../obsidian-kit
+      '@zotlit/plugin-kernel':
+        specifier: workspace:*
+        version: link:../plugin-kernel
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.1.2)(happy-dom@20.14.6)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.1.2
+      '@types/node-24':
+        specifier: 'catalog:'
+        version: '@types/node@24.13.3'
+      '@zotlit/config':
+        specifier: workspace:*
+        version: link:../config
+      obsidian:
+        specifier: 'catalog:'
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+      oxlint:
+        specifier: 'catalog:'
+        version: 1.98.0
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.1.2)(happy-dom@20.14.6)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/page-store:
     dependencies:
