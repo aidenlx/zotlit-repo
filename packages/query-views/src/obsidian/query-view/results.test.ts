@@ -101,6 +101,7 @@ describe("formulaIssuesOf", () => {
           groups: [],
           truncated: false,
           ranked: false,
+          skipped: [],
           warnings: [],
           search: null,
           citations: null,
@@ -138,6 +139,7 @@ describe("a failed result snapshot", () => {
     groups: [],
     truncated: false,
     ranked: false,
+    skipped: [],
     warnings: [
       { code: "never-true", message: "colorName == 1 is never true." },
     ],
