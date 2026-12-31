@@ -79,7 +79,6 @@ type OutsideEvent =
         | "mark-goes"
         | "link-arrives"
         | "message-ends"
-        /** An extension went, or took back what it gave. These never wait. */
         | "tool-goes"
         | "card-goes"
         | "message-goes"
