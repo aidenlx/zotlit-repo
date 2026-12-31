@@ -376,10 +376,10 @@ const tapMark = async (key: string) => {
 };
 
 /** On a phone a notice is a native view that takes the touches, also after its `.notice` element is gone. */
-const noticeLeaves = (action: string) =>
-  waitForDevice(() => nativeElement(action), {
+const noticeLeaves = (words: string) =>
+  waitForDevice(() => nativeElement(words), {
     ready: (notice) => notice === undefined,
-    what: `the notice with "${action}" to leave the screen`,
+    what: `the notice with "${words}" to leave the screen`,
   });
 const wordOnScreen = (name: string, line: string, word: string) =>
   inObsidian(
@@ -1336,6 +1336,9 @@ describe("Open an attachment on Android", () => {
       "downloaded",
       "Download full PDF to download the PDF and mark its row as downloaded",
     );
+    const onDevice = m.keep_notice_done({ count: 1 });
+    await noticeShows(onDevice, "the notice that the download ended");
+    await noticeLeaves(onDevice);
     expect(await rowMenu(TO_KEEP.item)).toEqual([download, keep]);
     await chooseInMenu(keep.title);
     await markBecomes(
@@ -1384,6 +1387,7 @@ describe("Open an attachment on Android", () => {
       "the notice that the PDF stays while its tab is open",
     );
     await capture("keep-remove-open");
+    await noticeLeaves(m.keep_notice_remove_open());
     await inObsidian(
       ({ app }, { type, name }) => {
         for (const leaf of app.workspace.getLeavesOfType(type))
