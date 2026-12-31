@@ -144,9 +144,7 @@ Take the first that fits:
 2. **Base UI, for behavior that Obsidian lacks:** tabs, a segmented control,
    and arrow keys that move the focus in a tool bar. The skin draws it in
    `src/core/chrome/ui/`. That file alone comes with `import()` when the user
-   opens its surface, as `src/core/chrome/display.tsx` does, and it imports
-   nothing of `effect`: Rolldown can drop the start code of an `effect` module
-   that an `import()` reaches.
+   opens its surface, as `src/core/chrome/display.tsx` does.
 3. **A part of our own for the rest:** the split handle, the wedge size
    slider, the progress line, a row of color swatches, the drag of the tool
    bar to an edge, a row with swipe actions.
@@ -175,7 +173,8 @@ lists. The rule does not see a constant with no `zpr:` class, or a class that
 Obsidian's own PDF view has too while it adapts to the theme. Review holds the
 rest. `oxlint.config.ts` refuses `@base-ui/react` outside
 `src/core/chrome/ui/`, and the build of the Reader fails when
-`src/core/reader.ts` reaches it through static imports.
+`src/core/reader.ts` reaches it through static imports, or when an `import()` in
+`src/core/` loads `effect`.
 
 ## Colors
 
