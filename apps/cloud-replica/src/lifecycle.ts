@@ -82,7 +82,7 @@ export interface Step<Waiter> {
 }
 
 export const STOPPED =
-  "The sync stopped before it finished. Call sync again: it continues from the last write.";
+  "The sync stopped before it finished. Call sync again: it downloads what the copy does not have yet.";
 
 export const OUTDATED = {
   state: "outdated",
@@ -93,7 +93,7 @@ export const OUTDATED = {
 
 export const noProgress = (ms: number) => {
   const minutes = Math.ceil(ms / 60_000);
-  return `The sync stopped: in ${minutes} ${minutes === 1 ? "minute" : "minutes"}, Zotero answered no request with data and the sync did not move. Call sync again later: it continues from the last write.` as const;
+  return `The sync stopped: in ${minutes} ${minutes === 1 ? "minute" : "minutes"}, Zotero answered no request with data and the sync did not move. Call sync again later: it downloads what the copy does not have yet.` as const;
 };
 
 export const COPY_LOST =

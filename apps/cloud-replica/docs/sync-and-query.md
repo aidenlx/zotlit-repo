@@ -16,7 +16,7 @@ A sync runs in slices, one alarm each, so that no alarm passes the wall time and
 
 - A slice did work when Zotero answered with data, a row was read or written, or the progress changed. After `SLICES.slicesWithoutProgress` slices with no work, the object asks the source to stop, and the sync ends `failed`.
 - The source refuses that stop while it applies a download or builds the search index. The slices then continue, and after two times that count the object stops itself.
-- The API key is in memory only, so a stop of the object (a CPU, memory or storage limit, a deploy, `ctx.abort()`) ends the sync `failed`. The next `sync` call continues from the last write: the last slice, or the last held commit that passed `HELD_LIMIT_BYTES`.
+- The API key is in memory only, so a stop of the object (a CPU, memory or storage limit, a deploy, `ctx.abort()`) ends the sync `failed`. After a stop in a first sync or a rebuild, the next `sync` call continues from the last write: the last slice, or the last held commit that passed `HELD_LIMIT_BYTES`. After a stop in an update of a finished copy, it downloads each change since that copy again, because `runPass` of `@zotlit/web-library` clears the inbox at its start.
 
 ## The confirm of a write
 

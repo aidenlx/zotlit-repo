@@ -21,7 +21,7 @@ import { expectNoCopy } from "#__fixtures__/no-copy.ts";
 
 const CASE = "small@2#1/scattered-edits";
 const STOPPED =
-  "The sync stopped before it finished. Call sync again: it continues from the last write.";
+  "The sync stopped before it finished. Call sync again: it downloads what the copy does not have yet.";
 
 const READS: readonly [method: string, command: string, args: CliArguments][] =
   [
