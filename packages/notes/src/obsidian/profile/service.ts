@@ -181,6 +181,7 @@ export type PreparedProfileImport = {
         version: string;
         literatureNotes: number;
         importedNotes: number;
+        keptFolders: readonly string[];
       };
     }
 );
@@ -932,10 +933,17 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     const id = parsed.manifest.id;
     const held = yield* importTarget(id);
     const includeMatch = options.includeMatch !== false;
+    const heldSource = held ? yield* getSource(id) : undefined;
+    const heldManifest =
+      heldSource === undefined
+        ? undefined
+        : (yield* attempt(() =>
+            new TemplateFacade().parseLiteratureNoteTemplate(heldSource),
+          )).manifest;
+    const sent = options.stripFolders ? undefined : parsed.manifest;
     const metadata = {
-      ...(options.stripFolders
-        ? { folder: undefined, importFolder: undefined }
-        : {}),
+      folder: sent?.folder ?? heldManifest?.folder,
+      importFolder: sent?.importFolder ?? heldManifest?.importFolder,
       ...(options.folder !== undefined
         ? { folder: options.folder ?? undefined }
         : {}),
@@ -976,7 +984,6 @@ const makeProfileEngine = Effect.fnUntraced(function* (
         ),
       ),
     };
-    const heldSource = held ? yield* getSource(id) : undefined;
     let decision:
       | Pick<
           Extract<
@@ -990,20 +997,23 @@ const makeProfileEngine = Effect.fnUntraced(function* (
       | {
           kind: "fresh";
         } = { kind: "fresh" };
-    if (held) {
+    if (held && heldManifest) {
       yield* noteIndex.whenIndexed;
       const notes = yield* noteIndex.getNotesByProfile(id);
-      const heldManifest = (yield* attempt(() =>
-        new TemplateFacade().parseLiteratureNoteTemplate(heldSource!),
-      )).manifest;
+      const keptFolders = new Set(
+        (["folder", "importFolder"] as const).flatMap((key) => {
+          const own = heldManifest[key];
+          return own !== undefined && own === manifest[key] ? [own] : [];
+        }),
+      );
       decision = {
         kind: "replace",
         held: {
           label: held.label,
-          // oxlint-disable-next-line obsidianmd/no-manifest-version -- the version of the Profile
           version: heldManifest.version,
           literatureNotes: notes.literatureNotes.length,
           importedNotes: notes.importedNotes.length,
+          keptFolders: [...keptFolders],
         },
       };
     }

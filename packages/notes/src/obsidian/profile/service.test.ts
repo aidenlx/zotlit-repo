@@ -580,6 +580,67 @@ describe("Profile", () => {
       }),
   );
 
+  it.effect.each([
+    {
+      carried: "no folders",
+      incoming: "",
+      folder: "Reading",
+      importFolder: "Imported",
+      keptFolders: ["Reading", "Imported"],
+    },
+    {
+      carried: "both folders",
+      incoming: "folder: Sender\nimportFolder: Sender notes",
+      folder: "Sender",
+      importFolder: "Sender notes",
+      keptFolders: [],
+    },
+    {
+      carried: "one folder",
+      incoming: "folder: Sender",
+      folder: "Sender",
+      importFolder: "Imported",
+      keptFolders: ["Imported"],
+    },
+  ])(
+    "replaces a Profile that has its own folders with a file that carries $carried",
+    ({ incoming, folder, importFolder, keptFolders }) =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const f = yield* Effect.acquireDisposable(
+          Effect.promise(() =>
+            harness(
+              {
+                "templates/zotlit-profile.books.md": document(
+                  BOOKS,
+                  "folder: Reading\nimportFolder: Imported",
+                ),
+              },
+              undefined,
+              context,
+            ),
+          ),
+        );
+        const plan = yield* f.profileService.prepareImport(
+          document(BOOKS, incoming).replace("1.0.0", "2.0.0"),
+        );
+        expect(plan).toMatchObject({ kind: "replace", held: { keptFolders } });
+        const pending = yield* Effect.forkChild(plan.import(), {
+          startImmediately: true,
+        });
+        yield* TestClock.adjust(500);
+        yield* Fiber.join(pending);
+        const replaced = f.profile.bridge.runSync(
+          f.profile.resolveProfile(BOOKS),
+        );
+        expect(replaced?.bindings).toMatchObject({
+          "note.literature-folder": folder,
+          "note.import-folder": importFolder,
+        });
+        expect(f.vault.contents.get(plan.path)).toContain("version: 2.0.0");
+      }),
+  );
+
   it.effect(
     "preserves included folders, supports clearing a folder, and refuses reserved or excluded IDs",
     () =>
