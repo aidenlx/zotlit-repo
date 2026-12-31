@@ -34,6 +34,7 @@ it.skipIf(!testElectron)(
     expect(wide.opened.at).toBe("docked");
     expect(wide.narrower).toBe(true);
     expect(wide.lineMoved).toBeLessThan(3);
+    expect(wide.tabByArrow).toBe("outline");
     expect(wide.rows).toEqual(ROWS);
     expect(wide.folded).toEqual(["Introduction", "Methods", "Résultats"]);
     expect(wide.unfoldedByKey).toEqual(ROWS);
@@ -123,6 +124,7 @@ it.skipIf(!testElectron)(
     const { phone } = await trial();
     expect(phone).toEqual({
       opened: true,
+      tabByArrow: "outline",
       pageIndex: 2,
       open: false,
       focus: "browse",

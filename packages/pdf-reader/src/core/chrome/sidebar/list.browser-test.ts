@@ -44,6 +44,7 @@ export interface ListReport {
     readonly narrower: boolean;
     /** How far the line under the eye moved, in points of the PDF. */
     readonly lineMoved: number;
+    readonly tabByArrow: string | null;
     readonly rows: readonly string[];
     readonly folded: readonly string[];
     readonly unfoldedByKey: readonly string[];
@@ -91,6 +92,7 @@ export interface ListReport {
   };
   readonly phone: {
     readonly opened: boolean;
+    readonly tabByArrow: string | null;
     readonly pageIndex: number;
     readonly open: boolean;
     readonly focus: string | null;
@@ -126,6 +128,17 @@ const row = ({ root }: PdfReader, title: string) =>
   partsIn(root, "outline-item").find((element) =>
     element.textContent.includes(title),
   )!;
+
+/** The tab that the right arrow opens from the first one. */
+async function tabByArrow(root: ParentNode): Promise<string | null> {
+  const openTab = () =>
+    partsIn(root, "tab").find(({ dataset }) => dataset.active === "");
+  const first = openTab()!;
+  first.focus();
+  press(first, "ArrowRight");
+  await until("another tab", () => openTab() !== first);
+  return document.activeElement === openTab() ? openTab()!.dataset.tab! : null;
+}
 
 const press = (target: HTMLElement, key: string) =>
   target.dispatchEvent(
@@ -215,10 +228,7 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
   const [pageAfter, lineAfter] = lineUnderTheEye(reader);
   const beside = reader.state.get().scale;
 
-  const contents = partsIn(reader.root, "tab").find(
-    ({ dataset }) => dataset.tab === "outline",
-  )!;
-  contents.click();
+  const tab = await tabByArrow(reader.root);
   await shownPart(reader.root, "outline-item");
   const rows = titles(reader);
   row(reader, "Methods")
@@ -296,6 +306,7 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
     narrower: beside < scale,
     lineMoved:
       pageBefore === pageAfter ? Math.abs(lineAfter - lineBefore) : Infinity,
+    tabByArrow: tab,
     rows,
     folded,
     unfoldedByKey,
@@ -513,6 +524,9 @@ async function phone(engine: PdfEngine): Promise<ListReport["phone"]> {
   browse.click();
   const opened = await shownPart(document, "thumbnail");
   const inHost = !reader.root.contains(opened);
+  const tab = await tabByArrow(document);
+  reader.set({ sidebar: { panel: "thumbnails" } });
+  await shownPart(document, "thumbnail");
   const third = partsIn(document, "thumbnail")[2]!;
   third.focus();
   third.click();
@@ -524,7 +538,13 @@ async function phone(engine: PdfEngine): Promise<ListReport["phone"]> {
     "page 3",
     stateWhere(reader, (state) => state.pageIndex === 2),
   );
-  return { opened: inHost, pageIndex, open: sidebar.open, focus: focusIn() };
+  return {
+    opened: inHost,
+    tabByArrow: tab,
+    pageIndex,
+    open: sidebar.open,
+    focus: focusIn(),
+  };
 }
 
 export async function run(): Promise<ListReport> {
