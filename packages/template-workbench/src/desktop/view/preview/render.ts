@@ -539,7 +539,7 @@ const renderPreviewProfileEffect = Effect.fn(
     const { prepared } = composed;
     const properties: TemplateRenderResult["properties"][number][] = [];
     if (prepared.kind === "document")
-      properties.push(...previewPropertyRows(prepared.fields));
+      properties.push(...structuredClone(previewPropertyRows(prepared.fields)));
     if (composed.outcome === "refused")
       for (const error of composed.evaluation.errors)
         diagnostics.push(
@@ -558,13 +558,6 @@ const renderPreviewProfileEffect = Effect.fn(
           position: index + 1,
         });
     });
-    const created =
-      composed.outcome === "composed"
-        ? composed.body
-        : document.renderForCreate(updating ? buildContext() : context);
-    const managed = document.renderForUpdate(
-      updating ? context : buildContext(),
-    );
     const existing = sample
       ? null
       : ((yield* (yield* NoteIndex).getNotesByItemKey(indexedKey))[0] ?? null);
@@ -574,25 +567,33 @@ const renderPreviewProfileEffect = Effect.fn(
       : null;
     const original = updating && file ? yield* readLiveText(file) : null;
     let frontmatter: Record<string, unknown>;
-    let body: string;
     let frontmatterBlock: string;
     if (composed.outcome === "composed") {
-      ({ frontmatter, body, frontmatterBlock } = composed);
+      ({ frontmatter, frontmatterBlock } = composed);
     } else {
-      ({ frontmatter, body } = previewBaseline(
-        original,
-        created,
-        updating ? managed : null,
-      ));
-      applyComposedFrontmatter(composeDeps, frontmatter, {
+      const written = previewBaseline(original, "", null).frontmatter;
+      applyComposedFrontmatter(composeDeps, written, {
         context,
         itemKey: indexedKey,
         profile,
         prepared,
         onConflict,
       });
-      frontmatterBlock = stringifyYaml(frontmatter);
+      frontmatterBlock = stringifyYaml(written);
+      frontmatter = structuredClone(written);
     }
+    const created =
+      composed.outcome === "composed"
+        ? composed.body
+        : document.renderForCreate(updating ? buildContext() : context);
+    const managed = document.renderForUpdate(
+      updating ? context : buildContext(),
+    );
+    const { body } = previewBaseline(
+      original,
+      created,
+      updating ? managed : null,
+    );
     let annotation: string | null = null;
     let annotationCitation: string | null = null;
     const selectedAnnotation = request.annotation;
