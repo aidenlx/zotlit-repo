@@ -29,6 +29,7 @@ import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { failureWithHelp } from "@zotlit/obsidian-kit/failure-notice.ts";
+import { keepFocusAboveKeyboard } from "@zotlit/obsidian-kit/sheet-host.ts";
 import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -333,6 +334,8 @@ export function useChildren(view: QueryView) {
   return { children, toggle };
 }
 
+export const EXPANDER_ROW = lazyClasses(() => cn("zt:tablet:relative"));
+
 export function Expander({
   record,
   open,
@@ -350,7 +353,7 @@ export function Expander({
       open={open}
       onOpenChange={onToggle}
       size="xs"
-      className="zt:shrink-0"
+      className="zt:shrink-0 zt:tablet:after:absolute zt:tablet:after:start-(--zt-indent,0px) zt:tablet:after:top-0 zt:tablet:after:h-full zt:tablet:after:w-(--touch-size-m) zt:tablet:after:max-w-full zt:tablet:after:content-['']"
       aria-label={
         open ? m.query_view_table_collapse() : m.query_view_table_expand()
       }
@@ -491,7 +494,7 @@ const DEFAULT_WIDTH = lazyClasses(() => ({
 }));
 const LINE = lazyClasses(() => cn("zt:block zt:w-0 zt:min-w-full zt:truncate"));
 const VAULT = lazyClasses(() => cn("zt:relative zt:p-0 zt:overflow-visible"));
-const SPANNING = lazyClasses(() => cn(CELL(), CLIP()));
+const SPANNING = lazyClasses(() => cn(CELL(), CLIP(), EXPANDER_ROW()));
 const ROW = lazyClasses(() => cn("zt:hover:bg-(--table-row-background-hover)"));
 const HEADER = lazyClasses(() =>
   cn(
@@ -667,6 +670,10 @@ export function TableLayout({ view }: { view: QueryView }) {
   );
   const columns = useMemo(() => properties?.visible ?? [], [properties]);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  useLayoutEffect(
+    () => (scroller ? keepFocusAboveKeyboard(scroller) : undefined),
+    [scroller],
+  );
   const sizes = useQueryViewState(view, (s) => s.saved?.columnSize);
   const vaultVersion = useVaultVersion(literatureNotes);
   const visible = useMemo(() => {
@@ -819,7 +826,7 @@ function ItemRow({
         data-query-table-row="item"
         data-query-key={record.key}
       >
-        <td className={GUTTER()}>
+        <td className={cn(GUTTER(), EXPANDER_ROW())}>
           <Expander
             record={record}
             open={expanded.has(id(record))}

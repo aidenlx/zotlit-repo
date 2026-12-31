@@ -3,24 +3,23 @@ import type {
   QueryFileDataset,
 } from "#core/query-view/query-file.ts";
 import type { DefaultColumnWidth } from "#core/query-view/table-columns.ts";
-import { Menu } from "obsidian";
+import { Menu, displayTooltip } from "obsidian";
 import type { CSSProperties, DragEvent, MouseEvent, PointerEvent } from "react";
 import { useEffect, useRef } from "react";
 
 import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { useIsPhone } from "@zotlit/obsidian-kit/phone-store.ts";
+import { menuAfterStillDrag } from "@zotlit/obsidian-kit/menu.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { pointerDrag } from "@zotlit/obsidian-kit/pointer-drag.ts";
+import { tapTooltip } from "@zotlit/obsidian-kit/tap-tooltip.ts";
+import { TOUCH_MARK } from "@zotlit/obsidian-kit/touch.ts";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { ColumnMenuAction } from "./column-menu.ts";
-import {
-  columnHeaderGestures,
-  columnMenuEdit,
-  columnMenuEntries,
-} from "./column-menu.ts";
+import { columnMenuEdit, columnMenuEntries } from "./column-menu.ts";
 import type { ColumnPropertyHandle } from "./column-property-popover.tsx";
 import { ColumnPropertyPopover } from "./column-property-popover.tsx";
 import { rankedOf, shownView, useQueryViewState } from "./model.ts";
@@ -125,6 +124,10 @@ const ENTRY: Record<ColumnMenuAction, { title: () => string; icon: string }> = {
     title: m.query_view_table_move_column_right,
     icon: "lucide-arrow-right",
   },
+  resize: {
+    title: m.query_view_table_resize_column,
+    icon: "lucide-move-horizontal",
+  },
   "reset-width": {
     title: m.query_view_table_reset_column_width,
     icon: "lucide-rotate-ccw",
@@ -151,16 +154,33 @@ const ENTRY: Record<ColumnMenuAction, { title: () => string; icon: string }> = {
   },
 };
 
+/** WebKit on iOS sends the click of a drag some time after `pointerup`, so the wait ends at the next press. */
 function swallowClick(win: Window): void {
-  const swallow = (click: globalThis.MouseEvent) => {
-    click.preventDefault();
-    click.stopPropagation();
-  };
-  win.addEventListener("click", swallow, { capture: true, once: true });
-  // oxlint-disable-next-line zotlit-obsidian/no-timer-yield -- drops the listener once, after the click that ends the drag; not a loop.
-  win.setTimeout(
-    () => win.removeEventListener("click", swallow, { capture: true }),
-    0,
+  const ended = new AbortController();
+  const options = { capture: true, signal: ended.signal };
+  win.addEventListener(
+    "click",
+    (click) => {
+      click.preventDefault();
+      click.stopPropagation();
+      ended.abort();
+    },
+    options,
+  );
+  for (const next of ["pointerdown", "keydown"] as const)
+    win.addEventListener(next, () => ended.abort(), options);
+}
+
+function markResizer(th: HTMLElement): void {
+  const handle = th.querySelector<HTMLElement>("[data-query-column-resizer]");
+  if (!handle) return;
+  handle.scrollIntoView({ block: "nearest", inline: "nearest" });
+  handle.classList.add("is-active");
+  displayTooltip(handle, m.query_view_table_resize_column_touch());
+  handle.win.addEventListener(
+    "pointerdown",
+    () => handle.classList.remove("is-active"),
+    { capture: true, once: true },
   );
 }
 
@@ -395,6 +415,7 @@ export function TableHeader({
       count: columns.length,
       rtl,
       sized: sizes?.[path] !== undefined,
+      touch: Platform.isMobile,
       can: view.can,
       sortable: sortable(path),
       sort: shown?.sort ?? [],
@@ -410,6 +431,9 @@ export function TableHeader({
         case "edit-property":
         case "edit-formula":
           editor.current?.open(th, path);
+          return;
+        case "resize":
+          markResizer(th);
           return;
         default: {
           const edit = columnMenuEdit({
@@ -468,7 +492,6 @@ export function TableHeader({
         )}
       </th>
       {columns.map((property, at) => {
-        const gestures = columnHeaderGestures(Platform.isMobile);
         const width = sizes?.[property.path];
         const icon = propertyIcon(dataset, property, (name) =>
           literatureNotes.propertyType(name),
@@ -517,17 +540,20 @@ export function TableHeader({
             }
             draggable={editable || undefined}
             onDragStart={
-              editable ? (event) => moveColumn(event, property.path) : undefined
+              editable
+                ? (event) => {
+                    menuAfterStillDrag(event.nativeEvent);
+                    moveColumn(event, property.path);
+                  }
+                : undefined
             }
             {...(editable && {
               onClick: (event: MouseEvent<HTMLElement>) =>
-                gestures.click === "menu"
+                Platform.isMobile
                   ? columnMenu(event, property.path)
                   : toggleSort(event, property.path),
-              ...(gestures.contextMenu === "menu" && {
-                onContextMenu: (event: MouseEvent<HTMLElement>) =>
-                  columnMenu(event, property.path),
-              }),
+              onContextMenu: (event: MouseEvent<HTMLElement>) =>
+                columnMenu(event, property.path),
             })}
           >
             {property.issue === null ? (
@@ -558,7 +584,12 @@ export function TableHeader({
                 className={cn(label, "zt:text-(--text-error)")}
                 {...tooltipAttrs(property.issue)}
               >
-                <Icon name="alert-triangle" size="xs" className="zt:shrink-0" />
+                <span
+                  className={cn("zt:flex zt:shrink-0", TOUCH_MARK())}
+                  {...tapTooltip(property.issue)}
+                >
+                  <Icon name="alert-triangle" size="xs" />
+                </span>
                 {name}
               </span>
             )}
@@ -632,5 +663,7 @@ const RESIZING = "zt-is-resizing-column";
 const RESIZER = lazyClasses(() =>
   cn(
     "zt:absolute zt:-end-px zt:inset-y-0 zt:z-(--layer-cover) zt:w-2 zt:cursor-col-resize zt:touch-none zt:after:absolute zt:after:inset-y-1 zt:after:end-px zt:after:w-0.5 zt:after:rounded-full zt:hover:after:bg-(--interactive-accent) zt:[&.is-active]:after:inset-y-0 zt:[&.is-active]:after:bg-(--interactive-accent)",
+    // The header cell clips the part of the handle beyond its own edge, so the tap area grows into the column.
+    "zt:tablet:before:absolute zt:tablet:before:inset-y-0 zt:tablet:before:-start-3.5 zt:tablet:before:end-0 zt:tablet:before:content-[''] zt:tablet:[&.is-active]:before:-start-9",
   ),
 );

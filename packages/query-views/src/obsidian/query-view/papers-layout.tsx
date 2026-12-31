@@ -31,6 +31,7 @@ import {
 } from "./record-rows.tsx";
 import type { ChildState, TableRecord } from "./table-layout.tsx";
 import {
+  EXPANDER_ROW,
   Expander,
   LOADING_TEXT,
   ReaderLink,
@@ -350,7 +351,10 @@ function PaperRow({
       <div
         {...row}
         {...(gestures && { role: "group", "aria-labelledby": titleId })}
-        className="zt:flex zt:items-start zt:gap-1.5 zt:rounded-sm zt:px-1 zt:py-1.5 zt:outline-hidden zt:hover:bg-(--background-modifier-hover) zt:focus-visible:shadow-focus-inset zt:data-revealed:animate-row-flash zt:data-selected:bg-(--nav-item-background-selected)"
+        className={cn(
+          EXPANDER_ROW(),
+          "zt:flex zt:items-start zt:gap-1.5 zt:rounded-sm zt:px-1 zt:py-1.5 zt:outline-hidden zt:hover:bg-(--background-modifier-hover) zt:focus-visible:shadow-focus-inset zt:data-revealed:animate-row-flash zt:data-selected:bg-(--nav-item-background-selected)",
+        )}
       >
         <FirstLine className="zt:text-sm">
           <Expander
@@ -458,6 +462,7 @@ function PaperRow({
 
 const CHILD_ROW = lazyClasses(() =>
   cn(
+    EXPANDER_ROW(),
     "zt:flex zt:min-w-0 zt:items-center zt:gap-1.5 zt:rounded-sm zt:py-0.5 zt:ps-(--zt-indent) zt:pe-1 zt:text-xs zt:hover:bg-(--background-modifier-hover)",
   ),
 );

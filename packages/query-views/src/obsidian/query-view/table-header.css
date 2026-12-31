@@ -1,3 +1,10 @@
+.is-tablet .zt-table-scroller {
+  --bases-table-row-height: var(--zt-table-row-height);
+}
+.is-tablet .zt-table-scroller [data-query-create-note] {
+  min-height: calc(var(--bases-table-row-height) - var(--border-width));
+}
+
 .zt-column-drop-line.table-drag-target {
   z-index: var(--layer-cover);
 }

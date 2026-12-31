@@ -6,6 +6,7 @@ import { GhostButton } from "@zotlit/obsidian-kit/components/ghost-button.tsx";
 import { PinnedPopover } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
 import type { PinnedPopoverHandle } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
 import {
@@ -259,7 +260,7 @@ export function ResultsMenu({
   const popup = useRef<HTMLDivElement>(null);
   const close = () => handle.current?.hide();
   useLayoutEffect(() => {
-    if (open)
+    if (open && !Platform.isMobile)
       popup.current
         ?.querySelector<HTMLInputElement>("[data-query-limit]")
         ?.focus();
@@ -290,7 +291,7 @@ export function ResultsMenu({
         data-query-results-popup=""
         onOpenChange={setOpen}
         variant="chooser-menu"
-        className="zt:flex zt:max-h-[min(--spacing(120),calc(100vh_-_--spacing(2)))] zt:max-w-80 zt:min-w-60 zt:flex-col"
+        className="zt:flex zt:max-h-(--zt-popover-max-height) zt:max-w-80 zt:min-w-60 zt:flex-col"
       >
         {open && <ResultsPanel view={view} find={find} close={close} />}
       </PinnedPopover>

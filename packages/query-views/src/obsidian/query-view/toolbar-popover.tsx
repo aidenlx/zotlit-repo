@@ -5,11 +5,13 @@ import type {
   ReactNode,
   Ref,
 } from "react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { PinnedPopover } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
 import type { PinnedPopoverHandle } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
+import { keepFocusAboveKeyboard } from "@zotlit/obsidian-kit/sheet-host.ts";
+import { tapTooltip } from "@zotlit/obsidian-kit/tap-tooltip.ts";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 
 import { ToolbarButton } from "./toolbar-button.tsx";
@@ -43,6 +45,10 @@ export function ToolbarPopover({
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const popover = useRef<PinnedPopoverHandle>(null);
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (open && body.current) return keepFocusAboveKeyboard(body.current);
+  }, [open]);
   return (
     <>
       <ToolbarButton
@@ -54,7 +60,11 @@ export function ToolbarPopover({
         open={open}
         {...(off === undefined
           ? { onClick: () => popover.current?.toggle(), "aria-expanded": open }
-          : { "aria-disabled": true, ...tooltipAttrs(off) })}
+          : {
+              "aria-disabled": true,
+              ...tooltipAttrs(off),
+              ...tapTooltip(off),
+            })}
         data-query-toolbar={hook}
         className="zt:aria-disabled:cursor-default zt:aria-disabled:opacity-50 zt:aria-disabled:hover:bg-transparent zt:aria-disabled:hover:text-muted-foreground"
       />
@@ -69,11 +79,14 @@ export function ToolbarPopover({
         }}
         variant="menu"
         className={cn(
-          "zt:flex zt:max-h-[min(--spacing(120),calc(100vh_-_--spacing(2)))] zt:max-w-[min(--spacing(110),100vw)] zt:min-w-55 zt:flex-col",
+          "zt:flex zt:max-h-(--zt-popover-max-height) zt:max-w-[min(--spacing(110),100vw)] zt:min-w-55 zt:flex-col",
           className,
         )}
       >
-        <div className="zt-query-popover-body zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:overflow-auto">
+        <div
+          ref={body}
+          className="zt-query-popover-body zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:overflow-auto"
+        >
           {children}
         </div>
       </PinnedPopover>
@@ -115,7 +128,7 @@ export function PopoverHeader({
 const rowClass = lazyClasses(() =>
   cn(
     // oxlint-disable-next-line zotlit-css/native-control-layout -- a PopoverAction is a row of a Bases-style popover menu, and its whole look comes from these utilities, as an Obsidian menu item's does.
-    "zt:flex zt:w-full zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:[corner-shape:var(--corner-shape)] zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-start zt:text-sm zt:text-foreground zt:hover:bg-muted",
+    "zt:flex zt:w-full zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:[corner-shape:var(--corner-shape)] zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-start zt:text-sm zt:text-foreground zt:hover:bg-muted zt:tablet:min-h-(--zt-popover-row-height)",
   ),
 );
 

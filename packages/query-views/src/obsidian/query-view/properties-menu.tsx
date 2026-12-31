@@ -17,6 +17,8 @@ import {
 } from "@zotlit/obsidian-kit/components/chooser.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { registerKeymap } from "@zotlit/obsidian-kit/disposables.ts";
+import { tapTooltip } from "@zotlit/obsidian-kit/tap-tooltip.ts";
+import { TOUCH_MARK } from "@zotlit/obsidian-kit/touch.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { composing } from "@zotlit/ui/ime.ts";
@@ -120,7 +122,7 @@ export function PropertiesMenu({ view }: { view: QueryView }) {
         <ToolbarButtonContent icon="list" label={m.query_view_properties()} />
       </Chooser.Trigger>
       <Chooser.Popup
-        className="zt:[max-height:min(--spacing(120),calc(100vh_-_--spacing(2)))] zt:min-w-60"
+        className="zt:[max-height:var(--zt-popover-max-height)] zt:min-w-60"
         data-query-properties-popup=""
       >
         <PropertiesPanel view={view} />
@@ -412,10 +414,12 @@ function TypeIcon({
       className={cn(
         "zt:flex zt:shrink-0 zt:text-(--icon-color)",
         grab && "zt:cursor-grab zt:active:cursor-grabbing",
-        issue !== null && "zt:text-(--text-error)",
+        issue !== null && cn("zt:text-(--text-error)", TOUCH_MARK()),
       )}
       data-query-formula-issue={issue ?? undefined}
-      {...(issue === null ? {} : tooltipAttrs(issue))}
+      {...(issue === null
+        ? {}
+        : { ...tooltipAttrs(issue), ...tapTooltip(issue) })}
     >
       <RowIcon name={icon} />
     </span>

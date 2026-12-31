@@ -57,7 +57,7 @@ function ViewSwitch({ view }: { view: QueryView }) {
       <ViewMenuTrigger view={view} />
       <Chooser.Popup
         handle={popup}
-        className="zt:[max-height:min(--spacing(120),calc(100vh_-_--spacing(2)))]"
+        className="zt:[max-height:var(--zt-popover-max-height)]"
         data-query-view-list=""
       >
         <Chooser.Input

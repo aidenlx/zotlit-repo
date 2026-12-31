@@ -1,7 +1,15 @@
-import type { DragEvent, HTMLAttributes, KeyboardEvent } from "react";
+import { Menu } from "obsidian";
+import type {
+  DragEvent,
+  HTMLAttributes,
+  KeyboardEvent,
+  MouseEvent,
+} from "react";
 import { useState } from "react";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -11,6 +19,40 @@ export function moved<T>(list: readonly T[], from: number, to: number): T[] {
   if (entry === undefined) return next;
   next.splice(Math.max(0, Math.min(to, next.length)), 0, entry);
   return next;
+}
+
+export interface ReorderSteps {
+  readonly up: number | null;
+  readonly down: number | null;
+}
+
+export function reorderSteps(index: number, count: number): ReorderSteps {
+  return {
+    up: index > 0 ? index - 1 : null,
+    down: index < count - 1 ? index + 1 : null,
+  };
+}
+
+function showReorderMenu(
+  handle: HTMLElement,
+  { up, down }: ReorderSteps,
+  onMove: (to: number) => void,
+): void {
+  const menu = new Menu();
+  for (const [to, title, icon] of [
+    [up, m.query_view_move_up(), "lucide-arrow-up"],
+    [down, m.query_view_move_down(), "lucide-arrow-down"],
+  ] as const)
+    menu.addItem((item) =>
+      item
+        .setTitle(title)
+        .setIcon(icon)
+        .setDisabled(to === null)
+        .onClick(() => {
+          if (to !== null) onMove(to);
+        }),
+    );
+  showMenuAtButton(menu, handle);
 }
 
 const DRAG_TYPE = "application/x-zotlit-query-row";
@@ -47,11 +89,24 @@ export function useReorder(
       draggable: true,
       role: "button" as const,
       tabIndex: 0,
-      "aria-label": m.query_view_drag_to_reorder(),
+      "aria-label": Platform.isMobile
+        ? m.query_view_reorder()
+        : m.query_view_drag_to_reorder(),
       "data-reorder-handle": "",
       className: cn(
-        "zt:flex zt:shrink-0 zt:items-center zt:self-center zt:rounded-sm zt:cursor-grab zt:text-(--text-faint) zt:hover:text-muted-foreground zt:active:cursor-grabbing zt:focus-visible:shadow-focus zt:focus-visible:outline-none",
+        "zt:flex zt:shrink-0 zt:items-center zt:self-center zt:rounded-sm zt:cursor-grab zt:text-(--text-faint) zt:hover:text-muted-foreground zt:active:cursor-grabbing zt:focus-visible:shadow-focus zt:focus-visible:outline-none zt:tablet:min-h-(--touch-size-m) zt:tablet:min-w-(--touch-size-xs) zt:tablet:justify-center",
       ),
+      ...(Platform.isMobile && {
+        onClick: (event: MouseEvent<HTMLElement>) => {
+          // The handle of a group stands in the label of its checkbox.
+          event.preventDefault();
+          showReorderMenu(
+            event.currentTarget,
+            reorderSteps(index, count),
+            (to) => onMove(index, to),
+          );
+        },
+      }),
       onDragStart: (event: DragEvent) => {
         event.dataTransfer?.setData(DRAG_TYPE, String(index));
         if (event.dataTransfer != null)
@@ -64,10 +119,14 @@ export function useReorder(
       },
       onKeyDown: (event: KeyboardEvent) => {
         if (!event.altKey) return;
-        const step =
-          event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-        const to = index + step;
-        if (step === 0 || to < 0 || to >= count) return;
+        const { up, down } = reorderSteps(index, count);
+        const to =
+          event.key === "ArrowUp"
+            ? up
+            : event.key === "ArrowDown"
+              ? down
+              : null;
+        if (to === null) return;
         event.preventDefault();
         onMove(index, to);
       },

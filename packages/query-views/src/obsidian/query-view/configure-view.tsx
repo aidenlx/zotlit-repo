@@ -11,6 +11,7 @@ import {
 } from "@zotlit/obsidian-kit/components/obsidian/dropdown.tsx";
 import { Slider } from "@zotlit/obsidian-kit/components/obsidian/slider.tsx";
 import { Toggle } from "@zotlit/obsidian-kit/components/obsidian/toggle.tsx";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -30,6 +31,7 @@ import { VIEW_NAME_RESERVED, viewNameIssue } from "./view-edits.ts";
 import type { QueryView } from "./view.tsx";
 
 import { QUERY_FILE_DATASETS } from "#core/query-view/query-file.ts";
+import { reorderSteps } from "#obsidian/query-view/reorder.tsx";
 
 function issueText(issue: ViewNameIssue): string {
   switch (issue) {
@@ -58,6 +60,7 @@ export function viewActions({
 }): ChooserPageMenuItem[] {
   const file = view.state.getState().file;
   if (!file || index < 0) return [];
+  const { up, down } = reorderSteps(index, file.views.length);
   return [
     {
       title: m.query_view_default_view(),
@@ -66,6 +69,28 @@ export function viewActions({
       hook: "default",
       onSelect: () => view.document.moveView(index, 0),
     },
+    ...(Platform.isMobile
+      ? [
+          {
+            title: m.query_view_move_up(),
+            icon: "arrow-up",
+            disabled: up === null,
+            hook: "move-up",
+            onSelect: () => {
+              if (up !== null) view.document.moveView(index, up);
+            },
+          },
+          {
+            title: m.query_view_move_down(),
+            icon: "arrow-down",
+            disabled: down === null,
+            hook: "move-down",
+            onSelect: () => {
+              if (down !== null) view.document.moveView(index, down);
+            },
+          },
+        ]
+      : []),
     {
       title: m.query_view_duplicate_view(),
       icon: "files",
