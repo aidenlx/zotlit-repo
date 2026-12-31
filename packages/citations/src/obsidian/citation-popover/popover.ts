@@ -8,6 +8,7 @@ import { SingletonHoverPopover } from "@zotlit/obsidian-kit/singleton-hover-popo
 
 import type { Point } from "./safe-polygon.ts";
 import { SafePolygon } from "./safe-polygon.ts";
+import { linesOf, nearestLine } from "./target-line.ts";
 import "./style.css";
 
 export const CITATION_POPOVER_WAIT_TIME = 300;
@@ -29,11 +30,14 @@ export class CitationHoverPopover extends SingletonHoverPopover {
   #root: Root | null;
   readonly #polygon: SafePolygon;
   readonly #waiting = new Set<(release: PointerRelease) => void>();
+  #pointer: Point;
+  #line: number | null = null;
   #approached = false;
   #rest = 0;
 
   constructor(parent: HoverParent, targetEl: HTMLElement, pointer: Point) {
     super(parent, targetEl, CITATION_POPOVER_WAIT_TIME);
+    this.#pointer = pointer;
     this.#polygon = new SafePolygon(pointer);
     this.hoverEl.classList.add("zt-citation-popover");
     this.hoverEl.dataset.citationPopover = "";
@@ -65,8 +69,8 @@ export class CitationHoverPopover extends SingletonHoverPopover {
   #followPointer(win: Window): void {
     const capture = { capture: true };
     const track = (event: PointerEvent) => {
-      if (event.pointerType === "mouse")
-        this.#track(win, { x: event.clientX, y: event.clientY });
+      this.#pointer = { x: event.clientX, y: event.clientY };
+      if (event.pointerType === "mouse") this.#track(win, this.#pointer);
     };
     // Chromium sends the events of one move in this order: `pointerover`,
     // `mouseleave`, `mouseover`, `pointermove`, `mousemove`.
@@ -122,15 +126,24 @@ export class CitationHoverPopover extends SingletonHoverPopover {
 
   override retarget(target: HTMLElement): void {
     this.staticPos = null;
+    if (target !== this.targetEl) this.#line = null;
     super.retarget(target);
     if (this.hoverEl.isConnected) this.position();
   }
 
   override position(): void {
     super.position();
+    this.#moveToLine();
     const { style, dataset } = this.hoverEl;
     const placement = citationPopoverPlacement(style);
     if (placement) dataset.citationPopoverPlacement = placement;
     else delete dataset.citationPopoverPlacement;
+  }
+
+  #moveToLine(): void {
+    const lines = linesOf(this.targetEl?.getClientRects() ?? []);
+    this.#line ??= nearestLine(lines, this.#pointer);
+    const line = lines[this.#line];
+    if (line && lines.length > 1) this.popover.reposition(line);
   }
 }
