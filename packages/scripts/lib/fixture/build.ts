@@ -23,6 +23,7 @@ import { holdsZotLit } from "./layout.ts";
 import { BETTER_BIBTEX_PREFS } from "./paired-zotero.ts";
 import {
   assertSchemaVersions,
+  writeFirstStart,
   writePristineDatabase,
   writePristineStyles,
 } from "./pristine.ts";
@@ -272,6 +273,7 @@ export async function buildFixture(
   await rm(layout.root, { recursive: true, force: true });
   await mkdir(layout.dataDir, { recursive: true });
   await writeDatabase(layout, data, options);
+  await writeFirstStart(layout.dataDir);
   await writePristineStyles(layout.dataDir);
   await copyPinnedFiles(INSTALLED_STYLES, join(layout.dataDir, "styles"));
   const demo = holdsDemoPapers(vaultCase.id);

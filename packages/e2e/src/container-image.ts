@@ -11,6 +11,14 @@ interface ImageVersions {
   betterBibtex: string;
 }
 
+const IMAGE_FILES = [
+  "Dockerfile",
+  "entry.sh",
+  "zotero-first-start.ts",
+  "../../scripts/lib/zotero-profile.ts",
+  "../../scripts/lib/errno.ts",
+];
+
 export function runImageTag(context: string, versions: ImageVersions): string {
   const inputs = [
     versions.platform,
@@ -18,8 +26,7 @@ export function runImageTag(context: string, versions: ImageVersions): string {
     versions.obsidian,
     versions.zotero,
     versions.betterBibtex,
-    readFileSync(join(context, "Dockerfile"), "utf8"),
-    readFileSync(join(context, "entry.sh"), "utf8"),
+    ...IMAGE_FILES.map((file) => readFileSync(join(context, file), "utf8")),
   ];
   const hash = createHash("sha256")
     .update(JSON.stringify(inputs))

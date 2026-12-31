@@ -77,6 +77,16 @@ RUN set -eu; \
     echo "$BETTER_BIBTEX_SHA256  /opt/better-bibtex.xpi" | sha256sum -c -
 ENV BETTER_BIBTEX_XPI=/opt/better-bibtex.xpi
 
+# Keep the translators that the first start of Zotero and Better BibTeX installs. The Fixture copies them.
+ENV ZOTERO_FIRST_START=/opt/zotero-first-start
+COPY --from=scripts lib/zotero-profile.ts lib/errno.ts /opt/zotlit/scripts/lib/
+COPY zotero-first-start.ts /opt/zotlit/
+RUN mkdir -p /opt/zotlit/node_modules/@zotlit \
+    && echo '{ "type": "module", "imports": { "#errno": "./lib/errno.ts" }, "exports": { "./zotero-profile": "./lib/zotero-profile.ts" } }' > /opt/zotlit/scripts/package.json \
+    && ln -s /opt/zotlit/scripts /opt/zotlit/node_modules/@zotlit/scripts \
+    && node /opt/zotlit/zotero-first-start.ts \
+    && rm -rf /tmp/*
+
 ARG PNPM_VERSION
 RUN --mount=type=cache,target=/root/.npm npm install --global "pnpm@${PNPM_VERSION}"
 RUN install -d -o node -g node -m 0775 /workspace /workspace/worktree /pnpm-store /turbo-cache
@@ -86,6 +96,7 @@ WORKDIR /workspace/worktree
 # HOME is new in each container. On the store volume, pnpm keeps the registry metadata (76 MB) that its release-age check reads.
 ENV HOME=/tmp/run-home \
     pnpm_config_cache_dir=/pnpm-store/cache \
+    NODE_COMPILE_CACHE=/pnpm-store/node-compile-cache \
     XDG_RUNTIME_DIR=/tmp/run-runtime \
     XDG_CONFIG_HOME=/tmp/run-home/.config \
     DISPLAY=:99 \

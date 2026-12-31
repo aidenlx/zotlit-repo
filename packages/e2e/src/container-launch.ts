@@ -141,6 +141,8 @@ export function ensureImage({
         `BETTER_BIBTEX_URL=${betterBibtex.downloadUrl}`,
         "--build-arg",
         `BETTER_BIBTEX_SHA256=${betterBibtex.sha256}`,
+        "--build-context",
+        `scripts=${resolve(context, "../../scripts")}`,
         context,
       ],
       { stdio: "inherit" },

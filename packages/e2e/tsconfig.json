@@ -17,6 +17,6 @@
     "allowImportingTsExtensions": true,
     "jsx": "react-jsx"
   },
-  "include": ["./src/**/*.ts", "./fixtures/**/*.ts"],
+  "include": ["./container/**/*.ts", "./src/**/*.ts", "./fixtures/**/*.ts"],
   "exclude": ["./node_modules"]
 }
