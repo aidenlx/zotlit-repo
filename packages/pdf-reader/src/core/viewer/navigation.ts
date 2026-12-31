@@ -326,22 +326,16 @@ export class Navigation {
     readonly drawingDelay?: number;
   }): void {
     const { viewer, scroller } = this.#options;
-    const { pdfViewer } = viewer;
-    this.#place.scroll("user", () => {
-      const box = scroller.getBoundingClientRect();
-      const [top, left] = pdfViewer.containerTopLeft as [number, number];
-      viewer.refreshLocation();
-      pdfViewer.updateScale({
-        steps: change.steps,
-        scaleFactor: change.scaleFactor,
-        origin: [
-          change.origin[0] - box.left + left,
-          change.origin[1] - box.top + top,
-        ],
-        pan: change.pan ? [...change.pan] : undefined,
-        drawingDelay: change.drawingDelay,
-      });
-    });
+    const { steps, scaleFactor, drawingDelay, origin, pan = [0, 0] } = change;
+    const box = scroller.getBoundingClientRect();
+    const from = {
+      left: origin[0] - box.left - scroller.clientLeft,
+      top: origin[1] - box.top - scroller.clientTop,
+    };
+    const to = { left: from.left + pan[0], top: from.top + pan[1] };
+    this.#place.zoom(from, to, () =>
+      viewer.pdfViewer.updateScale({ steps, scaleFactor, drawingDelay }),
+    );
   }
 
   pan(dx: number, dy: number): void {

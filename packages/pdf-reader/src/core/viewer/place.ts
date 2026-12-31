@@ -6,7 +6,13 @@ import type {
   ReaderViewer,
 } from "#/core/viewer/viewer.ts";
 
-import { anchorAt, offsetIn, pointAt, targetOf } from "#/core/viewer/anchor.ts";
+import {
+  anchorAt,
+  inside,
+  offsetIn,
+  pointAt,
+  targetOf,
+} from "#/core/viewer/anchor.ts";
 
 type ScrollPageIntoView = ReaderViewer["pdfViewer"]["scrollPageIntoView"];
 
@@ -18,7 +24,7 @@ interface Settled extends Offset {
 
 interface Running {
   readonly cause: PageChangeCause;
-  readonly holds: boolean;
+  readonly scrollInstead: (() => void) | null;
 }
 
 function sheetOf(view: PageView): Sheet {
@@ -39,6 +45,7 @@ export class ReadingPlace {
   readonly #scrollPageIntoView: ScrollPageIntoView;
   #anchor: Anchor | null = null;
   #settled: Settled | null = null;
+  #requestedOffset: Offset = { left: 0, top: 0 };
   #running: Running | null = null;
   readonly #unsized = new Map<object, () => void>();
   #allLoaded = false;
@@ -64,7 +71,8 @@ export class ReadingPlace {
     };
     this.#scrollPageIntoView = pdfViewer.scrollPageIntoView.bind(pdfViewer);
     pdfViewer.scrollPageIntoView = (params) => {
-      if (this.#running?.holds) this.#show();
+      const scrollInstead = this.#running?.scrollInstead;
+      if (scrollInstead) scrollInstead();
       else this.#scrollTo("navigate", params);
     };
     const executeNamedAction = linkService.executeNamedAction.bind(linkService);
@@ -109,19 +117,19 @@ export class ReadingPlace {
   }
 
   scroll<A>(cause: PageChangeCause, scroll: () => A): A {
-    return this.#run({ cause, holds: false }, scroll, () =>
+    return this.#run({ cause, scrollInstead: null }, scroll, () =>
       this.#take(this.#firstLoadedView()),
     );
   }
 
   letJump<A>(cause: PageChangeCause, jump: () => A): A {
-    return this.#run({ cause, holds: false }, jump, () => {});
+    return this.#run({ cause, scrollInstead: null }, jump, () => {});
   }
 
   /** pdf.js puts the page that it turns to at the top of the view, also before it loads that page. */
   turn<A>(cause: PageChangeCause, turn: () => A): A {
     const viewer = this.#viewer;
-    return this.#run({ cause, holds: false }, turn, () =>
+    return this.#run({ cause, scrollInstead: null }, turn, () =>
       this.#take(viewer.pageView(viewer.pdfViewer.currentPageNumber - 1)),
     );
   }
@@ -158,8 +166,22 @@ export class ReadingPlace {
     return this.#hold("restore", change);
   }
 
+  zoom(from: Offset, to: Offset, change: () => void): void {
+    const near = this.#nearestSheetPoint(from);
+    if (!near) return;
+    const { view, offset, gap } = near;
+    const anchor = anchorAt(view.id - 1, sheetOf(view), offset);
+    const inView = { left: to.left - gap.left, top: to.top - gap.top };
+    const scroll = () => this.#scrollAnchorTo(anchor, inView);
+    this.#run({ cause: "user", scrollInstead: scroll }, change, () => {
+      scroll();
+      this.#take(this.#firstLoadedView());
+    });
+  }
+
   #hold<A>(cause: PageChangeCause, change: () => A): A {
-    return this.#run({ cause, holds: true }, change, () => this.#show());
+    const show = () => this.#show();
+    return this.#run({ cause, scrollInstead: show }, change, show);
   }
 
   #run<A>(running: Running, act: () => A, settle: () => void): A {
@@ -227,32 +249,75 @@ export class ReadingPlace {
     return views.find((view) => view.pdfPage !== null) ?? views[0] ?? null;
   }
 
+  #nearestSheetPoint(place: Offset): {
+    readonly view: PageView;
+    readonly offset: Offset;
+    readonly gap: Offset;
+  } | null {
+    const scrolled = this.#unroundedOffset();
+    const points = this.#viewer.visiblePages().map((view) => {
+      const corner = cornerOf(view);
+      const left = scrolled.left + place.left - corner.left;
+      const top = scrolled.top + place.top - corner.top;
+      const offset = {
+        left: inside(left, view.viewport.width),
+        top: inside(top, view.viewport.height),
+      };
+      const gap = { left: left - offset.left, top: top - offset.top };
+      return {
+        view,
+        offset,
+        gap,
+        away: Math.hypot(gap.left, gap.top),
+      };
+    });
+    return points.toSorted((a, b) => a.away - b.away)[0] ?? null;
+  }
+
   #take(view: PageView | null): void {
     if (!view) return;
-    const { scrollLeft, scrollTop } = this.#scroller;
+    const scrolled = this.#unroundedOffset();
     const corner = cornerOf(view);
     this.#anchor = anchorAt(view.id - 1, sheetOf(view), {
-      left: scrollLeft - corner.left,
-      top: scrollTop - corner.top,
+      left: scrolled.left - corner.left,
+      top: scrolled.top - corner.top,
     });
   }
 
   #show(): void {
-    const anchor = this.#anchor;
-    const scroller = this.#scroller;
-    const view = anchor && this.#viewer.pageView(anchor.pageIndex);
-    if (!view || this.#isHidden() || !this.#isScaled()) return;
+    if (this.#anchor)
+      this.#anchor = this.#scrollAnchorTo(this.#anchor, { left: 0, top: 0 });
+  }
+
+  #scrollAnchorTo(anchor: Anchor, inView: Offset): Anchor {
+    const view = this.#viewer.pageView(anchor.pageIndex);
+    if (!view || this.#isHidden() || !this.#isScaled()) return anchor;
     const sheet = sheetOf(view);
     const offset = offsetIn(anchor, sheet);
     if (!sheet.loaded) this.#viewer.loadPage(view);
-    else if (anchor.kind !== "point")
-      this.#anchor = pointAt(anchor.pageIndex, sheet, offset);
     const corner = cornerOf(view);
-    const set = {
-      left: corner.left + offset.left,
-      top: corner.top + offset.top,
+    this.#requestedOffset = {
+      left: corner.left + offset.left - inView.left,
+      top: corner.top + offset.top - inView.top,
     };
-    if (!this.#isAt(set)) scroller.scrollTo({ ...set, behavior: "instant" });
+    if (!this.#isAt(this.#requestedOffset))
+      this.#scroller.scrollTo({
+        ...this.#requestedOffset,
+        behavior: "instant",
+      });
+    return sheet.loaded && anchor.kind !== "point"
+      ? pointAt(anchor.pageIndex, sheet, offset)
+      : anchor;
+  }
+
+  /** The browser keeps a rounded scroll offset. WebKit cuts it to a whole CSS pixel, so it can be almost 1 px off. */
+  #unroundedOffset(): Offset {
+    const { scrollLeft, scrollTop } = this.#scroller;
+    const { left, top } = this.#requestedOffset;
+    return {
+      left: Math.abs(scrollLeft - left) < 1 ? left : scrollLeft,
+      top: Math.abs(scrollTop - top) < 1 ? top : scrollTop,
+    };
   }
 
   #record(cause: PageChangeCause): void {
