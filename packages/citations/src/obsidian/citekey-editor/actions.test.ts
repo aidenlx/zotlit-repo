@@ -1,7 +1,6 @@
-// @vitest-environment happy-dom
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
+import type { TransactionSpec } from "@codemirror/state";
 import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
 import { Effect } from "effect";
 import type { Editor } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,15 +8,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMockPlugin } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { lookupAnswerFor } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
 import { addCitekeyEditorActions } from "./actions.ts";
 import { citationRanges } from "./decorate.ts";
-import { citationGroups, citekeyEditorExtension } from "./extension.ts";
+import { citationGroups, pendingScans, scanned } from "./extension.ts";
 
-import { lookupObservation } from "#__fixtures__/citation-index/citation-lookup.ts";
-import { defaults } from "#__fixtures__/settings.ts";
-import { hoverPreferences } from "#obsidian/citekey-navigation/index.ts";
 import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 const ALL_COMMAND_IDS = [
@@ -104,46 +99,37 @@ describe("addCitekeyEditorActions", () => {
 
   it("opens the citekey once the scan answers when it runs before it", async () => {
     const doc = "See @doe2024 here.\nNo key.";
-    const scan =
-      Promise.withResolvers<ReturnType<typeof scanNote>["citations"]>();
-    using view = Object.assign(
-      new EditorView({
+    const view = {
+      state: EditorState.create({
         doc,
+        extensions: citationGroups,
         selection: { anchor: 8 },
-        extensions: citekeyEditorExtension({
-          parse: () => scan.promise,
-          open: () => undefined,
-          showPopover: () => undefined,
-          hoverPreferences: () => hoverPreferences(defaults),
-          hoverNotePath: () => null,
-          workspace: { trigger: () => {} },
-          observeLookup: (changed) =>
-            lookupObservation(
-              ({ citekeys = [] }) => lookupAnswerFor(citekeys, {}, "test"),
-              changed,
-            ),
-          navigationEnabled: () => true,
-          showFormatted: () => false,
-          citationText: () => null,
-        }),
       }),
-      { [Symbol.dispose]: () => view.destroy() },
-    );
-    const editor = stubService<Editor>("Editor", { cm: view });
+    };
+    const cm = stubService<Editor["cm"]>("EditorView", view);
+    const editor = stubService<Editor>("Editor", { cm });
+    const scan = Promise.withResolvers<void>();
+    pendingScans.set(cm, scan.promise);
     const done = Promise.withResolvers<void>();
     const { opened, run } = setup(
       true,
       Effect.sync(() => done.resolve()),
     );
+    const update = (spec: TransactionSpec) => {
+      view.state = view.state.update(spec).state;
+    };
 
     expect(run("open-citekey", editor, true)).toBe(true);
     expect(run("open-citekey", editor, false)).toBe(true);
     expect(opened).toEqual([]);
-    view.dispatch({ selection: { anchor: doc.length } });
+    update({ selection: { anchor: doc.length } });
     expect(run("open-citekey", editor, true)).toBe(false);
-    view.dispatch({ selection: { anchor: 8 } });
+    update({ selection: { anchor: 8 } });
 
-    scan.resolve(scanNote(doc).citations);
+    update({
+      effects: scanned.of(citationRanges(doc, scanNote(doc).citations)),
+    });
+    scan.resolve();
     await done.promise;
     expect(opened).toEqual([["doe2024", false]]);
   });
