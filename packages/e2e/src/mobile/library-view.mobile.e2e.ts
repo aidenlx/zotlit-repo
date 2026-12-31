@@ -367,6 +367,7 @@ const sheet = () =>
     );
     return {
       detent: shown?.dataset.detent ?? null,
+      moving: (shown?.getAnimations().length ?? 0) > 0,
       prompt: document.querySelector(".prompt") !== null,
       view: app.workspace.activeLeaf?.view.getViewType() ?? null,
       sidebar: !app.workspace.leftSplit.collapsed,
@@ -393,7 +394,10 @@ const keyboard = (open: boolean) =>
   );
 
 const sheetAt = (detent: string | null, what: string) =>
-  waitForDevice(sheet, { ready: (now) => now.detent === detent, what });
+  waitForDevice(sheet, {
+    ready: (now) => now.detent === detent && !now.moving,
+    what,
+  });
 
 const dragSheet = async (to: number) => {
   const { x, from, down } = await inObsidian(
