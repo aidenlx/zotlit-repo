@@ -12,8 +12,15 @@ import { EXIT_ADMISSION_BLOCKED } from "@zotlit/scripts/desktop-slot";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { Baseline } from "./baseline.ts";
-import { addRun, boundsOf, sameDevice } from "./baseline.ts";
-import { buildOf, CHANGED, trunkOf } from "./builds.ts";
+import {
+  addRun,
+  boundsOf,
+  isSameReader,
+  RUNS_OF_NEVER,
+  sameDevice,
+} from "./baseline.ts";
+import { buildOf, CHANGED, digestOf, trunkOf } from "./builds.ts";
+import { ENOUGH_RUNS } from "./noise.ts";
 import type { DeviceName, Hold, ScenarioName } from "./plan.ts";
 import {
   cellName,
@@ -27,7 +34,7 @@ import { median } from "./recording.ts";
 import { floorReport, reportOf } from "./report.ts";
 import type { Job, SessionResult } from "./session.ts";
 import type { CellResult, Verdict, Visit } from "./verdict.ts";
-import { judge, onBusyMac, overall } from "./verdict.ts";
+import { brokenBy, judge, onBusyMac, overall } from "./verdict.ts";
 
 import { busyReason } from "#startup-record.ts";
 
@@ -96,7 +103,7 @@ const options = await yargs(hideBin(process.argv))
     type: "boolean",
     default: false,
     describe:
-      "add the run to baseline.json, with one build on both sides. A new commit replaces the runs of the last one, and three runs or more give a good band. A budget only gets stricter: the maintainer edits the file to raise one",
+      "add the run to baseline.json, with one build on both sides. A commit with a changed reader starts a new set of runs. A budget only gets stricter: the maintainer edits the file to raise one",
   })
   .option("baselined", {
     type: "boolean",
@@ -121,8 +128,14 @@ const options = await yargs(hideBin(process.argv))
       "new build, and the other way round. The two visits of trunk are the control",
       "case: when they differ by more than the noise, the cell is not usable.",
       "",
+      `The budget counts from ${ENOUGH_RUNS} stored runs of the present reader on; the report`,
+      "says when to store a new one. A single page draw in a pinch fails where trunk",
+      `had none in ${RUNS_OF_NEVER} stored runs or more: on the ipad and pixel. On the iphone trunk`,
+      "draws a page now and then, so there it fails from 3 in 14 pinches.",
+      "",
       '"same" covers only a loss above the floor of the metric. --floors prints each',
-      "floor, and a report names the metrics that are blind on its device. Take:",
+      `floor ("not known" with fewer than ${ENOUGH_RUNS} stored runs), and a report names`,
+      "the metrics that are blind on its device. Take:",
       "  zoom: iphone, ipad and pixel; with 300 marks: pixel",
       "  scroll: iphone, ipad and pixel for the median frame gap; for undrawn pages",
       "    pixel, and the iphone in a scroll down",
@@ -137,6 +150,10 @@ const options = await yargs(hideBin(process.argv))
       `Refuses with exit ${EXIT_ADMISSION_BLOCKED} while the 1-minute load average is at or above ${BUSY_LOAD_LIMIT}`,
       "or another session has the device. Other exits: 1 a build got worse or is",
       "over a budget, 3 a cell gives no verdict.",
+      "",
+      'After "not usable", let the device rest and run again. Extra script heats the',
+      "iphone, so a real loss can end that way too: take two in a row after a change",
+      "as a suspect, not as a pass.",
       "",
       "Output: .scratch/reader-bench/runs/<time>-<device>/report.md, and each",
       "recording as JSON.",
@@ -271,16 +288,20 @@ if (version) {
   // A run on another device can store its cells at the same time.
   const baselines = await readBaselines();
   const stored = baselines.find((each) => sameDevice(each, where));
+  const reader = { commit: trunk.commit, digest: await digestOf(trunk) };
   const judged = results.map((result) => {
     const kept = stored?.cells[result.cell];
-    const cell = judge(result, kept && boundsOf(kept));
+    const cell = judge(
+      result,
+      kept && boundsOf(kept, isSameReader(kept, reader)),
+    );
     return options.maxLoad > BUSY_LOAD_LIMIT ? onBusyMac(cell) : cell;
   });
   const report = reportOf(
     {
       device,
       version,
-      base: trunk.commit,
+      base: reader,
       fresh: fresh.commit,
       date: today,
       stored,
@@ -294,8 +315,8 @@ if (version) {
   if (options.store) {
     // The control needs a band, so it cannot say which runs may widen the band.
     const usable = results.filter((result) => {
-      const { verdict, reasons } = judge(result, undefined);
-      if (verdict !== "not usable") return true;
+      const reasons = brokenBy(result);
+      if (reasons.length === 0) return true;
       console.error(
         `reader-bench: ${result.cell} is not stored: ${reasons.join("; ")}`,
       );
@@ -313,7 +334,7 @@ if (version) {
           ...Object.fromEntries(
             usable.map(({ cell, visits: seen }) => [
               cell,
-              addRun(stored?.cells[cell], fresh.commit, {
+              addRun(stored?.cells[cell], reader, {
                 measured: today,
                 visits: seen,
               }),

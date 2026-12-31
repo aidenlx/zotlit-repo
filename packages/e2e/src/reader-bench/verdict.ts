@@ -1,9 +1,16 @@
-import type { Metric } from "./metrics.ts";
 import { METRICS } from "./metrics.ts";
+import type { Bounds } from "./noise.ts";
+import {
+  boundsWith,
+  failureOf,
+  samplesOf,
+  sum,
+  valueOf,
+  worseBy,
+} from "./noise.ts";
 import type { Side } from "./plan.ts";
 import { startsCool, VISITS_OF_A_BUILD } from "./plan.ts";
 import type { Samples } from "./recording.ts";
-import { median } from "./recording.ts";
 
 export interface Visit {
   readonly side: Side;
@@ -20,22 +27,13 @@ export interface CellResult {
   readonly visits: readonly Visit[];
 }
 
-export interface Bounds {
-  readonly value: number;
-  /** The noise between two visits of a build and two others: for "worse", and for the control. */
-  readonly band: number;
-  readonly budget: number;
-  /** The budget is of another day, so its band holds the distance between runs too. */
-  readonly budgetBand: number;
-}
-
 export type Verdict = "pass" | "fail" | "not usable" | "no baseline";
 
 export interface Row {
   readonly metric: string;
   readonly base: readonly number[];
   readonly new: readonly number[];
-  readonly stored: Bounds | undefined;
+  readonly bounds: Bounds | undefined;
   readonly note: "" | "better" | "worse" | "over budget" | "shown only";
 }
 
@@ -52,54 +50,6 @@ const LOST_LIMIT = 1 / 3;
 /** The control compares one visit with one, "worse" two with two. */
 const CONTROL_SHARE = Math.sqrt(VISITS_OF_A_BUILD);
 
-export const samplesOf = (
-  visits: readonly Pick<Visit, "side" | "samples">[],
-  metric: string,
-  side?: Side,
-): number[] =>
-  visits.flatMap((visit) =>
-    side && visit.side !== side ? [] : (visit.samples[metric] ?? []),
-  );
-
-const sum = (values: readonly number[]) =>
-  values.reduce((total, value) => total + value, 0);
-
-export function valueOf(
-  metric: string,
-  samples: readonly number[],
-): number | null {
-  if (samples.length === 0) return null;
-  return METRICS[metric]!.event
-    ? sum(samples) / samples.length
-    : median(samples);
-}
-
-/** Rounded, because 4/5 - 3/5 is more than 1/5 in floating point. */
-export const worseBy = (
-  { better }: Pick<Metric, "better">,
-  value: number,
-  than: number,
-): number =>
-  Math.round((better === "lower" ? value - than : than - value) * 1e4) / 1e4;
-
-const marginsOf = (
-  metric: string,
-  { base, new: fresh }: Record<Side, number>,
-  { band, budget, budgetBand }: Bounds,
-) => ({
-  trunk: band - worseBy(METRICS[metric]!, fresh, base),
-  budget: budgetBand - worseBy(METRICS[metric]!, fresh, budget),
-});
-
-export function marginOf(
-  metric: string,
-  values: Record<Side, number>,
-  bounds: Bounds,
-): number {
-  const { trunk, budget } = marginsOf(metric, values, bounds);
-  return Math.min(trunk, budget);
-}
-
 const label = (metric: string) => METRICS[metric]!.label;
 export const show = (value: number, unit = ""): string =>
   `${Math.abs(value) >= 100 ? Math.round(value) : Math.round(value * 10) / 10}${unit && ` ${unit}`}`;
@@ -115,10 +65,7 @@ export function showSamples(
     : show(value, unit);
 }
 
-function unusable(
-  { cell, visits }: CellResult,
-  stored: Readonly<Record<string, Bounds>> | undefined,
-): string[] {
+export function brokenBy({ cell, visits }: CellResult): string[] {
   const bases = visits.filter(({ side }) => side === "base");
   // Heat slows both ends of a visit; one slow end is other work of the device.
   const loops = visits.map(({ loopMs }) => Math.min(...loopMs));
@@ -139,21 +86,26 @@ function unusable(
     ...(slow > (startsCool(cell) ? HEAT_LIMITS.rested : HEAT_LIMITS.warm)
       ? [`the fixed CPU loop became ${show(100 * (slow - 1))} % slower: heat`]
       : []),
-    ...Object.entries(stored ?? {}).flatMap(([metric, { band }]) => {
-      if (bases.length < 2) return [];
-      const [one, other] = [bases[0]!, bases.at(-1)!].map((visit) =>
-        samplesOf([visit], metric),
-      ) as [number[], number[]];
-      const [first, last] = [valueOf(metric, one), valueOf(metric, other)];
-      if (first === null || last === null) return [];
-      const allowed = band * CONTROL_SHARE;
-      return Math.abs(worseBy(METRICS[metric]!, first, last)) > allowed
-        ? [
-            `control: "${label(metric)}" of the same build is ${showSamples(metric, one)} and ${showSamples(metric, other)}, more apart than ${show(allowed)}`,
-          ]
-        : [];
-    }),
   ];
+}
+
+function driftsOf({ visits }: CellResult, rows: readonly Row[]): string[] {
+  const bases = visits.filter(({ side }) => side === "base");
+  if (bases.length < 2) return [];
+  return rows.flatMap(({ metric, bounds }) => {
+    if (!bounds) return [];
+    const [one, other] = [bases[0]!, bases.at(-1)!].map((visit) =>
+      samplesOf([visit], metric),
+    ) as [number[], number[]];
+    const [first, last] = [valueOf(metric, one), valueOf(metric, other)];
+    if (first === null || last === null) return [];
+    const allowed = bounds.band * CONTROL_SHARE;
+    return Math.abs(worseBy(METRICS[metric]!, first, last)) > allowed
+      ? [
+          `control: "${label(metric)}" of the same build is ${showSamples(metric, one)} and ${showSamples(metric, other)}, more apart than ${show(allowed)}`,
+        ]
+      : [];
+  });
 }
 
 export function judge(
@@ -168,20 +120,19 @@ export function judge(
       new: samplesOf(visits, metric, "new"),
     };
     if (samples.base.length === 0 && samples.new.length === 0) return [];
-    const bounds = stored?.[metric];
-    const row = { metric, ...samples, stored: bounds };
-    if (spec.shownOnly) return [{ ...row, note: "shown only" }];
+    if (spec.shownOnly)
+      return [{ metric, ...samples, bounds: undefined, note: "shown only" }];
+    const bounds = boundsWith(metric, stored?.[metric], samples.base);
+    const row = { metric, ...samples, bounds };
     const base = valueOf(metric, samples.base);
     const fresh = valueOf(metric, samples.new);
     if (!bounds || base === null || fresh === null)
       return [{ ...row, note: "" }];
-    const margins = marginsOf(metric, { base, new: fresh }, bounds);
-    if (margins.trunk < 0) return [{ ...row, note: "worse" }];
-    if (margins.budget < 0) return [{ ...row, note: "over budget" }];
     const isBetter = worseBy(spec, base, fresh) > bounds.band;
-    return [{ ...row, note: isBetter ? "better" : "" }];
+    const failure = failureOf(metric, { base, new: fresh }, bounds);
+    return [{ ...row, note: failure ?? (isBetter ? "better" : "") }];
   });
-  const reasons = unusable(result, stored);
+  const reasons = [...brokenBy(result), ...driftsOf(result, rows)];
   if (reasons.length > 0) return { cell, verdict: "not usable", reasons, rows };
   if (news.some(({ reloaded }) => reloaded))
     return {
@@ -190,26 +141,26 @@ export function judge(
       reasons: ["the page reloaded in a visit of the new build"],
       rows,
     };
-  if (!stored)
+  const judged = rows.filter(({ note }) => note !== "shown only");
+  if (judged.length > 0 && judged.every(({ bounds }) => !bounds))
     return {
       cell,
       verdict: "no baseline",
-      reasons: ["no baseline of this device, system and WebView has this cell"],
+      reasons: ["this run alone has too few values to tell a loss from noise"],
       rows,
     };
-  const failed = rows.flatMap(
-    ({ metric, base, new: fresh, stored: kept, note }) =>
-      note === "worse"
+  const failed = rows.flatMap(({ metric, base, new: fresh, bounds, note }) =>
+    note === "worse"
+      ? [
+          `"${label(metric)}" went from ${showSamples(metric, base)} to ${showSamples(metric, fresh)}`,
+        ]
+      : note === "over budget"
         ? [
-            `"${label(metric)}" went from ${showSamples(metric, base)} to ${showSamples(metric, fresh)}`,
+            `"${label(metric)}" is ${showSamples(metric, fresh)}, its budget is ${show(bounds!.budget!.value)}`,
           ]
-        : note === "over budget"
-          ? [
-              `"${label(metric)}" is ${showSamples(metric, fresh)}, its budget is ${show(kept!.budget)}`,
-            ]
-          : fresh.length === 0 && !METRICS[metric]!.shownOnly
-            ? [`"${label(metric)}" has no value in the new build`]
-            : [],
+        : fresh.length === 0 && !METRICS[metric]!.shownOnly
+          ? [`"${label(metric)}" has no value in the new build`]
+          : [],
   );
   return {
     cell,

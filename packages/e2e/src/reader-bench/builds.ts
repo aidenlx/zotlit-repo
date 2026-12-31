@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { cp, mkdir, rename, rm } from "node:fs/promises";
+import { cp, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { $ } from "zx";
 
@@ -11,6 +12,11 @@ const PLUGINS = [
 ] as const;
 const FILES = ["main.js", "manifest.json", "styles.css"];
 const SOURCES = ["apps", "packages", "patches", ":!packages/e2e"];
+const LOADED = [
+  "zotlit-reader/main.js",
+  "zotlit-reader/styles.css",
+  "zotlit-reader-pack/main.js",
+];
 const SHORT = 9;
 export const CHANGED = "+changes";
 
@@ -64,3 +70,15 @@ export const trunkOf = async (root: string): Promise<string> =>
   (
     await $({ cwd: root, quiet: true })`git merge-base HEAD origin/next`
   ).stdout.trim();
+
+/** A build holds no commit and no date, but it holds the plugin version, which each release changes. */
+export async function digestOf({ folder }: BuildFolder): Promise<string> {
+  const read = (file: string) => readFile(join(folder, file), "utf8");
+  const { version } = JSON.parse(await read("zotlit-reader/manifest.json")) as {
+    version: string;
+  };
+  const hash = createHash("sha256");
+  for (const file of LOADED)
+    hash.update((await read(file)).replaceAll(version, ""));
+  return hash.digest("hex").slice(0, 16);
+}

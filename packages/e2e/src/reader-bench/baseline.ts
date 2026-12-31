@@ -1,18 +1,30 @@
-import type { Metric } from "./metrics.ts";
 import { METRICS } from "./metrics.ts";
-import type { Side } from "./plan.ts";
+import type { Bounds } from "./noise.ts";
+import {
+  boundsWith,
+  ENOUGH_RUNS,
+  isBlind,
+  limitOf,
+  noiseBand,
+  samplesOf,
+  valueOf,
+  worseBy,
+} from "./noise.ts";
 import { VISITS_OF_A_BUILD } from "./plan.ts";
-import { median, percentile } from "./recording.ts";
-import type { Bounds, Visit } from "./verdict.ts";
-import { marginOf, samplesOf, valueOf, worseBy } from "./verdict.ts";
+import { median } from "./recording.ts";
+import type { Visit } from "./verdict.ts";
 
 export interface StoredRun {
   readonly measured: string;
   readonly visits: readonly Pick<Visit, "side" | "samples">[];
 }
 
-export interface StoredCell {
+export interface BuildId {
   readonly commit: string;
+  readonly digest: string;
+}
+
+export interface StoredCell extends BuildId {
   /** The budgets that earlier commits left. */
   readonly budgets: Readonly<Record<string, number>>;
   readonly runs: readonly StoredRun[];
@@ -34,50 +46,23 @@ export interface Floor {
   readonly loss: number;
   readonly range: readonly [number, number];
   readonly blind: boolean;
+  readonly events?: { readonly fail: number; readonly of: number };
 }
 
-const RESAMPLES = 10_000;
-const BAND_SHARE = 0.999;
-export const BLIND_SHARE = 0.5;
-
-function* randomNumbers(): Generator<number, never> {
-  for (let state = 1; ;) {
-    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
-    yield state / 2 ** 32;
-  }
-}
-
-export function noiseBand(
-  metric: string,
-  samples: readonly number[],
-  size: number,
-): number {
-  const random = randomNumbers();
-  const draw = () =>
-    valueOf(
-      metric,
-      Array.from(
-        { length: size },
-        () => samples[Math.floor(random.next().value * samples.length)]!,
-      ),
-    )!;
-  const differences = Array.from({ length: RESAMPLES }, () =>
-    Math.abs(draw() - draw()),
-  );
-  return Math.max(
-    METRICS[metric]!.floor,
-    Math.ceil(percentile(differences, BAND_SHARE) * 100) / 100,
-  );
-}
+/** With fewer runs, a rare page draw of trunk is often in none of them. */
+export const RUNS_OF_NEVER = 7;
 
 const judgedMetrics = Object.entries(METRICS).filter(
   ([, { shownOnly }]) => !shownOnly,
 );
 
-export function boundsOf({
-  budgets,
-  runs,
-}: StoredCell): Record<string, Bounds> {
+export const isSameReader = (one: BuildId, other: BuildId): boolean =>
+  one.digest === other.digest;
+
+export function boundsOf(
+  { budgets, runs }: StoredCell,
+  isCurrent = true,
+): Record<string, Bounds> {
   const visits = runs.flatMap((run) => run.visits);
   return Object.fromEntries(
     judgedMetrics.flatMap(([metric, spec]) => {
@@ -86,53 +71,64 @@ export function boundsOf({
       if (value === null) return [];
       const visitSize =
         samples.length / visits.filter((visit) => visit.samples[metric]).length;
-      const band = noiseBand(
-        metric,
-        samples,
-        Math.round(VISITS_OF_A_BUILD * visitSize),
-      );
+      const band = noiseBand(metric, samples, {
+        size: Math.round(VISITS_OF_A_BUILD * visitSize),
+      });
       const seen = runs.flatMap(
         (run) => valueOf(metric, samplesOf(run.visits, metric)) ?? [],
       );
       const earlier = budgets[metric];
       const bounds: Bounds = {
+        runs: runs.length,
+        samples,
         value,
         band,
-        budget:
-          earlier !== undefined && worseBy(spec, value, earlier) > 0
-            ? earlier
-            : value,
-        budgetBand: band + Math.max(...seen) - Math.min(...seen),
+        ...(isCurrent &&
+          runs.length >= ENOUGH_RUNS && {
+            budget: {
+              value:
+                earlier !== undefined && worseBy(spec, value, earlier) > 0
+                  ? earlier
+                  : value,
+              band: band + Math.max(...seen) - Math.min(...seen),
+            },
+          }),
+        never: spec.event && value === 0 && runs.length >= RUNS_OF_NEVER,
       };
       return [[metric, bounds]];
     }),
   );
 }
 
-function isBlind(spec: Metric, value: number, loss: number): boolean {
-  if (spec.event) return loss > BLIND_SHARE;
-  return loss > (value < spec.floor ? spec.floor : BLIND_SHARE * value);
-}
-
 export function floorsOf(cell: StoredCell): Floor[] {
-  return Object.entries(boundsOf(cell)).flatMap(([metric, bounds]) => {
-    const losses = cell.runs.flatMap(({ visits }) => {
-      const of = (side: Side) =>
-        valueOf(metric, samplesOf(visits, metric, side));
-      const [base, fresh] = [of("base"), of("new")];
-      return base === null || fresh === null
-        ? []
-        : Math.max(0, marginOf(metric, { base, new: fresh }, bounds));
+  return Object.entries(boundsOf(cell)).flatMap(([metric, stored]) => {
+    const limits = cell.runs.flatMap(({ visits }) => {
+      const samples = {
+        base: samplesOf(visits, metric, "base"),
+        new: samplesOf(visits, metric, "new"),
+      };
+      const bounds = boundsWith(metric, stored, samples.base);
+      return (bounds && limitOf(metric, samples, bounds)) ?? [];
     });
-    if (losses.length === 0) return [];
-    const loss = median(losses);
+    if (limits.length === 0) return [];
+    const losses = limits.map(({ loss }) => loss);
+    const events = limits.flatMap(({ events: each }) => each ?? []);
+    const { pinches } = limits.at(-1)!;
+    const limit = {
+      loss: median(losses),
+      pinches,
+      ...(events.length > 0 && { events: Math.ceil(median(events)) }),
+    };
     return [
       {
         metric,
-        value: bounds.value,
-        loss,
+        value: stored.value,
+        loss: limit.loss,
         range: [Math.min(...losses), Math.max(...losses)],
-        blind: isBlind(METRICS[metric]!, bounds.value, loss),
+        blind: isBlind(metric, stored.value, limit),
+        ...(limit.events !== undefined && {
+          events: { fail: limit.events, of: pinches },
+        }),
       },
     ];
   });
@@ -142,7 +138,7 @@ const rounded = (value: number) => Math.round(value * 100) / 100;
 
 export function addRun(
   before: StoredCell | undefined,
-  commit: string,
+  { commit, digest }: BuildId,
   { measured, visits }: StoredRun,
 ): StoredCell {
   const run: StoredRun = {
@@ -157,13 +153,13 @@ export function addRun(
       ),
     })),
   };
-  if (before?.commit === commit)
+  if (before && isSameReader(before, { commit, digest }))
     return { ...before, runs: [...before.runs, run] };
-  const budgets: Record<string, number> = {};
+  const budgets = { ...before?.budgets };
   if (before)
     for (const [metric, { budget }] of Object.entries(boundsOf(before)))
-      budgets[metric] = budget;
-  return { commit, budgets, runs: [run] };
+      if (budget) budgets[metric] = budget.value;
+  return { commit, digest, budgets, runs: [run] };
 }
 
 export const sameDevice = (
