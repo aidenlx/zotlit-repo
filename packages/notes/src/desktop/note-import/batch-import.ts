@@ -21,6 +21,7 @@ import type { TFile } from "obsidian";
 import { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import type { ChildNote, Note } from "@zotlit/db";
 import { USER_LIBRARY_ID } from "@zotlit/db/domain";
+import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { DEFAULT_PROFILE } from "@zotlit/obsidian-kit/profile-stamp.ts";
@@ -74,6 +75,7 @@ export type BatchImportServices =
   | NoteFeature
   | NoteImporter
   | NoteIndex
+  | Notifier
   | PluginSettings
   | Profile
   | ProfileDialogServices
@@ -498,8 +500,9 @@ const openNoteImportModal = Effect.fnUntraced(function* (
 
 const classifyNoteImport = Effect.fnUntraced(function* (
   itemIDs: readonly number[],
-  controls: Pick<BatchClassifyControls, "onProgress">,
+  controls: Pick<BatchClassifyControls, "onProgress" | "onReading">,
 ) {
+  yield* (yield* NoteIndex).settle(controls.onReading);
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
@@ -623,8 +626,9 @@ interface ChildGroup {
 
 const classifyChildImport = Effect.fnUntraced(function* (
   parentItemIDs: readonly number[],
-  controls: Pick<BatchClassifyControls, "onProgress">,
+  controls: Pick<BatchClassifyControls, "onProgress" | "onReading">,
 ) {
+  yield* (yield* NoteIndex).settle(controls.onReading);
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
@@ -665,10 +669,25 @@ const classifyChildImport = Effect.fnUntraced(function* (
   );
 });
 
+const settleWithNotice = Effect.fnUntraced(function* (
+  ports: Pick<BatchImportPorts, "bridge">,
+) {
+  const notice = yield* (yield* Notifier).progress;
+  yield* (yield* NoteIndex).settle(({ read, total }) =>
+    ports.bridge.runSync(
+      notice.setMessage({
+        title: m.batch_reading_notes_label(),
+        progress: { value: read, max: total },
+      }),
+    ),
+  );
+}, Effect.scoped);
+
 const importSingleNote = Effect.fnUntraced(function* (
   ports: BatchImportPorts,
   itemID: number,
 ) {
+  yield* settleWithNotice(ports);
   const ref = yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;

@@ -48,6 +48,12 @@ export type NoteIndexChange =
   | { readonly type: "indexed" }
   | { readonly type: "changed" | "frontmatter-changed"; readonly file: TFile };
 
+/** Counts the notes that Obsidian had not read when the wait started. */
+export interface ReadingProgress {
+  readonly read: number;
+  readonly total: number;
+}
+
 export const resolveLiteratureNoteIn = Effect.fnUntraced(function* (
   metadata: Pick<MetadataCacheShape, "firstLinkpathDest" | "fileCache">,
   linkpath: string,
@@ -91,8 +97,12 @@ export class NoteIndex extends Context.Service<
     }>;
     readonly getPropertyNames: Effect.Effect<string[]>;
     readonly getIndexedItemKeys: Effect.Effect<string[]>;
+    /** Waits for the first scan only. */
     readonly whenIndexed: Effect.Effect<void>;
+    /** Waits until the index holds each new or changed file. */
     readonly whenSettled: Effect.Effect<void>;
+    /** Waits as `whenSettled` does. Reports nothing when Obsidian has read every note. */
+    settle(onReading: (progress: ReadingProgress) => void): Effect.Effect<void>;
   }
 >()("zotlit/note-index/NoteIndex") {}
 
@@ -194,6 +204,8 @@ const makeNoteIndex = Effect.gen(function* () {
   );
 
   const whenSettled = Effect.gen(function* () {
+    yield* whenIndexed;
+    yield* metadata.whenResolved;
     if (disposed) return;
     const barrier = yield* Deferred.make<void>();
     pendingBarriers.add(barrier);
@@ -208,6 +220,22 @@ const makeNoteIndex = Effect.gen(function* () {
       },
     );
   }).pipe(Effect.withSpan("NoteIndex.whenSettled"));
+
+  const settle = Effect.fn("NoteIndex.settle")(function* (
+    onReading: (progress: ReadingProgress) => void,
+  ) {
+    const unread = new Set<TFile>();
+    let total = 0;
+    yield* forkEach(filterTag(metadata.changes, "changed"), ({ file }) => {
+      if (unread.delete(file) && total > 0)
+        onReading({ read: total - unread.size, total });
+    });
+    for (const file of yield* vault.getMarkdownFiles)
+      if (!(yield* metadata.fileCache(file))) unread.add(file);
+    total = unread.size;
+    if (total > 0) onReading({ read: 0, total });
+    yield* whenSettled;
+  }, Effect.scoped);
 
   const listen = Effect.fn("NoteIndex.listen")(function* () {
     yield* forkEach(metadata.changes, events.callback("metadata"));
@@ -328,13 +356,13 @@ const makeNoteIndex = Effect.gen(function* () {
     file: TFile,
     reading: Reading,
   ) {
-    const settled = settle(file, reading);
+    const settled = settleFile(file, reading);
     if (settled.moved) yield* publish({ type: "changed", file });
     if (settled.frontmatter)
       yield* publish({ type: "frontmatter-changed", file });
   });
 
-  function settle(
+  function settleFile(
     file: TFile,
     reading: Reading,
   ): { moved: boolean; frontmatter: boolean } {
@@ -369,7 +397,7 @@ const makeNoteIndex = Effect.gen(function* () {
 
       for (const file of yield* vault.getMarkdownFiles) {
         const reading = yield* read(file);
-        settle(file, reading);
+        settleFile(file, reading);
       }
 
       yield* Effect.logDebug("Note index scanned").pipe(
@@ -414,6 +442,7 @@ const makeNoteIndex = Effect.gen(function* () {
     getIndexedItemKeys,
     whenIndexed,
     whenSettled,
+    settle,
   });
 });
 

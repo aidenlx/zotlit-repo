@@ -59,6 +59,44 @@ describe("the create gate", () => {
   );
 
   it.effect(
+    "refuses a second create for each note of a large batch that Obsidian has not read",
+    () =>
+      Effect.gen(function* () {
+        const files = new Map<string, TFile>();
+        const gate = yield* makeCreateGate((item, options) =>
+          Effect.gen(function* () {
+            const file = noteAt(`${item.indexedKey}.md`);
+            files.set(file.path, file);
+            yield* options.onFileCreated(file);
+            return { outcome: "created", file } satisfies CreateNoteResult;
+          }),
+        );
+        const items = Array.from({ length: 1000 }, (_, itemID) =>
+          stubService<Item>("Item", { itemID, indexedKey: `PAPER${itemID}` }),
+        );
+        const createAll = Effect.forEach(items, (item) => gate(item, {}), {
+          concurrency: 32,
+        });
+        const unread = Layer.mergeAll(
+          Layer.mock(NoteIndex, {
+            getNotesByItemKey: () => Effect.succeed([]),
+          }),
+          Layer.mock(Vault, {
+            getAbstractFileByPath: (path) =>
+              Effect.sync(() => files.get(path) ?? null),
+          }),
+          Layer.mock(MetadataCache, { fileCache: () => Effect.succeed(null) }),
+        );
+        yield* createAll.pipe(Effect.provide(unread));
+
+        const again = yield* createAll.pipe(Effect.provide(unread));
+        expect(
+          again.filter(({ outcome }) => outcome === "created"),
+        ).toHaveLength(0);
+      }),
+  );
+
+  it.effect(
     "fails a waiting create with the failure of the one it waited on",
     () =>
       Effect.gen(function* () {
