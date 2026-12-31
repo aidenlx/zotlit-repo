@@ -181,7 +181,7 @@ export interface CapabilityGestures extends Pick<
   "tellClosedEdit"
 > {
   reportBlockedGesture: (attachmentKey: string) => void;
-  allowEditing: () => void;
+  allowEditing: (annotationKey: string) => void;
 }
 
 type CommentNotes = Pick<NoteIndex["Service"], "getNotesByItemKey">;
@@ -746,7 +746,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
         revealAnnotation: this.#markGestures.revealAnnotation,
         blockedPress: (block) => this.#markGestures.blockedPress(block),
         reportBlockedGesture: () => this.#editGesture(),
-        allowEditing: () => this.#gestures.allowEditing(),
+        allowEditing: (key) => this.#gestures.allowEditing(key),
         tellClosedEdit: this.#gestures.tellClosedEdit,
       },
       creation: () => this.#creation,

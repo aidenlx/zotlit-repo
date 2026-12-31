@@ -16,6 +16,11 @@ export const OnlineAccess = Schema.Struct({
 });
 export type OnlineAccess = typeof OnlineAccess.Type;
 
+/** `groupID` is `null` for My Library. */
+export interface AskedLibrary {
+  readonly groupID: number | null;
+}
+
 export type EditAccess =
   | { readonly kind: "unknown" }
   | { readonly kind: "known"; readonly access: OnlineAccess }

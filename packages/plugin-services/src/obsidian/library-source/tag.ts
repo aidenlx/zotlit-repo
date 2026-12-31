@@ -1,5 +1,9 @@
 import type { WebApiAccess } from "#core/attachment-file/zotero-storage.ts";
-import type { AccessAnswer, EditAccess } from "#core/library-source/access.ts";
+import type {
+  AccessAnswer,
+  AskedLibrary,
+  EditAccess,
+} from "#core/library-source/access.ts";
 import type { Effect, Scope, Stream } from "effect";
 import { Context } from "effect";
 
@@ -75,10 +79,12 @@ export class LibrarySource extends Context.Service<
      * Opens the page where the researcher gives edit access. Reads the access
      * at each return, and calls `answered` with each new access that Zotero or
      * the library tells. It stops when nothing is left to ask for, or when some
-     * access is given that differs.
+     * access is given that differs. `asked` is the library that needs the
+     * access: while it is closed, something is left to ask for.
      */
     askAccess(
       answered: (access: SettledAccess) => Effect.Effect<void>,
+      asked?: AskedLibrary | null,
     ): Effect.Effect<void, Error>;
     selectKeySecret(name: string | null): Effect.Effect<void>;
     readonly userReturns: Stream.Stream<unknown>;

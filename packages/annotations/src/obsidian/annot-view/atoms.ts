@@ -347,11 +347,13 @@ export const readerResolutionAtom = viewRuntime.atom((get) => {
 });
 
 export const editingCapabilityCommand = viewRuntime.fn(
-  (request: { kind: "allow" } | { kind: "blocked"; key: string }) =>
+  (
+    request: { kind: "allow"; key?: string } | { kind: "blocked"; key: string },
+  ) =>
     Effect.gen(function* () {
       const notices = yield* CapabilityNotices;
       yield* request.kind === "allow"
-        ? notices.allowEditing
+        ? notices.allowEditing(request.key)
         : notices.reportBlockedGesture(request.key);
     }),
   { concurrent: true },

@@ -1,6 +1,7 @@
 import type { WebApiAccess } from "#core/attachment-file/zotero-storage.ts";
 import type {
   AccessAnswer,
+  AskedLibrary,
   EditAccess,
   LibraryAccess,
 } from "#core/library-source/access.ts";
@@ -59,13 +60,17 @@ export function onlineAccessOf(
   };
 }
 
-export function editingGiven({
-  library,
-  groups,
-}: OnlineAccess): "all" | "some" | "none" {
+/** Not "all" while the asked library is closed or missing in the answer. */
+export function editingGiven(
+  { library, groups }: OnlineAccess,
+  asked: AskedLibrary | null = null,
+): "all" | "some" | "none" {
   const open = [...(library ? [library.access] : []), ...Object.values(groups)];
   if (!open.includes("edit")) return "none";
-  return open.includes("no-permission") ? "some" : "all";
+  const inAsked =
+    asked && (asked.groupID === null ? library?.access : groups[asked.groupID]);
+  const isAskedClosed = asked !== null && inAsked !== "edit";
+  return isAskedClosed || open.includes("no-permission") ? "some" : "all";
 }
 
 export class OnlineAccessUnread extends Schema.TaggedError<

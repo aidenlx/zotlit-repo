@@ -491,7 +491,10 @@ it.effect("offers to connect again where the key lost My Library", () =>
     const { unsent } = yield* online.service.annotationState(
       target.annotationKey,
     );
-    expect(state?.access).toEqual(accessPrompt(unsent!));
+    expect(state?.access).toEqual({
+      ...accessPrompt(unsent!),
+      annotationKey: target.annotationKey,
+    });
     using question = answerConfirmation("beside");
     yield* open(target);
     expect(question.opened).toHaveBeenCalledOnce();
