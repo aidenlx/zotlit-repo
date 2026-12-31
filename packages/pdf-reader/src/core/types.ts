@@ -233,6 +233,7 @@ export interface PdfReader extends Disposable {
   redraw(pageIndex?: number): Promise<void>;
   position(): ReaderPosition | null;
   focus(): void;
+  reattached(): void;
   windowMigrated(): void;
   on<K extends keyof ReaderEvents>(
     event: K,
