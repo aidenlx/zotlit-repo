@@ -213,7 +213,7 @@ export interface PdfViewBindingDeps {
   openedAt?: Temporal.Instant | null;
   now?: () => Temporal.Instant;
   registry: ReaderSurfaceRegistry;
-  inserts: InsertRunner<never>;
+  inserts: InsertRunner<never> | null;
   sourceScope: () => string | null;
 }
 
@@ -237,7 +237,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   readonly #reads;
   readonly #openedAt;
   readonly #registry;
-  readonly #dragOut: ReturnType<typeof createDragInsertHandler<never>>;
+  readonly #dragOut: ReturnType<typeof createDragInsertHandler<never>> | null;
   readonly #session = new ReaderSessionHost({
     source: "obsidian-pdf",
     navigate: (annotationKey) => void this.#landOn(annotationKey),
@@ -330,17 +330,19 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#reads = reads;
     this.#registry = registry;
     this.#openedAt = openedAt;
-    this.#dragOut = createDragInsertHandler({
-      ...inserts,
-      app: view.app,
-      notify: (message) => bridge.runAndForget(notifier.show(message)),
-      snapshot: (annotation) => ({
-        source: this.#records.some(({ key }) => key === annotation.key)
-          ? this.#source
-          : null,
-        sourceScope: sourceScope(),
-      }),
-    });
+    this.#dragOut =
+      inserts &&
+      createDragInsertHandler({
+        ...inserts,
+        app: view.app,
+        notify: (message) => bridge.runAndForget(notifier.show(message)),
+        snapshot: (annotation) => ({
+          source: this.#records.some(({ key }) => key === annotation.key)
+            ? this.#source
+            : null,
+          sourceScope: sourceScope(),
+        }),
+      });
   }
 
   #commentSourcePath(): string {
@@ -466,7 +468,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   [Symbol.dispose](): void {
     this.#session[Symbol.dispose]();
     this.#surfaces.dispose();
-    this.#dragOut.cancel();
+    this.#dragOut?.cancel();
   }
 
   get renamed(): boolean {

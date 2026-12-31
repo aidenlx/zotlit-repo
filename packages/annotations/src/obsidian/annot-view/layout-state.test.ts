@@ -1,22 +1,25 @@
 import type { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import type { App } from "obsidian";
 import { Scope } from "obsidian";
 import { expect, it, onTestFinished, vi } from "vitest";
 
 import {
+  Menu,
   setMockPlatform,
   resetMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
+import type { AnnotActions } from "./actions.tsx";
 import type {
   AnnotationsLayoutDeps,
   AnnotationsLayoutHost,
 } from "./layout.tsx";
 import { AnnotationsLayout } from "./layout.tsx";
+import type { AnnotationNoteActions } from "./note-actions.ts";
 
 import { makeAnnotHost } from "#__fixtures__/annot-view/host.ts";
 import {
@@ -42,20 +45,27 @@ import {
 type LayoutOptions = Pick<
   AnnotationsLayoutHost,
   "showNewRecords" | "onListChanged"
->;
+> & { notes?: Partial<AnnotationNoteActions["Service"]> };
 
 function layoutOver(
   annotations: AnnotationRepository["Service"],
-  options: LayoutOptions = {},
+  { notes, ...options }: LayoutOptions = {},
 ) {
   const tellClosedEdit = vi.fn(() => Effect.void);
   const host = makeAnnotHost(layerUnreadViewServices, {
     annotations,
     tellClosedEdit,
+    notes,
   });
   const layout = new AnnotationsLayout(
     {
-      app: stubService<App>("App", {}),
+      app: stubService<App>("App", {
+        workspace: stubService<App["workspace"]>("Workspace", {
+          activeEditor: null,
+          getMostRecentLeaf: () => null,
+          trigger: () => {},
+        }),
+      }),
       opener: stubService<AnnotationsLayoutDeps["opener"]>("TargetOpener", {}),
       registry: host.registry,
     },
@@ -98,6 +108,33 @@ it("prepares each dragged card with the source of its own Attachment", async () 
   );
   expect(annotationInsertSnapshot(state, { ...ALPHA }).source).toBeNull();
 });
+
+it.each([
+  { host: "a host that inserts", notes: {}, offered: true },
+  {
+    host: "a host with no insert",
+    notes: { insert: Option.none() },
+    offered: false,
+  },
+])(
+  "offers the insert of a card in its menu and by a drag only on $host",
+  async ({ notes, offered }) => {
+    const { layout } = await openLayout({ notes });
+    const actions = layout.actions!;
+    Menu.instances.length = 0;
+
+    actions.onCardMenu(
+      { nativeEvent: {} } as Parameters<AnnotActions["onCardMenu"]>[0],
+      ALPHA,
+    );
+
+    expect(
+      Menu.instances[0]!.items.some(({ icon }) => icon === "file-input"),
+    ).toBe(offered);
+    expect(actions.onDragStart !== null).toBe(offered);
+  },
+);
+
 it("gives each card the Editing Capability of its own Attachment", async () => {
   const { layout } = await openLayout();
   expect(layout.store.getState().capabilities.get(ALPHA.parentKey)).toEqual({

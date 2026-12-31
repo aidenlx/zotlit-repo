@@ -171,6 +171,7 @@ export function Annotation({
   tabStop,
 }: AnnotationCardProps) {
   const actions = useContext(AnnotActionsContext);
+  const { onDragStart } = actions;
   const selected = useAnnotStore((s) =>
     s.cardSelection.selected.includes(annot.key),
   );
@@ -230,18 +231,21 @@ export function Annotation({
             color={annot.color}
             backlink={actions.getBacklink(annot)}
             onOpen={(pane) => actions.onOpenPage(annot, pane)}
-            onDragStart={(e) => {
-              const card = e.currentTarget.closest(".zt-annot-card");
-              if (card instanceof HTMLElement) {
-                const rect = card.getBoundingClientRect();
-                e.dataTransfer.setDragImage(
-                  card,
-                  e.clientX - rect.left,
-                  e.clientY - rect.top,
-                );
-              }
-              actions.onDragStart(e, annot);
-            }}
+            onDragStart={
+              onDragStart &&
+              ((e) => {
+                const card = e.currentTarget.closest(".zt-annot-card");
+                if (card instanceof HTMLElement) {
+                  const rect = card.getBoundingClientRect();
+                  e.dataTransfer.setDragImage(
+                    card,
+                    e.clientX - rect.left,
+                    e.clientY - rect.top,
+                  );
+                }
+                onDragStart(e, annot);
+              })
+            }
           />
           {annot.lock && <LockMark lock={annot.lock} />}
           <WaitingMark annot={annot} />
@@ -847,7 +851,7 @@ function PageChip({
   color: string | null;
   backlink?: string;
   onOpen: (pane: PaneType | boolean) => void;
-  onDragStart: (e: DragEvent<HTMLElement>) => void;
+  onDragStart: ((e: DragEvent<HTMLElement>) => void) | null;
 }) {
   const display = useContext(CardDisplayContext);
   const shown = display.page && page ? page : null;
@@ -874,8 +878,8 @@ function PageChip({
       <a
         className={chip}
         href={presentation.href}
-        draggable
-        onDragStart={onDragStart}
+        draggable={onDragStart !== null}
+        onDragStart={onDragStart ?? undefined}
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -890,8 +894,8 @@ function PageChip({
   return (
     <span
       className={chip}
-      draggable
-      onDragStart={onDragStart}
+      draggable={onDragStart !== null}
+      onDragStart={onDragStart ?? undefined}
       {...(presentation.kind === "image" && {
         role: "img",
         ...tooltipAttrs(presentation.name),

@@ -233,9 +233,7 @@ export const mobileStandIns = [
               renderAnnotationCitationWith(key, fileFreeResolvers),
             ).pipe(Effect.provideContext(context)),
           ),
-          insert: Effect.fn("AnnotationNoteActions.insert")(() =>
-            Effect.succeed({ kind: "unavailable" } as const),
-          ),
+          insert: Option.none(),
         }),
       ),
     ),

@@ -1,6 +1,13 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Effect, FileSystem, Fiber, Layer, SubscriptionRef } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Fiber,
+  Layer,
+  Option,
+  SubscriptionRef,
+} from "effect";
 import {
   mkdir,
   mkdtemp,
@@ -295,7 +302,7 @@ async function openFixture(
     ) =>
       Effect.gen(function* () {
         const notes = yield* AnnotationNoteActions;
-        return yield* notes.insert({
+        return yield* Option.getOrThrow(notes.insert)({
           ...(subject === "card"
             ? {
                 annotation: options.annotation,

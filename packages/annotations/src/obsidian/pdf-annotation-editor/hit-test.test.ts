@@ -6,7 +6,12 @@ import type {
   MarkSelectionPoint,
   PageBox,
 } from "./hit-test.ts";
-import { marksAtPoint, pagePointOf, resolveMarkClick } from "./hit-test.ts";
+import {
+  dragOutPageIndex,
+  marksAtPoint,
+  pagePointOf,
+  resolveMarkClick,
+} from "./hit-test.ts";
 import type { MarkTarget } from "./render.ts";
 
 const PAGE: PageBox = {
@@ -103,6 +108,26 @@ describe("pagePointOf", () => {
       pagePointOf({ ...PAGE, width: 0, height: 0 }, { x: 0, y: 0 }),
     ).toBeNull();
   });
+});
+
+it.each([
+  { press: "on the selected mark", canInsert: true, x: 320, index: 4 },
+  { press: "beside the selected mark", canInsert: true, x: 420, index: null },
+  {
+    press: "on the selected mark of a host with no insert",
+    canInsert: false,
+    x: 320,
+    index: null,
+  },
+])("answers the page to drag for a press $press", ({ canInsert, x, index }) => {
+  const at = pagePointOf(PAGE, { x, y: 170 })!;
+  expect(
+    dragOutPageIndex({
+      page: { index: 4, targets: [PARAGRAPH, WORD], at },
+      selectedKey: WORD.key,
+      canInsert,
+    }),
+  ).toBe(index);
 });
 
 describe("resolveMarkClick", () => {

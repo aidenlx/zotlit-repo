@@ -4,7 +4,7 @@ import type {
   WriteReadError,
 } from "#obsidian/annotation-repository/service.ts";
 import type { ExcerptSummary } from "#obsidian/excerpt-image/contract.ts";
-import type { Effect } from "effect";
+import type { Effect, Option } from "effect";
 import { Context } from "effect";
 
 import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
@@ -69,9 +69,11 @@ export class AnnotationNoteActions extends Context.Service<
     citation(
       key: string,
     ): Effect.Effect<AnnotationCitation | InertCitationTemplate, Error>;
-    insert(
-      options: AnnotationInsertRequest,
-    ): Effect.Effect<AnnotationInsertOutcome, AnnotationInsertFailure>;
+    readonly insert: Option.Option<
+      (
+        options: AnnotationInsertRequest,
+      ) => Effect.Effect<AnnotationInsertOutcome, AnnotationInsertFailure>
+    >;
   }
 >()("zotlit/annotations/AnnotationNoteActions") {}
 
