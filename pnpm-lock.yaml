@@ -219,8 +219,8 @@ catalogs:
       specifier: https://packages.zotlit.com/citeproc/1da22cebaa926e53122651f7aa18831654ef2332.tgz
       version: https://packages.zotlit.com/citeproc/1da22cebaa926e53122651f7aa18831654ef2332.tgz
     '@zotlit/cloud-contract':
-      specifier: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz
-      version: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz
+      specifier: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz
+      version: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz
     '@zotlit/opencc-data':
       specifier: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
       version: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
@@ -537,7 +537,7 @@ importers:
         version: link:../../packages/citations
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz(effect@4.2.0)
+        version: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz(effect@4.2.0)
       '@zotlit/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -942,7 +942,7 @@ importers:
     dependencies:
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz(effect@4.2.0)
+        version: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz(effect@4.2.0)
       '@zotlit/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -1073,7 +1073,7 @@ importers:
     dependencies:
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz(effect@4.2.0)
+        version: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz(effect@4.2.0)
       '@zotlit/device-grant':
         specifier: workspace:*
         version: link:../device-grant
@@ -1445,7 +1445,7 @@ importers:
         version: 26.1.2
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz(effect@4.2.0)
+        version: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz(effect@4.2.0)
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
@@ -1609,7 +1609,7 @@ importers:
     dependencies:
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz(effect@4.2.0)
+        version: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz(effect@4.2.0)
       '@zotlit/shared':
         specifier: workspace:*
         version: link:../shared
@@ -1664,7 +1664,7 @@ importers:
         version: link:../citations
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz(effect@4.2.0)
+        version: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz(effect@4.2.0)
       '@zotlit/cloud-testing':
         specifier: workspace:*
         version: link:../cloud-testing
@@ -2655,7 +2655,7 @@ importers:
         version: 5.102.8
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz(effect@4.2.0)
+        version: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz(effect@4.2.0)
       '@zotlit/db':
         specifier: workspace:*
         version: link:../db
@@ -2871,7 +2871,7 @@ importers:
         version: link:../annotations
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz(effect@4.2.0)
+        version: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz(effect@4.2.0)
       '@zotlit/db':
         specifier: workspace:*
         version: link:../db
@@ -6823,8 +6823,8 @@ packages:
     resolution: {integrity: sha512-mRFLlSJvexRyd60x9jk+ZRImFwtcPZ5JdFMw+de+dVV22LsL4FVtGgvTz3N6zb0ogCGEwhO1LXRPiJ48le8gIw==, tarball: https://packages.zotlit.com/citeproc/1da22cebaa926e53122651f7aa18831654ef2332.tgz}
     version: 3.15.0-zotlit.4
 
-  '@zotlit/cloud-contract@https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz':
-    resolution: {integrity: sha512-MhIKMwY+JlT04/5PTaNbiqFurfWzvoYYw0i/oMf9LLWmv+6tSVjxvCIWIWcK3dQ4W5XKyndhNKKjZKCVKx95EQ==, tarball: https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz}
+  '@zotlit/cloud-contract@https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz':
+    resolution: {integrity: sha512-Sadc32m9bx66k7jCWVXR8T8/IZyp7QGqbMResc/WdOlDGP380QiYqYeAxPFIsPvbrlaWYp5sR/5y1nN4No864w==, tarball: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz}
     version: 0.1.0
     peerDependencies:
       effect: ^4.2.0
@@ -13104,7 +13104,7 @@ snapshots:
 
   '@zotlit/citeproc@https://packages.zotlit.com/citeproc/1da22cebaa926e53122651f7aa18831654ef2332.tgz': {}
 
-  '@zotlit/cloud-contract@https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz(effect@4.2.0)':
+  '@zotlit/cloud-contract@https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz(effect@4.2.0)':
     dependencies:
       effect: 4.2.0
 
