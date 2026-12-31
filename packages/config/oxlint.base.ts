@@ -714,39 +714,6 @@ const baseConfig = defineConfig({
       ],
       rules: { "effecttsgo/strict-effect-provide": "off" },
     },
-    // These packages are not Effect programs (under 12% of their files import effect); the defect rules stay on in Effect programs.
-    {
-      files: [
-        ...[
-          "sqlite",
-          "page-store",
-          "db-testing",
-          "e2e",
-          "templates",
-          "reader-messages",
-          "pdfjs",
-          "pdf-structure",
-          "filter-expression",
-          "reader-api",
-          "zotero-types",
-          "search-tokenizer",
-          "electron-renderer",
-          "zotero-compat",
-          "obsidian-i18n",
-          "ui",
-          "resource-pack",
-          "scripts",
-          "plugin-messages",
-          "config",
-        ].map((name) => `**/packages/${name}/**`),
-        ...["resources", "reader"].map((name) => `**/apps/${name}/**`),
-      ],
-      rules: {
-        "zotlit-errors/no-effect-die": "off",
-        "zotlit-errors/no-effect-or-die": "off",
-        "zotlit-errors/no-throw-in-effect": "off",
-      },
-    },
     {
       // The file-ops policy covers the plugin's files; tests, tools and the End-to-end Run own their temporary files.
       files: [

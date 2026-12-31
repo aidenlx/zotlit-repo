@@ -25,6 +25,9 @@ export default defineConfig({
         "effecttsgo/extends-native-error": "off",
         "effecttsgo/instance-of-schema": "off",
         "effecttsgo/prefer-schema-tagged-error": "off",
+        "zotlit-errors/no-effect-die": "off",
+        "zotlit-errors/no-effect-or-die": "off",
+        "zotlit-errors/no-throw-in-effect": "off",
       },
     },
     {

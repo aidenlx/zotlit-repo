@@ -7,7 +7,7 @@ import {
   importOf,
   isAstNode,
 } from "./oxlint-ast.ts";
-import { hostWritingOf, writingOf } from "./oxlint-package-writing.ts";
+import { writingOf } from "./oxlint-package-writing.ts";
 
 const COMPARISONS = new Set(["===", "!==", "==", "!="]);
 const STRING_TESTS = new Set([
@@ -216,7 +216,7 @@ export const noEffectDie: Rule = {
     schema: [],
   },
   create(context) {
-    const { insteadOfCannotFail } = hostWritingOf(context);
+    const { insteadOfCannotFail } = writingOf(context);
     return {
       MemberExpression(node) {
         if (effectMemberOf(context, node, DIE_MEMBERS))
@@ -244,7 +244,7 @@ export const noEffectOrDie: Rule = {
     schema: [],
   },
   create(context) {
-    const { insteadOfCannotFail } = hostWritingOf(context);
+    const { insteadOfCannotFail } = writingOf(context);
     return {
       MemberExpression(node) {
         if (effectMemberOf(context, node, OR_DIE_MEMBERS))
@@ -326,7 +326,7 @@ export const noThrowInEffect: Rule = {
     schema: [],
   },
   create(context) {
-    const { insteadOfCannotFail } = hostWritingOf(context);
+    const { insteadOfCannotFail } = writingOf(context);
     return {
       ThrowStatement(node) {
         for (

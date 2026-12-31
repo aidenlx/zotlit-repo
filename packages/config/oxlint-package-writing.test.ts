@@ -10,7 +10,7 @@ import type { Rule } from "./oxlint-ast.ts";
 import { findWorkspaceRoot } from "./oxlint-ast.ts";
 import { loadOxlintConfig, oxlintConfigFiles } from "./oxlint-configs.ts";
 import {
-  headlessWriting,
+  headlessSettings,
   hostWritingOf,
   readerSettings,
   writingOf,
@@ -142,18 +142,16 @@ const filesOf = (directory: string): string[] =>
 const resolved = resolvedRules(own, [...own.keys()].flatMap(filesOf));
 
 const placeholder = regex("\\{\\{(\\w+)}}", "g");
-/** A placeholder that no record fills stays as it is. */
 const filled = (message: string, writing: object): string =>
   message.replaceAll(placeholder, (all, field: string) =>
     field in writing ? String(Reflect.get(writing, field)) : all,
   );
-/** The suggested edit is not offered where the record has none. */
 const { languageEdit: _, ...required } = hostWritingOf({});
-const recordFields = new Set(Object.keys(required));
+const requiredFields = new Set(Object.keys(required));
 const unfilled = (message: string): string[] =>
   [...message.matchAll(placeholder)]
     .map(([, field = ""]) => field)
-    .filter((field) => recordFields.has(field));
+    .filter((field) => requiredFields.has(field));
 
 describe("each message names what the package of the file may write", () => {
   it("reads the packages that have a record of their own", () => {
@@ -252,7 +250,7 @@ RuleTester.it = (name, fn) => {
   void it(name, fn);
 };
 const reader = readerSettings;
-const headless = { zotlit: headlessWriting };
+const headless = headlessSettings;
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "tsx" } },
 });

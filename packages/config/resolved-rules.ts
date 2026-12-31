@@ -16,7 +16,7 @@ const oxlint = join(
   "bin/oxlint",
 );
 
-/** The rules that report in each file, with their options. Oxlint itself applies the overrides, to empty files at the same paths, and a probe stands in for each rule. */
+/** Runs Oxlint itself, with a probe in place of each rule. */
 export function resolvedRules(
   packages: ReadonlyMap<string, OxlintConfig>,
   files: readonly string[],

@@ -20,7 +20,9 @@ export type PackageWriting = {
   readonly errnoTest: string;
   readonly insteadOfGroup: string;
   readonly insteadOfDynamicPattern: string;
+  readonly insteadOfCannotFail: string;
   readonly insteadOfArkregex: string;
+  readonly typedFake: string;
 };
 
 export type HostWriting = PackageWriting & {
@@ -33,10 +35,8 @@ export type HostWriting = PackageWriting & {
   readonly insteadOfDetectedLanguage: string;
   readonly languageEdit?: string;
   readonly insteadOfTextInputSuggest: string;
-  readonly insteadOfCannotFail: string;
   readonly insteadOfFetch: string;
   readonly insteadOfLocalLogger: string;
-  readonly typedFake: string;
 };
 
 export const ancestorVariant = (prefix: string): string =>
@@ -167,6 +167,8 @@ const readerAdapterWriting: HostWriting = {
   insteadOfImportant: readerWriting.insteadOfImportant,
 };
 
+const readerToolWriting: HostWriting = { ...pluginWriting, ...skin("zpr") };
+
 const headlessTooltip =
   "Take aria-label from the props of the part, and leave the tooltip to the skin of the plugin,";
 
@@ -201,17 +203,37 @@ export const headlessWriting: PackageWriting = {
     "A part takes no service: give the test its props as typed values",
   insteadOfHookString:
     "Read the state of a part from its data-* attribute (src/states.ts)",
+  insteadOfCannotFail:
+    "a catch that gives the failure to the plugin through the props of the part",
+  typedFake: "`{ … } satisfies Partial<T> as T`",
+};
+
+const headlessToolWriting: PackageWriting = {
+  ...headlessWriting,
+  ...patterns,
 };
 
 interface WritingSettings {
   readonly zotlit?: PackageWriting;
   /** The record of a folder that differs from its package, by its path in the repository. */
   readonly zotlitFolders?: Readonly<Record<string, PackageWriting>>;
+  readonly zotlitTests?: PackageWriting;
 }
 
 export const readerSettings = {
   zotlit: readerWriting,
-  zotlitFolders: { "packages/pdf-reader/src/obsidian": readerAdapterWriting },
+  zotlitFolders: {
+    "packages/pdf-reader/src/obsidian": readerAdapterWriting,
+    "packages/pdf-reader/build": readerToolWriting,
+    "packages/pdf-reader/lint": readerToolWriting,
+    "packages/pdf-reader/scripts": readerToolWriting,
+  },
+} satisfies WritingSettings;
+
+export const headlessSettings = {
+  zotlit: headlessWriting,
+  zotlitFolders: { "packages/ui/lint": headlessToolWriting },
+  zotlitTests: headlessToolWriting,
 } satisfies WritingSettings;
 
 export function writingOf({
@@ -221,13 +243,16 @@ export function writingOf({
   readonly settings?: object;
   readonly filename?: string;
 }): PackageWriting {
-  const { zotlit = pluginWriting, zotlitFolders = {} } =
-    settings as WritingSettings;
+  const {
+    zotlit = pluginWriting,
+    zotlitFolders = {},
+    zotlitTests = zotlit,
+  } = settings as WritingSettings;
   const path = `/${filename.split(sep).join("/")}`;
   const own = Object.entries(zotlitFolders).find(([folder]) =>
     path.includes(`/${folder}/`),
   );
-  return own?.[1] ?? zotlit;
+  return own?.[1] ?? (/\.test\.tsx?$/.test(path) ? zotlitTests : zotlit);
 }
 
 export const hostWritingOf = writingOf as (

@@ -9,7 +9,7 @@ import {
   nonEffectConfig,
   uniqueIdPaths,
 } from "@zotlit/config/oxlint";
-import { headlessWriting } from "@zotlit/config/oxlint-package-writing";
+import { headlessSettings } from "@zotlit/config/oxlint-package-writing";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const headlessImports = restrictImports(hostFreeImports, {
@@ -36,7 +36,7 @@ const TESTS = ["src/**/*.test.{ts,tsx}"];
 
 export default defineConfig({
   extends: [nonEffectConfig],
-  settings: { zotlit: headlessWriting },
+  settings: headlessSettings,
   jsPlugins: [
     jsPlugin("oxlint-plugin-obsidian-css"),
     jsPlugin("oxlint-plugin-popout-windows"),

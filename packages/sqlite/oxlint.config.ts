@@ -20,11 +20,24 @@ const hostFree = {
     "@zotlit/sqlite is a generic driver: it knows no Zotero, ZotLit or Obsidian module, so put the app code in the caller.",
 };
 
-const driverImports = restrictImports(baseImports, { add: [hostFree] });
+const effectFree = {
+  group: ["effect", "effect/**", "@effect/**"],
+  message:
+    "@zotlit/sqlite has no Effect dependency: throw the error, and let the caller wrap the call in Effect.try.",
+};
+
+const driverImports = restrictImports(baseImports, {
+  add: [hostFree, effectFree],
+});
 
 export default defineConfig({
   extends: [nonEffectConfig],
-  rules: { "no-restricted-imports": ["error", driverImports] },
+  rules: {
+    "no-restricted-imports": ["error", driverImports],
+    "zotlit-errors/no-effect-die": "off",
+    "zotlit-errors/no-effect-or-die": "off",
+    "zotlit-errors/no-throw-in-effect": "off",
+  },
   overrides: [
     // sqlite3InitModule is a Promise-based Emscripten loader.
     promiseBridge(["src/sqlite-wasm.ts"]),

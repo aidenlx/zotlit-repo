@@ -704,9 +704,7 @@ export const typedFake: Rule = {
     const { stubService = false } = (context.options[0] ?? {}) as {
       stubService?: boolean;
     };
-    const data = stubService
-      ? { typedFake: hostWritingOf(context).typedFake }
-      : {};
+    const data = stubService ? { typedFake: writingOf(context).typedFake } : {};
     const names = { layer: new Set<string>(), effect: new Set<string>() };
     const host = new Set<string>();
     return {
