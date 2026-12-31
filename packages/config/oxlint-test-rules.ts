@@ -35,6 +35,7 @@ export const HELD_REPORTS = {
     "packages/library-view/src/obsidian/library/view.test.ts": 1,
     "packages/query-views/src/desktop/annot-view/view.test.ts": 1,
   },
+  "zotlit-tests/no-mutation-observer": {},
   "zotlit-tests/no-fixed-wait": {
     "packages/e2e/src/mobile/query-block.mobile.ts": 2,
   },
@@ -75,6 +76,7 @@ export const testRules = {
     on(
       ["**/*.test.{ts,tsx,mts,mjs,js}"],
       holding("zotlit-tests/no-mounted-view-test"),
+      holding("zotlit-tests/no-mutation-observer"),
       "zotlit-tests/no-source-text",
       "zotlit-tests/no-internal-mock",
       "zotlit-tests/no-test-output",
@@ -98,6 +100,7 @@ export const testRules = {
       FIXTURES,
       "zotlit-tests/no-internal-mock",
       holding("zotlit-tests/no-mounted-view-test"),
+      holding("zotlit-tests/no-mutation-observer"),
     ),
     on(
       ["**/*.{test,spec}.{ts,tsx}", ...JOURNEYS],

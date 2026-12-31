@@ -1776,6 +1776,34 @@ export const noTestOutput: Rule = {
   },
 };
 
+export const noMutationObserver: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects constructing MutationObserver in test files and test fixtures.",
+    },
+    messages: {
+      mutationObserver:
+        "Await the completion signal of the code under test (a model, a store or a service) instead of a DOM change: a test that watches the DOM structure tests the markup of the view, not our behavior (policies/ui-testing.md, policies/test-timing.md). Only DOM that third-party code changes (Obsidian, CodeMirror, PDF.js) may be watched: give the file its number of observers in HELD_REPORTS of packages/config/oxlint-test-rules.ts, where only the numbers of this rule may go up.",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      NewExpression(node) {
+        const { callee } = node;
+        const isObserver =
+          (callee.type === "Identifier" &&
+            callee.name === "MutationObserver") ||
+          (callee.type === "MemberExpression" &&
+            staticName(callee) === "MutationObserver");
+        if (isObserver) context.report({ node, messageId: "mutationObserver" });
+      },
+    };
+  },
+};
+
 const mountedUiPackage =
   /^(?:react-dom(?:\/.*)?|preact(?:\/.*)?|preact-render-to-string(?:\/.*)?|react-test-renderer(?:\/.*)?|@testing-library\/.+)$/;
 const primitiveWorkspace = /(?:^|[\\/])packages[\\/](?:ui|obsidian-kit)[\\/]/;
@@ -2364,6 +2392,7 @@ export default {
     "no-markup-assertion": noMarkupAssertion,
     "no-mounted-view-test": withHeldReports(noMountedViewTest),
     "no-ui-surface-assertion": withHeldReports(noUiSurfaceAssertion),
+    "no-mutation-observer": withHeldReports(noMutationObserver),
     "no-source-text": noSourceText,
     "no-internal-mock": noInternalMock,
     "no-typed-arg-name": noTypedArgName,
