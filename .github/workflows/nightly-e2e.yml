@@ -83,7 +83,6 @@ jobs:
       - name: Run the ${{ matrix.shard.name }} shard
         id: e2e
         env:
-          ZOTLIT_E2E_FULL: release
           ZOTLIT_E2E_IMAGE_ARCHIVE: ${{ runner.temp }}/zotlit-e2e-image.tar
           ZOTLIT_E2E_RESULTS: ${{ runner.temp }}/nightly-e2e/evidence
           SHARD_ARGS: ${{ matrix.shard.args }}

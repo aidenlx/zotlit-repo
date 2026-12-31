@@ -16,7 +16,6 @@ import {
 import { adb } from "./android.ts";
 
 import { holdDevice } from "#device-hold.ts";
-import { requireFocusedRun } from "#full-run.ts";
 import { OBSIDIAN_APK_SHA256, OBSIDIAN_VERSION } from "#obsidian-version.ts";
 import { e2eResultsDir } from "#results-dir.ts";
 
@@ -76,7 +75,6 @@ export async function holdEmulator(evidence: string) {
 }
 
 export default async function setup() {
-  requireFocusedRun("pnpm e2e:mobile", "src/mobile/<file>.mobile.ts");
   const evidence = e2eResultsDir();
   await mkdir(evidence, { recursive: true });
   const hold = await holdEmulator(evidence);

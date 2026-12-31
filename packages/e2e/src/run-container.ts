@@ -34,7 +34,6 @@ import {
   worktreeId,
   worktreeVolumeName,
 } from "./disk-gc.ts";
-import { FULL_RUN_ENV, fullRunRefusal } from "./full-run.ts";
 import { HOLD_ENV, HOLD_FILE } from "./hold-mode.ts";
 import { E2E_PERFORMANCE_ENV, otherMachine } from "./performance-mode.ts";
 import { formatRepeatReport, writeRepeatReport } from "./repeat-report.ts";
@@ -68,8 +67,6 @@ const help = yargs([])
   .help()
   .epilogue(
     `The Run Container builds a pinned image when needed and runs Vitest in an isolated desktop. The guest copies tracked and unignored worktree files, including local changes, and the Tokenizer Build in packages/search-tokenizer/libraries/, so it needs no download. Pass Vitest file filters, --project, or -t directly.
-
-A run needs a journey file or a -t case. ${FULL_RUN_ENV}=release or ${FULL_RUN_ENV}=maintainer runs all journeys, for a release or when the maintainer asks for them.
 
 The guest keeps node_modules in a volume of this worktree, zotlit-e2e-worktree-<arch>-u<uid>-<worktree id>, so a later run installs from it. All other files of the guest worktree, the vaults included, start new on each run. A run that starts while another run of the same worktree is live does not use this volume and installs again. \`docker volume rm\` of it resets the guest. The volume carries the worktree path as a label. When the worktree is removed, the wt pre-remove hook removes its volume, and \`pnpm e2e:gc\` removes the volumes of removed worktrees, old images and old temp folders. Each run starts with the same volume and image clean-up, and refuses to start with less than 15 GB of free disk (exit ${EXIT_ADMISSION_BLOCKED}).
 
@@ -109,14 +106,6 @@ if (parsed.kind === "usage") {
   process.exit(2);
 }
 const { repeat, vitestArgs } = parsed;
-const refusal = fullRunRefusal(
-  vitestArgs,
-  'pnpm e2e --project=desktop src/<file>.e2e.ts -t "<case>"',
-);
-if (refusal) {
-  console.error(`pnpm e2e: ${refusal}`);
-  process.exit(2);
-}
 
 const performanceRun = process.env[E2E_PERFORMANCE_ENV] === "1";
 function reportNoVerdict(reason: string) {
