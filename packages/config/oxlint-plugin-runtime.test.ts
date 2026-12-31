@@ -82,10 +82,10 @@ const SHARED = "packages/account/src/obsidian/callback-link.ts";
 const DESKTOP = "packages/template-workbench/src/desktop/view/register.ts";
 const MOBILE = "apps/obsidian/src/mobile/open-attachment.ts";
 
-const { insteadOfLayoutRead } = writingOf({});
+const { insteadOfHostRead } = writingOf({});
 const kind = (name: string, allowed = 0) => ({
   messageId: "appKind",
-  data: { name, allowed, insteadOfLayoutRead },
+  data: { name, allowed, insteadOfHostRead },
 });
 const constant = (name: string, zone: string) => ({
   messageId: "constant",

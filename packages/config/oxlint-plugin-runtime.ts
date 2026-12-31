@@ -247,7 +247,7 @@ export const noAppKindBranch: Rule = {
     },
     messages: {
       appKind:
-        "`{{name}}` chooses by the host. If the hosts can do different things, make it a Context.Service in the `requires` of the feature, with a Layer in `src/desktop/` and one in `src/mobile/`; copy packages/host-files. If only the layout differs, {{insteadOfLayoutRead}}. A layout read that needs none of these raises the number of this file in packages/config/host-reads.ts, now {{allowed}}, with a reason and the lead's countersign.",
+        "`{{name}}` chooses by the host. {{insteadOfHostRead}}. A layout read that needs none of these raises the number of this file in packages/config/host-reads.ts, now {{allowed}}, with a reason and the lead's countersign.",
       constant:
         "`{{name}}` is constant in the {{zone}} zone. Delete the check.",
       ...heldMessages,
@@ -256,7 +256,7 @@ export const noAppKindBranch: Rule = {
   },
   create(context) {
     const zone = zoneOfFile(context.filename);
-    const { insteadOfLayoutRead } = writingOf(context);
+    const { insteadOfHostRead } = writingOf(context);
     const { reads: list = [] } = (context.options[0] ?? {}) as {
       reads?: readonly HostRead[];
     };
@@ -266,7 +266,7 @@ export const noAppKindBranch: Rule = {
       if (zone !== "desktop" && zone !== "mobile")
         found.set(name, [
           ...(found.get(name) ?? []),
-          { node, data: { name, insteadOfLayoutRead } },
+          { node, data: { name, insteadOfHostRead } },
         ]);
       else if (zone === "desktop" || !VARIES_ON_MOBILE.has(name))
         context.report({
