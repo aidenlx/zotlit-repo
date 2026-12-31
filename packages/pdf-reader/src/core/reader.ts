@@ -66,6 +66,9 @@ import {
   writeThemed,
 } from "#/core/persist/settings.ts";
 import { ReaderSelection } from "#/core/selection/text-selection.ts";
+import { Shell } from "#/core/shell/shell.ts";
+import { isAtRest } from "#/core/shell/state.ts";
+import { Surroundings } from "#/core/shell/surroundings.ts";
 import { makeReaderAtoms } from "#/core/state/atoms.ts";
 import { offeredNodes, unreadOutline } from "#/core/state/outline.ts";
 import { intended, opened, scaled } from "#/core/state/transitions.ts";
@@ -137,7 +140,9 @@ class Reader<H> {
   );
   readonly #emitter: Emitter;
   readonly #root: HTMLElement;
+  readonly #shell: Shell;
   readonly #chrome: ChromeElements & Disposable;
+  readonly #surroundings: Surroundings;
   readonly #contributions: Contributions;
   readonly #ownFence = new Fence({
     extension: null,
@@ -159,6 +164,8 @@ class Reader<H> {
   #press: AbortController | null = null;
   #resize: ResizeObserver | null = null;
   #window: Window | null;
+  /** The state that #changed saw last. */
+  #followed: ReaderState;
   #disposed = false;
 
   constructor(element: HTMLElement, options: MountOptions<H>) {
@@ -176,9 +183,16 @@ class Reader<H> {
     this.#root.dataset.zprKind = options.kind;
     element.append(this.#root);
     this.#restoreSettings();
+    this.#shell = new Shell({
+      host: this.#host,
+      atoms: this.#atoms,
+      dropSelection: () => void this.#selection?.clear(),
+      stepped: () => this.#shellStepped(),
+    });
     this.#chrome = renderChrome(this.#root, this.#chromeModel());
     [this.#viewer, this.#pages] = this.#buildViewer();
     this.#applyTheme();
+    this.#followed = this.#atoms.state.get();
     this.#find = new FindSession(this.#viewer, {
       read: () => this.#atoms.state.get().find,
       update: (change) => {
@@ -188,10 +202,8 @@ class Reader<H> {
         });
         this.#lifetime.check();
       },
-      searched: () => {
-        this.#closePopup();
-        this.#navigation.leavePassage();
-      },
+      searched: () => this.#navigation.leavePassage(),
+      open: () => void this.#shell.send({ type: "press-search" }),
     });
     this.#lifetime = new DocumentLifetime<ReaderPlace>({
       engine: options.engine,
@@ -220,6 +232,7 @@ class Reader<H> {
       kind: options.kind,
       host: this.#host,
       atoms: this.#atoms,
+      shell: this.#shell,
       emitter: this.#emitter,
       viewer: this.#viewer,
       pages: this.#pages,
@@ -227,7 +240,10 @@ class Reader<H> {
       mount: this.#mountSubpath,
       place: options.place ?? null,
       lifetime: this.#lifetime,
-      cancelSearch: () => this.#find.cancel(),
+      hostMoved: () => {
+        this.#find.dropLinked();
+        this.#shell.send({ type: "host-moved" });
+      },
     });
     this.#bindInput();
     this.#selection = this.#host.ownTextSelection ? this.#ownSelection() : null;
@@ -235,8 +251,16 @@ class Reader<H> {
       kind: options.kind,
       atoms: this.#atoms,
       documentScope: () => this.#lifetime.current?.scope ?? null,
-      onPutDownAsked: (request) =>
-        this.#emitter.emit("put-down-asked", request),
+      onPutDownAsked: (request) => this.#shell.putDownAsked(request),
+    });
+    this.#surroundings = new Surroundings({
+      host: this.#host,
+      kind: options.kind,
+      root: this.#root,
+      scroller: this.#chrome.scroller,
+      shell: this.#shell,
+      listWidth: () => this.#atoms.state.get().sidebar.width,
+      signal: this.#viewer.signal,
     });
     this.handle = this.#makeHandle();
     this.#extensions = new ExtensionHost({
@@ -342,16 +366,16 @@ class Reader<H> {
       kind: this.#options.kind,
       registry: atoms.registry,
       state: atoms.stateAtom,
+      shell: atoms.shellAtom,
+      contributed: atoms.contributedAtom,
       document: atoms.documentAtom,
       outline: atoms.outlineAtom,
       labels: atoms.labelsAtom,
       reveal: atoms.revealAtom,
       pageTheme: atoms.pageThemeAtom,
       passage: atoms.passageAtom,
-      findInput: { current: null },
       actions: {
         set: (intent) => this.#set(intent),
-        command: (command) => this.#command(command),
         goToPage: (pageIndex) => {
           if (!this.#disposed) void this.#navigation.navigate({ pageIndex });
         },
@@ -370,7 +394,7 @@ class Reader<H> {
         cancelPassword: () => this.#lifetime.cancelPassword(),
         loadAnyway: () => this.#lifetime.loadAnyway(),
         stepPassage: (by) => this.#navigation.stepPassage(by),
-        closePassageNotice: () => this.#navigation.closePassageNotice(),
+        send: (event) => this.#shell.send(event),
         openAgain: () => this.#reload(),
         showMenu: (target, at) => this.#showMenu([target], at, null),
       },
@@ -441,7 +465,12 @@ class Reader<H> {
       held: () => this.#lifetime.current,
       annotationAt: (view, clientX, clientY) =>
         this.#annotationAt(view, clientX, clientY),
-      setSelected: (selected) => this.#atoms.setSelected(selected),
+      setSelected: (selected) => {
+        this.#atoms.setSelected(selected);
+        if (selected === null) this.#shell.send({ type: "close-strip" });
+        else if (selected !== "adjusting")
+          this.#shell.send({ type: "choose-words" });
+      },
       openContextMenu: (event) => this.#contextMenu(event),
       showMenu: (target, at) => this.#showMenu([target], at, null),
     });
@@ -451,13 +480,13 @@ class Reader<H> {
     if (event.button !== 0 || event.ctrlKey) return;
     const target = event.target as Element | null;
     if (target?.closest("[data-zpr-part='annotation-popup']")) return;
-    this.#closePopup();
+    this.#shell.send({ type: "close-card" });
     this.#navigation.clearHighlight();
     this.#press?.abort();
     const press = new AbortController();
     this.#press = press;
     const document = this.#root.ownerDocument;
-    const { clientX, clientY } = event;
+    const { clientX, clientY, pointerType } = event;
     const { signal } = press;
     const up = (released: PointerEvent) => {
       press.abort();
@@ -467,7 +496,11 @@ class Reader<H> {
       ) {
         return;
       }
-      this.#openPopupAt(target, clientX, clientY);
+      this.#tap(target, {
+        clientX,
+        clientY,
+        touch: pointerType !== "mouse",
+      });
     };
     document.addEventListener("pointerup", up, { capture: true, signal });
     document.addEventListener("pointercancel", () => press.abort(), {
@@ -491,7 +524,15 @@ class Reader<H> {
     return this.#annotations.at(view, pagePoint(view, clientX, clientY));
   }
 
-  #openPopupAt(target: Element | null, clientX: number, clientY: number): void {
+  #tap(
+    target: Element | null,
+    at: {
+      readonly clientX: number;
+      readonly clientY: number;
+      readonly touch: boolean;
+    },
+  ): void {
+    const { clientX, clientY, touch } = at;
     const held = this.#lifetime.current;
     const view = this.#pageAt(target);
     if (!held || !view) return;
@@ -499,6 +540,7 @@ class Reader<H> {
       const annotation = yield* Effect.promise(() =>
         this.#annotationAt(view, clientX, clientY),
       );
+      if (!annotation) this.#tapPaper(touch);
       if (
         !annotation ||
         annotation.subtype === "Widget" ||
@@ -523,6 +565,8 @@ class Reader<H> {
       const alias = pageAlias(this.#menuSource(), pageIndex + 1);
       const copyText = () =>
         quoteText(quote, this.#host.link(link(), alias), contents);
+      this.#shell.send({ type: "tap-mark" });
+      if (this.#shell.state.surface !== "card") return;
       this.#closePopup();
       const popup = showPopup(page.layer("zpr-annotation-popup"), {
         host: this.#host,
@@ -551,12 +595,25 @@ class Reader<H> {
     );
   }
 
-  #closePopup(): boolean {
+  #closePopup(): void {
     const popup = this.#popup;
-    if (!popup) return false;
     this.#popup = null;
-    popup.view[Symbol.dispose]();
-    return true;
+    popup?.view[Symbol.dispose]();
+  }
+
+  /** A selection hears a tap itself, and at rest a tap has nothing to close. */
+  #tapPaper(touch: boolean): void {
+    const { state } = this.#shell;
+    if (!isAtRest(state) && state.surface !== "strip")
+      this.#shell.send({ type: "tap-paper", touch });
+  }
+
+  #shellStepped(): void {
+    if (this.#shell.state.surface !== "card") this.#closePopup();
+    this.#surroundings.stepped();
+    this.#navigation.shellStepped();
+    this.#find.shellStepped();
+    this.#follow();
   }
 
   #menuSource() {
@@ -577,7 +634,7 @@ class Reader<H> {
     const held = this.#lifetime.current;
     if (!view || !held) return;
     event.preventDefault();
-    this.#closePopup();
+    this.#shell.send({ type: "close-card" });
     this.#navigation.clearHighlight();
     const pageIndex = view.id - 1;
     const targets: ContextTarget[] = [];
@@ -787,7 +844,7 @@ class Reader<H> {
 
   #closing(): void {
     this.#navigation.closing();
-    this.#closePopup();
+    this.#shell.send({ type: "card-goes" });
     this.#annotations.clear();
     this.#selection?.reset();
     this.#find.reset();
@@ -849,17 +906,23 @@ class Reader<H> {
     if (this.#disposed) return;
     const zoom =
       typeof intent.zoom === "number" ? clampZoom(intent.zoom) : intent.zoom;
-    const before = this.#atoms.state.get();
+    const { find, sidebar } = this.#atoms.state.get();
     this.#atoms.update((state) =>
       intended(state, zoom === undefined ? intent : { ...intent, zoom }),
     );
-    const after = this.#atoms.state.get();
     if (intent.themed !== undefined) writeThemed(this.#host, intent.themed);
-    this.#changed(before, after);
-    if (intent.find?.open === true && before.find.open) {
-      this.#chrome.focusFind();
-    }
+    if ((intent.find?.open ?? find.open) !== find.open)
+      this.#shell.send({ type: find.open ? "close-panel" : "press-search" });
+    if ((intent.sidebar?.open ?? sidebar.open) !== sidebar.open)
+      this.#shell.send({ type: sidebar.open ? "close-list" : "open-list" });
+    this.#follow();
     this.#navigation.set({ spread: intent.spread, zoom });
+  }
+
+  #follow(): void {
+    const before = this.#followed;
+    this.#followed = this.#atoms.state.get();
+    this.#changed(before, this.#followed);
   }
 
   #changed(before: ReaderState, after: ReaderState): void {
@@ -913,16 +976,11 @@ class Reader<H> {
         return this.#navigation.step("next");
       case "previous-page":
         return this.#navigation.step("previous");
-      case "escape": {
-        const popup = this.#closePopup();
-        const highlight =
-          this.#navigation.cancelPassageSearch() ||
-          this.#navigation.leavePassage();
-        const selection = this.#selection?.clear() ?? false;
-        const find = this.#atoms.state.get().find.open;
-        if (find) this.#set({ find: { open: false } });
-        return popup || highlight || selection || find;
-      }
+      case "escape":
+        return (
+          this.#shell.send({ type: "escape" }) ||
+          this.#navigation.clearHighlight()
+        );
       case "find-next":
       case "find-previous":
         return this.#find.again(command === "find-previous");
@@ -960,6 +1018,7 @@ class Reader<H> {
     if (this.#disposed || window === this.#window) return;
     this.#window = window;
     this.#observeResize();
+    this.#surroundings.connect();
     this.#contributions.windowMigrated();
     this.#reload();
     if (window) this.#emitter.emit("window-migrated", { window });
@@ -976,9 +1035,11 @@ class Reader<H> {
     this.#stopWatch();
     this.#stopTheme();
     this.#resize?.disconnect();
+    this.#surroundings[Symbol.dispose]();
     this.#selection?.[Symbol.dispose]();
     this.#chrome[Symbol.dispose]();
     this.#lifetime.dispose();
+    this.#shell[Symbol.dispose]();
     this.#viewer[Symbol.dispose]();
     this.#emitter.close();
     this.#root.remove();
@@ -1019,7 +1080,6 @@ class Reader<H> {
       set: (intent) => this.#set(intent),
       command: (command) => this.#command(command),
       redraw: (pageIndex) => this.#redraw(pageIndex),
-      slot: (name) => this.#chrome.slots[name],
       position: () => {
         if (this.#disposed || !this.#lifetime.hadReady) return null;
         const { pageIndex } = this.#atoms.state.get();

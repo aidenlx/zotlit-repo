@@ -4,6 +4,7 @@ import { Equal } from "effect";
 import {
   backPlace,
   formOf,
+  hasList,
   isAtRest,
   hidesHostBars,
   isPhone,
@@ -311,9 +312,6 @@ const isOffered = (state: ShellState) =>
   !isSmall(state) ||
   (isAtRest(state) && state.bar === "full") ||
   (!isPhone(state) && !isTyping(state));
-
-const hasList = ({ panel, sidebar }: ShellState) =>
-  panel === "list" || sidebar !== "closed";
 
 const closesOnScroll = ({ surface, writing }: ShellState) =>
   surface === "said" || (surface === "card" && !writing);

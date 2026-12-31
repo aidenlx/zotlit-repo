@@ -22,7 +22,6 @@ it.skipIf(!testElectron)(
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     });
 
-    expect(report.opened).toEqual({ focused: true });
     expect(report.phases).toEqual(
       expect.arrayContaining(["idle", "pending", "found", "not-found"]),
     );
@@ -30,7 +29,6 @@ it.skipIf(!testElectron)(
     expect(report.highlights).toBeGreaterThanOrEqual(4);
     expect(report.cycle).toEqual([2, 3, 4, 1]);
     expect(report.back).toBe(4);
-    expect(report.composing).toEqual({ open: true, next: 1 });
     expect(report.whole?.total).toBe(3);
     expect(report.caseAndWhole?.total).toBe(2);
     expect(report.loose?.total).toBe(2);
@@ -63,6 +61,7 @@ it.skipIf(!testElectron)(
     };
     const anyNumber: unknown = expect.any(Number);
     expect(report.hash).toEqual({
+      openBehind: false,
       open: true,
       query: "sampling",
       highlightAll: false,

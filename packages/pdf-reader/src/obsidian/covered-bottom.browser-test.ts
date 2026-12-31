@@ -1,7 +1,10 @@
 import coveredBottomCss from "@zotlit/obsidian-kit/covered-bottom.css?inline";
 
+import { mobileLowerEdge } from "#/obsidian/lower-edge.ts";
+import { testHost } from "#test/host.ts";
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
+  frame,
   installStyles,
   mountFixture,
   part,
@@ -10,9 +13,9 @@ import {
   within,
 } from "#test/reader.ts";
 
-/** In px, from the passage bar to the end of its pane. */
-export interface SpaceUnderBar {
-  readonly desktop: number;
+/** In px, from the Close button of the passage line to the lower end of its pane. */
+export interface SpaceUnderClose {
+  readonly noKeyboard: number;
   readonly iphoneKeyboard: number;
   readonly androidKeyboard: number;
 }
@@ -37,28 +40,41 @@ const PHONES = {
   },
 };
 
-export async function run(): Promise<SpaceUnderBar> {
+export async function run(): Promise<SpaceUnderClose> {
   installStyles();
   const style = document.createElement("style");
   style.textContent = coveredBottomCss;
   document.head.append(style);
-  using engine = testEngine();
-  using mounted = mountFixture(engine, {
-    source: bytesSource("paper.pdf", pagesPdf(1)),
-    subpath: "#page=1&exact=Words+that+the+page+does+not+have",
-  });
-  const { reader } = mounted;
   window.resizeTo(400, 800);
   await until(
     "portrait",
     () => window.matchMedia("(orientation: portrait)").matches,
   );
+  using engine = testEngine();
+  using mounted = mountFixture(engine, {
+    source: bytesSource("paper.pdf", pagesPdf(1)),
+    subpath: "#page=1&exact=Words+that+the+page+does+not+have",
+    host: {
+      ...testHost(),
+      platform: { phone: true, touchScreen: true },
+      lowerEdge: mobileLowerEdge(document.body),
+    },
+  });
+  const { reader, element } = mounted;
+  // Obsidian makes its app shorter by the keyboard.
+  element.style.cssText =
+    "position: fixed; inset: 0 0 var(--keyboard-height, 0px);";
   await within("ready", reader.whenReady());
   await within("settled", reader.settled());
-  const space = () =>
-    part(reader, "viewport").getBoundingClientRect().bottom -
-    part(reader, "passage-bar").getBoundingClientRect().bottom;
-  const spaceOn = ({
+  const space = async () => {
+    await frame();
+    await frame();
+    return (
+      part(reader, "viewport").getBoundingClientRect().bottom -
+      part(reader, "passage-close").getBoundingClientRect().bottom
+    );
+  };
+  const spaceOn = async ({
     platform,
     variables,
   }: (typeof PHONES)[keyof typeof PHONES]) => {
@@ -66,14 +82,14 @@ export async function run(): Promise<SpaceUnderBar> {
     body.className = `${platform} is-phone is-floating-nav has-native-chrome`;
     for (const [name, value] of Object.entries(variables))
       body.style.setProperty(name, value);
-    const measured = space();
+    const measured = await space();
     body.className = "";
     body.removeAttribute("style");
     return measured;
   };
   return {
-    desktop: space(),
-    iphoneKeyboard: spaceOn(PHONES.iphoneKeyboard),
-    androidKeyboard: spaceOn(PHONES.androidKeyboard),
+    noKeyboard: await space(),
+    iphoneKeyboard: await spaceOn(PHONES.iphoneKeyboard),
+    androidKeyboard: await spaceOn(PHONES.androidKeyboard),
   };
 }

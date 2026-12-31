@@ -64,7 +64,6 @@ export interface ExtensionsReport {
 }
 
 interface Nodes {
-  readonly slot: number;
   readonly drawn: number;
   readonly marks: number;
 }
@@ -173,7 +172,6 @@ function nodes(reader: PdfReader): Nodes {
   const count = (selector: string) =>
     reader.root.querySelectorAll(selector).length;
   return {
-    slot: count('[data-zpr-slot="toolbar-end"] [data-probe="late-button"]'),
     drawn: count('[data-zpr-layer="late/late"]'),
     marks: count('[data-zpr-layer="late/late-marks"]'),
   };
@@ -217,9 +215,6 @@ async function live(engine: PdfEngine): Promise<ExtensionsReport["live"]> {
         document: late.document.get() !== null,
         rendered: late.renderedPages().length > 0,
       });
-      const button = document.createElement("button");
-      button.dataset.probe = "late-button";
-      late.slot("toolbar-end").append(button);
       for (const page of late.renderedPages()) page.layer("late-marks");
       return {
         [Symbol.dispose]: () => {

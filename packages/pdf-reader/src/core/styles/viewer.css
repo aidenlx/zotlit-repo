@@ -156,7 +156,3 @@
   background-color: color-mix(in oklch, var(--zpr-accent) 10%, transparent);
   box-shadow: none;
 }
-
-.zpr-root[data-zpr-kind="hover"] [data-zpr-part="toolbar"] {
-  display: none;
-}

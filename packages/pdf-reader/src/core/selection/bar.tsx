@@ -53,7 +53,7 @@ function SelectionBar(props: {
       <BarButton
         host={host}
         icon="lucide-more-vertical"
-        label={host.t("pdf_reader_embed_more_options")}
+        label={host.t("pdf_reader_more_options")}
         part="selection-more"
         onClick={(button) => actions.more(button)}
       />

@@ -237,10 +237,6 @@ export abstract class PdfReaderView extends EditableFileView {
     await super.onUnloadFile(file);
   }
 
-  showSearch(): void {
-    this.reader?.set({ find: { open: true } });
-  }
-
   override onPaneMenu(menu: Menu, source: string): void {
     super.onPaneMenu(menu, source);
     const reader = this.reader;

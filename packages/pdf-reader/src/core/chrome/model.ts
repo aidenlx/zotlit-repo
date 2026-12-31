@@ -1,11 +1,13 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
+import type { Contributed } from "#/core/extensions/contribution.ts";
 import type { ReaderHost } from "#/core/host.ts";
+import type { ShellEvent } from "#/core/shell/machine.ts";
+import type { ShellState } from "#/core/shell/state.ts";
 import type { ShownOutline } from "#/core/state/outline.ts";
 import type { PassageNotice } from "#/core/subpath/passage.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type {
   ContextTarget,
-  ReaderCommand,
   ReaderIntent,
   ReaderState,
   SurfaceKind,
@@ -28,7 +30,6 @@ export interface OutlineNode {
 
 export interface ChromeActions {
   set(intent: ReaderIntent): void;
-  command(command: ReaderCommand): boolean;
   goToPage(pageIndex: number): void;
   goToDestination(dest: string | readonly unknown[]): void;
   openUrl(url: string): void;
@@ -45,7 +46,7 @@ export interface ChromeActions {
   cancelPassword(): void;
   loadAnyway(): void;
   stepPassage(by: 1 | -1): void;
-  closePassageNotice(): void;
+  send(event: ShellEvent): void;
   openAgain(): void;
   showMenu(target: ContextTarget, at: MouseEvent | HTMLElement): void;
 }
@@ -55,6 +56,8 @@ export interface ChromeModel {
   readonly kind: SurfaceKind;
   readonly registry: AtomRegistry.AtomRegistry;
   readonly state: Atom.Atom<ReaderState>;
+  readonly shell: Atom.Atom<ShellState>;
+  readonly contributed: Atom.Atom<Contributed>;
   readonly document: Atom.Atom<ReaderDocument | null>;
   readonly outline: Atom.Atom<ShownOutline>;
   readonly labels: Atom.Atom<readonly string[] | null>;
@@ -62,7 +65,6 @@ export interface ChromeModel {
   readonly pageTheme: Atom.Atom<PageTheme>;
   readonly passage: Atom.Atom<PassageNotice | null>;
   readonly actions: ChromeActions;
-  readonly findInput: { current: HTMLInputElement | null };
 }
 
 export function pageText(

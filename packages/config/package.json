@@ -55,6 +55,7 @@
     "./oxlint-plugin-code": "./oxlint-plugin-code.ts",
     "./oxlint-ast": "./oxlint-ast.ts",
     "./oxlint-configs": "./oxlint-configs.ts",
+    "./oxlint-host-classes": "./oxlint-host-classes.ts",
     "./lint-ignores": "./lint-ignores.ts",
     "./pinned-file": "./pinned-file.ts",
     "./query-diagnostic": "./query-diagnostic.ts",

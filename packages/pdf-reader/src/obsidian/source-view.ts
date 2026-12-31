@@ -132,10 +132,6 @@ export abstract class PdfSourceView extends ItemView {
       focusWhenReady(reader, { from: this.containerEl.doc.activeElement });
   }
 
-  showSearch(): void {
-    this.reader?.set({ find: { open: true } });
-  }
-
   override onPaneMenu(menu: Menu, source: string): void {
     super.onPaneMenu(menu, source);
     const reader = this.reader;

@@ -54,8 +54,6 @@ export interface MountOptions<H = unknown> {
   readonly deferUntilVisible?: boolean;
 }
 
-export type ReaderSlot = "toolbar-start" | "toolbar-end";
-
 export type NavigationTarget =
   | string
   | { readonly pageIndex: number; readonly top?: number }
@@ -179,7 +177,6 @@ export interface ReaderEvents {
   }) => void;
   subpath: (event: { readonly subpath: Subpath }) => void;
   "window-migrated": (event: { readonly window: Window }) => void;
-  "put-down-asked": (event: PutDownRequest) => void;
 }
 
 export interface PutDownRequest {
@@ -234,7 +231,6 @@ export interface PdfReader extends Disposable {
   set(intent: ReaderIntent): void;
   command(command: ReaderCommand): boolean;
   redraw(pageIndex?: number): Promise<void>;
-  slot(name: ReaderSlot): HTMLElement;
   position(): ReaderPosition | null;
   focus(): void;
   windowMigrated(): void;

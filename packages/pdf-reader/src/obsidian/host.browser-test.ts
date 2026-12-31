@@ -19,8 +19,8 @@ export interface HostReport {
   };
   readonly desktop: {
     readonly platform: ReaderHost["platform"];
-    readonly typing: LowerEdge;
-    readonly heard: number;
+    readonly statusBar: LowerEdge;
+    readonly heard: readonly LowerEdge[];
     readonly backs: number;
   };
   readonly back: {
@@ -52,12 +52,16 @@ export async function run(): Promise<HostReport> {
       },
     );
   const phone = hostFor({ ...TRIAL_PLATFORM, isMobile: true, isPhone: true });
+  const statusBar = document.createElement("div");
+  statusBar.className = "status-bar";
+  statusBar.style.height = "26px";
+  body.append(statusBar);
   const desktop = hostFor(TRIAL_PLATFORM);
 
   const heard: LowerEdge[] = [];
-  let heardOnDesktop = 0;
+  const heardOnDesktop: LowerEdge[] = [];
   const stop = phone.lowerEdge.subscribe((edge) => heard.push(edge));
-  desktop.lowerEdge.subscribe(() => heardOnDesktop++);
+  desktop.lowerEdge.subscribe((edge) => heardOnDesktop.push(edge));
   const atRest = phone.lowerEdge.get();
   const settle = async () => {
     await frame();
@@ -67,9 +71,10 @@ export async function run(): Promise<HostReport> {
   body.style.setProperty("--keyboard-height", "336px");
   await settle();
   const typing = phone.lowerEdge.get();
-  const typingOnDesktop = desktop.lowerEdge.get();
+  const overDesktop = desktop.lowerEdge.get();
   stop();
   body.style.setProperty("--keyboard-height", "0px");
+  statusBar.style.display = "none";
   await settle();
 
   let presses = 0;
@@ -93,7 +98,7 @@ export async function run(): Promise<HostReport> {
     },
     desktop: {
       platform: desktop.platform,
-      typing: typingOnDesktop,
+      statusBar: overDesktop,
       heard: heardOnDesktop,
       backs: backsOnDesktop,
     },

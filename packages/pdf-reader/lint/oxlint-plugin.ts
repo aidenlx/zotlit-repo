@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 import { sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
+import { isHostClass } from "@zotlit/config/oxlint-host-classes";
+
 type Rule = Parameters<RuleTester["run"]>[1];
 
 interface NamedNode {
@@ -202,9 +204,64 @@ export const noRawColor: Rule = {
   },
 };
 
+interface TreeNode {
+  readonly type: string;
+  readonly parent?: TreeNode | null;
+  readonly name?: unknown;
+  readonly callee?: NamedNode;
+  readonly left?: TreeNode & { readonly property?: NamedNode };
+}
+
+const classListCalls = new Set(["cx", "cva"]);
+
+function isClassList(node: TreeNode): boolean {
+  for (let at = node.parent; at; at = at.parent) {
+    if (at.type === "JSXAttribute")
+      return (at.name as NamedNode).name === "className";
+    if (at.type === "AssignmentExpression")
+      return nameOf(at.left?.property) === "className";
+    if (at.type === "CallExpression")
+      return classListCalls.has(nameOf(at.callee) ?? "");
+  }
+  return false;
+}
+
+const wrappers = "/src/core/chrome/native/";
+/** PDF.js finds its viewer by this class. */
+const pdfjsClass = "pdfViewer";
+
+export const classToken: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Forbid a class of the reader's core that no stylesheet of the reader has: each class is a zpr: utility or a zpr- class, and a wrapper of src/core/chrome/native also writes the classes of Obsidian.",
+    },
+    messages: {
+      noStyle:
+        '"{{name}}" has no style in the reader. Write a utility with its prefix, such as zpr:flex. For the look of an element of Obsidian, use or add a wrapper in src/core/chrome/native.',
+    },
+    schema: [],
+  },
+  create(context) {
+    const isWrapper = context.filename.split(sep).join("/").includes(wrappers);
+    const isKnown = (name: string) =>
+      /^!?zpr[:-]/u.test(name) ||
+      name === pdfjsClass ||
+      (isWrapper && isHostClass(name));
+    return eachText((node, text) => {
+      if (!readerPrefix.test(text) && !isClassList(node)) return;
+      for (const name of text.split(/\s+/u))
+        if (name !== "" && !isKnown(name))
+          context.report({ node, messageId: "noStyle", data: { name } });
+    });
+  },
+};
+
 const plugin: { meta: { name: string }; rules: Record<string, Rule> } = {
   meta: { name: "zotlit-reader" },
   rules: {
+    "class-token": classToken,
     "document-scope": documentScope,
     "no-raw-color": noRawColor,
     "zpr-prefix": zprPrefix,

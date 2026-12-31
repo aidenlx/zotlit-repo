@@ -5,6 +5,7 @@ import type {
 } from "#/core/document/lifetime.ts";
 import type { Emitter } from "#/core/extensions/events.ts";
 import type { ReaderHost } from "#/core/host.ts";
+import type { Shell } from "#/core/shell/shell.ts";
 import type { ReaderAtoms } from "#/core/state/atoms.ts";
 import type { HighlightTarget, Painted } from "#/core/subpath/apply.ts";
 import type { SelectionLinks } from "#/core/subpath/legacy-selection.ts";
@@ -54,7 +55,6 @@ import {
 import { parseSubpath } from "#/core/subpath/parse.ts";
 import {
   besidePassage,
-  cancelledNotice,
   foundPassage,
   passageMarks,
 } from "#/core/subpath/passage.ts";
@@ -83,11 +83,11 @@ interface Highlight {
 }
 
 interface Landing {
-  readonly anchor: DurableAnchor<PdfLocator>;
   readonly held: Held;
+  readonly cause: PageChangeCause;
   /** Null while the reader looks for it. */
   found: FoundPassage | null;
-  flow: Fiber.Fiber<unknown> | null;
+  flow: Fiber.Fiber<unknown, unknown> | null;
 }
 
 const SEARCHING_NOTICE_DELAY = "400 millis";
@@ -101,6 +101,7 @@ interface NavigationOptions {
   readonly kind: SurfaceKind;
   readonly host: ReaderHost;
   readonly atoms: ReaderAtoms;
+  readonly shell: Shell;
   readonly emitter: Emitter;
   readonly viewer: ReaderViewer;
   readonly pages: PageRegistry;
@@ -108,7 +109,7 @@ interface NavigationOptions {
   readonly mount: Subpath | null;
   readonly place: ReaderPlace | null;
   readonly lifetime: DocumentLifetime<ReaderPlace>;
-  readonly cancelSearch: () => void;
+  readonly hostMoved: () => void;
 }
 
 export class Navigation {
@@ -242,30 +243,30 @@ export class Navigation {
     return true;
   }
 
-  leavePassage(): boolean {
+  leavePassage(): void {
+    const { atoms } = this.#options;
     const landing = this.#landing;
     this.#landing = null;
     landing?.flow?.interruptUnsafe();
-    this.#options.atoms.write(this.#options.atoms.passageAtom, null);
-    const cleared = this.clearHighlight();
+    this.clearHighlight();
+    atoms.write(atoms.passageAtom, null);
+    this.shellStepped();
     if (landing) this.#options.lifetime.check();
-    return cleared || landing !== null;
   }
 
-  /** Keeps the highlight. */
-  closePassageNotice(): void {
-    const { atoms } = this.#options;
-    if (!this.cancelPassageSearch()) atoms.write(atoms.passageAtom, null);
-  }
-
-  cancelPassageSearch(): boolean {
+  /** A line that closes keeps the highlight, and a search that closes ends. */
+  shellStepped(): void {
+    const { atoms, shell } = this.#options;
+    const { passage } = shell.state;
     const landing = this.#landing;
-    if (landing?.found !== null) return false;
-    this.leavePassage();
-    const { atoms } = this.#options;
-    const { numPages } = landing.held.headless.proxy;
-    atoms.write(atoms.passageAtom, cancelledNotice(landing.anchor, numPages));
-    return true;
+    if (passage === "none") {
+      atoms.write(atoms.passageAtom, null);
+      this.#abandonPassageSearch();
+    } else if (!landing) {
+      shell.send({ type: "close-passage" });
+    } else if (passage === "looking" && landing.found) {
+      this.#land(landing, landing.found);
+    }
   }
 
   stepPassage(by: 1 | -1): void {
@@ -519,22 +520,18 @@ export class Navigation {
     target: NavigationTarget,
     cause: PageChangeCause,
   ): Effect.Effect<NavigateOutcome> {
-    const { emitter, cancelSearch } = this.#options;
+    const { emitter, hostMoved } = this.#options;
+    const moved = Effect.sync(hostMoved);
     if (typeof target !== "string") {
       return this.#run(
         held,
-        Effect.sync(cancelSearch).pipe(
-          Effect.andThen(this.#applyTarget(held, target, cause)),
-        ),
+        moved.pipe(Effect.andThen(this.#applyTarget(held, target, cause))),
       );
     }
     const subpath = parseSubpath(target);
-    const navigation = this.#applySubpath(held, subpath, cause);
     return this.#run(
       held,
-      subpath.search
-        ? navigation
-        : Effect.sync(cancelSearch).pipe(Effect.andThen(navigation)),
+      moved.pipe(Effect.andThen(this.#applySubpath(held, subpath, cause))),
     ).pipe(
       Effect.tap((outcome) =>
         Effect.sync(() => {
@@ -632,7 +629,7 @@ export class Navigation {
     anchor: DurableAnchor<PdfLocator>,
     cause: PageChangeCause,
   ): void {
-    const { atoms, host, lifetime, viewer } = this.#options;
+    const { atoms, host, lifetime, shell, viewer } = this.#options;
     const { pageIndex, endPageIndex = pageIndex } = anchor.hint;
     // The open file can have fewer pages than the file of the link.
     const last = held.headless.proxy.numPages - 1;
@@ -641,8 +638,9 @@ export class Navigation {
     );
     for (const hinted of new Set([pageIndex, endPageIndex]))
       if (lifetime.inRange(hinted)) held.chars.load(hinted).catch(() => {});
-    const landing: Landing = { anchor, held, found: null, flow: null };
+    const landing: Landing = { held, cause, found: null, flow: null };
     this.#landing = landing;
+    shell.send({ type: "link-arrives" });
     const searching = Effect.sleep(SEARCHING_NOTICE_DELAY).pipe(
       Effect.andThen(
         Effect.sync(() =>
@@ -668,32 +666,50 @@ export class Navigation {
     this.#follow(
       landing,
       Effect.raceFirst(search, searching).pipe(
-        Effect.flatMap((resolution) => {
-          landing.found = foundPassage(anchor, resolution, last + 1);
-          return this.#showPassage(landing, cause);
-        }),
-      ),
-    );
-  }
-
-  #follow(landing: Landing, flow: Effect.Effect<void>): void {
-    const { atoms, host, lifetime } = this.#options;
-    const fiber = forkIn(
-      landing.held.scope,
-      reportFailure(flow, (error) => {
-        host.report(error, { phase: "passage" });
-        atoms.write(atoms.passageAtom, null);
-      }).pipe(
-        Effect.ensuring(
+        Effect.tap((resolution) =>
           Effect.sync(() => {
-            if (landing.flow !== fiber) return;
-            landing.flow = null;
-            lifetime.check();
+            landing.found = foundPassage(anchor, resolution, last + 1);
+            this.#land(landing, landing.found);
           }),
         ),
       ),
     );
-    landing.flow = fiber;
+  }
+
+  /** While the shell cannot take it, such as behind another tab, the paper does not move: the next step of the shell asks again. */
+  #land(landing: Landing, { places, notice }: FoundPassage): void {
+    const { shell } = this.#options;
+    shell.send(
+      places.length > 0
+        ? { type: "passage-found", told: notice !== null }
+        : { type: "passage-missing" },
+    );
+    if (shell.state.passage !== "looking" && this.#landing === landing)
+      this.#follow(landing, this.#showPassage(landing, landing.cause));
+  }
+
+  #follow(landing: Landing, flow: Effect.Effect<unknown>): void {
+    const { host, lifetime } = this.#options;
+    forkIn(
+      landing.held.scope,
+      Effect.withFiber((self) => {
+        landing.flow = self;
+        return reportFailure(flow, (error) => {
+          host.report(error, { phase: "passage" });
+          if (this.#landing !== landing) return;
+          this.#landing = null;
+          this.shellStepped();
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (landing.flow !== self) return;
+              landing.flow = null;
+              lifetime.check();
+            }),
+          ),
+        );
+      }),
+    );
   }
 
   #showPassage(

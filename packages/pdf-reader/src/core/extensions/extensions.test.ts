@@ -78,11 +78,10 @@ it.skipIf(!testElectron)(
       reports: [{ extension: "late-broken", phase: "attach" }],
       embedOnly: 0,
       whileLive: {
-        slot: 1,
         drawn: anyNumber,
         marks: anyNumber,
       },
-      removed: { slot: 0, drawn: 0, marks: 0 },
+      removed: { drawn: 0, marks: 0 },
       disposedOnRemove: 1,
       drawsAfterRemove: 0,
       mountedStillDraws: true,

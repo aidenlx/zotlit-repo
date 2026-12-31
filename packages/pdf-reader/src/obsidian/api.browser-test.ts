@@ -1,10 +1,11 @@
-import type { PdfReader } from "#/core/index.ts";
+import type { PdfReader, SurfaceKind } from "#/core/index.ts";
 import type { EmbedComponent, EmbedCreator } from "#/obsidian/private.ts";
 import type { PdfReaderRegistration } from "#/obsidian/register.ts";
 import type { App, ItemView, PluginManifest, TFile } from "obsidian";
 import { TFile as StandInFile } from "obsidian";
 
 import type {
+  PdfReader as ApiReader,
   ReaderExtension,
   ReaderHostContext,
   SourceProgress,
@@ -134,10 +135,39 @@ async function embed(
   return { reader, containerEl };
 }
 
+const probed = new Set<PdfReader>();
+let lastProbe = 0;
+
+function contributeProbe(reader: ApiReader, kind: SurfaceKind): void {
+  probed.add(reader as PdfReader);
+  reader.contribute(
+    "commands",
+    [
+      {
+        id: `probe-${++lastProbe}`,
+        icon: "star",
+        name: "Probe",
+        blocked: null,
+        run: () => {},
+      },
+    ],
+    { kinds: [kind] },
+  );
+}
+
+const probesOf = (id: string) =>
+  new Set(
+    [...probed].flatMap((reader) =>
+      reader.contributed
+        .get()
+        .commands.filter(({ extension }) => extension === id),
+    ),
+  ).size;
+
 function sourceRecorder(
   id: string,
   events: string[],
-  options: { readonly slot?: boolean } = {},
+  options: { readonly probe?: boolean } = {},
 ): ReaderExtension {
   return {
     id,
@@ -150,10 +180,8 @@ function sourceRecorder(
       events.push(
         `attach:${id}:${key}:${name}:owner=${owner}:${host.kind}:${view}:restored=${host.restored}`,
       );
-      if (options.slot) {
-        const mark = document.createElement("span");
-        mark.dataset.probe = id;
-        reader.slot("toolbar-end").append(mark);
+      if (options.probe) {
+        contributeProbe(reader, "view");
       }
       return {
         [Symbol.dispose]: () => {
@@ -169,7 +197,7 @@ function recorder(
   attached: Attached[],
   options: {
     readonly onDispose?: (host: ReaderHostContext) => void;
-    readonly slot?: boolean;
+    readonly probe?: boolean;
   } = {},
 ): ReaderExtension {
   return {
@@ -182,10 +210,8 @@ function recorder(
         restored: host.restored,
         kind: host.kind,
       });
-      if (options.slot) {
-        const mark = document.createElement("span");
-        mark.dataset.probe = id;
-        reader.slot("toolbar-start").append(mark);
+      if (options.probe) {
+        contributeProbe(reader, "embed");
       }
       return {
         [Symbol.dispose]: () => {
@@ -250,7 +276,7 @@ export async function run(): Promise<ApiReport> {
   let lateDisposed = 0;
   const removeLate = api.addExtension(
     recorder("late", attached, {
-      slot: true,
+      probe: true,
       onDispose: () => {
         lateDisposed++;
       },
@@ -258,24 +284,18 @@ export async function run(): Promise<ApiReport> {
   );
   const second = await embed(app, file, "");
   await within("second ready", second.reader.whenReady());
-  const lateNodes = () =>
-    document.querySelectorAll(
-      '[data-zpr-slot="toolbar-start"] [data-probe="late"]',
-    ).length;
+  const lateNodes = () => probesOf("late");
   const before = lateNodes();
   removeLate();
   removeLate();
   const after = lateNodes();
 
-  const twinNodes = () =>
-    document.querySelectorAll(
-      '[data-zpr-slot="toolbar-start"] [data-probe="twin"]',
-    ).length;
+  const twinNodes = () => probesOf("twin");
   const removeFirstTwin = api.addExtension(
-    recorder("twin", [], { slot: true }),
+    recorder("twin", [], { probe: true }),
   );
   const removeSecondTwin = api.addExtension(
-    recorder("twin", [], { slot: true }),
+    recorder("twin", [], { probe: true }),
   );
   const twinBefore = twinNodes();
   removeFirstTwin();
@@ -412,11 +432,8 @@ export async function run(): Promise<ApiReport> {
   Object.assign(app.workspace, { getLeaf: () => shelfLeaf });
   const shelf = await api.openSource(bytesSource("shelf.pdf", NAVIGATION));
   if (!shelf) throw new Error("openSource showed no second reader");
-  api.addExtension(sourceRecorder("source-late", events, { slot: true }));
-  const lateMarks = () =>
-    document.querySelectorAll(
-      '[data-zpr-slot="toolbar-end"] [data-probe="source-late"]',
-    ).length;
+  api.addExtension(sourceRecorder("source-late", events, { probe: true }));
+  const lateMarks = () => probesOf("source-late");
   const marksOpen = lateMarks();
   removeGone();
   await (shelfLeaf.view as ItemView).close();

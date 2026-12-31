@@ -90,7 +90,6 @@ it.skipIf(!testElectron)(
         expect.closeTo(report.reload.scale[0], 10),
       ],
       reads: 3,
-      slotKept: true,
       migrated: ["document:null", "window-migrated", "document", "ready:false"],
       migratedPage: 2,
     });

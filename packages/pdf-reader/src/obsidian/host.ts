@@ -19,7 +19,7 @@ import {
   wikilinkAlias,
 } from "@zotlit/shared/passage-label";
 
-import { NOTHING_COVERED, watchedLowerEdge } from "#/obsidian/lower-edge.ts";
+import { desktopLowerEdge, mobileLowerEdge } from "#/obsidian/lower-edge.ts";
 import { showSheet } from "#/obsidian/sheet.ts";
 import { hostStorage } from "#/obsidian/storage.ts";
 
@@ -122,8 +122,8 @@ export function obsidianHost(
   const host: ReaderHost = {
     platform: { phone: platform.isPhone, touchScreen: platform.isMobile },
     lowerEdge: platform.isMobile
-      ? watchedLowerEdge(target.element)
-      : NOTHING_COVERED,
+      ? mobileLowerEdge(target.element)
+      : desktopLowerEdge(target.element),
     holdBack: (onBack) => {
       if (!platform.isMobile) return () => {};
       const step = new BackStep(app, onBack);

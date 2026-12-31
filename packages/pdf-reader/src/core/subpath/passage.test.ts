@@ -4,7 +4,6 @@ import { expect, it, onTestFailed } from "vitest";
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
 import type { PassageReport } from "./passage.browser-test.ts";
-import { cancelledNotice } from "./passage.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -96,7 +95,6 @@ it.skipIf(!testElectron)(
     expect(report.cancelled).toMatchObject({
       ...nothing,
       pageIndex: 1,
-      said: "Search cancelled. The page from the link is shown.",
     });
     expect(report.lowOnPage).toMatchObject({
       passage: ["5: Glaciers move slowly down the valley."],
@@ -111,21 +109,13 @@ it.skipIf(!testElectron)(
       sourceMd5: onPage9,
       sourceReadMd5: onPage9,
     });
-    expect(report.escaped).toMatchObject(nothing);
+    const [escapedOnce, escapedTwice] = report.escaped;
+    expect(escapedOnce).toMatchObject({ ...exact, said: "" });
+    expect(escapedTwice).toMatchObject(nothing);
     expect(report.left).toMatchObject({ ...nothing, pageIndex: 1 });
+    expect(report.behind).toEqual({ passage: [], said: "" });
+    expect(report.inFront).toMatchObject(moved);
     expect(report.errors).toEqual([]);
   },
   90_000,
-);
-
-it.each([
-  { link: "on the last page", pageIndex: 8, pastEnd: false },
-  { link: "after the last page", pageIndex: 9, pastEnd: true },
-])(
-  "a cancelled search says whether the page of a link $link is past the end",
-  ({ pageIndex, pastEnd }) => {
-    const hint = { kind: "pdf" as const, pageIndex };
-    const anchor = { exact: "", prefix: "", suffix: "", hint };
-    expect(cancelledNotice(anchor, 9)).toEqual({ kind: "cancelled", pastEnd });
-  },
 );

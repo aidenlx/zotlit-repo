@@ -1,3 +1,4 @@
+import type { KeptState } from "#/core/state/atoms.ts";
 import type { FindState } from "#/core/types.ts";
 import type { ReaderViewer } from "#/core/viewer/viewer.ts";
 
@@ -45,11 +46,13 @@ function sameResult(a: FindState["result"], b: FindState["result"]): boolean {
   );
 }
 
+type KeptFind = KeptState["find"];
+
 function found(
-  find: FindState,
+  find: KeptFind,
   phase: FindState["phase"],
   result: FindState["result"],
-): FindState {
+): KeptFind {
   if (find.phase === phase && sameResult(find.result, result)) return find;
   return { ...find, phase, result };
 }
@@ -68,23 +71,28 @@ function phaseOf(state: number): FindState["phase"] {
 export class FindSession {
   readonly #viewer: ReaderViewer;
   readonly #read: () => FindState;
-  readonly #update: (change: (find: FindState) => FindState) => void;
+  readonly #update: (change: (find: KeptFind) => KeptFind) => void;
   readonly #searched: () => void;
+  readonly #open: () => void;
   #highlightAll: boolean | null = null;
+  /** The query of a link, until the shell opens the search. */
+  #linked = false;
   #dispatched = false;
 
   constructor(
     viewer: ReaderViewer,
     options: {
       readonly read: () => FindState;
-      readonly update: (change: (find: FindState) => FindState) => void;
+      readonly update: (change: (find: KeptFind) => KeptFind) => void;
       readonly searched: () => void;
+      readonly open: () => void;
     },
   ) {
     this.#viewer = viewer;
     this.#read = options.read;
     this.#update = options.update;
     this.#searched = options.searched;
+    this.#open = options.open;
     viewer.on<{ readonly state: number; readonly matchesCount: MatchesCount }>(
       "updatefindcontrolstate",
       ({ state, matchesCount }) => {
@@ -109,18 +117,21 @@ export class FindSession {
   }
 
   changed(previous: FindState, next: FindState): void {
-    this.#highlightAll = null;
     if (previous.open && !next.open) {
+      this.#dispatched = false;
       this.#viewer.eventBus.dispatch("findbarclose", { source: this });
       return;
     }
     if (!next.open) return;
     if (next.query !== previous.query || (!previous.open && next.query)) {
+      this.#highlightAll = this.#linked || null;
+      this.#linked = false;
       this.#search("", false);
       return;
     }
     for (const [key, type] of OPTION_TYPES) {
       if (previous[key] !== next[key]) {
+        this.#highlightAll = null;
         this.#search(type, false);
         return;
       }
@@ -128,9 +139,18 @@ export class FindSession {
   }
 
   fromHash(query: string): void {
-    this.#highlightAll = true;
-    this.#update((find) => ({ ...find, open: true, query }));
-    this.#search("", false);
+    this.#linked = true;
+    this.#update((find) => ({ ...find, query }));
+    this.#open();
+  }
+
+  dropLinked(): void {
+    this.#linked = false;
+  }
+
+  /** A link that came behind another tab opens the search when the reader is in front. */
+  shellStepped(): void {
+    if (this.#linked && !this.#read().open) this.#open();
   }
 
   again(findPrevious: boolean): boolean {
@@ -144,14 +164,8 @@ export class FindSession {
     return this.#dispatched;
   }
 
-  cancel(): void {
-    if (!this.#dispatched) return;
-    this.#dispatched = false;
-    this.#viewer.eventBus.dispatch("findbarclose", { source: this });
-    this.#update((find) => ({ ...find, open: false }));
-  }
-
   reset(): void {
+    this.#linked = false;
     this.#update((find) => found(find, "idle", null));
   }
 

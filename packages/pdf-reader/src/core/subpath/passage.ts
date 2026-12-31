@@ -12,7 +12,6 @@ import { sentencesAround, textRange } from "@zotlit/pdf-structure";
 
 export type PassageNotice =
   | { readonly kind: "searching" }
-  | { readonly kind: "cancelled"; readonly pastEnd: boolean }
   | {
       readonly kind: "moved";
       readonly pageIndex: number;
@@ -83,14 +82,6 @@ export function foundPassage(
       };
   }
 }
-
-export const cancelledNotice = (
-  { hint }: DurableAnchor<PdfLocator>,
-  pageCount: number,
-): PassageNotice => ({
-  kind: "cancelled",
-  pastEnd: hint.pageIndex >= pageCount,
-});
 
 const atPlace = (
   places: readonly PdfSpan[],

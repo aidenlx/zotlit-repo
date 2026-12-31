@@ -3,24 +3,33 @@ import { expect, it } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { SpaceUnderBar } from "./covered-bottom.browser-test.ts";
+import type { SpaceUnderClose } from "./covered-bottom.browser-test.ts";
 
-import { binaryAssets, readerAlias } from "#test/vite.ts";
+import {
+  binaryAssets,
+  obsidianSetup,
+  obsidianStandIn,
+  readerAlias,
+} from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "puts the passage bar at the end of its pane while the keyboard of a phone is open, above the round button of an iPhone",
+  "keeps the Close of the passage line above the round button that an iPhone draws while its keyboard is open",
   async () => {
+    const entry = resolve(
+      import.meta.dirname,
+      "covered-bottom.browser-test.ts",
+    );
     const spaces = (await runInElectron({
-      entry: resolve(import.meta.dirname, "covered-bottom.browser-test.ts"),
+      entry,
       name: "pdfReaderCoveredBottomTrial",
       marker: "PDF_READER_COVERED_BOTTOM_RESULT",
-      plugins: [binaryAssets],
-      alias: readerAlias,
-    })) as SpaceUnderBar;
+      plugins: [binaryAssets, obsidianSetup(entry)],
+      alias: { ...readerAlias, ...obsidianStandIn },
+    })) as SpaceUnderClose;
     expect(spaces).toEqual({
-      desktop: spaces.desktop,
-      iphoneKeyboard: 52,
-      androidKeyboard: spaces.desktop,
+      noKeyboard: spaces.noKeyboard,
+      iphoneKeyboard: spaces.noKeyboard + 52,
+      androidKeyboard: spaces.noKeyboard,
     });
   },
   60_000,

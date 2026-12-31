@@ -57,7 +57,6 @@ export type {
   ReaderPage,
   ReaderPlace,
   ReaderPosition,
-  ReaderSlot,
   ReaderState,
   ReaderTextSelection,
   ReaderZoom,

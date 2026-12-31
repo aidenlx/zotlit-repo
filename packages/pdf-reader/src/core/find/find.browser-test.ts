@@ -4,27 +4,21 @@ import { testHost } from "#test/host.ts";
 import { bytesSource, linesPdf } from "#test/pdf.ts";
 import {
   fixtureSource,
+  frame,
   installStyles,
   mountFixture,
-  part,
   stateWhere,
   testEngine,
-  typeInto,
   until,
   within,
 } from "#test/reader.ts";
 
 export interface FindReport {
-  readonly opened: { readonly focused: boolean };
   readonly phases: readonly FindState["phase"][];
   readonly fox: FindState["result"];
   readonly highlights: number;
   readonly cycle: readonly number[];
   readonly back: number;
-  readonly composing: {
-    readonly open: boolean;
-    readonly next: number;
-  };
   readonly whole: FindState["result"];
   readonly caseAndWhole: FindState["result"];
   readonly loose: FindState["result"];
@@ -43,6 +37,7 @@ export interface FindReport {
   };
   readonly capped: FindState["result"];
   readonly hash: Pick<FindState, "open" | "query" | "highlightAll"> & {
+    readonly openBehind: boolean;
     readonly highlights: number;
     readonly stored: unknown;
     readonly storedAfterToggle: unknown;
@@ -77,7 +72,7 @@ function settledFind(reader: PdfReader): Promise<FindState> {
 }
 
 async function search(reader: PdfReader, query: string): Promise<FindState> {
-  typeInto(part<HTMLInputElement>(reader, "find-input"), query);
+  reader.set({ find: { query } });
   await within(
     `the pending search for ${query}`,
     stateWhere(reader, ({ find }) => find.phase === "pending"),
@@ -130,9 +125,6 @@ async function chromeFind(
     "the find bar",
     stateWhere(reader, ({ find }) => find.open),
   );
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-  const input = part<HTMLInputElement>(reader, "find-input");
-  const opened = { focused: document.activeElement === input };
   const fox = await search(reader, "fox");
   await new Promise((resolve) => requestAnimationFrame(resolve));
   const highlighted = highlights(reader);
@@ -158,25 +150,6 @@ async function chromeFind(
       stateWhere(reader, ({ find }) => find.result?.current !== cycle.at(-1)),
     )
   ).find.result?.current;
-  const key = (init: KeyboardEventInit) =>
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        bubbles: true,
-        cancelable: true,
-        ...init,
-      }),
-    );
-  key({ key: "Enter", isComposing: true });
-  key({ key: "Enter", keyCode: 229 });
-  key({ key: "Escape", isComposing: true });
-  const composingOpen = reader.state.get().find.open;
-  key({ key: "Enter" });
-  const composingNext = (
-    await within(
-      "the next match after the composition",
-      stateWhere(reader, ({ find }) => find.result?.current !== back),
-    )
-  ).find.result?.current;
   const whole = (await option(reader, { entireWord: true })).result;
   const caseAndWhole = (await option(reader, { caseSensitive: true })).result;
   await option(reader, { caseSensitive: false, entireWord: false });
@@ -200,13 +173,11 @@ async function chromeFind(
   });
   const restoredFind = again.reader.state.get().find;
   return {
-    opened,
     phases,
     fox: fox.result,
     highlights: highlighted,
     cycle,
     back: back ?? -1,
-    composing: { open: composingOpen, next: composingNext ?? -1 },
     whole,
     caseAndWhole,
     loose,
@@ -231,8 +202,7 @@ async function cappedFind(
   });
   const { reader } = mounted;
   await within("ready", reader.whenReady());
-  reader.set({ find: { open: true } });
-  typeInto(part<HTMLInputElement>(reader, "find-input"), "e");
+  reader.set({ find: { open: true, query: "e" } });
   const state = await within(
     "the capped count",
     stateWhere(reader, ({ find }) => find.result?.capped === true),
@@ -255,7 +225,13 @@ async function hashFind(engine: PdfEngine): Promise<FindReport["hash"]> {
   });
   const { reader } = mounted;
   await within("ready", reader.whenReady());
+  mounted.element.style.display = "none";
+  await until("behind", () => reader.root.clientWidth === 0);
+  await frame();
+  await frame();
   await reader.navigate("#search=sampling");
+  const openBehind = reader.state.get().find.open;
+  mounted.element.style.display = "";
   const { find } = await within(
     "the hash search",
     stateWhere(reader, ({ find }) => find.open && find.phase === "found"),
@@ -270,6 +246,7 @@ async function hashFind(engine: PdfEngine): Promise<FindReport["hash"]> {
   const stored = host.storage.get("find-options");
   reader.set({ find: { caseSensitive: true } });
   return {
+    openBehind,
     open: find.open,
     query: find.query,
     highlightAll: find.highlightAll,

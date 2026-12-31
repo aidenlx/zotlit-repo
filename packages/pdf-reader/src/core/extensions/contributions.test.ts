@@ -647,7 +647,7 @@ it.skipIf(!testElectron)(
       neverSettles: [...waits, "closed", "no field, no card"],
     });
 
-    const nothing = { contributions: NONE, layers: 0, buttons: 0, nodes: 0 };
+    const nothing = { contributions: NONE, layers: 0, nodes: 0 };
     const pages: unknown = expect.any(Number);
     for (const failure of Object.values(report.failures)) {
       expect(failure.reports).toEqual([
@@ -656,7 +656,6 @@ it.skipIf(!testElectron)(
       expect(failure.before).toEqual({
         contributions: ALL,
         layers: pages,
-        buttons: 1,
         nodes: 3,
       });
       expect(failure.before.layers).toBeGreaterThan(0);
@@ -665,7 +664,6 @@ it.skipIf(!testElectron)(
       expect(failure.other[1]).toEqual(failure.other[0]);
       expect(failure.other[1]).toMatchObject({
         layers: failure.before.layers,
-        buttons: 1,
         nodes: 2,
       });
       expect(failure.unmounted).toBe(3);

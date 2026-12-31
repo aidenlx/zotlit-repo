@@ -5,6 +5,7 @@ import { describe, it } from "vitest";
 import { assertRuleDescriptions } from "@zotlit/config/oxlint-rule-docs";
 
 import plugin, {
+  classToken,
   documentScope,
   noRawColor,
   zprPrefix,
@@ -99,6 +100,39 @@ tester.run("no-raw-color", noRawColor, {
     ].map(className),
     { code: "el.className = `${base} zpr:bg-[#fff]`;", filename: chrome },
   ].map((seeded) => ({ ...seeded, errors: rawColor })),
+});
+
+const wrapper = join(
+  import.meta.dirname,
+  "../src/core/chrome/native/example.tsx",
+);
+const noStyle = [{ messageId: "noStyle" }];
+
+tester.run("class-token", classToken, {
+  valid: [
+    {
+      code: 'const a = <div className="zpr-root !zpr:p-0 zpr:flex" data-x="flex" />;',
+      filename: chrome,
+    },
+    { code: 'const a = <div className="pdfViewer" />;', filename: chrome },
+    { code: 'const name = "flex";', filename: chrome },
+    {
+      code: 'const a = <button className="clickable-icon zpr:min-h-8" />;',
+      filename: wrapper,
+    },
+  ],
+  invalid: [
+    ...[
+      'const a = <div className="flex" />;',
+      'const a = <div className="zpr:flex gap-1" />;',
+      'const a = <div className={on ? "zpr:flex" : "hidden"} />;',
+      'const ROW = "zpr:flex gap-2";',
+      'el.className = "status";',
+      'const row = cva("rounded");',
+      'const a = <button className="clickable-icon zpr:min-h-8" />;',
+    ].map((code) => ({ code, filename: chrome })),
+    { code: 'const a = <button className="flex" />;', filename: wrapper },
+  ].map((seeded) => ({ ...seeded, errors: noStyle })),
 });
 
 it("each rule states what it rejects in meta.docs.description", () => {
