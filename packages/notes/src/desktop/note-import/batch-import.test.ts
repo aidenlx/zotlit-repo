@@ -274,6 +274,7 @@ interface ImportDeps {
   noteImport: PromiseNoteImporter;
   noteIndex: {
     whenIndexed(): Promise<void>;
+    whenSettled(): Promise<void>;
     getImportedNoteByNoteKey(noteKey: string): TFile[];
   };
   metadataCache: { getFileCache(file: TFile): CachedMetadata | null };
@@ -363,6 +364,7 @@ function layerOver(deps: ImportDeps): Layer.Layer<BatchImportServices> {
     }),
     Layer.mock(NoteIndex, {
       whenIndexed: Effect.promise(() => deps.noteIndex.whenIndexed()),
+      whenSettled: Effect.promise(() => deps.noteIndex.whenSettled()),
       getImportedNoteByNoteKey: (noteKey) =>
         Effect.sync(() => deps.noteIndex.getImportedNoteByNoteKey(noteKey)),
     }),
@@ -444,6 +446,7 @@ function makeDeps(
     },
     noteIndex: {
       whenIndexed: async () => {},
+      whenSettled: async () => {},
       getImportedNoteByNoteKey: () => options.existing ?? [],
     },
     metadataCache: {
@@ -729,6 +732,47 @@ describe("classify through the NoteRefs stream", () => {
     await expect(classified).rejects.toThrow();
     expect(interrupted).toBe(true);
   });
+});
+
+it.each([
+  { mode: "note", itemIDs: [1, 2] },
+  { mode: "child", itemIDs: [PARENT_ITEM_ID] },
+] as const)(
+  "imports nothing in $mode mode when Obsidian reads the notes only while the batch loads",
+  async ({ mode, itemIDs }) => {
+    const file = makeFile("Imports/Note 1.md");
+    const { deps } = makeDeps(
+      {},
+      {
+        frontmatter: new Map([
+          [file, { "zotero-lastmod": "2024-02-03T08:30:00Z" }],
+        ]),
+      },
+    );
+    deps.noteIndex.whenSettled = async () => {
+      deps.noteIndex.getImportedNoteByNoteKey = () => [file];
+    };
+    seedNotes([1, 2]);
+
+    await importOver(deps).runBatchImport(mode, itemIDs);
+    const manifest = await openedModals.at(-1)!.onClassify(classifyControls());
+    expect(manifest.counts.actionable).toBe(0);
+  },
+);
+
+it("asks before it overwrites one note that Obsidian reads only after the command starts", async () => {
+  const { deps, importNote } = makeDeps({});
+  deps.noteIndex.whenSettled = async () => {
+    deps.noteIndex.getImportedNoteByNoteKey = () => [
+      makeFile("Imports/Note 1.md"),
+    ];
+  };
+  confirmMock.mockResolvedValue(false);
+  seedNotes([1]);
+
+  const answer = await importOver(deps).runBatchImport("note", [1]);
+  expect(answer).toEqual({ outcome: "cancelled" });
+  expect(importNote).not.toHaveBeenCalled();
 });
 
 describe("Import all notes (runBatchImportAll)", () => {
