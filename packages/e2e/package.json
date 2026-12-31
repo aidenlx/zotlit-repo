@@ -64,6 +64,9 @@
     "zx": "catalog:"
   },
   "zotlit": {
-    "layer": "test-support"
+    "layer": "test-support",
+    "layers": {
+      "mobile": "test-support"
+    }
   }
 }

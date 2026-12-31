@@ -24,7 +24,7 @@ const credentials = [
 ];
 
 export default defineConfig({
-  zones: ["worker", "host-free", "obsidian", "desktop"],
+  zones: ["worker", "host-free", "obsidian", "mobile", "desktop"],
   builtRoots: Object.entries(
     Object.groupBy(Object.values<BuiltRoot>(BUILT_ROOTS), ({ zone }) => zone),
   ).map(([zone, rows]) => ({

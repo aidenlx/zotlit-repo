@@ -549,6 +549,29 @@ describe("checkZone", () => {
     });
   });
 
+  it("keeps the Mobile zone apart from the shared Obsidian zone and the desktop zone", async () => {
+    await using ws = await workspace({
+      files: {
+        files: {
+          "src/obsidian/service.ts": 'import "../mobile/share.ts";\n',
+          "src/mobile/share.ts": 'import "../desktop/dialog.ts";\n',
+          "src/desktop/dialog.ts": 'import "../mobile/share.ts";\n',
+        },
+      },
+    });
+    const rules = async (zone: "obsidian" | "mobile" | "desktop") =>
+      (await checkZone(ws.root, zone)).violations.map(({ rule }) => rule);
+    expect(await rules("obsidian")).toEqual([
+      "An Obsidian file loads in Obsidian on Mobile and desktop, where Capacitor is absent; packages/files/src/mobile/share.ts is in the Mobile zone.",
+    ]);
+    expect(await rules("mobile")).toEqual([
+      "A Mobile file loads in Obsidian Mobile, where Node and Electron are absent; packages/files/src/desktop/dialog.ts is in the desktop zone.",
+    ]);
+    expect(await rules("desktop")).toEqual([
+      "A desktop file loads in desktop Obsidian, where Capacitor is absent; packages/files/src/mobile/share.ts is in the Mobile zone.",
+    ]);
+  });
+
   it("reports reach to a workspace file without a zone", async () => {
     await using ws = await workspace({
       i18n: { files: { "src/logger.ts": "export const log = 1;\n" } },

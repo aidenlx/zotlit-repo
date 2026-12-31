@@ -1,4 +1,4 @@
-export type Capability = "dom" | "obsidian" | "node" | "electron";
+export type Capability = "dom" | "obsidian" | "node" | "electron" | "capacitor";
 
 const ES_LIB = [
   "es2025",
@@ -42,6 +42,13 @@ export const ZONES = {
     lib: [...ES_LIB, "dom"],
     typeCheck: false,
   },
+  mobile: {
+    title: "Mobile",
+    runsIn: "Obsidian Mobile",
+    capabilities: ["dom", "obsidian", "capacitor"],
+    lib: [...ES_LIB, "dom"],
+    typeCheck: false,
+  },
   desktop: {
     title: "desktop",
     runsIn: "desktop Obsidian",
@@ -66,6 +73,7 @@ export const FOLDER_ZONES: Record<string, ZoneName> = {
   worker: "worker",
   core: "host-free",
   obsidian: "obsidian",
+  mobile: "mobile",
   desktop: "desktop",
 };
 

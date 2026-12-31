@@ -32,6 +32,7 @@ const CAPABILITY_NAMES: Record<Capability, string> = {
   obsidian: "the obsidian module",
   node: "Node",
   electron: "Electron",
+  capacitor: "Capacitor",
 };
 
 export type { ZoneName };
