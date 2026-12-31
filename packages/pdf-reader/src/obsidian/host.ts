@@ -10,6 +10,7 @@ import type { App } from "obsidian";
 import { Menu, setIcon, TExternalFile } from "obsidian";
 
 import { BackStep } from "@zotlit/obsidian-kit/back-step.ts";
+import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
 import { PinnedHoverPopover } from "@zotlit/obsidian-kit/pinned-hover-popover.ts";
 import type { WordCutter } from "@zotlit/pdf-structure";
 import type { ShownPdf } from "@zotlit/reader-api";
@@ -38,16 +39,6 @@ function isMouseEvent(at: MouseEvent | HTMLElement): at is MouseEvent {
   return "clientX" in at;
 }
 
-export function showBelow(menu: Menu, element: HTMLElement): void {
-  if (element.hasClass("has-active-menu")) return;
-  menu.setParentElement(element);
-  const box = element.getBoundingClientRect();
-  menu.showAtPosition(
-    { x: box.left, y: box.bottom, width: box.width, overlap: true, left: true },
-    element.doc,
-  );
-}
-
 function showMenu(at: MouseEvent | HTMLElement, items: readonly MenuItem[]) {
   const menu = new Menu();
   for (const entry of items) {
@@ -66,7 +57,7 @@ function showMenu(at: MouseEvent | HTMLElement, items: readonly MenuItem[]) {
     menu.showAtMouseEvent(at);
     return;
   }
-  showBelow(menu, at);
+  showMenuAtButton(menu, at, "end");
 }
 
 function showPopover(

@@ -25,7 +25,6 @@ import type {
 } from "@zotlit/reader-api";
 
 import { makeFrontFirst } from "#/obsidian/front-first.ts";
-import { obsidianHost } from "#/obsidian/host.ts";
 import { vaultSource } from "#/obsidian/source.ts";
 
 export interface ObsidianHostContext {
@@ -196,7 +195,10 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
   const sourceOf = (file: TFile): WatchedSource =>
     vaultSource(options.app, file, options.rangeProbe ?? file.path);
   const loadMounts = async (): Promise<ReaderMounts> => {
-    const { mountExtensible } = await import("#/core/reader.ts");
+    const [{ mountExtensible }, { obsidianHost }] = await Promise.all([
+      import("#/core/reader.ts"),
+      import("#/obsidian/host.ts"),
+    ]);
     return {
       mount: (request) => {
         if (unloading) return null;

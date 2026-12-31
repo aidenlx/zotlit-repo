@@ -7,12 +7,13 @@ import * as Schema from "effect/Schema";
 import type { TFile } from "obsidian";
 import { Component, Menu } from "obsidian";
 
+import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
+
 import { acquireDocument } from "#/core/engine/acquire.ts";
 import { PdfLoadError } from "#/core/engine/error.ts";
 import { renderPage } from "#/core/engine/render.ts";
 import { readerServices, reportFailure } from "#/core/internal/scheduler.ts";
 import { parseSubpath } from "#/core/subpath/parse.ts";
-import { showBelow } from "#/obsidian/host.ts";
 import { keptValues } from "#/obsidian/kept.ts";
 
 const isPdfLoadError = Schema.is(PdfLoadError);
@@ -155,7 +156,7 @@ export class PdfEmbed extends Component {
           run: (from) => {
             const menu = new Menu();
             app.workspace.handleLinkContextMenu(menu, linktext, sourcePath);
-            showBelow(menu, from);
+            showMenuAtButton(menu, from, "end");
           },
         },
       ],
