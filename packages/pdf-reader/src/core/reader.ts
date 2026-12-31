@@ -811,7 +811,6 @@ class Reader<H> {
     const { scroller } = this.#chrome;
     let fitted = "";
     let room = "";
-    // The content box also changes when the shell takes room at an edge of the paper, which it does by the padding.
     this.#resize = new Observer(() => {
       // The keyboard covers the paper for a moment, so it changes no fit.
       if (this.#host.lowerEdge.get().keyboard === 0)
@@ -822,6 +821,7 @@ class Reader<H> {
       fitted = now;
       this.#navigation.resized();
     });
+    // Not the border box: the shell takes room at an edge by the padding, which changes only the content box.
     this.#resize.observe(scroller);
   }
 

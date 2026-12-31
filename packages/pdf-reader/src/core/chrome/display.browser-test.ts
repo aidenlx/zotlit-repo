@@ -56,7 +56,6 @@ export interface DisplayReport {
       }
     >
   >;
-  /** The height of a whole page while something of the host covers the lower edge. */
   readonly covered: {
     readonly byABar: { readonly free: number; readonly page: number };
     readonly byTheKeyboard: number;
