@@ -38,7 +38,7 @@ export function TreeRow(props: {
         paddingInlineStart: `calc(var(--size-4-6) + ${level} * var(--size-4-4))`,
       }}
       className={cx(
-        "tree-item-self is-clickable zpr:finger:min-h-11 zpr:finger:items-center!",
+        "tree-item-self is-clickable zpr:finger:min-h-11",
         isParent && "mod-collapsible",
         current && "is-active",
       )}
@@ -49,7 +49,7 @@ export function TreeRow(props: {
         <div
           data-zpr-part="fold"
           className={cx(
-            "tree-item-icon collapse-icon",
+            "tree-item-icon collapse-icon zpr:finger:self-center zpr:finger:before:absolute zpr:finger:before:-inset-y-3 zpr:finger:before:-start-3 zpr:finger:before:-end-2",
             isFolded && "is-collapsed",
           )}
           onClick={(event) => {
@@ -62,7 +62,7 @@ export function TreeRow(props: {
       )}
       <div
         className={cx(
-          "tree-item-inner",
+          "tree-item-inner zpr:finger:self-center",
           props.bold && "zpr:font-bold",
           props.italic && "zpr:italic",
         )}
@@ -76,7 +76,7 @@ export function TreeRow(props: {
         {title.slice(hits.at(-1)?.[1] ?? 0)}
       </div>
       {props.end !== null && (
-        <div className="tree-item-flair-outer">
+        <div className="tree-item-flair-outer zpr:finger:self-center">
           <span className="tree-item-flair">{props.end}</span>
         </div>
       )}
