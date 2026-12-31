@@ -1,3 +1,4 @@
+import type { Context } from "effect";
 import { Effect, Schema } from "effect";
 import type { App, TFile } from "obsidian";
 
@@ -7,13 +8,17 @@ import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { withProgress } from "@zotlit/obsidian-kit/notifier.ts";
 import type {
   NoticeMessage,
+  Notifier,
   ProgressCopy,
 } from "@zotlit/obsidian-kit/notifier.ts";
 import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts";
+import { exitOver, valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { FileExists } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import type { InteractiveCreationPorts } from "./creation-view.ts";
 import { plainNoteError } from "./errors.ts";
 import { NoteFeature } from "./service.ts";
 import type {
@@ -108,6 +113,38 @@ export const updateWithNotice = Effect.fnUntraced(function* (
     copy,
   ).pipe(recover(() => Effect.void, Effect.void));
 });
+
+interface UpdateNoteActionOptions {
+  readonly itemKey: string;
+  readonly scope: UpdateScope;
+}
+
+export type UpdateNoteAction = (
+  file: TFile,
+  options: UpdateNoteActionOptions,
+) => Promise<void>;
+
+export const updateNote = Effect.fn("NoteActions.updateNote")(function* (
+  ports: Pick<InteractiveCreationPorts, "recoveryApp">,
+  file: TFile,
+  { itemKey, scope }: UpdateNoteActionOptions,
+) {
+  yield* updateWithNotice(
+    file,
+    { indexedKey: itemKey, scope },
+    updateNoteToast(scope, { app: ports.recoveryApp }),
+  );
+});
+
+export function bindUpdateNote(
+  bridge: Pick<EffectBridge, "runSync" | "runPromiseExit">,
+  context: Context.Context<NoteFeature | Notifier>,
+  ports: Pick<InteractiveCreationPorts, "recoveryApp">,
+): UpdateNoteAction {
+  const runExit = exitOver(bridge, context);
+  return async (file, options) =>
+    valueOr(await runExit(updateNote(ports, file, options)), undefined);
+}
 
 export const createWithNotice = Effect.fnUntraced(function* <E, R>(
   create: Effect.Effect<CreateNoteResult, E, R>,

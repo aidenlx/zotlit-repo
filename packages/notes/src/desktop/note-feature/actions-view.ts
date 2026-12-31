@@ -4,10 +4,7 @@ import type {
   ReimportResult,
 } from "#desktop/note-import/batch-import.ts";
 import type { InteractiveCreationPorts } from "#obsidian/note-feature/creation-view.ts";
-import type {
-  NoteOperationDiagnostic,
-  UpdateScope,
-} from "#obsidian/note-feature/types.ts";
+import type { NoteOperationDiagnostic } from "#obsidian/note-feature/types.ts";
 import type {
   ActiveNote,
   UpdateNotesChoice,
@@ -38,8 +35,7 @@ import { NoteFeature } from "#obsidian/note-feature/service.ts";
 import {
   noteOperationDiagnosticContent,
   operationFailure,
-  updateNoteToast,
-  updateWithNotice,
+  updateNote,
 } from "#obsidian/note-feature/update-single.ts";
 import { missingPartialNotice } from "#obsidian/template/workbench-recovery.ts";
 
@@ -65,20 +61,6 @@ export const switchProfile = Effect.fn("NoteActions.switchProfile")(function* (
   file: TFile,
 ) {
   yield* switchNoteProfileInteractively(ports, file);
-});
-
-export const updateNote = Effect.fn("NoteActions.updateNote")(function* (
-  ports: NoteActionPorts,
-  file: TFile,
-  options: { itemKey: string; scope: UpdateScope },
-) {
-  yield* reported(
-    updateWithNotice(
-      file,
-      { indexedKey: options.itemKey, scope: options.scope },
-      updateNoteToast(options.scope, { app: ports.app }),
-    ),
-  );
 });
 
 export const overwriteNote = Effect.fn("NoteActions.overwriteNote")(function* (

@@ -37,7 +37,6 @@ import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import {
   excerptAssetIdentities,
-  isOwnedExcerptAssetPath,
   makePublicationGate,
   materializeExcerpt,
   retainExcerpt,
@@ -58,7 +57,10 @@ import { defaults } from "#__fixtures__/settings.ts";
 import { PNG_FORMAT, WEBP_FORMAT } from "#core/excerpt-image/format.ts";
 import { usableExcerptWebp } from "#core/excerpt-image/webp.ts";
 import { layerExcerptImage } from "#desktop/excerpt-image/layer.ts";
-import { excerptAssetIdentityOf } from "#obsidian/excerpt-image/contract.ts";
+import {
+  excerptAssetIdentityOf,
+  isOwnedExcerptAssetPath,
+} from "#obsidian/excerpt-image/contract.ts";
 import { NO_REFERENCED_EXCERPTS } from "#obsidian/excerpt-image/references.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";

@@ -23,9 +23,8 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type {} from "@zotlit/plugin-services/core/attachment-import/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { excerptAssetIdentity, excerptAssetKey } from "./key.ts";
+import { excerptAssetKey } from "./key.ts";
 import { usableExcerptPng } from "./png.ts";
 
 import {
@@ -35,9 +34,11 @@ import {
 } from "#core/excerpt-image/format.ts";
 import { usableExcerptWebpPixels } from "#core/excerpt-image/webp-pixels.ts";
 import {
-  excerptAssetIdentityOf,
+  excerptAssetIdentity,
   excerptSourceIdentities,
+  isLegacyExcerptAssetPath,
 } from "#obsidian/excerpt-image/contract.ts";
+import { isExcerptOf } from "#obsidian/excerpt-image/references.ts";
 
 const logged = withLogCategory("excerpt-materialize");
 const MAX_PREVIOUS_BYTES = 32 * 1024 * 1024;
@@ -131,12 +132,8 @@ export const retainExcerpt = Effect.fnUntraced(function* (options: {
     const local = relative(root, full);
     if (isAbsolute(local) || local === ".." || local.startsWith(`..${sep}`))
       continue;
-    const name = basename(path);
-    const owned =
-      isOwnedExcerptAssetPath(path, identities) ||
-      previous.imagePathByAnnotationKey.get(annotationKey) === path;
-    const legacy = name === `${parseIndexedKey(annotationKey)?.key}.png`;
-    if (!owned && !legacy) continue;
+    const owned = isExcerptOf({ annotationKey, identities }, previous, path);
+    if (!owned && !isLegacyExcerptAssetPath(path, annotationKey)) continue;
     const verified = yield* Effect.gen(function* () {
       const actualPath = yield* fs.realPath(full);
       const actualRoot = yield* fs.realPath(root);
@@ -192,14 +189,6 @@ export function excerptAssetIdentities(
         .digest("hex"),
     ),
   ];
-}
-
-export function isOwnedExcerptAssetPath(
-  path: string,
-  identities: readonly string[],
-): boolean {
-  const identity = excerptAssetIdentityOf(path);
-  return identity !== null && identities.includes(identity);
 }
 
 export const materializeExcerpt = Effect.fnUntraced(function* (options: {

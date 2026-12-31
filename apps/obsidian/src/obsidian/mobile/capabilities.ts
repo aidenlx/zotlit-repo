@@ -17,11 +17,17 @@ import {
 } from "@zotlit/citations/obsidian/pandoc/citation-styles.ts";
 import { layerCitekeyNoteActions } from "@zotlit/notes/obsidian/note-feature/citekey-actions.ts";
 import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
+import {
+  addUpdateCommands,
+  addUpdateMenuItems,
+} from "@zotlit/notes/obsidian/note-feature/update-actions.ts";
+import { bindUpdateNote } from "@zotlit/notes/obsidian/note-feature/update-single.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
+import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -250,9 +256,20 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
     },
     controls: [webDavControl],
   },
-  onload: ({ bridge, read }) => ({
-    fileMenu: {
-      "keep-on-device": keepFileMenu(read(KeepOnDevice), bridge),
-    },
-  }),
+  onload: ({ plugin, app, bridge, read }) => {
+    const updateNote = bindUpdateNote(
+      bridge,
+      read(Effect.context<NoteFeature | Notifier>()),
+      mobileCreation(app),
+    );
+    addUpdateCommands(plugin, updateNote);
+    return {
+      fileMenu: {
+        "note-feature": (menu, { file, itemKey }) => {
+          if (itemKey) addUpdateMenuItems(menu, { file, itemKey }, updateNote);
+        },
+        "keep-on-device": keepFileMenu(read(KeepOnDevice), bridge),
+      },
+    };
+  },
 });

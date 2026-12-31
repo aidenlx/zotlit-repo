@@ -62,7 +62,7 @@ import { mobileHost } from "./host.ts";
 
 const base = mobileHostBase(mobileFeatures);
 
-const DESKTOP_NOTE_COMMANDS = new Set([
+const NOTE_CHANGE_COMMANDS = new Set([
   "update-note",
   "update-notes",
   "update-note-metadata",
@@ -316,9 +316,9 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
   expect(commands).toContain("open-search-view");
   expect(commands).toContain("open-references-view");
   expect(
-    commands.filter((id) => DESKTOP_NOTE_COMMANDS.has(id)),
-    "a phone creates a note, and only the desktop app changes one",
-  ).toEqual([]);
+    commands.filter((id) => NOTE_CHANGE_COMMANDS.has(id)),
+    "a phone updates one note, and only the desktop app replaces or batch-updates",
+  ).toEqual(["update-note", "update-note-metadata"]);
   expect(ribbons).toEqual([SEARCH_VIEW_ICON, ZOTLIT_MARK_ICON]);
   expect(editorSuggests).toHaveLength(1);
   expect(menus.fileMenu).toHaveLength(mobileHost.fileMenu.length);
