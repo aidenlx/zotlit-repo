@@ -36,9 +36,8 @@ import type { Job, SessionResult } from "./session.ts";
 import type { CellResult, Verdict, Visit } from "./verdict.ts";
 import { brokenBy, judge, onBusyMac, overall } from "./verdict.ts";
 
-import { busyReason } from "#startup-record.ts";
+import { BUSY_LOAD_LIMIT, busyReason } from "#startup-record.ts";
 
-const BUSY_LOAD_LIMIT = 6;
 const BASELINE = join(import.meta.dirname, "baseline.json");
 const POLL_MS = 15_000;
 const EXITS: Record<Verdict, number> = {

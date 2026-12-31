@@ -38,7 +38,7 @@ export type StartupBudgets = Record<
   Partial<Record<StartupBudgetName, number | undefined>>
 >;
 
-export const BUSY_LOAD_LIMIT = 10;
+export const BUSY_LOAD_LIMIT = 6;
 
 export function busyReason(
   loadAverage: number,
@@ -132,4 +132,41 @@ export function startupCheck(
     }
   }
   return { lines, failures };
+}
+
+export type StartupVerdict =
+  | { readonly usable: false; readonly reason: string }
+  | {
+      readonly usable: true;
+      readonly lines: readonly string[];
+      readonly failures: readonly string[];
+    };
+
+export function startupVerdict(
+  summary: StartupSummary,
+  {
+    budgets,
+    check,
+    endLoad,
+    maxLoad = BUSY_LOAD_LIMIT,
+  }: {
+    budgets: StartupBudgets;
+    check: boolean;
+    endLoad: number;
+    maxLoad?: number;
+  },
+): StartupVerdict {
+  if (endLoad >= maxLoad) {
+    return {
+      usable: false,
+      reason: `not usable: the 1-minute load average is ${endLoad.toFixed(1)} at the end, at or above ${maxLoad}, so the start-up times include the other work. This is not a pass or a fail; run again when the machine is idle.`,
+    };
+  }
+  if (check && maxLoad > BUSY_LOAD_LIMIT) {
+    return {
+      usable: false,
+      reason: `not usable: --max-load ${maxLoad} is above ${BUSY_LOAD_LIMIT}, so the start-up times can include other work. This is not a pass or a fail; run again without --max-load when the machine is idle.`,
+    };
+  }
+  return { usable: true, ...startupCheck(summary, budgets) };
 }

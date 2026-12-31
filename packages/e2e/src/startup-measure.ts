@@ -56,7 +56,7 @@ import {
   pluginStartupMs,
   STARTUP_BUDGETS,
   STARTUP_MODES,
-  startupCheck,
+  startupVerdict,
   summarize,
 } from "./startup-record.ts";
 
@@ -93,7 +93,11 @@ function renderReference(): string {
     "Timing measure <id>:onload-to-usable), and the time from layout ready until",
     "the start-up snapshot goes.",
     "",
-    `Refuses with exit ${EXIT_ADMISSION_BLOCKED} while the 1-minute load average is at or above --max-load (${BUSY_LOAD_LIMIT}).`,
+    `Reads the 1-minute load average at the start and at the end. At or above --max-load (${BUSY_LOAD_LIMIT}),`,
+    "it refuses to start, or reports the finished measurement as not usable.",
+    `With --check, a --max-load above ${BUSY_LOAD_LIMIT} is not usable either.`,
+    `Each exits ${EXIT_ADMISSION_BLOCKED}: blocked, not a pass or a fail.`,
+    "mise run startup keeps this code; pnpm --filter turns it into 1.",
     "",
     "Budgets (--check, from PUBLISHED_PLUGINS budget):",
     ...budgets,
@@ -127,7 +131,8 @@ const options = await yargs(hideBin(process.argv))
     default: false,
   })
   .option("max-load", {
-    describe: "refuse to measure at or above this 1-minute load average",
+    describe:
+      "take no measurement as usable at or above this 1-minute load average",
     type: "number",
     default: BUSY_LOAD_LIMIT,
   })
@@ -146,9 +151,10 @@ const log = (message: string): void => {
   reportDesktopProgress(message);
 };
 
-function refuseWhenBusy(): void {
-  const reason = busyReason(loadavg()[0]!, options.maxLoad);
-  if (!reason) return;
+function admittedLoad(): number {
+  const load = loadavg()[0]!;
+  const reason = busyReason(load, options.maxLoad);
+  if (!reason) return load;
   console.error(`measure:startup: ${reason}`);
   process.exit(EXIT_ADMISSION_BLOCKED);
 }
@@ -191,13 +197,13 @@ const installed = (
   await resolveVaultPlugins(workspaceRoot, options.install)
 ).map(({ id, app }) => ({ id, dist: join(workspaceRoot, app, "dist") }));
 
-refuseWhenBusy();
+admittedLoad();
 using _desktopSlot = await acquireDesktopSlotOrExit({
   cwd: workspaceRoot,
   command: "measure:startup",
   silenceMs: SILENCE_LIMIT_MS.e2e,
 });
-refuseWhenBusy();
+const loadAtStart = admittedLoad();
 
 await using offlineZotero = createServer((socket) => socket.destroy());
 await new Promise<void>((resolve, reject) => {
@@ -500,7 +506,6 @@ async function measurePlugin(bundle: Bundle): Promise<{
 
 const summary: StartupSummary = {};
 const profiles: Record<string, ProfileSplit> = {};
-const loadAtStart = loadavg()[0]!;
 try {
   await buildFixture(fixture, { zoteroHttpPort: offlinePort });
   for (const bundle of bundles) {
@@ -517,10 +522,12 @@ try {
   }
 }
 
+const loadAtEnd = loadavg()[0]!;
+const summaryPath = join(outDir, "summary.json");
 await writeFile(
-  join(outDir, "summary.json"),
+  summaryPath,
   JSON.stringify(
-    { load: { start: loadAtStart, end: loadavg()[0] }, summary },
+    { load: { start: loadAtStart, end: loadAtEnd }, summary },
     null,
     2,
   ),
@@ -541,13 +548,25 @@ if (Object.keys(profiles).length > 0) {
     }
   }
 }
-console.log(JSON.stringify(summary, null, 2));
-const { lines, failures } = startupCheck(summary, budgets);
-for (const line of lines) console.log(line);
+const verdict = startupVerdict(summary, {
+  budgets,
+  check: options.check,
+  endLoad: loadAtEnd,
+  maxLoad: options.maxLoad,
+});
+if (verdict.usable) {
+  console.log(JSON.stringify(summary, null, 2));
+  for (const line of verdict.lines) console.log(line);
+}
 console.log(
-  `load average ${loadAtStart.toFixed(1)} at the start, ${loadavg()[0]!.toFixed(1)} at the end`,
+  `load average ${loadAtStart.toFixed(1)} at the start, ${loadAtEnd.toFixed(1)} at the end`,
 );
-if (options.check) {
-  for (const failure of failures) console.error(`✖ ${failure}`);
-  if (failures.length > 0) process.exitCode = 1;
+if (!verdict.usable) {
+  console.error(
+    `measure:startup: ${verdict.reason} The times are in ${summaryPath}.`,
+  );
+  process.exitCode = EXIT_ADMISSION_BLOCKED;
+} else if (options.check) {
+  for (const failure of verdict.failures) console.error(`✖ ${failure}`);
+  if (verdict.failures.length > 0) process.exitCode = 1;
 }
