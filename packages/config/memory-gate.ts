@@ -566,7 +566,6 @@ const waitKind = (wait: string) =>
     .replaceAll(/\d+ admitted runs? (?:is|are)/g, "admitted runs")
     .replaceAll(/[\d.]+/g, "#");
 
-/** Passes a run with no wait and no admission of its own: inside a run that the gate admitted ("inside"), or with the gate off ("off"), where it records the run for the Memory Guard. */
 const passWithoutAdmission = Effect.fnUntraced(function* (
   dir: string,
   log: (message: string) => void,
@@ -592,7 +591,6 @@ const passWithoutAdmission = Effect.fnUntraced(function* (
   return "off" as const;
 });
 
-/** Reads the memory config, and logs its problems when they change. */
 function configReader(log: (message: string) => void) {
   let problems = "";
   return io("read the memory config", () => {
@@ -673,10 +671,9 @@ export const passMemoryGate = Effect.fnUntraced(function* (
   );
 });
 
-/** One try at the Memory Gate: why it waits, or whether the run took an admission of its own, which its children inherit. */
 export type MemoryGateTry =
   | { readonly wait: string }
-  | { readonly wait?: undefined; readonly admitted: boolean };
+  | { readonly wait?: undefined; readonly ownAdmission: boolean };
 
 /**
  * A ticket of the Memory Gate for a run that waits for something else too, such as a Desktop Slot, and so must not wait in the gate.
@@ -717,7 +714,7 @@ export function memoryGateTicket(options: {
     const without = yield* passWithoutAdmission(dir, log);
     if (without) {
       recorded = without === "off";
-      return { admitted: false };
+      return { ownAdmission: false };
     }
     if (!listening) {
       yield* io("create memory waiter", () =>
@@ -735,7 +732,7 @@ export function memoryGateTicket(options: {
     if (verdict.warning) log(`Memory Gate: warning: ${verdict.warning}.`);
     forget();
     recorded = true;
-    return { admitted: true };
+    return { ownAdmission: true };
   });
   return {
     tryOnce,

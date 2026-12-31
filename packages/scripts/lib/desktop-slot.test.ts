@@ -833,7 +833,9 @@ describe("a waiter at the Memory Gate", () => {
     await using machine = await slotMachine();
     let open = false;
     const earlyGate = fakeGate(() =>
-      open ? { admitted: true } : { wait: "macOS memory pressure is warning" },
+      open
+        ? { ownAdmission: true }
+        : { wait: "macOS memory pressure is warning" },
     );
     const early = machine.process({ memoryGate: earlyGate.memoryGate });
     const admitted = early.acquire({
@@ -850,7 +852,7 @@ describe("a waiter at the Memory Gate", () => {
     ]);
 
     const late = machine.process({
-      memoryGate: fakeGate(() => ({ admitted: true })).memoryGate,
+      memoryGate: fakeGate(() => ({ ownAdmission: true })).memoryGate,
     });
     const lateSlot = await late.acquire({ silenceMs: MINUTE, command: "late" });
     expect(lateSlot.owner).toMatchObject({
@@ -891,7 +893,7 @@ describe("a waiter at the Memory Gate", () => {
           leaseEndsAt: at(30 * MINUTE),
         }),
       );
-      return { admitted: true };
+      return { ownAdmission: true };
     });
     const waiter = machine.process({ memoryGate: gate.memoryGate });
     const turn = refusal(waiter.acquire({ silenceMs: MINUTE, waitMs: MINUTE }));
@@ -1057,7 +1059,7 @@ describe("a manual hold", () => {
     const holder = machine.process({
       memoryGate: (options) => {
         dirs.push(options.dir);
-        return fakeGate(() => ({ admitted: true })).memoryGate(options);
+        return fakeGate(() => ({ ownAdmission: true })).memoryGate(options);
       },
     });
     using _slot = await holder.acquire({

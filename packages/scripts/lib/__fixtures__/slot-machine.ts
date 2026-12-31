@@ -29,16 +29,15 @@ export const NO_PAINT: PaintHost = {
   },
 };
 
-/** A Memory Gate that answers each try with what answer() returns. It counts the tries and the leaves, and whether the run holds an admission that it took. */
 export function fakeGate(
-  answer: () => MemoryGateTry = () => ({ admitted: false }),
+  answer: () => MemoryGateTry = () => ({ ownAdmission: false }),
 ) {
   const state = { tries: 0, leaves: 0, holding: false };
   const memoryGate: SlotHost["memoryGate"] = () => ({
     try: () => {
       state.tries += 1;
       const tried = answer();
-      if (tried.wait === undefined && tried.admitted) state.holding = true;
+      if (tried.wait === undefined && tried.ownAdmission) state.holding = true;
       return Promise.resolve(tried);
     },
     leave: () => {

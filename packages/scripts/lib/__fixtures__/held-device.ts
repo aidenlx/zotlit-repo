@@ -59,7 +59,7 @@ await runHeld({
                 return Promise.resolve({ wait: "the test keeps it closed" });
               }
               recordAdmittedRun(desktopStateDir());
-              return Promise.resolve({ admitted: true });
+              return Promise.resolve({ ownAdmission: true });
             },
             leave: () => undefined,
           };

@@ -147,7 +147,6 @@ export interface SlotHost {
   alive: (target: number) => boolean;
   signal: (target: number, signal: NodeJS.Signals) => void;
   worktree: (cwd?: string) => Promise<string>;
-  /** A ticket of the Memory Gate, which tries one admission at a time and keeps its place in the gate's queue between tries. */
   memoryGate: (options: {
     dir: string;
     width: number;
@@ -161,7 +160,6 @@ export interface SlotHost {
 
 export interface GateTicket {
   try: () => Promise<MemoryGateTry>;
-  /** Leaves the gate's queue, and gives back the admission of the last try. */
   leave: () => void;
 }
 
@@ -175,7 +173,6 @@ export interface QueueTicket {
   enqueuedAt: string;
   deadline: string;
   exclusive?: boolean;
-  /** The slot was free at this waiter's turn, and the Memory Gate refused it at its last try. A waiter behind it may then try the gate and take the slot. */
   atMemoryGate?: true;
 }
 
@@ -327,22 +324,19 @@ export async function acquireDesktopSlot(
         log,
       })
     : undefined;
-  /** Why the Memory Gate refused this waiter at its last try, while the slot was free at its turn. */
-  let gateWait: string | undefined;
-  const markAtGate = async (wait: string | undefined) => {
-    if ((gateWait === undefined) === (wait === undefined)) {
-      gateWait = wait;
-      return;
-    }
-    gateWait = wait;
+  let gatePlace: { refusal: string } | undefined;
+  const holdGatePlace = async (place: { refusal: string } | undefined) => {
+    const changed = (gatePlace === undefined) !== (place === undefined);
+    gatePlace = place;
+    if (!changed) return;
     const { atMemoryGate: _was, ...rest } = ticket;
-    ticket = wait === undefined ? rest : { ...rest, atMemoryGate: true };
+    ticket = place === undefined ? rest : { ...rest, atMemoryGate: true };
     await writeAtomic(ticketPath(dir, ticket), JSON.stringify(ticket));
   };
-  const leaveGate = async () => {
-    if (gateWait === undefined) return;
+  const giveUpGatePlace = async () => {
+    if (gatePlace === undefined) return;
     gate?.leave();
-    await markAtGate(undefined);
+    await holdGatePlace(undefined);
   };
   let owner: SlotOwner | undefined;
   let gateAdmitted = false;
@@ -351,7 +345,7 @@ export async function acquireDesktopSlot(
       const waiters = await liveTickets(dir, host, { self: ticket.token });
       const position = waiters.findIndex((each) => each.token === ticket.token);
       if (position === -1) {
-        await leaveGate();
+        await giveUpGatePlace();
         await mkdir(join(dir, QUEUE), { recursive: true });
         ticket = await enqueue(dir, host, record);
         log(
@@ -364,10 +358,11 @@ export async function acquireDesktopSlot(
       const turn =
         position === 0 ||
         waiters.slice(0, position).every((each) => each.atMemoryGate);
-      if (turn && slots.taken.size === 0) {
+      const mayClaim = turn && slots.taken.size === 0;
+      if (mayClaim) {
         const tried: MemoryGateTry = gate
           ? await gate.try()
-          : { admitted: false };
+          : { ownAdmission: false };
         if (tried.wait === undefined) {
           const admittedAt = now();
           const claim: Omit<SlotOwner, "slots"> = {
@@ -390,18 +385,16 @@ export async function acquireDesktopSlot(
           );
           if (claimed) {
             owner = claimed;
-            gateAdmitted = tried.admitted;
+            gateAdmitted = tried.ownAdmission;
             break;
           }
-          // Another run took the slot after the gate let this one in.
           gate?.leave();
-          await markAtGate(undefined);
+          await holdGatePlace(undefined);
           continue;
         }
-        await markAtGate(tried.wait);
+        await holdGatePlace({ refusal: tried.wait });
       } else {
-        // While another run holds the slot or has its turn, this waiter keeps no ticket in the Memory Gate, so it stops no later run there.
-        await leaveGate();
+        await giveUpGatePlace();
       }
       if (position === 0 && slots.taken.size > 0) {
         const seen: SeenHolder[] = [];
@@ -495,12 +488,12 @@ export async function acquireDesktopSlot(
             deadline,
             holders,
             ahead: waiters.slice(0, position),
-            gate: gateWait,
+            gate: gatePlace?.refusal,
             now: now(),
           }),
         );
       }
-      const key = `${holders.map((holder) => holder.token).join()}:${position}:${gateWait === undefined ? "" : "gate"}`;
+      const key = `${holders.map((holder) => holder.token).join()}:${position}:${gatePlace === undefined ? "" : "gate"}`;
       if (reported?.key !== key || now() - reported.at >= remindMs) {
         log(
           waitingMessage({
@@ -509,7 +502,7 @@ export async function acquireDesktopSlot(
             waiters,
             holders,
             deadline,
-            gate: gateWait,
+            gate: gatePlace?.refusal,
             now: now(),
           }),
         );
@@ -736,7 +729,6 @@ export function renewLease(
   };
 }
 
-/** The cap of a manual hold, and a Lease that ends no later than it. */
 function capAt(
   leaseEndsAt: string | undefined,
   cap: number,

@@ -584,7 +584,7 @@ describe("the Emulator Slot", () => {
               return () => undefined;
             },
             memoryGate: () => ({
-              try: () => Promise.resolve({ admitted: true }),
+              try: () => Promise.resolve({ ownAdmission: true }),
               leave: () => undefined,
             }),
           },
@@ -695,7 +695,7 @@ describe("the Emulator Slot", () => {
           memoryGate: ({ dir: gate }) => {
             dirs.push(gate);
             return {
-              try: () => Promise.resolve({ admitted: true }),
+              try: () => Promise.resolve({ ownAdmission: true }),
               leave: () => undefined,
             };
           },

@@ -419,7 +419,7 @@ it.effect(
 
       rmSync(join(dir, "memory-running", String(process.ppid)));
       const admitted = yield* ticket.tryOnce();
-      expect(admitted).toEqual({ admitted: true });
+      expect(admitted).toEqual({ ownAdmission: true });
       expect(readdirSync(queue)).toEqual([]);
       expect(marker(process.pid)).toBe("2");
       ticket.leave();
@@ -435,7 +435,7 @@ it.effect(
     Effect.gen(function* () {
       const ticket = memoryGateTicket({ dir, deadline: 1000 });
       const inside = yield* ticket.tryOnce();
-      expect(inside).toEqual({ admitted: false });
+      expect(inside).toEqual({ ownAdmission: false });
       expect(existsSync(join(dir, "memory-queue"))).toBe(false);
     }).pipe(
       Effect.provide(
