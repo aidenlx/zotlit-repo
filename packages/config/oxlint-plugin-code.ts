@@ -14,6 +14,7 @@ import { testRules } from "./oxlint-test-rules.ts";
 import {
   baseImports,
   etaEngineFix,
+  etaModules,
   fileSystemAdapterPath,
   itemQuerySchemaPaths,
 } from "./oxlint.base.ts";
@@ -137,7 +138,7 @@ export const javascriptConsentPath = {
 };
 
 /** Eta compiles a template to JavaScript; only the engine of @zotlit/templates, which takes a JavaScriptConsent, may construct it. */
-export const etaEnginePaths = ["eta", "eta/core"].map((name) => ({
+export const etaEnginePaths = etaModules.map((name) => ({
   name,
   importNames: ["Eta"],
   message: etaEngineFix,

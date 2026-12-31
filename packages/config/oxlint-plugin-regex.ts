@@ -1,4 +1,5 @@
 import type { Rule } from "./oxlint-ast.ts";
+import { writingOf } from "./oxlint-package-writing.ts";
 import { dynamicRegExp } from "./src/worker/regex.ts";
 
 interface PatternNode {
@@ -77,11 +78,13 @@ export const captureGroup: Rule = {
         "Disallow a capturing group in a regex literal or a literal RegExp constructor.",
     },
     messages: {
-      captureGroup: `This pattern has a capturing group. If code reads the group (an index, groups, a $1 replacement or a split), build the pattern with regex(...) from ${WRAPPER}, which types the group. If no code reads it, write the group as (?:...).`,
+      captureGroup:
+        "This pattern has a capturing group. If code reads the group (an index, groups, a $1 replacement or a split), {{insteadOfGroup}}. If no code reads it, write the group as (?:...).",
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfGroup } = writingOf(context);
     const constructed = (node: unknown) => {
       const call = node as PatternNode;
       if (!isRegExpConstructor(call)) return;
@@ -92,13 +95,21 @@ export const captureGroup: Rule = {
       const flags = flagsNode ? literalText(flagsNode) : "";
       if (pattern === null || flags === null) return;
       if (hasCaptureGroup(pattern, flags))
-        context.report({ node: node as never, messageId: "captureGroup" });
+        context.report({
+          node: node as never,
+          messageId: "captureGroup",
+          data: { insteadOfGroup },
+        });
     };
     return {
       Literal(node) {
         const { regex } = node as PatternNode;
         if (regex && hasCaptureGroup(regex.pattern, regex.flags))
-          context.report({ node, messageId: "captureGroup" });
+          context.report({
+            node,
+            messageId: "captureGroup",
+            data: { insteadOfGroup },
+          });
       },
       NewExpression: constructed,
       CallExpression: constructed,
@@ -114,16 +125,22 @@ export const dynamicPattern: Rule = {
         "Disallow a RegExp constructor whose pattern or flags are not a literal.",
     },
     messages: {
-      dynamicPattern: `This RegExp takes a pattern or flags that are not a literal. Build the pattern with regex(...) from ${WRAPPER}, and put a const fragment or RegExp.escape(text) in each hole of its template. Only a pattern that is dynamic on purpose (one that a user wrote, or constant data that must stay unescaped) goes through dynamicRegExp(reason, source, flags), with its reason.`,
+      dynamicPattern:
+        "This RegExp takes a pattern or flags that are not a literal. {{insteadOfDynamicPattern}}.",
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfDynamicPattern } = writingOf(context);
     const constructed = (node: unknown) => {
       const call = node as PatternNode;
       if (!isRegExpConstructor(call)) return;
       if ((call.arguments ?? []).some((arg) => literalText(arg) === null))
-        context.report({ node: node as never, messageId: "dynamicPattern" });
+        context.report({
+          node: node as never,
+          messageId: "dynamicPattern",
+          data: { insteadOfDynamicPattern },
+        });
     };
     return { NewExpression: constructed, CallExpression: constructed };
   },
@@ -164,18 +181,23 @@ export const arkregexImport: Rule = {
       description: `Disallow an import of arkregex outside ${WRAPPER}.`,
     },
     messages: {
-      arkregexImport: `Import regex from ${WRAPPER}: it wraps arkregex and accepts only a const fragment or RegExp.escape(text) in each hole of a pattern.`,
+      arkregexImport: "{{insteadOfArkregex}}.",
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfArkregex } = writingOf(context);
     const check = (node: unknown) => {
       const value = (node as PatternNode).source?.value;
       if (
         typeof value === "string" &&
         (value === "arkregex" || value.startsWith("arkregex/"))
       )
-        context.report({ node: node as never, messageId: "arkregexImport" });
+        context.report({
+          node: node as never,
+          messageId: "arkregexImport",
+          data: { insteadOfArkregex },
+        });
     };
     return {
       ImportDeclaration: check,

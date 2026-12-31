@@ -345,7 +345,13 @@ describe("checkStyleSources", () => {
       "scans-tests",
       '@import "tailwindcss/utilities.css";',
     );
-    expect(await checkStyleSources(scratch, entry, "scans-tests")).toEqual([
+    expect(
+      await checkStyleSources(scratch, {
+        stylesheet: entry,
+        base: "scans-tests",
+        prefix: "tw",
+      }),
+    ).toEqual([
       expect.stringContaining("scans 3 test, fixture or Markdown files"),
     ]);
   });
@@ -361,7 +367,13 @@ describe("checkStyleSources", () => {
         '@source not "./**/*.md";',
       ].join("\n"),
     );
-    expect(await checkStyleSources(scratch, entry, "skips-tests")).toEqual([]);
+    expect(
+      await checkStyleSources(scratch, {
+        stylesheet: entry,
+        base: "skips-tests",
+        prefix: "tw",
+      }),
+    ).toEqual([]);
   });
 
   it("fails each utility that the important modifier makes important", async () => {
@@ -377,19 +389,24 @@ describe("checkStyleSources", () => {
       join(scratch, "important/src/view.tsx"),
       "<i class=\"tw:p-1 tw:p-2! tw:!p-3 tw:hover:m-1! tw:content-['!']\" />",
     );
-    const failures = await checkStyleSources(scratch, entry, "important");
+    const failures = await checkStyleSources(scratch, {
+      stylesheet: entry,
+      base: "important",
+      prefix: "tw",
+    });
     expect(failures.map((failure) => failure.split('"')[1])).toEqual([
       "tw:!p-3",
       "tw:hover:m-1!",
       "tw:p-2!",
     ]);
     expect(failures[0]).toContain("with !important");
+    expect(failures[0]).toContain("with a tw- class");
   });
 
   it.each(STYLESHEET_ENTRIES)(
     "keeps test class names and important utilities out of $stylesheet",
-    async ({ stylesheet, base }) => {
-      expect(await checkStyleSources(workspace, stylesheet, base)).toEqual([]);
+    async (entry) => {
+      expect(await checkStyleSources(workspace, entry)).toEqual([]);
     },
   );
 });

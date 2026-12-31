@@ -106,8 +106,7 @@ advised("prefer-abstract-input-suggest", {
 
 const restrictedGlobals = {
   app: "Unexpected use of 'app'. Avoid using the global app object. {{insteadOfApp}}.",
-  fetch:
-    "Unexpected use of 'fetch'. For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/device-grant/transport.ts`. It uses fetch with CORS. For other Obsidian requests, take `HttpClient` from the Layer graph, which each platform provides. In a Worker, use `layerPortHttpClient` from `@zotlit/plugin-kernel/worker/http-port.ts`. It sends them through the window.",
+  fetch: "Unexpected use of 'fetch'. {{insteadOfFetch}}.",
   localStorage: "Unexpected use of 'localStorage'. {{insteadOfLocalStorage}}.",
 };
 
@@ -193,7 +192,8 @@ const noRestrictedGlobals: AstRule = {
   },
   create: (context) => {
     const owner = resolve(context.filename) === storageOwner;
-    const { insteadOfApp, insteadOfLocalStorage } = hostWritingOf(context);
+    const { insteadOfApp, insteadOfFetch, insteadOfLocalStorage } =
+      hostWritingOf(context);
     const isWindow = (node: OxcNode): boolean => {
       const value = unwrapped(node);
       return (
@@ -218,7 +218,7 @@ const noRestrictedGlobals: AstRule = {
           context.report({
             node,
             messageId: node.name,
-            data: { insteadOfApp },
+            data: { insteadOfApp, insteadOfFetch },
           });
       },
       MemberExpression(node) {

@@ -12,7 +12,18 @@ export type PackageWriting = {
   readonly insteadOfHtmlPopover: string;
   readonly insteadOfRegistryMake: string;
   readonly insteadOfAppStylesheet: string;
+  readonly insteadOfImportant: string;
   readonly insteadOfLowerCase: string;
+  readonly insteadOfSleep: string;
+  readonly insteadOfServiceCast: string;
+  readonly insteadOfHookString: string;
+  readonly completionSignal: string;
+  readonly errnoTest: string;
+  readonly insteadOfGroup: string;
+  readonly insteadOfDynamicPattern: string;
+  readonly insteadOfCannotFail: string;
+  readonly insteadOfArkregex: string;
+  readonly typedFake: string;
 };
 
 export type HostWriting = PackageWriting & {
@@ -25,22 +36,39 @@ export type HostWriting = PackageWriting & {
   readonly insteadOfDetectedLanguage: string;
   readonly languageEdit?: string;
   readonly insteadOfTextInputSuggest: string;
+  readonly insteadOfFetch: string;
+  readonly insteadOfLocalLogger: string;
 };
 
 export const ancestorVariant = (prefix: string): string =>
   `${prefix}:[:where(.${prefix}-owner):has(…)_&]:…`;
 
+export const outrankWithClass = (prefix: string): string =>
+  `outrank the other rule with a ${prefix}- class on ZotLit's own element`;
+
 const skin = (prefix: "zt" | "zpr") => ({
   utilities: `${prefix}: utilities`,
   insteadOfAncestorHas: `Name the ancestor in an arbitrary variant, ${ancestorVariant(prefix)}, or read a state the owner sets, such as group-data-*:`,
   insteadOfHasAttribute: `read it with ${prefix}:data-*:`,
+  insteadOfImportant: outrankWithClass(prefix),
 });
+
+const patterns = {
+  insteadOfGroup:
+    "build the pattern with regex(...) from @zotlit/config/regex, which types the group",
+  insteadOfDynamicPattern:
+    "Build the pattern with regex(...) from @zotlit/config/regex, and put a const fragment or RegExp.escape(text) in each hole of its template. Only a pattern that is dynamic on purpose (one that a user wrote, or constant data that must stay unescaped) goes through dynamicRegExp(reason, source, flags), with its reason",
+  insteadOfArkregex:
+    "Import regex from @zotlit/config/regex: it wraps arkregex and accepts only a const fragment or RegExp.escape(text) in each hole of a pattern",
+};
 
 const coveredBottom = (inCode: string) =>
   `Use --zotlit-covered-bottom for an element over a pane, --zotlit-view-padding-bottom for the end of a scroll box, --zotlit-window-covered-bottom for an element placed against the window, and ${inCode} in code`;
 
 const pluginWriting: HostWriting = {
   ...skin("zt"),
+  ...patterns,
+  errnoTest: 'isErrno(error, "ENOENT") from @zotlit/plugin-kernel/errno.ts',
   wrapperFolder: "packages/obsidian-kit/src/components/obsidian/",
   controlGuide: "see the obsidian-css skill",
   insteadOfJsxTitle:
@@ -68,11 +96,27 @@ const pluginWriting: HostWriting = {
     'Replace with `getLanguage()` from "obsidian", which returns "en" rather than null when no language is set',
   insteadOfTextInputSuggest:
     "Please use the built-in `AbstractInputSuggest` API instead",
+  insteadOfSleep:
+    "Use delay from @zotlit/shared/async for a timed wait, or yieldToMain from @zotlit/plugin-kernel/yield-to-main.ts for a macrotask yield without timer clamping",
+  insteadOfServiceCast:
+    'Build the fake with stubService<Tag["Service"]>("Tag", { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts: it checks each member and names a missing one when read. A package below @zotlit/plugin-kernel builds it with Tag.of({ … }) or Layer.mock(Tag, { … })',
+  insteadOfHookString:
+    "Read a documented theme hook from themeHook (@zotlit/plugin-kernel/theme-hooks.ts) in place of its string",
+  completionSignal: "a model, a store or a service",
+  insteadOfCannotFail: "cannotFail(reason) from @zotlit/shared/cannot-fail",
+  insteadOfFetch:
+    "For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/device-grant/transport.ts`. It uses fetch with CORS. For other Obsidian requests, take `HttpClient` from the Layer graph, which each platform provides. In a Worker, use `layerPortHttpClient` from `@zotlit/plugin-kernel/worker/http-port.ts`. It sends them through the window",
+  insteadOfLocalLogger:
+    "Capture plugin logs with captureLogRecords, forwardLogRecords or capturedLogQueue from @zotlit/plugin-kernel/__fixtures__/log-capture.ts, and Companion logs with replaceLogSink from apps/zotero/src/kit/log.ts",
+  typedFake:
+    "stubService<T>(name, { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts",
 };
 
 export const readerWriting: HostWriting = {
   ...skin("zpr"),
   wrapperFolder: "packages/pdf-reader/src/core/chrome/native/",
+  ...patterns,
+  errnoTest: 'its `code` ("ENOENT")',
   controlGuide: '"Choose a control" in packages/pdf-reader/DESIGN.md',
   insteadOfJsxTitle: "Write aria-label",
   insteadOfDomTitle: "Set aria-label",
@@ -98,6 +142,21 @@ export const readerWriting: HostWriting = {
     "Take a text from ReaderHost.t and a date from ReaderHost.dateTime, which follow the language of the host, and for the language itself add a member to ReaderHost (src/core/host.ts),",
   insteadOfTextInputSuggest:
     "Show the list with ReaderHost.popover (src/core/host.ts), with the input as its anchor",
+  insteadOfSleep:
+    "Wait with Effect.sleep, which the scope of the Effect interrupts, or with setTimeout of the reader's own window",
+  insteadOfServiceCast:
+    "Build the fake with Tag.of({ … }) or Layer.mock(Tag, { … })",
+  insteadOfHookString:
+    "Find a part of the reader by its data-zpr-part attribute",
+  completionSignal:
+    "an atom of makeReaderAtoms (src/core/state/atoms.ts), or a log record with recordWaiter (test/records.ts)",
+  insteadOfCannotFail:
+    "reportFailure(effect, report) (src/core/internal/scheduler.ts), which gives it to `report` of the host",
+  insteadOfFetch:
+    "Take the bytes from the `read` of a DocumentSource (src/core/engine/engine.ts): the host that gives the source makes the request",
+  insteadOfLocalLogger:
+    "Capture the logs of the reader through `log` of its host, with recordWaiter (test/records.ts)",
+  typedFake: "a typed factory of the package, such as testHost (test/host.ts)",
 };
 
 /** For src/obsidian/ of the reader, which is plugin code but writes no class of its own. */
@@ -109,7 +168,10 @@ const readerAdapterWriting: HostWriting = {
   insteadOfHasAttribute: "read it from a class of src/core/chrome/",
   controlGuide: readerWriting.controlGuide,
   insteadOfAppStylesheet: readerWriting.insteadOfAppStylesheet,
+  insteadOfImportant: readerWriting.insteadOfImportant,
 };
+
+const readerToolWriting: HostWriting = { ...pluginWriting, ...skin("zpr") };
 
 const headlessTooltip =
   "Take aria-label from the props of the part, and leave the tooltip to the skin of the plugin,";
@@ -129,19 +191,54 @@ export const headlessWriting: PackageWriting = {
   insteadOfRegistryMake:
     "Take the value and its change handler from the props of the part, and leave the registry to the plugin",
   insteadOfAppStylesheet: "leave the stylesheet to the skin of the plugin",
+  insteadOfImportant: "leave the rule to the skin of the plugin",
   insteadOfLowerCase:
     "Take the matching rows, or a function that matches, from the props of the part: the plugin folds both sides",
+  errnoTest: 'its `code` ("ENOENT")',
+  insteadOfGroup:
+    "read the text in the plugin, and take the result from the props of the part",
+  insteadOfDynamicPattern:
+    "Take a function that matches from the props of the part",
+  insteadOfArkregex:
+    "Read the text in the plugin, and take the result from the props of the part",
+  insteadOfSleep:
+    "Wait with setTimeout of the window of the part (windowOf in src/window-of.ts), and clear it in the cleanup of the effect",
+  insteadOfServiceCast:
+    "A part takes no service: give the test its props as typed values",
+  insteadOfHookString:
+    "Read the state of a part from its data-* attribute (src/states.ts)",
+  completionSignal: "a callback in the props of the part",
+  insteadOfCannotFail:
+    "a catch that gives the failure to the plugin through the props of the part",
+  typedFake: "`{ … } satisfies Partial<T> as T`",
+};
+
+const headlessToolWriting: PackageWriting = {
+  ...headlessWriting,
+  ...patterns,
 };
 
 interface WritingSettings {
   readonly zotlit?: PackageWriting;
   /** The record of a folder that differs from its package, by its path in the repository. */
   readonly zotlitFolders?: Readonly<Record<string, PackageWriting>>;
+  readonly zotlitTests?: PackageWriting;
 }
 
 export const readerSettings = {
   zotlit: readerWriting,
-  zotlitFolders: { "packages/pdf-reader/src/obsidian": readerAdapterWriting },
+  zotlitFolders: {
+    "packages/pdf-reader/src/obsidian": readerAdapterWriting,
+    "packages/pdf-reader/build": readerToolWriting,
+    "packages/pdf-reader/lint": readerToolWriting,
+    "packages/pdf-reader/scripts": readerToolWriting,
+  },
+} satisfies WritingSettings;
+
+export const headlessSettings = {
+  zotlit: headlessWriting,
+  zotlitFolders: { "packages/ui/lint": headlessToolWriting },
+  zotlitTests: headlessToolWriting,
 } satisfies WritingSettings;
 
 export function writingOf({
@@ -151,13 +248,16 @@ export function writingOf({
   readonly settings?: object;
   readonly filename?: string;
 }): PackageWriting {
-  const { zotlit = pluginWriting, zotlitFolders = {} } =
-    settings as WritingSettings;
+  const {
+    zotlit = pluginWriting,
+    zotlitFolders = {},
+    zotlitTests = zotlit,
+  } = settings as WritingSettings;
   const path = `/${filename.split(sep).join("/")}`;
   const own = Object.entries(zotlitFolders).find(([folder]) =>
     path.includes(`/${folder}/`),
   );
-  return own?.[1] ?? zotlit;
+  return own?.[1] ?? (/\.test\.tsx?$/.test(path) ? zotlitTests : zotlit);
 }
 
 export const hostWritingOf = writingOf as (

@@ -7,6 +7,7 @@ import {
   importOf,
   isAstNode,
 } from "./oxlint-ast.ts";
+import { writingOf } from "./oxlint-package-writing.ts";
 
 const COMPARISONS = new Set(["===", "!==", "==", "!="]);
 const STRING_TESTS = new Set([
@@ -210,15 +211,20 @@ export const noEffectDie: Rule = {
     },
     messages: {
       effectDie:
-        "Fail with a failure the contract declares (a Schema.TaggedError in the error channel); for a failure that cannot happen, pipe the Effect through cannotFail(reason) from @zotlit/shared/cannot-fail.",
+        "Fail with a failure the contract declares (a Schema.TaggedError in the error channel); for a failure that cannot happen, pipe the Effect through {{insteadOfCannotFail}}.",
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfCannotFail } = writingOf(context);
     return {
       MemberExpression(node) {
         if (effectMemberOf(context, node, DIE_MEMBERS))
-          context.report({ node: node, messageId: "effectDie" });
+          context.report({
+            node: node,
+            messageId: "effectDie",
+            data: { insteadOfCannotFail },
+          });
       },
     };
   },
@@ -233,15 +239,20 @@ export const noEffectOrDie: Rule = {
     },
     messages: {
       effectOrDie:
-        "Map the failure with Effect.mapError into a failure the contract declares, or narrow the producer's error channel; for a failure that cannot happen, use cannotFail(reason) from @zotlit/shared/cannot-fail.",
+        "Map the failure with Effect.mapError into a failure the contract declares, or narrow the producer's error channel; for a failure that cannot happen, use {{insteadOfCannotFail}}.",
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfCannotFail } = writingOf(context);
     return {
       MemberExpression(node) {
         if (effectMemberOf(context, node, OR_DIE_MEMBERS))
-          context.report({ node: node, messageId: "effectOrDie" });
+          context.report({
+            node: node,
+            messageId: "effectOrDie",
+            data: { insteadOfCannotFail },
+          });
       },
     };
   },
@@ -310,11 +321,12 @@ export const noThrowInEffect: Rule = {
     },
     messages: {
       effectThrow:
-        "Fail with `yield* new MyError(...)` or Effect.fail and a Schema.TaggedError that the contract declares; for a case that cannot happen, fail and pipe through cannotFail(reason) from @zotlit/shared/cannot-fail. Wrap a throwing API in Effect.try, whose catch maps the throw.",
+        "Fail with `yield* new MyError(...)` or Effect.fail and a Schema.TaggedError that the contract declares; for a case that cannot happen, fail and pipe through {{insteadOfCannotFail}}. Wrap a throwing API in Effect.try, whose catch maps the throw.",
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfCannotFail } = writingOf(context);
     return {
       ThrowStatement(node) {
         for (
@@ -324,7 +336,11 @@ export const noThrowInEffect: Rule = {
         ) {
           if (!FUNCTIONS.has(current.type)) continue;
           if (isEffectCode(context, current))
-            context.report({ node: node, messageId: "effectThrow" });
+            context.report({
+              node: node,
+              messageId: "effectThrow",
+              data: { insteadOfCannotFail },
+            });
           return;
         }
       },
@@ -682,11 +698,12 @@ export const noExistsCheckBeforeFileOp: Rule = {
     },
     messages: {
       checkBeforeOperation:
-        'Attempt the file operation and branch on its failure: catch it and test isErrno(error, "ENOENT") from @zotlit/plugin-kernel/errno.ts, or in Effect code catch the typed failure (Effect.catchReason("PlatformError", "NotFound", …), or FileNotFound). The file can change between the check and the operation (apps/obsidian/policies/file-ops.md).',
+        'Attempt the file operation and branch on its failure: catch it and test {{errnoTest}}, or in Effect code catch the typed failure (Effect.catchReason("PlatformError", "NotFound", …), or FileNotFound). The file can change between the check and the operation (apps/obsidian/policies/file-ops.md).',
     },
     schema: [],
   },
   create(context) {
+    const { errnoTest } = writingOf(context);
     return {
       CallExpression(node) {
         const check = node as FlowNode;
@@ -704,7 +721,11 @@ export const noExistsCheckBeforeFileOp: Rule = {
           ),
         );
         if (operated)
-          context.report({ node: node, messageId: "checkBeforeOperation" });
+          context.report({
+            node: node,
+            messageId: "checkBeforeOperation",
+            data: { errnoTest },
+          });
       },
     };
   },

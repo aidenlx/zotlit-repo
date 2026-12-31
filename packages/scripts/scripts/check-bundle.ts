@@ -164,8 +164,8 @@ reports.push({
   lines: STYLESHEET_ENTRIES.map(({ stylesheet }) => stylesheet),
   failures: (
     await Promise.all(
-      STYLESHEET_ENTRIES.map(({ stylesheet, base }) =>
-        checkStyleSources(workspaceRoot, stylesheet, base),
+      STYLESHEET_ENTRIES.map((entry) =>
+        checkStyleSources(workspaceRoot, entry),
       ),
     )
   ).flat(),

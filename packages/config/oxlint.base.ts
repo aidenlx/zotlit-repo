@@ -94,6 +94,7 @@ const nodeExemptFiles = [
 ];
 
 /** Eta compiles a template to JavaScript; only the engine of @zotlit/templates, which takes a JavaScriptConsent, may construct it. */
+export const etaModules = ["eta", "eta/core"];
 export const etaEngineFix =
   "Render Eta through TemplateEngine of @zotlit/templates (packages/templates/src/index.ts), which takes the JavaScriptConsent of the JavaScript Templates gate.";
 
@@ -615,7 +616,7 @@ const baseConfig = defineConfig({
     "zotlit-runtime/no-fresh-root-unmount": "error",
     "zotlit-runtime/no-dynamic-module": [
       "error",
-      { modules: ["eta", "eta/core"], message: etaEngineFix },
+      { modules: etaModules, message: etaEngineFix },
     ],
     "typescript/no-restricted-types": ["error", dateTypes],
     ...effectRules,
@@ -712,39 +713,6 @@ const baseConfig = defineConfig({
         "**/__mocks__/**",
       ],
       rules: { "effecttsgo/strict-effect-provide": "off" },
-    },
-    // These packages are not Effect programs (under 12% of their files import effect); the defect rules stay on in Effect programs.
-    {
-      files: [
-        ...[
-          "sqlite",
-          "page-store",
-          "db-testing",
-          "e2e",
-          "templates",
-          "reader-messages",
-          "pdfjs",
-          "pdf-structure",
-          "filter-expression",
-          "reader-api",
-          "zotero-types",
-          "search-tokenizer",
-          "electron-renderer",
-          "zotero-compat",
-          "obsidian-i18n",
-          "ui",
-          "resource-pack",
-          "scripts",
-          "plugin-messages",
-          "config",
-        ].map((name) => `**/packages/${name}/**`),
-        ...["resources", "reader"].map((name) => `**/apps/${name}/**`),
-      ],
-      rules: {
-        "zotlit-errors/no-effect-die": "off",
-        "zotlit-errors/no-effect-or-die": "off",
-        "zotlit-errors/no-throw-in-effect": "off",
-      },
     },
     {
       // The file-ops policy covers the plugin's files; tests, tools and the End-to-end Run own their temporary files.
