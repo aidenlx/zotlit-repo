@@ -13,7 +13,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { CliData } from "obsidian";
-import { afterAll, beforeAll, describe, expect } from "vitest";
+import { afterAll, beforeAll, describe, expect, onTestFinished } from "vitest";
 
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryStatementObserver } from "@zotlit/db/item-query";
@@ -21,6 +21,8 @@ import { PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import reports from "@zotlit/item-query/diagnostic-reports.json" with { type: "json" };
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
+import { runtime } from "@zotlit/plugin-messages/runtime.ts";
+import chinese from "@zotlit/plugin-messages/zh-CN.json" with { type: "json" };
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import {
   onlineReadLimits,
@@ -626,7 +628,9 @@ describe("ZotLit Query over the online library", () => {
     },
   );
 
-  it("gives a reader text with no command line form for each fault of the golden diagnostic reports", async () => {
+  it("gives each fault of the golden diagnostic reports in the language of the reader, with no command line form", async () => {
+    runtime.install(chinese as Parameters<typeof runtime.install>[0]);
+    onTestFinished(() => runtime.reset());
     const requests = [
       ...reports.map(({ name, request, ...entry }) => ({
         name,
@@ -662,6 +666,7 @@ describe("ZotLit Query over the online library", () => {
     }
     expect(shown.length).toBeGreaterThan(70);
     expect(shown.filter(({ text }) => SHELL_FORM.test(text))).toEqual([]);
+    expect(shown.filter(({ text }) => !/\p{sc=Han}/u.test(text))).toEqual([]);
   });
 
   it.effect("measures an export and answers its receipt", () =>
