@@ -2,9 +2,11 @@ import { missingCustomField } from "./custom-field-uses.ts";
 import type { FaultDiagnostic } from "./diagnose.ts";
 import { ItemQueryError } from "./error.ts";
 import type { FieldNeeds, QueryItem } from "./fields.ts";
-import { matches } from "./filter-evaluate.ts";
+import { isError } from "./filter-error.ts";
+import { evaluate, matches } from "./filter-evaluate.ts";
 import type { PlanFilterOptions } from "./filter-plan.ts";
 import { planFilter } from "./filter-plan.ts";
+import { truthy } from "./filter-values.ts";
 import type { QueryItemSeed } from "./item-seed.ts";
 import { queryItemFrom } from "./item-seed.ts";
 import type { QueryClock } from "./query-clock.ts";
@@ -12,6 +14,7 @@ import { ITEMS } from "./query-items.ts";
 
 export interface ItemFilter {
   readonly matches: (item: QueryItem, clock?: QueryClock) => boolean;
+  readonly answer: (item: QueryItem, clock?: QueryClock) => boolean | "error";
 }
 
 type PlanItemFilterOptions = Pick<
@@ -27,6 +30,10 @@ export function planItemFilter(
   if ("code" in planned) return planned;
   return {
     matches: (item, clock = nowClock()) => matches(planned.root, item, clock),
+    answer: (item, clock = nowClock()) => {
+      const value = evaluate(planned.root, item, clock);
+      return isError(value) ? "error" : truthy(value);
+    },
   };
 }
 

@@ -149,6 +149,7 @@ import {
   useFindBar,
   useSearchBar,
 } from "./search-control.tsx";
+import { SkippedNotes } from "./skipped-notes.tsx";
 import { GroupPanel, SortPanel, useViewSort } from "./sort-group-panels.tsx";
 import type { ChildQuery } from "./table-layout.tsx";
 import { TableLayout } from "./table-layout.tsx";
@@ -1117,6 +1118,7 @@ export class QueryView extends Component implements HistorySurface {
           results: readySnapshot(result, shown, {
             rows,
             ranked: rank !== null,
+            skipped: plan.skipped,
             formulaIssues: formulaIssuesFrom(
               outcome,
               plan.request.formulas,
@@ -1654,6 +1656,7 @@ function QueryViewBody({ view }: { view: QueryView }) {
         <Problems view={view} />
       )}
       <Warnings view={view} />
+      <SkippedNotes view={view} />
       {shows === "empty" && (
         <PaneState>
           <NoResults view={view} />

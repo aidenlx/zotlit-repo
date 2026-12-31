@@ -7,6 +7,7 @@ import type {
 import type { ViewDiagnostic } from "#obsidian/query-view/reader-failure.ts";
 import type { VaultValue } from "#obsidian/query-view/table-notes.ts";
 
+import type { ExpressionNode } from "@zotlit/filter-expression";
 import { keyFilter, planItemFilter, REPORTED_FAULT } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Span } from "@zotlit/template-workbench/core/language/index.ts";
@@ -16,14 +17,25 @@ export interface VaultFilterNotes {
   read(itemKey: string, name: string): VaultValue;
 }
 
+export type SkippedValueType = "text" | "number" | "checkbox" | "list";
+
+export interface SkippedNote {
+  readonly itemKey: string;
+  readonly property: string;
+  readonly type: SkippedValueType;
+}
+
 export type VaultFilter =
-  | { readonly condition: string | null }
   | {
-      readonly fault: {
-        readonly at: FilterLocation | ConditionFault;
-        readonly diagnostic: ViewDiagnostic;
-      };
-    };
+      readonly condition: string | null;
+      readonly skipped: readonly SkippedNote[];
+    }
+  | { readonly fault: VaultFilterFault };
+
+interface VaultFilterFault {
+  readonly at: FilterLocation | ConditionFault;
+  readonly diagnostic: ViewDiagnostic;
+}
 
 export interface VaultFilterInput {
   readonly conditions: readonly VaultCondition[];
@@ -45,14 +57,11 @@ export function planVaultFilter({
       message: m.query_view_vault_filter_nested(),
       hint: m.query_view_vault_filter_nested_hint(),
     });
-  if (conditions.length === 0) return { condition: null };
-  const planned: {
-    text: string;
-    reads: readonly VaultRead[];
-    at: FilterLocation;
-    within: VaultCondition["within"];
-  }[] = [];
-  for (const { text, section, path, reads, within } of conditions) {
+  if (conditions.length === 0) return { condition: null, skipped: [] };
+  const answers = new Answers();
+  const tests: VaultTest[] = [];
+  for (const condition of conditions) {
+    const { section, path, reads } = condition;
     if (reads === null)
       return fault(
         { section, path },
@@ -62,60 +71,192 @@ export function planVaultFilter({
           hint: m.query_view_vault_filter_mixed_hint(),
         },
       );
-    planned.push({ text, reads, at: { section, path }, within });
+    const planned = planTest(condition, reads, answers);
+    if ("fault" in planned) return planned;
+    tests.push(planned);
   }
-  const tests = new Map<string, boolean>();
-  const holds = (value: (name: string) => unknown) => {
-    for (const { text, reads, at, within } of planned) {
-      const filled = substitute(text, reads, value);
-      let matched = tests.get(filled.text);
-      if (matched === undefined) {
-        const filter = planItemFilter(filled.text, { skipLiteralLimit: true });
-        if ("code" in filter) {
-          const span = filter.location?.span;
-          const place = span && filled.source(span);
-          return {
-            at: place
-              ? {
-                  ...at,
-                  fault: {
-                    text: within.text,
-                    span: {
-                      from: within.offset + place.from,
-                      to: within.offset + place.to,
-                    },
-                  },
-                }
-              : at,
-            diagnostic: {
-              code: filter.code,
-              message: filter.message,
-              hint: filter.hint,
-              [REPORTED_FAULT]: filter[REPORTED_FAULT],
-            },
-          };
-        }
-        matched = filter.matches({} as never);
-        tests.set(filled.text, matched);
-      }
-      if (!matched) return false;
-    }
-    return true;
-  };
-  const withoutNote = holds(() => null);
-  if (typeof withoutNote !== "boolean") return { fault: withoutNote };
+  const test: VaultTest = { kind: "and", tests };
+  const withoutNote = holds(test, noValue, answers) === true;
   const listed: string[] = [];
-  for (const key of notes.itemKeys()) {
-    const passes = holds((name) => {
-      const read = notes.read(key, name);
-      return read.note ? read.value : null;
-    });
-    if (typeof passes !== "boolean") return { fault: passes };
-    if (passes !== withoutNote) listed.push(key);
+  const skipped: SkippedNote[] = [];
+  for (const itemKey of notes.itemKeys()) {
+    const passes = holds(
+      test,
+      (name) => {
+        const read = notes.read(itemKey, name);
+        return read.note ? read.value : null;
+      },
+      answers,
+    );
+    if (typeof passes !== "boolean") skipped.push({ itemKey, ...passes });
+    if ((passes === true) !== withoutNote) listed.push(itemKey);
   }
   listed.sort();
-  if (withoutNote && listed.length === 0) return { condition: null };
-  return { condition: keyFilter(keyPath, listed, { except: withoutNote }) };
+  return {
+    condition:
+      withoutNote && listed.length === 0
+        ? null
+        : keyFilter(keyPath, listed, { except: withoutNote }),
+    skipped,
+  };
+}
+
+type ReadValue = (name: string) => unknown;
+
+const noValue: ReadValue = () => null;
+
+interface VaultLeaf {
+  readonly kind: "leaf";
+  readonly text: string;
+  readonly reads: readonly VaultRead[];
+  readonly failsForNoValue: boolean;
+}
+
+type VaultTest =
+  | VaultLeaf
+  | { readonly kind: "and" | "or"; readonly tests: readonly VaultTest[] }
+  | { readonly kind: "not"; readonly test: VaultTest };
+
+type Unusable = Pick<SkippedNote, "property" | "type">;
+
+class Answers {
+  readonly #byText = new Map<string, boolean | "error">();
+
+  of({ text, reads }: Pick<VaultLeaf, "text" | "reads">, value: ReadValue) {
+    const filled = substitute(text, reads, value).text;
+    let answer = this.#byText.get(filled);
+    if (answer === undefined) {
+      const filter = planItemFilter(filled, { skipLiteralLimit: true });
+      answer = "code" in filter ? "error" : filter.answer({} as never);
+      this.#byText.set(filled, answer);
+    }
+    return answer;
+  }
+}
+
+function planTest(
+  { section, path, node: condition, within }: VaultCondition,
+  reads: readonly VaultRead[],
+  answers: Answers,
+): VaultTest | { readonly fault: VaultFilterFault } {
+  const faults: VaultFilterFault[] = [];
+  const visit = (node: ExpressionNode): VaultTest => {
+    if (node.type === "group") return visit(node.expression);
+    if (node.type === "unary" && node.operator === "!")
+      return { kind: "not", test: visit(node.operand) };
+    if (
+      node.type === "binary" &&
+      (node.operator === "&&" || node.operator === "||")
+    )
+      return {
+        kind: node.operator === "&&" ? "and" : "or",
+        tests: [visit(node.left), visit(node.right)],
+      };
+    const { from, to } = node;
+    const shift = from - within.offset;
+    const leaf = {
+      text: within.text.slice(from, to),
+      reads: reads
+        .map(({ name, ...at }) => ({
+          name,
+          from: at.from - shift,
+          to: at.to - shift,
+        }))
+        .filter((read) => read.from >= 0 && read.to <= to - from),
+    };
+    const fault = faultForNoValue(leaf, from);
+    if (fault) faults.push(fault);
+    return {
+      kind: "leaf",
+      ...leaf,
+      failsForNoValue: answers.of(leaf, noValue) === "error",
+    };
+  };
+  const faultForNoValue = (
+    leaf: Pick<VaultLeaf, "text" | "reads">,
+    start: number,
+  ): VaultFilterFault | null => {
+    const filled = substitute(leaf.text, leaf.reads, noValue);
+    const filter = planItemFilter(filled.text, { skipLiteralLimit: true });
+    if (!("code" in filter)) return null;
+    const { code, message, hint, location } = filter;
+    const place = location?.span && filled.source(location.span);
+    return {
+      at: {
+        section,
+        path,
+        ...(place && {
+          fault: {
+            text: within.text,
+            span: { from: start + place.from, to: start + place.to },
+          },
+        }),
+      },
+      diagnostic: {
+        code,
+        message,
+        hint,
+        [REPORTED_FAULT]: filter[REPORTED_FAULT],
+      },
+    };
+  };
+  const test = visit(condition);
+  const [fault] = faults;
+  return fault ? { fault } : test;
+}
+
+function holds(
+  test: VaultTest,
+  value: ReadValue,
+  answers: Answers,
+): boolean | Unusable {
+  switch (test.kind) {
+    case "leaf": {
+      const answer = answers.of(test, value);
+      if (answer !== "error") return answer;
+      return test.failsForNoValue ? false : unusable(test, value, answers);
+    }
+    case "not": {
+      const held = holds(test.test, value, answers);
+      return typeof held === "boolean" ? !held : held;
+    }
+    case "and":
+    case "or": {
+      const decides = test.kind === "or";
+      let open: Unusable | null = null;
+      for (const part of test.tests) {
+        const held = holds(part, value, answers);
+        if (held === decides) return held;
+        if (typeof held !== "boolean") open ??= held;
+      }
+      return open ?? !decides;
+    }
+    default:
+      return test satisfies never;
+  }
+}
+
+function unusable(
+  leaf: VaultLeaf,
+  value: ReadValue,
+  answers: Answers,
+): Unusable {
+  const names = leaf.reads
+    .map(({ name }) => name)
+    .filter((name) => literal(value(name)) !== "null");
+  const property =
+    names.find(
+      (name) =>
+        answers.of(leaf, (read) => (read === name ? null : value(read))) !==
+        "error",
+    ) ?? names[0]!;
+  return { property, type: valueType(value(property)) };
+}
+
+function valueType(value: unknown): SkippedValueType {
+  if (Array.isArray(value)) return "list";
+  if (typeof value === "number") return "number";
+  return typeof value === "boolean" ? "checkbox" : "text";
 }
 
 function fault(
@@ -128,7 +269,7 @@ function fault(
 function substitute(
   text: string,
   reads: readonly VaultRead[],
-  value: (name: string) => unknown,
+  value: ReadValue,
 ): { text: string; source(span: Span): Span } {
   let out = "";
   let last = 0;

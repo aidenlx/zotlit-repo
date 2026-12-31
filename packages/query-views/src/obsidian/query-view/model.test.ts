@@ -109,6 +109,7 @@ function loadingView(text: string) {
           {
             rows,
             ranked: false,
+            skipped: [],
             formulaIssues: formulaIssuesFrom(outcome, undefined, {
               state: "ready",
               dbFileMissing: false,

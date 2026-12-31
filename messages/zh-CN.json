@@ -4157,6 +4157,29 @@
   ],
   "query_view_warning_outside_library_scope": "此条目的文库不在文库范围内，因此视图无法显示它。请在 ZotLit 设置中将该文库加入文库范围。",
   "query_view_warning_unknown_collection": "此视图的文库中没有路径为 {path} 的分类。请检查分类路径的拼写和大小写。",
+  "query_view_skipped_notes": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "筛选跳过了 {count} 篇笔记，因为其中有属性的值不能用于此筛选。"
+      }
+    }
+  ],
+  "query_view_skipped_notes_show": "显示笔记",
+  "query_view_skipped_note_reason": [
+    {
+      "declarations": ["input property", "input type"],
+      "selectors": ["type"],
+      "match": {
+        "type=text": "“{property}”是文本",
+        "type=number": "“{property}”是数字",
+        "type=checkbox": "“{property}”是复选框",
+        "type=list": "“{property}”是列表",
+        "type=*": "“{property}”"
+      }
+    }
+  ],
   "query_view_failed": "此视图无法显示结果。",
   "query_view_failure_library_loading": "Zotero 文库仍在加载。加载完成后，此视图会显示结果。",
   "query_view_failure_library_unavailable": "ZotLit 暂时无法读取 Zotero 文库。文库恢复可用后，此视图会显示结果。",
