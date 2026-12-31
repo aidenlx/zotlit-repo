@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
+import { refuseAgentOnHost } from "#host-obsidian";
 import {
   createObsidianCall,
   obsidianCliSocketPath,
@@ -76,6 +77,7 @@ function evalValue(reply: string): string {
 await yargs(hideBin(process.argv))
   .scriptName("obsidian-cli.ts")
   .usage("$0 [options] <obsidian arguments..>")
+  .middleware(() => refuseAgentOnHost("obsidian-cli"))
   .command(
     "$0 [args..]",
     "run one Obsidian CLI command over Obsidian's CLI socket",

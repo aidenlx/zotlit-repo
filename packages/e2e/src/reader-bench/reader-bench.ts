@@ -9,6 +9,7 @@ import { hideBin } from "yargs/helpers";
 import { $ } from "zx";
 
 import { EXIT_ADMISSION_BLOCKED } from "@zotlit/scripts/desktop-slot";
+import { refuseAgentOnHost } from "@zotlit/scripts/host-obsidian";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { Baseline } from "./baseline.ts";
@@ -172,6 +173,7 @@ if (options.floors) {
   console.log(known.map(floorReport).join("\n"));
   process.exit();
 }
+if (device === "desktop") refuseAgentOnHost("reader-bench");
 if (options.store && options.maxLoad > BUSY_LOAD_LIMIT)
   throw new Error("--store needs a quiet Mac: leave out --max-load");
 const root = await getWorkspaceRoot(import.meta.dirname);

@@ -31,6 +31,7 @@ import {
   removedLeaseFlag,
   SILENCE_LIMIT_MS,
 } from "#desktop-slot";
+import { EXIT_AGENT_ON_HOST, HOST_OBSIDIAN_ENV } from "#host-obsidian";
 import { runHeld } from "#slot-run";
 
 const EXIT_USAGE = 2;
@@ -43,6 +44,7 @@ Exit codes:
   ${EXIT_ADMISSION_BLOCKED}   the Admission Deadline passed; blocked at admission, not a failure.
        The message names every holder and the waiters ahead.
   ${EXIT_LEASE_ENDED}   the Lease ended; run ended the command's process group.
+  ${EXIT_AGENT_ON_HOST}   an agent asks for the slot outside a Run Container; the message says what to do instead.
   ${EXIT_USAGE}    usage error.
   run otherwise exits with the command's code, or 128 plus the signal number.
 
@@ -58,7 +60,8 @@ Environment:
   ${DESKTOP_WAIT_ENV}     the Admission Deadline of an in-process holder (docs walks, host measurements, and Run Container memory admission)
   ${DESKTOP_DIR_ENV}      the state directory (now ${desktopStateDir()})
   ${MEMORY_GATE_ENV}=off  skip the Memory Gate
-  ${DESKTOP_PAINT_ENV}=off  skip the Paint Check and the display assertion`;
+  ${DESKTOP_PAINT_ENV}=off  skip the Paint Check and the display assertion
+  ${HOST_OBSIDIAN_ENV}=1  let an agent take the slot, for a problem that only the host app shows`;
 
 function usage(message: string): never {
   console.error(`desktop-slot: ${message}`);

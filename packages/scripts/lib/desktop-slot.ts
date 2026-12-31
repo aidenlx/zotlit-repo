@@ -42,6 +42,7 @@ import {
   readDesktopPaint,
 } from "#desktop-paint";
 import { isErrnoException } from "#errno";
+import { refuseAgentOnHost } from "#host-obsidian";
 
 export { paintAfterFailure } from "#desktop-paint";
 export {
@@ -530,6 +531,7 @@ export async function findLiveHolder(
 export async function acquireDesktopSlotOrExit(
   options: DesktopSlotOptions,
 ): Promise<DesktopSlot> {
+  refuseAgentOnHost(options.command ?? "This command", options.host);
   try {
     return await acquireDesktopSlot(options);
   } catch (error) {

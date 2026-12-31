@@ -35,6 +35,7 @@ export function isAgentBranch(ref: string): boolean {
 
 const AGENT_ENV = [
   "AI_AGENT",
+  "ANTIGRAVITY_CONVERSATION_ID",
   "CLAUDE_CODE",
   "CLAUDECODE",
   "CODEX_SANDBOX",

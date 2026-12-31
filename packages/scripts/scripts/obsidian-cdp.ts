@@ -4,6 +4,7 @@ import type { Argv } from "yargs";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
+import { refuseAgentOnHost } from "#host-obsidian";
 import {
   DEFAULT_CDP_PORT,
   DEFAULT_MAIN_INSPECTOR_PORT,
@@ -98,6 +99,7 @@ function print(value: unknown): void {
 
 await yargs(hideBin(process.argv))
   .scriptName("obsidian-cdp.ts")
+  .middleware(() => refuseAgentOnHost("obsidian-cdp"))
   .command(
     "windows",
     "list Obsidian's windows with their vault, kind, and target id",

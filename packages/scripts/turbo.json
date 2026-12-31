@@ -21,7 +21,6 @@
         "!lib/release/{args,bump,credentials,forward-port,github,local-store,obsidian,outward,package-store,plan,prepare,public-release,publish-repo,site-changelog,source,workflow,zotero}.ts",
         "!lib/affected-base.ts",
         "!lib/agent-guide-policy.ts",
-        "!lib/ai-attribution.ts",
         "!lib/commit-tree.ts",
         "!lib/e2e-*.ts",
         "!lib/format-versions.ts",

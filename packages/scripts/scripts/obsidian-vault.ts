@@ -40,6 +40,7 @@ import {
   VAULT_CASES,
 } from "#fixture";
 import { holdsZotLit } from "#fixture/layout";
+import { HOST_OBSIDIAN_ENV, refuseAgentOnHost } from "#host-obsidian";
 import { createObsidianCall, obsidianUserData } from "#obsidian-cli";
 import {
   createObsidianHostReadiness,
@@ -636,6 +637,24 @@ async function removeOnline(abs: string): Promise<string | undefined> {
   return id;
 }
 
+/**
+ * A running Obsidian writes obsidian.json from memory, so an entry removed on
+ * disk comes back. At its next start, Obsidian drops each vault with no folder.
+ */
+async function removeFolder(vaultPath: string): Promise<void> {
+  const abs = resolve(vaultPath);
+  await purgeVault(abs);
+  const vaults = await readVaultRegistry();
+  const id = findVaultId(vaults, abs);
+  if (!id) return;
+  console.error(`Obsidian forgets vault ${id} at its next start.`);
+  if (vaults[id]!.open) {
+    console.error(
+      `Its window can still be open, and a change of a setting there writes the folder again. Close the window, then run this command again.`,
+    );
+  }
+}
+
 async function remove(vaultPath: string, purge: boolean): Promise<void> {
   const abs = resolve(vaultPath);
 
@@ -675,6 +694,13 @@ const syncPurgeOption = {
 
 const removePurgeOption = {
   describe: "delete the Development Vault folder after unregistering it",
+  type: "boolean",
+  default: false,
+} as const;
+
+const removeOfflineOption = {
+  describe:
+    "only delete the Development Vault folder, with no call to Obsidian and no Desktop Slot; Obsidian forgets the vault at its next start",
   type: "boolean",
   default: false,
 } as const;
@@ -771,6 +797,7 @@ store that the other vaults of this computer share.
 Environment:
   ${OBSIDIAN_HOST_VAULT_ENV}  verified open vault name or id whose window hosts eval calls
   ${DEV_VAULT_CASE_ENV}  Vault Case that --vault-case defaults to; the dev build copies into its vault
+  ${HOST_OBSIDIAN_ENV}=1  let an agent drive this Obsidian, for a problem that only the host app shows
 
 ${hostReadinessReference}`;
 
@@ -783,12 +810,13 @@ const vaultCli = yargs(hideBin(process.argv))
     global: true,
   })
   .option("inactive", {
-    describe:
-      "On the host, open vault windows behind the app that has OS focus",
+    describe: `On the host, open vault windows behind the app that has OS focus (default: on with ${HOST_OBSIDIAN_ENV}=1)`,
     type: "boolean",
     global: true,
   })
   .middleware(async (argv) => {
+    if (argv.offline) return;
+    refuseAgentOnHost(`obsidian-vault ${String(argv._[0])}`);
     if (
       !process.env.ZOTLIT_RUN_CONTAINER &&
       !process.env.ZOTLIT_E2E_NATIVE_OBSIDIAN
@@ -800,7 +828,7 @@ const vaultCli = yargs(hideBin(process.argv))
         insideOwnHold: true,
       });
     }
-    inactive = argv.inactive === true;
+    inactive = argv.inactive ?? Boolean(process.env[HOST_OBSIDIAN_ENV]);
     if (argv["fixture-root"] === undefined) return;
     fixtureLayout = getFixtureLayout(resolve(argv["fixture-root"]));
     fixtureVault = fixtureLayout.vaultDir;
@@ -935,9 +963,12 @@ const vaultCli = yargs(hideBin(process.argv))
     (y) =>
       y
         .positional("vault-path", vaultPathPosition)
-        .option("purge", removePurgeOption),
+        .option("purge", removePurgeOption)
+        .option("offline", removeOfflineOption),
     async (argv) => {
-      await remove(argv["vault-path"] ?? defaultVault, argv.purge);
+      const path = argv["vault-path"] ?? defaultVault;
+      if (argv.offline) await removeFolder(path);
+      else await remove(path, argv.purge);
     },
   )
   .command(
