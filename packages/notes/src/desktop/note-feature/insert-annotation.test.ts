@@ -463,6 +463,18 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect("draws no image that the annotation template does not print", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture("success");
+    f.render.mockImplementation(() => "Page only");
+    const result = yield* f.insert();
+    expect(result?.text).toBe("Page only");
+    expect(f.resolver.resolve).not.toHaveBeenCalled();
+    const readdirResult = yield* read(() => readdir(f.root));
+    expect(readdirResult).toEqual([]);
+  }).pipe(Effect.scoped),
+);
+
 it.effect(
   "preserves manual and automatic tags in the actual annotation template",
   () =>

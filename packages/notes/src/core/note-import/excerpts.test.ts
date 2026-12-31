@@ -338,7 +338,7 @@ it.effect.each([
     contains: ["No image requested"],
     excludes: [],
     reports: [{ zotero: 0, unchecked: 0, unavailable: 0 }],
-    resolves: anyNumber,
+    resolves: 0,
     renders: 2,
   },
   {
@@ -346,7 +346,7 @@ it.effect.each([
     contains: live,
     excludes: [],
     reports: anyArray,
-    resolves: anyNumber,
+    resolves: 0,
     renders: 2,
   },
   {

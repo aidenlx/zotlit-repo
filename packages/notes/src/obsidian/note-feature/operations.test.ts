@@ -608,6 +608,7 @@ describe("createNote", () => {
     "partial",
     "disabled",
     "unused",
+    "chosen",
     "collected",
     "refresh",
     "overwrite",
@@ -705,11 +706,7 @@ describe("createNote", () => {
           expect(state.leaseReleased).toBe(false);
           if (mode === "partial" && request.annotation.type === "image")
             throw new Error("Image renderer failed");
-          if (
-            mode === "unavailable" ||
-            mode === "unused" ||
-            mode === "collected"
-          )
+          if (mode === "unavailable" || mode === "collected")
             return { kind: "unavailable" };
           return availableOutcome({
             bytes: redPng,
@@ -737,7 +734,9 @@ describe("createNote", () => {
       "note",
       mode === "unused"
         ? "<% zt.countRender() %>Text only"
-        : `<% zt.countRender() %><% for (const a of zt.annotations) { %><%= ${mode === "retain-link" ? "a.imgLink()" : "embed(a.imgLink)"} %>\n<% } %>End of note`,
+        : mode === "chosen"
+          ? '<% for (const a of zt.annotations) if (a.type === "ink") { %><%= embed(a.imgLink) %>\n<% } %>End of note'
+          : `<% zt.countRender() %><% for (const a of zt.annotations) { %><%= ${mode === "retain-link" ? "a.imgLink()" : "embed(a.imgLink)"} %>\n<% } %>End of note`,
     );
     const render = <T extends object>(name: string, data: T) =>
       engine.render(name, {
@@ -793,6 +792,7 @@ describe("createNote", () => {
       | "partial"
       | "disabled"
       | "unused"
+      | "chosen"
       | "collected"
     >,
     cleanup: AsyncDisposableStack,
@@ -964,12 +964,14 @@ describe("createNote", () => {
     "partial",
     "disabled",
     "unused",
+    "chosen",
     "collected",
   ] as const;
   const createCases: Record<
     (typeof initialExcerptModes)[number],
     {
       excerpts: Partial<Awaited<ReturnType<typeof observeExcerpts>>>;
+      resolved?: string[];
       noticesAtCreate: ExcerptSummary[];
       collected: ExcerptSummary[];
       notices: ExcerptSummary[];
@@ -998,9 +1000,19 @@ describe("createNote", () => {
     },
     disabled: {
       excerpts: { ...placeholder("disabledMessage"), vault: ["Literature"] },
+      resolved: [],
       ...notified(bothUnavailable),
     },
-    unused: { excerpts: { wikiEmbed: false, embed: false }, ...notified() },
+    unused: {
+      excerpts: { embed: false, vault: ["Literature"] },
+      resolved: [],
+      ...notified(),
+    },
+    chosen: {
+      excerpts: { embeds: 1, images: [redPng] },
+      resolved: ["TYY6Z6ZF"],
+      ...notified(),
+    },
     collected: {
       excerpts: placeholder("unavailableMessage"),
       noticesAtCreate: [],
@@ -1010,7 +1022,7 @@ describe("createNote", () => {
   };
 
   it.each(initialExcerptModes)(
-    "prepares image and ink before one Eta execution (%s)",
+    "gives a new note the images that its template prints, and draws no other (%s)",
     async (mode) => {
       await using cleanup = new AsyncDisposableStack();
       const {
@@ -1023,7 +1035,8 @@ describe("createNote", () => {
         result,
         markdown,
       } = await createExcerptNote(mode, cleanup);
-      const expected = createCases[mode];
+      const { resolved = ["FDRFQ7C2", "TYY6Z6ZF"], ...expected } =
+        createCases[mode];
       expect({ notices: [...notices], collected }).toEqual({
         notices: expected.noticesAtCreate,
         collected: expected.collected,
@@ -1031,7 +1044,6 @@ describe("createNote", () => {
       for (const summary of collected) feature.reportExcerptImages(summary);
       expect(result.outcome).toBe("created");
       expect(state.leaseReleased).toBe(true);
-      expect(state.runs).toBe(1);
       expect(markdown).toContain(
         mode === "unused" ? "Text only" : "End of note",
       );
@@ -1039,9 +1051,6 @@ describe("createNote", () => {
         expected.excerpts,
       );
       expect(notices).toEqual(expected.notices);
-      expect(resolver.resolve).toHaveBeenCalledTimes(
-        mode === "disabled" ? 0 : 2,
-      );
       expect(
         resolver.resolve.mock.calls.map(([request]) => ({
           key: request.annotation.key,
@@ -1051,24 +1060,17 @@ describe("createNote", () => {
           pdf: request.pdfPath,
         })),
       ).toEqual(
-        mode === "disabled"
-          ? []
-          : [
-              {
-                key: "FDRFQ7C2",
-                type: "image",
-                parent: "RGRPDF24",
-                source: "zotero-db",
-                pdf: "/zotero/storage/RGRPDF24/paper.pdf",
-              },
-              {
-                key: "TYY6Z6ZF",
-                type: "ink",
-                parent: "RGRPDF24",
-                source: "zotero-db",
-                pdf: "/zotero/storage/RGRPDF24/paper.pdf",
-              },
-            ],
+        [
+          { key: "FDRFQ7C2", type: "image" },
+          { key: "TYY6Z6ZF", type: "ink" },
+        ]
+          .filter(({ key }) => resolved.includes(key))
+          .map((annotation) => ({
+            ...annotation,
+            parent: "RGRPDF24",
+            source: "zotero-db",
+            pdf: "/zotero/storage/RGRPDF24/paper.pdf",
+          })),
       );
     },
   );
