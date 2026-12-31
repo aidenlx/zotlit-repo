@@ -141,7 +141,7 @@ export class Recording {
     writeFileSync(join(this.#out, CAPTIONS), captions(steps, this.startMs));
     await runEncoder(
       "ffmpeg",
-      ffmpegArgs(encodeArgs(RAW_VIDEO, VIDEO)),
+      ffmpegArgs(encodeArgs(RAW_VIDEO, VIDEO, { captioned: steps.length > 0 })),
       this.#out,
     );
     return join(this.#out, VIDEO);
@@ -154,17 +154,21 @@ const CAPTION_STYLE =
 export function encodeArgs(
   input: string,
   output: string,
-  overlays: readonly string[] = [],
+  {
+    captioned,
+    overlays = [],
+  }: { captioned: boolean; overlays?: readonly string[] },
 ): string[] {
   const filters = [
-    `subtitles=${CAPTIONS}:force_style='${CAPTION_STYLE}'`,
+    ...(captioned
+      ? [`subtitles=${CAPTIONS}:force_style='${CAPTION_STYLE}'`]
+      : []),
     ...overlays,
-  ].join(",");
+  ];
   return [
     "-i",
     input,
-    "-vf",
-    filters,
+    ...(filters.length > 0 ? ["-vf", filters.join(",")] : []),
     "-c:v",
     "libx264",
     "-preset",

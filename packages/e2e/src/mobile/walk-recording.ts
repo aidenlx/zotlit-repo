@@ -129,7 +129,13 @@ export async function renderRecording({
 }): Promise<string> {
   writeFileSync(join(out, CAPTIONS), captions(steps, startMs));
   try {
-    await encode(out, encodeArgs(ANDROID_RAW_VIDEO, VIDEO, overlays));
+    await encode(
+      out,
+      encodeArgs(ANDROID_RAW_VIDEO, VIDEO, {
+        captioned: steps.length > 0,
+        overlays,
+      }),
+    );
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(`${reason} The raw recording is kept at ${raw}.`, {

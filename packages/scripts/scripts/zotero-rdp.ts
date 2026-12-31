@@ -23,7 +23,8 @@ const fixtureLayout = getFixtureLayout(getFixtureRoot(workspaceRoot));
 
 const reference = `Port: --port, else $${PORT_ENV}, else the debugger port this worktree's live
 Paired Run reports in ${relative(workspaceRoot, pairedRunStatePath(fixtureLayout))}.
-Start a Paired Run with 'pnpm fixture dev'; see docs/fixture.md.
+For Zotero on the Fixture, run 'mise run walk start --paired': it prints this
+command with its docker exec and --port filled in.
 
 Scope: the parent process's console scope — Zotero, Services, and the
 plugin are globals. Reader iframes are reached through Zotero.Reader and
@@ -57,7 +58,7 @@ async function resolvePort(port: number | undefined): Promise<number> {
   const reported = await livePairedZotero(fixtureLayout);
   if (reported?.debuggerPort === undefined) {
     throw new Error(
-      `No live Paired Run with a debugger port under ${fixtureLayout.root}. Start one with 'pnpm fixture dev', or pass --port.`,
+      `No live Paired Run with a debugger port under ${fixtureLayout.root}. Run 'mise run walk start --paired' and use the command it prints, or pass --port.`,
     );
   }
   return reported.debuggerPort;

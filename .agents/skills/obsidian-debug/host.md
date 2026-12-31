@@ -7,7 +7,8 @@ and for `pnpm ui-diff`.
 ## Before you start
 
 1. **Container first.** Show that a Run Container does not reproduce the problem: a guest of
-   [the Debug Loop](SKILL.md) where the same probe passes. Skip this for `pnpm ui-diff`.
+   [the Debug Loop](SKILL.md) where the same probe passes. Skip this for `pnpm ui-diff` and for
+   a docs image of `/docs-screenshot`, which reproduce no problem.
 2. **Maintainer's yes.** Ask the maintainer for this host check: name the check, why the Run
    Container cannot show it, and how long it holds the app. Done when the maintainer says yes for
    this task.

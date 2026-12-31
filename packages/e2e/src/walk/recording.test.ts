@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { captions } from "./recording.ts";
+import { captions, encodeArgs } from "./recording.ts";
 
 describe("captions", () => {
   it("shows each step from its start until the next step starts, and the last one for three seconds", () => {
@@ -37,5 +37,19 @@ describe("captions", () => {
         "",
       ].join("\n"),
     );
+  });
+});
+
+describe("encodeArgs", () => {
+  it("burns the captions in when the walk has steps", () => {
+    expect(
+      encodeArgs("raw.mkv", "walk.mp4", { captioned: true }).join(" "),
+    ).toContain("subtitles=steps.srt");
+  });
+
+  it("leaves the subtitles filter out of a walk with no steps, since ffmpeg cannot open an empty steps.srt", () => {
+    expect(
+      encodeArgs("raw.mkv", "walk.mp4", { captioned: false }),
+    ).not.toContain("-vf");
   });
 });

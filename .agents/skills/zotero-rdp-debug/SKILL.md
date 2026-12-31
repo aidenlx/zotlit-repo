@@ -33,12 +33,13 @@ first: the guest runs the pinned Zotero, and API names follow that version.
 3. **Probe** — evaluate until the runtime answers your question. Eval can also drive the app
    (open readers, select tabs, save items) and fires the same notifiers and observers as a
    user action does.
-4. **Stop** — once the question is answered, run `mise run walk stop`. To stop a host Paired Run you started, send SIGINT to
-   the whole process group of `pnpm fixture dev`, as `Ctrl-C` does:
-   `kill -INT -- -<pgid>`. SIGINT to the inner `fixture.ts` process alone leaves the run and
-   its Zotero up. Close a Paired Zotero that `pnpm fixture open` started with
-   `pnpm fixture stop`. Leave a reused run up. Done when `zotero-rdp.ts 'Zotero.version'` reports
-   no live Paired Run.
+4. **Stop** — once the question is answered, run `mise run walk stop`. Done when
+   `docker ps` no longer lists the walk's container.
+   A host Paired Run of a host check stops with SIGINT to the whole process group of
+   `pnpm fixture dev`, as `Ctrl-C` does: `kill -INT -- -<pgid>`. SIGINT to the inner
+   `fixture.ts` process alone leaves the run and its Zotero up. Close a Paired Zotero that
+   `pnpm fixture open` started with `pnpm fixture stop`. Done when `zotero-rdp.ts 'Zotero.version'`
+   on the host reports no live Paired Run.
 
 ## Gotchas
 
