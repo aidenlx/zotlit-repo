@@ -82,7 +82,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           const tools = await page.until(
             "the tools of ZotLit",
-            () => page.reader.zotlitTools(reader) !== null,
+            () => page.reader.zotlitToolsId(reader) !== null,
             10000,
           );
           const annotView = await page.until(
@@ -183,7 +183,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             );
             const tools = await page.until(
               "the tools of ZotLit in the restored tab",
-              () => page.reader.zotlitTools(reader) !== null,
+              () => page.reader.zotlitToolsId(reader) !== null,
               20000,
             );
             const loaded = Object.keys(app.plugins.plugins);
@@ -292,7 +292,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           });
           const toolsIn = (view: import("obsidian").View) => {
             const reader = page.reader.readerOf(view);
-            return !!reader && page.reader.zotlitTools(reader) !== null;
+            return !!reader && page.reader.zotlitToolsId(reader) !== null;
           };
           await s.bridge.runPromise(
             s.pdfReader.open(file, { subpath: "#page=2", pane: "tab" }),
@@ -662,7 +662,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const layerGone = await page.until(
             "ZotLit's layer to leave the tab",
             () =>
-              page.reader.zotlitTools(off) === null &&
+              page.reader.zotlitToolsId(off) === null &&
               off.container.querySelector("[data-zotero-annotation-key]") ===
                 null,
             10000,
@@ -678,7 +678,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const painted = await page.until(
             "a mark and the tools of ZotLit after the re-enable",
             () =>
-              page.reader.zotlitTools(after.reader!) !== null &&
+              page.reader.zotlitToolsId(after.reader!) !== null &&
               after
                 .reader!.pageAt(1)
                 ?.div.querySelector(
@@ -782,7 +782,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await reader.whenReady();
           await page.until(
             "ZotLit's layer",
-            () => page.reader.zotlitTools(reader) !== null,
+            () => page.reader.zotlitToolsId(reader) !== null,
           );
           const errors: string[] = [];
           const originalError = console.error;
@@ -818,7 +818,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const layerGone = await page.until(
             "ZotLit's layer to leave the tab",
             () =>
-              page.reader.zotlitTools(reader) === null &&
+              page.reader.zotlitToolsId(reader) === null &&
               reader.container.querySelector("[data-zotero-annotation-key]") ===
                 null,
             10000,
@@ -846,7 +846,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           const layerBack = await page.until(
             "ZotLit's layer back in the tab",
-            () => page.reader.zotlitTools(reader) !== null,
+            () => page.reader.zotlitToolsId(reader) !== null,
             20000,
           );
           console.error = originalError;

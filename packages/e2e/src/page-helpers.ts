@@ -787,7 +787,7 @@ export function createPageHelpers(
       y: box.top + ((frame.y + frame.height - y) * box.height) / frame.height,
     };
   }
-  /** Stands for a press on a tool. The reader draws no button for a tool yet. */
+  /** The reader draws no button for a tool yet, so this tells the tool and not the shell. */
   function holdTool(view: PagePdfReaderView, id: string, on = true) {
     const tool = view
       .reader!.contributed.get()

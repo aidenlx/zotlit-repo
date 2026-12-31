@@ -18,7 +18,6 @@ const TOOL_FACE: Record<MarkTool, { icon: string; name: () => string }> = {
   ink: { icon: "pencil", name: m.pdf_toolbar_ink },
 };
 
-/** A tool as the reader draws it, before the binding adds what happens in the hand. */
 export interface CreationTool extends Omit<ReaderTool, "held"> {
   readonly id: MarkTool;
 }

@@ -13,7 +13,6 @@ import {
   within,
 } from "#test/reader.ts";
 
-/** In px, from the Close button of the passage line to the lower end of its pane. */
 export interface SpaceUnderClose {
   readonly noKeyboard: number;
   readonly iphoneKeyboard: number;

@@ -424,9 +424,7 @@ PassageMissing == Here /\ s.passage = "looking" /\ s' = [s EXCEPT !.passage = "t
 MarkGoes ==
   s.surface = "card" /\ (~s.writing \/ Has("sync-at-once")) /\ s' = Shut(s, "card")
 
-\* An extension went, or took back what it gave: its tool that is in the hand, the card that shows, the message
-\* that shows. The reader has nothing to draw there any more, so these never wait. A card saves its words as it goes.
-\* ToolGoes has two causes: the tool is no longer there, or its owner puts it down and the tool stays in the bar.
+\* The reader has nothing left to draw here, so these never wait. ToolGoes also comes when the owner puts the tool down.
 OwnerWaits == Has("owner-waits") /\ (~Here \/ s.writing)
 ToolGoes ==
   s.tool # "off" /\ ~OwnerWaits /\ s' = IF Has("tool-takes-the-rest") THEN Drop(s, Open(s)) ELSE Shut(s, "tool")
@@ -553,12 +551,10 @@ ScrollKeepsTheField == [][s.writing /\ (ReadDown \/ ReadUp) => s'.writing]_s \* 
 \* The person pressed the link, so it does not wait for the writing.
 PressedLinkNeverWaits == ENABLED LinkArrives
 HostMoveNeverWaits == ENABLED HostMoved
-\* What an extension gave goes with it, also behind another tab and during the writing.
 NothingOutlivesItsOwner ==
   /\ s.tool # "off" => ENABLED ToolGoes
   /\ s.surface = "card" => ENABLED CardGoes
   /\ s.surface \in {"said", "toast"} => ENABLED MessageGoes
-\* The tool goes with its colors and sizes, and nothing else does.
 ToolGoesAlone == [][ToolGoes => Things(s') = Things(s) \ {"tool"} /\ s'.surface = s.surface /\ s'.writing = s.writing]_s
 \* Who goes to another place is not taken away from there by a passage that is found later.
 GoingEndsTheLanding == s.passage = "looking" => ~ENABLED (Went /\ s'.passage = "looking")

@@ -8,8 +8,7 @@ import { sizeOf, turnOf } from "#/core/shell/form.ts";
 import { freeArea } from "#/core/shell/free-area.ts";
 import { inputAt, pointed } from "#/core/shell/input-kind.ts";
 
-/** What the paper keeps beside the list, so that its text stays readable. */
-const PAPER_BESIDE_LIST_PX = 540;
+const MIN_PAPER_BESIDE_LIST_PX = 540;
 
 const NO_SIDES = { left: 0, top: 0, right: 0, bottom: 0 };
 
@@ -23,7 +22,6 @@ interface SurroundingsOptions {
   readonly signal: AbortSignal;
 }
 
-/** Follows the pane, the lower edge of the window and the pointer, and writes what they mean for the shell on the root. */
 export class Surroundings implements Disposable {
   readonly #options: SurroundingsOptions;
   #input: InputKind;
@@ -48,7 +46,6 @@ export class Surroundings implements Disposable {
     this.connect();
   }
 
-  /** Again after a move to another window, whose observers and lower edge are its own. */
   connect(): void {
     this.#stop?.();
     const { host, root } = this.#options;
@@ -84,7 +81,7 @@ export class Surroundings implements Disposable {
       size: sizeOf({
         width,
         phone: this.#turn,
-        fitsList: width - listWidth() >= PAPER_BESIDE_LIST_PX,
+        fitsList: width - listWidth() >= MIN_PAPER_BESIDE_LIST_PX,
       }),
     });
   }
@@ -98,7 +95,7 @@ export class Surroundings implements Disposable {
     this.#stop?.();
   }
 
-  /** An embed scrolls with its note, so what covers the window covers no fixed part of it. */
+  /** Only a view keeps its place in the window: an embed scrolls with its note. */
   #keepClear(): void {
     const { kind, root } = this.#options;
     const window = root.ownerDocument.defaultView;

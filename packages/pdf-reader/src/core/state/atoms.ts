@@ -20,7 +20,6 @@ import { hasList, shellAt } from "#/core/shell/state.ts";
 import { shownOutline, unreadOutline } from "#/core/state/outline.ts";
 import { plainPage } from "#/core/theme/theme.ts";
 
-/** The reader state without the two flags that the shell answers. */
 export interface KeptState extends Omit<ReaderState, "sidebar" | "find"> {
   readonly sidebar: Omit<ReaderState["sidebar"], "open">;
   readonly find: Omit<FindState, "open">;
@@ -137,7 +136,6 @@ export function makeReaderAtoms(
   const registry = AtomRegistry.make({ scheduleTask: scheduleBrowserTask });
   const keptAtom = Atom.make(initialKeptState);
   const shellAtom = Atom.make(shellAt("roomy"));
-  // A step of the shell that opens or closes neither leaves both as they are.
   const findAtom = Atom.make((get): FindState => ({
     ...get(keptAtom).find,
     open: get(shellAtom).panel === "search",

@@ -127,7 +127,7 @@ const KEPT_MISSES = new Set<MarkLandingMiss>([
   "annotations-pending",
 ]);
 
-const COUNTDOWN_INTERVAL = Temporal.Duration.from({ seconds: 1 });
+const COOLDOWN_CHECK_INTERVAL = Temporal.Duration.from({ seconds: 1 });
 
 export type AnnotationReads = Pick<
   AnnotationRepository["Service"],
@@ -622,7 +622,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     const tools = new DisposableStack();
     this.#tools = tools;
     this.#creation = tools.use(this.#newCreation(attachmentKey, surface));
-    this.#runClock(tools, surface);
+    this.#watchCooldownEnd(tools, surface);
     tools.use(
       registerDomEvent(this.#view.containerEl, "keydown", (event) => {
         if (isEditGesture(event)) this.#editGesture();
@@ -638,8 +638,10 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     tools?.dispose();
   }
 
-  /** A cooldown counts down in the pop-ups. */
-  #runClock(tools: DisposableStack, { registry, model }: ReaderSurface): void {
+  #watchCooldownEnd(
+    tools: DisposableStack,
+    { registry, model }: ReaderSurface,
+  ): void {
     const { win } = this.#view.containerEl;
     let ticking: number | null = null;
     const stop = (): void => {
@@ -653,7 +655,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       }
       ticking ??= win.setInterval(
         () => this.#ingestCapability(),
-        COUNTDOWN_INTERVAL.total("milliseconds"),
+        COOLDOWN_CHECK_INTERVAL.total("milliseconds"),
       );
     };
     follow(registry.get(model.capability));
@@ -828,7 +830,6 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#surfaces.defer(watch(registry, model.toolsOffered, followRights));
   }
 
-  /** Also for a library that the user may only read. */
   #offerShowMarks(surface: ReaderSurface): void {
     const { registry, model } = surface;
     const offered = (): readonly DisplaySetting[] => [

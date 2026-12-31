@@ -79,7 +79,6 @@ export const isPhone = ({ form }: ShellState) =>
 export const hidesHostBars = (state: ShellState) =>
   isPhone(state) && state.front && state.bar !== "away";
 
-/** The list is open: as a sheet, or beside or over the paper. */
 export const hasList = ({ panel, sidebar }: ShellState) =>
   panel === "list" || sidebar !== "closed";
 

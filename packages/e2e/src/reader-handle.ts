@@ -25,8 +25,7 @@ export interface ReaderHandle {
   withTakeover(cleanup: AsyncDisposableStack, on: boolean): Promise<void>;
   views(): PdfReaderView[];
   readerOf: PdfReaderRegistration["readerOf"];
-  /** The id of the contribution that holds ZotLit's tools, or null without one. */
-  zotlitTools(reader: Pick<PdfReader, "contributed">): unknown;
+  zotlitToolsId(reader: Pick<PdfReader, "contributed">): number | null;
   loadDocument: ReaderApi["loadDocument"];
   stored(key: string): unknown;
 }
@@ -96,7 +95,7 @@ export function createReaderHandle(
     },
     readerOf: (view) =>
       api().readerOf(view) as ReturnType<PdfReaderRegistration["readerOf"]>,
-    zotlitTools: (reader) =>
+    zotlitToolsId: (reader) =>
       reader.contributed
         .get()
         .tools.find(({ extension }) => extension === "zotlit-annotation-editor")

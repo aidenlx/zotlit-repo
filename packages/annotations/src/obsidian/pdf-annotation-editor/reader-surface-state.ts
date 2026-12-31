@@ -150,7 +150,6 @@ export interface ReaderSurfaceState {
   capabilityAt: Temporal.Instant;
   send: SendCondition | null;
   revealsInView: boolean;
-  now: Temporal.Instant;
   floating: Floating;
   liveStroke: LiveStroke | null;
   pendingStrokes: readonly PendingStroke[];
@@ -171,10 +170,10 @@ export function initialReaderSurfaceState({
   capability,
   revealsInView = true,
   now,
-}: Pick<ReaderSurfaceState, "colors" | "capability" | "now"> &
-  Partial<
-    Pick<ReaderSurfaceState, "recentColors" | "revealsInView">
-  >): ReaderSurfaceState {
+}: Pick<ReaderSurfaceState, "colors" | "capability"> &
+  Partial<Pick<ReaderSurfaceState, "recentColors" | "revealsInView">> & {
+    readonly now: Temporal.Instant;
+  }): ReaderSurfaceState {
   return {
     armed: null,
     marksVisible: true,
@@ -184,7 +183,6 @@ export function initialReaderSurfaceState({
     capabilityAt: now,
     send: null,
     revealsInView,
-    now,
     floating: NONE,
     liveStroke: null,
     pendingStrokes: [],
@@ -232,13 +230,8 @@ export const ingestCapability =
   (capability: EditingCapability, now: Temporal.Instant): Transition =>
   (state) =>
     sameCapability(state.capability, capability)
-      ? tick(now)(state)
-      : { ...state, capability, capabilityAt: now, now };
-
-export const tick =
-  (now: Temporal.Instant): Transition =>
-  (state) =>
-    state.now === now ? state : { ...state, now };
+      ? state
+      : { ...state, capability, capabilityAt: now };
 
 const NONE: Floating = { kind: "none" };
 

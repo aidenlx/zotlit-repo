@@ -75,8 +75,7 @@ export class FindSession {
   readonly #searched: () => void;
   readonly #open: () => void;
   #highlightAll: boolean | null = null;
-  /** The query of a link, until the shell opens the search. */
-  #linked = false;
+  #linkedQueryWaits = false;
   #dispatched = false;
 
   constructor(
@@ -124,8 +123,8 @@ export class FindSession {
     }
     if (!next.open) return;
     if (next.query !== previous.query || (!previous.open && next.query)) {
-      this.#highlightAll = this.#linked || null;
-      this.#linked = false;
+      this.#highlightAll = this.#linkedQueryWaits || null;
+      this.#linkedQueryWaits = false;
       this.#search("", false);
       return;
     }
@@ -139,18 +138,17 @@ export class FindSession {
   }
 
   fromHash(query: string): void {
-    this.#linked = true;
+    this.#linkedQueryWaits = true;
     this.#update((find) => ({ ...find, query }));
     this.#open();
   }
 
   dropLinked(): void {
-    this.#linked = false;
+    this.#linkedQueryWaits = false;
   }
 
-  /** A link that came behind another tab opens the search when the reader is in front. */
   shellStepped(): void {
-    if (this.#linked && !this.#read().open) this.#open();
+    if (this.#linkedQueryWaits && !this.#read().open) this.#open();
   }
 
   again(findPrevious: boolean): boolean {
@@ -165,7 +163,7 @@ export class FindSession {
   }
 
   reset(): void {
-    this.#linked = false;
+    this.#linkedQueryWaits = false;
     this.#update((find) => found(find, "idle", null));
   }
 

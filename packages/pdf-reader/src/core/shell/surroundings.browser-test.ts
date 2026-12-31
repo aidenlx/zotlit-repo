@@ -14,8 +14,7 @@ import {
 
 interface Seen {
   readonly form: string | undefined;
-  /** What the paper keeps free at its lower end, in px. */
-  readonly room: number;
+  readonly lowerRoomPx: number;
 }
 
 export interface SurroundingsReport {
@@ -60,7 +59,7 @@ export async function run(): Promise<SurroundingsReport> {
       await frame();
       return {
         form: reader.root.dataset.zprForm,
-        room: Number.parseFloat(
+        lowerRoomPx: Number.parseFloat(
           getComputedStyle(reader.container).paddingBottom,
         ),
       };

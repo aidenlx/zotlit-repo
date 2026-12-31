@@ -149,7 +149,6 @@ export default defineConfig({
       },
     },
     {
-      // The wrappers hand Obsidian's own control classes to the rest of the chrome.
       files: ["src/core/chrome/native/**"],
       rules: { "zotlit-css/no-obsidian-class": "off" },
     },

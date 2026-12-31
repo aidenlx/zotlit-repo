@@ -455,7 +455,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ...plainLanding,
             tools: await page.until(
               "the tools of ZotLit in the plain link to the Zotero attachment",
-              () => page.reader.zotlitTools(plainReader) !== null,
+              () => page.reader.zotlitToolsId(plainReader) !== null,
               10000,
             ),
           };
@@ -481,7 +481,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ...landing,
             tools: await page.until(
               "the tools of ZotLit in the Attachment link",
-              () => page.reader.zotlitTools(attachmentReader) !== null,
+              () => page.reader.zotlitToolsId(attachmentReader) !== null,
               10000,
             ),
           };
@@ -604,7 +604,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             boundBeforeRead,
             unlocked,
             status: lockedReader.state.get().status,
-            tools: page.reader.zotlitTools(lockedReader) !== null,
+            tools: page.reader.zotlitToolsId(lockedReader) !== null,
           };
           await locked.leaf.setViewState({ type: "empty" });
 
@@ -623,7 +623,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await outsideBinding.refreshed;
           const unknown = {
             attachment: outsideBinding.attachment.kind,
-            tools: page.reader.zotlitTools(outsideView.reader!) !== null,
+            tools: page.reader.zotlitToolsId(outsideView.reader!) !== null,
           };
           await outsideView.leaf.setViewState({ type: "empty" });
 
@@ -642,7 +642,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await binding.refreshed;
           const tools = await page.until(
             "the tools of ZotLit",
-            () => page.reader.zotlitTools(reader),
+            () => page.reader.zotlitToolsId(reader),
             10000,
           );
           await markOn(reader, 1, pageTwoMark);
@@ -661,7 +661,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await markOn(reader, 1, pageTwoMark);
           const reload = {
             page: reader.state.get().pageIndex + 1,
-            sameTools: page.reader.zotlitTools(reader) === tools,
+            sameTools: page.reader.zotlitToolsId(reader) === tools,
             sameBinding:
               s.bridge.runSync(s.pdfAnnotationEditor.bindingFor(view)) ===
               binding,
@@ -936,7 +936,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               .catch(() => "none");
             return {
               ...opened,
-              tools: page.reader.zotlitTools(view.reader!) !== null,
+              tools: page.reader.zotlitToolsId(view.reader!) !== null,
               selected: (doc.getSelection()?.toString().length ?? 0) > 0,
               popup,
             };
@@ -1004,7 +1004,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await reader.settled();
           const tools = await page.until(
             "the tools of ZotLit",
-            () => page.reader.zotlitTools(reader),
+            () => page.reader.zotlitToolsId(reader),
             10000,
           );
           const binding = s.bridge.runSync(
@@ -1026,7 +1026,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             external: file.path.startsWith("file:"),
             bound: binding !== null,
             page: reader.state.get().pageIndex + 1,
-            sameTools: page.reader.zotlitTools(reader) === tools,
+            sameTools: page.reader.zotlitToolsId(reader) === tools,
             sameBinding:
               s.bridge.runSync(s.pdfAnnotationEditor.bindingFor(view)) ===
               binding,

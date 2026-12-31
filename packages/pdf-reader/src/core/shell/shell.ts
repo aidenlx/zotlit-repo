@@ -14,11 +14,9 @@ interface ShellOptions {
   readonly host: Pick<ReaderHost, "platform" | "holdBack">;
   readonly atoms: ReaderAtoms;
   readonly dropSelection: () => void;
-  /** Runs after each step that changed the state. */
   readonly stepped: () => void;
 }
 
-/** Sends the events of the reader to the machine, and runs what a step asks for. */
 export class Shell implements Disposable {
   readonly #options: ShellOptions;
   readonly #stopRegistry: () => void;
@@ -44,7 +42,6 @@ export class Shell implements Disposable {
     return registry.get(shellAtom);
   }
 
-  /** Answers false when nothing changed. Then a key belongs to someone else. */
   send(event: ShellEvent): boolean {
     const { atoms, dropSelection, stepped } = this.#options;
     const { state, effects } = step(this.state, event);

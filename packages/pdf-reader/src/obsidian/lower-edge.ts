@@ -5,13 +5,11 @@ import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 type Listener = (edge: LowerEdge, previous: LowerEdge) => void;
 
 interface Probe {
-  /** Its size changes with the edge. Null when this window has none. */
   readonly box: HTMLElement | null;
   read(): LowerEdge;
   close(): void;
 }
 
-/** A phone and a tablet: the bar of the host at the lower edge, and the keyboard. */
 export const mobileLowerEdge = (owner: HTMLElement): Observable<LowerEdge> =>
   watched(owner, () => {
     const box = owner.doc.body.createDiv({ cls: "zpr-lower-edge-probe" });
@@ -22,7 +20,7 @@ export const mobileLowerEdge = (owner: HTMLElement): Observable<LowerEdge> =>
     };
   });
 
-/** A desktop: the status bar, which lies over the lower end of a pane. A pop-out window has none. */
+/** Obsidian's status bar lies over the lower end of a pane. A pop-out window has none. */
 export const desktopLowerEdge = (owner: HTMLElement): Observable<LowerEdge> =>
   watched(owner, () => {
     const box = owner.doc.querySelector<HTMLElement>(".status-bar");

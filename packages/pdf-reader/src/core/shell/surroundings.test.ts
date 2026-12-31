@@ -21,12 +21,12 @@ it.skipIf(!testElectron)(
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     });
     expect(report).toEqual({
-      wide: { form: "wide", room: 30 },
-      narrow: { form: "narrow", room: 30 },
-      inAnotherPlace: { form: "wide", room: 0 },
-      phone: { form: "phone", room: 30 },
-      onItsSide: { form: "side", room: 30 },
-      embed: { form: "wide", room: 0 },
+      wide: { form: "wide", lowerRoomPx: 30 },
+      narrow: { form: "narrow", lowerRoomPx: 30 },
+      inAnotherPlace: { form: "wide", lowerRoomPx: 0 },
+      phone: { form: "phone", lowerRoomPx: 30 },
+      onItsSide: { form: "side", lowerRoomPx: 30 },
+      embed: { form: "wide", lowerRoomPx: 0 },
       input: { finger: "finger", mouseAtOnce: "finger" },
     });
   },

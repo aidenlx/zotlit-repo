@@ -254,7 +254,6 @@ export class Navigation {
     if (landing) this.#options.lifetime.check();
   }
 
-  /** A line that closes keeps the highlight, and a search that closes ends. */
   shellStepped(): void {
     const { atoms, shell } = this.#options;
     const { passage } = shell.state;
@@ -676,15 +675,14 @@ export class Navigation {
     );
   }
 
-  /** While the shell cannot take it, such as behind another tab, the paper does not move: the next step of the shell asks again. */
   #land(landing: Landing, { places, notice }: FoundPassage): void {
     const { shell } = this.#options;
-    shell.send(
+    const taken = shell.send(
       places.length > 0
         ? { type: "passage-found", told: notice !== null }
         : { type: "passage-missing" },
     );
-    if (shell.state.passage !== "looking" && this.#landing === landing)
+    if (taken && this.#landing === landing)
       this.#follow(landing, this.#showPassage(landing, landing.cause));
   }
 

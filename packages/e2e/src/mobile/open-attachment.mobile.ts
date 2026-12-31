@@ -500,7 +500,6 @@ const pageShown = (name: string, what: string) =>
     timeoutMs: 60_000,
   });
 
-/** Stands for a press on the note tool. The reader draws no button for a tool yet. */
 const holdNoteTool = (name: string) =>
   inObsidian(
     ({ app }, { type, name }) => {

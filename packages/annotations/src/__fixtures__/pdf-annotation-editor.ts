@@ -356,7 +356,6 @@ function subpathOf(raw: string): Subpath {
   };
 }
 
-/** Holds what ZotLit adds to the reader, and the one tool in the user's hand. */
 export function contributionHost() {
   const tools = new Map<symbol, readonly ReaderTool[]>();
   const settings = new Map<symbol, readonly DisplaySetting[]>();

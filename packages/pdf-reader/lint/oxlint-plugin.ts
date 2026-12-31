@@ -227,7 +227,6 @@ function isClassList(node: TreeNode): boolean {
 }
 
 const wrappers = "/src/core/chrome/native/";
-/** PDF.js finds its viewer by this class. */
 const pdfjsClass = "pdfViewer";
 
 export const classToken: Rule = {

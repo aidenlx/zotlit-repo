@@ -24,9 +24,9 @@ they share parts without a class and never a styled component.
 
 Each section ends with what holds its rules. "Planned with" names the pull
 request that adds a check or a module that does not exist yet. Until it
-merges, review holds the rule. The toolbar, the find bar, the sidebar and the
-pop-ups in `src/core/` are older than this file. Write new chrome by these
-rules, and replace old chrome instead of extending it.
+merges, review holds the rule. The sidebar and the pop-ups in `src/core/` are
+older than this file. Write new chrome by these rules, and replace old chrome
+instead of extending it.
 
 ## Overview
 
@@ -126,11 +126,12 @@ reads them from `contributedAtom`. These lifecycle rules apply to both:
 
 **Held by:** `src/obsidian/contract.test.ts` for the types of the contract, and
 `src/core/extensions/contributions.test.ts` for rules 1, 2, 4, 6, 7, 8, 10 and
-11, and for the calls of rule 9. The shell will hold rules 3 and 5, the record
-of rule 9 and the wait of a message. It is planned with
-`feat(pdf-reader): replace the toolbar with a shell that the state machine draws`.
-Each pull request that adds a member to the contract extends the Contract
-probe.
+11; `src/core/shell/shell.test.ts` for rule 9; and the model `ReaderShell` for
+the order of Escape in rule 5. The reader draws no card and no message yet. Rule
+3 and the keys of a text field in rule 5 are planned with
+`feat(annotations): read and write an annotation on one card`, and the wait of a
+message comes with the first message that the reader draws. Each pull request
+that adds a member to the contract extends the Contract probe.
 
 ## Choose a control
 
@@ -158,15 +159,14 @@ Take the first that fits:
 - `data-zpr-control` takes Obsidian's look off. Set it only on a button whose
   whole look is ours, such as a color swatch.
 - Some looks of Obsidian need a class, such as `clickable-icon` for an icon
-  button. Only one folder of wrappers may write them, as
-  `packages/obsidian-kit/src/components/obsidian` does for ZotLit. Until that
-  folder exists, the lint below refuses them in each `.tsx` file of the core.
+  button. Only the wrappers in `src/core/chrome/native/` write them, as
+  `packages/obsidian-kit/src/components/obsidian` does for ZotLit. The first
+  part that needs another look of Obsidian adds its wrapper there.
 
-**Held by:** `zotlit-css/no-obsidian-class` for the classes of Obsidian's
-buttons, dropdown, slider and setting rows, and review for the rest. The
-folder of wrappers is planned with
-`feat(pdf-reader): replace the toolbar with a shell that the state machine draws`.
-The first part that uses Base UI adds the package.
+**Held by:** `zotlit-reader/class-token`: each class in `src/core/` starts with
+`zpr:` or `zpr-`, and a wrapper may also write a class of Obsidian that
+`packages/config/oxlint-host-classes.ts` lists. Review holds the rest. The first
+part that uses Base UI adds the package.
 
 ## Colors
 
@@ -252,8 +252,8 @@ target is 36 px high, because it stands in the reading area.
   keyboard.
 
 **Held by:** `zotlit-css/no-raw-inset` and `pnpm lint:styles` for the safe
-areas. Review holds the rest. The root attributes are planned with
-`feat(pdf-reader): replace the toolbar with a shell that the state machine draws`.
+areas, and `src/core/shell/surroundings.test.ts` for the root attributes.
+Review holds the rest.
 
 ## Reach
 

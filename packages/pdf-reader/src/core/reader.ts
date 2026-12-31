@@ -164,7 +164,6 @@ class Reader<H> {
   #press: AbortController | null = null;
   #resize: ResizeObserver | null = null;
   #window: Window | null;
-  /** The state that #changed saw last. */
   #followed: ReaderState;
   #disposed = false;
 
@@ -601,10 +600,10 @@ class Reader<H> {
     popup?.view[Symbol.dispose]();
   }
 
-  /** A selection hears a tap itself, and at rest a tap has nothing to close. */
   #tapPaper(touch: boolean): void {
     const { state } = this.#shell;
-    if (!isAtRest(state) && state.surface !== "strip")
+    // The selection hears a tap itself. At rest a tap folds the bar, which nothing draws yet.
+    if (state.surface !== "strip" && !isAtRest(state))
       this.#shell.send({ type: "tap-paper", touch });
   }
 

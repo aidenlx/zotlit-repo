@@ -74,7 +74,6 @@ export function scaled(
   return patch(state, { scale, zoom });
 }
 
-/** The shell answers `open` of the sidebar and of the search. */
 export function intended(state: KeptState, intent: ReaderIntent): KeptState {
   const { open: _list, ...sidebar } = intent.sidebar ?? {};
   const { open: _search, ...find } = intent.find ?? {};

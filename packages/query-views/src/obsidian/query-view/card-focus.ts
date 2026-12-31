@@ -1,7 +1,7 @@
 import type { App, Scope } from "obsidian";
 
 import type { HistorySurface } from "@zotlit/annotations/obsidian/annotation-repository/actions.ts";
-import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
+import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/edit-gesture.ts";
 import { disposable } from "@zotlit/obsidian-kit/disposables.ts";
 
 import { keepsLastQuerySurface } from "./card-focus-state.ts";
