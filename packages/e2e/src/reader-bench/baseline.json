@@ -243,59 +243,6 @@
             ]
           }
         ]
-      },
-      "memory/text/0": {
-        "commit": "26f0a0ce0",
-        "budgets": {},
-        "runs": [
-          {
-            "measured": "2026-12-31",
-            "visits": [
-              {
-                "side": "base",
-                "samples": {
-                  "canvasOpen": [75.92],
-                  "canvasZoomed": [93.02],
-                  "pageOpen": [484.71],
-                  "pageZoomed": [598.23],
-                  "pageRested": [553.4],
-                  "pagePeak": [719.25],
-                  "helperOpen": [115.52],
-                  "helperZoomed": [133.68],
-                  "helperRested": [132.44]
-                }
-              },
-              {
-                "side": "new",
-                "samples": {
-                  "canvasOpen": [75.92],
-                  "canvasZoomed": [55.06],
-                  "pageOpen": [480.21],
-                  "pageZoomed": [535.68],
-                  "pageRested": [492.69],
-                  "pagePeak": [670.11],
-                  "helperOpen": [126.64],
-                  "helperZoomed": [146.18],
-                  "helperRested": [144.83]
-                }
-              },
-              {
-                "side": "base",
-                "samples": {
-                  "canvasOpen": [75.92],
-                  "canvasZoomed": [55.06],
-                  "pageOpen": [469.05],
-                  "pageZoomed": [420.66],
-                  "pageRested": [386.53],
-                  "pagePeak": [548.3],
-                  "helperOpen": [126.91],
-                  "helperZoomed": [92.43],
-                  "helperRested": [90.69]
-                }
-              }
-            ]
-          }
-        ]
       }
     }
   },

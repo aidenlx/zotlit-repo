@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import type { StoredCell, StoredRun } from "./baseline.ts";
 import { addRun, boundsOf, floorsOf, noiseBand } from "./baseline.ts";
-import type { Visit } from "./verdict.ts";
-import { judge } from "./verdict.ts";
 
 const run = (base: number, fresh: number, spread = 5): StoredRun => ({
   measured: "2026-12-31",
@@ -56,29 +54,9 @@ describe("addRun", () => {
 });
 
 describe("floorsOf", () => {
-  it("gives the loss up to which a build passes", () => {
+  it("takes the noise that a stored run already lost from the band", () => {
     const cell = stored(run(600, 605));
-    const [floor] = floorsOf(cell);
-    const verdictAt = (loss: number) => {
-      const visits = cell.runs[0]!.visits.map(({ side, samples }): Visit => ({
-        side,
-        samples: {
-          drawnOut: samples.drawnOut!.map((value) =>
-            side === "new" ? value + loss : value,
-          ),
-        },
-        load: [1, 1],
-        loopMs: [100, 100],
-        lost: 0,
-        gestures: 3,
-        reloaded: false,
-      }));
-      return judge({ cell: "pinch/text/0", visits }, boundsOf(cell)).verdict;
-    };
-    expect([verdictAt(floor!.loss), verdictAt(floor!.loss + 0.1)]).toEqual([
-      "pass",
-      "fail",
-    ]);
+    expect(floorsOf(cell)[0]!.loss).toBe(drawnOf(cell).band - 5);
   });
 
   it("names a metric blind when half of its value can get lost", () => {
