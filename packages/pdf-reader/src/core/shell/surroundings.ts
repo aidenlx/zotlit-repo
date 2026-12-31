@@ -98,12 +98,13 @@ export class Surroundings implements Disposable {
   /** Only a view keeps its place in the window: an embed scrolls with its note. */
   #keepClear(): void {
     const { kind, root } = this.#options;
-    const window = root.ownerDocument.defaultView;
-    if (kind !== "view" || !window) return;
+    if (kind !== "view") return;
     const paper = root.getBoundingClientRect();
+    // An iPad that turns still has the old innerHeight here.
+    const { clientWidth, clientHeight } = root.ownerDocument.documentElement;
     const free = freeArea({
       paper,
-      window: { width: window.innerWidth, height: window.innerHeight },
+      window: { width: clientWidth, height: clientHeight },
       covered: { ...NO_SIDES, bottom: this.#edge.covered },
       docked: NO_SIDES,
     });
