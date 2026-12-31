@@ -161,8 +161,8 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
           );
         },
       });
-      const showCapability = () =>
-        bridge.runAndForget(notices.showEditingCapability);
+      const showCapability = (annotationKey?: string) =>
+        bridge.runAndForget(notices.showEditingCapability(annotationKey));
       const publishSessions = Effect.suspend(() =>
         SubscriptionRef.set(
           sessions,
@@ -242,7 +242,8 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
           },
           markGestures: {
             revealAnnotation: ports.revealAnnotation,
-            blockedPress: (block) => ports.blockedPress(block, showCapability),
+            blockedPress: (block) =>
+              ports.blockedPress(block, () => showCapability()),
           },
           toolColors: colors,
           noteIndex,

@@ -136,7 +136,7 @@ function renderEditingRow(
       enableButton?.onClick(
         () =>
           void ctx.tab.run(
-            notices.allowEditing,
+            notices.allowEditing(),
             m.settings_failed_zotero_editing_enable(),
           ),
       );

@@ -40,12 +40,16 @@ export interface AccessPrompt {
   readonly action: string;
 }
 
+export interface AnnotationAsking {
+  readonly annotationKey: string;
+}
+
 export interface UnsentLibraryState {
   readonly source: LibrarySourceKind;
   /** `null`: the number is not known, which is not 0. */
   readonly summary: UnsentSummary | null;
   readonly elsewhere: readonly UnsentElsewhere[];
-  readonly access: AccessPrompt | null;
+  readonly access: (AccessPrompt & AnnotationAsking) | null;
   readonly toDecide: readonly PaperToDecide[];
   readonly condition: SendCondition;
 }
@@ -63,7 +67,7 @@ export class UnsentLibrary extends Context.Service<
     /** Gives the present state first. */
     readonly changes: Stream.Stream<UnsentLibraryState>;
     readonly open: (annotation: AnnotationToOpen) => Effect.Effect<void>;
-    readonly editAccessRequests: Stream.Stream<void>;
+    readonly editAccessRequests: Stream.Stream<AnnotationAsking>;
     /**
      * Tells when changes wait for the data that ZotLit reads and Zotero has
      * other data open, one time until Zotero has the first data open again.

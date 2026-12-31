@@ -7,11 +7,13 @@ import { editingCapabilityCopy } from "./capability-copy.ts";
 import {
   allowEditingNotice,
   CapabilityNoticeLedger,
+  onlineAccessNotice,
 } from "./capability-notices.ts";
 import type { EditingCapability } from "./capability.ts";
 import { capabilityOfFailure } from "./capability.ts";
 
 import { cooldownFailureOf } from "#__fixtures__/annotation-repository/capability.ts";
+import { refusalText } from "#obsidian/annot-view/card-conflict.ts";
 
 const ATTACHMENT = "ABCD2345";
 const OTHER_ATTACHMENT = "WXYZ6789";
@@ -65,6 +67,23 @@ it("tells how long Zotero lets no one ask for permission", () => {
     title: label,
     lines: [detail],
   });
+});
+
+it("tells why the group that needs edit access is still closed", () => {
+  const settled = {
+    kind: "known",
+    access: {
+      userID: 42,
+      library: { access: "edit", notes: true },
+      groups: { 8: "edit" },
+    },
+  } as const;
+  expect(onlineAccessNotice(settled, { groupID: 7 }).lines).toEqual([
+    refusalText({ kind: "group-lost" }),
+  ]);
+  const given = onlineAccessNotice(settled, { groupID: 8 });
+  expect(given).toEqual(onlineAccessNotice(settled));
+  expect(given.action).toBeNull();
 });
 
 describe("a blocked keyboard gesture", () => {

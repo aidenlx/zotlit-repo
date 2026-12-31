@@ -123,6 +123,38 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "asks at each return until Zotero gives the group that needs the access",
+  () =>
+    Effect.gen(function* () {
+      const withoutGroup = accessOf("edit");
+      const withGroup = { ...withoutGroup, groups: { 7: "edit" as const } };
+      const { answers, ports } = zoteroOf({ [KEY]: withoutGroup });
+      const built = yield* setup({
+        source: "web-api",
+        account: fakeAccountZotero(connectedAs(KEY)),
+        onlineAccess: ports,
+      });
+      const source = yield* serviceOf(built);
+      yield* source.checkAccess;
+      const told: SettledAccess[] = [];
+      yield* source.askAccess(
+        (answer) =>
+          Effect.sync(() => {
+            told.push(answer);
+          }),
+        { groupID: 7 },
+      );
+      yield* visit(built);
+      answers[KEY] = withGroup;
+      yield* visit(built);
+      expect(told).toEqual([
+        { kind: "known", access: withoutGroup },
+        { kind: "known", access: withGroup },
+      ]);
+    }).pipe(Effect.scoped),
+);
+
 const offlineAccount = {
   kind: "unavailable",
   reason: { kind: "offline" },

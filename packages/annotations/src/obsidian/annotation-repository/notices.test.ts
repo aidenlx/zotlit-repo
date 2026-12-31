@@ -14,6 +14,7 @@ import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 // @vitest-environment happy-dom
 import type {
   AccessPrompt,
+  AnnotationAsking,
   PaperToDecide,
 } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
@@ -72,7 +73,7 @@ function seam(
     cardShown?: boolean;
     online?: CapabilityNoticePorts["online"];
     toDecide?: readonly PaperToDecide[];
-    access?: AccessPrompt;
+    access?: AccessPrompt & AnnotationAsking;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -195,7 +196,7 @@ it.effect("re-checks Zotero before it opens the editing settings row", () =>
       ),
     });
 
-    const gesture = yield* Effect.forkChild(notices.showEditingCapability, {
+    const gesture = yield* Effect.forkChild(notices.showEditingCapability(), {
       startImmediately: true,
     });
     expect(ran).toEqual(["probe"]);
@@ -229,7 +230,7 @@ it.effect(
         { value: undefined },
       );
 
-      yield* notices.allowEditing;
+      yield* notices.allowEditing();
       expect(shown()).toHaveLength(1);
       expect(asked.count).toBe(1);
 
@@ -445,7 +446,11 @@ it.effect(
           view: Effect.succeed({ status: { kind: "starting" } }),
         },
         toDecide: [],
-        access: { reason: "The library is lost.", action: "Connect" },
+        access: {
+          reason: "The library is lost.",
+          action: "Connect",
+          annotationKey: ANNOTATION,
+        },
       });
 
       expect(notifier.notices.map(drawn)).toMatchObject([
@@ -495,6 +500,48 @@ it.effect.each<[boolean, string]>([
       press(notifier.notices[0]!);
       expect([...steps, ...ran]).toEqual([expected]);
       expect(notifier.notices).toHaveLength(fromAccount ? 2 : 1);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "asks for the group of the unsent change, first and from the button of the answer",
+  () =>
+    Effect.gen(function* () {
+      const groups: (number | null | undefined)[] = [];
+      const { events, notifier } = yield* seam({
+        online: {
+          ...ONLINE,
+          askAccess: (answered, asked) =>
+            Effect.andThen(
+              Effect.sync(() => groups.push(asked?.groupID)),
+              answered({
+                kind: "known",
+                access: {
+                  userID: 42,
+                  library: { access: "edit", notes: true },
+                  groups: {},
+                },
+              }),
+            ),
+          view: Effect.succeed({
+            status: {
+              kind: "running",
+              fromAccount: true,
+              sync: {} as WebSyncStatus,
+              account: "ada",
+              serverSchemaVersion: null,
+            },
+          }),
+        },
+      });
+      events.writeConflicts.emit({
+        annotationKey: `${ANNOTATION}g7`,
+        attachmentKey: `${ATTACHMENT}g7`,
+        unsent: { ...REFUSED, refusal: { kind: "group-lost" } },
+      });
+      press(notifier.notices[0]!);
+      press(notifier.notices[1]!);
+      expect(groups).toEqual([7, 7]);
     }).pipe(Effect.scoped),
 );
 

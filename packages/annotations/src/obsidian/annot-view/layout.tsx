@@ -306,8 +306,11 @@ export class AnnotationsLayout extends Component {
           selectedTags: toggledTags(this.store.getState().selectedTags, tag),
         }),
       refresh: () => this.refresh(),
-      onAllowEditing: () =>
-        deps.registry.set(editingCapabilityCommand, { kind: "allow" }),
+      onAllowEditing: (annot) =>
+        deps.registry.set(editingCapabilityCommand, {
+          kind: "allow",
+          key: annot?.key,
+        }),
       onSelectAnnotation: (annot, gesture, place) =>
         this.#clickFromView({ kind: gesture, key: annot.key, place }),
       onClearSelection: () => void this.#clearFromView(),
