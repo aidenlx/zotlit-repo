@@ -959,7 +959,7 @@ Byte-for-byte copy of the database files into a temporary directory. Same freshn
 _Avoid_: regular copy, normal copy
 
 **Immutable Source** _(Read Mode)_:
-Opens `zotero.sqlite` in place with SQLite's immutable flag. Skips locking and reads committed data only — recent edits not yet written to the main file are invisible until Zotero checkpoints. The fallback when cloning is unavailable; default on Windows and Linux.
+Creates a snapshot of the main database file alone in a temporary directory, as a clone or else as a full copy, and opens the snapshot with SQLite's immutable flag. Leaves out the write-ahead log, so recent edits not yet written to the main file are invisible until Zotero checkpoints. Auto falls back to this mode when cloning is unavailable, as on Windows and on a Linux filesystem that cannot clone.
 _Avoid_: direct read, read-only mode (all modes are read-only)
 
 **Library Source**:
