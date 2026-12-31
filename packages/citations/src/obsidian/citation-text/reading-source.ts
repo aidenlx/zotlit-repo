@@ -12,8 +12,7 @@ function literalEscapes(source: string, escapes: NoteScanRecord["escapes"]) {
     cursor = at + length;
   }
   text += source.slice(cursor);
-  if (offsets.size === 0) return;
-  return (part: string) => {
+  function lookup(part: string) {
     if (!part) return;
     const start = text.indexOf(part);
     if (start < 0) return;
@@ -29,7 +28,8 @@ function literalEscapes(source: string, escapes: NoteScanRecord["escapes"]) {
         if (offsets.has(next + i) !== escaped.has(i)) return;
     }
     return escaped;
-  };
+  }
+  return { decoded: text, lookup: offsets.size > 0 ? lookup : undefined };
 }
 
 export function readingSource(
@@ -41,9 +41,11 @@ export function readingSource(
   for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1))
     lines.push(at + 1);
   const ordered = groups.toSorted((a, b) => a.start - b.start);
+  const literals = literalEscapes(text, escapes);
   return {
     text,
-    escapes: literalEscapes(text, escapes),
+    decoded: literals?.decoded ?? text,
+    escapes: literals?.lookup,
     range(start: number, end: number) {
       return {
         from: lines[start] ?? text.length,

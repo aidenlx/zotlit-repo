@@ -65,9 +65,14 @@ import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { readReferenceSources } from "#obsidian/citation-index/sources.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
+import { readingSource } from "#obsidian/citation-text/reading-source.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
-import { scanElement, scanNote } from "#worker/citation-index/scan-note.ts";
+import {
+  scanElement,
+  scanForRendering,
+  scanNote,
+} from "#worker/citation-index/scan-note.ts";
 
 interface ReadingFakes {
   workspace: MemoryWorkspace;
@@ -154,9 +159,13 @@ const makeHarness = Effect.fnUntraced(function* ({
   frontmatter = {},
   ambiguousKeys = [],
   resolutionPending = false,
+  previous,
+  beforeRead = Effect.void,
   open = Effect.void,
 }: {
   body: string;
+  previous?: string | null;
+  beforeRead?: Effect.Effect<void>;
   open?: Effect.Effect<void>;
   cited?: Citation[];
   ambiguousKeys?: readonly string[];
@@ -232,7 +241,7 @@ const makeHarness = Effect.fnUntraced(function* ({
             Effect.tryPromise({
               try: async () => ({
                 source: body,
-                citations: scanNote(body).citations,
+                ...scanForRendering(body),
                 anchors: "",
                 set: {
                   occurrences,
@@ -299,10 +308,36 @@ const makeHarness = Effect.fnUntraced(function* ({
       .read("note.md")
       .pipe(cannotFail("The default citation formatting cannot fail"));
 
+  let available = previous === undefined;
+  const old = previous == null ? null : scanForRendering(previous);
+  const placement = old && readingSource(previous!, old.citations, old.escapes);
+  const delayed: CitationText["Service"] = {
+    ...text,
+    peek: (path) =>
+      Effect.map(text.peek(path), (held) => {
+        if (available) return held;
+        if (!held || !placement) return null;
+        return {
+          ...held,
+          status: "revalidating" as const,
+          value: { ...held.value, placement },
+        };
+      }),
+    read: (path) =>
+      Effect.gen(function* () {
+        yield* beforeRead;
+        const result = yield* text.read(path);
+        available = true;
+        return result;
+      }),
+  };
   const reading = yield* openReading({
     workspace,
     vault,
-    citationText: Layer.succeed(CitationText, text),
+    citationText: Layer.succeed(
+      CitationText,
+      previous === undefined ? text : delayed,
+    ),
     citationLookup: {
       observe: (changed) => citationLookup.observe(changed),
     },
@@ -413,6 +448,71 @@ function pendingRender() {
 }
 
 describe("CitekeyReading", () => {
+  const callout = String.raw`> [!note] T
+> about \$5 [@alpha, p. 101] to 6\$ @alpha [p. 102]
+> write \@alpha here`;
+  const calloutElement = () =>
+    section(
+      '<div class="callout"><div>T</div><p>about $5 [@alpha, p. 101] to 6$ @alpha [p. 102]</p><p>write @alpha here</p></div>',
+    );
+
+  for (const previous of [null, "> [!note] T\n> before [@alpha]"]) {
+    it.effect(
+      previous === null
+        ? "waits for escapes on first opening a callout"
+        : "waits for escapes in an edited callout",
+      () =>
+        Effect.gen(function* () {
+          const scan = Promise.withResolvers<void>();
+          const h = yield* makeHarness({
+            body: callout,
+            previous,
+            beforeRead: Effect.promise(() => scan.promise),
+          });
+          const el = calloutElement();
+          const pending = h.postProcessor(el, h.sectionCtx(null));
+          scan.resolve();
+          yield* Effect.promise(async () => {
+            await pending;
+          });
+          expect(h.renders.in(el)).toHaveLength(2);
+          expect(
+            el.querySelector(`p:last-child .${themeHook.citation}`),
+          ).toBeNull();
+        }),
+    );
+  }
+
+  it.effect("places an unchanged callout while the note is being scanned", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({
+        body: callout,
+        previous: `${callout}\n\nOld paragraph`,
+        beforeRead: Effect.never,
+      });
+      const el = calloutElement();
+      yield* h.process(el, h.sectionCtx(null));
+      expect(h.renders.in(el)).toHaveLength(2);
+    }),
+  );
+
+  it.effect("places a rebuilt citation even if refreshing the scan fails", () =>
+    Effect.gen(function* () {
+      const failed = vi.fn(() => {
+        throw new Error("scan failed");
+      });
+      const h = yield* makeHarness({
+        body: "> Later [@alpha]",
+        previous: "> Before [@alpha]",
+        beforeRead: Effect.sync(failed),
+      });
+      const el = section("<p>Later [@alpha]</p>");
+      yield* h.process(el, h.sectionCtx(null));
+      expect(failed).toHaveBeenCalledOnce();
+      expect(h.renders.in(el)).toHaveLength(1);
+    }),
+  );
+
   it.effect("formats a section before Obsidian attaches it", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ body: "Later [@alpha]" });

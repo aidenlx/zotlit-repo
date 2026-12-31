@@ -463,12 +463,39 @@ export const layerCitekeyReading = Layer.effectDiscard(
         source && range && exact ? plainSection(el, range, exact) : undefined;
       if (direct) return place(direct, current);
 
-      const section = renderedSection(el, source, record?.escapes);
+      let missing = false;
+      let visibleKey = false;
+      let escapes = record?.escapes;
+      if (source === undefined && (!record || current?.status !== "fresh")) {
+        escapes = (part) => {
+          if (part.includes("@")) visibleKey = true;
+          if (
+            !record ||
+            (!missing &&
+              /[!-/:-@[-`{-~]/.test(part) &&
+              !record.decoded.includes(part))
+          )
+            missing = true;
+          return record?.escapes?.(part);
+        };
+      }
+      const section = renderedSection(el, source, escapes);
       if (!section.input.markdown.includes("@")) return;
-      return parseElement(section.input).then((groups) => {
-        if (discarded || !active) return;
-        place(section.place(groups), run(citationText.peek(ctx.sourcePath)));
-      });
+      const parse = (target: typeof section) =>
+        parseElement(target.input).then((groups) => {
+          if (discarded || !active) return;
+          place(target.place(groups), run(citationText.peek(ctx.sourcePath)));
+        });
+      if (!missing || !visibleKey) return parse(section);
+      return bridge
+        .runPromise(citationText.read(ctx.sourcePath))
+        .catch(() => null)
+        .then((document) => {
+          if (discarded || !active) return;
+          const latest =
+            document ?? run(citationText.peek(ctx.sourcePath))?.value;
+          return parse(renderedSection(el, source, latest?.placement?.escapes));
+        });
     };
 
     host.registerMarkdownPostProcessor((el, ctx) => process(el, ctx));
