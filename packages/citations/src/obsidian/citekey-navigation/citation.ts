@@ -17,7 +17,7 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import type { CitationHoverIntent, HoverPreferences } from "./hover.ts";
-import { citationHoverIntent } from "./hover.ts";
+import { citationHoverIntent, hostHoverPreferences } from "./hover.ts";
 import type {
   CitationClickIntent,
   CitedWork,
@@ -247,9 +247,11 @@ export function hoverWikilinkCitation(
   element: HTMLElement,
   hover: CitationHover,
 ): void {
-  const preferences = hover.hoverPreferences();
-  if (preferences.action === "popover" && Option.isSome(hover.showPopover))
-    event.stopPropagation();
+  const preferences = hostHoverPreferences(
+    hover.hoverPreferences(),
+    hover.showPopover,
+  );
+  if (preferences.action === "popover") event.stopPropagation();
   const answer = hoverResult(event, element, { hover, preferences });
   if (answer === null || answer.intent.kind !== "popover") return;
   showCitationPopover(hover.showPopover, {
@@ -290,7 +292,10 @@ function hover(
   const surface = where.surface;
   const answer = hoverResult(event, element, {
     hover: navigation,
-    preferences: navigation.hoverPreferences(),
+    preferences: hostHoverPreferences(
+      navigation.hoverPreferences(),
+      navigation.showPopover,
+    ),
   });
   if (answer === null) return;
   const { intent, target } = answer;

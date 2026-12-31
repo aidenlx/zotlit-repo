@@ -230,7 +230,7 @@ it.effect(
 );
 
 it.effect(
-  "formats with Pandoc's default style and the chosen language when a synced vault names a Zotero style",
+  "formats with Pandoc's default style in the chosen language and offers no choice of a style when a synced vault names a Zotero style",
   () =>
     Effect.gen(function* () {
       const styles = yield* CitationStyles;
@@ -239,14 +239,8 @@ it.effect(
         locale: "zh-CN",
       });
       expect(style).toEqual({ kind: "default", locale: "zh-CN" });
+      expect(styles.choose).toEqual(Option.none());
     }).pipe(Effect.provide(layerOf(CitationStyles).pipe(Layer.provide(base)))),
-);
-
-it.effect("offers no choice of a citation style", () =>
-  Effect.gen(function* () {
-    const { choose } = yield* CitationStyles;
-    expect(choose).toEqual(Option.none());
-  }).pipe(Effect.provide(layerOf(CitationStyles).pipe(Layer.provide(base)))),
 );
 
 it("runs the features' handles and start-up hooks of the Mobile host on its started graph", async () => {

@@ -8,7 +8,6 @@ import {
   attachCitationNavigation,
   attachClosedCitationGestures,
   clickWikilinkCitation,
-  hoverWikilinkCitation,
 } from "./citation.ts";
 import type { HoverPreferences } from "./hover.ts";
 import { CITEKEY_HOVER_SOURCE, hoverPreferences } from "./hover.ts";
@@ -171,53 +170,6 @@ describe("attachCitationNavigation under Page preview", () => {
       sourcePath: "draft.md",
       source: CITEKEY_HOVER_SOURCE,
     });
-  });
-});
-
-describe("attachCitationNavigation on a host with no Citation Popover", () => {
-  it.each([
-    ["popover", 0],
-    ["page-preview", 1],
-  ] as const)(
-    "with the hover action %s, asks Page preview for %i notes",
-    (action, previews) => {
-      const { element, links, navigation } = citation(
-        [work("doe2024", "Doe (2024)")],
-        { surface: "reading" },
-        { ...hoverPreferences(defaults), action },
-      );
-      attachCitationNavigation(element, {
-        ...navigation,
-        showPopover: Option.none(),
-      });
-
-      element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-
-      expect(links).toHaveLength(previews);
-    },
-  );
-});
-
-describe("hoverWikilinkCitation", () => {
-  it.each([
-    ["stops the hover before Obsidian with a Citation Popover", true, 0],
-    ["leaves the hover to Obsidian with no Citation Popover", false, 1],
-  ] as const)("%s", (_case, hasPopover, reached) => {
-    const { element, navigation } = citation([work("doe2024", "Doe (2024)")]);
-    const container = document.createElement("div");
-    container.append(element);
-    const native: Event[] = [];
-    container.addEventListener("mouseover", (event) => native.push(event));
-    element.addEventListener("mouseover", (event) => {
-      hoverWikilinkCitation(event, element, {
-        ...navigation,
-        showPopover: hasPopover ? navigation.showPopover : Option.none(),
-      });
-    });
-
-    element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-
-    expect(native).toHaveLength(reached);
   });
 });
 

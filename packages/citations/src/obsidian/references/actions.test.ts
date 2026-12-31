@@ -6,20 +6,15 @@ import type {
 import type { CopiedBibliography } from "#obsidian/references/copied-bibliography.ts";
 import type { ReferenceEntry } from "#obsidian/references/entries.ts";
 import type { ReferencesCopyTarget } from "#obsidian/references/state.ts";
-import { Option } from "effect";
-import type { App } from "obsidian";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ClipboardRepresentation } from "@zotlit/plugin-kernel/clipboard.ts";
 
-import type {
-  CopyBibliographySnapshot,
-  ReferenceActionDeps,
-} from "./actions.ts";
-import { copyBibliography, createReferenceActions } from "./actions.ts";
+import type { CopyBibliographySnapshot } from "./actions.ts";
+import { copyBibliography } from "./actions.ts";
 
 import { ambiguousCandidates } from "#__fixtures__/citation-index/ambiguous-candidates.ts";
+import { referenceActions } from "#__fixtures__/reference-actions.ts";
 
 const offered: ReferencesCopyTarget = {
   path: "notes/tidal.md",
@@ -66,38 +61,6 @@ beforeEach(() => {
   );
 });
 
-function actionsWith(deps: Partial<ReferenceActionDeps> = {}) {
-  return createReferenceActions({
-    app: stubService<App>("App", {}),
-    getSourcePath: () => "notes/tidal.md",
-    openIndexedKey: () => undefined,
-    showInLibrary: () => undefined,
-    openLinkText: () => undefined,
-    nextOccurrence: () => 0,
-    revealOccurrence: () => undefined,
-    onChangeStyle: Option.none(),
-    getCopySnapshot,
-    writeClipboard,
-    reportCopy: () => undefined,
-    ...deps,
-  });
-}
-
-describe("onChangeStyle", () => {
-  it("is absent on a host with no choice of a style", () => {
-    expect(actionsWith().onChangeStyle).toEqual(Option.none());
-  });
-
-  it("takes the user to the choice of a style", () => {
-    const choose = vi.fn();
-    const { onChangeStyle } = actionsWith({
-      onChangeStyle: Option.some(choose),
-    });
-    Option.getOrThrow(onChangeStyle)();
-    expect(choose).toHaveBeenCalledOnce();
-  });
-});
-
 describe("onOpenNote", () => {
   const occurrence: CitationOccurrence = {
     kind: "citekey",
@@ -112,7 +75,7 @@ describe("onOpenNote", () => {
     const openIndexedKey = vi.fn();
     const openLinkText =
       vi.fn<(linkpath: string, sourcePath: string) => void>();
-    actionsWith({ openIndexedKey, openLinkText }).onOpenNote(entry);
+    referenceActions({ openIndexedKey, openLinkText }).onOpenNote(entry);
     return { openIndexedKey, openLinkText };
   }
 

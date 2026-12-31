@@ -176,14 +176,14 @@ function mobileTree(c: SettingTabContext): SettingDefinitionItem[] {
   );
 }
 
-it.each([
-  ["local server", "settings_advanced_local_server"],
-  ["citation export", "settings_citation_export"],
-])("shows the %s rows on desktop only", (_rows, group) => {
-  expect(outline(realTree(ctx())).map((id) => id.trim())).toContain(group);
-  expect(outline(mobileTree(ctx())).map((id) => id.trim())).not.toContain(
-    group,
-  );
+it("shows the groups of a desktop capability on desktop only", () => {
+  const groups = ["settings_citation_export", "settings_advanced_local_server"];
+  const shown = (tree: readonly SettingDefinitionItem[]) =>
+    outline(tree)
+      .map((id) => id.trim())
+      .filter((id) => groups.includes(id));
+  expect(shown(realTree(ctx()))).toEqual(groups);
+  expect(shown(mobileTree(ctx()))).toEqual([]);
 });
 
 const TAB_ID = "zotlit";

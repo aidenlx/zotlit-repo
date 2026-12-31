@@ -81,6 +81,7 @@ import {
   attachClosedCitationGestures,
   citationClickIntent,
   citationHoverIntent,
+  hostHoverPreferences,
   hoverGesture,
   isInnerLinkEvent,
   markCitationClick,
@@ -415,7 +416,10 @@ export function citekeyEditorExtension(
         const editorMode = editorModeOf(view);
         const intent = citationHoverIntent(
           hoverGesture(event, { surface: "editor", editorMode }),
-          handlers.hoverPreferences(),
+          hostHoverPreferences(
+            handlers.hoverPreferences(),
+            handlers.showPopover,
+          ),
           [citekey],
         );
         if (intent.kind === "nothing") {

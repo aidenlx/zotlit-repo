@@ -587,7 +587,6 @@ class CitationIndexStub {
 interface FixtureOptions {
   graph?: Layer.Layer<GraphBuilt>;
   presentation?: boolean;
-  popover?: boolean;
   labelDatabase?: boolean;
   labelLibraryScope?: number[];
   graphEnabled?: boolean;
@@ -793,12 +792,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
           }),
           Layer.mock(CitekeyEditor, { openCitekey, openIndexedKey }),
           Layer.mock(ShowInLibrary, { show: showInLibrary }),
-          Layer.succeed(
-            CitationPopover,
-            (options.popover ?? true)
-              ? Option.some(citationPopover)
-              : Option.none(),
-          ),
+          Layer.succeed(CitationPopover, Option.some(citationPopover)),
           settings.layer,
         ),
       ),
@@ -1264,33 +1258,6 @@ describe("GraphCitations hovers", () => {
           ),
         ).toBe(anchor);
         expect(engine.nativeHovers).toEqual([]);
-      }),
-  );
-
-  it.effect(
-    "leaves the hover to Obsidian and shows no popover row on a host with no Citation Popover",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* makePresentationFixture({ popover: false });
-        const engine = fixture.addLeaf("graph");
-        yield* fixture.layoutReady;
-        const nodeId = citedWorkNodeId("typo2024");
-
-        engine.renderer.onNodeHover(
-          new MouseEvent("mouseover"),
-          nodeId,
-          "unresolved",
-        );
-
-        expect(engine.nativeHovers).toEqual([[nodeId, "unresolved"]]);
-        expect(
-          Object.keys(engine.displayOptions.optionListeners).filter((key) =>
-            key.startsWith("zotlit-"),
-          ),
-        ).toEqual([
-          "zotlit-color-citation-links",
-          "zotlit-author-title-labels",
-        ]);
       }),
   );
 
