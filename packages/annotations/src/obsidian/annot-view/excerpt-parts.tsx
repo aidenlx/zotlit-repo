@@ -16,7 +16,10 @@ import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { ExcerptImageOwnership } from "./excerpt-image-state.ts";
-import { excerptImageOwnership } from "./excerpt-image-state.ts";
+import {
+  excerptImageOwnership,
+  excerptPictureView,
+} from "./excerpt-image-state.ts";
 
 import { readerStatusCopy } from "#obsidian/reader-connection/status.ts";
 
@@ -110,7 +113,7 @@ export function ExcerptPicture({
 }) {
   const display = useSyncExternalStore(demand.subscribe, demand.snapshot);
   const owned = useRef<ExcerptImageOwnership | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
+  const [shown, setShown] = useState<ExcerptImageOwnership | null>(null);
   const [undecodable, setUndecodable] = useState<ExcerptImage | null>(null);
   useEffect(() => {
     const next = excerptImageOwnership({
@@ -126,7 +129,7 @@ export function ExcerptPicture({
     });
     owned.current = next.owned;
     for (const stale of next.release) URL.revokeObjectURL(stale);
-    setUrl(next.owned?.url ?? null);
+    setShown(next.owned);
   }, [display, identity]);
   useEffect(
     () => () => {
@@ -136,11 +139,12 @@ export function ExcerptPicture({
     },
     [],
   );
-  if (url === null && display.status === "reading")
+  const view = excerptPictureView({ owned: shown, display, undecodable });
+  if (view.kind === "reading")
     return <span aria-busy="true">{m.annot_view_image_loading()}</span>;
   const action =
-    url === null && display.missingReader
-      ? readerStatusCopy(display.missingReader).action
+    view.kind === "unavailable" && view.missingReader
+      ? readerStatusCopy(view.missingReader).action
       : null;
   if (action)
     return (
@@ -157,7 +161,7 @@ export function ExcerptPicture({
         </button>
       </span>
     );
-  if (url === null || undecodable === display.image)
+  if (view.kind === "unavailable")
     return <span>{m.annot_view_image_unavailable()}</span>;
   return (
     <img
@@ -165,7 +169,7 @@ export function ExcerptPicture({
         "zt:h-[var(--zt-excerpt-image-height,auto)] zt:w-[var(--zt-excerpt-image-width,auto)] zt:max-w-full",
         className,
       )}
-      src={url}
+      src={view.owned.url}
       onError={() => {
         setUndecodable(display.image);
       }}
