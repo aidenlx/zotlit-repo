@@ -160,7 +160,9 @@ The first part that uses Base UI adds the package.
 - The chrome has four surfaces, in this order from back to front: **desk**
   (the ground behind the pages), **paper**, **bar** (the rail and the bottom
   bar) and **pop** (what opens over them). The classes are `zpr:bg-desk`,
-  `zpr:bg-paper`, `zpr:bg-bar` and `zpr:bg-pop`.
+  `zpr:bg-paper`, `zpr:bg-bar` and `zpr:bg-pop`. What stands in place of the
+  pages, such as the password prompt or the error of a document, takes the
+  paper.
 - Each surface has one source, a background variable of the theme, so a
   tinted theme keeps its tint. A light theme shows the source as it is. A dark
   theme shows it one step darker or lighter, so that each surface is lighter
@@ -174,9 +176,10 @@ The first part that uses Base UI adds the package.
   label.
 - What is measured: each informative text of the chrome on each of the four
   surfaces, in the default theme, light and dark. Normal and muted text have a
-  contrast of at least 4.5:1 on all four. The error text (`--text-error`) has
-  it on the desk, the paper and the bar of the dark theme. It has 4.3:1 on the
-  pop, and 4.2:1 in the light theme, where the surface is the theme's own.
+  contrast of at least 4.5:1 on all four. The error text (`--text-error`)
+  stands on the paper and on the bar. In the dark theme it has 4.8:1 and
+  4.6:1 there, but 4.3:1 on the pop, so do not put it on the pop. In the light
+  theme it has 4.2:1, on the theme's own white.
 - A theme can break this: its text can be below 4.5:1 on its own background,
   and the steps of light take a little more. The reader keeps the theme's
   color.

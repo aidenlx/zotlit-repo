@@ -16,6 +16,7 @@ display menu of the reader toolbar and in **More options** of the reader view.
 | --- | --- |
 | In a new vault, before you use **Adapt to theme**, open the PDF in the dark theme. | The page is dark, and **Adapt to theme** has a check mark. The ground behind the page is darker than the page, and the toolbar and the sidebar are lighter than it. |
 | Change to the light theme, still before you use **Adapt to theme**. | The page turns white at once, and the check mark goes away. |
+| Before you use **Adapt to theme**, move the PDF to a new window, then change the theme there and back. | The page in the new window follows each change at once. |
 | In the light theme, with **Adapt to theme** off, look at the page. | The page is white. The rectangle is dark blue, the "H" is black and the picture is red. |
 | In the light theme, turn **Adapt to theme** on. | The page takes the background colour of the theme. With the default light theme it stays white, and no colour on the page changes. The menu entry shows a check mark. |
 | Change to the dark theme while **Adapt to theme** is on. | The page changes without a reload. It takes the dark background colour of the theme. The "H" turns white and the rectangle turns light blue. The picture stays the same red. The text field shows light text on a dark field. |
@@ -29,11 +30,12 @@ display menu of the reader toolbar and in **More options** of the reader view.
 The desktop check, `pnpm e2e --project=desktop src/reader.e2e.ts -t E-13`,
 covers the theme before the first choice, the option off and on, the
 option kept off in the dark theme after a reload, the change to the dark theme and back, the
-background tab, and the option kept for the next reader, on `chrome.pdf` in
-ZotLit Reader alone. The colours in the table stay manual.
+background tab, the option kept for the next reader, and each change of the
+theme and of a CSS snippet in the main window and in a pop-out window, on
+`chrome.pdf` in ZotLit Reader alone. The colours in the table stay manual.
 `persist.test.ts` in `packages/pdf-reader/src/core/persist/` checks that the
 option is kept after a reopen, and `settings.test.ts` that a choice holds in
-both themes. The snippet row stays manual.
+both themes. The sepia of the snippet row stays manual.
 
 ## Embed
 

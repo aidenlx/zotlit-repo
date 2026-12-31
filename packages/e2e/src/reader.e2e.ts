@@ -3178,6 +3178,105 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       expect(await openInDark(false)).toEqual(off);
     });
 
+    it.each(["main", "pop-out"] as const)(
+      "follows each change of the theme and of a CSS snippet in the %s window until the user chooses (E-13)",
+      async (host) => {
+        const followed = await obRun(
+          vaultId,
+          async ({ app, page }, { path, host }) => {
+            await using cleanup = new AsyncDisposableStack();
+            const key = `${page.reader.viewType}:themed`;
+            const stored = app.loadLocalStorage(key);
+            cleanup.defer(() => app.saveLocalStorage(key, stored ?? null));
+            app.saveLocalStorage(key, null);
+            const theme = app.vault.getConfig("theme");
+            cleanup.defer(() => app.changeTheme(theme));
+            app.changeTheme("obsidian");
+            const { adapter } = app.vault;
+            const snippet = "white-paper";
+            const snippetPath = app.customCss.getSnippetPath(snippet);
+            const folder = app.customCss.getSnippetsFolder();
+            if (!(await adapter.exists(folder))) {
+              cleanup.defer(() => adapter.rmdir(folder, true));
+              await adapter.mkdir(folder);
+            }
+            cleanup.defer(async () => {
+              app.customCss.setCssEnabledStatus(snippet, false);
+              await adapter.remove(snippetPath);
+              await app.customCss.readSnippets();
+            });
+            await adapter.write(
+              snippetPath,
+              "body { --pdf-page-background: #fff; }",
+            );
+            await app.customCss.readSnippets();
+
+            const file = app.vault.getFileByPath(path)!;
+            const view = await page.reader.openNew(cleanup, file, {
+              pane: "tab",
+            });
+            const reader = await page.until("the reader", () => view.reader);
+            await reader.whenReady();
+            await reader.settled();
+            if (host === "pop-out") {
+              app.workspace.moveLeafToPopout(view.leaf);
+              await page.until(
+                "the reader in a pop-out window",
+                () => reader.root.win !== window,
+              );
+              await reader.whenReady();
+            }
+            let changes = 0;
+            const ref = app.workspace.on("css-change", () => changes++);
+            cleanup.defer(() => app.workspace.offref(ref));
+            const after = async (what: string, change: () => void) => {
+              changes = 0;
+              change();
+              await page.until(what, () => changes > 0);
+              await reader.settled();
+              const canvas = await page.until(
+                "page 1",
+                () =>
+                  reader.pageAt(0)?.rendered &&
+                  reader.root.querySelector<HTMLCanvasElement>(".page canvas"),
+              );
+              const [red = 0] = canvas
+                .getContext("2d")!
+                .getImageData(3, 3, 1, 1).data;
+              return {
+                themed: reader.state.get().themed,
+                page: red < 128 ? "dark" : "light",
+              };
+            };
+            const setSnippet = (on: boolean) => () =>
+              app.customCss.setCssEnabledStatus(snippet, on);
+            const toLight = () => app.changeTheme("moonstone");
+            const toDark = () => app.changeTheme("obsidian");
+            return {
+              light: await after("the light theme", toLight),
+              dark: await after("the dark theme", toDark),
+              lightAgain: await after("the light theme", toLight),
+              darkAgain: await after("the dark theme", toDark),
+              snippetOn: await after("the snippet", setSnippet(true)),
+              snippetOff: await after("no snippet", setSnippet(false)),
+            };
+          },
+          { path: CHROME_PDF, host },
+          { timeoutMs: 30_000 },
+        );
+        const light = { themed: false, page: "light" };
+        const dark = { themed: true, page: "dark" };
+        expect(followed).toEqual({
+          light,
+          dark,
+          lightAgain: light,
+          darkAgain: dark,
+          snippetOn: light,
+          snippetOff: dark,
+        });
+      },
+    );
+
     it("asks for the password of a locked PDF and opens it with that password (E-14)", async () => {
       const unlocked = await obRun(
         vaultId,

@@ -147,7 +147,10 @@ export function obsidianHost(
     report: layer.report,
     log: layer.log,
     watchTheme: (onChange) => {
-      const ref = app.workspace.on("css-change", onChange);
+      // Obsidian (app.js 1.16.2) copies the body classes, the CSS variables of the body and the style elements to a pop-out window in a MutationObserver of the main window, which runs right after `css-change`.
+      const ref = app.workspace.on("css-change", () =>
+        queueMicrotask(onChange),
+      );
       return () => app.workspace.offref(ref);
     },
     ownTextSelection: platform.isMobile,

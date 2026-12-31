@@ -41,6 +41,12 @@ export type PageApp = Omit<App, "loadLocalStorage"> & {
     };
   };
   changeTheme(theme: "obsidian" | "moonstone" | "system"): void;
+  customCss: {
+    getSnippetsFolder(): string;
+    getSnippetPath(name: string): string;
+    readSnippets(): Promise<void>;
+    setCssEnabledStatus(name: string, enabled: boolean): void;
+  };
   viewRegistry: {
     viewByType: Record<string, unknown>;
     typeByExtension: Record<string, string>;
