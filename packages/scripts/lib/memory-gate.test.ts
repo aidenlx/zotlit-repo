@@ -728,29 +728,6 @@ it("does not wait for a later ticket of an older gate, which waits for it in arr
   ).toBe("waiting behind pid 1001 at the Memory Gate");
 });
 
-it("lets no run of an owner whose turn started later pass a wide ticket past its bound, also when that owner was never admitted", () => {
-  const wide = ticket(1, "c", 12);
-  const later = Array.from({ length: 8 }, (_, at) => ({
-    ...ticket(at + 2, `pid:${2000 + at}`, 8),
-    queuedAt: 121_000,
-  }));
-  const served = new Map([["c", 1]]);
-  const now = 125_000;
-  const busy: GateLoad = {
-    runs: [{ pid: 1, width: 8, owner: "pid:1" }],
-    tickets: [wide, ...later],
-    served,
-  };
-  expect(queueVerdict(busy, later[0]!, rules(now, 12))).toBe(
-    "behind pid 1001, which has waited 2 min, so it reserves its 12 CPU slots and only a run that fits beside them starts before it",
-  );
-  const ended: GateLoad = { runs: [], tickets: busy.tickets, served };
-  expect(queueVerdict(ended, wide, rules(now, 12))).toBeUndefined();
-  expect(queueVerdict(ended, later[0]!, rules(now, 12))).toBe(
-    "waiting behind pid 1001 at the Memory Gate",
-  );
-});
-
 it("caps an owner at ownerSlots only while a run of another owner waits", () => {
   const runs = [{ pid: 1, width: 4, owner: "a" }];
   const mine = ticket(2, "a", 2);

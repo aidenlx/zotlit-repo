@@ -743,12 +743,16 @@ it.effect(
 );
 
 it.effect(
-  "reads a ticket without an owner, from an older gate, in arrival order, so a run that arrived first does not wait for it",
+  "reads a ticket without an owner, from an older gate, in arrival order, so a run that arrived first does not wait for it, also when its owner was admitted after that ticket arrived",
   () =>
     Effect.gen(function* () {
       pressure(1);
       slots(12);
       recordAdmittedRun(dir, process.ppid, { width: 4, owner: OWNER });
+      writeFileSync(
+        join(dir, "memory-admitted.json"),
+        JSON.stringify({ [OWNER]: 10 }),
+      );
       mkdirSync(join(dir, "memory-queue"), { recursive: true });
       writeFileSync(join(dir, "memory-queue.seq"), "30");
       writeFileSync(

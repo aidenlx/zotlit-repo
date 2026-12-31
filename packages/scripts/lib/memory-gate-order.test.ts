@@ -237,7 +237,7 @@ function simulate(scenario: Scenario, random?: () => number): Outcome {
         .filter((at) => at > now),
     ];
     if (events.length === 0) break;
-    now = Math.min(...events);
+    now = Math.max(now, Math.min(...events));
     if (now > horizon) {
       problems.push(
         `P0: ${waiting.map((each) => each.name).join(", ")} had not started at ${modelSeconds(now)} s`,
