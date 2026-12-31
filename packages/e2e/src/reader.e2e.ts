@@ -1335,7 +1335,13 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         vaultId,
         async ({ app, page }, { path }) => {
           await using cleanup = new AsyncDisposableStack();
-          const stored = ["positions", "sidebar", "find-options", "themed"].map(
+          const stored = [
+            "positions",
+            "sidebar",
+            "find-options",
+            "themed",
+            "page-labels",
+          ].map(
             (key) =>
               [
                 key,
@@ -1354,6 +1360,16 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               page.reader.viewType,
             ))
               leaf.detach();
+          });
+          const paneWidth = () =>
+            document.querySelector<HTMLElement>(".workspace-split.mod-root")!
+              .offsetWidth;
+          const widthBefore = paneWidth();
+          cleanup.defer(async () => {
+            await page.until(
+              "the panes at their width again",
+              () => paneWidth() === widthBefore,
+            );
           });
           for (const side of [
             app.workspace.leftSplit,
