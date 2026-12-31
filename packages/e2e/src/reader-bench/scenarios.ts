@@ -31,7 +31,7 @@ export interface Ground {
   readonly stage: Stage;
   readonly cell: Cell;
   readonly hz: number;
-  /** Waits until the device is as fast as at the start. */
+  /** Waits up to a limit until the device is as fast as at the start. */
   cool(): Promise<void>;
 }
 

@@ -1,11 +1,11 @@
 import type { Metric } from "./metrics.ts";
 import { METRICS } from "./metrics.ts";
 import type { Side } from "./plan.ts";
+import { VISITS_OF_A_BUILD } from "./plan.ts";
 import { median, percentile } from "./recording.ts";
 import type { Bounds, Visit } from "./verdict.ts";
 import { marginOf, samplesOf, valueOf, worseBy } from "./verdict.ts";
 
-/** One build on both sides. */
 export interface StoredRun {
   readonly measured: string;
   readonly visits: readonly Pick<Visit, "side" | "samples">[];
@@ -38,9 +38,6 @@ export interface Floor {
 
 const RESAMPLES = 10_000;
 const BAND_SHARE = 0.999;
-/** A run visits each build two times. */
-const SIDE_VISITS = 2;
-/** A metric is blind when it takes a loss of more than this share of its value to fail a build. */
 export const BLIND_SHARE = 0.5;
 
 function* randomNumbers(): Generator<number, never> {
@@ -50,7 +47,6 @@ function* randomNumbers(): Generator<number, never> {
   }
 }
 
-/** Two sets of `size` samples of one build differ by less than this. */
 export function noiseBand(
   metric: string,
   samples: readonly number[],
@@ -93,7 +89,7 @@ export function boundsOf({
       const band = noiseBand(
         metric,
         samples,
-        Math.round(SIDE_VISITS * visitSize),
+        Math.round(VISITS_OF_A_BUILD * visitSize),
       );
       const seen = runs.flatMap(
         (run) => valueOf(metric, samplesOf(run.visits, metric)) ?? [],
@@ -118,7 +114,6 @@ function isBlind(spec: Metric, value: number, loss: number): boolean {
   return loss > (value < spec.floor ? spec.floor : BLIND_SHARE * value);
 }
 
-/** The smallest loss that fails a new build, from each stored run of trunk against itself. */
 export function floorsOf(cell: StoredCell): Floor[] {
   return Object.entries(boundsOf(cell)).flatMap(([metric, bounds]) => {
     const losses = cell.runs.flatMap(({ visits }) => {

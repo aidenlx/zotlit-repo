@@ -94,7 +94,8 @@ const ORDERS = [
   ["base", "new"],
   ["new", "base"],
 ] as const satisfies readonly (readonly Side[])[];
-const VISITS = 2;
+export const VISITS_OF_A_BUILD = ORDERS.length;
+const VISITS = ORDERS[0].length;
 const HOLD_SECONDS = 570;
 const VISIT_START_SECONDS = 30;
 export const COOL_SECONDS = 60;

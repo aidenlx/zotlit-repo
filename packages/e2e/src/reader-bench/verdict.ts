@@ -1,7 +1,7 @@
 import type { Metric } from "./metrics.ts";
 import { METRICS } from "./metrics.ts";
 import type { Side } from "./plan.ts";
-import { startsCool } from "./plan.ts";
+import { startsCool, VISITS_OF_A_BUILD } from "./plan.ts";
 import type { Samples } from "./recording.ts";
 import { median } from "./recording.ts";
 
@@ -20,7 +20,6 @@ export interface CellResult {
   readonly visits: readonly Visit[];
 }
 
-/** What the stored runs of trunk say about a metric. */
 export interface Bounds {
   readonly value: number;
   /** The noise between two visits of a build and two others: for "worse", and for the control. */
@@ -51,7 +50,7 @@ export interface JudgedCell {
 const HEAT_LIMITS = { warm: 1.25, rested: 1.1 };
 const LOST_LIMIT = 1 / 3;
 /** The control compares one visit with one, "worse" two with two. */
-const CONTROL_SHARE = Math.SQRT2;
+const CONTROL_SHARE = Math.sqrt(VISITS_OF_A_BUILD);
 
 export const samplesOf = (
   visits: readonly Pick<Visit, "side" | "samples">[],
@@ -92,7 +91,6 @@ const marginsOf = (
   budget: budgetBand - worseBy(METRICS[metric]!, fresh, budget),
 });
 
-/** What the new build can still lose before it fails. */
 export function marginOf(
   metric: string,
   values: Record<Side, number>,
