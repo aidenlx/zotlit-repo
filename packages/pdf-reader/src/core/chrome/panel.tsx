@@ -12,6 +12,7 @@ import { render } from "preact";
 import { IconButton } from "./native/icon-button.tsx";
 import { GAP, withinPane } from "./panel-place.ts";
 import { ChromeProvider } from "./provider.tsx";
+import { watchMove } from "./watch-move.ts";
 
 import { useChrome } from "#/core/chrome/model.ts";
 
@@ -124,19 +125,26 @@ export function openPopover(
     onCloseRequest: askShell(model),
     onHidden: () => lifetime.dispose(),
   });
-  const moves = new ownerDocument.defaultView!.ResizeObserver(() => {
+  let stood = pane.getBoundingClientRect();
+  const watch = lifetime.use(
+    watchMove(owner, () => {
+      const { left, top } = pane.getBoundingClientRect();
+      if (Math.hypot(left - stood.left, top - stood.top) >= 1) {
+        closePanel(model);
+        return;
+      }
+      popover.reposition();
+      watch.again();
+    }),
+  );
+  const sizes = new ownerDocument.defaultView!.ResizeObserver(() => {
+    stood = pane.getBoundingClientRect();
     keepInPane();
     popover.reposition();
+    watch.again();
   });
-  moves.observe(pane);
-  lifetime.defer(() => moves.disconnect());
-  const onScroll = ({ target }: Event) => {
-    if ((target as Node).contains(owner)) popover.reposition();
-  };
-  ownerDocument.addEventListener("scroll", onScroll, true);
-  lifetime.defer(() =>
-    ownerDocument.removeEventListener("scroll", onScroll, true),
-  );
+  sizes.observe(pane);
+  lifetime.defer(() => sizes.disconnect());
   return { [Symbol.dispose]: () => popover.hide() };
 }
 
