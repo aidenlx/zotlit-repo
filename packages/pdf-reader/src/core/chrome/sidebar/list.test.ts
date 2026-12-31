@@ -33,8 +33,8 @@ it.skipIf(!testElectron)(
   async () => {
     const { wide } = await trial();
     expect(wide.opened.at).toBe("docked");
-    expect(wide.narrower).toBe(true);
-    expect(wide.lineMoved).toBeLessThan(3);
+    expect(wide.paperNarrower).toBe(true);
+    expect(wide.lineMovedPoints).toBeLessThan(3);
     expect(wide.tabByArrow).toBe("outline");
     expect(wide.rows).toEqual(ROWS);
     expect(wide.folded).toEqual(["Introduction", "Methods", "Résultats"]);
@@ -70,7 +70,7 @@ it.skipIf(!testElectron)(
     expect(pages.paintedAtTheTop).not.toContain(7);
     expect(pages.paintedAtTheEnd).toContain(7);
     expect(pages.paintedAtTheEnd).not.toContain(0);
-    expect(new Set(pages.widthsOfTheFirst)).toEqual(new Set([0]));
+    expect(new Set(pages.topWidthsAtTheEnd)).toEqual(new Set([0]));
     expect(pages.heldPages).toContain(0);
     expect(pages.heldPages).not.toContain(7);
     expect(pages.drawnAtOnce).toBe(1);
@@ -115,7 +115,7 @@ it.skipIf(!testElectron)(
       unmounts: 0,
       forms: ["wide", "narrow"],
       places: ["docked", "floating", "docked", "sheet"],
-      whileWriting: "docked",
+      placeWhileWriting: "docked",
       text: "a note",
     });
   },

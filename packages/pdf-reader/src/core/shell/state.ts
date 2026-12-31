@@ -50,10 +50,9 @@ export interface ShellState {
 export const formOf = (size: Size): Form =>
   size === "tight" || size === "roomy" ? "wide" : size;
 
-/** What the person chose for the list earlier. */
 export type ListWish = Pick<ShellState, "pin" | "kept">;
 
-/** Give a wish to a size with no room for the list: the list opens when the first measure finds the room. */
+/** A wish belongs to a size with no room for the list: the first measure that finds the room opens it. */
 export const shellAt = (
   size: Size,
   { pin, kept }: ListWish = { pin: true, kept: false },

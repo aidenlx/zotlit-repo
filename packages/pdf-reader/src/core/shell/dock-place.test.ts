@@ -11,7 +11,7 @@ import {
 const width = firstListWidth(false);
 
 it.each<[ListPlace, number, number]>([
-  [null, 819, 820],
+  ["auto", 819, 820],
   ["beside", 639, 640],
   ["over", 639, 640],
 ])(
@@ -42,5 +42,5 @@ it("starts wider for a finger, which still leaves an upright iPad room for a pin
   const touch = firstListWidth(true);
   expect(touch).toBeGreaterThan(width);
   expect(fitsBeside(744, { width: touch, place: "beside" })).toBe(true);
-  expect(fitsBeside(744, { width: touch, place: null })).toBe(false);
+  expect(fitsBeside(744, { width: touch, place: "auto" })).toBe(false);
 });

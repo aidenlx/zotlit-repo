@@ -4,9 +4,8 @@ type TreeMove =
   | { readonly kind: "go"; readonly row: number }
   | { readonly kind: "fold" | "unfold" };
 
-/** The arrow keys of a tree. They move from row to row, and only Enter or a press goes to the place in the paper. */
 export function treeMove(
-  rows: readonly (Pick<ContentsRow, "open"> & { readonly level: number })[],
+  rows: readonly (Pick<ContentsRow, "fold"> & { readonly level: number })[],
   { at, key, rtl }: { at: number; key: string; rtl: boolean },
 ): TreeMove | null {
   const row = rows[at];
@@ -23,10 +22,10 @@ export function treeMove(
     case "End":
       return go(rows.length - 1);
     case rtl ? "ArrowLeft" : "ArrowRight":
-      if (row.open === null) return null;
-      return row.open ? go(at + 1) : { kind: "unfold" };
+      if (row.fold === "none") return null;
+      return row.fold === "open" ? go(at + 1) : { kind: "unfold" };
     case rtl ? "ArrowRight" : "ArrowLeft":
-      if (row.open) return { kind: "fold" };
+      if (row.fold === "open") return { kind: "fold" };
       return go(
         rows.findLastIndex((one, i) => i < at && one.level < row.level),
       );
@@ -35,7 +34,6 @@ export function treeMove(
   }
 }
 
-/** The arrow keys of a grid of `count` cells. */
 export function gridMove(
   count: number,
   {

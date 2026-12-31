@@ -18,6 +18,7 @@ import { landedAt, newReader, untilOnlyMarked } from "./reader-landing.ts";
 import * as walk from "./walk/walk.ts";
 
 const EXCERPT_PDF = "attachments/excerpt-acceptance/excerpt-rendering.pdf";
+const LIBRARY_READ_TIMEOUT_MS = 60_000;
 const READER_ONLY_PDF = "attachments/pdf-reader/chrome.pdf";
 const STORED = {
   key: "IANPDF25",
@@ -168,8 +169,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         role: "treeitem",
         textIncludes: "Rule 9: Message Trumps Beauty",
       };
-      // ZotLit can still read the PDFs of the library.
-      await walk.sees(run.vaultId, section, 60_000);
+      await walk.sees(run.vaultId, section, LIBRARY_READ_TIMEOUT_MS);
       await walk.click(run.vaultId, section);
       await obRunUntil(
         run.vaultId,

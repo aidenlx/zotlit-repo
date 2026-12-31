@@ -1,10 +1,6 @@
 import type { ItemView } from "obsidian";
 
-/**
- * Beside the arrows of Obsidian, which builds the header of a view once and
- * hides the arrows on an iPad with its native header. With no arrows there is
- * no place, and the reader draws its button over the paper.
- */
+/** Obsidian builds the header of a view once, so an element added there stays. */
 export function addListButtonPlace(view: ItemView): HTMLElement | undefined {
   const arrows = view.containerEl.querySelector(".view-header-nav-buttons");
   if (!arrows) return undefined;

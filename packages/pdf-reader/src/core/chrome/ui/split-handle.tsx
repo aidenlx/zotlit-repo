@@ -14,8 +14,7 @@ import {
 export function SidebarHandle(props: {
   readonly width: number;
   readonly docked: boolean;
-  /** `null`: the pull was taken back. */
-  readonly onPull: (width: number | null) => void;
+  readonly onWidthChange: (width: number | null) => void;
   readonly onResized: (width: number) => void;
 }): JSX.Element {
   const { host, actions } = useChrome();
@@ -40,7 +39,7 @@ export function SidebarHandle(props: {
           max: maxListWidth(pane.clientWidth, props.docked),
         };
       }}
-      onValueChange={props.onPull}
+      onValueChange={props.onWidthChange}
       onValueCommitted={props.onResized}
       onPull={(takeBack) => {
         stopEscapeRef.current?.();

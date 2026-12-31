@@ -129,7 +129,6 @@ export interface ReaderHost {
   popover(request: PopoverRequest): PopoverHandle;
   /** Only for a phone: on a computer Obsidian gives the sheet no height, also in a narrow pane. */
   sheet(request: SheetRequest): SheetHandle;
-  /** Asked when the person can first search in a list, and not with the first PDF. */
   findWords(): Promise<FindWords>;
   copy(text: string): Promise<void>;
   link(subpath: string, alias: string): string | null;

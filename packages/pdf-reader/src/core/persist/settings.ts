@@ -1,6 +1,7 @@
 import type { ReaderHost } from "#/core/host.ts";
 import type { BarPlace } from "#/core/shell/edge.ts";
 import type { ToolInHand } from "#/core/shell/removal.ts";
+import type { ShellState } from "#/core/shell/state.ts";
 import type { FindState, ReaderState } from "#/core/types.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -24,8 +25,8 @@ const Sidebar = Schema.Struct({
     Schema.TemplateLiteral([Schema.String, ":", Schema.String]),
   ]),
   width: Schema.Finite,
-  place: Schema.NullOr(Schema.Literals(["beside", "over"])),
-  open: Schema.Boolean,
+  place: Schema.Literals(["auto", "beside", "over"]),
+  kept: Schema.Boolean,
 });
 
 const FindOptions = Schema.Struct({
@@ -62,8 +63,8 @@ function read<A>(
   );
 }
 
-/** `open`: the person wants the list, also while the pane has no room for it. */
-type SidebarSettings = ReaderState["sidebar"];
+type SidebarSettings = Omit<ReaderState["sidebar"], "open"> &
+  Pick<ShellState, "kept">;
 
 export function readSidebar(host: StorageHost): SidebarSettings | null {
   const stored = read(host, SIDEBAR_KEY, Sidebar);
@@ -72,9 +73,9 @@ export function readSidebar(host: StorageHost): SidebarSettings | null {
 
 export function writeSidebar(
   host: StorageHost,
-  { panel, width, place, open }: SidebarSettings,
+  { panel, width, place, kept }: SidebarSettings,
 ): void {
-  host.storage.set(SIDEBAR_KEY, { panel, width, place, open });
+  host.storage.set(SIDEBAR_KEY, { panel, width, place, kept });
 }
 
 export function readFindOptions(host: ReaderHost): FindOptions | null {

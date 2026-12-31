@@ -43,8 +43,7 @@ export interface OutlineNode {
 }
 
 export interface ThumbnailPage {
-  /** The width of the page by its height. */
-  readonly ratio: number;
+  readonly aspectRatio: number;
   toBox(rect: PdfRect): PageBox;
 }
 
@@ -75,20 +74,17 @@ export interface ChromeActions extends SearchActions {
   goToDestination(dest: string | readonly unknown[]): void;
   openUrl(url: string): void;
   runAction(action: string): void;
-  /** Asks the document once for each outline. */
   placeSections(): void;
-  /** The items, and then what the reader and its extensions have for the entry. */
   showSectionMenu(
     node: OutlineNode | null,
     at: MouseEvent | HTMLElement,
-    items: readonly MenuItem[],
+    first: readonly MenuItem[],
   ): Promise<void>;
   renderThumbnail(
     pageIndex: number,
     canvas: HTMLCanvasElement,
     options: { readonly signal: AbortSignal; readonly theme: PageTheme },
   ): Promise<ThumbnailPage | null>;
-  /** While the list is open, asked before the shell for each Escape. `true`: it used the key. */
   onEscape(used: () => boolean): () => void;
   focusPaper(): void;
   submitPassword(password: Redacted.Redacted<string>): void;
@@ -111,7 +107,7 @@ export interface ChromeModel {
   readonly outline: Atom.Atom<ShownOutline>;
   readonly labels: Atom.Atom<readonly string[] | null>;
   readonly listRoom: Atom.Atom<ListRoom>;
-  readonly listFocus: Atom.Writable<boolean>;
+  readonly focusListOnDraw: Atom.Writable<boolean>;
   readonly contents: ContentsAtoms;
   readonly listButtonPlace: HTMLElement | undefined;
   readonly pageTheme: Atom.Atom<PageTheme>;

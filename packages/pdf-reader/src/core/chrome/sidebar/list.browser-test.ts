@@ -33,7 +33,6 @@ const OUTLINE = [
 ];
 
 interface Seen {
-  /** `null`: the list is closed. */
   readonly at: string | null;
   readonly focus: string | null;
 }
@@ -41,10 +40,8 @@ interface Seen {
 export interface ListReport {
   readonly wide: {
     readonly opened: Seen;
-    /** The paper gave its room to the list. */
-    readonly narrower: boolean;
-    /** How far the line under the eye moved, in points of the PDF. */
-    readonly lineMoved: number;
+    readonly paperNarrower: boolean;
+    readonly lineMovedPoints: number;
     readonly tabByArrow: string | null;
     readonly rows: readonly string[];
     readonly folded: readonly string[];
@@ -64,8 +61,7 @@ export interface ListReport {
     readonly count: number;
     readonly paintedAtTheTop: readonly number[];
     readonly paintedAtTheEnd: readonly number[];
-    /** Of the pictures that showed at the top, once the list is at its end. */
-    readonly widthsOfTheFirst: readonly number[];
+    readonly topWidthsAtTheEnd: readonly number[];
     /** The pages of which pdf.js holds the decoded content at the end. */
     readonly heldPages: readonly number[];
     readonly drawnAtOnce: number;
@@ -91,8 +87,7 @@ export interface ListReport {
     readonly unmounts: number;
     readonly forms: readonly string[];
     readonly places: readonly (string | null)[];
-    /** The list keeps its place while the person writes in the tab. */
-    readonly whileWriting: string | null;
+    readonly placeWhileWriting: string | null;
     readonly text: string;
   };
   readonly phone: {
@@ -168,7 +163,6 @@ function point(
   );
 }
 
-/** Of the page under a point at a third of the pane: the page and the place on it. */
 function lineUnderTheEye(reader: PdfReader): readonly [number, number] {
   const box = reader.container.getBoundingClientRect();
   const y = box.top + box.height * 0.35;
@@ -308,8 +302,8 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
   header.remove();
   return {
     opened,
-    narrower: beside < scale,
-    lineMoved:
+    paperNarrower: beside < scale,
+    lineMovedPoints:
       pageBefore === pageAfter ? Math.abs(lineAfter - lineBefore) : Infinity,
     tabByArrow: tab,
     rows,
@@ -328,8 +322,7 @@ async function wide(engine: PdfEngine): Promise<ListReport["wide"]> {
   };
 }
 
-/** How many drawings of small pages ran at the same time. */
-function countDrawings(pages: readonly PDFPageProxy[]): () => number {
+function mostDrawingsAtOnce(pages: readonly PDFPageProxy[]): () => number {
   let now = 0;
   let most = 0;
   for (const page of pages) {
@@ -353,7 +346,7 @@ async function pages(engine: PdfEngine): Promise<ListReport["pages"]> {
   const pdfPages = await Promise.all(
     Array.from({ length: proxy.numPages }, (_, at) => proxy.getPage(at + 1)),
   );
-  const drawnAtOnce = countDrawings(pdfPages);
+  const drawnAtOnce = mostDrawingsAtOnce(pdfPages);
   reader.set({
     sidebar: { open: true, panel: "thumbnails", width: 200, place: "beside" },
   });
@@ -378,7 +371,7 @@ async function pages(engine: PdfEngine): Promise<ListReport["pages"]> {
   const paintedAtTheTop = await settledAt(0);
   list.scrollTop = list.scrollHeight;
   const paintedAtTheEnd = await settledAt(canvases().length - 1);
-  const widthsOfTheFirst = paintedAtTheTop.map(
+  const topWidthsAtTheEnd = paintedAtTheTop.map(
     (index) => canvases()[index]!.width,
   );
   const heldPages = pdfPages.flatMap(({ _intentStates }, index) =>
@@ -401,7 +394,7 @@ async function pages(engine: PdfEngine): Promise<ListReport["pages"]> {
     count: canvases().length,
     paintedAtTheTop,
     paintedAtTheEnd,
-    widthsOfTheFirst,
+    topWidthsAtTheEnd,
     heldPages,
     drawnAtOnce: drawnAtOnce(),
     byKeys: { focus: pageNumber ?? null, pageIndex },
@@ -534,7 +527,7 @@ async function extension(engine: PdfEngine): Promise<ListReport["extension"]> {
   await frame();
   await frame();
   await frame();
-  const whileWriting = seen(reader).at;
+  const placeWhileWriting = seen(reader).at;
   field.blur();
   await until("the small form", () => seen(reader).at !== "docked");
   const browse = partsIn(reader.root, "browse")[0];
@@ -545,7 +538,7 @@ async function extension(engine: PdfEngine): Promise<ListReport["extension"]> {
     unmounts,
     forms,
     places,
-    whileWriting,
+    placeWhileWriting,
     text: reader.root.querySelector("textarea")!.value,
   };
 }

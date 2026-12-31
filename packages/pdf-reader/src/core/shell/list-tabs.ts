@@ -1,10 +1,8 @@
 import type { Contributed, Offer } from "#/core/extensions/contribution.ts";
 import type { SurfaceKind } from "#/core/types.ts";
 
-/** The tab of an extension is named by the extension and its own id. */
 export type ListPanel = "thumbnails" | "outline" | `${string}:${string}`;
 
-/** A hover preview and a still picture have no list. */
 export const hasListIn = (kind: SurfaceKind): boolean =>
   kind !== "hover" && kind !== "static";
 
@@ -26,7 +24,6 @@ export function listTabs(
   ];
 }
 
-/** The tab of an extension that is not there gives way to the first one, and comes back with its extension. */
 export const openTab = (
   tabs: readonly [ListTab, ...ListTab[]],
   panel: ListPanel,

@@ -27,7 +27,6 @@ function percent(value: number, total: number): string {
   return `${(100 * value) / total}%`;
 }
 
-/** In parts of the page, so that it holds at each scale. */
 export function boxIn(viewport: PageViewport, rect: PdfRect): PageBox {
   const [x1 = 0, y1 = 0] = viewport.convertToViewportPoint(
     rect[0],

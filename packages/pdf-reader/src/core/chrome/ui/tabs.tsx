@@ -5,7 +5,6 @@ import { useEffect, useRef } from "preact/hooks";
 
 import { Icon } from "#/core/chrome/controls.tsx";
 
-/** The open tab shows its name, and each other tab its icon. */
 export function IconTabs<T extends string>(props: {
   readonly tabs: readonly {
     readonly value: T;
@@ -14,7 +13,6 @@ export function IconTabs<T extends string>(props: {
   }[];
   readonly value: T;
   readonly onValueChange: (value: T) => void;
-  /** Gives the focus to the open tab once. */
   readonly takesFocus: boolean;
   readonly onFocusTaken: () => void;
 }): JSX.Element {

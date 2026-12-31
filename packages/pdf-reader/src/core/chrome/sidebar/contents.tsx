@@ -12,7 +12,7 @@ import {
   useState,
 } from "preact/hooks";
 
-import { keepInSight } from "./in-sight.ts";
+import { followInSight, keepInSight } from "./in-sight.ts";
 import type { ListAt } from "./list.tsx";
 
 import { pageText, useChrome } from "#/core/chrome/model.ts";
@@ -81,9 +81,7 @@ export function Contents(props: {
   }, [host]);
   useLayoutEffect(() => {
     const row = here === null ? null : rowElement(here);
-    // The row under the hand stays where it is.
-    if (row && list.current && !list.current.querySelector(":active"))
-      keepInSight(list.current, row);
+    if (row && list.current) followInSight(list.current, row);
   }, [here]);
   const searches = words !== "";
   useEffect(() => {
@@ -121,7 +119,7 @@ export function Contents(props: {
   };
   const go = (index: number) => {
     const { dest, url, action, items } = sections[index]!.node;
-    change({ asked: index });
+    change({ wentTo: index });
     setReached(index);
     if (url) actions.openUrl(url);
     else if (action) actions.runAction(action);
@@ -140,7 +138,7 @@ export function Contents(props: {
     else {
       const move = treeMove(
         rows.map((row) => ({
-          open: row.open,
+          fold: row.fold,
           level: sections[row.index]!.level,
         })),
         {
@@ -240,7 +238,7 @@ export function Contents(props: {
           />
         )}
         <div role="tree" aria-labelledby={nameId} onKeyDown={onKeyDown}>
-          {rows.map(({ index, open, hits }) => {
+          {rows.map(({ index, fold: folding, hits }) => {
             const { node, level } = sections[index]!;
             const place = places?.[index];
             return (
@@ -253,9 +251,9 @@ export function Contents(props: {
                 italic={node.italic}
                 hits={hits}
                 level={level}
-                open={open}
+                fold={folding}
                 current={index === here}
-                reached={index === reachable}
+                tabStop={index === reachable}
                 end={
                   place
                     ? pageText(pageLabels, showPageLabels, place.pageIndex)
@@ -263,9 +261,9 @@ export function Contents(props: {
                 }
                 onPress={() => go(index)}
                 onFold={
-                  open === null || searches
+                  folding === "none" || searches
                     ? undefined
-                    : () => fold(index, !open)
+                    : () => fold(index, folding === "folded")
                 }
                 onContextMenu={(event) => {
                   event.preventDefault();

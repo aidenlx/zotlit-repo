@@ -49,7 +49,7 @@ const initialKeptState: KeptState = {
   zoom: "page-width",
   scale: 1,
   spread: "none",
-  sidebar: { panel: "thumbnails", width: firstListWidth(false), place: null },
+  sidebar: { panel: "thumbnails", width: firstListWidth(false), place: "auto" },
   find: {
     query: "",
     caseSensitive: false,
@@ -81,12 +81,9 @@ export const nothingContributed: Contributed = {
   search: [],
 };
 
-/** What the pane has for the list. */
 export interface ListRoom {
-  /** Beside the paper, when the person pins the list. */
-  readonly beside: boolean;
-  /** The view header is in sight, and with it the button that opens the list. */
-  readonly header: boolean;
+  readonly fitsBeside: boolean;
+  readonly headerInSight: boolean;
 }
 
 export interface ReaderAtoms extends Disposable {
@@ -97,8 +94,7 @@ export interface ReaderAtoms extends Disposable {
   readonly outlineAtom: Atom.Atom<ShownOutline>;
   readonly labelsAtom: Atom.Writable<readonly string[] | null>;
   readonly listRoomAtom: Atom.Writable<ListRoom>;
-  /** The list takes the focus once it is drawn: the person asked for it with a key. */
-  readonly listFocusAtom: Atom.Writable<boolean>;
+  readonly focusListOnDrawAtom: Atom.Writable<boolean>;
   readonly contents: ContentsAtoms;
   readonly pageThemeAtom: Atom.Writable<PageTheme>;
   readonly passageAtom: Atom.Writable<PassageNotice | null>;
@@ -189,8 +185,11 @@ export function makeReaderAtoms(
   const outlineAtom = Atom.make((get) => shownOutline(get(outlineSourcesAtom)));
   const selectedAtom = Atom.make<TextSelectionState>(null);
   const labelsAtom = Atom.make<readonly string[] | null>(null);
-  const listRoomAtom = Atom.make<ListRoom>({ beside: false, header: true });
-  const listFocusAtom = Atom.make(false);
+  const listRoomAtom = Atom.make<ListRoom>({
+    fitsBeside: false,
+    headerInSight: true,
+  });
+  const focusListOnDrawAtom = Atom.make(false);
   const contents = makeContentsAtoms(outlineAtom);
   const pageThemeAtom = Atom.make<PageTheme>(plainPage);
   const passageAtom = Atom.make<PassageNotice | null>(null);
@@ -221,7 +220,7 @@ export function makeReaderAtoms(
     registry.mount(outlineAtom),
     registry.mount(labelsAtom),
     registry.mount(listRoomAtom),
-    registry.mount(listFocusAtom),
+    registry.mount(focusListOnDrawAtom),
     registry.mount(contents.places),
     registry.mount(contents.seen),
     registry.mount(contents.view),
@@ -267,7 +266,7 @@ export function makeReaderAtoms(
     outlineAtom,
     labelsAtom,
     listRoomAtom,
-    listFocusAtom,
+    focusListOnDrawAtom,
     contents,
     pageThemeAtom,
     passageAtom,

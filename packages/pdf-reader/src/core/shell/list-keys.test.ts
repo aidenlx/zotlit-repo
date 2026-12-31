@@ -3,11 +3,11 @@ import { expect, it } from "vitest";
 import { gridMove, treeMove } from "#/core/shell/list-keys.ts";
 
 const rows = [
-  { level: 0, open: null },
-  { level: 0, open: true },
-  { level: 1, open: false },
-  { level: 1, open: null },
-];
+  { level: 0, fold: "none" },
+  { level: 0, fold: "open" },
+  { level: 1, fold: "folded" },
+  { level: 1, fold: "none" },
+] as const;
 const tree = (at: number, key: string, rtl = false) =>
   treeMove(rows, { at, key, rtl });
 

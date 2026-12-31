@@ -93,7 +93,6 @@ interface Landing {
 }
 
 const SEARCHING_NOTICE_DELAY = "400 millis";
-/** From the upper edge of the pane, as a part of its height. */
 const READING_LINE = 0.35;
 
 interface ResolvedDestination {

@@ -24,7 +24,6 @@ import { SidebarHandle } from "#/core/chrome/ui/split-handle.tsx";
 import { IconTabs } from "#/core/chrome/ui/tabs.tsx";
 import { listTabs, openTab } from "#/core/shell/list-tabs.ts";
 
-/** `sheet` is over the lower part of the paper: in the pane, or in the window of a phone. */
 export type ListAt = "docked" | "floating" | "sheet";
 
 function useTabs() {
@@ -39,10 +38,10 @@ function useTabs() {
 
 function Pin({ docked }: { readonly docked: boolean }): JSX.Element {
   const { host, actions, listRoom } = useChrome();
-  const { beside } = useAtomValue(listRoom);
+  const { fitsBeside } = useAtomValue(listRoom);
   const label = docked
     ? "pdf_reader_unpin_sidebar"
-    : beside
+    : fitsBeside
       ? "pdf_reader_pin_sidebar"
       : "pdf_reader_widen_to_pin";
   return (
@@ -50,7 +49,7 @@ function Pin({ docked }: { readonly docked: boolean }): JSX.Element {
       icon={docked ? "lucide-pin-off" : "lucide-pin"}
       part="list-pin"
       label={host.t(label)}
-      disabled={!docked && !beside}
+      disabled={!docked && !fitsBeside}
       onClick={() =>
         actions.set({ sidebar: { place: docked ? "over" : "beside" } })
       }
@@ -59,7 +58,7 @@ function Pin({ docked }: { readonly docked: boolean }): JSX.Element {
 }
 
 function Head({ at }: { readonly at: ListAt }): JSX.Element {
-  const { host, actions, registry, listFocus } = useChrome();
+  const { host, actions, registry, focusListOnDraw } = useChrome();
   const { tabs, open, nameOf } = useTabs();
   return (
     <div
@@ -78,10 +77,10 @@ function Head({ at }: { readonly at: ListAt }): JSX.Element {
         }))}
         value={open.panel}
         onValueChange={(panel) => actions.set({ sidebar: { panel } })}
-        takesFocus={useAtomValue(listFocus)}
+        takesFocus={useAtomValue(focusListOnDraw)}
         onFocusTaken={useCallback(
-          () => registry.set(listFocus, false),
-          [listFocus, registry],
+          () => registry.set(focusListOnDraw, false),
+          [focusListOnDraw, registry],
         )}
       />
       {at !== "sheet" && <Pin docked={at === "docked"} />}
@@ -185,7 +184,7 @@ const LOOK: Record<ListAt, string> = {
     "zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-20 zpr:rounded-t-lg zpr:border-t zpr:shadow-md",
 };
 
-/** One element for each place in the pane, so that a change of place moves no content. */
+/** One element for all places, so that a change of place keeps the content mounted. */
 export function List(): JSX.Element {
   const { host, kind, shell, state, actions } = useChrome();
   const { sidebar } = useAtomValue(shell);
@@ -243,7 +242,7 @@ export function List(): JSX.Element {
         <SidebarHandle
           width={shown}
           docked={at === "docked"}
-          onPull={setPulled}
+          onWidthChange={setPulled}
           onResized={(resized) => {
             actions.set({
               sidebar: {

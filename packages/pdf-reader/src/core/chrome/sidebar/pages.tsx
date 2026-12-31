@@ -5,14 +5,13 @@ import { useAtomValue } from "@effect/atom-react";
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
-import { keepInSight } from "./in-sight.ts";
+import { followInSight, keepInSight } from "./in-sight.ts";
 
 import { pageText, useChrome } from "#/core/chrome/model.ts";
 import { IconButton } from "#/core/chrome/native/icon-button.tsx";
 import { gridMove } from "#/core/shell/list-keys.ts";
 
-/** The pictures of the rows that come next are ready before they show. */
-const AHEAD = "50%";
+const PRELOAD_MARGIN = "50%";
 const LETTER_RATIO = 612 / 792;
 
 function Thumbnail(props: {
@@ -35,7 +34,7 @@ function Thumbnail(props: {
     const View = element.ownerDocument.defaultView!.IntersectionObserver;
     const observer = new View(
       (entries) => setNear(entries.at(-1)!.isIntersecting),
-      { root, rootMargin: AHEAD },
+      { root, rootMargin: PRELOAD_MARGIN },
     );
     observer.observe(element);
     return () => observer.disconnect();
@@ -60,8 +59,7 @@ function Thumbnail(props: {
     };
   }, [actions, near, pageIndex, theme]);
   useLayoutEffect(() => {
-    if (current && !root.querySelector(":active"))
-      keepInSight(root, cell.current!);
+    if (current) followInSight(root, cell.current!);
   }, [current, root]);
   const name = host.t("pdf_reader_page", { page: label });
   const menu = (at: MouseEvent | HTMLElement) =>
@@ -89,7 +87,7 @@ function Thumbnail(props: {
           ref={canvas}
           data-painted={page ? "" : undefined}
           className="zpr:block zpr:w-full zpr:rounded-sm zpr:border zpr:border-dashed zpr:border-border zpr:bg-paper zpr:data-painted:border-solid zpr:data-painted:shadow-thumbnail zpr:group-hover:border-accent zpr:group-data-active:border-2 zpr:group-data-active:border-accent"
-          style={{ aspectRatio: page?.ratio ?? LETTER_RATIO }}
+          style={{ aspectRatio: page?.aspectRatio ?? LETTER_RATIO }}
         />
         {page &&
           props.marks.flatMap(({ color, rects }, mark) =>

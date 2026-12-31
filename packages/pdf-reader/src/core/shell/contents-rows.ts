@@ -3,14 +3,12 @@ import type { Section } from "#/core/shell/contents.ts";
 
 export interface ContentsRow {
   readonly index: number;
-  /** `null`: it has no entry under it. */
-  readonly open: boolean | null;
-  /** The parts of the title that the search found. With none, the row leads to a hit. */
+  readonly fold: "open" | "folded" | "none";
   readonly hits: ReturnType<FindWords>;
 }
 
-/** A longer outline starts folded. */
 const LONG_OUTLINE = 45;
+
 export const foldable = (sections: readonly Section[]): readonly number[] =>
   sections.flatMap(({ node }, index) => (node.items.length > 0 ? [index] : []));
 
@@ -24,7 +22,6 @@ function above(sections: readonly Section[], index: number): number[] {
   return parent === null ? [] : [parent, ...above(sections, parent)];
 }
 
-/** Without what hides the entry. */
 export function unfoldedTo(
   sections: readonly Section[],
   folded: ReadonlySet<number>,
@@ -33,6 +30,9 @@ export function unfoldedTo(
   const hides = above(sections, index);
   return new Set([...folded].filter((one) => !hides.includes(one)));
 }
+
+const foldOf = (parent: boolean, folded: boolean): ContentsRow["fold"] =>
+  parent ? (folded ? "folded" : "open") : "none";
 
 export function contentsRows(
   sections: readonly Section[],
@@ -49,7 +49,7 @@ export function contentsRows(
         : [
             {
               index,
-              open: node.items.length > 0 ? !folded.has(index) : null,
+              fold: foldOf(node.items.length > 0, folded.has(index)),
               hits: [],
             },
           ],
@@ -65,12 +65,11 @@ export function contentsRows(
   return sections.flatMap((_, index) => {
     const hits = found.get(index);
     return hits || kin.has(index)
-      ? [{ index, open: kin.has(index) ? true : null, hits: hits ?? [] }]
+      ? [{ index, fold: foldOf(kin.has(index), false), hits: hits ?? [] }]
       : [];
   });
 }
 
-/** The row that stands for the entry: its own, or the folded one over it. */
 export function rowOf(
   sections: readonly Section[],
   rows: readonly ContentsRow[],

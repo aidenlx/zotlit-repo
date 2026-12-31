@@ -1,38 +1,36 @@
 /** @jsxImportSource preact */
+import type { ContentsRow } from "#/core/shell/contents-rows.ts";
 import { cx } from "class-variance-authority";
 import type { JSX } from "preact";
 
 import { Icon } from "#/core/chrome/controls.tsx";
 
-/** A row of a tree, as the outline of Obsidian draws it. The rows of a tree stand flat, one after the other. */
 export function TreeRow(props: {
   readonly index: number;
   readonly part: string;
   readonly level: number;
-  /** `null`: nothing is under it. */
-  readonly open: boolean | null;
+  readonly fold: ContentsRow["fold"];
   readonly current: boolean;
-  /** The one row that the Tab key reaches. */
-  readonly reached: boolean;
+  readonly tabStop: boolean;
   readonly title: string;
   readonly bold: boolean;
   readonly italic: boolean;
-  /** The parts of the title that a search found. */
   readonly hits: readonly (readonly [start: number, end: number])[];
   readonly end: string | null;
   readonly onPress: () => void;
-  /** With none, the row does not fold. */
   readonly onFold: (() => void) | undefined;
   readonly onContextMenu: (event: MouseEvent) => void;
 }): JSX.Element {
-  const { level, open, current, title, hits, onFold } = props;
+  const { level, fold, current, title, hits, onFold } = props;
+  const isParent = fold !== "none";
+  const isFolded = fold === "folded";
   return (
     <div
       role="treeitem"
       aria-level={level + 1}
-      aria-expanded={open ?? undefined}
+      aria-expanded={isParent ? !isFolded : undefined}
       aria-selected={current}
-      tabIndex={props.reached ? 0 : -1}
+      tabIndex={props.tabStop ? 0 : -1}
       data-index={props.index}
       data-zpr-part={props.part}
       data-active={current ? "" : undefined}
@@ -41,7 +39,7 @@ export function TreeRow(props: {
       }}
       className={cx(
         "tree-item-self is-clickable zpr:finger:min-h-11 zpr:finger:items-center",
-        open !== null && "mod-collapsible",
+        isParent && "mod-collapsible",
         current && "is-active",
       )}
       onClick={props.onPress}
@@ -52,7 +50,7 @@ export function TreeRow(props: {
           data-zpr-part="fold"
           className={cx(
             "tree-item-icon collapse-icon",
-            !open && "is-collapsed",
+            isFolded && "is-collapsed",
           )}
           onClick={(event) => {
             event.stopPropagation();

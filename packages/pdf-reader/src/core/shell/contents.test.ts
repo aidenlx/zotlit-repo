@@ -61,21 +61,21 @@ describe("rows", () => {
       "Analysis",
       "Results",
     ]);
-    expect(rowsOf([DATA]).map(({ open }) => open)).toEqual([
-      null,
-      true,
-      false,
-      null,
-      null,
+    expect(rowsOf([DATA]).map(({ fold }) => fold)).toEqual([
+      "none",
+      "open",
+      "folded",
+      "none",
+      "none",
     ]);
   });
 
   it("of a search are the hits and what they stand under, also in a fold", () => {
     const rows = rowsOf([METHODS, DATA], "sour");
     expect(rows).toEqual([
-      { index: METHODS, open: true, hits: [] },
-      { index: DATA, open: true, hits: [] },
-      { index: SOURCES, open: null, hits: [[0, 4]] },
+      { index: METHODS, fold: "open", hits: [] },
+      { index: DATA, fold: "open", hits: [] },
+      { index: SOURCES, fold: "none", hits: [[0, 4]] },
     ]);
     expect(shown([], "nothing like it")).toEqual([]);
   });

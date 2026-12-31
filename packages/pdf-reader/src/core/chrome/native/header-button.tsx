@@ -4,7 +4,7 @@ import type { JSX } from "preact";
 
 import { Icon } from "#/core/chrome/controls.tsx";
 
-/** Beside the arrows of Obsidian in the header of a view, outside the root of the reader. */
+/** Outside .zpr-root, where no --zpr-* token is set. */
 export function HeaderButton(props: {
   readonly icon: string;
   readonly label: string;

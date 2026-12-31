@@ -16,7 +16,6 @@ type ListModule = typeof import("./sidebar/list.tsx");
 
 let loaded: ListModule | null = null;
 
-/** The list loads when it first opens, and not with the first PDF. */
 function useList(open: boolean): ListModule | null {
   const [, draw] = useState(loaded);
   useEffect(() => {
@@ -34,19 +33,19 @@ function useList(open: boolean): ListModule | null {
 }
 
 function press(
-  { registry, listFocus, actions }: ChromeModel,
+  { registry, focusListOnDraw, actions }: ChromeModel,
   { open, button }: { open: boolean; button: HTMLButtonElement },
 ): void {
-  if (!open && button.matches(":focus-visible")) registry.set(listFocus, true);
+  if (!open && button.matches(":focus-visible"))
+    registry.set(focusListOnDraw, true);
   actions.send({ type: open ? "close-list" : "open-list" });
 }
 
-/** The button of a wide pane: in the header of the view, and at the corner of the paper with no header in sight. */
 function ListButton(): JSX.Element | null {
   const model = useChrome();
   const { host, shell, listRoom, listButtonPlace } = model;
   const { sidebar } = useAtomValue(shell);
-  const { header } = useAtomValue(listRoom);
+  const { headerInSight } = useAtomValue(listRoom);
   const open = sidebar !== "closed";
   const button = {
     icon: "lucide-notebook-tabs",
@@ -54,7 +53,7 @@ function ListButton(): JSX.Element | null {
     part: "list-button",
     expanded: open,
   };
-  if (header && listButtonPlace)
+  if (headerInSight && listButtonPlace)
     return createPortal(
       <HeaderButton
         {...button}
@@ -95,7 +94,6 @@ export function Sidebar(): JSX.Element | null {
   );
 }
 
-/** The way to the list in the small forms. On a phone the list is a sheet of the host. */
 export function Browse(): JSX.Element {
   const model = useChrome();
   const { host, shell } = model;

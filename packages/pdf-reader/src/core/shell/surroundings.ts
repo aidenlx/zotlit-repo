@@ -91,10 +91,15 @@ export class Surroundings implements Disposable {
     shell.send({ type: "come-back" });
     const wanted = list();
     onListRoom({
-      beside: fitsBeside(width, { ...wanted, place: "beside" }),
-      header: headerPlace !== undefined && headerPlace.offsetParent !== null,
+      fitsBeside: fitsBeside(width, { ...wanted, place: "beside" }),
+      headerInSight:
+        headerPlace !== undefined && headerPlace.offsetParent !== null,
     });
-    if (this.#waitsForContent()) return;
+    const inUse = this.#extensionInUse();
+    if (inUse) {
+      inUse.addEventListener("focusout", this.#onContentBlur);
+      return;
+    }
     shell.send({
       type: "resize",
       size: sizeOf({
@@ -144,14 +149,11 @@ export class Surroundings implements Disposable {
     this.#options.root.toggleAttribute("data-zpr-keyboard", edge.keyboard > 0);
   }
 
-  /** A list with the focus in the content of an extension stays as it is until the focus leaves it. */
-  #waitsForContent(): boolean {
-    const { root } = this.#options;
-    const content = root.querySelector(
+  /** A change of place would take the focus from it. */
+  #extensionInUse(): Element | null {
+    return this.#options.root.querySelector(
       "[data-zpr-part='sidebar'] [data-zpr-extension]:focus-within",
     );
-    content?.addEventListener("focusout", this.#onContentBlur);
-    return content !== null;
   }
 
   /** Only a view keeps its place in the window: an embed scrolls with its note. */

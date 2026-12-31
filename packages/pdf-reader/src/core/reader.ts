@@ -10,6 +10,7 @@ import type { Held } from "#/core/document/lifetime.ts";
 import type { AttachContext } from "#/core/extensions/host.ts";
 import type { Hit, Place } from "#/core/find/hits.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
+import type { Section } from "#/core/shell/contents.ts";
 import type { Chapter } from "#/core/shell/progress.ts";
 import type { ShownOutline } from "#/core/state/outline.ts";
 import type { ListWish } from "#/core/shell/state.ts";
@@ -241,12 +242,10 @@ class Reader<H> {
   #window: Window | null;
   #followed: ReaderState;
   #listKept: boolean;
-  /** The last one is asked first. */
   readonly #escapes: (() => boolean)[] = [];
   /** One thumbnail at a time: a drawing decodes each picture of its page at its full size. */
   readonly #drawing = Semaphore.makeUnsafe(1);
-  /** The entries whose places the reader asked for. */
-  #placed: unknown = null;
+  #placedSections: readonly Section[] | null = null;
   #disposed = false;
 
   constructor(element: HTMLElement, options: MountOptions<H>) {
@@ -382,8 +381,11 @@ class Reader<H> {
       headerPlace: options.listButtonPlace,
       onListRoom: (room) => {
         const { registry, listRoomAtom } = this.#atoms;
-        const { beside, header } = registry.get(listRoomAtom);
-        if (beside !== room.beside || header !== room.header)
+        const { fitsBeside, headerInSight } = registry.get(listRoomAtom);
+        if (
+          fitsBeside !== room.fitsBeside ||
+          headerInSight !== room.headerInSight
+        )
           this.#atoms.write(listRoomAtom, room);
       },
       edgeChanged: () => this.#followPane(),
@@ -488,18 +490,17 @@ class Reader<H> {
     const showPageLabels = readPageLabels(host);
     const display = readSearchDisplay(host);
     if (display) this.#atoms.write(this.#atoms.searchDisplayAtom, display);
+    const { kept = false, ...sidebar } = stored ?? {
+      width: firstListWidth(host.platform.touchScreen),
+    };
     this.#atoms.update((state) =>
       intended(state, {
-        sidebar: stored ?? {
-          width: firstListWidth(host.platform.touchScreen),
-        },
+        sidebar,
         ...(find ? { find } : {}),
         showPageLabels,
       }),
     );
-    return stored
-      ? { pin: stored.place !== "over", kept: stored.open }
-      : undefined;
+    return stored ? { pin: stored.place !== "over", kept } : undefined;
   }
 
   #chromeModel(): ChromeModel {
@@ -515,7 +516,7 @@ class Reader<H> {
       outline: atoms.outlineAtom,
       labels: atoms.labelsAtom,
       listRoom: atoms.listRoomAtom,
-      listFocus: atoms.listFocusAtom,
+      focusListOnDraw: atoms.focusListOnDrawAtom,
       contents: atoms.contents,
       listButtonPlace: this.#options.listButtonPlace,
       pageTheme: atoms.pageThemeAtom,
@@ -747,7 +748,6 @@ class Reader<H> {
       });
   }
 
-  /** The letter of a tab opens the list on it, and closes the list that shows it. */
   #tabKey(event: KeyboardEvent): void {
     const { ctrlKey, metaKey, altKey, shiftKey } = event;
     if (ctrlKey || metaKey || altKey || shiftKey || composing(event)) return;
@@ -761,7 +761,7 @@ class Reader<H> {
       this.#focusPaper();
       this.#set({ sidebar: { open: false } });
     } else {
-      this.#atoms.write(this.#atoms.listFocusAtom, true);
+      this.#atoms.write(this.#atoms.focusListOnDrawAtom, true);
       this.#set({ sidebar: { open: true, panel: tab.panel } });
     }
   }
@@ -1166,8 +1166,8 @@ class Reader<H> {
     const { registry, contents } = this.#atoms;
     const held = this.#lifetime.current;
     const sections = registry.get(contents.sections);
-    if (!held || sections === this.#placed) return;
-    this.#placed = sections;
+    if (!held || sections === this.#placedSections) return;
+    this.#placedSections = sections;
     const places = Effect.forEach(
       sections,
       ({ node: { dest } }) =>
@@ -1182,7 +1182,7 @@ class Reader<H> {
       held.scope,
       places.pipe(
         Effect.map((found) => {
-          if (sections === this.#placed)
+          if (sections === this.#placedSections)
             this.#atoms.write(contents.places, found);
         }),
       ),
@@ -1272,7 +1272,7 @@ class Reader<H> {
       canvas.getContext("2d")!.drawImage(drawn, 0, 0);
       drawn.width = 0;
       return {
-        ratio: natural.width / natural.height,
+        aspectRatio: natural.width / natural.height,
         toBox: (rect: PdfRect) => boxIn(natural, rect),
       };
     });
@@ -1347,7 +1347,7 @@ class Reader<H> {
     this.#atoms.setOutline(unreadOutline);
     this.#atoms.write(this.#atoms.labelsAtom, null);
     const { places, seen, view } = this.#atoms.contents;
-    this.#placed = null;
+    this.#placedSections = null;
     this.#atoms.write(places, null);
     this.#atoms.write(seen, null);
     this.#atoms.write(view, untouchedContents);
@@ -1425,7 +1425,7 @@ class Reader<H> {
     if (before.sidebar !== after.sidebar || kept !== this.#listKept) {
       this.#listKept = kept;
       if (this.#options.kind === "view")
-        writeSidebar(host, { ...after.sidebar, open: kept });
+        writeSidebar(host, { ...after.sidebar, kept });
       if (
         before.sidebar.width !== after.sidebar.width ||
         before.sidebar.place !== after.sidebar.place

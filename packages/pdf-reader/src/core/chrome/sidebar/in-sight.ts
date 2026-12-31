@@ -1,6 +1,5 @@
 const ROOM_PX = 56;
 
-/** Scrolls the list as far as it must, and leaves some rows before and after this one in sight. */
 export function keepInSight(list: HTMLElement, row: Element): void {
   const box = list.getBoundingClientRect();
   const { top, bottom } = row.getBoundingClientRect();
@@ -9,4 +8,9 @@ export function keepInSight(list: HTMLElement, row: Element): void {
   const below = bottom - box.bottom + room;
   if (above < 0) list.scrollTop += above;
   else if (below > 0) list.scrollTop += Math.min(above, below);
+}
+
+/** The row under the hand stays where it is. */
+export function followInSight(list: HTMLElement, row: Element): void {
+  if (!list.querySelector(":active")) keepInSight(list, row);
 }

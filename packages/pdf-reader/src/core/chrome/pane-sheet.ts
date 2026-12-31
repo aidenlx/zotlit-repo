@@ -9,8 +9,8 @@ import type {
 import { dragOffset, releaseVelocity, settle } from "@zotlit/ui/sheet-drag.ts";
 
 const DETENTS: SheetDetents = ["closed", "half", "full"];
-/** The paper over the full sheet: a press there closes it. */
-const PAPER_LEFT_PX = 48;
+/** A press on it closes the sheet. */
+const PAPER_ABOVE_SHEET_PX = 48;
 
 interface Pull {
   readonly startY: number;
@@ -18,10 +18,7 @@ interface Pull {
   readonly samples: DragSamples;
 }
 
-/**
- * The sheet of a pane that is narrow while its window is not: the sheet of the
- * host is as wide as the window. `strip` is for the part that the hand pulls.
- */
+/** For a narrow pane of a wide window: the sheet of the host is as wide as the window. */
 export function usePaneSheet(onClose: () => void): {
   readonly raise: () => void;
   readonly style: CSSProperties;
@@ -36,7 +33,7 @@ export function usePaneSheet(onClose: () => void): {
     atMs: event.timeStamp,
     dy: event.clientY - startY,
   });
-  const share = detent === "half" ? "50%" : `100% - ${PAPER_LEFT_PX}px`;
+  const share = detent === "half" ? "50%" : `100% - ${PAPER_ABOVE_SHEET_PX}px`;
   return {
     raise: () => setDetent("full"),
     style: { height: `calc(${share} - ${pulled ?? 0}px)` },
@@ -49,7 +46,7 @@ export function usePaneSheet(onClose: () => void): {
         strip.setPointerCapture(event.pointerId);
         pullRef.current = {
           startY: event.clientY,
-          heights: { half: pane / 2, full: pane - PAPER_LEFT_PX },
+          heights: { half: pane / 2, full: pane - PAPER_ABOVE_SHEET_PX },
           samples: [{ atMs: event.timeStamp, dy: 0 }],
         };
       },
