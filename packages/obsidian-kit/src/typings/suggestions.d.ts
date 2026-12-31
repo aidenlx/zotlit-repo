@@ -38,6 +38,8 @@ declare module "obsidian" {
     timer: number;
     onMouseIn: (event: MouseEvent) => void;
     onMouseOut: (event: MouseEvent) => void;
+    /** Whether the pointer or the focus keeps this popover open, apart from its child popovers. */
+    shouldShowSelf(): boolean;
     transition(): void;
     show(): void;
     position(): void;

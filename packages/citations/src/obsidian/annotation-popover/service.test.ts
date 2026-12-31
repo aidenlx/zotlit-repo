@@ -41,17 +41,16 @@ function leadOnlyPopover(): Partial<CitationPopover["Service"]> {
   const visits = new HoverVisits(() => ({}));
   return {
     showWork: (request) =>
-      Effect.sync(() => {
-        const { popover, subscriptions } = visits.open(
-          request.hoverParent,
-          request.targetEl,
-        );
-        request.lead?.({
-          owner: popover,
-          subscriptions,
-          draw: (content) => popover.render(content),
-        });
-      }),
+      visits.open(request).pipe(
+        Effect.map((visit) => {
+          const { popover, subscriptions } = visit!;
+          request.lead?.({
+            owner: popover,
+            subscriptions,
+            draw: (content) => popover.render(content),
+          });
+        }),
+      ),
   };
 }
 
@@ -67,7 +66,9 @@ function hover(
     onDraw?: (content: ReactNode) => void;
   },
 ): Promise<void> {
-  const { popover, subscriptions } = visits.open(hoverParent, targetEl);
+  const { popover, subscriptions } = Effect.runSync(
+    visits.open({ event: new MouseEvent("mouseover"), hoverParent, targetEl }),
+  )!;
   return core.follow(
     {
       owner: popover,

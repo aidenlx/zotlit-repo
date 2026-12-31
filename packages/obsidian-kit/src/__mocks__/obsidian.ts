@@ -370,7 +370,7 @@ export class HoverPopover {
     this.transition();
   };
 
-  #shouldShow(): boolean {
+  shouldShowSelf(): boolean {
     return (
       this.onTarget ||
       this.onHover ||
@@ -384,7 +384,7 @@ export class HoverPopover {
   }
 
   transition(): void {
-    if (this.#shouldShow()) {
+    if (this.shouldShowSelf()) {
       if (this.state === PopoverState.Hiding) {
         this.state = PopoverState.Shown;
         clearTimeout(this.timer);
@@ -394,7 +394,7 @@ export class HoverPopover {
     } else if (this.state === PopoverState.Shown) {
       this.state = PopoverState.Hiding;
       this.timer = window.setTimeout(() => {
-        if (this.#shouldShow()) this.transition();
+        if (this.shouldShowSelf()) this.transition();
         else this.hide();
       }, this.waitTime);
     }
