@@ -23,8 +23,8 @@ it.skipIf(!testElectron)(
     });
     expect(report).toEqual({
       keys: {
-        reached: "Whole page",
-        zoom: "page-fit",
+        reachedByArrow: "Whole page",
+        zoomAfterEnter: "page-fit",
         pressed: ["Whole page", "Single page"],
         open: true,
       },

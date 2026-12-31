@@ -9,7 +9,6 @@ export function IconButton(props: {
   readonly label: string;
   readonly part: string;
   readonly popup?: "menu" | "dialog";
-  /** What the button opens is open. */
   readonly expanded?: boolean;
   readonly disabled?: boolean;
   readonly buttonRef?: Ref<HTMLButtonElement>;

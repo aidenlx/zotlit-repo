@@ -203,6 +203,8 @@ rest. `oxlint.config.ts` refuses `@base-ui/react` outside
   stands on the paper and on the bar. In the dark theme it has 4.8:1 and
   4.6:1 there, but 4.3:1 on the pop, so do not put it on the pop. In the light
   theme it has 4.2:1, on the theme's own white.
+- A chosen segment has the ring `zpr:inset-ring-chosen`, at least 3:1 to the
+  track around it. Its ground alone has 1.2:1.
 - A theme can break this: its text can be below 4.5:1 on its own background,
   and the steps of light take a little more. The reader keeps the theme's
   color.

@@ -34,7 +34,6 @@ export type DisplayRow =
       readonly set: (value: boolean) => void;
     };
 
-/** All settings of reading, in the order of the Display panel. */
 export function displayRows({
   state,
   form,

@@ -15,16 +15,13 @@ import { ChromeProvider } from "./provider.tsx";
 import { useChrome } from "#/core/chrome/model.ts";
 
 export interface PanelRequest {
-  /** The button that opens the panel. The panel stands at it, and the focus goes back to it. */
   readonly owner: HTMLElement;
   readonly part: string;
   readonly label: string;
-  /** For the pop-over. With none, the host puts it at the edge of the owner. */
   readonly place?: PopoverPlace;
   readonly content: JSX.Element;
 }
 
-/** What a panel changes of its sheet on a phone. */
 interface PanelSheet extends Partial<
   Pick<SheetRequest, "detents" | "opensAt">
 > {
@@ -57,7 +54,6 @@ function PanelHead(props: {
 
 const headId = (part: string) => `zpr-${part}-name`;
 
-/** The surface stands outside the root of the reader, so it is a root of its own with the density of that one. */
 function surfaceRoot({ owner, part }: PanelRequest): HTMLElement {
   const reader = owner.closest<HTMLElement>("[data-zpr-part='root']")!;
   const element = owner.ownerDocument.createElement("div");
@@ -67,7 +63,7 @@ function surfaceRoot({ owner, part }: PanelRequest): HTMLElement {
   return element;
 }
 
-/** Base UI finds the items of a group only in a document, so the first draw is in one. The host then takes the element. */
+/** Base UI lists the items of a group only while they stand in a document. */
 function draw(
   model: ChromeModel,
   into: HTMLElement,
@@ -92,7 +88,6 @@ export const askShell =
     return true;
   };
 
-/** The host hides the pop-over and gives the focus back before the content goes. */
 export function openPopover(
   model: ChromeModel,
   request: PanelRequest,
@@ -165,7 +160,6 @@ function openSheet(
   return { [Symbol.dispose]: () => sheet.hide() };
 }
 
-/** A sheet on a phone, and a pop-over elsewhere, also in a narrow pane. */
 export function openPanel(
   model: ChromeModel,
   request: PanelRequest,

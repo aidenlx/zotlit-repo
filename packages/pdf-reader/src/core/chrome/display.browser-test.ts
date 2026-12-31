@@ -15,9 +15,8 @@ import {
 
 export interface DisplayReport {
   readonly keys: {
-    /** What the arrow key reaches, and the zoom that Enter sets there. */
-    readonly reached: string | null | undefined;
-    readonly zoom: ReaderZoom;
+    readonly reachedByArrow: string | null | undefined;
+    readonly zoomAfterEnter: ReaderZoom;
     readonly pressed: readonly (string | null)[];
     readonly open: boolean;
   };
@@ -70,14 +69,19 @@ export async function run(): Promise<DisplayReport> {
     "the next choice",
     () => document.activeElement !== button("Fit width"),
   );
-  const reached = document.activeElement?.textContent;
+  const reachedByArrow = document.activeElement?.textContent;
   key("Enter");
   const { zoom } = await within(
     "the zoom",
     stateWhere(wide.reader, (state) => state.zoom !== "page-width"),
   );
   await until("the pressed fit", () => pressed().includes("Whole page"));
-  const keys = { reached, zoom, pressed: pressed(), open: panel() !== null };
+  const keys = {
+    reachedByArrow,
+    zoomAfterEnter: zoom,
+    pressed: pressed(),
+    open: panel() !== null,
+  };
   wide[Symbol.dispose]();
   const goneWithTheReader = panel() === null;
 

@@ -4,7 +4,6 @@ import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
 import type { JSX } from "preact";
 
-/** One choice of a few, which a press sets at once. */
 export function Segmented(props: {
   readonly labelledBy: string;
   readonly options: readonly DisplayOption[];
@@ -24,7 +23,7 @@ export function Segmented(props: {
           key={id}
           value={id}
           data-zpr-control=""
-          className="zpr:min-h-7 zpr:flex-1 zpr:rounded-sm zpr:px-1 zpr:text-center zpr:text-xs zpr:text-muted zpr:cursor-(--cursor,default) zpr:finger:min-h-10 zpr:data-pressed:bg-pop zpr:data-pressed:text-foreground zpr:data-pressed:shadow-md zpr:focus-visible:outline-2 zpr:focus-visible:outline-accent"
+          className="zpr:min-h-7 zpr:flex-1 zpr:rounded-sm zpr:px-1 zpr:text-center zpr:text-xs zpr:text-muted zpr:cursor-(--cursor,default) zpr:finger:min-h-10 zpr:data-pressed:bg-pop zpr:data-pressed:text-foreground zpr:data-pressed:inset-ring zpr:data-pressed:inset-ring-chosen zpr:focus-visible:outline-2 zpr:focus-visible:outline-accent"
         >
           {label}
         </Toggle>

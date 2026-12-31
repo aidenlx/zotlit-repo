@@ -1355,7 +1355,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             ))
               leaf.detach();
           });
-          // The pages stand beside each other only in a wide reader.
           for (const side of [
             app.workspace.leftSplit,
             app.workspace.rightSplit,

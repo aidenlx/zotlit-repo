@@ -16,6 +16,7 @@
   --color-accent: var(--zpr-accent);
   --color-hover: var(--zpr-hover);
   --color-active: var(--zpr-active);
+  --color-chosen: var(--zpr-chosen);
   --color-border: var(--zpr-border);
   --color-error: var(--zpr-error);
   --color-icon: var(--zpr-icon-color);
@@ -69,6 +70,11 @@
     --zpr-hover: var(--background-modifier-hover, rgb(0 0 0 / 0.067));
     --zpr-active: var(--background-modifier-active-hover, rgb(0 0 0 / 0.1));
     --zpr-border: var(--background-modifier-border, #e0e0e0);
+    --zpr-chosen: color-mix(
+      in srgb,
+      var(--zpr-text) 62%,
+      var(--background-primary, #fff)
+    );
     --zpr-error: var(--text-error, #e93147);
     --zpr-radius-s: var(--radius-s, 4px);
     --zpr-radius-m: var(--radius-m, 8px);
