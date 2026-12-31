@@ -2794,6 +2794,97 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
+    it("keeps the page and the place on it when a tab with pages of many sizes moves to a new window", async () => {
+      const places = await obRun(
+        vaultId,
+        async ({ app, page }, { path }) => {
+          await using cleanup = new AsyncDisposableStack();
+          const view = await page.reader.openNew(
+            cleanup,
+            app.vault.getFileByPath(path)!,
+            { pane: "tab" },
+          );
+          const reader = await page.until("the reader", () => view.reader);
+          await reader.whenReady();
+          reader.set({ zoom: 1.5 });
+          await reader.navigate({ pageIndex: 1 });
+          await reader.settled();
+          const scrolled = new Promise<void>((resolve) =>
+            reader.container.addEventListener("scroll", () => resolve(), {
+              once: true,
+            }),
+          );
+          reader.container.scrollTop += 300;
+          await scrolled;
+          const shown = () => {
+            const { pageIndex, place } = reader.position()!;
+            return { pageIndex, place: place! };
+          };
+          const before = shown();
+          const ready = new Promise<void>((resolve) => {
+            cleanup.defer(reader.on("ready", () => resolve()));
+          });
+          app.workspace.moveLeafToPopout(view.leaf);
+          await ready;
+          await reader.settled();
+          return {
+            before,
+            after: shown(),
+            moved: reader.root.win !== window,
+          };
+        },
+        { path: PDF_PATH },
+        { timeoutMs: 30_000 },
+      );
+      const { left, top } = places.before.place;
+      expect(places).toMatchObject({
+        before: { pageIndex: 1, place: { pageIndex: 1 } },
+        after: {
+          pageIndex: 1,
+          place: {
+            pageIndex: 1,
+            left: expect.closeTo(left, 0) as number,
+            top: expect.closeTo(top, 0) as number,
+          },
+        },
+        moved: true,
+      });
+    });
+
+    it("opens a PDF straight in a new window with one load and no error", async () => {
+      const opened = await obRun(
+        vaultId,
+        async ({ app, page }, { path, openings }) => {
+          await using cleanup = new AsyncDisposableStack();
+          const errors: string[] = [];
+          const failed = ({ reason }: PromiseRejectionEvent) =>
+            errors.push(String(reason));
+          window.addEventListener("unhandledrejection", failed);
+          cleanup.defer(() =>
+            window.removeEventListener("unhandledrejection", failed),
+          );
+          const file = app.vault.getFileByPath(path)!;
+          let moves = 0;
+          let ready = 0;
+          for (let count = 0; count < openings; count++) {
+            await using opening = new AsyncDisposableStack();
+            const view = await page.reader.openNew(opening, file, {
+              pane: "window",
+            });
+            const reader = await page.until("the reader", () => view.reader);
+            opening.defer(reader.on("window-migrated", () => moves++));
+            await reader.whenReady();
+            await reader.settled();
+            if (reader.root.win !== window) ready++;
+          }
+          return { ready, moves, errors };
+        },
+        { path: CHROME_PDF, openings: 24 },
+        { timeoutMs: 60_000 },
+      );
+      expect(opened).toEqual({ ready: 24, moves: 0, errors: [] });
+    });
+
     it("selects text with a drag in a Live Preview embed and a canvas card in the reader, and leaves the cursor and the card in place (E-15, E-16)", async () => {
       await raiseWindow(vaultId);
       const embedded = await obRun(

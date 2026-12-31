@@ -354,6 +354,7 @@ async function reload(engine: PdfEngine): Promise<ViewerReport["reload"]> {
   let disposed = 0;
   let attached = 0;
   const events: string[] = [];
+  using other = openWindow();
   using mounted = mountFixture(engine, {
     source,
     extensions: [
@@ -376,7 +377,7 @@ async function reload(engine: PdfEngine): Promise<ViewerReport["reload"]> {
       },
     ],
   });
-  const { reader } = mounted;
+  const { reader, element } = mounted;
   const old = (await within("ready", reader.whenReady()))!;
   await within("settled", reader.settled());
   await reader.navigate({ pageIndex: 2 });
@@ -401,8 +402,10 @@ async function reload(engine: PdfEngine): Promise<ViewerReport["reload"]> {
   events.length = 0;
   const migratedReady = nextEvent(reader, "ready");
   reader.on("window-migrated", ({ window }) => {
-    events.push(window === globalThis.window ? "window-migrated" : "other");
+    const moved = window === other.document.defaultView;
+    events.push(moved ? "window-migrated" : "other");
   });
+  other.document.body.append(element);
   reader.windowMigrated();
   await within("ready after window migration", migratedReady);
   await within("settled after window migration", reader.settled());
@@ -468,10 +471,12 @@ async function shorter(engine: PdfEngine): Promise<ViewerReport["shorter"]> {
 
 async function deferred(engine: PdfEngine): Promise<ViewerReport["deferred"]> {
   const source = fixtureSource("pdf-reader/navigation.pdf");
+  using other = openWindow();
   using mounted = mountFixture(engine, { source, deferUntilVisible: true });
   const { reader, element } = mounted;
   addStyle(element, "display: none;");
   source.change();
+  other.document.body.append(element);
   reader.windowMigrated();
   await observeFor(
     300,
@@ -528,7 +533,11 @@ async function redraw(engine: PdfEngine): Promise<ViewerReport["redraw"]> {
   };
 }
 
-async function popout(engine: PdfEngine): Promise<ViewerReport["popout"]> {
+interface OtherWindow extends Disposable {
+  readonly document: Document;
+}
+
+function openWindow(): OtherWindow {
   const frame = document.createElement("iframe");
   addStyle(frame, "width: 800px; height: 600px; border: 0;");
   document.body.append(frame);
@@ -536,6 +545,15 @@ async function popout(engine: PdfEngine): Promise<ViewerReport["popout"]> {
   for (const style of document.head.querySelectorAll("style")) {
     frameDocument.head.append(frameDocument.importNode(style, true));
   }
+  return {
+    document: frameDocument,
+    [Symbol.dispose]: () => frame.remove(),
+  };
+}
+
+async function popout(engine: PdfEngine): Promise<ViewerReport["popout"]> {
+  using other = openWindow();
+  const frameDocument = other.document;
   const element = frameDocument.createElement("div");
   addStyle(element, "position: relative; width: 760px; height: 540px;");
   frameDocument.body.append(element);
@@ -561,7 +579,6 @@ async function popout(engine: PdfEngine): Promise<ViewerReport["popout"]> {
     };
   } finally {
     reader[Symbol.dispose]();
-    frame.remove();
   }
 }
 

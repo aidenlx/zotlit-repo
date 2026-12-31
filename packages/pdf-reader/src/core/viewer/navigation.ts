@@ -199,6 +199,13 @@ export class Navigation {
     return this.#options.lifetime.inRange(pageIndex) ? pageIndex : 0;
   }
 
+  keptPage(held: Held, kept: ReaderPlace | null): number | null {
+    const { first, stored } = this.#start(held, kept);
+    return !first && stored && this.#options.lifetime.inRange(stored.pageIndex)
+      ? stored.pageIndex
+      : null;
+  }
+
   closing(): void {
     this.#held = null;
     this.#initialPending = false;

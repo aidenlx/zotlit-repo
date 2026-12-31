@@ -201,7 +201,7 @@ function disposedByItsBlur(
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/navigation.pdf"),
   });
-  const { reader } = mounted;
+  const { reader, element } = mounted;
   const log: string[] = [];
   const field = fieldNode("field", log, () => {
     own.replace(tabWith(field));
@@ -212,6 +212,8 @@ function disposedByItsBlur(
     tabWith(field),
   );
   show(reader, shownTab(reader));
+  using other = openWindow();
+  other.document.body.append(element);
   reader.windowMigrated();
   return { log, left: nodesOf(reader, "notes").length };
 }
@@ -264,6 +266,7 @@ async function endedInItsMount(
     return [...log, `${nodesOf(reader, "notes").length} left`];
   };
   const other = fieldNode("other", []);
+  using frame = openWindow();
   return {
     dispose: await trial(({ tab }) => tab[Symbol.dispose]()),
     replace: await trial(({ tab }) => tab.replace(tabWith(other))),
@@ -275,9 +278,10 @@ async function endedInItsMount(
       own.contribute("commands", oneOfEach(fails, other).commands);
       reader.contributed.get().commands[0]!.value[0]!.run(reader.root);
     }),
-    "window move": await trial(({ mounted }) =>
-      mounted.reader.windowMigrated(),
-    ),
+    "window move": await trial(({ mounted }) => {
+      frame.document.body.append(mounted.element);
+      mounted.reader.windowMigrated();
+    }),
   };
 }
 

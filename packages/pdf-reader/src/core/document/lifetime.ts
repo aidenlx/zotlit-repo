@@ -61,6 +61,7 @@ type End = "reloaded" | "disposed" | Failure;
 interface LifetimeView<K> {
   theme(): void;
   firstPage(held: Held, kept: K | null): number;
+  keptPage(held: Held, kept: K | null): number | null;
   show(held: Held, kept: K | null): Promise<void>;
   resumed(): void;
   closing(): void;
@@ -436,6 +437,13 @@ export class DocumentLifetime<K> {
           untilVisible(root),
           this.#loadHidden(held, kept),
         );
+      const keptIndex = view.keptPage(held, kept);
+      const keptPage =
+        keptIndex === null
+          ? null
+          : yield* Effect.promise(() =>
+              held.headless.page(keptIndex).catch(() => null),
+            );
       yield* Effect.logDebug("Laying out the pages");
       const viewShown = yield* Effect.callback<boolean, PdfLoadError>(
         (resume) => {
@@ -444,6 +452,7 @@ export class DocumentLifetime<K> {
             "pagesinit",
             () => {
               shown.abort();
+              if (keptPage) viewer.sizePage(keptPage);
               try {
                 const viewSet = view.show(held, kept);
                 resume(Effect.promise(() => viewSet.then(() => true)));

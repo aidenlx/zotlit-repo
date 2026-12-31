@@ -158,6 +158,7 @@ class Reader<H> {
   #popup: { readonly id: string; readonly view: Disposable } | null = null;
   #press: AbortController | null = null;
   #resize: ResizeObserver | null = null;
+  #window: Window | null;
   #disposed = false;
 
   constructor(element: HTMLElement, options: MountOptions<H>) {
@@ -167,6 +168,7 @@ class Reader<H> {
       this.#host.report(error, { phase: `event:${event}` });
     });
     const document = element.ownerDocument;
+    this.#window = document.defaultView;
     this.#root = document.createElement("div");
     this.#root.className =
       "zpr-root zpr:relative zpr:flex zpr:h-full zpr:flex-col";
@@ -206,6 +208,7 @@ class Reader<H> {
           this.#applyTheme();
         },
         firstPage: (held, kept) => this.#navigation.firstPage(held, kept),
+        keptPage: (held, kept) => this.#navigation.keptPage(held, kept),
         show: (held, kept) => this.#show(held, kept),
         resumed: () => this.#find.resume(),
         closing: () => this.#closing(),
@@ -952,11 +955,13 @@ class Reader<H> {
   }
 
   #windowMigrated(): void {
-    if (this.#disposed) return;
+    const window = this.#root.ownerDocument.defaultView;
+    // Obsidian also tells of the move of a view that was in its new window before the reader opened.
+    if (this.#disposed || window === this.#window) return;
+    this.#window = window;
     this.#observeResize();
     this.#contributions.windowMigrated();
     this.#reload();
-    const window = this.#root.ownerDocument.defaultView;
     if (window) this.#emitter.emit("window-migrated", { window });
   }
 
