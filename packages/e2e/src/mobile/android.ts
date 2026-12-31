@@ -1,6 +1,8 @@
 import type { PageApp } from "#page-host.ts";
 import { execFile } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -352,6 +354,23 @@ const placeOf = (selector: string, text: string) =>
     },
     { selector, text },
   );
+
+export async function putInDownloads(
+  name: string,
+  text: string,
+): Promise<void> {
+  const folder = await mkdtemp(join(tmpdir(), "zotlit-download-"));
+  try {
+    await writeFile(join(folder, name), text);
+    await adb(["push", join(folder, name), `/sdcard/Download/${name}`]);
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+  await adb([
+    "shell",
+    "content call --method scan_volume --uri content://media --arg external_primary",
+  ]);
+}
 
 /** The quick switcher of Obsidian 1.16 rests below the screen before it slides in, so its place counts only on the screen. */
 export async function tap(selector: string, text: string): Promise<void> {

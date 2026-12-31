@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import {
   FakeZoteroApi,
@@ -16,13 +17,17 @@ import {
 
 import {
   activeFile,
+  adb,
   closeNotices,
   inObsidian,
+  nativeElement,
+  putInDownloads,
   reverse,
   runCommand,
   savedLogcat,
   screenshot,
   tap,
+  tapElement,
   waitForDevice,
 } from "./android.ts";
 import { PDF_PATH, replaceFileHost } from "./online-library.ts";
@@ -68,6 +73,25 @@ const DESKTOP_IMAGE = {
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
 };
 const OWN_WORDS = "My own words below the block.";
+
+const ARCHIVE = {
+  id: "aRcHiVePrOf4",
+  name: "Archive",
+  folder: "archive",
+  file: "zotlit-e2e-archive.md",
+};
+const archiveDocument = `---
+id: ${ARCHIVE.id}
+name: ${ARCHIVE.name}
+version: 1.0.0
+contract: 2
+filename: "{{ zt.title }}"
+folder: ${ARCHIVE.folder}
+---
+{% managed %}Written with ${ARCHIVE.name}{% endmanaged %}
+--- zotlit:annotation ---
+{{ zt.text }}
+`;
 
 const figuresDocument = `---
 id: ${FIGURES.id}
@@ -472,4 +496,80 @@ describe("Literature notes on Android", () => {
       }),
     ).toBe(true);
   }, 300_000);
+
+  it("imports a profile from a file, switches a note to it, moves the note to its folder, and keeps the words of the user", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(() => capture("switch-failure"));
+    const path = noteOf(FIGURE.title);
+    await putInDownloads(ARCHIVE.file, archiveDocument);
+    await closeNotices();
+    await runCommand("zotlit:import-profile");
+    await tap(".prompt .suggestion-item", m.profile_import_file());
+    await tapElement(
+      await waitForDevice(() => nativeElement(ARCHIVE.file), {
+        ready: (file) => file !== undefined,
+        what: `the file picker of Android to list ${ARCHIVE.file}`,
+      }).then((file) => file!),
+    );
+    await tap(".modal .mod-cta", m.profile_import_confirm());
+    await capture("imported");
+    await waitForDevice(
+      () =>
+        inObsidian(
+          ({ all }) => all(".notice").map(({ textContent }) => textContent),
+          undefined,
+        ),
+      {
+        ready: (notices) =>
+          notices.some((notice) =>
+            notice.includes(m.notice_profile_imported({ label: ARCHIVE.name })),
+          ),
+        what: "the notice of the imported profile",
+      },
+    );
+    expect(
+      await inObsidian(({ app }, { path }) => app.vault.adapter.exists(path), {
+        path: "templates/zotlit-profile.archive.md",
+      }),
+    ).toBe(true);
+
+    await inObsidian(
+      ({ app }, { path }) => app.workspace.openLinkText(path, ""),
+      { path },
+    );
+    await opened(FIGURE.title);
+    await closeNotices();
+    await runCommand("zotlit:switch-literature-note-profile");
+    await waitForDevice(
+      () =>
+        inObsidian(
+          () => activeDocument.activeElement?.matches(".prompt-input") ?? false,
+          undefined,
+        ),
+      { ready: (focused) => focused, what: "the profile picker" },
+    );
+    await adb(["shell", "input", "text", ARCHIVE.name]);
+    await tap(`[data-profile-selector="${ARCHIVE.id}"]`, ARCHIVE.name);
+    await tap(".mod-confirmation .mod-checkbox", `${ARCHIVE.folder}/`);
+    await tap(".mod-confirmation .mod-cta", ARCHIVE.name);
+
+    const moved = `${ARCHIVE.folder}/${FIGURE.title}.md`;
+    const switched = await waitForDevice(() => readNote(moved), {
+      ready: (text) => text.includes(ARCHIVE.id),
+      what: `the note to move to ${moved} with the new profile`,
+    });
+    await capture("switched");
+    expect(switched).toContain(
+      `zotlit-profile: ${ARCHIVE.name} (${ARCHIVE.id})\n`,
+    );
+    expect(switched).toContain("# My heading\n");
+    expect(switched).toContain(OWN_WORDS);
+    expect(
+      await inObsidian(({ app }, { path }) => app.vault.adapter.exists(path), {
+        path,
+      }),
+      "the note left its old folder",
+    ).toBe(false);
+  }, 120_000);
 });
