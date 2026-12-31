@@ -14,7 +14,7 @@ After changing an HTTP wire shape (`src/notify.ts`, `src/note-status.ts` or the
 1. Update `src/http-surface.json`, and review its diff:
 
    ```sh
-   pnpm --filter @zotlit/protocol exec vitest run -u
+   pnpm --filter @zotlit/protocol exec vitest run src/wire-format.test.ts src/http-surface.test.ts -u
    ```
 
 2. Commit, then compare it with the latest plugin and Companion releases. The

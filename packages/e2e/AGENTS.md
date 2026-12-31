@@ -16,7 +16,7 @@ To find selectors, read state, or see why a case fails, hold the run and inspect
 
 To try a code edit, start a new run: the guest builds from the files of its start.
 
-To enforce the hardware-sensitive limits, run the optional `pnpm e2e:performance`.
+To enforce the hardware-sensitive limits, run the optional `pnpm e2e:performance`. An agent runs it when the maintainer asks, with `ZOTLIT_FULL_RUN=maintainer`.
 
 ### Walk a workflow
 

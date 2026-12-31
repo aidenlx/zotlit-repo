@@ -28,7 +28,7 @@ export type FullRunVerdict =
   | { readonly kind: "refused"; readonly message: string };
 
 export const FOCUSED_TEST_COMMAND =
-  "pnpm --filter ./packages/pdf-reader exec vitest run build/gen-strings.test.ts";
+  "pnpm --filter ./packages/<name> exec vitest run <test file>";
 export const FOCUSED_JOURNEY_COMMAND =
   'pnpm e2e --project=desktop src/<area>.e2e.ts -t "<case>"';
 

@@ -53,7 +53,7 @@ The runner prints the tool that it uses (`STATECHART_ENGINE=tlc` for TLC). On Gi
 
 ## A failed check: a defect or a wrong model
 
-Replay the shortest path against the code, one action at a time. `schedule.test.ts` drives `runSyncSchedule` with `TestClock`, a held sync and stream signals; `library-stream.test.ts` drives the session with a fake socket. Reproduce a path there with a test that you do not commit: `pnpm --filter @zotlit/plugin-services exec vitest run src/obsidian/library-source`.
+Replay the shortest path against the code, one action at a time. `schedule.test.ts` drives `runSyncSchedule` with `TestClock`, a held sync and stream signals; `library-stream.test.ts` drives the session with a fake socket. Reproduce a path there with a test that you do not commit: `pnpm --filter @zotlit/plugin-services exec vitest run src/obsidian/library-source/<file>`.
 
 - A step that cannot happen in the code means the model is wrong. Fix the model from the code and say what was wrong.
 - When every step can happen, the code has a defect. Report the path and the harm in the code's words, and run it on the product with normal inputs and timing. When it occurs, follow "Fix, then merge" of the workspace map. Otherwise record an observation row.

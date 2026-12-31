@@ -49,4 +49,4 @@ copies a link to a selection on `sakimas-song.pdf` and on `rougier-2014.pdf` wit
 **Copy link to selection**, opens it in Obsidian's own PDF view, and checks
 that the view highlights the selected text. **Copy as quote** stays a manual
 check on this page for a PDF of the vault. For the PDF in Zotero storage,
-`pnpm e2e --project=desktop src/zotlit-pdf-reader.e2e.ts` covers it.
+`pnpm e2e --project=desktop src/zotlit-pdf-reader.e2e.ts -t "<case>"` covers it.
