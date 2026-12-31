@@ -2419,30 +2419,47 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             await dragAcross(span);
           };
           const dragLastLine = async (root: HTMLElement) => {
-            const last = await page.until(
-              "the end of page 2 in the embed of the narrow pane",
-              () => {
-                const embed = root.querySelector(
-                  ".markdown-preview-view .pdf-embed .zpr-root",
+            let seen: Record<string, number | boolean | null> = {};
+            const last = await page
+              .until(
+                "the end of page 2 in the embed of the narrow pane",
+                () => {
+                  const embed = root.querySelector(
+                    ".markdown-preview-view .pdf-embed .zpr-root",
+                  );
+                  const sheet = embed?.querySelector(
+                    '.page[data-page-number="2"]',
+                  );
+                  seen = {
+                    embedWidth: embed?.clientWidth ?? null,
+                    page2: Boolean(sheet),
+                  };
+                  if (!embed || !sheet || embed.clientWidth >= 500) return null;
+                  const below =
+                    sheet.getBoundingClientRect().bottom -
+                    embed.getBoundingClientRect().bottom;
+                  const words = [
+                    ...sheet.querySelectorAll<HTMLElement>(".textLayer span"),
+                  ].map((span) => ({
+                    span,
+                    box: span.getBoundingClientRect(),
+                  }));
+                  seen = { ...seen, below, words: words.length };
+                  if (below > 1) return null;
+                  const lowest = Math.max(
+                    ...words.map(({ box }) => box.bottom),
+                  );
+                  return words
+                    .filter(({ box }) => box.bottom > lowest - box.height)
+                    .toSorted((a, b) => b.box.width - a.box.width)[0]?.span;
+                },
+                10000,
+              )
+              .catch((error: unknown) => {
+                throw new Error(
+                  `${error instanceof Error ? error.message : String(error)}: ${JSON.stringify(seen)}`,
                 );
-                const sheet = embed?.querySelector(
-                  '.page[data-page-number="2"]',
-                );
-                if (!embed || !sheet || embed.clientWidth >= 500) return null;
-                const below =
-                  sheet.getBoundingClientRect().bottom -
-                  embed.getBoundingClientRect().bottom;
-                if (below > 1) return null;
-                const words = [
-                  ...sheet.querySelectorAll<HTMLElement>(".textLayer span"),
-                ].map((span) => ({ span, box: span.getBoundingClientRect() }));
-                const lowest = Math.max(...words.map(({ box }) => box.bottom));
-                return words
-                  .filter(({ box }) => box.bottom > lowest - box.height)
-                  .toSorted((a, b) => b.box.width - a.box.width)[0]?.span;
-              },
-              10000,
-            );
+              });
             await dragAcross(last);
           };
           const selected = () =>
@@ -2512,8 +2529,36 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             side.collapse();
             cleanup.defer(() => side.expand());
           }
+          await page.until("the collapsed sidebars", () =>
+            [leftSplit, rightSplit].every(
+              (side) =>
+                (side as typeof side & Pane).containerEl.offsetWidth === 0,
+            ),
+          );
           const narrowLeaf = app.workspace.getLeaf("split", "vertical");
           leaves.add(narrowLeaf);
+          interface Pane {
+            readonly containerEl: HTMLElement;
+            setDimension(share: number): void;
+          }
+          const pane = narrowLeaf.parent as typeof narrowLeaf.parent & Pane;
+          const { children: panes } = narrowLeaf.parent
+            .parent as typeof narrowLeaf.parent.parent & {
+            readonly children: readonly Pane[];
+          };
+          const narrowWidth = 490;
+          const room = panes.reduce(
+            (sum, { containerEl }) => sum + containerEl.offsetWidth,
+            0,
+          );
+          const rest = room - pane.containerEl.offsetWidth;
+          for (const other of panes)
+            other.setDimension(
+              other === pane
+                ? (100 * narrowWidth) / room
+                : (100 * (room - narrowWidth) * other.containerEl.offsetWidth) /
+                    (room * rest),
+            );
           await narrowLeaf.setViewState({
             type: "markdown",
             state: { file: narrowNote, mode: "preview" },
