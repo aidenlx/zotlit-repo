@@ -18,20 +18,13 @@
       "dependsOn": [
         "$TURBO_EXTENDS$",
         "@zotlit/search-tokenizer#libraries",
-        "@zotlit/zotero-compat#generate:client-data",
-        "@zotlit/zotero-types#generate:fields",
         "@zotlit/obsidian#build"
       ]
     },
     "build:dev": {
       "cache": false,
       "env": ["ZOTLIT_PACK_SCRIPTS", "MIN_APP_VERSION", "ZT_VAULT_CASE"],
-      "dependsOn": [
-        "$TURBO_EXTENDS$",
-        "@zotlit/search-tokenizer#libraries",
-        "@zotlit/zotero-compat#generate:client-data",
-        "@zotlit/zotero-types#generate:fields"
-      ],
+      "dependsOn": ["$TURBO_EXTENDS$", "@zotlit/search-tokenizer#libraries"],
       "inputs": [
         "$TURBO_DEFAULT$",
         {

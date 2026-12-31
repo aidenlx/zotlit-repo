@@ -12,11 +12,7 @@
       ]
     },
     "e2e": {
-      "dependsOn": [
-        "$TURBO_EXTENDS$",
-        "@zotlit/item-query#generate:schema",
-        "@zotlit/pdf-reader#generate"
-      ],
+      "dependsOn": ["$TURBO_EXTENDS$", "@zotlit/pdf-reader#generate"],
       "env": ["ANNOTATION_SUGGESTER_ENABLED"],
       "passThroughEnv": [
         "ZOTLIT_E2E_RESULTS",
