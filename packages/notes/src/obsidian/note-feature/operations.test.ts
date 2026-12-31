@@ -787,6 +787,14 @@ describe("createNote", () => {
     };
   }
 
+  const syncPdf = (
+    deps: Awaited<ReturnType<typeof createExcerptNote>>["deps"],
+    md5: string,
+  ) =>
+    deps.db.client.sqlite.exec(
+      `update itemAttachments set storageHash = '${md5}', storageModTime = 1700000000000 where itemID = 90`,
+    );
+
   async function refreshExcerptNote(
     mode: Exclude<
       ExcerptMode,
@@ -912,9 +920,7 @@ describe("createNote", () => {
           return `${root}/${path}`;
         },
       });
-    deps.db.client.sqlite.exec(
-      `update itemAttachments set storageHash = '${"2".repeat(32)}', storageModTime = 1700000000000 where itemID = 90`,
-    );
+    syncPdf(deps, "2".repeat(32));
     state.leaseReleased = false;
     if (mode === "overwrite") await feature.overwriteNote(file, "RTKEY234");
     else await feature.updateNote(file, { indexedKey: "RTKEY234" });
@@ -1167,20 +1173,22 @@ describe("createNote", () => {
     "draws only the images that its template prints when it rewrites a note (%s)",
     async (mode, content, drawn) => {
       await using cleanup = new AsyncDisposableStack();
-      const { app, engine, feature, resolver, state } = await createExcerptNote(
-        mode,
-        cleanup,
-      );
+      const { app, deps, engine, feature, resolver, state } =
+        await createExcerptNote(mode, cleanup);
       engine.define("content", content);
       const file = app.host.file("Literature/Paper.md");
       app.vault.modifyFile(
         file.path,
         `---\nzotero-key: RTKEY234\n---\n${formatManagedRegion("Old")}`,
       );
-      for (const rewrite of [
-        () => feature.updateNote(file, { indexedKey: "RTKEY234" }),
-        () => feature.overwriteNote(file, "RTKEY234"),
-      ]) {
+      for (const [md5, rewrite] of [
+        [
+          "1".repeat(32),
+          () => feature.updateNote(file, { indexedKey: "RTKEY234" }),
+        ],
+        ["2".repeat(32), () => feature.overwriteNote(file, "RTKEY234")],
+      ] as const) {
+        syncPdf(deps, md5);
         resolver.resolve.mockClear();
         state.leaseReleased = false;
         await rewrite();
