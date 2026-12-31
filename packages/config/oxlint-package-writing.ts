@@ -30,6 +30,7 @@ const pluginWriting: PackageWriting = {
 
 export const readerWriting: PackageWriting = {
   ...skin("zpr"),
+  wrapperFolder: "packages/pdf-reader/src/core/chrome/native/",
   controlGuide: '"Choose a control" in packages/pdf-reader/DESIGN.md',
   insteadOfJsxTitle: "Write aria-label",
   insteadOfDomTitle: "Set aria-label",
