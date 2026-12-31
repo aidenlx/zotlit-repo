@@ -46,11 +46,10 @@ const emptyApp = stubService<App>("App", {
 
 function choose(
   app: App,
-  options: Omit<Parameters<typeof openLiteratureNoteProfile>[1], "canImport">,
-  { canImport } = { canImport: true },
+  options: Parameters<typeof openLiteratureNoteProfile>[1],
 ): Promise<ProfilePick | undefined> {
   return modalAnswer((settle) =>
-    openLiteratureNoteProfile(app, { ...options, canImport }, settle),
+    openLiteratureNoteProfile(app, options, settle),
   );
 }
 
@@ -116,18 +115,4 @@ it("imports from Enter on the focused secondary action, before the list takes th
 
   await expect(choice).resolves.toEqual({ action: "import" });
   expect(app.scopes).toEqual([]);
-});
-
-it("offers no import on a host that cannot open a Profile file", async () => {
-  using opened = vi.spyOn(SuggestModal.prototype, "open");
-  void choose(emptyApp, { previews: defaultAndBooks }, { canImport: false });
-  const modal = opened.mock
-    .instances[0] as SuggestModal<LiteratureNoteProfileChoice>;
-  const rows = await modal.getSuggestions("");
-  const el = document.body.createDiv();
-  onTestFinished(() => el.remove());
-  modal.renderSuggestion(rows.at(-1)!, el);
-  modal.onClose();
-  expect(rows.at(-1)).toMatchObject({ action: "new" });
-  expect(el.querySelector("button")).toBeNull();
 });

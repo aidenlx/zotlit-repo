@@ -13,14 +13,11 @@ import type {
   FileMenuContext,
   FileMenuSegment,
 } from "@zotlit/plugin-services/obsidian/file-menu.ts";
-import {
-  isLiteratureNote,
-  itemKeyFromFrontmatter,
-  noteKeyFromFrontmatter,
-} from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { noteKeyFromFrontmatter } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
 import type { NoteActions } from "./actions-handle.ts";
 
+import { addSwitchProfileActions } from "#obsidian/note-feature/switch-actions.ts";
 import {
   addUpdateCommands,
   addUpdateMenuItems,
@@ -40,16 +37,6 @@ export function addNoteFeatureActions(
   },
   deps: NoteFeatureActionDeps,
 ): void {
-  plugin.registerEvent(
-    deps.app.workspace.on("zotlit:switch-profile", ({ path }) => {
-      const file = deps.app.vault.getFileByPath(path);
-      if (!file) return;
-      const cache = deps.app.metadataCache.getFileCache(file);
-      if (itemKeyFromFrontmatter(cache) || noteKeyFromFrontmatter(cache))
-        void deps.noteActions.switchProfile(file);
-    }),
-  );
-
   plugin.addCommand({
     id: "update-notes",
     name: m.command_update_notes_name(),
@@ -61,16 +48,7 @@ export function addNoteFeatureActions(
   });
   addUpdateCommands(plugin, deps.noteActions.updateNote);
 
-  plugin.addCommand({
-    id: "switch-literature-note-profile",
-    name: m.command_switch_literature_note_profile_name(),
-    checkCallback(checking) {
-      const file = deps.app.workspace.getActiveFile();
-      if (!file || !isLiteratureNote(file, deps.app)) return false;
-      if (!checking) void deps.noteActions.switchProfile(file);
-      return true;
-    },
-  });
+  addSwitchProfileActions(plugin, deps.noteActions.switchProfile);
 
   plugin.addCommand({
     id: "overwrite-note",

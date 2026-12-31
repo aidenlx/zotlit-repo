@@ -19,7 +19,6 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 
-import { switchNoteProfileInteractively } from "./switch-view.ts";
 import type {
   BatchUpdateOptions,
   BatchUpdatePorts,
@@ -55,13 +54,6 @@ export interface NoteActionPorts extends InteractiveCreationPorts {
 }
 
 const reported = recover(() => Effect.void, Effect.void);
-
-export const switchProfile = Effect.fn("NoteActions.switchProfile")(function* (
-  ports: NoteActionPorts,
-  file: TFile,
-) {
-  yield* switchNoteProfileInteractively(ports, file);
-});
 
 export const overwriteNote = Effect.fn("NoteActions.overwriteNote")(function* (
   ports: NoteActionPorts,
@@ -168,7 +160,10 @@ export function overwriteNoteToast(options: { app: App }): ProgressCopy<{
     loading: m.notice_overwriting_note(),
     success: (result) =>
       result.diagnostic
-        ? noteOperationDiagnosticContent(options.app, result.diagnostic)
+        ? noteOperationDiagnosticContent(
+            { ...options, recoveryApp: options.app },
+            result.diagnostic,
+          )
         : m.notice_overwrote_note(),
     error: (failure) => {
       const e = plainNoteError(failure);

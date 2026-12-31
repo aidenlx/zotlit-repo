@@ -30,6 +30,7 @@ import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-
 import { readerLink } from "@zotlit/annotations/obsidian/attachment-open/reader-link.ts";
 import type { Attachment, getItemDisplayRefByID, Library } from "@zotlit/db";
 import { rowInstant } from "@zotlit/db-testing";
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { showInLibraryLink } from "@zotlit/library-view/obsidian/library/show-in-library-link.ts";
 import { NoteImporter } from "@zotlit/notes/desktop/note-import/service.ts";
 import type { NoteImportView } from "@zotlit/notes/desktop/note-import/view.ts";
@@ -239,6 +240,7 @@ function servicesFor(setup: Setup = {}) {
       : Layer.empty,
     Layer.mock(Template, {}),
     Layer.mock(FileManager, {}),
+    Layer.mock(HostFiles, {}),
     Layer.succeed(
       FileSystem.FileSystem,
       stubService<FileSystem.FileSystem>("FileSystem", {}),

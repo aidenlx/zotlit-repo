@@ -68,14 +68,18 @@ export function renderFailureNotice(
   return missingPartialNotice(cause, options) ?? operationFailure(title, cause);
 }
 
+type NoticePorts = Pick<InteractiveCreationPorts, "app" | "recoveryApp">;
+
 export function updateNoteToast(
   scope: UpdateScope,
-  options: { app?: App } = {},
+  ports: NoticePorts,
 ): UpdateNoteCopy {
   const diagnosticContent = (diagnostic: NoteOperationDiagnostic) =>
-    noteOperationDiagnosticContent(options.app, diagnostic);
+    noteOperationDiagnosticContent(ports, diagnostic);
   const error = (failure: unknown) =>
-    renderFailureNotice(m.notice_update_note_failed(), failure, options);
+    renderFailureNotice(m.notice_update_note_failed(), failure, {
+      app: ports.recoveryApp,
+    });
   if (scope === "metadata") {
     return {
       loading: m.notice_updating_note_metadata(),
@@ -105,9 +109,10 @@ export interface BatchUpdateNotices {
 }
 
 export function batchUpdateNotices(app: App): BatchUpdateNotices {
+  const ports = { app, recoveryApp: app };
   return {
-    updateToast: (scope) => updateNoteToast(scope, { app }),
-    createToast: createNoteToast({ app }, plainNoteError),
+    updateToast: (scope) => updateNoteToast(scope, ports),
+    createToast: createNoteToast(ports, plainNoteError),
     runFailed: (error) =>
       renderFailureNotice(m.batch_update_run_failed(), error, { app }),
   };
@@ -135,30 +140,34 @@ export type UpdateNoteAction = (
 ) => Promise<void>;
 
 export const updateNote = Effect.fn("NoteActions.updateNote")(function* (
-  ports: Pick<InteractiveCreationPorts, "recoveryApp">,
+  ports: NoticePorts,
   file: TFile,
   { itemKey, scope }: UpdateNoteActionOptions,
 ) {
   yield* updateWithNotice(
     file,
     { indexedKey: itemKey, scope },
-    updateNoteToast(scope, { app: ports.recoveryApp }),
+    updateNoteToast(scope, ports),
   );
 });
 
 export function bindUpdateNote(
   bridge: Pick<EffectBridge, "runSync" | "runPromiseExit">,
   context: Context.Context<NoteFeature | Notifier>,
-  ports: Pick<InteractiveCreationPorts, "recoveryApp">,
+  ports: NoticePorts,
 ): UpdateNoteAction {
   const runExit = exitOver(bridge, context);
   return async (file, options) =>
     valueOr(await runExit(updateNote(ports, file, options)), undefined);
 }
 
+interface CreateNoticeOptions extends NoticePorts {
+  readonly created?: (file: TFile) => string;
+}
+
 export const createWithNotice = Effect.fnUntraced(function* <E, R>(
   create: Effect.Effect<CreateNoteResult, E, R>,
-  options: { app?: App; created?: (file: TFile) => string } = {},
+  options: CreateNoticeOptions,
 ) {
   const result = yield* withProgress(
     create,
@@ -168,7 +177,7 @@ export const createWithNotice = Effect.fnUntraced(function* <E, R>(
 });
 
 export function createNoteToast(
-  options: { app?: App; created?: (file: TFile) => string },
+  options: CreateNoticeOptions,
   plainError: (error: unknown) => unknown = (error) => error,
 ): ProgressCopy<CreateNoteResult> & {
   success: (result: CreateNoteResult) => NoticeMessage;
@@ -180,7 +189,7 @@ export function createNoteToast(
     error: (error) => {
       const e = plainError(error);
       return (
-        missingPartialNotice(e, options) ??
+        missingPartialNotice(e, { app: options.recoveryApp }) ??
         (Schema.is(FileExists)(e)
           ? m.notice_create_note_name_taken({ path: e.path })
           : Schema.is(EmptyFilenameError)(e)
@@ -193,7 +202,7 @@ export function createNoteToast(
 
 function createNoteSuccessNotice(
   result: CreateNoteResult,
-  options: { app?: App; created?: (file: TFile) => string },
+  options: CreateNoticeOptions,
 ): NoticeMessage {
   if (result.outcome === "created" && options.created)
     return options.created(result.file);
@@ -202,7 +211,7 @@ function createNoteSuccessNotice(
     (result.diagnostic.code === "unknown-literature-note-profile" ||
       result.diagnostic.code === "literature-note-template-conversion-required")
   )
-    return noteOperationDiagnosticContent(options.app, result.diagnostic);
+    return noteOperationDiagnosticContent(options, result.diagnostic);
   return createNoteNotice(result);
 }
 
@@ -257,16 +266,12 @@ export function noteOperationDiagnosticNotice(
 }
 
 export function noteOperationDiagnosticContent(
-  recoveryApp: App | undefined,
+  { app, recoveryApp }: NoticePorts,
   diagnostic: NoteOperationDiagnostic,
 ): NoticeMessage {
   switch (diagnostic.code) {
     case "unknown-literature-note-profile":
-      return recoveryApp
-        ? profileRecoveryNotice(recoveryApp, diagnostic)
-        : m.notice_literature_note_profile_unknown_needs_computer({
-            stamp: diagnostic.stamp,
-          });
+      return profileRecoveryNotice(app, diagnostic);
     case "literature-note-template-conversion-required":
       return recoveryApp
         ? noteOperationDiagnosticNotice(diagnostic)

@@ -9,7 +9,9 @@ import { notes } from "./feature.ts";
 it("registers Insert citation and the Citation Suggester once on desktop", () => {
   const commands: string[] = [];
   const editorSuggests: unknown[] = [];
+  const app = { workspace: new Events(), vault: {} };
   const recorders: Record<string | symbol, unknown> = {
+    app,
     addCommand: (command: { id: string }) => {
       commands.push(command.id);
       return command;
@@ -21,7 +23,6 @@ it("registers Insert citation and the Citation Suggester once on desktop", () =>
   const plugin = new Proxy(recorders, {
     get: (target, key) => target[key] ?? (() => {}),
   });
-  const app = { workspace: new Events(), vault: {} };
   const context: object = {
     plugin,
     app,

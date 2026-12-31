@@ -1,10 +1,10 @@
 import type { App } from "obsidian";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
+import { noticeContentOf } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import type { NoteOperationDiagnostic } from "./types.ts";
 import { createNoteToast, updateNoteToast } from "./update-single.ts";
@@ -25,38 +25,39 @@ const oldTemplates: NoteOperationDiagnostic = {
 
 it.each([
   {
-    host: "repairs the note",
-    app: stubService<App>("App", {}),
-    profile: objectContaining({
-      title: m.notice_literature_note_profile_unknown({ stamp }),
-    }),
+    host: "with the Template Workbench",
+    workbench: true,
     templates: m.notice_literature_note_template_conversion_required(),
   },
   {
-    host: "has no command for the repair",
-    app: undefined,
-    profile: m.notice_literature_note_profile_unknown_needs_computer({ stamp }),
+    host: "without the Template Workbench",
+    workbench: false,
     templates: m.notice_literature_note_template_conversion_needs_computer(),
   },
 ])(
-  "tells how to repair a refused note on a host that $host",
-  ({ app, profile, templates }) => {
+  "offers to switch the profile of a refused note, and tells how to convert old templates, on a host $host",
+  ({ workbench, templates }) => {
+    const trigger = vi.fn();
+    const app = stubService<App>("App", {
+      workspace: stubService<App["workspace"]>("Workspace", { trigger }),
+    });
+    const ports = { app, recoveryApp: workbench ? app : undefined };
     const update = (diagnostic: NoteOperationDiagnostic) =>
-      updateNoteToast("full", { app }).success({
+      updateNoteToast("full", ports).success({
         bodyUpdated: false,
         duplicateRegionCount: 0,
         diagnostic,
       });
     const create = (diagnostic: NoteOperationDiagnostic) =>
-      createNoteToast({ app }).success({ outcome: "refused", diagnostic });
+      createNoteToast(ports).success({ outcome: "refused", diagnostic });
 
-    expect([update(unknownProfile), update(oldTemplates)]).toEqual([
-      profile,
-      templates,
-    ]);
-    expect([create(unknownProfile), create(oldTemplates)]).toEqual([
-      profile,
-      templates,
-    ]);
+    for (const refused of [update, create]) {
+      noticeContentOf(refused(unknownProfile)).actions?.[0]?.run();
+      expect(trigger).toHaveBeenLastCalledWith("zotlit:switch-profile", {
+        path: "Paper.md",
+      });
+      expect(refused(oldTemplates)).toEqual(templates);
+    }
+    expect(trigger).toHaveBeenCalledTimes(2);
   },
 );

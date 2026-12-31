@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { addNoteFeatureActions } from "./actions.ts";
+import { addSwitchProfileActions } from "./switch-actions.ts";
 
 it("offers Profile switching only for the active Literature Note and opens its consent flow", () => {
   const file = new TFile();
@@ -14,44 +14,33 @@ it("offers Profile switching only for the active Literature Note and opens its c
   const commands: Command[] = [];
   const on = vi.fn();
   const switchProfile = vi.fn(async () => {});
-  type NoteDeps = Parameters<typeof addNoteFeatureActions>[1];
-  const deps: NoteDeps = {
-    app: stubService<App>("App", {
-      workspace: stubService<Workspace>("Workspace", {
-        getActiveFile: () => active,
-        on,
-      }),
-      vault: stubService<Vault>("Vault", { getFileByPath: () => file }),
-      metadataCache: stubService<MetadataCache>("MetadataCache", {
-        getFileCache: () => ({ frontmatter }),
-      }),
-    }),
-    noteActions: stubService<NoteDeps["noteActions"]>("NoteActions", {
-      switchProfile,
-      updateNote: vi.fn(async () => {}),
-    }),
-    importChildNotes: vi.fn(),
-  };
-  addNoteFeatureActions(
+  addSwitchProfileActions(
     {
-      app: deps.app,
+      app: stubService<App>("App", {
+        workspace: stubService<Workspace>("Workspace", {
+          getActiveFile: () => active,
+          on,
+        }),
+        vault: stubService<Vault>("Vault", { getFileByPath: () => file }),
+        metadataCache: stubService<MetadataCache>("MetadataCache", {
+          getFileCache: () => ({ frontmatter }),
+        }),
+      }),
       addCommand: (command) => {
         commands.push(command);
         return command;
       },
       registerEvent: () => {},
     },
-    deps,
+    switchProfile,
   );
-  const command = commands.find(
-    ({ id }) => id === "switch-literature-note-profile",
-  )!;
-  expect(command.checkCallback?.(true)).toBe(true);
+  const [command] = commands;
+  expect(command?.checkCallback?.(true)).toBe(true);
   expect(switchProfile).not.toHaveBeenCalled();
-  command.checkCallback?.(false);
+  command?.checkCallback?.(false);
   expect(switchProfile).toHaveBeenCalledWith(file);
   frontmatter = { "zotero-note-key": "NOTE0001" };
-  expect(command.checkCallback?.(true)).toBe(false);
+  expect(command?.checkCallback?.(true)).toBe(false);
   frontmatter = { "zotero-note-key": "NTE23456" };
   const recover = on.mock.calls.find(
     ([event]) => event === "zotlit:switch-profile",
@@ -59,5 +48,5 @@ it("offers Profile switching only for the active Literature Note and opens its c
   recover({ path: file.path });
   expect(switchProfile).toHaveBeenNthCalledWith(2, file);
   active = null;
-  expect(command.checkCallback?.(true)).toBe(false);
+  expect(command?.checkCallback?.(true)).toBe(false);
 });

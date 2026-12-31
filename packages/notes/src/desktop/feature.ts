@@ -7,6 +7,7 @@ import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-re
 import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { profileRevision } from "@zotlit/obsidian-desktop/profile-revision.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
@@ -52,8 +53,7 @@ import {
 } from "./note-import/commands.ts";
 import { layerNoteImporter, NoteImporter } from "./note-import/service.ts";
 import { createNoteImportView } from "./note-import/view.ts";
-import { layerProfileActions } from "./profile/actions.ts";
-import { interactiveCreation } from "./profile/dialogs.ts";
+import { interactiveCreation, profileDialogHost } from "./profile/dialogs.ts";
 import { referencesStyleDefinition } from "./profile/references-style-row.ts";
 import { layerNoteLinkRequests, noteLinks } from "./protocol/handlers.ts";
 import { bindTemplateData } from "./template/data-handle.ts";
@@ -72,6 +72,7 @@ import { layerCitekeyNoteActions } from "#obsidian/note-feature/citekey-actions.
 import { bindNoteCreation } from "#obsidian/note-feature/creation-handle.ts";
 import { NoteFeature } from "#obsidian/note-feature/service.ts";
 import { batchUpdateNotices } from "#obsidian/note-feature/update-single.ts";
+import { layerProfileActions } from "#obsidian/profile/actions.ts";
 import { literatureNoteSlots } from "#obsidian/profile/main-page-rows.ts";
 import { layerProfile, Profile } from "#obsidian/profile/service.ts";
 import { readMigrationVerificationData } from "#obsidian/template/migration-data.ts";
@@ -176,6 +177,7 @@ export const notes = extendFeature(obsidianNotes, {
         provides: [CitekeyNoteActions],
         requires: [
           FileSystem.FileSystem,
+          HostFiles,
           LibraryScope,
           NoteFeature,
           NoteIndex,
@@ -237,7 +239,7 @@ export const notes = extendFeature(obsidianNotes, {
         }),
       ),
     ),
-    registration("ProfileActions", layerProfileActions),
+    registration("ProfileActions", layerProfileActions(profileDialogHost)),
     registration("NoteLinkRequests", layerNoteLinkRequests),
     registration("LinkNotesCommand", layerLinkNotesCommand),
   ],

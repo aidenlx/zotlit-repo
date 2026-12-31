@@ -195,6 +195,44 @@ describe("Profile", () => {
   );
 
   it.effect(
+    "imports in another vault the file that a share made, with the same identity, body, folders and partials",
+    () =>
+      Effect.gen(function* () {
+        const vaultWith = (files: Record<string, string>) =>
+          Effect.acquireDisposable(Effect.promise(() => harness(files)));
+        const sender = yield* vaultWith({
+          "templates/zotlit-profile.books.md": document(BOOKS, "folder: Books"),
+          "templates/zotlit-partial.summary.md": "Shared summary",
+        });
+        const share = yield* sender.profileService.prepareShare(BOOKS);
+        const text = yield* share.render({
+          version: "1.2.0",
+          author: "Research group",
+          description: "",
+          includeFolders: true,
+          partials: ["summary"],
+        });
+        expect(share.filename).toBe("zotlit-profile.books.md");
+
+        const receiver = yield* vaultWith({});
+        const plan = yield* receiver.profileService.prepareImport(text, {});
+        const imported = yield* plan.import();
+        expect(imported).toMatchObject({
+          id: BOOKS,
+          label: "Books",
+          bindings: { "note.literature-folder": "Books" },
+        });
+        const written = receiver.vault.contents.get(imported.path);
+        expect(written?.split("---").at(-1)).toBe(
+          document().split("---").at(-1),
+        );
+        expect(
+          receiver.vault.contents.get("templates/zotlit-partial.summary.md"),
+        ).toContain("Shared summary");
+      }),
+  );
+
+  it.effect(
     "discovers direct Profile documents, inherits absent bindings, and preserves explicit null",
     () =>
       Effect.gen(function* () {

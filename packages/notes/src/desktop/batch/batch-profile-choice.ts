@@ -36,7 +36,6 @@ export const chooseBatchProfile = Effect.fnUntraced(function* (
     problem: options.problem,
     previews: options.previews,
     styles,
-    canImport: deps.importProfile !== undefined,
   };
   const pick = yield* awaitModal<ProfilePick | undefined>((resolve) =>
     openLiteratureNoteProfile(deps.app, picker, resolve),

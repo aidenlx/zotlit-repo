@@ -1,13 +1,9 @@
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 // @vitest-environment happy-dom
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { expect, vi } from "vitest";
 
-import * as nativeDialog from "@zotlit/obsidian-desktop/require.ts";
+import { savedFiles } from "@zotlit/host-files/__fixtures__/host-files.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import {
   ButtonComponent,
@@ -20,17 +16,17 @@ import type {
   ProfileId,
   ProfileSelector,
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { TemplateFacade } from "@zotlit/templates/facade";
 import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 
+import { shareProfile } from "./dialogs.ts";
 import type { Profile, ProfileShareOptions } from "./service.ts";
 import type { ShareOutput } from "./share-profile-modal.ts";
 import { ShareProfileModal } from "./share-profile-modal.ts";
 
 import { profileServiceFixture } from "#__fixtures__/profile/service.ts";
-import { shareProfile } from "#desktop/profile/dialogs.ts";
+import { profileDialogHost } from "#desktop/profile/dialogs.ts";
 
 const id = "Bk3Qn7XvT2Lp" as ProfileId;
 const source = `---
@@ -46,16 +42,6 @@ importFolder: Imported
 ---
 {% managed %}{% render "summary" %}{% endmanaged %}
 --- zotlit:annotation ---\nAnnotation`;
-
-function dialogWith(
-  showSaveDialog: ReturnType<
-    typeof nativeDialog.requireDialog
-  >["showSaveDialog"],
-): ReturnType<typeof nativeDialog.requireDialog> {
-  return stubService<ReturnType<typeof nativeDialog.requireDialog>>("Dialog", {
-    showSaveDialog,
-  });
-}
 
 function recordedOutput() {
   const share = vi.fn<ShareOutput>(async () => {});
@@ -274,135 +260,49 @@ effectIt.effect(
     }),
 );
 
-const sharing = Effect.fnUntraced(function* (
-  answer: (
-    folder: string,
-  ) => Promise<{ canceled: boolean; filePath: string }> = async () => ({
-    canceled: true,
-    filePath: "",
-  }),
-) {
-  const f = yield* Effect.acquireDisposable(
-    Effect.promise(() =>
-      profileServiceFixture({
-        "templates/zotlit-profile.books.md": source,
-        "templates/zotlit-partial.summary.md": "Shared summary",
-      }),
-    ),
-  );
-  const folder = yield* Effect.acquireRelease(
-    Effect.promise(() => mkdtemp(join(tmpdir(), "zotlit-share-"))),
-    (folder) =>
-      Effect.promise(() => rm(folder, { recursive: true, force: true })),
-  );
-  const spy = <A extends Disposable>(acquire: () => A) =>
-    Effect.acquireDisposable(Effect.sync(acquire));
-  const clipboard = yield* spy(() =>
-    vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(),
-  );
-  const asked = yield* Deferred.make<void>();
-  const showSaveDialog = vi.fn((): ReturnType<typeof answer> => {
-    Deferred.doneUnsafe(asked, Effect.void);
-    return answer(folder);
-  });
-  yield* spy(() =>
-    vi
-      .spyOn(nativeDialog, "requireDialog")
-      .mockReturnValue(dialogWith(showSaveDialog)),
-  );
-  const shown = yield* Deferred.make<void>();
-  const open = Reflect.get(Modal.prototype, "open");
-  yield* spy(() =>
-    vi.spyOn(Modal.prototype, "open").mockImplementation(function (
-      this: Modal,
-    ) {
-      open.call(this);
-      Deferred.doneUnsafe(shown, Effect.void);
-    }),
-  );
-  const services = yield* Effect.promise(() => f.runtime.context());
-  const pending = yield* shareProfile(f.app, id).pipe(
-    Effect.provideContext(services),
-    Effect.provide(Layer.merge(testNotifier().layer, NodeFileSystem.layer)),
-    Effect.forkChild({ startImmediately: true }),
-  );
-  yield* Deferred.await(shown);
-  const modal = Modal.instances.at(-1)!;
-  expect(modal).toBeInstanceOf(ShareProfileModal);
-  const controls = yield* spy(() => observeControls(modal.contentEl));
-  modal.onOpen();
-  return {
-    modal,
-    controls,
-    pending,
-    clipboard,
-    showSaveDialog,
-    asked,
-    folder,
-  };
-});
-
-const press = (
-  s: { controls: ReturnType<typeof observeControls> },
-  label: string,
-) => Effect.sync(() => void s.controls.click(label));
-
-const output = (
-  s: { controls: ReturnType<typeof observeControls> },
-  label: string,
-) => Effect.promise(async () => s.controls.click(label));
-
-effectIt.effect(
-  "copies the bundle and saves the same bytes to the file the user picks",
-  () =>
-    Effect.gen(function* () {
-      let saved = "";
-      const s = yield* sharing(async (folder) => {
-        saved = join(folder, "Books.md");
-        return { canceled: false, filePath: saved };
-      });
-      yield* output(s, m.profile_share_copy());
-      const copied = s.clipboard.mock.calls[0]![0];
-      yield* output(s, m.profile_share_save());
-      const file = yield* Effect.promise(() => readFile(saved, "utf8"));
-      expect(file).toBe(copied);
-      s.modal.onClose();
-      yield* Fiber.join(s.pending);
-    }),
-);
-
-effectIt.effect("cancels a save without writing", () =>
+effectIt.effect("saves the same bytes that it copies", () =>
   Effect.gen(function* () {
-    const s = yield* sharing();
-    yield* press(s, m.profile_share_save());
-    yield* Deferred.await(s.asked);
-    expect(s.showSaveDialog).toHaveBeenCalledOnce();
-    s.modal.onClose();
-    yield* Fiber.join(s.pending);
-    const readdirResult = yield* Effect.promise(() => readdir(s.folder));
-    expect(readdirResult).toEqual([]);
+    const f = yield* Effect.acquireDisposable(
+      Effect.promise(() =>
+        profileServiceFixture({
+          "templates/zotlit-profile.books.md": source,
+          "templates/zotlit-partial.summary.md": "Shared summary",
+        }),
+      ),
+    );
+    const spy = <A extends Disposable>(acquire: () => A) =>
+      Effect.acquireDisposable(Effect.sync(acquire));
+    const clipboard = yield* spy(() =>
+      vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(),
+    );
+    const shown = yield* Deferred.make<void>();
+    const open = Reflect.get(Modal.prototype, "open");
+    yield* spy(() =>
+      vi.spyOn(Modal.prototype, "open").mockImplementation(function (
+        this: Modal,
+      ) {
+        open.call(this);
+        Deferred.doneUnsafe(shown, Effect.void);
+      }),
+    );
+    const saved = savedFiles();
+    const services = yield* Effect.promise(() => f.runtime.context());
+    const pending = yield* shareProfile(profileDialogHost(f.app), id).pipe(
+      Effect.provideContext(services),
+      Effect.provide([testNotifier().layer, saved.layer]),
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* Deferred.await(shown);
+    const modal = Modal.instances.at(-1)!;
+    expect(modal).toBeInstanceOf(ShareProfileModal);
+    const controls = yield* spy(() => observeControls(modal.contentEl));
+    modal.onOpen();
+    yield* Effect.promise(async () => controls.click(m.profile_share_copy()));
+    yield* Effect.promise(async () => controls.click(m.profile_share_save()));
+    modal.onClose();
+    yield* Fiber.join(pending);
+    expect(
+      saved.files.map(({ bytes }) => new TextDecoder().decode(bytes)),
+    ).toEqual([clipboard.mock.calls[0]![0]]);
   }),
-);
-
-effectIt.effect(
-  "does not write when the Share sheet closes while the save dialog is open",
-  () =>
-    Effect.gen(function* () {
-      const selection = Promise.withResolvers<{
-        canceled: boolean;
-        filePath: string;
-      }>();
-      const s = yield* sharing(() => selection.promise);
-      yield* press(s, m.profile_share_save());
-      yield* Deferred.await(s.asked);
-      expect(s.showSaveDialog).toHaveBeenCalledOnce();
-      s.modal.onClose();
-      selection.resolve({
-        canceled: false,
-        filePath: join(s.folder, "Default.md"),
-      });
-      yield* Fiber.join(s.pending);
-      const readdirResult = yield* Effect.promise(() => readdir(s.folder));
-      expect(readdirResult).toEqual([]);
-    }),
 );

@@ -17,16 +17,12 @@ import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { LiteratureNoteTemplateError } from "@zotlit/templates/facade";
 
-import { importProfileDialog } from "./dialogs.ts";
-
-import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { NoteFeature } from "#obsidian/note-feature/service.ts";
 import { addProfileDestination } from "#obsidian/profile/dialogs.ts";
 import { ProfileDestinationModal } from "#obsidian/profile/profile-destination-modal.ts";
-import { Profile, ProfileOperationError } from "#obsidian/profile/service.ts";
+import { Profile } from "#obsidian/profile/service.ts";
 import { Template } from "#obsidian/template/service.ts";
 import { TemplateWorkbenchLauncher } from "#obsidian/template/workbench-launcher.ts";
 
@@ -152,56 +148,4 @@ it.effect(
       expect(writeResult).toBe(BOOKS);
       expect(written).toBe(true);
     }),
-);
-
-it.effect.each([
-  [
-    "the fault that the reader of the document found",
-    ProfileOperationError.make({
-      message: m.profile_import_invalid(),
-      cause: new LiteratureNoteTemplateError(
-        "invalid-manifest",
-        "Invalid manifest: missing name",
-        { recovery: "Add a name." },
-      ),
-    }),
-    {
-      title: m.profile_import_invalid(),
-      lines: [
-        m.settings_profile_document_invalid({
-          error: "Invalid manifest: missing name",
-        }),
-      ],
-    },
-  ],
-  [
-    "only the message when it is the whole cause",
-    ProfileOperationError.make({
-      message: m.profile_import_default(),
-      cause: new Error(m.profile_import_default()),
-    }),
-    m.profile_import_default(),
-  ],
-] as const)("shows %s when an import is refused", ([, refusal, message]) =>
-  Effect.gen(function* () {
-    yield* spy(() => {
-      vi.stubGlobal("navigator", {
-        clipboard: { readText: async () => "source" },
-      });
-      return { [Symbol.dispose]: () => void vi.unstubAllGlobals() };
-    });
-    const notifier = testNotifier();
-    yield* importProfileDialog(stubService<App>("App", {}), {
-      source: "clipboard",
-    }).pipe(
-      Effect.provide([
-        unimplementedProfileDialogServices,
-        Layer.mock(Profile, { prepareImport: () => Effect.fail(refusal) }),
-        notifier.layer,
-      ]),
-    );
-    expect(notifier.notices.map(({ messages }) => messages)).toEqual([
-      [message],
-    ]);
-  }),
 );

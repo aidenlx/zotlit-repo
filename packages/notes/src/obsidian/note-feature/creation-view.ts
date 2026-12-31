@@ -36,12 +36,12 @@ const logged = withLogCategory("note-feature");
 export interface InteractiveCreationPorts {
   readonly app: App;
   readonly installedStyles: Effect.Effect<
-    readonly InstalledCslStyle[],
+    readonly InstalledCslStyle[] | undefined,
     never,
     ZoteroPref | FileSystem.FileSystem
   >;
   readonly createProfile: CreateProfileDialog;
-  readonly importProfile: ImportProfileDialog | undefined;
+  readonly importProfile: ImportProfileDialog;
   readonly recoveryApp: App | undefined;
 }
 
@@ -57,8 +57,7 @@ export const resolveProfilePick = Effect.fnUntraced(function* (
   if (!pick || !("action" in pick))
     return { choice: pick, created: undefined, failed: false } as const;
   if (pick.action === "import") {
-    if (ports.importProfile)
-      yield* ports.importProfile({ indexedKey: options.indexedKey });
+    yield* ports.importProfile({ indexedKey: options.indexedKey });
     return { choice: undefined, created: undefined, failed: false } as const;
   }
   const created = yield* ports.createProfile(options).pipe(
@@ -120,7 +119,7 @@ export const createThroughSelection = Effect.fn("createThroughSelection")(
     if (!selection.shouldAsk && selection.source === "bound") {
       const file = yield* createWithNotice(
         noteFeature.createNote(item, { profile: selection.selector }),
-        { app: ports.recoveryApp },
+        ports,
       );
       const created: InteractiveCreation | null = file && { file };
       return created;
@@ -150,7 +149,7 @@ export const createThroughSelection = Effect.fn("createThroughSelection")(
         return yield* createPrepared(
           preview.create(),
           { label: preview.label, reason: selection.reason },
-          ports.recoveryApp,
+          ports,
         );
       }
       problem = unavailableSelection(selection);
@@ -169,7 +168,6 @@ export const createThroughSelection = Effect.fn("createThroughSelection")(
           problem: problem && describeSelectionProblem(problem),
           previews,
           styles,
-          canImport: ports.importProfile !== undefined,
         },
         resolve,
       ),
@@ -193,14 +191,14 @@ export const createThroughSelection = Effect.fn("createThroughSelection")(
       return yield* createPrepared(
         preview.create,
         { label: profile.label },
-        ports.recoveryApp,
+        ports,
       );
     }
     const chosen = previews.find(({ selector }) => selector === choice.id)!;
     return yield* createPrepared(
       chosen.create(),
       { label: chosen.label },
-      ports.recoveryApp,
+      ports,
     );
   },
 );
@@ -219,10 +217,10 @@ export const createNoteInteractively = Effect.fn("createNoteInteractively")(
 const createPrepared = Effect.fnUntraced(function* <E, R>(
   create: Effect.Effect<CreateNoteResult, E, R>,
   under: CreatedUnder,
-  app: App | undefined,
+  ports: InteractiveCreationPorts,
 ) {
   const file = yield* createWithNotice(create, {
-    app,
+    ...ports,
     created: (file) => createdNoteNotice(file, under),
   });
   const created: InteractiveCreation | null = file && { file, under };

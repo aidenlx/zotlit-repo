@@ -1,5 +1,6 @@
 import type { NoteImportView } from "#desktop/note-import/view.ts";
 import type { InteractiveCreationPorts } from "#obsidian/note-feature/creation-view.ts";
+import type { SwitchProfileAction } from "#obsidian/note-feature/switch-view.ts";
 import type { ActiveNote } from "#obsidian/note-feature/update-notes-view.ts";
 import type {
   BatchUpdateNotices,
@@ -15,17 +16,17 @@ import type { NoteActionPorts, NoteActionServices } from "./actions-view.ts";
 import {
   overwriteNote,
   reimportNote,
-  switchProfile,
   updateAll,
   updateNotes,
 } from "./actions-view.ts";
 import type { BatchUpdateOptions } from "./update-batch.ts";
 
+import { bindSwitchProfile } from "#obsidian/note-feature/switch-view.ts";
 import { awaitUpdateNotesChoice } from "#obsidian/note-feature/update-notes-view.ts";
 import { bindUpdateNote } from "#obsidian/note-feature/update-single.ts";
 
 export interface NoteActions {
-  switchProfile(file: TFile): Promise<void>;
+  readonly switchProfile: SwitchProfileAction;
   readonly updateNote: UpdateNoteAction;
   overwriteNote(file: TFile, itemKey: string): Promise<void>;
   reimportNote(file: TFile, noteKey: string): Promise<void>;
@@ -52,7 +53,7 @@ export function bindNoteActions(
   const run = async <E>(effect: Effect.Effect<void, E, NoteActionServices>) =>
     valueOr(await runExit(effect), undefined);
   return {
-    switchProfile: (file) => run(switchProfile(actionPorts, file)),
+    switchProfile: bindSwitchProfile(bridge, context, ports.creation),
     updateNote: bindUpdateNote(bridge, context, ports.creation),
     overwriteNote: (file, itemKey) =>
       run(overwriteNote(actionPorts, file, itemKey)),
