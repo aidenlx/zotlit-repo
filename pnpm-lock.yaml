@@ -2503,6 +2503,9 @@ importers:
       '@zotlit/ui':
         specifier: workspace:*
         version: link:../ui
+      class-variance-authority:
+        specifier: 'catalog:'
+        version: 0.7.1
       effect:
         specifier: 'catalog:'
         version: 4.2.0

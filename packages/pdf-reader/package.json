@@ -39,6 +39,7 @@
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/shared": "workspace:*",
     "@zotlit/ui": "workspace:*",
+    "class-variance-authority": "catalog:",
     "effect": "catalog:",
     "preact": "catalog:"
   },

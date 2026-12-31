@@ -23,6 +23,7 @@ export const obsidianHostClasses = [
   "menu-grabber",
   "suggestion-bg",
   "is-closing",
+  "is-active",
 ];
 
 export function isObsidianClass(name: string): boolean {
