@@ -234,25 +234,6 @@ export function closeZoteroReader(
   })()`);
 }
 
-export function readerHoldsAnnotation(
-  rdp: ZoteroRdp,
-  key: string,
-): Promise<boolean> {
-  return rdp.json<boolean>(`(() => {
-    const attachment = ${ATTACHMENT_ITEM};
-    const reader = Zotero.Reader._readers.find(
-      (candidate) => candidate.itemID === attachment.id,
-    );
-    if (!reader) return false;
-    // The reader's own item answers the serialized Annotations it renders
-    // from, each carrying its key — the set the Reader draws, not a database
-    // query standing in for it.
-    return reader._item
-      .getAnnotations()
-      .some((annotation) => annotation.key === ${JSON.stringify(key)});
-  })()`);
-}
-
 export async function restorePairedFixture({
   prepareAuthorization = true,
 }: { prepareAuthorization?: boolean } = {}): Promise<void> {

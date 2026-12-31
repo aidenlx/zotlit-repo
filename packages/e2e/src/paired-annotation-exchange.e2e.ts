@@ -164,11 +164,7 @@ async function highlightInZotLit(
           15_000,
         );
       };
-      const button = await page.until("the highlight tool", () =>
-        page.toolButton(view, "highlight"),
-      );
-      if (button.getAttribute("aria-pressed") !== "true")
-        page.press(button, "tool highlight");
+      page.holdTool(view, "highlight");
       await page
         .trusted(window)
         .dragText(await scrolledTo(from), () => scrolledTo(to));

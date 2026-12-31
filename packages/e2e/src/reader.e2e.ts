@@ -10,7 +10,6 @@ import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
-import type { OpenMenu } from "./page-helpers.ts";
 import type {
   FileExplorerView,
   PagePdfReaderView,
@@ -177,7 +176,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     expect(opened).toEqual({ pageCount: 3, text: true });
   });
 
-  it("starts with no ZotLit and no error, and opens a PDF from the file explorer with text, page labels and zoom (R-1)", async () => {
+  it("starts with no ZotLit and no error, and opens a PDF from the file explorer with text and page labels (R-1)", async () => {
     const opened = await obRun(
       vaultId,
       async ({ app, page }, { id, path }) => {
@@ -245,10 +244,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         await reader.whenReady();
         await reader.whenRendered(0);
         await reader.settled();
-        const part = <T extends HTMLElement>(name: string) =>
-          reader.root.querySelector<T>(
-            `[data-zpr-part="toolbar"] [data-zpr-part="${name}"]`,
-          )!;
         const textSpans = () =>
           reader.pageAt(0)?.textLayer?.querySelectorAll("span").length ?? 0;
         const shown = {
@@ -258,27 +253,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           label: reader.state.get().pageLabel,
           count: reader.state.get().pageCount,
         };
-
-        const before = reader.state.get().scale;
-        const repainted = new Promise<void>((resolve) => {
-          const off = reader.on("page-rendered", ({ page: drawn }) => {
-            if (drawn.pageIndex !== 0) return;
-            off();
-            resolve();
-          });
-        });
-        page.press(part<HTMLButtonElement>("zoom-in"), "the zoom-in button");
-        await page.until(
-          "the scale to grow",
-          () => reader.state.get().scale > before,
-        );
-        await repainted;
-        await reader.settled();
-        const zoomed = {
-          grew: reader.state.get().scale > before,
-          text: textSpans() > 0,
-        };
-        return { started, shown, zoomed, errors };
+        return { started, shown, errors };
       },
       { id: READER_ID, path: CHROME_PDF },
       { timeoutMs: 60_000 },
@@ -297,7 +272,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         label: "i",
         count: 3,
       },
-      zoomed: { grew: true, text: true },
       errors: [],
     });
   });
@@ -612,13 +586,14 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         const tabs = new Set(app.workspace.getLeavesOfType("zotlit-pdf"));
         const embedMenu = await page.menu("the embed's More options", () =>
           page.press(
-            first.querySelector<HTMLElement>(
-              '[data-zpr-slot="toolbar-end"] [aria-label="More options"]',
-            ),
+            first.querySelector<HTMLElement>('[data-zpr-part="more"]'),
             "the embed's More options",
           ),
         );
-        embedMenu.press("Open in new tab");
+        const linkMenu = await page.menu("the link options of the embed", () =>
+          embedMenu.press("Link options"),
+        );
+        linkMenu.press("Open in new tab");
         const fromMenu = await page.until("the PDF opened from the embed", () =>
           app.workspace
             .getLeavesOfType("zotlit-pdf")
@@ -1233,7 +1208,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     });
   });
 
-  describe("the Reader's view, its toolbar, sidebar, find, input, links, reading position, theme, embeds and fonts", () => {
+  describe("the Reader's view, its input, links, reading position, theme, embeds and fonts", () => {
     registerRunVaultGuard(() => vaultId);
 
     it("keeps the focus that moves elsewhere while a PDF opened with focus still loads", async () => {
@@ -1278,688 +1253,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
-    it("works its toolbar: sidebar toggle and menu, zoom limits, display menu and page input with page labels (E-2)", async () => {
-      const toolbar = await obRun(
-        vaultId,
-        async ({ app, page }, { path }) => {
-          await using cleanup = new AsyncDisposableStack();
-          const stored = ["positions", "sidebar", "find-options", "themed"].map(
-            (key) =>
-              [
-                key,
-                app.loadLocalStorage(`${page.reader.viewType}:${key}`),
-              ] as const,
-          );
-          cleanup.defer(() => {
-            for (const [key, value] of stored)
-              app.saveLocalStorage(
-                `${page.reader.viewType}:${key}`,
-                value ?? null,
-              );
-          });
-          cleanup.defer(() => {
-            for (const leaf of app.workspace.getLeavesOfType(
-              page.reader.viewType,
-            ))
-              leaf.detach();
-          });
-          const file = app.vault.getFileByPath(path)!;
-          await page.reader.open(file, { pane: "tab" });
-          const view = page.reader.views().find((v) => v.file === file)!;
-          const reader = await page.until("the reader", () => view.reader);
-          await reader.whenReady();
-          await reader.settled();
-          const bar = reader.root.querySelector<HTMLElement>(
-            '[data-zpr-part="toolbar"]',
-          )!;
-          const part = <T extends HTMLElement = HTMLButtonElement>(
-            name: string,
-          ) => bar.querySelector<T>(`[data-zpr-part="${name}"]`)!;
-          const menuOf = (name: "sidebar-menu" | "display-menu") =>
-            page.menu(name, () => page.press(part(name), name));
-          page.press(part("sidebar-toggle"), "the sidebar toggle");
-          await page.until(
-            "the sidebar to open",
-            () => reader.state.get().sidebar.open,
-          );
-          const toggledOpen = {
-            open: reader.state.get().sidebar.open,
-            pressed: part("sidebar-toggle").getAttribute("aria-pressed"),
-          };
-          page.press(part("sidebar-toggle"), "the sidebar toggle");
-          await page.until(
-            "the sidebar to close",
-            () => !reader.state.get().sidebar.open,
-          );
-          (await menuOf("sidebar-menu")).press("Table of contents");
-          await page.until(
-            "the outline panel",
-            () =>
-              reader.state.get().sidebar.open &&
-              reader.state.get().sidebar.panel === "outline",
-          );
-
-          const pressUntilOff = async (name: string) => {
-            const button = part(name);
-            for (let presses = 0; presses < 80 && !button.disabled; presses++) {
-              const scale = reader.state.get().scale;
-              page.press(button, name);
-              await page.until(
-                `the scale to move from ${scale}`,
-                () => reader.state.get().scale !== scale,
-              );
-            }
-            await reader.settled();
-            return { scale: reader.state.get().scale, off: button.disabled };
-          };
-          const zoomedOut = await pressUntilOff("zoom-out");
-          const zoomedIn = await pressUntilOff("zoom-in");
-
-          const display: Record<string, string | number | boolean> = {};
-          for (const [title, read] of [
-            ["Fit width", () => reader.state.get().zoom],
-            ["Fit height", () => reader.state.get().zoom],
-            ["Two-page (odd)", () => reader.state.get().spread],
-            ["Two-page (even)", () => reader.state.get().spread],
-            ["Single page", () => reader.state.get().spread],
-            ["Adapt to theme", () => reader.state.get().themed],
-          ] as const) {
-            (await menuOf("display-menu")).press(title);
-            await reader.settled();
-            display[title] = read();
-          }
-          (await menuOf("display-menu")).press("Adapt to theme");
-          await reader.settled();
-
-          const trigger = part("display-menu");
-          const menus = () => activeDocument.querySelectorAll(".menu").length;
-          const toggle: number[] = [];
-          for (let press = 0; press < 3; press++) {
-            const click = () =>
-              page.trusted(view.containerEl.win).click(trigger);
-            if (press === 1) await click();
-            else
-              await page.menu(`the display menu at press ${press + 1}`, click);
-            await page.until(
-              `the display menu after press ${press + 1}`,
-              () => menus() > 0 === (press !== 1),
-            );
-            toggle.push(menus());
-          }
-          await page.trusted(view.containerEl.win).key("Escape");
-          await page.until("the display menu to close", () => menus() === 0);
-
-          const input = () => part<HTMLInputElement>("page-input");
-          const label = () => reader.state.get().pageLabel;
-          const enter = async (value: string) => {
-            const element = input();
-            element.focus();
-            element.value = value;
-            element.dispatchEvent(new Event("change", { bubbles: true }));
-            await reader.settled();
-            element.blur();
-          };
-          const labelled = {
-            type: input().type,
-            value: input().value,
-            label: label(),
-          };
-          await enter("1");
-          const byLabel = {
-            pageIndex: reader.state.get().pageIndex,
-            value: input().value,
-            label: label(),
-          };
-          (await menuOf("display-menu")).press("Show page labels");
-          await page.until("the number input", () => input().type === "number");
-          await enter("3");
-          const byNumber = {
-            pageIndex: reader.state.get().pageIndex,
-            value: input().value,
-            label: label(),
-          };
-          return {
-            toggledOpen,
-            zoomedOut,
-            zoomedIn,
-            display,
-            toggle,
-            labelled,
-            byLabel,
-            byNumber,
-          };
-        },
-        { path: "attachments/pdf-reader/chrome.pdf" },
-        { timeoutMs: 60_000 },
-      );
-      expect(toolbar).toEqual({
-        toggledOpen: { open: true, pressed: "true" },
-        zoomedOut: { scale: 0.1, off: true },
-        zoomedIn: { scale: 10, off: true },
-        display: {
-          "Fit width": "page-width",
-          "Fit height": "page-height",
-          "Two-page (odd)": "odd",
-          "Two-page (even)": "even",
-          "Single page": "none",
-          "Adapt to theme": true,
-        },
-        toggle: [1, 0, 1],
-        labelled: { type: "text", value: "i", label: "i" },
-        byLabel: { pageIndex: 1, value: "1", label: "1" },
-        byNumber: { pageIndex: 2, value: "3", label: "2" },
-      });
-    });
-
-    it("shows thumbnails and the outline in its sidebar, copies their links and resizes (E-5)", async () => {
-      const sidebar = await obRun(
-        vaultId,
-        async ({ app, page }, { path }) => {
-          await using cleanup = new AsyncDisposableStack();
-          const stored = ["positions", "sidebar", "find-options", "themed"].map(
-            (key) =>
-              [
-                key,
-                app.loadLocalStorage(`${page.reader.viewType}:${key}`),
-              ] as const,
-          );
-          cleanup.defer(() => {
-            for (const [key, value] of stored)
-              app.saveLocalStorage(
-                `${page.reader.viewType}:${key}`,
-                value ?? null,
-              );
-          });
-          cleanup.defer(() => {
-            for (const leaf of app.workspace.getLeavesOfType(
-              page.reader.viewType,
-            ))
-              leaf.detach();
-          });
-          const file = app.vault.getFileByPath(path)!;
-          await page.reader.open(file, { pane: "tab" });
-          const view = page.reader.views().find((v) => v.file === file)!;
-          const reader = await page.until("the reader", () => view.reader);
-          await reader.whenReady();
-          await reader.settled();
-          const { win } = view.containerEl;
-          const contents = (
-            win as Window & {
-              electronWindow: {
-                webContents: { sendInputEvent(event: object): void };
-              };
-            }
-          ).electronWindow.webContents;
-          const zoom = (
-            require("electron") as { webFrame: { getZoomFactor(): number } }
-          ).webFrame.getZoomFactor();
-          const at = (x: number, y: number) => ({
-            x: Math.round(x * zoom),
-            y: Math.round(y * zoom),
-          });
-          const rightClick = async (element: Element) => {
-            const box = element.getBoundingClientRect();
-            const point = at(
-              box.left + box.width / 2,
-              box.top + box.height / 2,
-            );
-            const shown = new Promise<void>((resolve) =>
-              win.addEventListener("contextmenu", () => resolve(), {
-                once: true,
-                capture: true,
-              }),
-            );
-            contents.sendInputEvent({
-              type: "mouseDown",
-              ...point,
-              button: "right",
-              clickCount: 1,
-            });
-            contents.sendInputEvent({
-              type: "mouseUp",
-              ...point,
-              button: "right",
-              clickCount: 1,
-            });
-            await shown;
-          };
-          const contextMenu = (element: Element) =>
-            page.menu("the context menu", () => rightClick(element));
-          const copyFrom = async (menu: OpenMenu, title: string) => {
-            menu.press(title);
-            return page.until(`the copied ${title}`, () =>
-              win.navigator.clipboard.readText(),
-            );
-          };
-          await win.navigator.clipboard.writeText("");
-
-          reader.set({ sidebar: { open: true, panel: "thumbnails" } });
-          const thumbnails = await page.until("three thumbnails", () => {
-            const found = [
-              ...reader.root.querySelectorAll<HTMLElement>(
-                '[data-zpr-part="thumbnail"]',
-              ),
-            ];
-            return found.length === 3 ? found : null;
-          });
-          await page.until("the thumbnails to paint", () =>
-            thumbnails.every((thumbnail) =>
-              thumbnail.querySelector("canvas[data-painted]"),
-            ),
-          );
-          const pageLink = await copyFrom(
-            await contextMenu(thumbnails[1]!),
-            "Copy link to page 2",
-          );
-          page.press(thumbnails[2], "the third thumbnail");
-          await page.until("page 3", () => reader.state.get().pageIndex === 2);
-          await reader.settled();
-          const current = thumbnails[2]!.getAttribute("aria-current");
-
-          reader.set({ sidebar: { panel: "outline" } });
-          const rows = () =>
-            [
-              ...reader.root.querySelectorAll<HTMLElement>(
-                '[data-zpr-part="outline-item"]',
-              ),
-            ].map((row) => row.hasAttribute("data-active"));
-          await page.until("the outline", () => rows().length === 3);
-          const before = rows();
-          const sidebarMenu = await page.menu("the sidebar menu", () =>
-            page.press(
-              reader.root.querySelector<HTMLElement>(
-                '[data-zpr-part="sidebar-menu"]',
-              ),
-              "the sidebar menu",
-            ),
-          );
-          sidebarMenu.press("Reveal page in table of contents");
-          const revealed = await page.until("the revealed section", () => {
-            const outline = rows();
-            return outline.includes(true) ? outline : null;
-          });
-          const introduction = [
-            ...reader.root.querySelectorAll<HTMLElement>(
-              '[data-zpr-part="outline-item"]',
-            ),
-          ][0]!;
-          const sectionLink = await copyFrom(
-            await contextMenu(introduction),
-            "Copy link to “Introduction”",
-          );
-
-          const handle = reader.root.querySelector<HTMLElement>(
-            '[data-zpr-part="sidebar-resizer"]',
-          )!;
-          const content = reader.root.querySelector<HTMLElement>(
-            '[data-zpr-part="content"]',
-          )!;
-          let width: number | undefined;
-          const drag = async (toX: number) => {
-            const box = handle.getBoundingClientRect();
-            const y = box.top + box.height / 2;
-            const fromX = box.left + box.width / 2;
-            const up = new Promise<void>((resolve) =>
-              win.addEventListener("pointerup", () => resolve(), {
-                once: true,
-                capture: true,
-              }),
-            );
-            contents.sendInputEvent({
-              type: "mouseDown",
-              ...at(fromX, y),
-              button: "left",
-              clickCount: 1,
-            });
-            for (let step = 1; step <= 8; step++)
-              contents.sendInputEvent({
-                type: "mouseMove",
-                ...at(fromX + ((toX - fromX) * step) / 8, y),
-                button: "left",
-                modifiers: ["leftButtonDown"],
-              });
-            contents.sendInputEvent({
-              type: "mouseUp",
-              ...at(toX, y),
-              button: "left",
-              clickCount: 1,
-            });
-            await up;
-            return page.until("the stored width", () => {
-              const stored = (
-                page.reader.stored("sidebar") as { width?: number } | undefined
-              )?.width;
-              return stored !== undefined &&
-                stored !== width &&
-                stored === reader.state.get().sidebar.width
-                ? stored
-                : null;
-            });
-          };
-          const box = content.getBoundingClientRect();
-          width = reader.state.get().sidebar.width;
-          await drag(box.right - 20);
-          const widest = reader.state.get().sidebar.width;
-          width = widest;
-          await drag(box.left + 20);
-          const narrowest = reader.state.get().sidebar.width;
-          return {
-            pageLink,
-            current,
-            before,
-            revealed,
-            sectionLink,
-            narrowest,
-            wider: widest > narrowest,
-          };
-        },
-        { path: "attachments/pdf-reader/chrome.pdf" },
-        { timeoutMs: 60_000 },
-      );
-      expect(sidebar).toEqual({
-        pageLink: "[[chrome.pdf#page=2|chrome, page 2]]",
-        current: "page",
-        before: [false, false, false],
-        revealed: [false, false, true, false],
-        sectionLink:
-          "[[chrome.pdf#page=1&offset=72,720,0|chrome, Introduction]]",
-        narrowest: 140,
-        wider: true,
-      });
-    });
-
-    it("finds text from Mod+F with its options, keys and the 1000 cap, in the other Chinese script and over a page end, and keeps the options (E-6)", async () => {
-      const found = await obRun(
-        vaultId,
-        async ({ app, page }, { chrome, navigation, mockForm, sakima }) => {
-          await using cleanup = new AsyncDisposableStack();
-          const stored = ["positions", "sidebar", "find-options", "themed"].map(
-            (key) =>
-              [
-                key,
-                app.loadLocalStorage(`${page.reader.viewType}:${key}`),
-              ] as const,
-          );
-          cleanup.defer(() => {
-            for (const [key, value] of stored)
-              app.saveLocalStorage(
-                `${page.reader.viewType}:${key}`,
-                value ?? null,
-              );
-          });
-          cleanup.defer(() => {
-            for (const leaf of app.workspace.getLeavesOfType(
-              page.reader.viewType,
-            ))
-              leaf.detach();
-          });
-          const open = async (path: string) => {
-            const file = app.vault.getFileByPath(path)!;
-            await page.reader.open(file, { pane: "tab" });
-            const view = page.reader.views().find((v) => v.file === file)!;
-            const reader = await page.until("the reader", () => view.reader);
-            await reader.whenReady();
-            await reader.settled();
-            app.workspace.setActiveLeaf(view.leaf, { focus: true });
-            reader.focus();
-            return { view, reader };
-          };
-          const mod = process.platform === "darwin" ? "meta" : "control";
-          const { view, reader } = await open(chrome);
-          const { win } = view.containerEl;
-          const keys = page.trusted(win);
-          const type = async (text: string) => {
-            for (const char of text)
-              page.input.sendKey(char, { char: true, win });
-            await keys.key("Shift");
-          };
-          const phases = new Set<string>();
-          cleanup.defer(
-            reader.state.subscribe((state) => {
-              phases.add(state.find.phase);
-            }),
-          );
-          const part = <T extends HTMLElement = HTMLElement>(name: string) =>
-            reader.root.querySelector<T>(`[data-zpr-part="${name}"]`)!;
-          const result = () => {
-            const { find } = reader.state.get();
-            return {
-              phase: find.phase,
-              current: find.result?.current ?? null,
-              total: find.result?.total ?? null,
-            };
-          };
-          const settle = async (what: string, total: number | null) => {
-            await page.until(
-              what,
-              () =>
-                ["found", "not-found"].includes(
-                  reader.state.get().find.phase,
-                ) &&
-                reader.state.get().find.result?.total === (total ?? undefined),
-              5000,
-            );
-            return result();
-          };
-          const step = async (
-            what: string,
-            press: () => Promise<void>,
-            current: number,
-          ) => {
-            await press();
-            await page.until(
-              what,
-              () => reader.state.get().find.result?.current === current,
-            );
-            return reader.state.get().find.result!.current;
-          };
-
-          await keys.key("F", [mod]);
-          const opened = await page.until(
-            "the find bar",
-            () =>
-              reader.state.get().find.open &&
-              part("find-input") === activeDocument.activeElement,
-          );
-          await type("fox");
-          const fox = await settle("4 matches of fox", 4);
-          const order = [
-            await step("F3", () => keys.key("F3"), 2),
-            await step("Shift+F3", () => keys.key("F3", ["shift"]), 1),
-            await step("Mod+G", () => keys.key("G", [mod]), 2),
-            await step("Mod+Shift+G", () => keys.key("G", [mod, "shift"]), 1),
-            await step("Enter", () => keys.key("Return"), 2),
-            await step("Shift+Enter", () => keys.key("Return", ["shift"]), 1),
-          ];
-          const highlighted = view.containerEl.querySelectorAll(
-            ".textLayer .highlight",
-          ).length;
-
-          page.press(part("find-options"), "Search options");
-          const option = (name: string) =>
-            page.until(`the ${name} option`, () =>
-              reader.root.querySelector<HTMLInputElement>(
-                `[data-zpr-option="${name}"]`,
-              ),
-            );
-          page.press(await option("entireWord"), "Whole words");
-          const wholeWords = await settle("whole words", 3);
-          page.press(part("find-match-case"), "Match case");
-          const matchCase = await settle("match case", 2);
-          page.press(part("find-match-case"), "Match case");
-          page.press(await option("entireWord"), "Whole words");
-          await settle("fox again", 4);
-
-          const input = part<HTMLInputElement>("find-input");
-          input.focus();
-          input.select();
-          await type("zebra");
-          const zebra = await settle("no zebra", null);
-          input.select();
-          await type("cafe");
-          const cafe = await settle("cafe", 2);
-          page.press(await option("matchDiacritics"), "Match diacritics");
-          const diacritics = await settle("cafe with diacritics", 1);
-
-          const saved = page.reader.stored("find-options");
-
-          await keys.key("Escape");
-          const closed = await page.until(
-            "Escape to close the find bar",
-            () => !reader.state.get().find.open,
-          );
-
-          await keys.key("F", [mod]);
-          await page.until(
-            "the find input for the composition",
-            () => part("find-input") === activeDocument.activeElement,
-          );
-          const cdp = (
-            win as Window & {
-              electronWindow: { webContents: import("electron").WebContents };
-            }
-          ).electronWindow.webContents.debugger;
-          if (!cdp.isAttached()) cdp.attach("1.3");
-          cleanup.defer(() => {
-            if (cdp.isAttached()) cdp.detach();
-          });
-          const escapes: { composing: boolean; prevented: boolean }[] = [];
-          const watch = (event: KeyboardEvent) => {
-            if (event.key === "Escape") {
-              escapes.push({
-                composing: page.input.composing(event),
-                prevented: event.defaultPrevented,
-              });
-            }
-          };
-          win.addEventListener("keydown", watch);
-          cleanup.defer(() => win.removeEventListener("keydown", watch));
-          await page.input.composeThenEscape(cdp, "ni");
-          const before = reader.state.get().find.result?.current ?? null;
-          for (const [key, modifiers] of [
-            ["F3", {}],
-            ["g", mod === "meta" ? { metaKey: true } : { ctrlKey: true }],
-          ] as const) {
-            page.input.imeKeydown(input, key, {
-              form: "both",
-              cancelable: true,
-              ...modifiers,
-            });
-          }
-          const composing = {
-            open: reader.state.get().find.open,
-            escapes,
-            kept: (reader.state.get().find.result?.current ?? null) === before,
-          };
-          await page.input.endComposition(cdp);
-          cdp.detach();
-
-          const second = await open(navigation);
-          second.reader.set({ find: { open: true, query: "e" } });
-          await page.until(
-            "the capped count",
-            () => second.reader.state.get().find.result?.capped,
-            10000,
-          );
-          const capped = {
-            ...second.reader.state.get().find.result!,
-            matchDiacritics: second.reader.state.get().find.matchDiacritics,
-          };
-
-          const third = await open(mockForm);
-          third.reader.set({ find: { open: true, query: "表單" } });
-          const otherScript = await page.until(
-            "the matches in the other script",
-            () => third.reader.state.get().find.result?.total,
-          );
-
-          const fourth = await open(sakima);
-          fourth.reader.set({
-            find: {
-              open: true,
-              query: "a row of trees. When Sakima was three",
-            },
-          });
-          const selectedOn = (pageNumber: number) =>
-            Array.from(
-              fourth.view.containerEl.querySelectorAll(
-                `.page[data-page-number="${pageNumber}"] .highlight.selected`,
-              ),
-              ({ textContent }) => textContent,
-            ).join("");
-          await page.until(
-            "the match on both sides of the page end",
-            () => selectedOn(2) !== "" && selectedOn(3) !== "",
-          );
-          const overPageEnd = {
-            total: fourth.reader.state.get().find.result?.total,
-            selected: [selectedOn(2), selectedOn(3)],
-          };
-          return {
-            opened,
-            fox,
-            order,
-            highlighted: highlighted >= 4,
-            wholeWords,
-            matchCase,
-            zebra,
-            cafe,
-            diacritics,
-            saved: JSON.stringify(saved),
-            composing,
-            closed,
-            pending: phases.has("pending"),
-            capped,
-            otherScript,
-            overPageEnd,
-          };
-        },
-        {
-          chrome: "attachments/pdf-reader/chrome.pdf",
-          navigation: "attachments/pdf-reader/navigation.pdf",
-          mockForm: MOCK_FORM_PATH,
-          sakima: SAKIMA_PATH,
-        },
-        { timeoutMs: 60_000 },
-      );
-      expect(found).toEqual({
-        opened: true,
-        fox: { phase: "found", current: 1, total: 4 },
-        order: [2, 1, 2, 1, 2, 1],
-        highlighted: true,
-        wholeWords: { phase: "found", current: 1, total: 3 },
-        matchCase: { phase: "found", current: 1, total: 2 },
-        zebra: { phase: "not-found", current: null, total: null },
-        cafe: { phase: "found", current: 1, total: 2 },
-        diacritics: { phase: "found", current: 1, total: 1 },
-        saved: JSON.stringify({
-          caseSensitive: false,
-          highlightAll: true,
-          matchDiacritics: true,
-          entireWord: false,
-        }),
-        composing: {
-          open: true,
-          escapes: [{ composing: true, prevented: false }],
-          kept: true,
-        },
-        closed: true,
-        pending: true,
-        capped: {
-          current: 1,
-          total: 1000,
-          capped: true,
-          matchDiacritics: true,
-        },
-        otherScript: 29,
-        overPageEnd: {
-          total: 1,
-          selected: ["a row of trees.", "When Sakima was three"],
-        },
-      });
-    });
-
-    it("zooms at the cursor with Ctrl or Command and the wheel and with a pinch, pages with the arrow keys only in a fit mode, keeps one reader for a later link, takes Fit height from the view menu, and closes with Escape (E-7)", async () => {
+    it("zooms at the cursor with Ctrl or Command and the wheel and with a pinch, pages with the arrow keys only in a fit mode, keeps one reader for a later link, takes Fit height from the view menu, and takes a highlight away with Escape (E-7)", async () => {
       await raiseWindow(vaultId);
       const input = await obRun(
         vaultId,
@@ -2110,8 +1404,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
 
           await reader.navigate("#page=4&annotation=5R");
           await reader.settled();
-          reader.set({ find: { open: true } });
-          await page.until("the find bar", () => reader.state.get().find.open);
           reader.focus();
           const marked = () =>
             reader.root.querySelector('[data-zpr-highlight="annotation"]') !==
@@ -2119,8 +1411,8 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const highlighted = marked();
           await keys.key("Escape");
           await page.until(
-            "Escape to close the find bar",
-            () => !reader.state.get().find.open,
+            "Escape to take the highlight away",
+            () => !marked(),
           );
           return {
             atCursor,
@@ -2133,7 +1425,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             linked,
             escape: {
               highlighted,
-              cleared: !marked(),
               fallsThrough: reader.command("escape") === false,
             },
           };
@@ -2146,7 +1437,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         pinched: true,
         arrows: { startPage: 1, subpath: "#page=3", fixedZoom: 1 },
         linked: { sameReader: true, newViews: 0 },
-        escape: { highlighted: true, cleared: true, fallsThrough: true },
+        escape: { highlighted: true, fallsThrough: true },
       });
     });
 
@@ -2658,7 +1949,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
-    it("restores the page, the scroll, the sidebar and the spread of a file, and goes back and forward (E-12)", async () => {
+    it("restores the page, the scroll and the spread of a file, and goes back and forward (E-12)", async () => {
       const state = await obRun(
         vaultId,
         async ({ app, page }, { navigation, chrome }) => {
@@ -2705,7 +1996,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             reader.position()?.place ?? null;
 
           const first = await open(navigation);
-          first.reader.set({ sidebar: { open: true, panel: "thumbnails" } });
           await first.reader.navigate({ pageIndex: 4 });
           await first.reader.settled();
           const scrolled = new Promise<void>((resolve) =>
@@ -2732,8 +2022,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             scroll:
               after?.pageIndex === before.pageIndex &&
               Math.abs(after.top - before.top) < 2,
-            sidebar: again.reader.state.get().sidebar.open,
-            panel: again.reader.state.get().sidebar.panel,
             zoom: again.reader.state.get().zoom,
           };
 
@@ -2785,8 +2073,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         reopened: {
           pageIndex: true,
           scroll: true,
-          sidebar: true,
-          panel: "thumbnails",
           zoom: "page-width",
         },
         history: { opened: 5, backPage: 5 },
