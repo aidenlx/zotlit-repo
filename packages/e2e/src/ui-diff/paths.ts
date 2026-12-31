@@ -23,7 +23,7 @@ export const OFFLINE_ZOTERO_PORT = 27533;
 export const VAULT_CASE = "configured";
 export const SCOPE_CASE = "all";
 export const VAULT_ID = "a11ce0de51a0f7b1";
-export const WINDOW = { width: 1400, height: 900 } as const;
+export const WINDOW = { width: 1400, height: 880 } as const;
 export const CLOCK = "2026-06-01T06:00:00Z";
 export const PLUGIN_IDS = [
   "zotlit-reader",
