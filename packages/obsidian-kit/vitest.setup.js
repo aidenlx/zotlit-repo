@@ -40,10 +40,6 @@ globalThis.window ??= globalThis;
 globalThis.activeWindow ??= globalThis;
 globalThis.activeDocument ??= globalThis.document;
 
-// happy-dom runs no CSS animation.
-if (typeof Element !== "undefined" && !("getAnimations" in Element.prototype))
-  Object.assign(Element.prototype, { getAnimations: () => [] });
-
 g.createEl ??= (tag, o, callback) => {
   const el = document.createElement(tag);
   /** @type {ElementInfo} */
