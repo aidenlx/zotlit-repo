@@ -43,11 +43,14 @@
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
+    "@unicode/unicode-17.0.0": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "oxc-parser": "catalog:",
     "oxlint": "catalog:",
     "tsrs": "catalog:",
+    "unicode-property-aliases-ecmascript": "catalog:",
+    "unicode-property-value-aliases-ecmascript": "catalog:",
     "vitest": "catalog:"
   },
   "zotlit": {

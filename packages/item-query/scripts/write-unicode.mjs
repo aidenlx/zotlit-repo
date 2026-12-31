@@ -1,6 +1,12 @@
 import { readFile, writeFile } from "node:fs/promises";
+import propertyAliases from "unicode-property-aliases-ecmascript";
+import valueAliases from "unicode-property-value-aliases-ecmascript";
 
-import { dynamicRegExp } from "@zotlit/config/regex";
+const UNICODE_VERSION = "17.0.0";
+async function ucd(path) {
+  return (await import(`@unicode/unicode-${UNICODE_VERSION}/${path}.mjs`))
+    .default;
+}
 
 // regexpp validates the aliases but does not export its lists.
 const parser = await readFile(
@@ -18,92 +24,75 @@ function names(table) {
     .filter(Boolean);
 }
 
-const blocks = [];
-// Keep high and low surrogates apart so that each represents itself.
-for (const [low, high] of [
-  [0, 0xdbff],
-  [0xdc00, 0xffff],
-  [0x10000, 0x10ffff],
-]) {
-  let text = "";
-  for (let start = low; start <= high; start += 4096)
-    text += String.fromCodePoint(
-      ...Array.from(
-        { length: Math.min(4096, high - start + 1) },
-        (_, i) => start + i,
-      ),
-    );
-  blocks.push({ low, text, width: low > 0xffff ? 2 : 1 });
-}
-
 const sets = [];
 const aliases = {};
 const indexes = new Map();
-function property(key, escape) {
-  const runs = dynamicRegExp(
-    "Unicode property accepted by regexpp",
-    `${escape}+`,
-    "gu",
-  );
+function property(key, ranges) {
   const bounds = [];
-  for (const { low, text, width } of blocks) {
-    for (const match of text.matchAll(runs)) {
-      const start = low + match.index / width;
-      if (bounds.at(-1) === start - 1) bounds.pop();
-      else bounds.push(start);
-      bounds.push(start + match[0].length / width - 1);
-    }
+  for (const { begin, end } of ranges) {
+    if (bounds.at(-1) === begin - 1) bounds.pop();
+    else bounds.push(begin);
+    bounds.push(end - 1);
   }
   const id = bounds.join(",");
   if (!indexes.has(id)) indexes.set(id, sets.push(bounds) - 1);
   aliases[key] = indexes.get(id);
 }
-property("\\s", "\\s");
-for (const key of [...names("gcValueSets"), ...names("binPropertySets")])
-  property(key, `\\p{${key}}`);
-for (const value of names("scValueSets"))
-  for (const script of ["sc", "scx"]) {
-    if (value === "Hrkt" || value === "Katakana_Or_Hiragana") continue;
-    const key = `${script}=${value}`;
-    property(key, `\\p{${key}}`);
-  }
 
-function hostEscape(codePoint, unicode) {
-  const hex = codePoint.toString(16);
-  return unicode ? `\\u{${hex}}` : `\\u${hex.padStart(4, "0")}`;
+// WhiteSpace and LineTerminator of ECMAScript.
+property(
+  "\\s",
+  [
+    { begin: 0x9, end: 0xe },
+    { begin: 0x2028, end: 0x202a },
+    { begin: 0xfeff, end: 0xff00 },
+    ...(await ucd("General_Category/Space_Separator/ranges")),
+  ].toSorted((a, b) => a.begin - b.begin),
+);
+const categories = valueAliases.get("General_Category");
+for (const key of names("gcValueSets"))
+  property(
+    key,
+    await ucd(`General_Category/${categories.get(key) ?? key}/ranges`),
+  );
+for (const key of names("binPropertySets"))
+  property(
+    key,
+    await ucd(`Binary_Property/${propertyAliases.get(key) ?? key}/ranges`),
+  );
+const scripts = valueAliases.get("Script");
+for (const value of names("scValueSets")) {
+  if (value === "Hrkt" || value === "Katakana_Or_Hiragana") continue;
+  const script = scripts.get(value) ?? value;
+  property(`sc=${value}`, await ucd(`Script/${script}/ranges`));
+  property(`scx=${value}`, await ucd(`Script_Extensions/${script}/ranges`));
 }
 
-function foldClasses(unicode) {
-  const candidates = [];
-  for (
-    let codePoint = 0;
-    codePoint <= (unicode ? 0x10ffff : 0xffff);
-    codePoint++
-  ) {
-    const text = String.fromCodePoint(codePoint);
-    if (text.toLowerCase() !== text || text.toUpperCase() !== text)
-      candidates.push(codePoint);
-  }
-  const haystack = String.fromCodePoint(...candidates);
-  const seen = new Set();
-  const classes = [];
-  for (const codePoint of candidates) {
-    if (seen.has(codePoint)) continue;
-    const one = dynamicRegExp(
-      "one character, to read its case folding class from the host's RegExp",
-      `[${hostEscape(codePoint, unicode)}]`,
-      unicode ? "giu" : "gi",
-    );
-    const members = Array.from(
-      haystack.matchAll(one),
-      ([match]) => match.codePointAt(0) ?? 0,
-    );
-    for (const member of members) seen.add(member);
-    if (members.length > 1) classes.push(members);
-  }
-
-  return classes;
+function foldClasses(last, canonicalize) {
+  const classes = Map.groupBy(
+    Array.from({ length: last + 1 }, (_, codePoint) => codePoint),
+    canonicalize,
+  );
+  return [...classes.values()]
+    .filter(({ length }) => length > 1)
+    .toSorted(([a], [b]) => a - b);
 }
+
+// Canonicalize of ECMAScript, without and with the u flag.
+const upper = await ucd("Simple_Case_Mapping/Uppercase/code-points");
+const specialUpper = await ucd("Special_Casing/Uppercase/code-points");
+const legacyFold = foldClasses(0xffff, (unit) => {
+  if (specialUpper.has(unit)) return unit;
+  const mapped = upper.get(unit) ?? unit;
+  return mapped > 0xffff || (unit >= 128 && mapped < 128) ? unit : mapped;
+});
+const commonFold = await ucd("Case_Folding/C/code-points");
+const simpleFold = await ucd("Case_Folding/S/code-points");
+const unicodeFold = foldClasses(
+  0x10ffff,
+  (codePoint) =>
+    commonFold.get(codePoint) ?? simpleFold.get(codePoint) ?? codePoint,
+);
 
 // stepLists in ../src/linear-regexp.ts reads this encoding and documents it.
 const DIGITS =
@@ -126,15 +115,13 @@ function stepLists(lists) {
     )
     .join("");
 }
-const ascending = (classes) =>
-  classes.map((members) => members.toSorted((a, b) => a - b));
 
 const data = {
-  unicode: process.versions.unicode,
+  unicode: UNICODE_VERSION.replace(/\.0$/, ""),
   aliases,
   sets: stepLists(sets),
-  legacyFold: stepLists(ascending(foldClasses(false))),
-  unicodeFold: stepLists(ascending(foldClasses(true))),
+  legacyFold: stepLists(legacyFold),
+  unicodeFold: stepLists(unicodeFold),
 };
 await writeFile(
   new URL("../src/regexp-unicode.json", import.meta.url),
