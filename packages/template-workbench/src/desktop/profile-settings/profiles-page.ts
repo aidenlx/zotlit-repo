@@ -256,8 +256,7 @@ function profilesList(
   };
 }
 
-/** One entry for each excluded document. A repeated ID is the reason to show first. */
-export function excludedDocuments<
+export function leadingDiagnosticPerDocument<
   D extends { readonly path: string; readonly code: string },
 >(diagnostics: readonly D[]): D[] {
   return [...Map.groupBy(diagnostics, ({ path }) => path).values()].map(
@@ -282,7 +281,7 @@ function excludedDocumentItems(
 ): SettingDefinitionItem<SettingsControlKey>[] {
   const found = ctx.tab.outcome(Profile);
   if (found.state !== "ready") return [];
-  const diagnostics = excludedDocuments(found.value.diagnostics);
+  const diagnostics = leadingDiagnosticPerDocument(found.value.diagnostics);
   if (diagnostics.length === 0) return [];
   return [
     ...(diagnostics.some(({ code }) => code === "duplicate-profile-id")

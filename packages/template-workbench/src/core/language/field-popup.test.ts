@@ -124,7 +124,7 @@ describe("a host that owns the keys", () => {
   it("holds them from the focus until the popup closes", () => {
     const { editor, holds, standing } = held();
     expect(standing()).toHaveLength(0);
-    editor.setFocus(true);
+    editor.moveFocus(true);
     editor.type("e");
     expect(holds).toHaveLength(1);
     expect(standing()).toHaveLength(1);
@@ -137,16 +137,16 @@ describe("a host that owns the keys", () => {
     ["the editor goes", "destroy"],
   ])("gives them back when %s", (_name, how) => {
     const { editor, standing } = held();
-    editor.setFocus(true);
+    editor.moveFocus(true);
     expect(standing()).toHaveLength(1);
-    if (how === "blur") editor.setFocus(false);
+    if (how === "blur") editor.moveFocus(false);
     else editor[Symbol.dispose]();
     expect(standing()).toHaveLength(0);
   });
 
   it("takes them again on the next focus, after the host let go of them on its own", () => {
     const { editor, focusEvent, standing } = held();
-    editor.setFocus(true);
+    editor.moveFocus(true);
     const [first] = standing();
     first!.released = true;
     first!.keys.released();

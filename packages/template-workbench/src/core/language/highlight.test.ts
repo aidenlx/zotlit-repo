@@ -8,8 +8,7 @@ import { etaLanguage } from "./eta-language.ts";
 import { templateHighlighters } from "./highlight.ts";
 import { liquidTemplate, refusedLiquidMarks } from "./liquid.ts";
 
-/** The source text under each public class: the colors of the tree, and the marks for the tags that the Liquid parser refuses. */
-function hooked(source: string, language: Language) {
+function textsByThemeHook(source: string, language: Language) {
   const tree = language.parser.parse(source);
   const spans: { from: number; to: number; classes: string }[] = [];
   highlightTree(tree, templateHighlighters, (from, to, classes) =>
@@ -29,7 +28,7 @@ function hooked(source: string, language: Language) {
 
 describe("template token hooks", () => {
   it("names each kind of Liquid token by its public class", () => {
-    const texts = hooked(
+    const texts = textsByThemeHook(
       '{%- if zt.notes.size > 0 -%}{{ zt.title | map: "x", 2 }}{% endif %}',
       liquidTemplate.language,
     );
@@ -56,7 +55,10 @@ describe("template token hooks", () => {
   });
 
   it("colors a ZotLit block tag and its closer, which the parser refuses", () => {
-    const texts = hooked("{% bq %}x{%- endbq -%}", liquidTemplate.language);
+    const texts = textsByThemeHook(
+      "{% bq %}x{%- endbq -%}",
+      liquidTemplate.language,
+    );
     expect(texts(themeHook.templateDelimiter)).toEqual([
       "{%",
       "%}",
@@ -67,7 +69,10 @@ describe("template token hooks", () => {
   });
 
   it("names Eta delimiters and keeps tag bodies plain", () => {
-    const texts = hooked("<%= it.title.toUpperCase() %>", etaLanguage);
+    const texts = textsByThemeHook(
+      "<%= it.title.toUpperCase() %>",
+      etaLanguage,
+    );
     expect(texts(themeHook.templateDelimiter)).toEqual(["<%=", "%>"]);
     expect(texts(themeHook.templateVariable)).toEqual([]);
     expect(texts(themeHook.templateProperty)).toEqual([]);

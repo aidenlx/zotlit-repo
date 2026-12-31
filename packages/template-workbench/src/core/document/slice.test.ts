@@ -309,7 +309,7 @@ describe("workbenchSlice", () => {
       changes: { from: 0, insert: "## Summary\n\n" },
       userEvent: "input.type",
     });
-    note.setFocus(false);
+    note.moveFocus(false);
 
     controller.undo();
 

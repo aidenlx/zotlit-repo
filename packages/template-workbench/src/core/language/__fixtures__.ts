@@ -27,7 +27,6 @@ export function nodeNames(
 }
 
 /**
- * The transactions, focus and plugin updates of an EditorView, with no document.
  * It mounts only the `plugins` that a test names, because CodeMirror gives no way
  * to read the view plugins of a state.
  */
@@ -65,9 +64,6 @@ export function headlessEditor(
       updating = false;
     }
   };
-  const setFocus = (focused: boolean) => {
-    hasFocus = focused;
-  };
   const view: EditorView = stubService<EditorView>("EditorView", {
     get state() {
       return state;
@@ -78,7 +74,9 @@ export function headlessEditor(
     get compositionStarted() {
       return composing;
     },
-    focus: () => setFocus(true),
+    focus: () => {
+      hasFocus = true;
+    },
     dispatch: (
       ...specs: (Transaction | readonly Transaction[] | TransactionSpec)[]
     ) => apply([state.update(...(specs as TransactionSpec[]))]),
@@ -88,15 +86,13 @@ export function headlessEditor(
   return {
     view,
     text: () => state.doc.toString(),
-    /** Moves the focus and, as CodeMirror does a moment later, tells the plugins. */
-    setFocus(focused: boolean) {
-      setFocus(focused);
+    moveFocus(focused: boolean) {
+      hasFocus = focused;
       apply([]);
     },
     compose(on: boolean) {
       composing = on;
     },
-    /** Types as the browser does: an input handler can take the text. */
     type(text: string) {
       const { from, to } = state.selection.main;
       const insert = () =>

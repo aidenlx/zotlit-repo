@@ -45,7 +45,7 @@ import {
   defaultProfileActions,
   deletePartialAction,
   ExcludedDocumentChanged,
-  excludedDocuments,
+  leadingDiagnosticPerDocument,
   openDocumentAction,
   partialItems,
   profileActions,
@@ -58,7 +58,6 @@ import { workbenchOpens } from "#__fixtures__/workbench-opens.ts";
 import { Customize } from "#desktop/view/customize.ts";
 import { TEMPLATE_WORKBENCH_VIEW_TYPE } from "#desktop/view/view.tsx";
 
-/** `answerConfirmation` presses the button with a MouseEvent, which Node does not have. */
 beforeAll(() => void vi.stubGlobal("MouseEvent", Event));
 afterAll(() => void vi.unstubAllGlobals());
 
@@ -182,7 +181,7 @@ describe("Profile settings", () => {
 it("lists an excluded file once, with its repeated ID before its other faults", () => {
   const fault = (path: string, code: string) => ({ path, code });
   expect(
-    excludedDocuments([
+    leadingDiagnosticPerDocument([
       fault("one.md", "invalid-profile-document"),
       fault("two.md", "invalid-profile-document"),
       fault("one.md", "duplicate-profile-id"),

@@ -155,7 +155,6 @@ interface Writer {
   readonly target: Target;
   /** The pane opens a block value as a block and keeps it one. */
   readonly keepsBlock?: boolean;
-  /** The pane takes no line break. */
   readonly singleLine?: boolean;
   readonly write: (
     controller: WorkbenchDocumentController,
