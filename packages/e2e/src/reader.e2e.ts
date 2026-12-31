@@ -1765,21 +1765,24 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         await page.until("the closed sidebars of Obsidian", () =>
           sides.every(({ containerEl }) => containerEl.offsetWidth === 0),
         );
-        const key = `${page.reader.viewType}:sidebar`;
-        const sidebar = app.loadLocalStorage(key) as string | null;
-        app.saveLocalStorage(key, null);
-        return { before, sidebar };
+        const keys = ["positions", "sidebar"].map(
+          (key) => `${page.reader.viewType}:${key}`,
+        );
+        const kept = keys.map(
+          (key) => [key, app.loadLocalStorage(key) as string | null] as const,
+        );
+        for (const key of keys) app.saveLocalStorage(key, null);
+        return { before, kept };
       });
       cleanup.defer(() =>
         obRun(
           vaultId,
-          ({ app, page }, { before, sidebar }) => {
-            const { viewType } = page.reader;
+          ({ app, page }, { before, kept }) => {
             const { leftSplit, rightSplit } = app.workspace;
-            app.workspace.detachLeavesOfType(viewType);
+            app.workspace.detachLeavesOfType(page.reader.viewType);
             for (const [index, split] of [leftSplit, rightSplit].entries())
               if (!before[index]) split.expand();
-            app.saveLocalStorage(`${viewType}:sidebar`, sidebar);
+            for (const [key, value] of kept) app.saveLocalStorage(key, value);
           },
           stored,
         ),
