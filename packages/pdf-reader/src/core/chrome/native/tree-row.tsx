@@ -38,7 +38,7 @@ export function TreeRow(props: {
         paddingInlineStart: `calc(var(--size-4-6) + ${level} * var(--size-4-4))`,
       }}
       className={cx(
-        "tree-item-self is-clickable zpr:finger:min-h-11 zpr:finger:items-center",
+        "tree-item-self is-clickable zpr:finger:min-h-11 zpr:finger:items-center!",
         isParent && "mod-collapsible",
         current && "is-active",
       )}
