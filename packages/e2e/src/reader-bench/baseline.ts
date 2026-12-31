@@ -38,6 +38,8 @@ export interface Floor {
 
 const RESAMPLES = 10_000;
 const BAND_SHARE = 0.999;
+/** A run visits each build two times. */
+const SIDE_VISITS = 2;
 /** A metric is blind when it takes a loss of more than this share of its value to fail a build. */
 export const BLIND_SHARE = 0.5;
 
@@ -48,18 +50,18 @@ function* randomNumbers(): Generator<number, never> {
   }
 }
 
-/** Two visits of one build differ by less than this. */
+/** Two sets of `size` samples of one build differ by less than this. */
 export function noiseBand(
   metric: string,
   samples: readonly number[],
-  visitSize: number,
+  size: number,
 ): number {
   const random = randomNumbers();
   const draw = () =>
     valueOf(
       metric,
       Array.from(
-        { length: visitSize },
+        { length: size },
         () => samples[Math.floor(random.next().value * samples.length)]!,
       ),
     )!;
@@ -86,10 +88,13 @@ export function boundsOf({
       const samples = samplesOf(visits, metric);
       const value = valueOf(metric, samples);
       if (value === null) return [];
-      const size = Math.round(
-        samples.length / visits.filter((visit) => visit.samples[metric]).length,
+      const visitSize =
+        samples.length / visits.filter((visit) => visit.samples[metric]).length;
+      const band = noiseBand(
+        metric,
+        samples,
+        Math.round(SIDE_VISITS * visitSize),
       );
-      const band = noiseBand(metric, samples, size);
       const seen = runs.flatMap(
         (run) => valueOf(metric, samplesOf(run.visits, metric)) ?? [],
       );

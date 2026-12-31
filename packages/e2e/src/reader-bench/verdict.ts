@@ -23,7 +23,7 @@ export interface CellResult {
 /** What the stored runs of trunk say about a metric. */
 export interface Bounds {
   readonly value: number;
-  /** For trunk of the same run: "worse" and the control. */
+  /** The noise between two visits of a build and two others: for "worse", and for the control. */
   readonly band: number;
   readonly budget: number;
   /** The budget is of another day, so its band holds the distance between runs too. */
@@ -50,6 +50,8 @@ export interface JudgedCell {
 /** An iPhone SE 2 with a clock up to 23 % slower draws the same frames in a pinch, and fewer in a scroll. */
 const HEAT_LIMITS = { warm: 1.25, rested: 1.1 };
 const LOST_LIMIT = 1 / 3;
+/** The control compares one visit with one, "worse" two with two. */
+const CONTROL_SHARE = Math.SQRT2;
 
 export const samplesOf = (
   visits: readonly Pick<Visit, "side" | "samples">[],
@@ -146,9 +148,10 @@ function unusable(
       ) as [number[], number[]];
       const [first, last] = [valueOf(metric, one), valueOf(metric, other)];
       if (first === null || last === null) return [];
-      return Math.abs(worseBy(METRICS[metric]!, first, last)) > band
+      const allowed = band * CONTROL_SHARE;
+      return Math.abs(worseBy(METRICS[metric]!, first, last)) > allowed
         ? [
-            `control: "${label(metric)}" of the same build is ${showSamples(metric, one)} and ${showSamples(metric, other)}, more apart than the band of ${show(band)}`,
+            `control: "${label(metric)}" of the same build is ${showSamples(metric, one)} and ${showSamples(metric, other)}, more apart than ${show(allowed)}`,
           ]
         : [];
     }),

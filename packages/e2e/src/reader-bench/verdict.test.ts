@@ -36,7 +36,8 @@ describe("judge", () => {
   it.each([
     ["passes a new build inside the band", run(600, 630, 610), "pass"],
     ["fails a value over the budget", run(630, 645, 630), "fail"],
-    ["gives no verdict on a bad control", run(600, 700, 650), "not usable"],
+    ["gives no verdict on a bad control", run(600, 700, 660), "not usable"],
+    ["gives a control of single visits more room", run(600, 630, 650), "pass"],
     [
       "gives no verdict when the device got slower",
       cell(

@@ -27,10 +27,12 @@ export interface Measured {
   readonly raw: readonly unknown[];
 }
 
-interface Ground {
+export interface Ground {
   readonly stage: Stage;
   readonly cell: Cell;
   readonly hz: number;
+  /** Waits until the device is as fast as at the start. */
+  cool(): Promise<void>;
 }
 
 type Way = readonly [suffix: "Out" | "In", span: Span];
@@ -162,6 +164,7 @@ async function scroll(ground: Ground): Promise<Measured> {
   const recorded: (readonly [string, ScrollRecording])[] = [];
   for (let run = 0; run < WARM_UP + SCROLL_RUNS; run++) {
     await probe(stage, "goTo", from);
+    await ground.cool();
     for (const [suffix, way] of [
       ["Down", 1],
       ["Up", -1],
@@ -228,6 +231,7 @@ async function open(ground: Ground): Promise<Measured> {
   const { stage, cell } = ground;
   const { file, at } = PAPERS[cell.paper];
   await openPaper(ground);
+  await ground.cool();
   const page = at + OPEN_PAGES_ON;
   const recorded: Opened[] = [];
   for (let run = 0; run < WARM_UP + OPENS; run++) {

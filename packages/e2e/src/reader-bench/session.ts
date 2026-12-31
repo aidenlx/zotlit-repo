@@ -16,8 +16,8 @@ import { desktopStage } from "./desktop-stage.ts";
 import { installPageProbe } from "./page-probe.ts";
 import { phoneStage } from "./phone-stage.ts";
 import type { Cell, DeviceName, Side } from "./plan.ts";
-import { cellName, COOL_SECONDS, DEVICES, PAPERS, startsCool } from "./plan.ts";
-import type { Measured } from "./scenarios.ts";
+import { cellName, COOL_SECONDS, DEVICES, PAPERS } from "./plan.ts";
+import type { Ground, Measured } from "./scenarios.ts";
 import { probe, RUN } from "./scenarios.ts";
 import type { BuildFolder, DeviceVersion, Stage } from "./stage.ts";
 import type { CellResult, Visit } from "./verdict.ts";
@@ -50,33 +50,32 @@ const say = (message: string) =>
   );
 
 const COOL_SHARE = 1.04;
-const COOL_STEP_MS = 5000;
+const COOL_STEP_MS = 3000;
 
-async function coolDown(stage: Stage, coolMs: number): Promise<void> {
-  const from = performance.now();
-  for (;;) {
-    const loop = await probe<number>(stage, "loopMs");
-    const waited = (performance.now() - from) / 1000;
-    const isCool = loop <= coolMs * COOL_SHARE;
-    if (isCool || waited > COOL_SECONDS) {
-      say(
-        `the fixed CPU loop takes ${loop.toFixed(0)} ms after ${waited.toFixed(0)} s of rest, ${coolMs.toFixed(0)} ms when cool`,
-      );
-      return;
+function coolDown(stage: Stage, coolMs: number) {
+  const loops: number[] = [];
+  let left = COOL_SECONDS * 1000;
+  const cool = async (): Promise<void> => {
+    for (;;) {
+      loops.push(await probe<number>(stage, "loopMs"));
+      if (loops.at(-1)! <= coolMs * COOL_SHARE || left <= 0) return;
+      left -= COOL_STEP_MS;
+      await delay(COOL_STEP_MS);
     }
-    await delay(COOL_STEP_MS);
-  }
+  };
+  return { loops, cool };
 }
 
 async function visit(
   stage: Stage,
-  { cell, side, hz }: { cell: Cell; side: Side; hz: number },
+  ground: Omit<Ground, "stage"> & { side: Side },
 ): Promise<{ visit: Visit; raw: Measured["raw"] }> {
+  const { cell, side } = ground;
   const origin = () => stage.eval<number>("performance.timeOrigin");
   const before = { load: load(), loop: await probe<number>(stage, "loopMs") };
   const page = await origin();
   const reloaded = async () => Math.abs((await origin()) - page) > 1000;
-  const measured = await RUN[cell.scenario]({ stage, cell, hz }).catch(
+  const measured = await RUN[cell.scenario]({ ...ground, stage }).catch(
     async (error: unknown): Promise<Measured> => {
       if (!(await reloaded())) throw error;
       return { samples: {}, gestures: 0, lost: 0, raw: [] };
@@ -137,8 +136,8 @@ async function run(job: Job): Promise<void> {
     coolMs ??= await probe<number>(stage, "loopMs");
     for (const cell of cells) {
       const name = cellName(cell);
-      if (startsCool(name)) await coolDown(stage, coolMs);
-      const { visit: seen, raw } = await visit(stage, { cell, side, hz });
+      const { loops, cool } = coolDown(stage, coolMs);
+      const { visit: seen, raw } = await visit(stage, { cell, side, hz, cool });
       const all = [...(visits.get(name) ?? []), seen];
       visits.set(name, all);
       await writeFile(
@@ -154,7 +153,7 @@ async function run(job: Job): Promise<void> {
       };
       await writeFile(job.result, JSON.stringify(result));
       say(
-        `${name}, ${side}: ${seen.gestures - seen.lost} of ${seen.gestures} gestures, load ${seen.load.map((value) => value.toFixed(1)).join(" to ")}${seen.reloaded ? ", the page reloaded" : ""}`,
+        `${name}, ${side}: ${seen.gestures - seen.lost} of ${seen.gestures} gestures, load ${seen.load.map((value) => value.toFixed(1)).join(" to ")}${seen.reloaded ? ", the page reloaded" : ""}${loops.length > 0 ? `, fixed CPU loop ${loops.map((ms) => ms.toFixed(0)).join(" ")} ms` : ""}`,
       );
     }
   }
