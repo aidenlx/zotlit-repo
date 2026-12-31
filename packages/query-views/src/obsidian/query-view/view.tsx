@@ -15,10 +15,7 @@ import type { QueryCardFocus } from "#obsidian/query-view/card-focus.ts";
 import type { ContextSource } from "#obsidian/query-view/context-hint.ts";
 import type { LibraryRead } from "#obsidian/query-view/reader-failure.ts";
 import type { ViewPlan } from "#obsidian/query-view/view-plan/view-plan.ts";
-import type {
-  QueryViewOutcome,
-  QueryViewRow,
-} from "#worker/item-query/query-view.ts";
+import type { QueryViewRow } from "#worker/item-query/query-view.ts";
 import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import type { Scope } from "obsidian";
@@ -86,7 +83,7 @@ import {
 } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import type { QueryRowsUnread } from "./atoms.ts";
+import type { QueryRowsUnread, QueryViewAnswer } from "./atoms.ts";
 import { makeRunQueryCommand, readEveryRow } from "./atoms.ts";
 import { CardsLayout } from "./cards-layout.tsx";
 import type { PdfReadingDeps } from "./coverage-text.tsx";
@@ -149,6 +146,7 @@ import {
   useFindBar,
   useSearchBar,
 } from "./search-control.tsx";
+import { SkippedNotes } from "./skipped-notes.tsx";
 import { GroupPanel, SortPanel, useViewSort } from "./sort-group-panels.tsx";
 import type { ChildQuery } from "./table-layout.tsx";
 import { TableLayout } from "./table-layout.tsx";
@@ -1057,12 +1055,13 @@ export class QueryView extends Component implements HistorySurface {
     this.#runScope = this.registry.get(libraryScopeStateAtom);
     this.registry.set(this.#runCommand, {
       request: plan.request,
+      skipped: plan.skipped,
       pass: run.pass,
       awaitedKeys:
         key === this.#shownRequest
           ? this.#layout.annotationKeysAwaitingQuery
           : [],
-      land: (outcome, storedKeys) => this.#land(run, outcome, storedKeys),
+      land: (answer) => this.#land(run, answer),
       fail: () =>
         this.#fail(
           run,
@@ -1075,8 +1074,7 @@ export class QueryView extends Component implements HistorySurface {
 
   async #land(
     run: ViewRun,
-    outcome: QueryViewOutcome,
-    storedKeys: ReadonlySet<string>,
+    { outcome, storedKeys, skipped }: QueryViewAnswer,
   ): Promise<void> {
     const { view, plan, key } = run;
     switch (outcome.kind) {
@@ -1117,6 +1115,7 @@ export class QueryView extends Component implements HistorySurface {
           results: readySnapshot(result, shown, {
             rows,
             ranked: rank !== null,
+            skipped,
             formulaIssues: formulaIssuesFrom(
               outcome,
               plan.request.formulas,
@@ -1654,6 +1653,7 @@ function QueryViewBody({ view }: { view: QueryView }) {
         <Problems view={view} />
       )}
       <Warnings view={view} />
+      <SkippedNotes view={view} />
       {shows === "empty" && (
         <PaneState>
           <NoResults view={view} />

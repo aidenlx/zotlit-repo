@@ -19,6 +19,7 @@ import type { PlacedFault } from "@zotlit/template-workbench/core/language/index
 
 import type { ShownRecord } from "./record-rows.tsx";
 import type { LayoutGroup, LayoutRows } from "./rows.ts";
+import type { SkippedNote } from "./view-plan/vault-filter.ts";
 
 import {
   readerSource,
@@ -42,6 +43,7 @@ export interface ResultSnapshot {
   overflowed?: true;
   ranked: boolean;
   warnings: readonly QueryViewWarning[];
+  skipped: readonly SkippedNote[];
   search: SearchReading | null;
   citations: SearchIndexState | null;
   formulaIssues: NameDictionary<FormulaIssue>;
@@ -68,6 +70,7 @@ export const NO_RESULTS: ResultSnapshot = {
   truncated: false,
   ranked: false,
   warnings: [],
+  skipped: [],
   search: null,
   citations: null,
   formulaIssues: nameDictionary(),
@@ -107,9 +110,10 @@ export function readySnapshot(
   {
     rows,
     ranked,
+    skipped,
     formulaIssues,
     searchText = "",
-  }: Pick<ResultSnapshot, "rows" | "ranked" | "formulaIssues"> & {
+  }: Pick<ResultSnapshot, "rows" | "ranked" | "skipped" | "formulaIssues"> & {
     searchText?: string | undefined;
   },
 ): ResultSnapshot {
@@ -138,6 +142,7 @@ export function readySnapshot(
             ).values(),
           ]
         : NO_RESULTS.warnings,
+    skipped: skipped.length > 0 ? skipped : NO_RESULTS.skipped,
     search: result.search ? { text: searchText, search: result.search } : null,
     citations: result.citations ?? null,
     formulaIssues,

@@ -32,6 +32,7 @@ export interface VaultRead {
 
 export interface VaultCondition extends FilterLocation {
   readonly text: string;
+  readonly node: ExpressionNode;
   readonly reads: readonly VaultRead[] | null;
   readonly within: ConditionLeaf;
 }
@@ -227,6 +228,7 @@ function leafConjuncts(
             section,
             path,
             text: text.slice(from, to),
+            node,
             reads: use.reads,
             within: { text, offset: from },
           }

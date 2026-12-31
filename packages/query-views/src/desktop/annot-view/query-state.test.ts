@@ -34,6 +34,7 @@ const failed = (keptResults: boolean, filterIssue: boolean) => ({
         groups: [],
         truncated: false,
         ranked: false,
+        skipped: [],
         warnings: [],
         search: null,
         citations: null,

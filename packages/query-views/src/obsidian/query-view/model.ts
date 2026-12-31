@@ -135,6 +135,8 @@ export const rankedOf = (s: QueryViewState) => s.results?.ranked ?? false;
 export const groupsOf = (s: QueryViewState) => (s.results ?? NO_RESULTS).groups;
 export const warningsOf = (s: QueryViewState) =>
   (s.results ?? NO_RESULTS).warnings;
+export const skippedOf = (s: QueryViewState) =>
+  (s.results ?? NO_RESULTS).skipped;
 export const searchReadingOf = (s: QueryViewState): SearchReading | null =>
   s.typed ? s.typed.answer : (s.results?.search ?? null);
 export const isSearchUnsaved = (s: QueryViewState) =>

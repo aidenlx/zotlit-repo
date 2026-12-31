@@ -20,6 +20,7 @@ import { obRunUntil } from "./obsidian-cli.ts";
 import { cliCommand, waitFor } from "./obsidian-cli.ts";
 import { raiseWindow } from "./reader-gestures.ts";
 import { expectEditorSide, openEditorAt } from "./vault-editor-side.ts";
+import * as walk from "./walk/walk.ts";
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
 
@@ -905,7 +906,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     }
   }, 180000);
 
-  it("edits vault properties in the Table with real input, creates a note on a first edit, and sorts and filters by them", async () => {
+  it("edits vault properties in the Table with real input, creates a note on a first edit, sorts and filters by them, and opens a note that the filter skipped to correct it", async () => {
     const path = "query-files/Vault properties.zotquery";
     const [tieFirst, tieSecond] = [11, 12].map(
       (itemID) => ITEMS.find((item) => item.itemID === itemID)!.key,
@@ -1627,6 +1628,75 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         table.rows.join() === [tieSecond, tieFirst].join(),
     );
     expect(sorted.rows).toEqual([tieSecond, tieFirst]);
+
+    await obRun(
+      run.vaultId,
+      async ({ app }, { path, viewYaml, statuses }) => {
+        for (const [note, status] of statuses)
+          await app.fileManager.processFrontMatter(
+            app.vault.getFileByPath(note)!,
+            (fm: Record<string, unknown>) => {
+              fm["zt-status"] = status;
+            },
+          );
+        await app.vault.modify(app.vault.getFileByPath(path)!, viewYaml);
+      },
+      {
+        path,
+        viewYaml: viewText(`        - 'vault["zt-status"].contains("rea")'`),
+        statuses: [
+          [notePath(tieFirst), "read"],
+          [notePath(tieSecond), 5],
+        ] as [string, string | number][],
+      },
+    );
+    await tableWhen((table) => table.rows.join() === tieFirst);
+    await walk.click(run.vaultId, {
+      role: "button",
+      name: run.m.query_view_skipped_notes_show(),
+    });
+    await walk.click(run.vaultId, {
+      sel: `[data-query-skipped-note="${tieSecond}"]`,
+    });
+    await obRunUntil(
+      run.vaultId,
+      ({ app }, { note }) => app.workspace.getActiveFile()?.path === note,
+      { note: notePath(tieSecond) },
+      { what: "the skipped note to open from the list" },
+    );
+    await obRun(
+      run.vaultId,
+      async ({ app }, { path, note }) => {
+        await app.fileManager.processFrontMatter(
+          app.vault.getFileByPath(note)!,
+          (fm: Record<string, unknown>) => {
+            fm["zt-status"] = "reading";
+          },
+        );
+        await app.workspace
+          .getLeaf(false)
+          .openFile(app.vault.getFileByPath(path)!);
+      },
+      { path, note: notePath(tieSecond) },
+    );
+    await obRunUntil(
+      run.vaultId,
+      ({ app }, { keys }) => {
+        const el =
+          app.workspace.getLeavesOfType("zotlit-query-file")[0]?.view
+            .containerEl;
+        const rows = [
+          ...(el?.querySelectorAll('[data-query-table-row="item"]') ?? []),
+        ].map((row) => row.getAttribute("data-query-key"));
+        return (
+          rows.length === keys.length &&
+          keys.every((key) => rows.includes(key)) &&
+          el!.querySelector("[data-query-skipped-notes]") === null
+        );
+      },
+      { keys: [tieFirst, tieSecond] },
+      { what: "both notes in the Table and no skipped note" },
+    );
   }, 180000);
 
   it("opens a vault cell's editor down from a middle row and up from the last row, inside the box, with no row moved", async () => {

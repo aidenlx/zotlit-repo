@@ -4335,6 +4335,30 @@
   ],
   "query_view_warning_outside_library_scope": "This item's library is not in the library scope, so the view cannot show it. Add the library to the library scope in ZotLit settings.",
   "query_view_warning_unknown_collection": "No collection with the path {path} is in the libraries of this view. Check the spelling and letter case of the collection path.",
+  "query_view_skipped_notes": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "The filter skipped 1 note, because a property in it has a value that the filter cannot use.",
+        "countPlural=*": "The filter skipped {count} notes, because a property in each has a value that the filter cannot use."
+      }
+    }
+  ],
+  "query_view_skipped_notes_show": "Show notes",
+  "query_view_skipped_note_reason": [
+    {
+      "declarations": ["input property", "input type"],
+      "selectors": ["type"],
+      "match": {
+        "type=text": "“{property}” is text",
+        "type=number": "“{property}” is a number",
+        "type=checkbox": "“{property}” is a checkbox",
+        "type=list": "“{property}” is a list",
+        "type=*": "“{property}”"
+      }
+    }
+  ],
   "query_view_failed": "This view cannot show results.",
   "query_view_failure_library_loading": "Your Zotero library is still loading. The view shows results when it is ready.",
   "query_view_failure_library_unavailable": "ZotLit cannot read your Zotero library now. The view shows results when the library is available again.",

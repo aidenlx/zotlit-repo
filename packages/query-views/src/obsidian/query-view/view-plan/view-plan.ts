@@ -23,7 +23,7 @@ import { CITING_PAPER_COUNT } from "@zotlit/item-query";
 import type { Span } from "@zotlit/template-workbench/core/language/index.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import type { VaultFilter } from "./vault-filter.ts";
+import type { SkippedNote, VaultFilter } from "./vault-filter.ts";
 import { planVaultFilter } from "./vault-filter.ts";
 
 import { isVaultProperty } from "#core/query-view/query-file.ts";
@@ -61,11 +61,18 @@ export interface ViewPlanFault {
   readonly diagnostic: ViewDiagnostic;
 }
 
+/** The request asks which of the notes the rest of the view would show. */
+export interface SkippedNotesRead {
+  readonly request: QueryViewRequest;
+  readonly notes: readonly SkippedNote[];
+}
+
 export interface ViewPlan {
   readonly key: string;
   readonly request: QueryViewRequest;
   readonly fault: ViewPlanFault | null;
   readonly keys: string | null;
+  readonly skipped: SkippedNotesRead | null;
   layout<R extends QueryViewRow>(
     rows: readonly R[],
   ): LayoutRows & { dropped: boolean };
@@ -126,6 +133,8 @@ export class ViewPlanner {
     };
     const planned = vaultSort.length > 0 ? vaultSortRequest(request) : request;
     const notes = this.#sources.notes;
+    const skipped = "skipped" in vaultFilter ? vaultFilter.skipped : null;
+    const { sort: _sort, ...unsorted } = request;
     return {
       key: JSON.stringify([
         planned,
@@ -146,6 +155,15 @@ export class ViewPlanner {
       request: planned,
       fault: "fault" in vaultFilter ? vaultFilter.fault : null,
       keys,
+      skipped: skipped && {
+        request: {
+          ...unsorted,
+          filter: split.engine(skipped.condition)!.text,
+          fields: [],
+          limit: null,
+        },
+        notes: skipped.notes,
+      },
       layout: (rows) =>
         vaultSort.length > 0
           ? vaultSortedLayout(rows, view, {

@@ -112,7 +112,7 @@ export class FrontmatterWriteFailed extends Schema.TaggedError<
 }) {}
 
 export interface LiteratureNotes {
-  find(itemKey: string): LiteratureNoteLink | null;
+  find(itemKey: string, host?: VaultHost | null): LiteratureNoteLink | null;
   on(
     event: "changed" | "frontmatter-changed",
     listener: () => void,
@@ -272,7 +272,10 @@ export function literatureNotes(deps: LiteratureNotesDeps): LiteratureNotes {
     return item ? yield* navigation.create(item) : null;
   });
   return {
-    find: (itemKey) => firstNote(itemKey) ?? null,
+    find: (itemKey, host = null) =>
+      host?.itemKey === itemKey
+        ? bridge.runSync(vault.getFileByPath(host.path))
+        : (firstNote(itemKey) ?? null),
     on: (event, listener) => {
       const off = registry.subscribe(revisions[event], listener);
       const offSource = listen();

@@ -18,6 +18,8 @@ import type { FilterValues } from "@zotlit/template-workbench/obsidian/workbench
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { selectorKey } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
+import type { SkippedNote } from "./view-plan/vault-filter.ts";
+import type { SkippedNotesRead } from "./view-plan/view-plan.ts";
 import type { QueryRowPass } from "./view.tsx";
 
 import { QueryService } from "#obsidian/item-query/service.ts";
@@ -177,33 +179,60 @@ const readStoredKeys = Effect.fnUntraced(function* (
   );
 });
 
+export const readSkippedNotes = Effect.fn("QueryView.readSkippedNotes")(
+  function* (skipped: SkippedNotesRead | null, pass: QueryRowPass | null) {
+    if (skipped === null) return [];
+    const rows = yield* readEveryRow(skipped.request, pass);
+    const shown = new Set(
+      rows.map((row) => row.itemIndexedKey ?? row.indexedKey),
+    );
+    return skipped.notes.filter(({ itemKey }) => shown.has(itemKey));
+  },
+  recover(
+    (error) =>
+      Effect.logWarning("The skipped notes of a Query View could not be read", {
+        error,
+      }),
+    Effect.succeed<readonly SkippedNote[]>([]),
+  ),
+);
+
 const readRowsAfterStoredKeys = Effect.fnUntraced(function* (job: {
   request: QueryViewRequest;
+  skipped: SkippedNotesRead | null;
   pass: QueryRowPass | null;
   awaitedKeys: readonly string[];
 }) {
   const storedKeys = yield* readStoredKeys(job.request, job.awaitedKeys);
   const outcome = yield* readQueryView(job.request, job.pass);
-  return { storedKeys, outcome };
+  const skipped =
+    outcome.kind === "result"
+      ? yield* readSkippedNotes(job.skipped, job.pass)
+      : [];
+  return { outcome, storedKeys, skipped };
 });
+
+export interface QueryViewAnswer {
+  readonly outcome: QueryViewOutcome;
+  readonly storedKeys: ReadonlySet<string>;
+  readonly skipped: readonly SkippedNote[];
+}
 
 export const makeRunQueryCommand = () =>
   viewRuntime.fn(
     (job: {
       request: QueryViewRequest;
+      skipped: SkippedNotesRead | null;
       pass: QueryRowPass | null;
       awaitedKeys: readonly string[];
-      land(
-        outcome: QueryViewOutcome,
-        storedKeys: ReadonlySet<string>,
-      ): Promise<void>;
+      land(answer: QueryViewAnswer): Promise<void>;
       fail(error: unknown): void;
       done(): void;
     }) =>
       readRowsAfterStoredKeys(job).pipe(
-        Effect.flatMap(({ outcome, storedKeys }) =>
+        Effect.flatMap((answer) =>
           Effect.tryPromise({
-            try: (_signal) => job.land(outcome, storedKeys),
+            try: (_signal) => job.land(answer),
             catch: (cause) => QueryOutcomeLandFailed.make({ cause }),
           }),
         ),
