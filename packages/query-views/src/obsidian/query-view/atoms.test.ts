@@ -18,6 +18,7 @@ import {
   readEveryRow,
   readFilterValues,
   readQueryView,
+  readSkippedNotes,
 } from "./atoms.ts";
 
 import { QueryService } from "#obsidian/item-query/service.ts";
@@ -70,7 +71,14 @@ function harness(answers: QueryViewOutcome[]) {
     Effect.runPromise(
       Effect.result(readEveryRow(request, pass).pipe(Effect.provide(layer))),
     );
-  return { read, readEvery, run };
+  const readSkipped = (
+    skipped: Parameters<typeof readSkippedNotes>[0],
+    pass: Parameters<typeof readSkippedNotes>[1] = null,
+  ) =>
+    Effect.runPromise(
+      readSkippedNotes(skipped, pass).pipe(Effect.provide(layer)),
+    );
+  return { read, readEvery, readSkipped, run };
 }
 
 describe("readQueryView", () => {
@@ -310,6 +318,59 @@ describe("a view of more rows than fit at once", () => {
       kind: "result",
       result: { returnedCount: 2, matchedCount: 4, truncated: false },
     });
+  });
+});
+
+describe("the skipped notes of a view", () => {
+  const note = (itemKey: string) => ({
+    itemKey,
+    property: "status",
+    type: "number" as const,
+  });
+  const skipped = {
+    request: { from: "items" as const, fields: [], limit: null, rowsFrom: 0 },
+    notes: [note("ITEMAAAA"), note("ITEMBBBB")],
+  };
+
+  it("are only those that the rest of the view keeps", async () => {
+    const { readSkipped } = harness([result([row("ITEMBBBB", "")])]);
+    expect(await readSkipped(skipped)).toEqual([note("ITEMBBBB")]);
+  });
+
+  it("are found by the Item of each Annotation, in every part of the rows", async () => {
+    const annotation = (indexedKey: string, itemIndexedKey: string) => ({
+      ...row(indexedKey, ""),
+      itemIndexedKey,
+    });
+    const { readSkipped } = harness([
+      result([annotation("ANNOTAAA", "ITEMAAAA")], { matched: 2 }),
+      result([annotation("ANNOTBBB", "ITEMBBBB")], { matched: 2, more: false }),
+    ]);
+    expect(
+      await readSkipped({
+        ...skipped,
+        request: { ...skipped.request, from: "annotations" },
+      }),
+    ).toEqual(skipped.notes);
+  });
+
+  it("leave out a note that the host does not show", async () => {
+    const { readSkipped } = harness([
+      result([row("ITEMAAAA", ""), row("ITEMBBBB", "")]),
+      result([row("ITEMAAAA", "")]),
+    ]);
+    expect(
+      await readSkipped(skipped, {
+        key: "noted",
+        keeps: (key) => key === "ITEMAAAA",
+      }),
+    ).toEqual([note("ITEMAAAA")]);
+  });
+
+  it("need no read where no note was skipped", async () => {
+    const { readSkipped, run } = harness([]);
+    expect(await readSkipped(null)).toEqual([]);
+    expect(run).not.toHaveBeenCalled();
   });
 });
 

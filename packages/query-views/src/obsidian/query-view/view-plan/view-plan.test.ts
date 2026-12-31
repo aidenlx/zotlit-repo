@@ -489,7 +489,7 @@ describe("a note whose property has a type that the condition cannot use", () =>
       const planned = mixed(JSON.stringify(filter));
       expect(planned.fault).toBeNull();
       expect(planned.keys).toBe(keys);
-      expect(planned.skipped).toEqual(skipped);
+      expect(planned.skipped?.notes).toEqual(skipped);
     },
   );
 
@@ -503,7 +503,7 @@ describe("a note whose property has a type that the condition cannot use", () =>
     const planned = mixed(JSON.stringify(filter));
     const keys = JSON.stringify(skipped.map(({ itemKey }) => itemKey));
     expect(planned.keys).toBe(`!${keys}.contains(indexedKey)`);
-    expect(planned.skipped).toEqual(skipped);
+    expect(planned.skipped?.notes).toEqual(skipped);
   });
 
   it.each([
@@ -518,19 +518,19 @@ describe("a note whose property has a type that the condition cannot use", () =>
   ])("is not skipped where the rest of %s decides", (filter, keys) => {
     const planned = mixed(JSON.stringify(filter));
     expect(planned.keys).toBe(keys);
-    expect(planned.skipped).toEqual([]);
+    expect(planned.skipped).toBeNull();
   });
 
   it("is told of by no equality, which every type answers", () => {
     const planned = mixed(`'vault.status == "read"'`);
     expect(planned.keys).toBe('["ITEMAAAA"].contains(indexedKey)');
-    expect(planned.skipped).toEqual([]);
+    expect(planned.skipped).toBeNull();
   });
 
   it("is not blamed for an error that the condition gives for every value", () => {
     const planned = mixed(`'date(vault.due) < date("someday")'`);
     expect(planned.keys).toBe("[].contains(indexedKey)");
-    expect(planned.skipped).toEqual([]);
+    expect(planned.skipped).toBeNull();
   });
 
   it("does not hide a mistake of a later condition", () => {
@@ -547,6 +547,38 @@ describe("a note whose property has a type that the condition cannot use", () =>
     const keyOf = (status: unknown) =>
       plan(filter, 0, { notes: notes({ ITEMAAAA: { status } }) }).key;
     expect(keyOf(5)).not.toBe(keyOf("read"));
+  });
+
+  it("is asked for with the search and the other conditions of the view, and with no limit", () => {
+    const planned = plan(
+      `formulas:
+  short: title.slice(0, 10)
+views:
+  - type: annotations
+    name: Annotations
+    from: annotations
+    search: rules
+    filters:
+      and:
+        - colorName == "yellow"
+        - 'vault.status.contains("r")'
+    sort:
+      - property: dateAdded
+        direction: DESC
+    limit: 2
+`,
+      0,
+      { notes: MIXED },
+    );
+    expect(planned.skipped?.request).toEqual({
+      from: "annotations",
+      search: "rules",
+      filter: `(colorName == "yellow")\n&& (["ITEMBBBB"].contains(item.indexedKey))`,
+      fields: [],
+      formulas: { short: "title.slice(0, 10)" },
+      limit: null,
+      rowsFrom: 0,
+    });
   });
 
   it("does not stop a sort, which puts the types apart", () => {
