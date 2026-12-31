@@ -1794,6 +1794,25 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.0))
 
+  packages/host-files:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0
+    devDependencies:
+      '@zotlit/config':
+        specifier: workspace:*
+        version: link:../config
+      '@zotlit/obsidian-kit':
+        specifier: workspace:*
+        version: link:../obsidian-kit
+      oxlint:
+        specifier: 'catalog:'
+        version: 1.98.0
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
+
   packages/item-query:
     dependencies:
       '@eslint-community/regexpp':

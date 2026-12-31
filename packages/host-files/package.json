@@ -1,0 +1,27 @@
+{
+  "name": "@zotlit/host-files",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The files that the user chooses to read and to save in the ZotLit Obsidian plugins: one service, and a Layer of it for each host",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "imports": {
+    "#*": "./src/*"
+  },
+  "exports": {
+    "./*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "lint": "oxlint"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@zotlit/config": "workspace:*",
+    "@zotlit/obsidian-kit": "workspace:*",
+    "oxlint": "catalog:",
+    "tsrs": "catalog:"
+  }
+}
