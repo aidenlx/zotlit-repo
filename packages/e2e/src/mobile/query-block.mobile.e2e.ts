@@ -595,14 +595,19 @@ describe("A Query Block on Android", () => {
     await tapElement(hasAny!);
     await untilThere(TAGS_FIELD, "the field for more than one tag");
     await tapOn(TAGS_FIELD);
+    await waitForDevice(() => aboveKeyboard(TAGS_FIELD), {
+      ready: ({ open }) => open,
+      what: "the keyboard to open for the tags",
+    });
     for (const tag of TWO_TAGS) {
       await adb(["shell", "input", "text", tag]);
       await adb(["shell", "input", "keyevent", "KEYCODE_ENTER"]);
+      await waitForDevice(noteText, {
+        ready: (text) => text.includes(`"${tag}"`),
+        what: `the tag ${tag} in the note`,
+      });
+      expect(await focused(), "the field takes the next tag").toBe("field");
     }
-    await waitForDevice(noteText, {
-      ready: (text) => TWO_TAGS.every((tag) => text.includes(`"${tag}"`)),
-      what: "the two tags in the note",
-    });
     await capture("display-tags");
     await tapAboveSheet();
     await untilDisplayPage(null);

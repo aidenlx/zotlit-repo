@@ -118,7 +118,7 @@ const libraryView = () =>
             selected: row.querySelector('[aria-current="true"]') !== null,
           })),
         card: visible(document.querySelector("[data-library-card-title]"))
-          ? (card?.state.key?.split(":")[1] ?? null)
+          ? (card?.state.key ?? null)
           : null,
         typing:
           active instanceof HTMLInputElement && view?.contains(active) === true,
