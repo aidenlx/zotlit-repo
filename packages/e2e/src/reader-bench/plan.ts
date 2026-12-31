@@ -30,7 +30,9 @@ export const SCENARIOS = {
     ],
   },
   takeover: {
-    title: "a pinch that starts while the paper still scrolls",
+    title:
+      "a pinch that starts while the paper still scrolls (not on the desktop)",
+    phonesOnly: true,
     seconds: 40,
     cells: [["text", 0]],
   },
@@ -56,7 +58,9 @@ export const SCENARIOS = {
     ],
   },
   memory: {
-    title: "10 zoom cycles after a warm-up, then 60 s of rest",
+    title:
+      "10 zoom cycles after a warm-up, then 60 s of rest (not on the desktop)",
+    phonesOnly: true,
     seconds: 150,
     cells: [["text", 0]],
   },
@@ -67,6 +71,7 @@ export const SCENARIOS = {
     seconds: number;
     /** Heat slows its frames, so the device rests before each measurement. */
     startsCool?: true;
+    phonesOnly?: true;
     cells: readonly (readonly [PaperName, number])[];
   }
 >;
@@ -101,11 +106,16 @@ const VISIT_START_SECONDS = 30;
 export const COOL_SECONDS = 60;
 
 export function cellsOf(filter: {
+  readonly device: DeviceName;
   readonly scenarios?: readonly string[] | undefined;
   readonly papers?: readonly string[] | undefined;
   readonly marks?: readonly number[] | undefined;
 }): Cell[] {
   return Object.entries(SCENARIOS)
+    .filter(
+      ([, scenario]) =>
+        filter.device !== "desktop" || !("phonesOnly" in scenario),
+    )
     .flatMap(([scenario, { cells }]) =>
       cells.map(([paper, marks]): Cell => ({
         scenario: scenario as ScenarioName,

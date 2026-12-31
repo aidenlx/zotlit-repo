@@ -253,6 +253,7 @@ async function open(ground: Ground): Promise<Measured> {
 
 async function memory(ground: Ground): Promise<Measured> {
   const { stage } = ground;
+  if (!stage.watchMemory) return result([], []);
   const from = epochMs();
   using monitor = await stage.watchMemory();
   const place = await openPaper(ground);

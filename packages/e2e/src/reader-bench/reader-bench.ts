@@ -128,7 +128,7 @@ const options = await yargs(hideBin(process.argv))
       "    pixel, and the iphone in a scroll down",
       "  open at the last position: iphone, ipad and pixel",
       "  memory: the page process of each phone and iPad. The GPU process of iOS is",
-      "    blind, and a desktop run often ends early, so it has no baseline",
+      "    blind",
       "",
       "WebKit on the iPad ends the page of trunk in about 1 of 15 zoom visits. Such a",
       "run is not usable, and a page lost in the new build fails it: run it again",
@@ -159,14 +159,13 @@ if (options.store && options.maxLoad > BUSY_LOAD_LIMIT)
 const root = await getWorkspaceRoot(import.meta.dirname);
 const scratch = join(root, ".scratch", "reader-bench");
 const cells = cellsOf({
+  device,
   scenarios: options.scenario,
   papers: options.paper,
   marks: options.marks,
 }).filter(
   (cell) =>
-    (device !== "desktop" || cell.scenario !== "takeover") &&
-    (!options.baselined ||
-      known.some(({ cells: all }) => cellName(cell) in all)),
+    !options.baselined || known.some(({ cells: all }) => cellName(cell) in all),
 );
 if (cells.length === 0) throw new Error("no cell fits these options");
 

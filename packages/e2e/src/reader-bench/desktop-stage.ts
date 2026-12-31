@@ -9,8 +9,6 @@ import type { CdpSession } from "@zotlit/scripts/obsidian-cdp";
 
 import type { Point } from "./gestures.ts";
 import { PINCH_MS } from "./gestures.ts";
-import type { MemorySample } from "./memory.ts";
-import { epochMs } from "./memory.ts";
 import type { Stage } from "./stage.ts";
 
 import { cdpEval, instanceLayout, launchInstance } from "#startup-instance";
@@ -22,17 +20,6 @@ const WINDOW = [1280, 900] as const;
 const LAYOUT_TIMEOUT_MS = 60_000;
 const STROKE_TURNS = 5;
 const STROKE_PAUSE_MS = 250;
-const MEMORY_EVERY_MS = 1000;
-const ROLES: Record<string, MemorySample["role"]> = {
-  Tab: "page",
-  GPU: "helper",
-};
-
-interface ProcessMetric {
-  readonly pid: number;
-  readonly type: string;
-  readonly memory: { readonly workingSetSize: number };
-}
 
 /** The zoom comes from Ctrl and the wheel, as from a trackpad. */
 export async function desktopStage(
@@ -132,26 +119,6 @@ export async function desktopStage(
         }
         await delay(STROKE_PAUSE_MS);
       }
-    },
-    hasGpuProcess: true,
-    async watchMemory() {
-      const samples: MemorySample[] = [];
-      const read = async () => {
-        const metrics = await evaluate<readonly ProcessMetric[]>(
-          "require('@electron/remote').app.getAppMetrics().map(({ pid, type, memory }) => ({ pid, type, memory }))",
-        );
-        for (const { pid, type, memory } of metrics)
-          if (ROLES[type])
-            samples.push({
-              at: epochMs(),
-              role: ROLES[type],
-              pid,
-              megabytes: memory.workingSetSize / 1024,
-            });
-      };
-      await read();
-      const timer = setInterval(() => void read(), MEMORY_EVERY_MS);
-      return { samples, [Symbol.dispose]: () => clearInterval(timer) };
     },
     [Symbol.asyncDispose]: () => parts.disposeAsync(),
   };

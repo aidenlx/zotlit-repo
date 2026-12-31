@@ -34,6 +34,6 @@ export interface Stage {
     span: { near: number; far: number },
   ): Promise<void>;
   /** On Android the GPU work is in the app process, so no GPU process can end alone. */
-  readonly hasGpuProcess: boolean;
-  watchMemory(): Promise<MemoryMonitor>;
+  readonly hasGpuProcess?: boolean;
+  watchMemory?(): Promise<MemoryMonitor>;
 }
