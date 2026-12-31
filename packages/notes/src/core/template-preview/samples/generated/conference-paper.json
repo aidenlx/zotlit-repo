@@ -30,7 +30,6 @@
       "publicationTitle": "Proceedings of the Open Research Conference",
       "key": "CNPF226A",
       "groupID": null,
-      "libraryID": 1,
       "indexedKey": "CNPF226A",
       "itemType": "conferencePaper",
       "dateAdded": "2025-01-03T12:00:00Z",
@@ -80,7 +79,7 @@
         {
           "key": "CNPAN26A",
           "indexedKey": "CNPAN26A",
-          "libraryID": 1,
+          "groupID": null,
           "type": "highlight",
           "text": "A reproducible interface makes its inputs and outputs inspectable.",
           "comment": "Reviewed Fixture text; it contains no personal library data.",
@@ -127,7 +126,7 @@
         {
           "key": "CNPVL26A",
           "indexedKey": "CNPVL26A",
-          "libraryID": 1,
+          "groupID": null,
           "type": "highlight",
           "text": "A reproducible interface makes its inputs and outputs inspectable.",
           "comment": null,
@@ -260,7 +259,6 @@
       "publicationTitle": "Proceedings of the Open Research Conference",
       "key": "CNPF226A",
       "groupID": null,
-      "libraryID": 1,
       "indexedKey": "CNPF226A",
       "itemType": "conferencePaper",
       "dateAdded": "2025-01-03T12:00:00Z",
@@ -338,7 +336,7 @@
       {
         "key": "CNPAN26A",
         "indexedKey": "CNPAN26A",
-        "libraryID": 1,
+        "groupID": null,
         "type": "highlight",
         "text": "A reproducible interface makes its inputs and outputs inspectable.",
         "comment": "Reviewed Fixture text; it contains no personal library data.",
@@ -374,7 +372,6 @@
           "publicationTitle": "Proceedings of the Open Research Conference",
           "key": "CNPF226A",
           "groupID": null,
-          "libraryID": 1,
           "indexedKey": "CNPF226A",
           "itemType": "conferencePaper",
           "dateAdded": "2025-01-03T12:00:00Z",
@@ -466,7 +463,7 @@
       {
         "key": "CNPVL26A",
         "indexedKey": "CNPVL26A",
-        "libraryID": 1,
+        "groupID": null,
         "type": "highlight",
         "text": "A reproducible interface makes its inputs and outputs inspectable.",
         "comment": null,
@@ -502,7 +499,6 @@
           "publicationTitle": "Proceedings of the Open Research Conference",
           "key": "CNPF226A",
           "groupID": null,
-          "libraryID": 1,
           "indexedKey": "CNPF226A",
           "itemType": "conferencePaper",
           "dateAdded": "2025-01-03T12:00:00Z",
@@ -749,6 +745,17 @@
           ],
           "target": []
         }
+      ],
+      "removedFields": [
+        [],
+        [
+          "annotations",
+          0
+        ],
+        [
+          "annotations",
+          1
+        ]
       ]
     },
     "filename": {
@@ -809,7 +816,10 @@
           "type": "Temporal.Instant"
         }
       ],
-      "graphReferences": []
+      "graphReferences": [],
+      "removedFields": [
+        []
+      ]
     },
     "annotations": [
       {
@@ -898,7 +908,13 @@
             "type": "Temporal.Instant"
           }
         ],
-        "graphReferences": []
+        "graphReferences": [],
+        "removedFields": [
+          [],
+          [
+            "parentItem"
+          ]
+        ]
       },
       {
         "stringCoercions": [
@@ -986,7 +1002,13 @@
             "type": "Temporal.Instant"
           }
         ],
-        "graphReferences": []
+        "graphReferences": [],
+        "removedFields": [
+          [],
+          [
+            "parentItem"
+          ]
+        ]
       }
     ]
   },
@@ -1107,5 +1129,5 @@
       ]
     ]
   },
-  "revision": "5e723e8557e08cec83a28654623c51697d5a159bd10932ebe7ad02a416d4def4"
+  "revision": "9a490e5dd0b30c67f408d9604645dc139236fe5e9de6c5444461e488b16f9d86"
 }

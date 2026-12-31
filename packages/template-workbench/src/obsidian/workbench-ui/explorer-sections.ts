@@ -97,14 +97,7 @@ const ITEM_SECTIONS: readonly SectionSpec[] = [
   },
   {
     id: "record",
-    keys: [
-      "key",
-      "indexedKey",
-      "libraryID",
-      "groupID",
-      "dateAdded",
-      "dateModified",
-    ],
+    keys: ["key", "indexedKey", "groupID", "dateAdded", "dateModified"],
   },
 ];
 
@@ -137,7 +130,7 @@ const SECTIONS: Record<TemplateRoot, readonly SectionSpec[]> = {
       keys: [
         "key",
         "indexedKey",
-        "libraryID",
+        "groupID",
         "authorName",
         "isExternal",
         "dateAdded",
@@ -167,7 +160,6 @@ const ITEM_LABELS: Readonly<Record<string, () => string>> = {
   librarylink: m.workbench_field_librarylink,
   key: m.workbench_field_key,
   indexedKey: m.workbench_field_indexed_key,
-  libraryID: m.workbench_field_library_id,
   groupID: m.workbench_field_group_id,
   notePath: m.workbench_field_note_path,
   noteLink: m.workbench_field_note_link,
@@ -185,7 +177,7 @@ const ANNOTATION_LABELS: Readonly<Record<string, () => string>> = {
   isExternal: m.workbench_field_is_external,
   key: m.workbench_field_key,
   indexedKey: m.workbench_field_indexed_key,
-  libraryID: m.workbench_field_library_id,
+  groupID: m.workbench_field_group_id,
 };
 
 const ZOTERO_FIELD: Readonly<Record<string, string>> = {

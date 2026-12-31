@@ -154,14 +154,6 @@
           }
         },
         {
-          "name": "libraryID",
-          "optional": false,
-          "type": {
-            "kind": "primitive",
-            "type": "number"
-          }
-        },
-        {
           "name": "indexedKey",
           "optional": false,
           "type": {
@@ -785,11 +777,20 @@
           }
         },
         {
-          "name": "libraryID",
+          "name": "groupID",
           "optional": false,
           "type": {
-            "kind": "primitive",
-            "type": "number"
+            "kind": "union",
+            "options": [
+              {
+                "kind": "primitive",
+                "type": "number"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
           }
         },
         {
@@ -1071,14 +1072,6 @@
                 "type": "null"
               }
             ]
-          }
-        },
-        {
-          "name": "libraryID",
-          "optional": false,
-          "type": {
-            "kind": "primitive",
-            "type": "number"
           }
         },
         {
@@ -2259,14 +2252,6 @@
           }
         },
         {
-          "name": "libraryID",
-          "optional": false,
-          "type": {
-            "kind": "primitive",
-            "type": "number"
-          }
-        },
-        {
           "name": "indexedKey",
           "optional": false,
           "type": {
@@ -2991,11 +2976,20 @@
           }
         },
         {
-          "name": "libraryID",
+          "name": "groupID",
           "optional": false,
           "type": {
-            "kind": "primitive",
-            "type": "number"
+            "kind": "union",
+            "options": [
+              {
+                "kind": "primitive",
+                "type": "number"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
           }
         },
         {
@@ -3288,14 +3282,6 @@
                 "type": "null"
               }
             ]
-          }
-        },
-        {
-          "name": "libraryID",
-          "optional": false,
-          "type": {
-            "kind": "primitive",
-            "type": "number"
           }
         },
         {

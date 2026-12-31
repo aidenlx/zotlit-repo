@@ -78,7 +78,10 @@ export function diagnosticText(diagnostic: RenderDiagnostic): string {
     case "property-error":
       return m.workbench_diagnostic_property_error({
         key: String(params.key),
-        message: String(params.detail ?? diagnostic.message ?? ""),
+        message:
+          params.field === undefined
+            ? String(params.detail ?? diagnostic.message ?? "")
+            : m.template_removed_field({ field: String(params.field) }),
       });
     case "missing-partial":
       return m.workbench_diagnostic_missing_partial({
@@ -94,6 +97,8 @@ export function diagnosticText(diagnostic: RenderDiagnostic): string {
         ? `${conflict} ${diagnostic.message}`
         : conflict;
     }
+    case "removed-field":
+      return m.template_removed_field({ field: String(params.field) });
     case "liquid-syntax-error":
       return m.workbench_diagnostic_liquid_syntax_error();
     case "render-error":
@@ -356,9 +361,17 @@ function diagnosticSuggestion(
     case "citation-data-mismatch":
       return m.workbench_diagnostic_citation_data_suggestion();
     case "property-error":
-      return m.workbench_diagnostic_property_error_suggestion();
+      return diagnostic.params?.replacement === undefined
+        ? m.workbench_diagnostic_property_error_suggestion()
+        : m.template_removed_field_suggestion({
+            replacement: String(diagnostic.params.replacement),
+          });
     case "property-append-conflict":
       return m.workbench_diagnostic_property_append_conflict_suggestion();
+    case "removed-field":
+      return m.template_removed_field_suggestion({
+        replacement: String(diagnostic.params?.replacement),
+      });
     case "citation-style-error":
       return m.workbench_diagnostic_citation_style_suggestion();
     default:

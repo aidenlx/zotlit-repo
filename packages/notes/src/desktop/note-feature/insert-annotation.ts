@@ -126,7 +126,7 @@ export const prepareAnnotationInsert = Effect.fn(
       const data = annotationInsertData({
         annotation: a,
         key: key.key,
-        libraryID: attachment.libraryID,
+        groupID: key.groupID,
         page,
         imgLink: prepared.helper,
         fileLink,

@@ -29,7 +29,6 @@
       "publisher": "Penguin Books",
       "key": "NW2CPDTC",
       "groupID": null,
-      "libraryID": 1,
       "indexedKey": "NW2CPDTC",
       "itemType": "book",
       "dateAdded": "2025-05-22T03:30:30Z",
@@ -101,7 +100,6 @@
       "publisher": "Penguin Books",
       "key": "NW2CPDTC",
       "groupID": null,
-      "libraryID": 1,
       "indexedKey": "NW2CPDTC",
       "itemType": "book",
       "dateAdded": "2025-05-22T03:30:30Z",
@@ -196,7 +194,10 @@
           "type": "Temporal.Instant"
         }
       ],
-      "graphReferences": []
+      "graphReferences": [],
+      "removedFields": [
+        []
+      ]
     },
     "filename": {
       "stringCoercions": [
@@ -235,7 +236,10 @@
           "type": "Temporal.Instant"
         }
       ],
-      "graphReferences": []
+      "graphReferences": [],
+      "removedFields": [
+        []
+      ]
     },
     "annotations": []
   },
@@ -270,5 +274,5 @@
     "tags": [],
     "collections": []
   },
-  "revision": "ca3088a58a1c08e81e791fa241a603558d3bd1e25d20fc483071226ac6982546"
+  "revision": "d47fb6f04a92f076ef70ec8cf2474daa89efc8bc167bd000d97cecae6367ad5d"
 }

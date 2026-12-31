@@ -6,7 +6,7 @@ import {
 } from "@zotlit/templates/facade";
 import { ParseError, TokenizationError } from "@zotlit/templates/liquid";
 
-import { isInertTemplateError } from "./errors.ts";
+import { isInertTemplateError, removedTemplateField } from "./errors.ts";
 import type {
   RenderCaller,
   RenderDiagnostic,
@@ -76,6 +76,18 @@ export function renderFailureDiagnostic(
       params: { name: missing.templateName },
       ...attribution,
     };
+  const removed = removedTemplateField(error);
+  if (removed) {
+    const span = renderFailureSpan(error);
+    const read = span && uniqueSourceSite(span, caller);
+    return {
+      code: "removed-field",
+      params: { field: removed.field, replacement: removed.replacement },
+      message: removed.message,
+      ...attribution,
+      ...(read && { sourceSite: read }),
+    };
+  }
   if (syntax) {
     return {
       code: "liquid-syntax-error",
@@ -100,7 +112,9 @@ export function renderFailureDiagnostic(
   };
 }
 
-export function renderFailureSpan(error: unknown): SliceSite | undefined {
+export function renderFailureSpan(
+  error: unknown,
+): Extract<SliceSite, { kind: "span" }> | undefined {
   for (const link of errorChain(error)) {
     const token = (link as { token?: unknown }).token;
     if (token === null || typeof token !== "object") continue;
@@ -129,15 +143,20 @@ function errorSourceSite(
   );
   if (token.file !== "annotation" && !names.includes(token.file))
     return undefined;
-  const offset = caller.source.indexOf(token.input);
-  if (offset < 0 || caller.source.indexOf(token.input, offset + 1) !== -1)
+  return uniqueSourceSite(
+    { from: token.begin, to: token.end, source: token.input },
+    caller,
+  );
+}
+
+function uniqueSourceSite(
+  { from, to, source }: { from: number; to: number; source: string },
+  caller: RenderCallerSource,
+): RenderDiagnostic["sourceSite"] {
+  const offset = caller.source.indexOf(source);
+  if (offset < 0 || caller.source.indexOf(source, offset + 1) !== -1)
     return undefined;
-  return {
-    from: offset + token.begin,
-    to: offset + token.end,
-    source: token.input,
-    offset,
-  };
+  return { from: offset + from, to: offset + to, source, offset };
 }
 
 function errorText(error: unknown): string {

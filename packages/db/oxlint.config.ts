@@ -56,6 +56,7 @@ export default defineConfig({
       files: [
         "src/layout/index.ts",
         "src/replica/sync-store.ts",
+        "src/template-data/removed-fields.ts",
         "src/template-data/serialize.ts",
       ],
       rules: { "effecttsgo/extends-native-error": "off" },

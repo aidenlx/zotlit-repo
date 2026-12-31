@@ -41,4 +41,19 @@ describe("an Eta Profile in the Workbench render", () => {
     expect(result.diagnostics).toEqual([]);
     expect(compiled).toHaveBeenCalled();
   });
+
+  it("names the field that replaces a removed one", () => {
+    const { diagnostics } = renderProfile(
+      ETA_PROFILE.replace("zt.title", "zt.libraryID"),
+      SAMPLE_ITEMS[0]!,
+      { javascript: grantJavaScriptTemplates() },
+    );
+
+    expect(diagnostics).toMatchObject([
+      {
+        code: "removed-field",
+        params: { field: "libraryID", replacement: "groupID" },
+      },
+    ]);
+  });
 });

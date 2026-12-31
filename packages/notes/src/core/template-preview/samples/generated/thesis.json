@@ -28,7 +28,6 @@
       "citationKey": "Batista2010",
       "key": "I49R3FTL",
       "groupID": null,
-      "libraryID": 1,
       "indexedKey": "I49R3FTL",
       "itemType": "thesis",
       "dateAdded": "2025-05-22T03:30:30Z",
@@ -100,7 +99,6 @@
       "citationKey": "Batista2010",
       "key": "I49R3FTL",
       "groupID": null,
-      "libraryID": 1,
       "indexedKey": "I49R3FTL",
       "itemType": "thesis",
       "dateAdded": "2025-05-22T03:30:30Z",
@@ -196,7 +194,10 @@
           "type": "Temporal.Instant"
         }
       ],
-      "graphReferences": []
+      "graphReferences": [],
+      "removedFields": [
+        []
+      ]
     },
     "filename": {
       "stringCoercions": [
@@ -235,7 +236,10 @@
           "type": "Temporal.Instant"
         }
       ],
-      "graphReferences": []
+      "graphReferences": [],
+      "removedFields": [
+        []
+      ]
     },
     "annotations": []
   },
@@ -271,5 +275,5 @@
     "tags": [],
     "collections": []
   },
-  "revision": "c33650333f668a2c4de61be15ec2260574a7de58d62e36862121fe682eefa411"
+  "revision": "e25788984c6acd773ec10743d90af33d1e8f56200fb51984e89b0eea36048bed"
 }

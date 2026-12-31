@@ -42,6 +42,79 @@ describe("Sample Items", () => {
     });
   });
 
+  it.each([
+    {
+      place: "the note template",
+      from: "# {{ zt.title }}",
+      to: "# {{ zt.libraryID }}",
+      part: "render",
+    },
+    {
+      place: "the note name",
+      from: "{{ zt.citationKey",
+      to: "{{ zt.libraryID",
+      part: "filename",
+    },
+    {
+      place: "the annotation section",
+      from: "{{ zt.imgLink | embed }}{{ zt.text }}",
+      to: "{{ zt.libraryID }}",
+      part: "annotation",
+    },
+    {
+      place: "the parent of an annotation",
+      from: "{{ zt.imgLink | embed }}{{ zt.text }}",
+      to: "{{ zt.parentItem.libraryID }}",
+      part: "annotation",
+    },
+  ])(
+    "names the field that replaces a removed one in $place",
+    ({ from, to, part }) => {
+      const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(from, to);
+      expect(source).not.toBe(ANNOTATION_LIST_PROFILE_SOURCE);
+      const { diagnostics } = renderProfile(source, SAMPLE_ITEMS[1]!);
+      expect(diagnostics.find((entry) => entry.part === part)).toMatchObject({
+        code: "removed-field",
+        params: { field: "libraryID", replacement: "groupID" },
+      });
+    },
+  );
+
+  it("places a removed field at the expression that reads it", () => {
+    const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
+      "## Annotations",
+      "{{ zt.libraryID }}",
+    );
+    const { diagnostics } = renderProfile(source, SAMPLE_ITEMS[1]!);
+    const { from, to } = diagnostics[0]!.sourceSite!;
+    expect(source.slice(from, to)).toBe("zt.libraryID");
+  });
+
+  it.each([
+    ["JSON-e", 'value: {"$eval":"zt.libraryID"}'],
+    ["Liquid", "expr: zt.libraryID"],
+  ])(
+    "names the field that replaces a removed one in a %s property",
+    (_language, value) => {
+      const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
+        'value: {"$eval":"zt.citationKey"}',
+        value,
+      );
+      expect(source).not.toBe(ANNOTATION_LIST_PROFILE_SOURCE);
+      const { diagnostics } = renderProfile(source, SAMPLE_ITEMS[1]!);
+      expect(diagnostics).toMatchObject([
+        {
+          code: "property-error",
+          params: {
+            key: "citekey",
+            field: "libraryID",
+            replacement: "groupID",
+          },
+        },
+      ]);
+    },
+  );
+
   it("reports malformed Liquid syntax at the Profile source token", () => {
     const tag = "{% for annotation i zt.annotations %}";
     const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
@@ -509,6 +582,7 @@ describe("Sample Items", () => {
         stringCoercions: [{ path: ["author"], value: "Mara Rivera" }],
         temporalValues: [{ path: ["dateAdded"], type: "Temporal.Instant" }],
         graphReferences: [{ path: ["parentItem"], target: [] }],
+        removedFields: [],
       },
     );
 
@@ -549,6 +623,7 @@ describe("Sample Items", () => {
             target: ["attachments", 0],
           },
         ],
+        removedFields: [],
       },
     );
 

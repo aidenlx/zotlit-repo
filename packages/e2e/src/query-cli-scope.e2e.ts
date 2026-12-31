@@ -166,10 +166,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     }
     expect(scope.available).toHaveLength(availableScope.libraries.length);
     expect(scope.unavailable ?? []).toHaveLength(0);
-    const gotLibraryIDs = (scope.available ?? [])
-      .map((entry) => entry.libraryID)
-      .toSorted((a, b) => a - b);
-    expect(gotLibraryIDs).toEqual(expectedLibraryIDs(availableScope.libraries));
+    expect(
+      expectedLibraryIDs(
+        (scope.available ?? []).map(({ selector }) => selector),
+      ),
+    ).toEqual(expectedLibraryIDs(availableScope.libraries));
 
     {
       expect(

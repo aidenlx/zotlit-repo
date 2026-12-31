@@ -1,30 +1,32 @@
 import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type {
   AnnotationParent,
+  AnnotationTemplateContext,
   FallibleTemplateLink,
   TemplateLink,
 } from "@zotlit/db";
 import { annotationMarkupFields } from "@zotlit/db";
 import { annotationColorToName } from "@zotlit/db/domain";
+import { withRemovedFields } from "@zotlit/db/template-data";
 import { TemplateError } from "@zotlit/templates/facade";
 
 export function annotationInsertData(options: {
   annotation: AnnotationRecord;
   key: string;
-  libraryID: number;
+  groupID: number | null;
   page: number | null;
   imgLink: TemplateLink | null;
   fileLink: FallibleTemplateLink;
   backlink: string;
   parent: Pick<AnnotationParent, "parentItem" | "tplAttachment">;
   citation: () => string | null;
-}) {
+}): AnnotationTemplateContext {
   const { annotation: a, parent } = options;
   const metadata = a.templateMetadata;
-  return {
+  return withRemovedFields<AnnotationTemplateContext & { toString(): string }>({
     key: options.key,
     indexedKey: a.key,
-    libraryID: options.libraryID,
+    groupID: options.groupID,
     type: a.type,
     ...annotationMarkupFields(a),
     colorHex: a.color,
@@ -61,7 +63,7 @@ export function annotationInsertData(options: {
     toString() {
       return this.text ?? this.comment ?? this.type;
     },
-  };
+  });
 }
 
 function requireFact<T>(value: T | null | undefined, field: string): T {

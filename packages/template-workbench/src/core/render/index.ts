@@ -12,6 +12,7 @@ import book from "@zotlit/notes/core/template-preview/samples/generated/book.jso
 import conferencePaper from "@zotlit/notes/core/template-preview/samples/generated/conference-paper.json" with { type: "json" };
 import journalArticle from "@zotlit/notes/core/template-preview/samples/generated/journal-article.json" with { type: "json" };
 import thesis from "@zotlit/notes/core/template-preview/samples/generated/thesis.json" with { type: "json" };
+import { removedTemplateField } from "@zotlit/notes/core/template/errors.ts";
 import { renderFailureSpan } from "@zotlit/notes/core/template/render-failure.ts";
 import type { RenderCallerSource } from "@zotlit/notes/core/template/render-failure.ts";
 import {
@@ -432,11 +433,19 @@ export function propertyErrorDiagnostic(
   authored: ManagedFrontmatterEntry | undefined,
 ): RenderDiagnostic & { readonly position: number } {
   const site = entrySite(error, authored);
+  const removed = removedTemplateField(error);
   return {
     code: "property-error",
     message: errorMessage(error),
     evidence: engineEvidence(error),
-    params: { key, detail: engineClause(error) },
+    params: {
+      key,
+      detail: engineClause(error),
+      ...(removed && {
+        field: removed.field,
+        replacement: removed.replacement,
+      }),
+    },
     part: "properties",
     position,
     ...(site === undefined ? {} : { sliceSite: site }),

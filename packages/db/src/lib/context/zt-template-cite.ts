@@ -181,7 +181,6 @@ export function narrowBaseDataToCiteItemData(
   const {
     key: _key,
     groupID: _groupID,
-    libraryID: _libraryID,
     indexedKey: _indexedKey,
     dateAdded: _dateAdded,
     dateModified: _dateModified,

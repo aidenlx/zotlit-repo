@@ -17,7 +17,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import type { TFile } from "obsidian";
+import type { App, TFile } from "obsidian";
 import { FileSystemAdapter } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
@@ -25,6 +25,7 @@ import { availableOutcome } from "@zotlit/annotations/__fixtures__/excerpt-image
 import { redPng } from "@zotlit/annotations/__fixtures__/excerpt-image/png.ts";
 import { PNG_FORMAT } from "@zotlit/annotations/core/excerpt-image/format.ts";
 import { layerExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
+import { insertOutcomeMessage } from "@zotlit/annotations/obsidian/annot-view/drag-insert.ts";
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import type { AnnotationList } from "@zotlit/annotations/obsidian/annotation-repository/core/model.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
@@ -52,6 +53,7 @@ import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.t
 import type { Use } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import {
   DEFAULT_ANNOTATION_ETA,
   DEFAULT_ANNOTATION_LIQUID,
@@ -147,12 +149,16 @@ async function openFixture(
   const client = createClient(":memory:");
   createFixtureSchema(client.sqlite);
   client.sqlite.exec(`
-    insert into libraries (libraryID, type) values (1, 'user');
+    insert into libraries (libraryID, type) values (1, 'user'), (2, 'group');
+    insert into groups (groupID, libraryID, name) values (118, 2, 'Team');
     ${library === "file" ? "insert into settings (setting,key,value) values ('localAPI','serverID','SERVER000001');" : ""}
     insert into items (itemID,itemTypeID,dateAdded,dateModified,libraryID,key) values
       (1,1,'2025-01-01 00:00:00','2025-01-01 00:00:00',1,'RUGIER24'),
-      (2,2,'2025-01-01 00:00:00','2025-01-01 00:00:00',1,'RGRPDF24');
-    insert into itemAttachments (itemID,parentItemID,linkMode,contentType,path) values (2,1,0,'application/pdf','storage:paper.pdf');
+      (2,2,'2025-01-01 00:00:00','2025-01-01 00:00:00',1,'RGRPDF24'),
+      (3,2,'2025-01-01 00:00:00','2025-01-01 00:00:00',2,'RGRPDF24');
+    insert into itemAttachments (itemID,parentItemID,linkMode,contentType,path) values
+      (2,1,0,'application/pdf','storage:paper.pdf'),
+      (3,null,0,'application/pdf','storage:paper.pdf');
   `);
   const zoteroReads = inProcessReadsService(sharedClientOpener(client));
   const settings = {
@@ -347,6 +353,16 @@ const fixture = (...options: Parameters<typeof openFixture>) =>
     (f) => Effect.promise(() => f.close()),
   );
 
+function renderSource(
+  f: Awaited<ReturnType<typeof openFixture>>,
+  source: string,
+): void {
+  const facade = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
+  f.render.mockImplementation((data) =>
+    facade.render("annotation", data, { source, language: "liquid" }),
+  );
+}
+
 const read = <A>(evaluate: () => Promise<A>) =>
   Effect.promise(() => evaluate());
 
@@ -509,17 +525,41 @@ it.effect(
           ],
         },
       };
-      const facade = new TemplateFacade({
-        javascript: grantJavaScriptTemplates(),
-      });
-      f.render.mockImplementation((data) =>
-        facade.render("annotation", data, {
-          source:
-            "{% for tag in zt.tags %}{{ tag.name }}={{ tag.type }};{% endfor %}",
-          language: "liquid",
-        }),
+      renderSource(
+        f,
+        "{% for tag in zt.tags %}{{ tag.name }}={{ tag.type }};{% endfor %}",
       );
       expect((yield* f.insert())?.text).toBe("review=manual;imported=auto;");
+    }).pipe(Effect.scoped),
+);
+
+it.effect("gives the template the group ID of a group annotation", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture("disabled");
+    f.options.annotation = {
+      ...card,
+      key: "FDRFQ7C2g118",
+      parentKey: "RGRPDF24g118",
+    };
+    renderSource(f, "{{ zt.groupID }}");
+    expect((yield* f.insert())?.text).toBe("118");
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "names the field that replaces a removed one, and inserts nothing",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture("disabled");
+      renderSource(f, "{{ zt.libraryID }}");
+      const commit = vi.fn(() => true);
+      const outcome = yield* f.action(commit);
+      expect(commit).not.toHaveBeenCalled();
+      expect(
+        insertOutcomeMessage(stubService<App>("App", {}), outcome),
+      ).toMatchObject({
+        lines: [stringContaining("libraryID"), stringContaining("groupID")],
+      });
     }).pipe(Effect.scoped),
 );
 

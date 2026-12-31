@@ -70,6 +70,26 @@ describe("Managed Frontmatter JSON-e values", () => {
     ).toBe(FRONTMATTER_ABSENT);
   });
 
+  it("fails with the error of a removed field only when the value reads it", () => {
+    const withRemoved = (data: Record<string, unknown>) =>
+      Object.defineProperty(data, "old", {
+        get() {
+          throw new Error("Use 'new' instead.");
+        },
+      });
+    const zt = withRemoved({ items: [withRemoved({ name: "a" })] });
+
+    expect(() => render({ $eval: "zt.old" }, zt)).toThrow("Use 'new' instead.");
+    expect(render({ $eval: 'has(zt.items, "name", "a")' }, zt)).toBe(true);
+    expect(render({ $eval: "zt.items[0]" }, zt)).toEqual({ name: "a" });
+    expect(
+      renderJsonEFrontmatterValue(
+        { $eval: "zt.items[0]" },
+        { position: 1, zt, operationTimestamp: OPERATION_TIMESTAMP },
+      ),
+    ).toEqual({ name: "a" });
+  });
+
   it("pins now to the operation timestamp", () => {
     expect(render({ $eval: "now" })).toBe(OPERATION_TIMESTAMP.toString());
   });

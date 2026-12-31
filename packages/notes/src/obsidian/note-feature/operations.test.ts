@@ -2338,6 +2338,7 @@ describe("overwriteNote", () => {
       makeDocumentTemplate({
         frontmatter: compileDocumentFrontmatter([
           { key: "broken", merge: "replace", expr: "zt.title | flatten" },
+          { key: "library", merge: "replace", expr: "zt.libraryID" },
         ]),
       });
 
@@ -2348,7 +2349,14 @@ describe("overwriteNote", () => {
 
     expect(result.diagnostic).toMatchObject({
       code: "managed-frontmatter-refused",
-      failures: [{ field: "broken" }],
+      failures: [
+        { field: "broken" },
+        {
+          field: "library",
+          message: stringContaining("libraryID"),
+          hint: stringContaining("groupID"),
+        },
+      ],
     });
     expect(harness.content()).toBe("Old body content");
     expect(harness.processMock).not.toHaveBeenCalled();

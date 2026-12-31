@@ -32,6 +32,7 @@ import {
   SYNTHETIC_CORPUS_SIZE,
   SYNTHETIC_MARKER,
   clickModalButton,
+  expectedLibraryIDs,
   recordFrames,
   rendererHeap,
   startDatabaseRefresh,
@@ -291,9 +292,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const scope = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:library-scope"),
     ) as LibraryScopeReport;
-    const inScope = (scope.available ?? []).map((entry) =>
-      LIBRARIES.find((library) => library.libraryID === entry.libraryID)!,
-    );
+    const inScope = (scope.available ?? []).map(({ selector }) => {
+      const [scopedID] = expectedLibraryIDs([selector]);
+      return LIBRARIES.find(({ libraryID }) => libraryID === scopedID)!;
+    });
     expect(inScope.length).toBeGreaterThan(1);
 
     const limited = JSON.parse(

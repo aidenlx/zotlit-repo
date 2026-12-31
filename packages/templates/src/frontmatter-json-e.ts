@@ -165,6 +165,8 @@ export function assertFrontmatterSpreadOutput(
     throw new ManagedFrontmatterError({ position }, "must produce a mapping");
   }
   for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+    if (isHiddenGetter(descriptor)) continue;
     if (typeof key !== "string") {
       throw new ManagedFrontmatterError(
         { position },
@@ -178,7 +180,6 @@ export function assertFrontmatterSpreadOutput(
       );
     }
     try {
-      const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
       if (!descriptor.enumerable || !("value" in descriptor)) {
         throw new TypeError("mapping entries must be enumerable values");
       }
@@ -191,6 +192,10 @@ export function assertFrontmatterSpreadOutput(
       );
     }
   }
+}
+
+function isHiddenGetter(descriptor: PropertyDescriptor): boolean {
+  return !descriptor.enumerable && descriptor.get !== undefined;
 }
 
 function projectJsonEData(
@@ -234,6 +239,10 @@ function projectJsonEData(
   for (const key of Reflect.ownKeys(value)) {
     if (typeof key !== "string") continue;
     const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+    if (isHiddenGetter(descriptor)) {
+      Object.defineProperty(projected, key, descriptor);
+      continue;
+    }
     if (!descriptor.enumerable) continue;
     const source: unknown =
       "value" in descriptor ? descriptor.value : descriptor.get?.call(value);
@@ -384,6 +393,7 @@ function assertMappingOutput(
       throw new FrontmatterOutputDomainError("mapping keys must be strings");
     }
     const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+    if (isHiddenGetter(descriptor)) continue;
     if (!descriptor.enumerable || !("value" in descriptor)) {
       throw new FrontmatterOutputDomainError(
         "mapping entries must be enumerable values",

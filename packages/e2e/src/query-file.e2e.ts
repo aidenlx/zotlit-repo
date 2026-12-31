@@ -10,6 +10,7 @@ import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import { reachable } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
+import { expectedLibraryIDs } from "./e2e-run-note-helpers.ts";
 import type {
   ItemQueryReport,
   LibraryScopeReport,
@@ -151,10 +152,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const scope = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:library-scope"),
     ) as LibraryScopeReport;
+    const inScopeIDs = expectedLibraryIDs(
+      (scope.available ?? []).map(({ selector }) => selector),
+    );
     const newest = itemsByModified(
-      (scope.available ?? []).map((entry) =>
-        LIBRARIES.find((library) => library.libraryID === entry.libraryID)!,
-      ),
+      LIBRARIES.filter(({ libraryID }) => inScopeIDs.includes(libraryID)),
     ).slice(0, 100);
     expect(newest.length).toBeGreaterThan(1);
     expect(created).toMatchObject({

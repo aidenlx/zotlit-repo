@@ -1,9 +1,11 @@
 import { Predicate, Schema } from "effect";
 
 import { regex } from "@zotlit/config/regex";
+import { RemovedTemplateFieldError } from "@zotlit/db/template-data";
 import { MissingTemplateError } from "@zotlit/templates/facade";
 
 import { renderFailureCause, renderFailureSpan } from "./render-failure.ts";
+import { errorChain } from "./render-report.ts";
 
 export class InertTemplateError extends Schema.TaggedError<
   InertTemplateError,
@@ -18,6 +20,14 @@ export const isInertTemplateError = (
   error: unknown,
 ): error is InertTemplateError =>
   Predicate.isTagged(error, "InertTemplateError");
+
+export const removedTemplateField = (
+  error: unknown,
+): RemovedTemplateFieldError | undefined =>
+  errorChain(error).find(
+    (link): link is RemovedTemplateFieldError =>
+      link instanceof RemovedTemplateFieldError,
+  );
 
 export class PartialNameError extends Schema.TaggedError<
   PartialNameError,

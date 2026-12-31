@@ -1,3 +1,4 @@
+import { hasRemovedFields } from "@zotlit/db/template-data";
 import type { TemplatePathSegment } from "@zotlit/db/template-data";
 
 import type {
@@ -13,6 +14,7 @@ export function collectRootDescriptors(root: object): SnapshotRootDescriptors {
   const stringCoercions: SnapshotStringCoercion[] = [];
   const temporalValues: SnapshotTemporalValue[] = [];
   const graphReferences: SnapshotGraphReference[] = [];
+  const removedFields: (readonly TemplatePathSegment[])[] = [];
   const active = new WeakMap<object, readonly TemplatePathSegment[]>();
 
   const visit = (
@@ -31,6 +33,7 @@ export function collectRootDescriptors(root: object): SnapshotRootDescriptors {
       temporalValues.push({ path, type: temporalType });
       return;
     }
+    if (hasRemovedFields(value)) removedFields.push(path);
     const toString: unknown = Object.getOwnPropertyDescriptor(
       value,
       "toString",
@@ -57,7 +60,7 @@ export function collectRootDescriptors(root: object): SnapshotRootDescriptors {
   };
 
   visit(root, []);
-  return { stringCoercions, temporalValues, graphReferences };
+  return { stringCoercions, temporalValues, graphReferences, removedFields };
 }
 
 function temporalTypeOf(value: object): SnapshotTemporalValue["type"] | null {
