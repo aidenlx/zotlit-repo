@@ -3,17 +3,14 @@ import type { App } from "obsidian";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { ReactNode } from "react";
-import { createElement as h, useState } from "react";
+import { createElement as h } from "react";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
-
-import { TagsInput } from "@zotlit/ui";
 
 import type { ChooserRow } from "./chooser-logic.ts";
 import { chooserRowKey } from "./chooser-logic.ts";
 import { Chooser, useChooserPage } from "./chooser.tsx";
 
 import { editorApp } from "#__fixtures__/editor-app.ts";
-import { pressTop } from "#__fixtures__/keymap.ts";
 import { resetMockPlatform, setMockPlatform } from "#__mocks__/obsidian.ts";
 import { AppContext } from "#app-context.ts";
 
@@ -180,27 +177,6 @@ it("selects an item and runs an action through distinct options", async () => {
   expect(item.id).not.toBe(clear.id);
 });
 
-it("on a phone, opens a sheet that takes no keyboard, whose list hears the arrows before the sheet, and which a tap on the backdrop closes", async () => {
-  setMockPlatform({ isMobile: true, isPhone: true });
-  onTestFinished(resetMockPlatform);
-  const app = editorApp();
-  const { button, popup, field, highlighted } = mount(app);
-  await act(() => button.click());
-  expect(document.activeElement).not.toBe(field());
-  expect(popup()!.contains(document.activeElement)).toBe(true);
-  await act(() => {
-    pressTop(app, { key: "ArrowDown" }, popup()!);
-  });
-  expect(highlighted()).toBe("method");
-
-  await act(() =>
-    document.querySelector<HTMLElement>(".suggestion-bg")!.click(),
-  );
-  await vi.waitFor(() => expect(popup()).toBeNull());
-  expect(app.scopes).toHaveLength(0);
-  expect(document.activeElement).toBe(button);
-});
-
 it("on a phone, a page holds a list with its own search, Back returns to every row of the root, and the dialog has the name of the title that shows", async () => {
   setMockPlatform({ isMobile: true, isPhone: true });
   onTestFinished(resetMockPlatform);
@@ -292,69 +268,6 @@ it("on a phone, a page holds a list with its own search, Back returns to every r
   );
   expect(dialog().getAttribute("aria-label")).toBe("Display");
   expect(options()).toEqual(["sort"]);
-});
-
-it("on a phone, Enter in the tags field of a page adds each tag and keeps the focus", async () => {
-  setMockPlatform({ isMobile: true, isPhone: true });
-  onTestFinished(resetMockPlatform);
-  const app = editorApp();
-  let tags: readonly string[] = [];
-  function OpenFilter() {
-    const { openPage } = useChooserPage();
-    return h("button", {
-      "data-open-filter": "",
-      onClick: () => openPage("filter"),
-    });
-  }
-  function Tags() {
-    const [value, setValue] = useState<string[]>([]);
-    tags = value;
-    return h(TagsInput.Root, {
-      value,
-      onValueChange: setValue,
-      children: h(TagsInput.Input),
-    });
-  }
-  host = document.body.appendChild(document.createElement("div"));
-  render(
-    h(AppContext, {
-      value: app,
-      children: h(Chooser, {
-        value: [],
-        onValueChange: () => {},
-        children: [
-          h(Chooser.Trigger, { key: "trigger" }, "Display"),
-          h(Chooser.Popup, {
-            key: "popup",
-            children: [
-              h(OpenFilter, { key: "open" }),
-              h(Chooser.Page, { key: "page", children: () => h(Tags) }),
-            ],
-          }),
-        ],
-      }),
-    }),
-    host,
-  );
-  await act(() => host!.querySelector("button")!.click());
-  await act(() =>
-    document.querySelector<HTMLElement>("[data-open-filter]")!.click(),
-  );
-  const input = document.querySelector<HTMLInputElement>(
-    "[data-chooser-page] input",
-  )!;
-  input.focus();
-  for (const added of [["method"], ["method", "theory"]]) {
-    await act(() => {
-      input.value = added.at(-1)!;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(() => {
-      pressTop(app, { key: "Enter" }, input);
-    });
-    expect(tags).toEqual(added);
-    expect(document.activeElement).toBe(input);
-  }
 });
 
 function pressKey(scope: unknown, key: string): unknown {

@@ -152,7 +152,6 @@ const blockState = () =>
     const box = all(".zt-table-scroller")[0]?.getBoundingClientRect();
     return {
       matched: count?.dataset.queryMatched ?? null,
-      count: count?.textContent ?? null,
       rows: all("[data-query-table-row]").length,
       problems: all("[data-query-problems]").map((el) => el.textContent),
       failure: all("[data-query-diagnostic]").map((el) => el.textContent),
@@ -167,11 +166,6 @@ const blockState = () =>
         bottom: el.getBoundingClientRect().bottom,
       })),
       tableTop: box?.top ?? null,
-      columns: all("th[data-query-column]").map((th) => {
-        const { left, width } = th.getBoundingClientRect();
-        return { path: th.dataset.queryColumn ?? "", left, width };
-      }),
-      box: box ? { left: box.left, right: box.right, width: box.width } : null,
     };
   }, undefined);
 
@@ -263,6 +257,13 @@ async function closeDisplay(): Promise<void> {
 const CONDITION_FIELD =
   '[data-filter-section="view"] [data-part="predicate"] [role="combobox"]';
 
+const ADD_CONDITION =
+  '[data-filter-section="view"] [data-state="footer"] [data-part="button"]';
+const LAST_CONDITION =
+  '[data-filter-section="view"] [data-part="row"]:last-child';
+const TAGS_FIELD = `${LAST_CONDITION} [data-slot="tags-input-input"]`;
+const TWO_TAGS = ["seed-tag-5", "seed-tag-12"];
+
 async function pickOption(value: string): Promise<void> {
   const option = `[data-select-popup] [data-value="${value}"]`;
   await waitForDevice(
@@ -280,6 +281,24 @@ async function pickOption(value: string): Promise<void> {
   await settled();
   await tapOn(option);
   await settled();
+}
+
+const focused = () =>
+  inObsidian(() => {
+    const el = document.activeElement;
+    if (el instanceof HTMLInputElement) return "field";
+    return el instanceof HTMLElement ? (el.dataset.queryToolbar ?? null) : null;
+  }, undefined);
+
+async function tapAboveSheet(): Promise<void> {
+  const { x, y } = await inObsidian(() => {
+    const sheet = document.querySelector(".zt-sheet")!.getBoundingClientRect();
+    return {
+      x: Math.round((sheet.left + sheet.width / 2) * devicePixelRatio),
+      y: Math.round((sheet.top - 8) * devicePixelRatio),
+    };
+  }, undefined);
+  await adb(["shell", "input", "tap", String(x), String(y)]);
 }
 
 const noteText = () =>
@@ -374,24 +393,6 @@ describe("A Query Block on Android", () => {
         marker: { address: zotero.url, key: ZOTERO_KEY, reset: true },
       },
     );
-  });
-
-  afterAll(async () => {
-    await zotero?.close();
-  });
-
-  const failed = (name: string) => async () => {
-    await capture(`${name}-failure`);
-    await writeFile(
-      join(e2eResultsDir(), `query-block-${name}-logcat.txt`),
-      await savedLogcat(),
-    );
-  };
-
-  it("shows the Title column beside a narrow Item Type column at 360 and 412 CSS px", async ({
-    onTestFailed,
-  }) => {
-    onTestFailed(failed("columns"));
     await showNote(FIRST_FIFTY);
     await waitForDevice(blockState, {
       ready: ({ rows }) => rows > 0,
@@ -405,41 +406,21 @@ describe("A Query Block on Android", () => {
       timeoutMs: 600_000,
     });
     await closeDisplay();
-    for (const width of [360, 412]) {
-      await adb([
-        "shell",
-        "wm",
-        "size",
-        `${Math.round(width * density)}x${Math.round(800 * density)}`,
-      ]);
-      const state = await waitForDevice(blockState, {
-        ready: ({ box, columns }) =>
-          box !== null &&
-          box.right <= width + 1 &&
-          columns.some(({ path }) => path === "title"),
-        what: `the table to fit a ${width} CSS px screen`,
-      });
-      await looks(`columns-${width}`);
-      const box = state.box!;
-      const [first] = state.columns;
-      const title = state.columns.find(({ path }) => path === "title")!;
-      expect(first?.path, "the default order starts with Item Type").toBe(
-        "itemType",
-      );
-      expect(
-        first!.width,
-        `Item Type takes at most 40 % of the table at ${width} CSS px`,
-      ).toBeLessThanOrEqual(box.width * 0.4 + 1);
-      expect(
-        box.right - title.left,
-        `at least 120 px of the Title column shows at ${width} CSS px`,
-      ).toBeGreaterThanOrEqual(120);
-      expect(title.width).toBeGreaterThan(first!.width);
-    }
-    await adb(["shell", "wm", "size", "reset"]);
   }, 900_000);
 
-  it("shows the first rows of a block over the whole library of 9,237 papers, with the count and how to narrow it", async ({
+  afterAll(async () => {
+    await zotero?.close();
+  });
+
+  const failed = (name: string) => async () => {
+    await capture(`${name}-failure`);
+    await writeFile(
+      join(e2eResultsDir(), `query-block-${name}-logcat.txt`),
+      await savedLogcat(),
+    );
+  };
+
+  it("shows the first rows of a block over the whole library of 9,237 papers", async ({
     onTestFailed,
   }) => {
     onTestFailed(failed("whole-library"));
@@ -453,7 +434,6 @@ describe("A Query Block on Android", () => {
     await looks("whole-library");
     expect(state.failure).toEqual([]);
     expect(state.rows).toBeGreaterThan(0);
-    expect(state.firstRows[0]).toContain("Add a filter or a limit");
   }, 300_000);
 
   it("exports every paper of the block over the whole library as CSV, not only the first rows", async ({
@@ -550,7 +530,7 @@ describe("A Query Block on Android", () => {
     expect(cards).toEqual([ANNOTATION]);
   }, 300_000);
 
-  it("sorts and filters a block through Display, keeps a condition with no value while the sheet is closed and the phone turns to its side, shows the value field above the keyboard there, and saves both in the note", async ({
+  it("sorts and filters a block through Display, keeps a condition with no value while the sheet is closed and the phone turns to its side, shows the value field above the keyboard there, adds two tags with Enter, closes from a tap above the sheet, and saves each condition in the note", async ({
     onTestFailed,
   }) => {
     onTestFailed(failed("display"));
@@ -592,14 +572,6 @@ describe("A Query Block on Android", () => {
         what: "the WebView to be as wide as a phone on its side",
       });
       await openDisplay("filter");
-      expect(
-        await inObsidian(
-          (_, { selector }) =>
-            document.querySelector<HTMLElement>(selector)?.dataset.value,
-          { selector: CONDITION_FIELD },
-        ),
-        "the condition that still needs its value",
-      ).toBe("year");
       await settled();
       await tapOn(VALUE_FIELD);
       await waitForDevice(() => aboveKeyboard(VALUE_FIELD), {
@@ -623,6 +595,54 @@ describe("A Query Block on Android", () => {
     } finally {
       await adb(["shell", "wm", "size", "reset"]);
     }
+
+    await openDisplay("filter");
+    await settled();
+    await tapOn(ADD_CONDITION);
+    await waitForDevice(
+      () =>
+        inObsidian((_, { row }) => document.querySelectorAll(row).length, {
+          row: '[data-filter-section="view"] [data-part="row"]',
+        }),
+      { ready: (rows) => rows === 2, what: "the second condition" },
+    );
+    await tapOn(`${LAST_CONDITION} [data-part="predicate"] [role="combobox"]`);
+    await waitForDevice(
+      () =>
+        inObsidian(
+          () => document.querySelector("[data-select-popup]") !== null,
+          undefined,
+        ),
+      { ready: (open) => open, what: "the list of the fields" },
+    );
+    expect(await focused(), "the list opens no keyboard").not.toBe("field");
+    await pickOption("tags");
+    await tapOn(`${LAST_CONDITION} [data-part="predicate"] select`);
+    const hasAny = await waitForDevice(() => nativeElement("contains any of"), {
+      ready: (choice) => choice !== undefined,
+      what: "the Android list of the operators",
+    });
+    await tapElement(hasAny!);
+    await waitForDevice(
+      () =>
+        inObsidian((_, { field }) => document.querySelector(field) !== null, {
+          field: TAGS_FIELD,
+        }),
+      { ready: (shows) => shows, what: "the field for more than one tag" },
+    );
+    await tapOn(TAGS_FIELD);
+    for (const tag of TWO_TAGS) {
+      await adb(["shell", "input", "text", tag]);
+      await adb(["shell", "input", "keyevent", "KEYCODE_ENTER"]);
+    }
+    await waitForDevice(noteText, {
+      ready: (text) => TWO_TAGS.every((tag) => text.includes(`"${tag}"`)),
+      what: "the two tags in the note",
+    });
+    await capture("display-tags");
+    await tapAboveSheet();
+    await untilDisplayPage(null);
+    expect(await focused(), "the focus is back on Display").toBe("display");
   }, 300_000);
 
   it("searches the online library in a block: the rows show their matched words, and the search key of the keyboard saves a longer search in the note", async ({

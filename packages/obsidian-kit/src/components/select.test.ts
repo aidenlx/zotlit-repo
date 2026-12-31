@@ -2,14 +2,13 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { createElement as h } from "react";
-import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import type { SelectOption } from "./select.tsx";
 import { Select } from "./select.tsx";
 
 import { editorApp } from "#__fixtures__/editor-app.ts";
 import { pressTop } from "#__fixtures__/keymap.ts";
-import { resetMockPlatform, setMockPlatform } from "#__mocks__/obsidian.ts";
 import { AppContext } from "#app-context.ts";
 
 vi.mock("obsidian", async (importOriginal) => ({
@@ -171,19 +170,4 @@ it("hands focus back to the trigger when it shuts from its search field", async 
     );
   });
   expect(document.activeElement).toBe(trigger);
-});
-
-it("on a phone, keeps its sheet open as focus moves there from the trigger, and reports a picked row", async () => {
-  setMockPlatform({ isMobile: true, isPhone: true });
-  onTestFinished(resetMockPlatform);
-  const onChange = vi.fn();
-  const { trigger, popup } = mount(onChange);
-  trigger.focus();
-  await act(() => trigger.click());
-  expect(popup()!.contains(document.activeElement)).toBe(true);
-  expect(trigger.getAttribute("aria-expanded")).toBe("true");
-  await act(() =>
-    popup()!.querySelector<HTMLElement>('[data-value="volume"]')!.click(),
-  );
-  expect(onChange).toHaveBeenCalledExactlyOnceWith("volume");
 });
