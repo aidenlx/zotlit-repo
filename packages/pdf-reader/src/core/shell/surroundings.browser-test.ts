@@ -28,7 +28,20 @@ export interface SurroundingsReport {
     readonly finger: string | undefined;
     readonly mouseAtOnce: string | undefined;
   };
+  /** Of a link that lands on a passage: whether the reader marks it and speaks of it. */
+  readonly link: {
+    readonly behindAnotherTab: Landed;
+    readonly inFront: Landed;
+  };
 }
+
+interface Landed {
+  readonly marked: boolean;
+  readonly said: boolean;
+}
+
+const MOVED_PASSAGE =
+  "#page=2&exact=fox+and+the+Fox&prefix=The+&suffix=.+foxes";
 
 export async function run(): Promise<SurroundingsReport> {
   installStyles();
@@ -90,6 +103,22 @@ export async function run(): Promise<SurroundingsReport> {
   const mouseAtOnce = moveMouse();
   await until("the mouse", () => moveMouse() === "mouse");
 
+  const landed = (): Landed => ({
+    marked: root.querySelector("[data-zpr-highlight]") !== null,
+    said: root.querySelector('[data-zpr-part="passage-bar"]') !== null,
+  });
+  tablet.element.style.display = "none";
+  await until("behind another tab", () => root.clientWidth === 0);
+  await frame();
+  await frame();
+  await within("navigated", tablet.reader.navigate(MOVED_PASSAGE));
+  await within("settled", tablet.reader.settled());
+  const behindAnotherTab = landed();
+  tablet.element.style.display = "";
+  await until("in front", () => landed().said);
+  await within("settled in front", tablet.reader.settled());
+  const inFront = landed();
+
   using phone = mount({ phone: true });
   const onPhone = seenIn(phone);
   using embed = mount({ kind: "embed" });
@@ -101,5 +130,6 @@ export async function run(): Promise<SurroundingsReport> {
     onItsSide: await onPhone("inset: auto 0 0; height: 300px;"),
     embed: await seenIn(embed)("inset: 0;"),
     input: { finger, mouseAtOnce },
+    link: { behindAnotherTab, inFront },
   };
 }

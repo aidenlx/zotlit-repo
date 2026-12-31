@@ -66,8 +66,6 @@ export interface PassageReport {
   >;
   readonly escaped: readonly Seen[];
   readonly left: Seen;
-  readonly behind: Pick<Seen, "passage" | "said">;
-  readonly inFront: Seen;
   readonly errors: readonly string[];
 }
 
@@ -210,17 +208,6 @@ export async function run(): Promise<PassageReport> {
   await landed(reader, LINKS.moved);
   const left = await landed(reader, "#page=2");
 
-  await landed(reader, LINKS.pastEnd);
-  mounted.element.style.display = "none";
-  await until("behind", () => reader.root.clientWidth === 0);
-  await frame();
-  await frame();
-  const behind = await landed(reader, LINKS.moved);
-  mounted.element.style.display = "";
-  await until("in front", () => seen(reader).said !== "");
-  await within("settled in front", reader.settled());
-  const inFront = seen(reader);
-
   const closing = mountFixture(engine, {
     source: bytesSource(
       "long.pdf",
@@ -246,8 +233,6 @@ export async function run(): Promise<PassageReport> {
     linkWithMd5,
     escaped,
     left,
-    behind: { passage: behind.passage, said: behind.said },
-    inFront,
     errors: [...host.reports, ...closing.host.reports].map(({ error }) =>
       String(error),
     ),

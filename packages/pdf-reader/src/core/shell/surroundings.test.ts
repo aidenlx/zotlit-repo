@@ -8,7 +8,7 @@ import type { SurroundingsReport } from "./surroundings.browser-test.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "follows the size and the place of the pane, what covers its lower end, and the pointer in use",
+  "follows the size and the place of the pane, what covers its lower end, the pointer in use, and the way behind another tab and back",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "surroundings.browser-test.ts"),
@@ -28,6 +28,10 @@ it.skipIf(!testElectron)(
       onItsSide: { form: "side", lowerRoomPx: 30 },
       embed: { form: "wide", lowerRoomPx: 0 },
       input: { finger: "finger", mouseAtOnce: "finger" },
+      link: {
+        behindAnotherTab: { marked: false, said: false },
+        inFront: { marked: true, said: true },
+      },
     });
   },
   60_000,

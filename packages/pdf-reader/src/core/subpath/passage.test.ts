@@ -113,8 +113,6 @@ it.skipIf(!testElectron)(
     expect(escapedOnce).toMatchObject({ ...exact, said: "" });
     expect(escapedTwice).toMatchObject(nothing);
     expect(report.left).toMatchObject({ ...nothing, pageIndex: 1 });
-    expect(report.behind).toEqual({ passage: [], said: "" });
-    expect(report.inFront).toMatchObject(moved);
     expect(report.errors).toEqual([]);
   },
   90_000,
