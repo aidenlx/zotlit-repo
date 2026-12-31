@@ -7,14 +7,12 @@
   --color-current: currentColor;
   --color-inherit: inherit;
 
-  --color-background: var(--zpr-background);
-  --color-page: var(--zpr-page-background);
-  --color-popup: var(--zpr-popup-background);
-  --color-sidebar: var(--zpr-sidebar-background);
-  --color-surface: var(--zpr-surface);
+  --color-desk: var(--zpr-surface-desk);
+  --color-paper: var(--zpr-surface-paper);
+  --color-bar: var(--zpr-surface-bar);
+  --color-pop: var(--zpr-surface-pop);
   --color-foreground: var(--zpr-text);
   --color-muted: var(--zpr-text-muted);
-  --color-faint: var(--zpr-text-faint);
   --color-accent: var(--zpr-accent);
   --color-hover: var(--zpr-hover);
   --color-active: var(--zpr-active);
@@ -53,19 +51,18 @@
   }
 
   .zpr-root {
-    --zpr-background: var(--pdf-background, var(--background-primary, #fff));
-    --zpr-page-background: var(
+    --zpr-surface-desk: var(--pdf-background, var(--background-primary, #fff));
+    --zpr-surface-paper: var(
       --pdf-page-background,
       var(--background-primary, #fff)
     );
-    --zpr-sidebar-background: var(
+    --zpr-surface-bar: var(
       --pdf-sidebar-background,
       var(--background-primary, #fff)
     );
-    --zpr-surface: var(--background-secondary, #f6f6f6);
+    --zpr-surface-pop: var(--background-primary, #fff);
     --zpr-text: var(--text-normal, #222);
     --zpr-text-muted: var(--text-muted, #5c5c5c);
-    --zpr-text-faint: var(--text-faint, #ababab);
     --zpr-accent: var(--interactive-accent, #7852ee);
     --zpr-hover: var(--background-modifier-hover, rgb(0 0 0 / 0.067));
     --zpr-active: var(--background-modifier-active-hover, rgb(0 0 0 / 0.1));
@@ -102,8 +99,33 @@
     --zpr-find-selected: var(--interactive-accent, #7852ee);
     --zpr-focused-text: #ffd000;
     --zpr-popup-width: var(--pdf-popup-width, 280px);
-    --zpr-popup-background: var(--zpr-background);
     --zpr-thumbnail-width: 98px;
     --zpr-toolbar-height: var(--header-height, 40px);
+  }
+
+  .theme-dark .zpr-root {
+    --zpr-step-paper: 1%;
+    --zpr-step-bar: 3%;
+    --zpr-step-pop: 5%;
+    --zpr-surface-desk: color-mix(
+      in srgb,
+      var(--pdf-background, var(--background-primary)),
+      #000 50%
+    );
+    --zpr-surface-paper: color-mix(
+      in srgb,
+      var(--pdf-page-background, var(--background-primary)),
+      #fff var(--zpr-step-paper)
+    );
+    --zpr-surface-bar: color-mix(
+      in srgb,
+      var(--pdf-sidebar-background, var(--background-primary)),
+      #fff var(--zpr-step-bar)
+    );
+    --zpr-surface-pop: color-mix(
+      in srgb,
+      var(--background-primary),
+      #fff var(--zpr-step-pop)
+    );
   }
 }

@@ -104,7 +104,7 @@ export function PassageBar(): JSX.Element {
   return (
     <div
       role="status"
-      className="zpr:pointer-events-none zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-10 zpr:mb-(--zotlit-covered-bottom,0px) zpr:flex zpr:justify-center zpr:p-3 zpr:portrait:pb-[max(--spacing(3),var(--zotlit-keyboard-button-height,0px))] zpr:landscape:pr-[max(--spacing(3),var(--zotlit-keyboard-button-width,0px))]"
+      className="zpr:pointer-events-none zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-10 zpr:mb-[max(var(--zotlit-covered-bottom,0px),var(--zpr-bottom-room,0px))] zpr:flex zpr:justify-center zpr:p-3 zpr:portrait:pb-[max(--spacing(3),var(--zotlit-keyboard-button-height,0px))] zpr:landscape:pr-[max(--spacing(3),var(--zotlit-keyboard-button-width,0px))]"
     >
       {notice && (
         <div
@@ -113,7 +113,7 @@ export function PassageBar(): JSX.Element {
           data-reason={
             notice.kind === "unresolvable" ? notice.reason : undefined
           }
-          className="zpr:pointer-events-auto zpr:flex zpr:max-w-full zpr:items-center zpr:gap-1 zpr:rounded-md zpr:border zpr:border-border zpr:bg-surface zpr:py-1 zpr:ps-3 zpr:pe-1 zpr:text-sm zpr:text-foreground zpr:shadow-md"
+          className="zpr:pointer-events-auto zpr:flex zpr:max-w-full zpr:items-center zpr:gap-1 zpr:rounded-md zpr:border zpr:border-border zpr:bg-pop zpr:py-1 zpr:ps-3 zpr:pe-1 zpr:text-sm zpr:text-foreground zpr:shadow-md"
         >
           {notice.kind === "searching" && (
             <span className="zpr:me-1 zpr:inline-flex zpr:shrink-0 zpr:animate-spin zpr:text-muted">

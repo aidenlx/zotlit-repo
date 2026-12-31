@@ -1,5 +1,7 @@
 import type { Driver } from "./driver.ts";
 
+import { READER_VIEW_TYPE } from "#reader-handle.ts";
+
 export type Cap = (name: string, park?: boolean) => Promise<void>;
 
 export interface SceneGroup {
@@ -13,6 +15,7 @@ export interface SceneGroup {
 const LEAF = (type: string) => `.workspace-leaf-content[data-type=${type}]`;
 const LIBRARY = LEAF("zotlit-library");
 const ACTIVE = ".workspace-leaf.mod-active";
+const READER = LEAF(READER_VIEW_TYPE);
 
 export const HARNESS_FILES: Record<string, string> = {
   "ui-diff-cards.zotquery":
@@ -649,6 +652,43 @@ export const SCENES: SceneGroup[] = [
       await c.wait(1500);
       await c.keyboardFocus({ placeholder: "Vault root", within: WB });
       await cap("field-input");
+    },
+  },
+  {
+    id: "reader",
+    title: "ZotLit Reader: the four surfaces of the chrome",
+    captures: {
+      default:
+        "A PDF with the outline in the sidebar and a search: desk, paper and bar",
+      "find-options": "The Search options box: the pop surface over the page",
+    },
+    steps: [
+      `Open attachments/pdf-reader/chrome.pdf with view type ${READER_VIEW_TYPE} in a new tab (setViewState); wait for page 1.`,
+      "Open the Table of contents in the sidebar and search 'page' (reader.set). Capture 'default'.",
+      "Click Search options (aria-label). Capture 'find-options'.",
+    ],
+    async run(c, cap) {
+      await c.js(
+        `const leaf = app.workspace.getLeaf("tab"); await leaf.setViewState({ type: "${READER_VIEW_TYPE}", state: { file: "attachments/pdf-reader/chrome.pdf" }, active: true }); app.workspace.revealLeaf(leaf); return 1`,
+      );
+      await c.waitFor(
+        "app.workspace.activeLeaf.view.reader?.renderedPages().length > 0",
+        "page 1 of the PDF",
+        15000,
+      );
+      await c.js(
+        'app.workspace.activeLeaf.view.reader.set({ sidebar: { open: true, panel: "outline", width: 220 }, find: { open: true, query: "page" } }); return 1',
+      );
+      await c.waitLoc({ sel: "[data-zpr-part=outline-item]", within: READER });
+      await c.wait(2500);
+      await cap("default");
+      await c.click({ label: "Search options", within: READER });
+      await c.waitLoc({ sel: "[data-zpr-part=find-settings]", within: READER });
+      await c.wait(400);
+      await cap("find-options");
+      await c.js(
+        "app.workspace.activeLeaf.view.reader.set({ find: { open: false, query: '' } }); return 1",
+      );
     },
   },
   {

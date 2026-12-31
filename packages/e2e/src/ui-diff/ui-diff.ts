@@ -65,7 +65,7 @@ const reference = [
   "  Each side runs in a separate desktop Obsidian (launchInstance of",
   "  packages/e2e/src/startup-instance.ts, own HOME, user data and CDP port) on",
   "  a copy of one shared Fixture vault. It takes the Desktop Slot. A capture is",
-  `  ${WINDOW.width}x${WINDOW.height} at DPR 1, with the elements under .zt-root and each overlay.`,
+  `  ${WINDOW.width}x${WINDOW.height} at DPR 1, with the elements under .zt-root and .zpr-root and each overlay.`,
   `  Clock: every page and Worker runs on a clock that starts at ${CLOCK}`,
   "  when the window loads, in time zone UTC, and the vault files carry a time",
   "  one hour before it, so relative dates are the same on any day.",

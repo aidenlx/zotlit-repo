@@ -2,6 +2,7 @@ import type { MenuItem, ReaderHost } from "#/core/index.ts";
 
 import { englishT } from "#/core/index.ts";
 import { plainPopover } from "#test/popover.ts";
+import { testStorage } from "#test/storage.ts";
 
 export interface TestHost extends ReaderHost {
   readonly menus: (readonly MenuItem[])[];
@@ -16,7 +17,6 @@ export interface TestHost extends ReaderHost {
 }
 
 export function testHost(name = "document.pdf"): TestHost {
-  const values = new Map<string, unknown>();
   const host: TestHost = {
     menus: [],
     copied: [],
@@ -39,12 +39,7 @@ export function testHost(name = "document.pdf"): TestHost {
     openExternal: (url) => {
       host.opened.push(url);
     },
-    storage: {
-      get: (key) => values.get(key),
-      set: (key, value) => {
-        values.set(key, value);
-      },
-    },
+    storage: testStorage(),
     report: (error, where) => {
       host.reports.push({
         error,
