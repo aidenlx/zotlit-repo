@@ -173,8 +173,7 @@ function startWithMostWords(
   return best?.start;
 }
 
-/** The shortest part of the text with each word of the marks one time. */
-function onceEach(marked: readonly MarkedWords[]): MatchRange {
+function shortestSpanWithEveryWord(marked: readonly MarkedWords[]): MatchRange {
   const wanted = new Set(marked.flatMap(({ words }) => words)).size;
   let best: MatchRange = [marked[0]!.start, marked.at(-1)!.end];
   for (const [at, { start }] of marked.entries()) {
@@ -253,7 +252,7 @@ function pageAnchor(
   const first = shown[0]?.start;
   if (first === undefined) return wholePage(pageIndex);
   const { md5, end, rest, leftOut, nearbyKey, sentences } = page;
-  const words = onceEach(
+  const words = shortestSpanWithEveryWord(
     shown.filter(({ start }) => first > end || start < end),
   );
   return passageAnchor(
