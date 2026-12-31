@@ -9,3 +9,8 @@ export const besideRail: PopoverPlace = ({ anchor, width, height }) => {
     top: Math.max(GAP, anchor.bottom - height),
   };
 };
+
+export const overBar: PopoverPlace = ({ anchor, width, height }) => ({
+  left: Math.max(GAP, anchor.right - width),
+  top: Math.max(GAP, anchor.top - GAP - height),
+});

@@ -135,7 +135,7 @@ export abstract class PdfSourceView extends ItemView {
   override onPaneMenu(menu: Menu, source: string): void {
     super.onPaneMenu(menu, source);
     const reader = this.reader;
-    if (reader) addDisplayItems(menu, reader, this.readerLayer().t);
+    if (reader) addDisplayItems(menu, reader);
   }
 
   protected override async onClose(): Promise<void> {

@@ -5,10 +5,11 @@ import type { JSX } from "preact";
 
 import { IconButton } from "./native/icon-button.tsx";
 import { Toggle } from "./native/toggle.tsx";
-import { Segmented } from "./ui/segmented.tsx";
 
 import { useChrome } from "#/core/chrome/model.ts";
 import { displayRows } from "#/core/state/display.ts";
+
+type SegmentedPart = typeof import("./ui/segmented.tsx").Segmented;
 
 type RowOf<K extends DisplayRow["kind"]> = Extract<
   DisplayRow,
@@ -60,7 +61,13 @@ function ZoomRow({ row }: { readonly row: RowOf<"zoom"> }): JSX.Element {
   );
 }
 
-function ChoiceRow({ row }: { readonly row: RowOf<"choice"> }): JSX.Element {
+function ChoiceRow({
+  row,
+  Segmented,
+}: {
+  readonly row: RowOf<"choice">;
+  readonly Segmented: SegmentedPart;
+}): JSX.Element {
   const { host } = useChrome();
   if (row.id === "fit")
     return <Segmented labelledBy={ZOOM_NAME} options={row.options} />;
@@ -82,7 +89,9 @@ function ToggleRow({ row }: { readonly row: RowOf<"toggle"> }): JSX.Element {
   );
 }
 
-export function DisplayPanel(): JSX.Element {
+export function DisplayPanel(props: {
+  readonly Segmented: SegmentedPart;
+}): JSX.Element {
   const { host, state, shell, contributed, actions } = useChrome();
   const rows = displayRows({
     state: useAtomValue(state),
@@ -96,7 +105,7 @@ export function DisplayPanel(): JSX.Element {
       {rows.map((row) => {
         if (row.kind === "zoom") return <ZoomRow key="zoom" row={row} />;
         return row.kind === "choice" ? (
-          <ChoiceRow key={row.id} row={row} />
+          <ChoiceRow key={row.id} row={row} Segmented={props.Segmented} />
         ) : (
           <ToggleRow key={row.id} row={row} />
         );

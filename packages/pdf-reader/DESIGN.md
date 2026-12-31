@@ -143,8 +143,10 @@ Take the first that fits:
    and grid placement). Its look is Obsidian's.
 2. **Base UI, for behavior that Obsidian lacks:** tabs, a segmented control,
    and arrow keys that move the focus in a tool bar. The skin draws it in
-   `src/core/chrome/ui/`. The surface that shows it comes with `import()` when
-   the user opens it, as `src/core/chrome/display.tsx` does.
+   `src/core/chrome/ui/`. That file alone comes with `import()` when the user
+   opens its surface, as `src/core/chrome/display.tsx` does, and it imports
+   nothing of `effect`: Rolldown can drop the start code of an `effect` module
+   that an `import()` reaches.
 3. **A part of our own for the rest:** the split handle, the wedge size
    slider, the progress line, a row of color swatches, the drag of the tool
    bar to an edge, a row with swipe actions.

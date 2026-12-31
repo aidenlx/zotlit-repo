@@ -3,8 +3,9 @@ import { useAtomValue } from "@effect/atom-react";
 import type { JSX } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
-import { besideRail } from "./beside-rail.ts";
+import { DisplayPanel } from "./display-panel.tsx";
 import { IconButton } from "./native/icon-button.tsx";
+import { besideRail, overBar } from "./panel-place.ts";
 import { openPanel } from "./panel.tsx";
 
 import { useChrome } from "#/core/chrome/model.ts";
@@ -23,14 +24,14 @@ export function Display(): JSX.Element {
     if (!open) return;
     let panel: Disposable | null = null;
     let live = true;
-    void import("./display-panel.tsx").then(({ DisplayPanel }) => {
+    void import("./ui/segmented.tsx").then(({ Segmented }) => {
       if (!live) return;
       panel = openPanel(model, {
         owner: button.current!,
         part: "display-panel",
         label,
-        ...(!inBar && { place: besideRail }),
-        content: <DisplayPanel />,
+        place: inBar ? overBar : besideRail,
+        content: <DisplayPanel Segmented={Segmented} />,
       });
     });
     return () => {
