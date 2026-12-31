@@ -5,6 +5,7 @@ import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
 import { EXIT_ADMISSION_BLOCKED } from "@zotlit/scripts/desktop-slot";
+import { refuseAgentOnHost } from "@zotlit/scripts/host-obsidian";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import {
@@ -252,6 +253,7 @@ async function main(): Promise<void> {
             describe: "keep the Fixture of an earlier run",
           }),
       guarded(async (argv) => {
+        if (argv.target === "obsidian") refuseAgentOnHost("ui-diff");
         const base = await resolveWorktree(argv.base, repo, io);
         const head = argv.head
           ? await resolveWorktree(argv.head, repo, io)

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
+import { refuseAgentOnHost } from "@zotlit/scripts/host-obsidian";
 import type { CdpSession } from "@zotlit/scripts/obsidian-cdp";
 import {
   DEFAULT_CDP_PORT,
@@ -40,6 +41,7 @@ export default async function setup() {
     throw new Error(
       "The End-to-end Run runs in its Run Container. Start it from the repo root with `pnpm e2e`.",
     );
+  refuseAgentOnHost("The End-to-end Run on ZOTLIT_E2E_NATIVE_OBSIDIAN");
   if (process.env.ZOTLIT_E2E_OBSIDIAN_READY) return;
   const root = await getWorkspaceRoot(import.meta.dirname);
   const profile = obsidianUserData();

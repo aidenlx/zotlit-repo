@@ -21,6 +21,7 @@ import { $ } from "zx";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 
+import { refuseAgentOnHost } from "#host-obsidian";
 import { getWorkspaceRoot } from "#package-roots";
 import {
   parseTryTarget,
@@ -40,6 +41,8 @@ const argv = await yargs(hideBin(process.argv))
   .strictOptions()
   .version(false)
   .parse();
+
+refuseAgentOnHost("mise run try");
 
 class Stop extends Error {}
 

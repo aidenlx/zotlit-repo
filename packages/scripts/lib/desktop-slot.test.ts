@@ -49,6 +49,7 @@ import {
   runExitCode,
   SLOT_HOST,
 } from "./desktop-slot.ts";
+import { EXIT_AGENT_ON_HOST, HOST_OBSIDIAN_ENV } from "./host-obsidian.ts";
 
 import { killGroup } from "#process-group";
 
@@ -563,6 +564,36 @@ describe("the Desktop Queue", () => {
     expect(machine.exits.get(late.pid)).toBe(EXIT_ADMISSION_BLOCKED);
     expect(printed).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining("Desktop Slot: not admitted within 1 min"),
+    );
+  });
+});
+
+describe("an agent that asks for the Desktop Slot", () => {
+  it("is refused before it joins the Desktop Queue", async () => {
+    await using machine = await slotMachine();
+    await using stack = new AsyncDisposableStack();
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    stack.defer(() => printed.mockRestore());
+    const agent = machine.process({ env: { CLAUDECODE: "1" } });
+    const before = await readdir(machine.dir);
+
+    const ended = await refusal(
+      agent.run((host) =>
+        acquireDesktopSlotOrExit({
+          dir: machine.dir,
+          host,
+          paintHost: NO_PAINT,
+          command: "ui-diff",
+          worktree: "/agent",
+          silenceMs: MINUTE,
+        }),
+      ),
+    );
+
+    expect(ended).toEqual(new FakeExit(EXIT_AGENT_ON_HOST));
+    expect(await readdir(machine.dir)).toEqual(before);
+    expect(printed).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^ui-diff: refused/),
     );
   });
 });
@@ -1091,6 +1122,7 @@ describe.skipIf(process.env.GITHUB_ACTIONS === "true")(
           [DESKTOP_SLOT_ENV]: "",
           [MEMORY_GATE_ENV]: "off",
           [DESKTOP_PAINT_ENV]: "off",
+          [HOST_OBSIDIAN_ENV]: "1",
         },
         stdio: ["pipe", "pipe", "pipe"],
         detached: true,

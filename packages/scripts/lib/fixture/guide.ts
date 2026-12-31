@@ -274,7 +274,7 @@ none held the Fixture. The discard command runs the same stop before it
 deletes the Fixture, so no Zotero stays on a deleted profile. Remove the
 Development Vault separately:
 
-  packages/scripts/scripts/obsidian-vault.ts remove --purge
+  packages/scripts/scripts/obsidian-vault.ts remove --offline
 
 The Fixture profile grants obsidian:// standing permission through
 network.protocol-handler.external.obsidian, so a ZotLit backlink reaches the
