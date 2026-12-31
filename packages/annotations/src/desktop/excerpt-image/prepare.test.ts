@@ -33,7 +33,7 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { layerExcerptPreparation } from "./prepare.ts";
 
 import { availableOutcome } from "#__fixtures__/excerpt-image/outcome.ts";
-import { redPng } from "#__fixtures__/excerpt-image/png.ts";
+import { bluePng, redPng } from "#__fixtures__/excerpt-image/png.ts";
 import { effectImageResolver } from "#__fixtures__/excerpt-image/service.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { PNG_FORMAT } from "#core/excerpt-image/format.ts";
@@ -58,6 +58,12 @@ const SEED = `
     values (2, 1, 0, 'application/pdf', 'storage:paper.pdf');
   insert into itemAnnotations (itemID, parentItemID, type, color, pageLabel, position)
     values (3, 2, 3, '#ffd400', '1', '{"pageIndex":0,"rects":[[0,0,10,10]]}');
+`;
+
+const PDF_MD5 = "0123456789abcdef0123456789abcdef";
+
+const syncedSeed = (md5: string) => `${SEED}
+  update itemAttachments set storageHash = '${md5}', storageModTime = 1700000000000;
 `;
 
 const REPLICA_SEED = `
@@ -440,23 +446,28 @@ const updateNote = Effect.fnUntraced(function* (options: {
   vault: MemoryVault;
   text: string;
   source: LibrarySourceKind;
+  seed?: string;
+  drawn?: { count: number };
+  bytes?: Uint8Array;
 }) {
-  const { vault, text, source } = options;
+  const { vault, text, source, drawn, bytes = redPng } = options;
   const previousNote = vault.add("Note.md", text);
   const { reads, annotation } = yield* source === "file"
-    ? seeded
+    ? seededFrom(options.seed ?? SEED, 1)
     : seededReplica;
   const preparation = yield* preparationOver(
     vault,
     {
       operation: () => ({
-        resolve: async () =>
-          availableOutcome({
-            bytes: redPng,
+        resolve: async () => {
+          if (drawn) drawn.count++;
+          return availableOutcome({
+            bytes,
             format: PNG_FORMAT,
             provenance: "rendered",
             freshness: "checked",
-          }),
+          });
+        },
         [Symbol.asyncDispose]: async () => {},
       }),
     },
@@ -495,6 +506,88 @@ it.effect(
         summary: { zotero: 0, unchecked: 0, unavailable: 0 },
       });
     }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "gives a picture the same name on two computers that draw other bytes",
+  () =>
+    Effect.gen(function* () {
+      const names: string[][] = [];
+      for (const bytes of [redPng, bluePng]) {
+        const { vault } = yield* vaultOnDisk;
+        yield* updateNote({ vault, text: "", source: "file", bytes });
+        names.push(pictures(vault));
+      }
+
+      expect(names[0]).toHaveLength(1);
+      expect(names[1]).toEqual(names[0]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "uses the picture that the vault has and draws nothing, whatever its bytes",
+  () =>
+    Effect.gen(function* () {
+      const { root, vault } = yield* vaultOnDisk;
+      const drawn = { count: 0 };
+      const made = yield* updateNote({
+        vault,
+        text: "",
+        source: "file",
+        drawn,
+      });
+      const [picture] = pictures(vault);
+      yield* Effect.promise(() => writeFile(join(root, picture!), bluePng));
+
+      const updated = yield* updateNote({
+        vault,
+        text: made.text,
+        source: "file",
+        drawn,
+      });
+
+      expect(drawn.count).toBe(1);
+      expect(updated).toEqual(made);
+      expect(pictures(vault)).toEqual([picture]);
+      const kept = yield* Effect.promise(() => readFile(join(root, picture!)));
+      expect(kept).toEqual(Buffer.from(bluePng));
+    }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  {
+    change: "Zotero has another version of the PDF",
+    seed: syncedSeed("fedcba9876543210fedcba9876543210"),
+  },
+  {
+    change: "the annotation has another area",
+    seed: syncedSeed(PDF_MD5).replace("[[0,0,10,10]]", "[[0,0,10,20]]"),
+  },
+])("draws a picture with a new name when $change", ({ seed }) =>
+  Effect.gen(function* () {
+    const { vault } = yield* vaultOnDisk;
+    const drawn = { count: 0 };
+    const { text } = yield* updateNote({
+      vault,
+      text: "",
+      source: "file",
+      seed: syncedSeed(PDF_MD5),
+      drawn,
+    });
+    const [before] = pictures(vault);
+
+    const updated = yield* updateNote({
+      vault,
+      text,
+      source: "file",
+      seed,
+      drawn,
+    });
+
+    expect(drawn.count).toBe(2);
+    expect(updated.text).not.toContain(before);
+    expect(pictures(vault)).toHaveLength(2);
+  }).pipe(Effect.scoped),
 );
 
 const ZOTLIT_2_2_IDENTITY = createHash("sha256")
