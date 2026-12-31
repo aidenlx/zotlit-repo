@@ -11,7 +11,7 @@ import {
   checkSite,
   queryFunctionNames,
   readProductNames,
-  templateFieldNames,
+  readSiteNames,
 } from "./site-check.ts";
 import type { ManifestSource, SiteManifest } from "./site-manifest.ts";
 import { BETA_MANIFEST_URL, decodeSiteManifest } from "./site-manifest.ts";
@@ -36,17 +36,26 @@ const check = (overrides: Partial<SiteCheckInput> = {}) =>
     ...overrides,
   });
 
-describe("the names of the product", () => {
-  it("gives the template fields of the beta site manifest from the ir.json of its product commit", () => {
-    expect(new Set(templateFieldNames(ir))).toEqual(
-      new Set(manifest.templateFields),
-    );
-  });
+function product(files: Record<string, string>) {
+  const workspace = mkdtempDisposableSync(join(tmpdir(), "zt-site-check-"));
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(workspace.path, path)), { recursive: true });
+    writeFileSync(join(workspace.path, path), text);
+  }
+  return workspace;
+}
 
-  it("gives the query functions of the beta site manifest from the query schema of its product commit", () => {
-    expect(new Set(queryFunctionNames(vocabulary))).toEqual(
-      new Set(manifest.queryFunctions),
-    );
+describe("the names of the product", () => {
+  it("gives the names of the beta site manifest from the data of its product commit", async () => {
+    using workspace = product({
+      "packages/db/src/contract/generated/ir.json": JSON.stringify(ir),
+      "packages/item-query/generated/query.schema.json":
+        JSON.stringify(vocabulary),
+    });
+    expect(await readSiteNames(workspace.path, "Next step.")).toEqual({
+      templateFields: new Set(manifest.templateFields),
+      queryFunctions: new Set(manifest.queryFunctions),
+    });
   });
 
   it("leaves out a method or a property on a type that the schema does not list", () => {
@@ -68,15 +77,6 @@ describe("the names of the product", () => {
 });
 
 describe("readProductNames", () => {
-  function product(files: Record<string, string>) {
-    const workspace = mkdtempDisposableSync(join(tmpdir(), "zt-site-check-"));
-    for (const [path, text] of Object.entries(files)) {
-      mkdirSync(dirname(join(workspace.path, path)), { recursive: true });
-      writeFileSync(join(workspace.path, path), text);
-    }
-    return workspace;
-  }
-
   const files = {
     "project.inlang/settings.json": JSON.stringify({
       baseLocale: "en",
