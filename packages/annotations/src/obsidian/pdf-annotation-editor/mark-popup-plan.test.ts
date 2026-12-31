@@ -13,9 +13,12 @@ import {
 import type { Transition } from "./reader-surface-state.ts";
 import {
   adjustSelection,
+  beginAdjust,
   captureSelection,
+  endAdjust,
   ingestRecords,
   initialReaderSurfaceState,
+  moveAdjust,
   selectMark,
   setCommenting,
   setTagging,
@@ -60,12 +63,23 @@ const OPEN = {
   refresh: false,
 };
 
-it("wants a popup for a selected mark and for a new highlight, and none for a selection still adjusted", () => {
+it("wants a popup for a selected mark and for a new highlight, and none while the user still changes its range", () => {
   expect(popupVariantOf(after())).toBeNull();
   expect(popupVariantOf(after(selectMark("WORD2222")))).toBe("selected");
   expect(popupVariantOf(after(selectMark("WORD2222", { quiet: true })))).toBe(
     null,
   );
+  const dragged = after(
+    selectMark("WORD2222"),
+    beginAdjust({ grip: "end", from: [240, 620] }),
+    moveAdjust({
+      kind: "pdf-rects",
+      pageIndex: 0,
+      rects: [[200, 610, 260, 630]],
+    }),
+  );
+  expect(popupVariantOf(dragged)).toBeNull();
+  expect(popupVariantOf(endAdjust(dragged)[1])).toBe("selected");
   expect(popupVariantOf(after(capture()))).toBe("create");
   expect(popupVariantOf(after(capture(), adjustSelection(KEY)))).toBeNull();
   expect(
