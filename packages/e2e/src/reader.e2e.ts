@@ -2149,9 +2149,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     });
 
     it("keeps the page and the place on it when a tab with pages of many sizes moves to a new window and back, and when its file changes", async () => {
+      // pdf.js knows the size of a page only when it draws it. At the right edge of these pages the page beside it is in view, so the reader settles with the size of both.
       const targets = [
-        { pageIndex: 2, top: 125 },
-        { pageIndex: 4, top: 700 },
+        { pageIndex: 2, left: 88, top: 125 },
+        { pageIndex: 4, left: 548, top: 700 },
       ];
       const places = await obRun(
         vaultId,
@@ -2171,16 +2172,11 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           await reader.whenReady();
           cleanup.defer(() => reader.set({ spread: "none" }));
           reader.set({ zoom: 1.5, spread: "odd" });
-          // pdf.js loads the next page after it drew the page on the screen, and only then knows its size.
-          const settled = async (pageIndex: number) => {
+          const settled = async () => {
             await reader.settled();
-            await reader.whenRendered(pageIndex + 1);
             return page.reader.pdfPointAtUpperEdge(reader);
           };
-          const after = async (
-            pageIndex: number,
-            act: () => void | Promise<void>,
-          ) => {
+          const after = async (act: () => void | Promise<void>) => {
             await using step = new AsyncDisposableStack();
             const ready = new Promise<void>((resolve) => {
               step.defer(reader.on("ready", () => resolve()));
@@ -2188,28 +2184,29 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             await act();
             await ready;
             return {
-              ...(await settled(pageIndex)),
+              ...(await settled()),
               inNewWindow: reader.root.win !== window,
             };
           };
           const results = [];
-          for (const target of targets) {
+          for (const { pageIndex, left, top } of targets) {
             // Obsidian puts a moved tab back at the offset of its last scroll event.
             const scrolled = new Promise<void>((resolve) =>
               reader.container.addEventListener("scroll", () => resolve(), {
                 once: true,
               }),
             );
-            await reader.navigate(target);
+            await reader.navigate(
+              `#page=${pageIndex + 1}&offset=${left},${top},0`,
+            );
             await scrolled;
-            const { pageIndex } = target;
             results.push({
-              before: await settled(pageIndex),
-              out: await after(pageIndex, () => {
+              before: await settled(),
+              out: await after(() => {
                 app.workspace.moveLeafToPopout(leaf);
               }),
-              back: await after(pageIndex, () => page.moveTab(leaf, home)),
-              reloaded: await after(pageIndex, async () =>
+              back: await after(() => page.moveTab(leaf, home)),
+              reloaded: await after(async () =>
                 app.vault.modifyBinary(file, await app.vault.readBinary(file)),
               ),
             });
