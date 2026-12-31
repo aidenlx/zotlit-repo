@@ -128,16 +128,27 @@ function snippetOf(
   };
 }
 
-/** The words of a search are often far apart on a page. */
-function startWithMostWords(
+interface MarkedWords {
+  readonly start: number;
+  readonly end: number;
+  readonly words: readonly string[];
+}
+
+function markedWords(
   { text, ranges }: MarkedText,
   terms: readonly SearchGroup[],
-): number | undefined {
+): MarkedWords[] {
   const words = terms.flat().map((term) => searchFold(term.text));
-  const marked = ranges.map(([start, end]) => {
+  return ranges.map(([start, end]) => {
     const mark = searchFold(text.slice(start, end));
     return { start, end, words: words.filter((word) => mark.includes(word)) };
   });
+}
+
+/** The words of a search are often far apart on a page. */
+function startWithMostWords(
+  marked: readonly MarkedWords[],
+): number | undefined {
   let best:
     | {
         readonly start: number;
@@ -160,6 +171,22 @@ function startWithMostWords(
       best = { start: from, words, letters };
   }
   return best?.start;
+}
+
+/** The shortest part of the text with each word of the marks one time. */
+function onceEach(marked: readonly MarkedWords[]): MatchRange {
+  const wanted = new Set(marked.flatMap(({ words }) => words)).size;
+  let best: MatchRange = [marked[0]!.start, marked.at(-1)!.end];
+  for (const [at, { start }] of marked.entries()) {
+    const seen = new Set<string>();
+    const last = marked.slice(at).find(({ words }) => {
+      for (const word of words) seen.add(word);
+      return seen.size === wanted;
+    });
+    if (last === undefined) break;
+    if (last.end - start < best[1] - best[0]) best = [start, last.end];
+  }
+  return best;
 }
 
 const LINE_BREAKS = /\s*\n\s*/g;
@@ -204,7 +231,7 @@ function snippetOfField(marks: FieldMarks, terms: readonly SearchGroup[]) {
     case "note":
       return snippetOf(collapseLineBreaks(marks));
     case "page":
-      return snippetOf(marks, startWithMostWords(marks, terms));
+      return snippetOf(marks, startWithMostWords(markedWords(marks, terms)));
     default:
       return snippetOf(marks);
   }
@@ -215,17 +242,20 @@ function pageAnchor(
   marks: MarkedText,
   { page, terms }: { page: PageOfText; terms: readonly SearchGroup[] },
 ): DurableAnchor<PdfLocator> {
+  const marked = markedWords(marks, terms);
   const [shownStart, shownEnd] = windowAt(
     marks,
-    startWithMostWords(marks, terms) ?? 0,
+    startWithMostWords(marked) ?? 0,
   );
-  const shown = marks.ranges.filter(
-    ([start]) => start >= shownStart && start < shownEnd,
+  const shown = marked.filter(
+    ({ start }) => start >= shownStart && start < shownEnd,
   );
-  const first = shown[0]?.[0];
+  const first = shown[0]?.start;
   if (first === undefined) return wholePage(pageIndex);
   const { md5, end, rest, leftOut, nearbyKey, sentences } = page;
-  const last = shown.findLast(([start]) => first > end || start < end)![1];
+  const words = onceEach(
+    shown.filter(({ start }) => first > end || start < end),
+  );
   return passageAnchor(
     {
       md5,
@@ -235,7 +265,7 @@ function pageAnchor(
       leftOut,
       nearbyKey,
     },
-    { words: [first, last], sentences },
+    { words, sentences },
   );
 }
 
