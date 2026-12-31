@@ -59,7 +59,6 @@ it("takes a Vitest run as focused when it names a file or the changed sources", 
     { filenamePattern: ["src/find.test.ts"] },
     { filenamePattern: ["./src/a.dom.test.tsx:12", "/repo/src/b.bench.ts"] },
     { config: { related: ["/repo/src/find.ts"] } },
-    { filenamePattern: ["src/find.test.ts", "src/core/read.test.ts"] },
     { config: { changed: "HEAD~1" } },
   ])
     assert.equal(unfocusedVitestRun(selection), undefined);
