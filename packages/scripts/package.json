@@ -144,6 +144,7 @@
     "./bin/obsidian-vault": "./scripts/obsidian-vault.ts",
     "./obsidian-cdp": "./lib/obsidian-cdp.ts",
     "./obsidian-windows": "./lib/obsidian-windows.ts",
+    "./system-zones": "./lib/system-zones.ts",
     "./bundled-notices": "./lib/shell/bundled-notices.ts",
     "./docs-site-url": "./lib/docs-site-url.ts",
     "./site-checkout": "./lib/site-checkout.ts",

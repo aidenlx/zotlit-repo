@@ -10,11 +10,13 @@ import { parseArgs, promisify } from "node:util";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { ANDROID_SCREEN, androidScreen, iosScreen, OBSIDIAN } from "@zotlit/scripts/system-zones";
+
 import { EXIT_NO_HOLD, EXIT_UNREACHABLE, heldDevice } from "./held-device.mjs";
 
 export { heldDevice, sleep };
 
-export const APP = "md.obsidian";
+export const APP = OBSIDIAN;
 /** The packs, which stay disabled: ZotLit and ZotLit Reader read their files. */
 export const PACKS = ["zotlit-resources", "zotlit-reader-pack"];
 const EXIT_FAILED = 1;
@@ -186,6 +188,20 @@ export async function relaunch(device) {
 
 export async function bringForwardOnIos(device, bundle) {
   await askIos(device, { do: "launch", bundle, kill: false });
+}
+
+/** A running Obsidian keeps its page. No touch is sent. */
+export async function bringObsidianForward(device) {
+  if (device.platform === "android") await adb(device, ["shell", "am start -W -n " + APP + "/.MainActivity"]);
+  else await bringForwardOnIos(device, APP);
+}
+
+const IOS_SCREEN = `(() => { const style = getComputedStyle(document.body); return JSON.stringify({ visibility: document.visibilityState, width: innerWidth, height: innerHeight, insets: ["top", "right", "bottom", "left"].map((edge) => parseFloat(style.getPropertyValue("--safe-area-inset-" + edge)) || 0) }); })()`;
+
+/** What gets the touches now, and where the system takes them. */
+export async function readSystemScreen(device, seconds) {
+  if (device.platform === "android") return androidScreen(await adb(device, ["shell", ANDROID_SCREEN]));
+  return iosScreen(await pageJson(device, IOS_SCREEN, seconds));
 }
 
 export async function waitForPage(device, check, seconds) {
