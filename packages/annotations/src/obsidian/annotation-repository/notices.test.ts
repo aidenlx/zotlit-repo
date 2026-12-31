@@ -462,7 +462,7 @@ it.effect(
 );
 
 it.effect.each<[boolean, string]>([
-  [true, "ask"],
+  [true, "ask 7"],
   [false, "open"],
 ])(
   "asks for edit access from the first annotation, and shows the steps for an own key (account: %s)",
@@ -472,9 +472,9 @@ it.effect.each<[boolean, string]>([
       const { events, notifier, ran } = yield* seam({
         online: {
           followAccess: Effect.void,
-          askAccess: (answered) =>
+          askAccess: (answered, asked) =>
             Effect.andThen(
-              Effect.sync(() => steps.push("ask")),
+              Effect.sync(() => steps.push(`ask ${asked?.groupID}`)),
               answered({
                 kind: "known",
                 access: { userID: 42, library: null, groups: { 7: "edit" } },
@@ -492,8 +492,8 @@ it.effect.each<[boolean, string]>([
         },
       });
       events.writeConflicts.emit({
-        annotationKey: ANNOTATION,
-        attachmentKey: ATTACHMENT,
+        annotationKey: `${ANNOTATION}g7`,
+        attachmentKey: `${ATTACHMENT}g7`,
         unsent: REFUSED,
       });
       expect(notifier.notices).toHaveLength(1);
