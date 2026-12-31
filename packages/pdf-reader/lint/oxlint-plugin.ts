@@ -4,7 +4,10 @@ import { createRequire } from "node:module";
 import { sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
-import { isHostClass } from "@zotlit/config/oxlint-host-classes";
+import {
+  hostStateClasses,
+  isHostClass,
+} from "@zotlit/config/oxlint-host-classes";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 
@@ -247,7 +250,7 @@ export const classToken: Rule = {
     const isKnown = (name: string) =>
       /^!?zpr[:-]/u.test(name) ||
       name === pdfjsClass ||
-      (isWrapper && isHostClass(name));
+      (isWrapper && (isHostClass(name) || hostStateClasses.has(name)));
     return eachText((node, text) => {
       if (!readerPrefix.test(text) && !isClassList(node)) return;
       for (const name of text.split(/\s+/u))
