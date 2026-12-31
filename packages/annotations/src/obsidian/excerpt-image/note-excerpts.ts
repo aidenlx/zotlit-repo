@@ -130,7 +130,7 @@ const keepPreviousExcerpts = Effect.fnUntraced(function* (
       candidate.result = { kind: "kept", path };
       continue;
     }
-    const linkpath = previous.linksWithoutFile.find(
+    const linkpath = previous.vaultLinksWithoutFile.find(
       (link) =>
         isOwnedExcerptAssetPath(link, annotation.identities) ||
         isLegacyExcerptAssetPath(link, indexedKey),
