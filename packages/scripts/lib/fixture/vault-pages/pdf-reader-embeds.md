@@ -9,12 +9,12 @@ this note again.
 
 | Action | Expected result |
 | --- | --- |
-| Look at the first embed in **Embeds**. | It shows `excerpt-rendering.pdf` in the reader at page 1. The embed is as tall as one page and its toolbar, with **More options** at the end of the toolbar. |
+| Look at the first embed in **Embeds**. | It shows `excerpt-rendering.pdf` in the reader at page 1. The embed is as tall as one page, with **More options** at its lower right. |
 | Look at the second embed. | It opens at page 2. |
-| Look at the third embed. | It shows 300 pixels of the PDF below its toolbar. |
+| Look at the third embed. | It shows 300 pixels of the PDF. |
 | In Live Preview, select text in an embed. | The text is selected. The cursor in the note does not move. |
-| Select **More options** in an embed toolbar. | The menu shows **Open**, then Obsidian's link menu. **Open** opens the PDF in the reader view. |
-| Hover the link in **Link** with Ctrl (Windows, Linux) or Command (macOS) held. | The hover preview shows the PDF in the reader at page 3, with no toolbar. |
+| Select **More options** in an embed. | The menu shows **Open** and **Link options**. **Open** opens the PDF in the reader view. **Link options** shows Obsidian's link menu at the same button. |
+| Hover the link in **Link** with Ctrl (Windows, Linux) or Command (macOS) held. | The hover preview shows the PDF in the reader at page 3, with no control over it. |
 | Move this note to a new window. | The embeds stay in the reader and show the same pages in the new window. |
 | Open `pdf-reader-embeds.canvas`. | The card shows page 2 in the reader. Select the card, then drag across its text: the text is selected and the card does not move. |
 | Export this note to PDF. | Each embed prints as one image of its page: page 1, page 2 and page 1. |

@@ -406,9 +406,9 @@ _Avoid_: resize handle (a highlight's handles move an end of its range), grip, c
 A change of an Annotation's position — and, for a highlight or underline, its text range and Quoted Text — saved to Zotero with a recomputed Sort Index. The page and the Page Label stay.
 _Avoid_: move, resize, drag (the gestures, not the edit), position edit
 
-**Creation Toolbar**:
-The controls ZotLit adds to the reader's own toolbar: the armed tool (highlight, underline, note, text, image, or ink), its colour and, for ink, its pen width and, for text, its font size, Annotation Mark visibility, and the Editing Capability affordance. Holds the defaults; the Mark Popup decides for one Annotation.
-_Avoid_: reader toolbar (that is the ZotLit PDF Reader's own), PDF toolbar, tool bar
+**Creation Tool**:
+A tool that ZotLit gives to the ZotLit PDF Reader as data: highlight, underline, note, text, image or ink, with its name, colour and the reason why it cannot work now. The reader holds which tool is in the hand and tells ZotLit. Its colour, pen width and font size are the defaults; the Mark Popup decides for one Annotation.
+_Avoid_: Creation Toolbar (ZotLit draws no controls in the reader), PDF tool
 
 **Ink Stroke**:
 One continuous pointer gesture with the ink tool armed, from press to release, stored as one path of an ink Annotation: its points smoothed as Zotero's reader smooths them, in PDF points on the page it was pressed on.
