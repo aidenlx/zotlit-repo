@@ -17,7 +17,6 @@
     "packages/template-workbench/src/desktop/view/partial-command.test.ts": 2,
     "packages/template-workbench/src/desktop/view/preview/markdown.test.ts": 2,
     "packages/template-workbench/src/desktop/view/preview/placement-corpus.test.ts": 1,
-    "packages/template-workbench/src/desktop/view/preview/render.fidelity.test.ts": 4,
     "packages/template-workbench/src/desktop/view/preview/render.test.ts": 31,
     "packages/template-workbench/src/desktop/view/register.test.ts": 31,
     "packages/template-workbench/src/obsidian/editor/host.test.ts": 3,
