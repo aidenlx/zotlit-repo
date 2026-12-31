@@ -8,7 +8,7 @@ import type { DisplayReport } from "./display.browser-test.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "chooses a fit and the zoom in the Display panel, closes it with Escape, Back and a press outside, keeps it in a narrow pane, takes it to another window, closes it when its reader moves, and shows it in the sheet of a phone",
+  "chooses a fit and the zoom in the Display panel, closes it with Escape, Back and a press outside, keeps it in a narrow pane, takes it to another window, closes it when its reader moves, fits the page above the bar, and shows it in the sheet of a phone",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "display.browser-test.ts"),
@@ -34,6 +34,11 @@ it.skipIf(!testElectron)(
       moved: { leftBehind: false, inTheNewWindow: true },
       closedByATransform: true,
       focus: ["display", "display"],
+      fits: {
+        "Whole page": { inside: true, free: 255, page: 252 },
+        "Fit height": { inside: true, free: 255, page: 252 },
+      },
+      covered: { byABar: { free: 255, page: 253 }, byTheKeyboard: 253 },
       goneWithTheReader: true,
       phone: { inSheet: true, themed: [false, true], closed: true },
       reports: 0,

@@ -1,7 +1,12 @@
-import type { PopoverCloseReason, PopoverRequest } from "#/core/host.ts";
+import type {
+  LowerEdge,
+  PopoverCloseReason,
+  PopoverRequest,
+} from "#/core/host.ts";
 import type { PdfEngine, ReaderZoom } from "#/core/index.ts";
 import type { Mounted } from "#test/reader.ts";
 
+import { cell } from "#test/contributions.ts";
 import { testHost } from "#test/host.ts";
 import { plainPopover } from "#test/popover.ts";
 import {
@@ -41,6 +46,21 @@ export interface DisplayReport {
   };
   readonly closedByATransform: boolean;
   readonly focus: readonly (string | undefined)[];
+  readonly fits: Readonly<
+    Record<
+      "Whole page" | "Fit height",
+      {
+        readonly inside: boolean;
+        readonly free: number;
+        readonly page: number;
+      }
+    >
+  >;
+  /** The height of a whole page while something of the host covers the lower edge. */
+  readonly covered: {
+    readonly byABar: { readonly free: number; readonly page: number };
+    readonly byTheKeyboard: number;
+  };
   readonly goneWithTheReader: boolean;
   readonly phone: {
     readonly inSheet: boolean;
@@ -191,6 +211,64 @@ async function focusOver(engine: PdfEngine): Promise<DisplayReport["focus"]> {
   return [await at(400, "bar"), await at(760, "rail")];
 }
 
+async function fits(engine: PdfEngine): Promise<DisplayReport["fits"]> {
+  using mounted = mountFixture(engine, { source: SOURCE });
+  const { reader, element } = mounted;
+  addStyle(
+    element,
+    "position: fixed; top: 0; left: 0; width: 480px; height: 300px;",
+  );
+  await openDisplay(mounted);
+  const fit = async (name: string, zoom: ReaderZoom) => {
+    button(name).click();
+    await within(
+      name,
+      stateWhere(reader, (state) => state.zoom === zoom),
+    );
+    await within(name, reader.settled());
+    const page = reader.pageAt(0)!.div.getBoundingClientRect();
+    const { top } = reader.container.getBoundingClientRect();
+    const bar = part(reader, "bar").getBoundingClientRect();
+    return {
+      inside: page.top >= top && page.bottom <= bar.top,
+      free: Math.round(bar.top - top),
+      page: Math.round(page.height),
+    };
+  };
+  return {
+    "Whole page": await fit("Whole page", "page-fit"),
+    "Fit height": await fit("Fit height", "page-height"),
+  };
+}
+
+async function covered(engine: PdfEngine): Promise<DisplayReport["covered"]> {
+  const edge = cell<LowerEdge>({ covered: 0, keyboard: 0 });
+  using mounted = mountFixture(engine, {
+    source: SOURCE,
+    host: Object.assign(testHost(), { lowerEdge: edge }),
+  });
+  const { reader, element } = mounted;
+  addStyle(
+    element,
+    "position: fixed; bottom: 0; left: 0; width: 480px; height: 400px;",
+  );
+  await within("open", reader.whenReady());
+  reader.set({ zoom: "page-fit" });
+  await within("the whole page", reader.settled());
+  const page = () => reader.pageAt(0)!.div.offsetHeight;
+  const before = page();
+  edge.set({ covered: 100, keyboard: 0 });
+  await until("the page to fit above the bar", () => page() < before);
+  const bar = part(reader, "bar").getBoundingClientRect();
+  const byABar = {
+    free: Math.round(bar.top - reader.container.getBoundingClientRect().top),
+    page: page(),
+  };
+  edge.set({ covered: 200, keyboard: 200 });
+  await observeFor(200, "the keyboard changes no fit");
+  return { byABar, byTheKeyboard: page() };
+}
+
 export async function run(): Promise<DisplayReport> {
   installStyles();
   using engine = testEngine();
@@ -243,6 +321,8 @@ export async function run(): Promise<DisplayReport> {
     moved: await moved(engine),
     closedByATransform: await closedByATransform(engine),
     focus: await focusOver(engine),
+    fits: await fits(engine),
+    covered: await covered(engine),
     goneWithTheReader,
     phone: { inSheet, themed: [before, themed], closed: panel() === null },
     reports: wide.host.reports.length + phone.host.reports.length,

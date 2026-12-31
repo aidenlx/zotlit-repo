@@ -808,9 +808,21 @@ class Reader<H> {
     this.#resize?.disconnect();
     const Observer = this.#root.ownerDocument.defaultView?.ResizeObserver;
     if (!Observer) return;
-    this.#resize = new Observer(() => this.#navigation.resized());
-    // The fit itself can show or hide a scrollbar, which changes the content box: the border box changes only when the pane does.
-    this.#resize.observe(this.#chrome.scroller, { box: "border-box" });
+    const { scroller } = this.#chrome;
+    let fitted = "";
+    let room = "";
+    // The content box also changes when the shell takes room at an edge of the paper, which it does by the padding.
+    this.#resize = new Observer(() => {
+      // The keyboard covers the paper for a moment, so it changes no fit.
+      if (this.#host.lowerEdge.get().keyboard === 0)
+        room = getComputedStyle(scroller).padding;
+      const now = `${scroller.offsetWidth} ${scroller.offsetHeight} ${room}`;
+      // The fit itself can show or hide a scrollbar, which changes the content box too.
+      if (now === fitted) return;
+      fitted = now;
+      this.#navigation.resized();
+    });
+    this.#resize.observe(scroller);
   }
 
   #show(held: Held, kept: ReaderPlace | null): Promise<void> {
