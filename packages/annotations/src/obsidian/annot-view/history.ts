@@ -3,7 +3,7 @@ import type { Scope } from "obsidian";
 
 import { registerKeymap } from "@zotlit/obsidian-kit/disposables.ts";
 
-import { inTextEntry } from "#obsidian/pdf-annotation-editor/capability-affordance.ts";
+import { inTextEntry } from "#obsidian/pdf-annotation-editor/edit-gesture.ts";
 import { historyVerbOf } from "#obsidian/pdf-annotation-editor/reader-keymap.ts";
 
 export const CARD_SELECTOR = ".zt-annot-card";

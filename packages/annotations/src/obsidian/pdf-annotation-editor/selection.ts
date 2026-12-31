@@ -53,9 +53,9 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ReaderTextSelection } from "@zotlit/reader-api";
 
-import { inTextEntry, isEditGesture } from "./capability-affordance.ts";
 import { annotationColorMenu } from "./color-menu.ts";
 import type { CreationGestures } from "./creation.ts";
+import { inTextEntry, isEditGesture } from "./edit-gesture.ts";
 import type {
   Arrow,
   EditablePosition,

@@ -118,7 +118,7 @@ import {
   TEXT_FIELDS,
   groupFailureMessages,
 } from "#obsidian/annotation-repository/write.ts";
-import { inTextEntry } from "#obsidian/pdf-annotation-editor/capability-affordance.ts";
+import { inTextEntry } from "#obsidian/pdf-annotation-editor/edit-gesture.ts";
 
 const COMPOSITE_WIDGET = '[role="listbox"], [role="combobox"]';
 

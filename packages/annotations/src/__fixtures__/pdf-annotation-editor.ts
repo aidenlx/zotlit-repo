@@ -1,4 +1,9 @@
-import type { ReaderTextSelection } from "@zotlit/reader-api";
+import type {
+  DisplaySetting,
+  PdfReader,
+  ReaderTextSelection,
+  ReaderTool,
+} from "@zotlit/reader-api";
 import {
   DateTime,
   Effect,
@@ -351,12 +356,53 @@ function subpathOf(raw: string): Subpath {
   };
 }
 
+/** Holds what ZotLit adds to the reader, and the one tool in the user's hand. */
+export function contributionHost() {
+  const tools = new Map<symbol, readonly ReaderTool[]>();
+  const settings = new Map<symbol, readonly DisplaySetting[]>();
+  const offers = { tools, "display-settings": settings } as const;
+  let hand: string | null = null;
+  const tell = (on: boolean) => {
+    for (const offer of tools.values())
+      void offer.find(({ id }) => id === hand)?.held(on);
+  };
+  const take = (id: ReaderTool["id"] | null) => {
+    tell(false);
+    hand = id;
+    tell(true);
+  };
+  const contribute = (kind: keyof typeof offers, value: never) => {
+    const key = Symbol(kind);
+    const offer: Map<symbol, unknown> = offers[kind];
+    offer.set(key, value);
+    return {
+      replace: (next: never) => {
+        if (offer.has(key)) offer.set(key, next);
+      },
+      putDown: () => take(null),
+      [Symbol.dispose]: () => {
+        offer.delete(key);
+      },
+    };
+  };
+  return {
+    contribute: contribute as PdfReader["contribute"],
+    take,
+    get tools() {
+      return [...tools.values()].flat();
+    },
+    get settings() {
+      return [...settings.values()].flat();
+    },
+  };
+}
+
 export function pdfReader(
   page = pageView(),
   textSelection: ReaderTextSelection | null = null,
 ) {
   const root = createDiv();
-  const toolbarEl = root.createDiv();
+  const contributions = contributionHost();
   const container = root.createDiv();
   const listeners: Listeners = {
     document: new Set(),
@@ -366,7 +412,6 @@ export function pdfReader(
     "page-change": new Set(),
     subpath: new Set(),
     "window-migrated": new Set(),
-    "put-down-asked": new Set(),
   };
   const emit = <K extends keyof ReaderEvents>(
     event: K,
@@ -409,7 +454,7 @@ export function pdfReader(
     pageAt: (pageIndex) => (held && pageIndex === 0 ? readerPage : null),
     renderedPages: () => (held && rendered ? [readerPage] : []),
     navigate,
-    slot: () => toolbarEl,
+    contribute: contributions.contribute,
     focus,
     on: (event, listener) => {
       listeners[event].add(listener as never);
@@ -420,7 +465,7 @@ export function pdfReader(
     reader,
     page,
     container,
-    toolbarEl,
+    contributions,
     navigate,
     focus,
     get document() {
@@ -820,6 +865,7 @@ export function readerSurfaces({
   const reportCreateFailure = vi.fn<(failure: CreateFailure) => void>();
   const commentClosed = vi.fn<(annotationKey: string) => void>();
   const focusReader = vi.fn();
+  const contributions = contributionHost();
   const reported: (readonly string[])[] = [];
   const session = new ReaderSessionHost({
     source: "obsidian-pdf",
@@ -858,7 +904,7 @@ export function readerSurfaces({
     notifier: notifier.service,
     pagesEl,
     currentPage,
-    renderCapability: vi.fn(),
+    reader: contributions,
     focusReader,
     colors,
     surface,
@@ -952,6 +998,7 @@ export function readerSurfaces({
     draggedOut,
     notices: notifier.notices,
     focusReader,
+    take: contributions.take,
     reported,
     navigated,
     revealed,

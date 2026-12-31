@@ -66,46 +66,6 @@ export function editingCapabilityCopy(
   }
 }
 
-export interface CapabilityAffordance {
-  disabled: boolean;
-  icon: string;
-  tone: CapabilityTone;
-  tooltip: string;
-  label: string;
-  spinning: boolean;
-  countdown: number | null;
-}
-
-export function editingCapabilityAffordance(
-  capability: EditingCapability,
-  now: CopyInstant,
-): CapabilityAffordance | null {
-  if (capability.kind === "writable" || capability.kind === "read-only")
-    return null;
-  const { icon, tone, label, detail, spinning } = editingCapabilityCopy(
-    capability,
-    now,
-  );
-  return {
-    disabled: capability.kind !== "authorization-required",
-    icon,
-    tone,
-    label:
-      capability.kind === "authorization-required"
-        ? m.capability_enable_editing()
-        : label,
-    tooltip:
-      detail === null
-        ? label
-        : m.capability_affordance_tooltip({ label, detail }),
-    spinning,
-    countdown:
-      capability.kind === "cooldown"
-        ? secondsUntil(capability.retryAfter, now)
-        : null,
-  };
-}
-
 export function secondsUntil(deadline: CopyInstant, now: CopyInstant): number {
   const left = (deadline.epochMilliseconds - now.epochMilliseconds) / 1000;
   return left <= 0 ? 0 : Math.ceil(left);

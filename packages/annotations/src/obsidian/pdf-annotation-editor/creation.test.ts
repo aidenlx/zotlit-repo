@@ -36,9 +36,8 @@ import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 import { POPUP_ROOM, saveShortcutHint } from "./creation.ts";
 import type { PopupAnchor } from "./mark-popup.tsx";
 import { topAroundText } from "./mark-popup.tsx";
-import { current, update } from "./reader-surface-model.ts";
+import { current, setToolColor, update } from "./reader-surface-model.ts";
 import {
-  arm,
   ingestCapability,
   selectGroup,
   selectMark,
@@ -339,7 +338,7 @@ async function reader(
     revealed,
     revealedWith: reader.revealedWith,
     structure,
-    slot: document.body.createDiv(),
+    take: reader.take,
     async selectText(rects = boxes(), gesture: Gesture = {}) {
       this.startSelecting(rects, gesture);
       await reader.settled();
@@ -1043,7 +1042,7 @@ it.each<[string, (open: Reader) => void]>([
     "several annotations are selected",
     (open) => update(open.surface, selectGroup(["PUPR5FG5", "WORD2222"])),
   ],
-  ["a drawing tool is taken", (open) => update(open.surface, arm("ink"))],
+  ["a drawing tool is taken", (open) => open.take("ink")],
   ["the view closes", (open) => open.close()],
 ])(
   "saves the highlight with the typed comment when %s",
@@ -1194,7 +1193,7 @@ it("saves a typed comment one time when its save button is pressed and the text 
 it("commits a released selection at once while a tool is armed", async () => {
   await using open = await reader();
 
-  open.press("u");
+  open.take("underline");
   await open.selectText();
   await open.settled();
 
@@ -1207,18 +1206,14 @@ it("commits a released selection at once while a tool is armed", async () => {
 
 it("is inert inside a text field", async () => {
   await using open = await reader();
-  open.creation.mountToolbar(open.slot);
+  await open.selectText();
   const field = open.containerEl.createEl("input");
 
   for (const key of ["h", "u", "3", "c", "Escape"]) {
     expect(open.press(key, field).defaultPrevented).toBe(false);
   }
 
-  expect(
-    open.slot
-      .querySelector('[data-zt-tool="highlight"]')
-      ?.getAttribute("aria-pressed"),
-  ).toBe("false");
+  expect(open.drafts).toEqual([]);
 });
 
 it("writes nothing under a block, and leaves the notice to the binding", async () => {
@@ -1268,7 +1263,7 @@ it("keeps the comment sheet and its text through capability announcements", asyn
 it("creates a drag released while an armed create is still in flight, once that create ends", async () => {
   await using open = await reader();
   const answer = open.disk.holdWrites();
-  open.press("u");
+  open.take("underline");
   open.startSelecting();
   await vi.waitFor(() => expect(open.sorted).toHaveLength(1));
 
@@ -1359,15 +1354,12 @@ async function imageReader(
     annotations,
   });
   useFakeTimers();
-  const slot = document.body.createDiv();
-  surfaces.creation.mountToolbar(slot);
-  update(surfaces.surface, arm("image"));
+  surfaces.take("image");
 
   const pointer = pointerOn(page.div, containerEl);
   return {
     ...surfaces,
     containerEl,
-    slot,
     get drafts() {
       return surfaces.newMarks.firstSaves;
     },
@@ -1412,7 +1404,7 @@ async function toolReader(
   ...args: Parameters<typeof imageReader>
 ) {
   const open = await imageReader(...args);
-  open.slot.querySelector<HTMLElement>(`[data-zt-tool="${tool}"]`)!.click();
+  open.take(tool);
   return open;
 }
 
@@ -1422,7 +1414,7 @@ it.each(["note", "ink"] as const)(
     await using open = await toolReader(tool);
 
     for (const x of [100, 200, 300]) {
-      update(open.surface, arm(tool));
+      open.take(tool);
       open.finger({ x, y: 300 });
       await open.settled();
     }
@@ -1435,7 +1427,7 @@ it.each(["image", "ink"] as const)(
   "draws with the %s tool where a finger moves, with no scroll and no swipe of Obsidian",
   async (tool) => {
     await using open = await imageReader();
-    update(open.surface, arm(tool));
+    open.take(tool);
 
     const moved = open.finger({ x: 100, y: 100 }, { x: 300, y: 300 });
     await open.settled();
@@ -1482,7 +1474,7 @@ it.each([
     (open: ImageReader) => open.pointer("pointerdown", [200, 200], 2),
   ],
 
-  ["the tool standing down", (open: ImageReader) => open.key("Escape")],
+  ["the tool standing down", (open: ImageReader) => open.take(null)],
 ])("creates no note from a press %s discarded", async (_, discard) => {
   await using open = await toolReader("note");
 
@@ -1542,7 +1534,7 @@ function secondInkView(open: ImageReader) {
     annotations: open.service,
     bridge: open.bridge,
   });
-  update(surfaces.surface, arm("ink"));
+  surfaces.take("ink");
   const pointer = pointerOn(page.div, containerEl);
   return {
     async drag(from: [number, number], to: [number, number]) {
@@ -1604,10 +1596,7 @@ it.each([
         new PointerEvent("lostpointercapture", { pointerId: 1, bubbles: true }),
       ),
   ],
-  [
-    "a tool change",
-    (open: ImageReader) => update(open.surface, arm("highlight")),
-  ],
+  ["a tool change", (open: ImageReader) => open.take("highlight")],
 ])("creates nothing from a stroke %s discarded", async (_, discard) => {
   await using open = await toolReader("ink");
 
@@ -1627,7 +1616,10 @@ it("saves a stroke in the colour it was pressed in", async () => {
   const pressed = current(open.surface).colors.ink;
 
   open.pointer("pointerdown", [100, 100]);
-  open.key("5");
+  setToolColor(open.surface, open.colors, {
+    tool: "ink",
+    color: ANNOTATION_COLORS[4]!,
+  });
   open.pointer("pointerup", [100, 100]);
   await open.settled();
   expect(open.drafts).toHaveLength(1);
@@ -1653,7 +1645,7 @@ it("creates an image while an ink stroke still saves", async () => {
   open.pointer("pointerup", [100, 100]);
   await vi.waitFor(() => expect(creating).toHaveBeenCalledOnce());
 
-  update(open.surface, arm("image"));
+  open.take("image");
   open.pointer("pointerdown", [300, 292]);
   open.pointer("pointermove", [100, 100]);
   open.pointer("pointerup", [100, 100]);
@@ -2406,7 +2398,7 @@ it("makes no second highlight when a finger touches a selection end while the fi
   select();
   await open.settled();
   typeComment(open, "worth quoting");
-  update(open.surface, arm("underline"));
+  open.take("underline");
   const answer = open.disk.holdWrites();
   pressIcon(open, "underline");
 

@@ -99,11 +99,8 @@ const paneMenuWith = Effect.fnUntraced(function* (
     owner: string | null = ATTACHMENT_SOURCE_OWNER,
   ) => {
     const view = stubService<View>("View", {});
-    const slot = createDiv();
     const context: SourceContext = {
-      reader: stubService<SourceContext["reader"]>("PdfReader", {
-        slot: () => slot,
-      }),
+      reader: stubService<SourceContext["reader"]>("PdfReader", {}),
       host: {
         kind: "view",
         source: { key, name: `${key}.pdf`, owner },
@@ -114,7 +111,7 @@ const paneMenuWith = Effect.fnUntraced(function* (
       subpath: null,
     };
     for (const extension of extensions) extension.attachSource?.(context);
-    return { view, slot };
+    return { view };
   };
   return { open };
 });
@@ -157,7 +154,7 @@ const entriesIn = Effect.fnUntraced(function* (
 const CLOUD_ENTRIES = [{ checked: null }, { checked: false }];
 
 it.effect(
-  "gives the pane menu of a PDF of ZotLit, the row menu of the Library View and the file menu of a literature note the same entries, the pane menu of another PDF none, and the toolbar no keep control",
+  "gives the pane menu of a PDF of ZotLit, the row menu of the Library View and the file menu of a literature note the same entries, and the pane menu of another PDF none",
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
@@ -180,12 +177,10 @@ it.effect(
         cloud,
         kept,
         other: paneOf(t, other.view),
-        toolbar: tab.slot.childElementCount,
       }).toEqual({
         cloud: same(CLOUD_ENTRIES),
         kept: same([{ checked: null }, { checked: true }]),
         other: [],
-        toolbar: 0,
       });
     }),
 );

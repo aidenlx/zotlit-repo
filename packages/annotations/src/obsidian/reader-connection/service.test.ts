@@ -313,7 +313,7 @@ it.effect(
       });
       const binding = (yield* editor.bindings)[0]!;
       yield* Effect.promise(() => binding.refreshed);
-      expect(open.toolbarEl.childElementCount).toBe(1);
+      expect(open.contributions.tools).not.toEqual([]);
       attached?.[Symbol.dispose]();
     }),
 );

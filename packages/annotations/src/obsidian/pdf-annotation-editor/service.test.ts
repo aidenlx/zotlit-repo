@@ -27,6 +27,7 @@ import type { ReaderTextSelection } from "@zotlit/reader-api";
 
 import { forgetInterfaceFonts, interfaceFont } from "./render.ts";
 import type { AttachmentResolution } from "./service.ts";
+import { MARK_TOOLS } from "./tools.ts";
 
 import {
   annotation,
@@ -165,10 +166,6 @@ function workspace(views: { view: ReaderView }[]) {
   };
 }
 
-function affordanceIn(slot: HTMLElement): HTMLElement | null {
-  return slot.querySelector<HTMLElement>(`.${themeHook.pdfCapability}`);
-}
-
 let noteIndexes = new AsyncDisposableStack();
 
 async function emptyNoteIndex() {
@@ -237,14 +234,15 @@ it("binds an open PDF view, resolves its vault path, and unbinds on unload", asy
     expect(annotations.read).toHaveBeenCalledExactlyOnceWith("ABCD2345");
 
     reader.renderFirstPage();
-    expect(affordanceIn(reader.toolbarEl)).toBeNull();
-    expect(reader.toolbarEl.childElementCount).toBe(1);
+    expect(reader.contributions.tools.map(({ id }) => id)).toEqual(MARK_TOOLS);
+    expect(reader.contributions.settings).toHaveLength(1);
     expect(reader.page.div.childElementCount).toBe(0);
     expect(registered.length).toBeGreaterThan(0);
     expect(offref).not.toHaveBeenCalled();
   }
 
-  expect(reader.toolbarEl.childElementCount).toBe(0);
+  expect(reader.contributions.tools).toEqual([]);
+  expect(reader.contributions.settings).toEqual([]);
   expect(reader.listening).toBe(0);
   const released = offref.mock.calls.map(([ref]) => ref);
   expect(released).toHaveLength(registered.length);
@@ -399,9 +397,7 @@ const TYPING = {
   },
   "text annotation": {
     type: async ({ reader, page }: PaintedPage) => {
-      reader.toolbarEl
-        .querySelector<HTMLElement>("[data-zt-tool='text']")!
-        .click();
+      reader.contributions.take("text");
       vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
         stubService<CanvasRenderingContext2D>("CanvasRenderingContext2D", {
           font: "",
@@ -649,7 +645,7 @@ it("leaves a PDF Zotero does not know exactly as Obsidian opened it", async () =
   expect(attachments.resolveFile).toHaveBeenCalledOnce();
   expect(binding.attachment).toEqual({ kind: "unresolved" });
   expect(annotations.read).not.toHaveBeenCalled();
-  expect(reader.toolbarEl.childElementCount).toBe(0);
+  expect(reader.contributions.tools).toEqual([]);
   expect(reader.page.div.childElementCount).toBe(0);
 });
 
@@ -1367,6 +1363,22 @@ it("draws the marks of a PDF that ZotLit opened from the online library, and eac
   expect(reader.listening).toBe(0);
 });
 
+it("hides and shows the marks with the display setting, also in a library that is read-only", async () => {
+  const { editor, reader } = await onlineReader({
+    key: "RGRPDF24",
+    owner: "zotlit-attachment",
+  });
+  await using _editor = editor;
+  const setting = () => reader.contributions.settings[0]!;
+
+  void setting().set(false);
+  expect(markedKeys(reader.page)).toEqual([]);
+  expect(setting().value).toBe(false);
+
+  void setting().set(true);
+  expect(markedKeys(reader.page)).toEqual(["PUPR5FG5"]);
+});
+
 it("offers no edit on a PDF of the online library, and starts no sync on focus", async () => {
   const { annotations, editor, harness, reader, view } = await onlineReader({
     key: "RGRPDF24",
@@ -1382,16 +1394,13 @@ it("offers no edit on a PDF of the online library, and starts no sync on focus",
   );
   await editor.bindings[0]!.gestured;
 
-  expect(reader.toolbarEl.childElementCount).toBe(0);
+  expect(reader.contributions.tools).toEqual([]);
   expect(annotations.histories).toEqual(new Map());
   expect(editor.bindings[0]!.historyAttachment).toBeNull();
   expect(annotations.refresh).not.toHaveBeenCalled();
   expect(annotations.probeRuns).not.toHaveBeenCalled();
   expect(annotations.deleteAnnotation).not.toHaveBeenCalled();
 });
-
-const highlightTool = (reader: FakeReader) =>
-  reader.toolbarEl.querySelector<HTMLElement>("[data-zt-tool='highlight']");
 
 it("gives the tools and the undo of an open PDF once its group can be edited", async () => {
   const { annotations, editor, reader, view } = await onlineReader({
@@ -1401,7 +1410,7 @@ it("gives the tools and the undo of an open PDF once its group can be edited", a
   await using _editor = editor;
 
   annotations.setCapability({ kind: "writable" });
-  highlightTool(reader)?.click();
+  reader.contributions.take("highlight");
 
   expect(view.containerEl.dataset.ztArmed).toBe("highlight");
   expect(annotations.histories).toEqual(new Map([["RGRPDF24", 1]]));
@@ -1432,15 +1441,16 @@ it("takes the tools of an open PDF away once its group is read-only, and gives t
     { kind: "writable" },
   );
   await using _editor = editor;
-  highlightTool(reader)!.click();
+  reader.contributions.take("highlight");
 
   annotations.setCapability(GROUP_READ_ONLY);
-  expect(reader.toolbarEl.childElementCount).toBe(0);
+  expect(reader.contributions.tools).toEqual([]);
   expect(view.containerEl.dataset.ztArmed).toBeUndefined();
   expect(annotations.histories).toEqual(new Map([["RGRPDF24", 1]]));
 
   annotations.setCapability({ kind: "writable" });
-  expect(highlightTool(reader)!.getAttribute("aria-pressed")).toBe("false");
+  expect(reader.contributions.tools.map(({ id }) => id)).toEqual(MARK_TOOLS);
+  expect(view.containerEl.dataset.ztArmed).toBeUndefined();
   expect(annotations.histories).toEqual(new Map([["RGRPDF24", 1]]));
 });
 
@@ -1458,17 +1468,19 @@ it("leaves the text annotation in typing on the page when the group of its PDF b
 it("stands the tools of an open PDF down while Zotero refuses its library, and up again after", async () => {
   const annotations = annotationReads();
   await using editor = await openPainted(annotations);
-  const { reader, view } = await editor.open();
+  const { contributions } = (await editor.open()).reader;
+  const usable = () =>
+    contributions.tools.filter(({ blocked }) => blocked === null);
 
   annotations.setCapability({
     kind: "read-only",
     reason: "library-read-only",
   });
-  expect(highlightTool(reader)!.getAttribute("aria-disabled")).toBe("true");
+  expect(contributions.tools).toHaveLength(MARK_TOOLS.length);
+  expect(usable()).toEqual([]);
 
   annotations.setCapability({ kind: "writable" });
-  highlightTool(reader)!.click();
-  expect(view.containerEl.dataset.ztArmed).toBe("highlight");
+  expect(usable()).toHaveLength(MARK_TOOLS.length);
 });
 
 it.each([null, "another-plugin"])(
