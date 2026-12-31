@@ -1,8 +1,10 @@
 /** @jsxImportSource preact */
 import { useAtomValue } from "@effect/atom-react";
 import type { ComponentChildren, JSX } from "preact";
+import { useRef } from "preact/hooks";
 
 import { Bar } from "./bar.tsx";
+import { KeepFocus } from "./keep-focus.tsx";
 import { Overlays } from "./overlays.tsx";
 import { PassageBar } from "./passage-bar.tsx";
 import { edgeAt, openAt } from "./places.tsx";
@@ -21,6 +23,7 @@ export function Shell(props: {
     contributed: useAtomValue(contributed),
   };
   const edge = edgeAt(place);
+  const paper = useRef<HTMLDivElement>(null);
   return (
     <div
       data-zpr-part="content"
@@ -30,18 +33,21 @@ export function Shell(props: {
       <Sidebar />
       <div
         data-zpr-part="viewport"
+        ref={paper}
         className="zpr:relative zpr:min-h-0 zpr:min-w-0 zpr:flex-1"
       >
         {props.children}
-        {edge === "bar" && <Bar place={place} />}
-        {edge === "rail" && (
-          <>
-            <Rail place={place} />
-            {openAt(place, "Over").map(([thing, Over]) => (
-              <Over key={thing} />
-            ))}
-          </>
-        )}
+        <KeepFocus at={paper} edge={edge}>
+          {edge === "bar" && <Bar place={place} />}
+          {edge === "rail" && (
+            <>
+              <Rail place={place} />
+              {openAt(place, "Over").map(([thing, Over]) => (
+                <Over key={thing} />
+              ))}
+            </>
+          )}
+        </KeepFocus>
         <PassageBar />
         <Overlays />
       </div>
