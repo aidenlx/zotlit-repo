@@ -537,7 +537,12 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           await selectMark();
           await obRun(
             vaultId!,
-            async ({ page: pageHelpers }) => {
+            async (
+              { page: pageHelpers },
+              { attachmentPath }: { attachmentPath: string },
+            ) => {
+              const view = pageHelpers.pdfView(attachmentPath)!;
+              pageHelpers.pageContainer(view).scrollTop = 0;
               getSelection()!.removeAllRanges();
               pageHelpers.press(
                 document.querySelector<HTMLElement>(
@@ -552,7 +557,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               );
               field.focus();
             },
-            undefined,
+            { attachmentPath },
           );
           await using restore = new AsyncDisposableStack();
           restore.defer(async () => {
@@ -637,8 +642,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             );
           };
 
-          await leaveRoom(260, "shown");
-          await leaveRoom(130, "any");
+          await leaveRoom(220, "shown");
+          await leaveRoom(60, "any");
         }, 120000);
 
         it("shows the new comment from the moment a blur closes its editor", async () => {
