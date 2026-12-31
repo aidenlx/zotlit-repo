@@ -751,17 +751,17 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     ]);
   });
 
-  it("shows the entries of every work a hovered citation names in its popover", async () => {
-    const entries = await obRun(
+  it("shows the entries of a hovered citation, lets the pointer reach them across the next citation, and shows that one when the pointer stops there", async () => {
+    const outcome = await obRun(
       vaultId,
       async ({ app: host, page }) => {
         const app = host as WalkthroughApp;
-        const { until } = page;
+        const { observeFor, until } = page;
         await using cleanup = new AsyncDisposableStack();
         const file = cleanup.adopt(
           await app.vault.create(
             "Citation hover.md",
-            "Figures and trust [@rougier2014; @ioannidis2005].\n",
+            "[@rougier2014; @ioannidis2005] on figures and trust.\n[@ioannidis2005] on trust.\n",
           ),
           (file) => app.vault.delete(file),
         );
@@ -775,7 +775,13 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         let opened = false;
         let hovered: HTMLElement | null = null;
         let hovers = 0;
-        return await until(
+        const entriesOf = (hoverEl: HTMLElement) =>
+          [
+            ...hoverEl.querySelectorAll<HTMLElement>(
+              ".zt-citation-popover-content [data-citation-popover-block]",
+            ),
+          ].map((block) => block.dataset.citationPopoverBlock ?? "");
+        const first = await until(
           "the Citation Popover entries of the hovered citation",
           () => {
             const popover = view.hoverPopover?.hoverEl.isConnected
@@ -810,14 +816,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
               return null;
             }
             opened = true;
-            const blocks = [
-              ...popover.hoverEl.querySelectorAll<HTMLElement>(
-                ".zt-citation-popover-content [data-citation-popover-block]",
-              ),
-            ].map((block) => ({
-              citekey: block.dataset.citationPopoverBlock ?? "",
-            }));
-            return blocks.length === 2 ? blocks : null;
+            return entriesOf(popover.hoverEl).length === 2 ? popover : null;
           },
           30_000,
         ).catch((error: unknown) => {
@@ -829,15 +828,54 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
             { cause: error },
           );
         });
+        const { debugger: pointer } = (
+          require("@electron/remote") as WalkthroughRemote
+        ).getCurrentWebContents();
+        const moveTo = (x: number, y: number) =>
+          pointer.sendCommand("Input.dispatchMouseEvent", {
+            type: "mouseMoved",
+            x,
+            y,
+          });
+        const citations =
+          view.previewMode.containerEl.querySelectorAll<HTMLElement>(
+            ".zt-citation",
+          );
+        const from = citations[0]!.getBoundingClientRect();
+        const next = citations[1]!.getBoundingClientRect();
+        const card = first.hoverEl.getBoundingClientRect();
+        const x = next.x + next.width / 2;
+        const nextY = (next.top + Math.min(next.bottom, card.top)) / 2;
+        const shown = () =>
+          view.hoverPopover?.hoverEl.isConnected
+            ? entriesOf(view.hoverPopover.hoverEl)
+            : null;
+
+        await moveTo(x, from.y + from.height / 2);
+        if (!citations[1]!.contains(document.elementFromPoint(x, nextY)))
+          throw new Error("The pointer does not cross the next citation");
+        await moveTo(x, nextY);
+        await moveTo(x, card.top + 20);
+        await observeFor(700, "the first popover stays under the pointer");
+        const reached = shown();
+
+        await moveTo(x, from.y + from.height / 2);
+        await moveTo(x, nextY);
+        await until(
+          "the Citation Popover of the next citation",
+          () => shown()?.length === 1,
+          5_000,
+        );
+        return { reached, stopped: shown() };
       },
       undefined,
       { timeoutMs: 60_000 },
     );
 
-    expect(entries.map(({ citekey }) => citekey)).toEqual([
-      "rougier2014",
-      "ioannidis2005",
-    ]);
+    expect(outcome).toEqual({
+      reached: ["rougier2014", "ioannidis2005"],
+      stopped: ["ioannidis2005"],
+    });
   });
 
   it("keeps citation suggestions for full words and inserts from both pickers", async () => {
