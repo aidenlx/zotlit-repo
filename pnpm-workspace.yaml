@@ -23,7 +23,7 @@ allowBuilds:
 catalog:
   "@zotlit/citeproc": "https://packages.zotlit.com/citeproc/1da22cebaa926e53122651f7aa18831654ef2332.tgz"
   "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/a16c134911f557c348aa68fe370b565462217ae8.tgz"
-  "@zotlit/pdfjs": "https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz"
+  "@zotlit/pdfjs": "https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz"
   "@zotlit/opencc-data": "https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz"
   "@zotlit/pristine-zotero": "https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz"
   "@zotlit/remark-obsidian-parity": "https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz"
