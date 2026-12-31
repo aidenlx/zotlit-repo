@@ -523,6 +523,16 @@ describe("CitekeyReading", () => {
     }),
   );
 
+  it.effect("formats a section with markup before Obsidian attaches it", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ body: "*Later* [@alpha]" });
+      const el = section("<p><em>Later</em> [@alpha]</p>");
+      el.remove();
+      yield* h.process(el, h.ctx);
+      expect(h.renders.in(el)).toEqual([rendered(`«[@${ALPHA_KEY}]»`).content]);
+    }),
+  );
+
   it.effect("formats a plain paragraph before the post-processor returns", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ body: "Later [@alpha]" });

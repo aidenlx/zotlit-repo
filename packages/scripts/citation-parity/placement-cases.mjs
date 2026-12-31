@@ -64,6 +64,12 @@ const kinds = {
   "emphasis-nested": "*a **b** c*",
   "emphasis-citation": { text: `**see ⟦[@${W}, p. 109]⟧**`, prefix: false },
   "highlight-citation": { text: `==see ⟦[@${W}, p. 109]⟧ x==`, prefix: false },
+  "highlight-key": { text: `==shown by ⟦@${P}⟧==`, prefix: false },
+  "underline-key": { text: `<u>shown by ⟦@${P}⟧</u>`, prefix: false },
+  "span-key": {
+    text: `<span style="color:red">shown by ⟦@${P}⟧</span>`,
+    prefix: false,
+  },
   "strikethrough-citation": { text: `~~⟦@${W} [p. 109]⟧~~`, prefix: false },
   math: "$x < y$",
   "math-at": "$a@b$",
@@ -72,6 +78,8 @@ const kinds = {
   "html-br": { text: "one<br>two", tight: false },
   "html-br-tight": { text: "<br>", tight: true },
   "html-br-end": { text: "one<br>", tight: true },
+  // Pandoc reads the first key as `<key><br`, so only the second key is a citation.
+  "html-br-keys": { text: `@${P}<br>⟦@${W}⟧ says`, prefix: false },
   "html-span": "<span>word</span>",
   "html-span-at": '<span title="@x">wo@rd</span>',
   "html-span-citation": {
@@ -138,6 +146,34 @@ const kinds = {
     text: `⟦[see [[Note name|al]] and [x](${site}) @${P}, p. 109]⟧`,
     prefix: false,
   },
+  "citation-suffix-url-underscore": {
+    text: `⟦[see @${P}, p. 109, https://archive.org/details/in.ernet.dli.2015_1_/page/n5]⟧`,
+    prefix: false,
+  },
+  "citation-suffix-url-underscore-last": {
+    text: `⟦[@${P}, p. 109, https://ex.org/a_1_]⟧`,
+    prefix: false,
+  },
+  "citation-suffix-url-highlight": {
+    text: `⟦[@${P}, p. 109, https://ex.org/?q==x==&b=1]⟧`,
+    prefix: false,
+  },
+  "citation-suffix-url-strong": {
+    text: `⟦[@${P}, p. 109, https://ex.org/__x__/b]⟧`,
+    prefix: false,
+  },
+  "citation-suffix-url-two": {
+    text: `⟦[@${P}, p. 109, https://ex.org/_a and https://ex.org/b_]⟧`,
+    prefix: false,
+  },
+  "citation-suffix-text-underscore": {
+    text: `⟦[@${P}, p. 109, doi 10.1000/j_1_.x]⟧`,
+    prefix: false,
+  },
+  "citation-prefix-url-underscore": {
+    text: `⟦[see https://ex.org/_a_@b @${P}, p. 109]⟧`,
+    prefix: false,
+  },
   "citation-prefix-math": {
     text: `⟦[where $x$ in @${P}, p. 109]⟧`,
     prefix: false,
@@ -179,6 +215,14 @@ const containers = {
     notes: false,
   },
   heading: { wrap: (body) => `## ${body}`, one: true },
+};
+
+// Pandoc ends the cell at the block tag, so the list and the text after it hold no citation.
+const cellKinds = {
+  "html-list-citation": {
+    text: `<ul><li>a ⟦[@${P}, p. 109]⟧</li><li>b</li></ul>`,
+    prefix: false,
+  },
 };
 
 const cite = (n) => `⟦[@${W}, p. ${n}]⟧`;
@@ -257,6 +301,7 @@ export function placementCases() {
   } = containers;
   return [
     ...crossed(kinds, containers),
+    ...crossed(cellKinds, { "table-cell": cell }),
     ...crossed(plainItem(moreKinds), {
       paragraph,
       "table-cell": cell,

@@ -3,6 +3,8 @@
 // `placement-cases.mjs`, and beside it the text of the same element with a label in place of each citation that official Pandoc reads.
 // The labelled text is the expected result, so no rule of ZotLit decides where a citation stands.
 import { writeFileSync } from "node:fs";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import { load } from "./load.mjs";
 import { placementCases, withLabels } from "./placement-cases.mjs";
@@ -14,14 +16,44 @@ import {
   removeRecorder,
 } from "./placement-walk.mjs";
 
-const { PLACEMENT_PATH } = load("#__fixtures__/placement/corpus.ts");
+const { PLACEMENT_PATH, readPlacementCorpus } = load(
+  "#__fixtures__/placement/corpus.ts",
+);
+const { new: onlyNew } = yargs(hideBin(process.argv))
+  .option("new", {
+    type: "boolean",
+    default: false,
+    describe: "Keep the recording of each note that the corpus file holds",
+  })
+  .strict()
+  .parseSync();
 const cases = placementCases();
 const cited = await confirmed(cases);
 const obsidian = await installRecorder();
 if (!PLACEMENT_PATH.includes(obsidian))
   throw new Error(`Obsidian ${obsidian} needs its own corpus file`);
+const noteOf = ({ kind, container, note }, i) => ({
+  kind,
+  container,
+  note,
+  citations: cited[i].map((id) => ({ id, ...cases[i].written[id] })),
+});
+const known = new Map(
+  onlyNew
+    ? readPlacementCorpus().cases.map(({ elements, ...note }) => [
+        JSON.stringify(note),
+        elements,
+      ])
+    : [],
+);
+const elements = new Map(
+  cases.flatMap((entry, i) => {
+    const kept = known.get(JSON.stringify(noteOf(entry, i)));
+    return kept ? [[i, kept]] : [];
+  }),
+);
+const kept = elements.size;
 const found = {};
-let elements = new Map();
 for (let turn = 0; turn < 4 && elements.size < cases.length; turn++) {
   const notes = cases.flatMap((entry, i) => {
     if (elements.has(i)) return [];
@@ -32,7 +64,8 @@ for (let turn = 0; turn < 4 && elements.size < cases.length; turn++) {
     ];
   });
   Object.assign(found, await recordNotes(notes));
-  elements = pairedCases(cases, found);
+  for (const [i, recorded] of pairedCases(cases, found))
+    elements.set(i, recorded);
 }
 await removeRecorder();
 if (elements.size < cases.length)
@@ -42,13 +75,10 @@ writeFileSync(
   PLACEMENT_PATH,
   packed({
     obsidian,
-    cases: cases.map(({ kind, container, note, written }, i) => ({
-      kind,
-      container,
-      note,
-      citations: cited[i].map((id) => ({ id, ...written[id] })),
+    cases: cases.map((entry, i) => ({
+      ...noteOf(entry, i),
       elements: elements.get(i),
     })),
   }),
 );
-console.log(`${cases.length} notes recorded`);
+console.log(`${cases.length - kept} notes recorded, ${kept} notes kept`);
