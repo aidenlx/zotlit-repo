@@ -18,24 +18,26 @@ import {
 } from "./problems.ts";
 
 import { matching } from "#__fixtures__/matching.ts";
+import { livePreview } from "#__fixtures__/view/preview/live-render.ts";
 import { WorkbenchDocumentController } from "#core/document/controller.ts";
 import {
   captureRenderReport,
   formatRenderReport,
   engineEvidence,
-  renderProfile,
   renderFailureDiagnosticWithCallSite,
   SAMPLE_ITEMS,
 } from "#core/render/index.ts";
 import { ANNOTATION_LIST_PROFILE_SOURCE } from "#core/render/test-profiles.ts";
 
 describe("problemText", () => {
-  it("explains Liquid syntax and exposes its verified source and report", () => {
+  const render = livePreview();
+
+  it("explains Liquid syntax and exposes its verified source and report", async () => {
     const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
       "{% for annotation in zt.annotations %}",
       "{% for annotation i zt.annotations %}",
     );
-    const failure = renderProfile(source, SAMPLE_ITEMS[0]!).diagnostics[0]!;
+    const failure = (await render(source, SAMPLE_ITEMS[0]!)).diagnostics[0]!;
     expect(failure.params).toEqual({ tag: "for" });
     const diagnosis = renderDiagnosis(failure);
     expect(diagnosisLocated(diagnosis)).toBe(true);

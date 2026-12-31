@@ -8,7 +8,6 @@ import type { EngineEvidence, RenderReport } from "./render-report.ts";
 export type RenderDiagnosticCode =
   | "citation-data-mismatch"
   | "citation-style-error"
-  | "contract-version-mismatch"
   | "invalid-profile"
   | "javascript-templates-off"
   | "liquid-syntax-error"
