@@ -1,6 +1,6 @@
 # Mobile stand-ins
 
-`src/obsidian/mobile/stand-ins.ts` gives each desktop service that a feature's Obsidian value requires and Mobile lacks. Each stand-in is one of four kinds. The reviewer checks that the kind matches what Mobile shows:
+`src/mobile/stand-ins.ts` gives each desktop service that a feature's Obsidian value requires and Mobile lacks. Each stand-in is one of four kinds. The reviewer checks that the kind matches what Mobile shows:
 
 - **Absent:** the tag holds `Option.none()`, as `VaultDiskOption` does, so each reader handles the missing capability in its type.
 - **Inert:** the service answers the empty state (no items, `false`, `null`, a Stream that never emits). Use it only when every reader hides or skips the UI that needs the service on Mobile.

@@ -73,8 +73,8 @@ describe("validateConfig", () => {
     ],
     [
       "an unknown zone",
-      'zotlit-check.config.ts: zones[0] is "mobile"; a zone is one of worker, host-free, obsidian, desktop.',
-      { zones: ["mobile"] },
+      'zotlit-check.config.ts: zones[0] is "tablet"; a zone is one of worker, host-free, obsidian, mobile, desktop.',
+      { zones: ["tablet"] },
     ],
     [
       "an unknown top-level key",

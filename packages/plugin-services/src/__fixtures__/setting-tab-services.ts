@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Layer, Option, Stream } from "effect";
 
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
@@ -76,6 +77,7 @@ export const unimplementedPlatformTabServices = Layer.mergeAll(
   Layer.mock(VaultDisk)({ basePath: "/vault" }),
   Layer.mock(Workspace)({ onZotLitMenu: () => Effect.void }),
   Layer.mock(FileManager)({}),
+  Layer.mock(HostFiles)({}),
   Layer.succeed(
     PluginHost,
     stubService<PluginHost["Service"]>("PluginHost", {}),

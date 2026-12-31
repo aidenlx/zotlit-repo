@@ -19,10 +19,25 @@ import {
   savedLogcat,
   screenshot,
   tapElement,
+  topActivity,
   waitForDevice,
 } from "./android.ts";
 
 import { e2eResultsDir } from "#results-dir.ts";
+
+interface NativePage {
+  readonly Capacitor: {
+    readonly Plugins: {
+      readonly Filesystem: {
+        readFile(file: {
+          readonly directory: string;
+          readonly path: string;
+          readonly encoding: string;
+        }): Promise<{ readonly data: string }>;
+      };
+    };
+  };
+}
 
 const ZOTERO = { userID: 7_700_103, username: "e2e-query-block" } as const;
 const ZOTERO_KEY = "e2e0000000000000000000q6";
@@ -54,6 +69,24 @@ const MISTYPED = block([
   "views:",
   ...TABLE,
 ]);
+
+const sharedCsvLineCount = () =>
+  inObsidian(
+    async (_, { name }) => {
+      const { Filesystem } = (window as typeof window & NativePage).Capacitor
+        .Plugins;
+      const file = {
+        directory: "CACHE",
+        path: `zotlit-share/1/${name}`,
+        encoding: "utf8",
+      };
+      const read = await Filesystem.readFile(file).catch(() => null);
+      return (
+        read?.data.split(/\r?\n/).filter((line) => line !== "").length ?? null
+      );
+    },
+    { name: EXPORT },
+  );
 
 const capture = (name: string) =>
   screenshot(join(e2eResultsDir(), `query-block-${name}.png`));
@@ -383,24 +416,33 @@ describe("A Query Block on Android", () => {
     });
     await openDisplay("results");
     await settled();
+    const obsidian = await topActivity();
     await tapOn("[data-query-export]");
-    const lines = await waitForDevice(
-      () =>
-        inObsidian(
-          async ({ app }, { path }) => {
-            if (!(await app.vault.adapter.exists(path))) return null;
-            const text = await app.vault.adapter.read(path);
-            return text.split(/\r?\n/).filter((line) => line !== "").length;
-          },
-          { path: EXPORT },
-        ),
+    const lines = await waitForDevice(sharedCsvLineCount, {
+      ready: (lines) => lines !== null,
+      what: "the CSV export of the whole library in the files that ZotLit shares",
+      timeoutMs: 120_000,
+    });
+    expect(lines, "a header line and one line for each paper").toBe(PAPERS + 1);
+    await waitForDevice(topActivity, {
+      ready: (activity) => activity !== obsidian,
+      what: "the share sheet over Obsidian",
+    });
+    // Android drops a Back that comes before the share sheet takes input.
+    await waitForDevice(
+      async () => {
+        const activity = await topActivity();
+        if (activity !== obsidian) {
+          await back();
+          await delay(1_000);
+        }
+        return activity;
+      },
       {
-        ready: (lines) => lines !== null,
-        what: "the CSV export of the whole library in the vault",
-        timeoutMs: 120_000,
+        ready: (activity) => activity === obsidian,
+        what: "Obsidian to come back from the share sheet",
       },
     );
-    expect(lines, "a header line and one line for each paper").toBe(PAPERS + 1);
   }, 300_000);
 
   it("shows the rows of a block with a mistyped key, and names the key it means above them", async ({

@@ -32,6 +32,7 @@ const CAPABILITY_NAMES: Record<Capability, string> = {
   obsidian: "the obsidian module",
   node: "Node",
   electron: "Electron",
+  capacitor: "Capacitor",
 };
 
 export type { ZoneName };
@@ -86,7 +87,11 @@ function readWorkspace(workspaceRoot: string): Workspace {
       const pkg = JSON.parse(
         readFileSync(join(workspaceRoot, file), "utf8"),
       ) as {
-        zotlit?: { layer?: FileZone; layers?: Record<string, FileZone> };
+        zotlit?: {
+          layer?: FileZone;
+          layers?: Record<string, FileZone>;
+          entry?: string;
+        };
       };
       return {
         dir: dirname(resolve(workspaceRoot, file)),

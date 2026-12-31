@@ -2,6 +2,8 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Effect, FileSystem, Layer, Stream } from "effect";
 import { HttpClient } from "effect/http";
 
+import { layerSaveDialog } from "@zotlit/host-files/desktop/save-dialog.ts";
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { layerNodeHttpClient } from "@zotlit/obsidian-desktop/http-client-node.ts";
 import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
@@ -78,6 +80,11 @@ export const desktopPlatform = defineFeature({
       "FileSystem",
       { provides: [FileSystem.FileSystem] },
       NodeFileSystem.layer,
+    ),
+    serviceGroup(
+      "HostFiles",
+      { provides: [HostFiles], requires: [FileSystem.FileSystem] },
+      layerSaveDialog,
     ),
     serviceGroup(
       "VaultDisk",

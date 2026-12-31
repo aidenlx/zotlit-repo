@@ -24,6 +24,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@zotlit/host-files": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
     "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/plugin-services": "workspace:*",
@@ -72,6 +73,7 @@
     }
   },
   "zotlit": {
-    "layer": "obsidian"
+    "layer": "obsidian",
+    "entry": "src/main.ts"
   }
 }

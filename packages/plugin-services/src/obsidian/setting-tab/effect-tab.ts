@@ -2,6 +2,7 @@ import type { PluginSettings } from "#obsidian/settings/service.ts";
 import type { FileSystem } from "effect";
 import { Cause, Context, Effect, Fiber, Scope, Stream } from "effect";
 
+import type { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import type { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
@@ -28,6 +29,7 @@ export type SettingTabEnv =
   | Workspace
   | FileManager
   | FileSystem.FileSystem
+  | HostFiles
   | SettingTabServiceRegistry[keyof SettingTabServiceRegistry];
 
 type LoadsAfterStart<I> = I extends {

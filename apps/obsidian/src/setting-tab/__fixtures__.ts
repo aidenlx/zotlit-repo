@@ -13,6 +13,7 @@ import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection
 import { PandocFilter } from "@zotlit/citations/desktop/pandoc/filter-source.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { Release } from "@zotlit/library-view/obsidian/release/service.ts";
 import { templatesReady } from "@zotlit/notes/__fixtures__/compiled-templates.ts";
 import { profilesReady } from "@zotlit/notes/__fixtures__/profile/registry.ts";
@@ -148,6 +149,7 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(VaultDisk)({ basePath: "/vault" }),
   Layer.mock(Workspace)({}),
   Layer.mock(FileManager)({}),
+  Layer.mock(HostFiles)({}),
   Layer.succeed(
     PluginHost,
     stubService<PluginHost["Service"]>("PluginHost", {}),

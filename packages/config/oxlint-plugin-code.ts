@@ -292,16 +292,28 @@ export const pluginTestImports = restrictImports(runtimeImports, {
   allow: testAllowances,
 });
 
+const platformProperty = (property: string) => ({
+  property,
+  message: platformFix,
+});
+
 /** `obsidianmd/platform` reports `navigator.userAgent`, but not `const { userAgent } = navigator`. */
-const platformProperties = [
-  "userAgent",
-  "userAgentData",
-  "appVersion",
-  "Capacitor",
-].map((property) => ({ property, message: platformFix }));
+const platformProperties = ["userAgent", "userAgentData", "appVersion"].map(
+  platformProperty,
+);
+
+const capacitorProperty = {
+  property: "Capacitor",
+  message:
+    "Capacitor exists only on Obsidian Mobile. Put the code that calls it in a file of the mobile zone, behind a service that each host supplies.",
+};
 
 const OBSIDIAN_GUIDELINE_RULES: DummyRuleMap = {
-  "no-restricted-properties": ["error", ...platformProperties],
+  "no-restricted-properties": [
+    "error",
+    ...platformProperties,
+    capacitorProperty,
+  ],
   // zotlit-runtime/no-node-builtin checks Node imports by runtime zone.
   "obsidianmd/no-nodejs-modules": "off",
   "obsidianmd/rule-custom-message": [
@@ -393,6 +405,10 @@ export function pluginCodeOverrides({
       },
     },
     obsidianGuidelines(),
+    {
+      files: ["src/mobile/**"],
+      rules: { "no-restricted-properties": ["error", ...platformProperties] },
+    },
     ...effectPluginOverrides({ services }),
     {
       // A test double of a view or a modal renders no zt: utilities, and a test sets the theme variables of Obsidian.

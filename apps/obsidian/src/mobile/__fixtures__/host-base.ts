@@ -20,7 +20,7 @@ import { settingsDefinitionOf } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import { PackGate } from "@zotlit/plugin-shell/obsidian/pack-gate.ts";
 import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 
-import type { mobileFeatures } from "#obsidian/mobile/features.ts";
+import type { mobileFeatures } from "#mobile/features.ts";
 
 const pluginApp = stubService<App>("App", {
   workspace: new Events() as App["workspace"],

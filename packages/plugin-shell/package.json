@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@zotlit/host-files": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
     "@zotlit/plugin-kernel": "workspace:*",

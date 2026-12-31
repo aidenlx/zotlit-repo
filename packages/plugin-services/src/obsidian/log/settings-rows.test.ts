@@ -1,39 +1,29 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { strFromU8, unzipSync } from "fflate";
-import { afterEach } from "vitest";
 
+import { savedFiles } from "@zotlit/host-files/__fixtures__/host-files.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
-import {
-  resetMockPlatform,
-  setMockPlatform,
-} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 
 import { reportClearLogFile, saveLogArchive } from "./settings-rows.ts";
 
 const LOG = ".obsidian/plugins/zotlit/zotlit.log";
 
-afterEach(() => resetMockPlatform());
-
 describe("log file actions", () => {
-  it.effect("saves the log as a zip file in the vault root on mobile", () =>
+  it.effect("saves the log as a zip file", () =>
     Effect.gen(function* () {
-      setMockPlatform({ isMobile: true });
       const source = new MemoryVault();
       source.add(LOG, '{"message":"hello"}\n');
-      const notifier = testNotifier();
+      const saved = savedFiles();
       yield* saveLogArchive(LOG).pipe(
-        Effect.provide([layerVaultFrom(source), notifier.layer]),
+        Effect.provide([layerVaultFrom(source), saved.layer]),
       );
-      const names = [...source.binaries.keys()];
-      expect(names).toEqual([
+      expect(saved.files.map(({ name }) => name)).toEqual([
         expect.stringMatching(/^zotlit-logs-\d{8}-\d{6}\.zip$/),
       ]);
-      const entries = unzipSync(
-        new Uint8Array(source.binaries.get(names[0]!)!),
-      );
+      const entries = unzipSync(saved.files[0]!.bytes);
       expect(Object.keys(entries)).toEqual(["zotlit.log.jsonl"]);
       expect(strFromU8(entries["zotlit.log.jsonl"]!)).toBe(
         '{"message":"hello"}\n',

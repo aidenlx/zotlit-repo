@@ -1,11 +1,9 @@
 import type { TemplateRoot } from "#obsidian/workbench-ui/index.tsx";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 
+import { exportTimestamp } from "@zotlit/host-files/core/export-timestamp.ts";
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import type { TemplateDataLoadResult } from "@zotlit/notes/obsidian/template/data.ts";
-import {
-  downloadFile,
-  exportTimestamp,
-} from "@zotlit/obsidian-kit/file-save.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import {
   logServices,
@@ -52,44 +50,47 @@ export const exportTargetLabel = (
   target: TemplateDataExportTarget | null,
 ): string => EXPORT_LABEL[exportedData(shownRoot, target)]();
 
-export function saveTemplateDataExport(
-  result: TemplateDataLoadResult,
-  {
-    indexedKey,
-    root,
-    pluginVersion,
-  }: TemplateDataExportTarget & { pluginVersion: string },
-): void {
-  if (result.kind !== "data") {
-    Effect.runSyncWith(logServices)(
-      Effect.logError(
+export const saveTemplateDataExport = Effect.fnUntraced(
+  function* (
+    result: TemplateDataLoadResult,
+    {
+      indexedKey,
+      root,
+      pluginVersion,
+    }: TemplateDataExportTarget & { pluginVersion: string },
+  ) {
+    if (result.kind !== "data") {
+      yield* Effect.logError(
         "No template data to export for {indexedKey}: {reason}",
-      ).pipe(
-        Effect.annotateLogs({
-          indexedKey,
-          root,
-          reason: result.kind,
-        }),
-        withLogCategory("views", "template-data-explorer"),
-      ),
-    );
-    new BaseNotice(m.template_data_explorer_export_failed());
-    return;
+      ).pipe(Effect.annotateLogs({ indexedKey, root, reason: result.kind }));
+      new BaseNotice(m.template_data_explorer_export_failed());
+      return;
+    }
+    const now = yield* Clock.currentTimeMillis;
+    const { filename, json } = buildTemplateDataExport({
+      root: result.data,
+      contractRoot: root,
+      indexedKey,
+      pluginVersion,
+      timestamp: exportTimestamp(now),
+    });
+    const outcome = yield* (yield* HostFiles).save({
+      name: filename,
+      type: "application/json",
+      bytes: new TextEncoder().encode(json),
+    });
+    if (outcome)
+      yield* Effect.logDebug("Exported template data to {filename}").pipe(
+        Effect.annotateLogs({ filename, root }),
+      );
+  },
+  withLogCategory("views", "template-data-explorer"),
+);
+
+declare module "@zotlit/obsidian-kit/view-atoms.ts" {
+  interface ViewServiceRegistry {
+    HostFiles: HostFiles;
   }
-  const { filename, json } = buildTemplateDataExport({
-    root: result.data,
-    contractRoot: root,
-    indexedKey,
-    pluginVersion,
-    timestamp: exportTimestamp(Temporal.Now.instant().epochMilliseconds),
-  });
-  downloadFile(new Blob([json], { type: "application/json" }), filename);
-  Effect.runSyncWith(logServices)(
-    Effect.logDebug("Exported template data to {filename}").pipe(
-      Effect.annotateLogs({ filename, root }),
-      withLogCategory("views", "template-data-explorer"),
-    ),
-  );
 }
 
 export function failTemplateDataExport(

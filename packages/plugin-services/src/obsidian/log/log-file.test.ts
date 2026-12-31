@@ -3,12 +3,9 @@ import { strFromU8, unzipSync } from "fflate";
 import type { DataAdapter, Plugin } from "obsidian";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { savedFiles } from "@zotlit/host-files/__fixtures__/host-files.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
-import {
-  resetMockPlatform,
-  setMockPlatform,
-} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
@@ -40,7 +37,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  resetMockPlatform();
 });
 
 const failure = () => {
@@ -256,12 +252,17 @@ async function startPlugin(vault: MemoryVault) {
         ),
       );
     },
-    saveArchive: async () => {
+    archivedMessages: async () => {
+      const saved = savedFiles();
       await graph.runPromise(
         saveLogArchive(LOG_PATH).pipe(
-          Effect.provide([layerVaultFrom(vault), testNotifier().layer]),
+          Effect.provide([layerVaultFrom(vault), saved.layer]),
         ),
       );
+      return strFromU8(unzipSync(saved.files[0]!.bytes)[LOG_FILENAME]!)
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .map((line) => (JSON.parse(line) as { message: string }).message);
     },
     written: (message: string) =>
       vi.waitFor(
@@ -284,16 +285,7 @@ async function startPlugin(vault: MemoryVault) {
 
 const LOG_PATH = `zotlit/${LOG_FILENAME}`;
 
-const archivedMessages = (vault: MemoryVault) => {
-  const [archive] = [...vault.binaries.values()];
-  return strFromU8(unzipSync(new Uint8Array(archive!))[LOG_FILENAME]!)
-    .split("\n")
-    .filter((line) => line.length > 0)
-    .map((line) => (JSON.parse(line) as { message: string }).message);
-};
-
 it("saves an archive with the records from before a restart and a level change", async () => {
-  setMockPlatform({ isMobile: true });
   const vault = new MemoryVault();
 
   const first = await startPlugin(vault);
@@ -305,10 +297,10 @@ it("saves an archive with the records from before a restart and a level change",
   await second.setLevel("debug");
   second.log("after level change");
   await second.written("after level change");
-  await second.saveArchive();
+  const archived = await second.archivedMessages();
   await second.close();
 
-  expect(archivedMessages(vault)).toEqual([
+  expect(archived).toEqual([
     "before restart",
     "before level change",
     "after level change",
@@ -316,7 +308,6 @@ it("saves an archive with the records from before a restart and a level change",
 });
 
 it("saves an archive with only the records written after a clear", async () => {
-  setMockPlatform({ isMobile: true });
   const vault = new MemoryVault();
   const notifier = testNotifier();
 
@@ -329,8 +320,8 @@ it("saves an archive with only the records written after a clear", async () => {
 
   plugin.log("after clear");
   await plugin.written("after clear");
-  await plugin.saveArchive();
+  const archived = await plugin.archivedMessages();
   await plugin.close();
 
-  expect(archivedMessages(vault)).toEqual(["after clear"]);
+  expect(archived).toEqual(["after clear"]);
 });

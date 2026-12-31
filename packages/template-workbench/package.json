@@ -35,6 +35,7 @@
     "@zotlit/citations": "workspace:*",
     "@zotlit/db": "workspace:*",
     "@zotlit/filter-expression": "workspace:*",
+    "@zotlit/host-files": "workspace:*",
     "@zotlit/item-query": "workspace:*",
     "@zotlit/notes": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",

@@ -35,6 +35,7 @@ const checkRoot = async (...args: Parameters<typeof runtimeCheck.checkRoot>) =>
 interface Pkg {
   readonly layer?: string;
   readonly layers?: Record<string, string>;
+  readonly entry?: string;
   readonly dependencies?: readonly string[];
   readonly files: Record<string, string>;
 }
@@ -67,7 +68,7 @@ async function workspace(packages: Record<string, Pkg>): Promise<Workspace> {
         name: `@ws/${name}`,
         type: "module",
         exports: { "./*": "./src/*" },
-        zotlit: { layer: pkg.layer, layers: pkg.layers },
+        zotlit: { layer: pkg.layer, layers: pkg.layers, entry: pkg.entry },
       }),
     );
     for (const [file, content] of Object.entries(pkg.files)) {
@@ -547,6 +548,47 @@ describe("checkZone", () => {
         },
       ],
     });
+  });
+
+  it("keeps the Mobile zone apart from the shared Obsidian zone and the desktop zone", async () => {
+    await using ws = await workspace({
+      files: {
+        files: {
+          "src/obsidian/service.ts": 'import "../mobile/share.ts";\n',
+          "src/mobile/share.ts": 'import "../desktop/dialog.ts";\n',
+          "src/desktop/dialog.ts": 'import "../mobile/share.ts";\n',
+        },
+      },
+    });
+    const rules = async (zone: "obsidian" | "mobile" | "desktop") =>
+      (await checkZone(ws.root, zone)).violations.map(({ rule }) => rule);
+    expect(await rules("obsidian")).toEqual([
+      "An Obsidian file loads in Obsidian on Mobile and desktop, where Capacitor is absent; packages/files/src/mobile/share.ts is in the Mobile zone.",
+    ]);
+    expect(await rules("mobile")).toEqual([
+      "A Mobile file loads in Obsidian Mobile, where Node and Electron are absent; packages/files/src/desktop/dialog.ts is in the desktop zone.",
+    ]);
+    expect(await rules("desktop")).toEqual([
+      "A desktop file loads in desktop Obsidian, where Capacitor is absent; packages/files/src/mobile/share.ts is in the Mobile zone.",
+    ]);
+  });
+
+  it("lets the entry of a plugin pick the body of each host", async () => {
+    await using ws = await workspace({
+      reader: {
+        layer: "obsidian",
+        entry: "src/main.ts",
+        files: {
+          "src/main.ts": 'void import("./mobile/body.ts");\n',
+          "src/host.ts": 'import "./mobile/body.ts";\n',
+          "src/mobile/body.ts": "export const start = 1;\n",
+        },
+      },
+    });
+    const report = await checkZone(ws.root, "obsidian");
+    expect(report.violations.map(({ file }) => file)).toEqual([
+      "packages/reader/src/host.ts",
+    ]);
   });
 
   it("reports reach to a workspace file without a zone", async () => {

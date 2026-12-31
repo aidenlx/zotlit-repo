@@ -16,6 +16,10 @@ export default defineConfig({
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(readerImports),
   overrides: [
+    {
+      files: ["src/main.ts"],
+      rules: { "zotlit-runtime/no-app-kind-branch": "off" },
+    },
     ...pluginCodeOverrides({ imports: readerImports }),
     {
       files: ["vite.config.ts"],

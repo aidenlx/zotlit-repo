@@ -14,7 +14,7 @@ const body = Platform.isDesktopApp
       linkActions,
     }
   : {
-      load: async () => (await import("./obsidian/mobile/body.ts")).start,
+      load: async () => (await import("./mobile/body.ts")).start,
       linkActions: mobileLinkActions,
     };
 
