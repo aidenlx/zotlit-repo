@@ -1,3 +1,4 @@
+import { TOUCH_AREA } from "#touch.ts";
 import { cn, lazyClasses } from "#utils.ts";
 
 export const toolbarButtonLook = lazyClasses(() =>
@@ -7,5 +8,6 @@ export const toolbarButtonLook = lazyClasses(() =>
     "zt:hover:bg-muted zt:not-data-active:hover:text-foreground zt:data-open:bg-muted zt:not-data-active:data-open:text-foreground",
     "zt:data-active:text-(--icon-color-active) zt:data-active:hover:bg-accent zt:data-active:data-open:bg-accent",
     "zt:focus-visible:shadow-focus zt:focus-visible:outline-none",
+    TOUCH_AREA(),
   ),
 );

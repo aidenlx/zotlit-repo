@@ -139,6 +139,8 @@
   }
 }
 
+@custom-variant tablet (.is-tablet &);
+
 /* A phone on its side has no room for the card below the list, so the card takes the place of the tree beside it. */
 @custom-variant library-card-beside {
   @container column (width >= 56rem) {

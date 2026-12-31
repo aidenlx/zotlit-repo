@@ -174,7 +174,7 @@ it("hands focus back to the trigger when it shuts from its search field", async 
 });
 
 it("on a phone, keeps its sheet open as focus moves there from the trigger, and reports a picked row", async () => {
-  setMockPlatform({ isPhone: true });
+  setMockPlatform({ isMobile: true, isPhone: true });
   onTestFinished(resetMockPlatform);
   const onChange = vi.fn();
   const { trigger, popup } = mount(onChange);

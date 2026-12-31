@@ -112,7 +112,17 @@ export class PinnedHoverPopover extends HoverPopover {
       this.staticPos = { x: left, y: bottom };
     }
     super.position();
-    placement?.place(this.hoverEl);
+    if (placement) placement.place(this.hoverEl);
+    else if (Platform.isMobile) this.#endAboveKeyboard();
+  }
+
+  #endAboveKeyboard(): void {
+    const { style } = this.hoverEl;
+    const room =
+      style.top === ""
+        ? style.maxHeight
+        : `calc(100vh - ${style.top} - max(var(--zotlit-window-covered-bottom, 0px), var(--size-4-2)))`;
+    if (room !== "") style.setProperty("--zt-popover-room", room);
   }
 
   contains(node: Node | null): boolean {

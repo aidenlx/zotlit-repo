@@ -181,7 +181,7 @@ it("selects an item and runs an action through distinct options", async () => {
 });
 
 it("on a phone, opens a sheet that takes no keyboard, whose list hears the arrows before the sheet, and which a tap on the backdrop closes", async () => {
-  setMockPlatform({ isPhone: true });
+  setMockPlatform({ isMobile: true, isPhone: true });
   onTestFinished(resetMockPlatform);
   const app = editorApp();
   const { button, popup, field, highlighted } = mount(app);
@@ -202,7 +202,7 @@ it("on a phone, opens a sheet that takes no keyboard, whose list hears the arrow
 });
 
 it("on a phone, a page holds a list with its own search, Back returns to every row of the root, and the dialog has the name of the title that shows", async () => {
-  setMockPlatform({ isPhone: true });
+  setMockPlatform({ isMobile: true, isPhone: true });
   onTestFinished(resetMockPlatform);
   const app = editorApp();
   const Title = ({ title }: { title: string }) =>
@@ -295,7 +295,7 @@ it("on a phone, a page holds a list with its own search, Back returns to every r
 });
 
 it("on a phone, Enter in the tags field of a page adds each tag and keeps the focus", async () => {
-  setMockPlatform({ isPhone: true });
+  setMockPlatform({ isMobile: true, isPhone: true });
   onTestFinished(resetMockPlatform);
   const app = editorApp();
   let tags: readonly string[] = [];

@@ -1,0 +1,7 @@
+body.is-tablet {
+  --zt-popover-row-height: var(--touch-size-m);
+  --zt-table-row-height: 36px;
+  --zt-tree-row-height: var(--touch-size-m);
+  --zt-chip-height: 36px;
+  --zt-chip-gap: var(--size-4-2);
+}

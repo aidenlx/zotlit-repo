@@ -62,6 +62,8 @@ import { Icon } from "#components/obsidian/icon.tsx";
 import { SearchInput } from "#components/obsidian/search-input.tsx";
 import { registerKeymap } from "#disposables.ts";
 import { Platform } from "#platform.ts";
+import { keepFocusAboveKeyboard } from "#sheet-host.ts";
+import { TOUCH_BOX } from "#touch.ts";
 import { cn, lazyClasses, tooltipAttrs } from "#utils.ts";
 import "./chooser.css";
 
@@ -197,12 +199,12 @@ function runActivation(
   else if (activation.kind === "select") emit(activation.values);
 }
 
-/** None on a phone, where focus in a field opens the keyboard over the sheet. */
+/** None on mobile, where focus in a field opens the keyboard over the rows. */
 function openingField(
   box: HTMLElement | null,
   selector: string,
 ): HTMLElement | null {
-  if (Platform.isPhone) return null;
+  if (Platform.isMobile) return null;
   return box?.querySelector<HTMLElement>(selector) ?? null;
 }
 
@@ -597,7 +599,7 @@ function Popup({
       }}
       className={cn(
         themeHook.chooser,
-        "zt:flex zt:[max-height:min(--spacing(75),calc(100vh_-_--spacing(2)))] zt:max-w-80 zt:min-w-50 zt:flex-col",
+        "zt:flex zt:[max-height:var(--zt-chooser-max-height)] zt:max-w-80 zt:min-w-50 zt:flex-col",
         surface({ variant: "menu" }),
         className,
       )}
@@ -816,7 +818,7 @@ function useRowSlot(rowKey: string) {
 
 const rowBox = (disabled: boolean, className?: string) =>
   cn(
-    "zt:flex zt:cursor-clickable zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-sm zt:in-[.zt-sheet]:min-h-(--touch-size-m) zt:in-[.zt-sheet]:text-base",
+    "zt:flex zt:cursor-clickable zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-sm zt:tablet:min-h-(--zt-popover-row-height) zt:in-[.zt-sheet]:min-h-(--touch-size-m) zt:in-[.zt-sheet]:text-base",
     disabled ? "zt:text-muted-foreground" : "zt:hover:bg-muted",
     "zt:data-highlighted:bg-muted",
     className,
@@ -948,6 +950,10 @@ function PageBody({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const page = ref.current;
+    if (page) return keepFocusAboveKeyboard(page);
+  }, []);
+  useLayoutEffect(() => {
+    const page = ref.current;
     const field = openingField(
       page,
       "input:not([type=checkbox]):not([type=range]), textarea, select",
@@ -1006,6 +1012,7 @@ function PageGone() {
 export const chooserIconButton = lazyClasses(() =>
   cn(
     "zt-chooser-icon zt:flex zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:justify-center zt:rounded-(--clickable-icon-radius) zt:[corner-shape:var(--corner-shape)] zt:px-(--size-2-3) zt:py-(--size-2-2) zt:text-(--icon-color) zt:hover:bg-(--background-modifier-hover) zt:hover:text-(--icon-color-hover) zt:focus-visible:shadow-focus zt:focus-visible:outline-none zt:[&_svg]:opacity-(--icon-opacity) zt:hover:[&_svg]:opacity-(--icon-opacity-hover)",
+    TOUCH_BOX(),
   ),
 );
 
@@ -1060,7 +1067,7 @@ function PageHeader({
           type="button"
           className={cn(
             PAGE_TITLE(),
-            "zt-chooser-page-back zt:cursor-(--cursor) zt:hover:bg-(--background-modifier-hover)",
+            "zt-chooser-page-back zt:cursor-(--cursor) zt:hover:bg-(--background-modifier-hover) zt:tablet:min-h-(--touch-size-m)",
           )}
           data-chooser-page-back=""
           {...tooltipAttrs(backLabel)}
