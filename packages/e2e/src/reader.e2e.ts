@@ -1733,11 +1733,13 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             await page.reader.open(app.vault.getFileByPath(path)!, {
               pane: "tab",
             });
-            const { reader } = page.reader
-              .views()
-              .find((view) => !known.has(view))!;
-            await reader!.whenReady();
-            await reader!.settled();
+            const reader = await page.until(
+              "the reader of the new tab",
+              () =>
+                page.reader.views().find((view) => !known.has(view))?.reader,
+            );
+            await reader.whenReady();
+            await reader.settled();
             return true;
           },
           { path: CHROME_PDF },
