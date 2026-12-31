@@ -1,7 +1,7 @@
 import { deepEqual, ok } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { it } from "node:test";
+import { it } from "vitest";
 
 const workspaceRoot = join(import.meta.dirname, "../..");
 const expected = [
@@ -9,7 +9,7 @@ const expected = [
   "effecttsgo(global-fetch-in-effect)",
 ];
 
-void it("the Effect rules that ZotLit sets to error report through the oxlint binary", () => {
+it("the Effect rules that ZotLit sets to error report through the oxlint binary", () => {
   const { stdout } = spawnSync(
     join(workspaceRoot, "node_modules/.bin/oxlint"),
     [

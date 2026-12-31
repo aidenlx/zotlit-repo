@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "node:test";
+import { it } from "vitest";
 import type { ViteUserConfigExport } from "vitest/config";
 
 import { defineConfig } from "./vitest.base.ts";

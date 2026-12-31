@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
+import { describe, it } from "vitest";
 
 import { loadOxlintConfig } from "./oxlint-configs.ts";
 import { writingOf } from "./oxlint-package-writing.ts";
@@ -11,10 +11,10 @@ import {
 } from "./oxlint-plugin-design.ts";
 
 RuleTester.describe = (name, fn) => {
-  void describe(name, fn);
+  describe(name, fn);
 };
 RuleTester.it = (name, fn) => {
-  void it(name, fn);
+  it(name, fn);
 };
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "tsx" } },

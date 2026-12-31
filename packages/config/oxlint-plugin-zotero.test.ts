@@ -1,13 +1,13 @@
-import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
+import { describe, it } from "vitest";
 
 import { l10nArgsString, prefGlobalFlag } from "./oxlint-plugin-zotero.ts";
 
 RuleTester.describe = (name, fn) => {
-  void describe(name, fn);
+  describe(name, fn);
 };
 RuleTester.it = (name, fn) => {
-  void it(name, fn);
+  it(name, fn);
 };
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },

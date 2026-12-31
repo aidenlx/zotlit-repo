@@ -1,6 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import type { TestProject } from "vitest/node";
 
+import { ANDROID_JOURNEYS } from "@zotlit/config/focused-run";
 import { regex } from "@zotlit/config/regex";
 import {
   obsidianApk,
@@ -16,8 +18,10 @@ import {
 import { adb } from "./android.ts";
 
 import { holdDevice } from "#device-hold.ts";
+import { prepareDeviceJourneys } from "#device-journeys.ts";
 import { OBSIDIAN_APK_SHA256, OBSIDIAN_VERSION } from "#obsidian-version.ts";
 import { e2eResultsDir } from "#results-dir.ts";
+import { WALK_ENV } from "#walk/walk-mode.ts";
 
 const root = resolve(import.meta.dirname, "../../../..");
 
@@ -58,7 +62,7 @@ async function recordVersions(evidence: string) {
  */
 export async function holdEmulator(evidence: string) {
   return holdDevice({
-    command: "pnpm e2e:mobile",
+    command: ANDROID_JOURNEYS.command,
     device: "emulator",
     slotName: "Emulator Slot",
     acquire: acquireEmulatorSlot,
@@ -74,7 +78,18 @@ export async function holdEmulator(evidence: string) {
   });
 }
 
-export default async function setup() {
+export default async function setup(project: TestProject) {
+  await prepareDeviceJourneys(project, {
+    runner: ANDROID_JOURNEYS,
+    held: Boolean(process.env[WALK_ENV]),
+    task: [
+      "build:dev",
+      "--filter=@zotlit/obsidian",
+      "--filter=@zotlit/reader",
+      "--filter=@zotlit/resources",
+      "--filter=@zotlit/reader-pack",
+    ],
+  });
   const evidence = e2eResultsDir();
   await mkdir(evidence, { recursive: true });
   const hold = await holdEmulator(evidence);

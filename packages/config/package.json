@@ -154,7 +154,7 @@
     }
   },
   "scripts": {
-    "test": "node --test",
+    "test": "vitest run",
     "build:package": "tsrs -p tsconfig.build.json && tsrs -p tsconfig.declarations.json",
     "prepack": "tsrs -p tsconfig.build.json && tsrs -p tsconfig.declarations.json"
   },

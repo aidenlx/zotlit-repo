@@ -17,6 +17,7 @@ import type { JsonTestResults } from "vitest/node";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
+import { refuseFullRun } from "@zotlit/config/focused-run";
 import { runStryker } from "@zotlit/scripts/mutation";
 
 import { copyWorkspace } from "./mutate-workspace.ts";
@@ -339,8 +340,15 @@ await yargs(hideBin(process.argv))
         demandOption: true,
       }),
     (args) => {
-      if (args.retained === undefined)
+      if (args.retained === undefined) {
+        refuseFullRun({
+          command: "pnpm mutate",
+          reason: "This run starts the tests again for each mutation.",
+          instead:
+            "pnpm mutate <source> --retained <file.test.ts:line> --replace '<original>' '<wrong>'",
+        });
         return mutateFiles(args.files, args.subprocess);
+      }
       const colon = args.retained.lastIndexOf(":");
       const line = args.retained.slice(colon + 1);
       const usage = `Invalid --retained "${args.retained}". Give one source file, --retained file.test.ts:line and --replace <before> <after>.`;

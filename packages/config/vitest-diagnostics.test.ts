@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { it } from "node:test";
 import { stripVTControlCharacters } from "node:util";
+import { it, onTestFinished } from "vitest";
 import { startVitest } from "vitest/node";
 
 import { TEST_DIAGNOSTICS_DIR_ENV } from "./vitest-diagnostics.ts";
@@ -37,9 +37,9 @@ async function reportOf(
   return stripVTControlCharacters((await stdout.toArray()).join(""));
 }
 
-it("names ZOTLIT_TEST_LEAKS below the list of a run without it", async (t) => {
+it("names ZOTLIT_TEST_LEAKS below the list of a run without it", async () => {
   const root = mkdtempSync(join(tmpdir(), "zotlit-diagnostics-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(
     join(root, "flaky.test.js"),
     `let tries = 0;\nit("flakes", () => expect(++tries).toBe(2));\n`,

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { $ } from "zx";
 
+import { CONTAINER_JOURNEYS, refuseFullRun } from "@zotlit/config/focused-run";
 import { EXIT_ADMISSION_BLOCKED } from "@zotlit/config/memory-gate";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
@@ -12,6 +13,13 @@ import { worktreeId } from "./disk-gc.ts";
 import { E2E_PERFORMANCE_ENV, performanceFiles } from "./performance-mode.ts";
 import { E2E_RESULTS_ENV, newE2eResultsDir } from "./results-dir.ts";
 import { WORKTREE_LABEL } from "./run-container-args.ts";
+
+refuseFullRun({
+  command: "pnpm e2e:performance",
+  reason:
+    "This run starts each desktop journey with a timing limit, and then all the benchmarks.",
+  instead: CONTAINER_JOURNEYS.instead,
+});
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const files = (await performanceFiles(import.meta.dirname)).map(
