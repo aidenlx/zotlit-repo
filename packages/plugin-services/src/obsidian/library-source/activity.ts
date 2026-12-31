@@ -16,16 +16,18 @@ export const userActivity = (
         const show = Effect.map(Clock.currentTimeMillis, (now) =>
           Queue.offerUnsafe(queue, focus && now < idleAt),
         );
-        yield* Stream.runForEach(input, () =>
-          Effect.gen(function* () {
-            idleAt = (yield* Clock.currentTimeMillis) + idleMs;
-            yield* Queue.offer(woke, undefined);
-            yield* show;
-          }),
-        ).pipe(Effect.forkScoped({ startImmediately: true }));
+        const present = Effect.gen(function* () {
+          idleAt = (yield* Clock.currentTimeMillis) + idleMs;
+          yield* Queue.offer(woke, undefined);
+          yield* show;
+        });
+        yield* Stream.runForEach(input, () => present).pipe(
+          Effect.forkScoped({ startImmediately: true }),
+        );
         yield* Stream.runForEach(focused, (on) => {
+          const returned = on && !focus;
           focus = on;
-          return show;
+          return returned ? present : show;
         }).pipe(Effect.forkScoped({ startImmediately: true }));
         yield* Effect.forever(
           Effect.gen(function* () {

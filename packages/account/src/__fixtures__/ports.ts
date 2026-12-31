@@ -96,6 +96,7 @@ export function recordingBrowser() {
           Effect.sync(() => {
             ended.push(url);
           }),
+        closedWithoutReturn: Stream.empty,
         closedByUser: Stream.unwrap(
           Effect.gen(function* () {
             const queue = yield* Queue.unbounded<void>();
