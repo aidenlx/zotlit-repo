@@ -27,6 +27,9 @@ import { e2eResultsDir } from "#results-dir.ts";
 const ZOTERO = { userID: 7_700_103, username: "e2e-query-block" } as const;
 const ZOTERO_KEY = "e2e0000000000000000000q6";
 const PAPERS = 9237;
+const PAPERS_OF_2023 = Array.from({ length: PAPERS }).filter(
+  (_, index) => index % 35 === 2023 - 1990,
+).length;
 const NOTE = "Query Block on a phone.md";
 const EXPORT = "Papers.csv";
 const SETUP_MARKER = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
@@ -122,11 +125,83 @@ async function tapOn(selector: string): Promise<void> {
   await adb(["shell", "input", "tap", String(x), String(y)]);
 }
 
-const filterOpen = () =>
-  inObsidian(
-    () => document.querySelector('[data-query-popover="filter"]') !== null,
-    undefined,
+const displayPage = () =>
+  inObsidian(() => {
+    const drawn = (selector: string) =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          `.zt-sheet:not([data-detent="closed"]) ${selector}`,
+        ),
+      ).find((el) => el.checkVisibility());
+    if (drawn("[data-query-display]")) return "root";
+    return drawn("[data-query-popover]")?.dataset.queryPopover ?? null;
+  }, undefined);
+
+const settled = () =>
+  waitForDevice(
+    () =>
+      inObsidian(
+        () =>
+          Array.from(document.querySelectorAll(".zt-sheet")).some(
+            (el) => el.getAnimations().length > 0,
+          ),
+        undefined,
+      ),
+    { ready: (moving) => !moving, what: "the sheets to stop" },
   );
+
+const untilDisplayPage = (page: string | null) =>
+  waitForDevice(displayPage, {
+    ready: (now) => now === page,
+    what: `the Display sheet to show ${page ?? "nothing"}`,
+  });
+
+const back = () => adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
+
+async function openDisplay(page?: string): Promise<void> {
+  await tapOn('[data-query-toolbar="display"]');
+  await untilDisplayPage("root");
+  if (page === undefined) return;
+  await settled();
+  await tapOn(`[data-query-display="${page}"]`);
+  await untilDisplayPage(page);
+}
+
+async function closeDisplay(): Promise<void> {
+  if ((await displayPage()) !== "root") {
+    await back();
+    await untilDisplayPage("root");
+  }
+  await back();
+  await untilDisplayPage(null);
+}
+
+const CONDITION_FIELD =
+  '[data-filter-section="view"] [data-part="predicate"] [role="combobox"]';
+
+async function pickOption(value: string): Promise<void> {
+  const option = `[data-select-popup] [data-value="${value}"]`;
+  await waitForDevice(
+    () =>
+      inObsidian(
+        (_, { option }) => {
+          const el = document.querySelector<HTMLElement>(option);
+          el?.scrollIntoView({ block: "center" });
+          return el !== null;
+        },
+        { option },
+      ),
+    { ready: (listed) => listed, what: `the option ${value}` },
+  );
+  await settled();
+  await tapOn(option);
+  await settled();
+}
+
+const noteText = () =>
+  inObsidian(({ app }, { path }) => app.vault.adapter.read(path), {
+    path: NOTE,
+  });
 
 const aboveKeyboard = () =>
   inObsidian(() => {
@@ -228,10 +303,17 @@ describe("A Query Block on Android", () => {
     onTestFailed(failed("columns"));
     await showNote(FIRST_FIFTY);
     await waitForDevice(blockState, {
-      ready: ({ matched, rows }) => matched === String(PAPERS) && rows > 0,
-      what: "the block to list the first 50 papers of the online library",
+      ready: ({ rows }) => rows > 0,
+      what: "the block to list papers",
       timeoutMs: 600_000,
     });
+    await openDisplay();
+    await waitForDevice(blockState, {
+      ready: ({ matched }) => matched === String(PAPERS),
+      what: "Display to count every paper of the online library",
+      timeoutMs: 600_000,
+    });
+    await closeDisplay();
     for (const width of [360, 412]) {
       await adb([
         "shell",
@@ -279,7 +361,6 @@ describe("A Query Block on Android", () => {
     });
     await looks("whole-library");
     expect(state.failure).toEqual([]);
-    expect(state.matched).toBe(String(PAPERS));
     expect(state.rows).toBeGreaterThan(0);
     expect(state.firstRows[0]).toContain("Add a filter or a limit");
   }, 300_000);
@@ -294,15 +375,9 @@ describe("A Query Block on Android", () => {
       what: "the block over the whole library to show its first rows",
       timeoutMs: 120_000,
     });
-    await inObsidian(async () => {
-      const shown = (selector: string) =>
-        Array.from(document.querySelectorAll<HTMLElement>(selector)).find(
-          (el) => el.offsetParent !== null,
-        );
-      shown("[data-query-results]")?.click();
-      await new Promise((opened) => requestAnimationFrame(opened));
-      shown("[data-query-export]")?.click();
-    }, undefined);
+    await openDisplay("results");
+    await settled();
+    await tapOn("[data-query-export]");
     const lines = await waitForDevice(
       () =>
         inObsidian(
@@ -345,6 +420,62 @@ describe("A Query Block on Android", () => {
     );
   }, 300_000);
 
+  it("sorts and filters a block through Display, keeps a condition with no value while the sheet is closed, and saves both in the note", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(failed("display"));
+    await showNote(WHOLE_LIBRARY);
+    await waitForDevice(blockState, {
+      ready: ({ rows }) => rows > 0,
+      what: "the block over the whole library to show rows",
+      timeoutMs: 120_000,
+    });
+    await openDisplay("sort");
+    await settled();
+    await tapOn('[data-query-popover="sort"] [data-sort-property]');
+    await pickOption("title");
+    await waitForDevice(noteText, {
+      ready: (text) => text.includes("      - property: title\n"),
+      what: "the sort by Title in the note",
+    });
+    await capture("display-sort");
+    await back();
+    await untilDisplayPage("root");
+    await settled();
+    await capture("display");
+
+    await tapOn('[data-query-display="filter"]');
+    await untilDisplayPage("filter");
+    await settled();
+    await tapOn(CONDITION_FIELD);
+    await pickOption("year");
+    await closeDisplay();
+    await openDisplay("filter");
+    expect(
+      await inObsidian(
+        (_, { selector }) =>
+          document.querySelector<HTMLElement>(selector)?.dataset.value,
+        { selector: CONDITION_FIELD },
+      ),
+      "the condition that still needs its value",
+    ).toBe("year");
+    await settled();
+    await tapOn('[data-filter-section="view"] [data-part="value"] input');
+    await adb(["shell", "input", "text", "2023"]);
+    await waitForDevice(noteText, {
+      ready: (text) => text.includes("date.year == 2023"),
+      what: "the filter in the note",
+    });
+    await capture("display-filter");
+    await tapOn("[data-sheet-back]");
+    await untilDisplayPage("root");
+    await waitForDevice(blockState, {
+      ready: ({ matched }) => matched === String(PAPERS_OF_2023),
+      what: "Display to count the papers of 2023",
+    });
+    await closeDisplay();
+  }, 300_000);
+
   it("searches the online library in a block: the rows show their matched words, and the search key of the keyboard saves a longer search in the note", async ({
     onTestFailed,
   }) => {
@@ -367,22 +498,14 @@ describe("A Query Block on Android", () => {
       `each mark is the matched author: ${JSON.stringify(author.marks)}`,
     ).toBe(true);
 
-    await tapOn('[data-query-toolbar="filter"]');
-    await waitForDevice(filterOpen, {
-      ready: (open) => open,
-      what: "the Filter popover to open",
-    });
-    await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
-    await waitForDevice(filterOpen, {
-      ready: (open) => !open,
-      what: "Back to close the Filter popover",
-    });
+    await openDisplay("filter");
+    await closeDisplay();
     expect(
       await inObsidian(
         ({ app }) => app.workspace.getActiveFile()?.path ?? null,
         undefined,
       ),
-      "Back closes the popover only, and the note stays",
+      "Back leaves the page and then the sheet, and the note stays",
     ).toBe(NOTE);
 
     await adb([

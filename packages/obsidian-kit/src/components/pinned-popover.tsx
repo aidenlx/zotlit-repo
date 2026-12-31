@@ -182,7 +182,11 @@ function SheetPopover({
 >) {
   const node = usePopoverNode();
   const sheet = useRef<HTMLDivElement>(null);
-  const [{ open, round }, setShown] = useState({ open: false, round: 0 });
+  const [{ open, round, label }, setShown] = useState<{
+    open: boolean;
+    round: number;
+    label?: string;
+  }>({ open: false, round: 0 });
   const notify = useRef(onOpenChange);
   useLayoutEffect(() => {
     notify.current = onOpenChange;
@@ -204,7 +208,8 @@ function SheetPopover({
         contains: (target) => sheet.current?.contains(target) === true,
         hide,
       };
-      setShown((last) => ({ open: true, round: last.round + 1 }));
+      const label = anchor.current.getAttribute("aria-label") ?? undefined;
+      setShown((last) => ({ open: true, round: last.round + 1, label }));
       notify.current?.(true);
     };
     return {
@@ -226,6 +231,7 @@ function SheetPopover({
           if (next === "closed") node.live?.hide();
         }}
         modal
+        label={label}
         onEscape={onEscape}
       >
         <div

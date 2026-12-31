@@ -84,6 +84,13 @@ interface ChooserStart {
 
 const NO_START: ChooserStart = { page: null, query: "" };
 
+interface ChooserLevel {
+  readonly page: string | null;
+  readonly query: string;
+}
+
+const ChooserLevelContext = createContext<string | null>(null);
+
 const ChooserContext = createContext<ChooserState | null>(null);
 
 function useChooser(): ChooserState {
@@ -131,10 +138,17 @@ export function useChooserScope(): Pick<
 
 export function useChooserPage(): Pick<
   ChooserSessionState,
-  "page" | "openPage" | "back" | "replacePage"
-> {
-  const { page, openPage, back, replacePage } = useChooserSession();
-  return { page, openPage, back, replacePage };
+  "openPage" | "back" | "replacePage"
+> & {
+  shown: boolean;
+} {
+  const { openPage, back, replacePage } = useChooserSession();
+  return { shown: useLevelShown(), openPage, back, replacePage };
+}
+
+function useLevelShown(): boolean {
+  const { page } = useChooserSession();
+  return useContext(ChooserLevelContext) === page;
 }
 
 export function useChooserOpenPage(): (page: string) => void {
@@ -269,24 +283,30 @@ function ChooserSession({ children }: { children: ReactNode }) {
     leavePageRef,
     pagesOnly,
   } = useChooser();
-  const [query, setQueryState] = useState(start.query);
-  const [pages, setPages] = useState<readonly string[]>(() =>
-    start.page === null ? [] : [start.page],
-  );
-  const page = pages.at(-1) ?? null;
-  const depth = pages.length;
+  const [levels, setLevels] = useState<readonly ChooserLevel[]>(() => [
+    { page: null, query: start.query },
+    ...(start.page === null ? [] : [{ page: start.page, query: "" }]),
+  ]);
+  const { page, query } = levels.at(-1)!;
+  const depth = levels.length - 1;
   useLayoutEffect(() => {
     if (pagesOnly && depth === 0) close();
   }, [pagesOnly, depth, close]);
 
   const openPage = useCallback(
     (page: string) =>
-      setPages((now) => (now.at(-1) === page ? now : [...now, page])),
+      setLevels((now) =>
+        now.at(-1)!.page === page ? now : [...now, { page, query: "" }],
+      ),
     [],
   );
-  const back = useCallback(() => setPages((now) => now.slice(0, -1)), []);
+  const back = useCallback(
+    () => setLevels((now) => (now.length > 1 ? now.slice(0, -1) : now)),
+    [],
+  );
   const replacePage = useCallback(
-    (page: string) => setPages((now) => [...now.slice(0, -1), page]),
+    (page: string) =>
+      setLevels((now) => [...now.slice(0, -1), { page, query: "" }]),
     [],
   );
 
@@ -301,7 +321,10 @@ function ChooserSession({ children }: { children: ReactNode }) {
 
   const setQuery = useCallback(
     (next: string) => {
-      setQueryState(next);
+      setLevels((now) => [
+        ...now.slice(0, -1),
+        { page: now.at(-1)!.page, query: next },
+      ]);
       setHighlight(next.length > 0 ? 0 : -1);
     },
     [setHighlight],
@@ -339,7 +362,7 @@ function ChooserSession({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => {
     const move = (step: ChooserMove) => (event: KeyboardEvent) => {
-      if (composing(event) || latest.current.page !== null) return;
+      if (composing(event) || !listRef.current) return;
       const { rows: shown, highlight: at } = latest.current;
       setHighlight(
         movedHighlight(at, step, {
@@ -351,7 +374,7 @@ function ChooserSession({ children }: { children: ReactNode }) {
     };
     const activate = (event: KeyboardEvent) => {
       if (composing(event)) return;
-      if (latest.current.page !== null) return commitField();
+      if (!listRef.current) return commitField();
       const {
         rows: shown,
         highlight: at,
@@ -367,7 +390,8 @@ function ChooserSession({ children }: { children: ReactNode }) {
       if (
         !(field instanceof HTMLInputElement) ||
         !["text", "search"].includes(field.type) ||
-        !popupRef.current?.contains(field)
+        !popupRef.current?.contains(field) ||
+        field.dataset.slot === "tags-input-input"
       )
         return;
       field.closest<HTMLElement>("[data-chooser-page]")?.focus();
@@ -393,7 +417,7 @@ function ChooserSession({ children }: { children: ReactNode }) {
     stack.use(registerKeymap(scope, [], "Escape", escape));
     stack.use(
       registerKeymap(scope, [], "ArrowRight", (event) => {
-        if (composing(event) || latest.current.page !== null) return;
+        if (composing(event) || !listRef.current) return;
         const { rows: shown, highlight: at } = latest.current;
         const next =
           at < 0 ? undefined : shown[clampedHighlight(at, shown.length)]?.next;
@@ -471,7 +495,9 @@ function ChooserSession({ children }: { children: ReactNode }) {
   );
 
   return (
-    <ChooserSessionContext value={session}>{children}</ChooserSessionContext>
+    <ChooserSessionContext value={session}>
+      <ChooserLevelContext value={null}>{children}</ChooserLevelContext>
+    </ChooserSessionContext>
   );
 }
 
@@ -626,8 +652,8 @@ export interface ChooserInputProps {
 
 function Input({ placeholder, clearLabel }: ChooserInputProps) {
   const { open, listId } = useChooser();
-  const { query, setQuery, activeOptionId, page } = useChooserSession();
-  if (page !== null) return null;
+  const { query, setQuery, activeOptionId } = useChooserSession();
+  if (!useLevelShown()) return null;
   return (
     <SearchInput
       type="text"
@@ -663,8 +689,10 @@ function List<Row extends ChooserRow>({
   ...rest
 }: ChooserListProps<Row>) {
   const { listId, listRef } = useChooser();
-  const { query, active, activeOptionId, optionId, publishRows, page } =
+  const { query, active, activeOptionId, optionId, publishRows } =
     useChooserSession();
+  const shown = useLevelShown();
+  const inSheet = useInSheet();
   const { sections, rows, empty } = useMemo(
     () =>
       chooserLayout(groups, query ? prepareFuzzySearch(query) : null, query),
@@ -672,8 +700,8 @@ function List<Row extends ChooserRow>({
   );
 
   useLayoutEffect(() => {
-    if (page === null) publishRows(rows);
-  }, [rows, publishRows, page]);
+    if (shown) publishRows(rows);
+  }, [rows, publishRows, shown]);
 
   const scrolled = sections.filter((section) => !section.pinned);
   const pinned = sections.filter((section) => section.pinned);
@@ -710,7 +738,7 @@ function List<Row extends ChooserRow>({
     [rows, active, optionId],
   );
 
-  if (page !== null) return null;
+  if (!shown) return null;
   return (
     <>
       {emptyLabel !== undefined && (
@@ -751,7 +779,10 @@ function List<Row extends ChooserRow>({
               <div
                 role="presentation"
                 data-chooser-scroll=""
-                className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:p-(--menu-padding)"
+                className={cn(
+                  "zt:flex-1 zt:overflow-y-auto zt:p-(--menu-padding)",
+                  inSheet ? "zt:min-h-33" : "zt:min-h-0",
+                )}
               >
                 {drawSections(scrolled)}
               </div>
@@ -903,7 +934,7 @@ function Item({
 export interface ChooserActionProps
   extends
     Omit<HTMLAttributes<HTMLDivElement>, "id">,
-    Pick<RowShellProps, "leading"> {
+    Pick<RowShellProps, "leading" | "end"> {
   id: string;
   icon?: IconName;
 }
@@ -931,7 +962,7 @@ function Page({ children, ...rest }: ChooserPageProps) {
   if (page === null) return null;
   return (
     <PageBody key={page} {...rest}>
-      {children(page)}
+      <ChooserLevelContext value={page}>{children(page)}</ChooserLevelContext>
     </PageBody>
   );
 }
@@ -1022,13 +1053,15 @@ function PageHeader({
 }: ChooserPageHeaderProps) {
   const { close, pagesOnly } = useChooser();
   const { back, depth } = useChooserSession();
-  if (useInSheet())
+  const shown = useLevelShown();
+  const inSheet = useInSheet();
+  const goesBack = depth > (pagesOnly ? 1 : 0);
+  if (!shown) return null;
+  if (inSheet)
     return (
       <SheetHeader
         title={title}
-        back={
-          pagesOnly && depth <= 1 ? undefined : { label: backLabel, run: back }
-        }
+        back={goesBack ? { label: backLabel, run: back } : undefined}
         actions={
           <>
             {actions}
@@ -1042,7 +1075,7 @@ function PageHeader({
       data-chooser-page-header=""
       className="zt:flex zt:shrink-0 zt:items-center zt:gap-(--size-4-1) zt:p-(--size-4-1)"
     >
-      {pagesOnly && depth <= 1 ? (
+      {!goesBack ? (
         <span className={PAGE_TITLE()} data-chooser-page-title="">
           <span className="zt:truncate">{title}</span>
         </span>

@@ -4,7 +4,7 @@ export { MatchEditor, MatchPane } from "./match.tsx";
 export type { MatchLook } from "./match.look.ts";
 export { MatchExpressionInput } from "./match.expression.tsx";
 export { filterVocabulary } from "./match.fields.tsx";
-export type { FilterValues } from "./match.fields.tsx";
+export type { FilterDraft, FilterValues } from "./match.fields.tsx";
 export { isDatasetFieldKind } from "#core/filter-fields/fields.ts";
 export { annotationPath } from "#core/filter-fields/one-annotation.ts";
 export type { FilterField } from "#core/filter-fields/fields.ts";
