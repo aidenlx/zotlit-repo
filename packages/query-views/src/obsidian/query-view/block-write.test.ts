@@ -245,12 +245,12 @@ describe("BlockPane in Reading view", () => {
     });
     text.give(previous);
     for (const year of ["20", "202"]) text.edit(code(year), null);
-    await reading.firstFrameRequested;
+    await Promise.race([reading.firstFrameRequested, text.flush()]);
     for (const year of ["2023", "2024"]) text.edit(code(year), null);
     await text.flush();
     reading.draw();
-    expect(saved).toEqual([note("20"), note("202"), note("2024")]);
     expect(reading.builds).toBe(1);
+    expect(saved).toEqual([note("20"), note("202"), note("2024")]);
   });
 
   it.each([
