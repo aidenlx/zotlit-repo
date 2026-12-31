@@ -1,5 +1,6 @@
 import { Option } from "effect";
-import { describe, expect, it } from "vitest";
+import { Keymap } from "obsidian";
+import { describe, expect, it, vi } from "vitest";
 
 import type { CitationHoverGesture, HoverPreferences } from "./hover.ts";
 import {
@@ -7,6 +8,7 @@ import {
   hostHoverPreferences,
   hoverPreferences,
 } from "./hover.ts";
+import { hoverGesture } from "./shell.ts";
 
 import { defaults } from "#__fixtures__/settings.ts";
 
@@ -72,6 +74,26 @@ describe("citationHoverIntent under the Citation Popover", () => {
         "doe2024",
       ]).kind,
     ).toBe("popover");
+  });
+});
+
+describe("hoverGesture", () => {
+  it.each([
+    [false, { kind: "nothing", reason: "needs-mod" }],
+    [true, { kind: "popover", citekeys: ["doe2024"] }],
+  ])("carries whether the hover holds Mod: %s", (ctrlKey, intent) => {
+    vi.spyOn(Keymap, "isModifier").mockImplementation(
+      (event, modifier) => modifier === "Mod" && event.ctrlKey,
+    );
+    const event = { pointerType: "mouse", ctrlKey } as PointerEvent;
+
+    expect(
+      citationHoverIntent(
+        hoverGesture(event, { surface: "editor", editorMode: "source" }),
+        hover(),
+        ["doe2024"],
+      ),
+    ).toEqual(intent);
   });
 });
 

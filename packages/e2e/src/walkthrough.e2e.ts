@@ -1095,15 +1095,29 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         toEnd();
         await click(await drawn("Note", "edit"), true);
         const editorWikilink = await followed("source");
+        await tab.setControlValue("citation.open-as-links", true);
         toEnd();
+        await click(await drawn("Note", "open"));
+        const editorAsLinks = await followed("source");
+        await tab.setControlValue("citation.open-as-links", false);
+
+        toEnd();
+        leaf.setPinned(true);
         await click(await drawn("Linked", "edit", "a.internal-link"));
+        await until("the linked note to open", () => opened.length > 0);
+        const caretAfterInner = editor.getCursor().line;
         const editorInner = await followed("source");
 
         return {
           offered,
           openedByPlainClick,
           reading: { wikilink, chosen, inner, asLinks },
-          editor: { wikilink: editorWikilink, inner: editorInner },
+          editor: {
+            wikilink: editorWikilink,
+            asLinks: editorAsLinks,
+            inner: editorInner,
+            caretAfterInner,
+          },
         };
       },
       undefined,
@@ -1119,7 +1133,12 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         inner: ["linked"],
         asLinks: ["rougier"],
       },
-      editor: { wikilink: ["rougier"], inner: ["linked"] },
+      editor: {
+        wikilink: ["rougier"],
+        asLinks: ["rougier"],
+        inner: ["linked"],
+        caretAfterInner: 8,
+      },
     });
   });
 

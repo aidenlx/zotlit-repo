@@ -4,6 +4,7 @@ import { regex } from "@zotlit/config/regex";
 
 import {
   annotationAttachment,
+  annotationItem,
   attachmentAnnotations,
   reachable,
 } from "./e2e-run-fixture.ts";
@@ -11,6 +12,7 @@ import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { obRun } from "./obsidian-cli.ts";
 
 const NOTE = "Annotation citations.md";
+const LITERATURE_NOTE = "Annotated work.md";
 
 const FIRST_PAGE = attachmentAnnotations.find(({ key }) => key === "PUPR5FG5")!;
 
@@ -23,6 +25,7 @@ interface CitationLook {
     quote: string;
     references: number;
   };
+  opened: string;
 }
 
 async function look(
@@ -30,7 +33,10 @@ async function look(
 ): Promise<CitationLook> {
   return obRun(
     run.vaultId,
-    async ({ zotlit, page }, { notePath, url, noteGesture, quote }) => {
+    async (
+      { app, zotlit, page },
+      { notePath, literatureNote, url, noteGesture, quote },
+    ) => {
       const links = page.annotationLinkTools(() => zotlit.services);
       const { until } = links;
       await using cleanup = new AsyncDisposableStack();
@@ -39,6 +45,10 @@ async function look(
         "citation.render-annotation-citations": true,
         "citation.hover-action": "popover",
       });
+      cleanup.adopt(
+        await app.vault.create(literatureNote.path, literatureNote.content),
+        (file) => app.vault.delete(file),
+      );
       const { view } = await links.showNote(cleanup, {
         notePath,
         content: `# Draft\n\nAs Rougier argues [](${url}).\n`,
@@ -88,22 +98,38 @@ async function look(
         () => content.textContent?.includes(quote),
         () => `The popover never showed the Annotation: ${content.textContent}`,
       );
-      await until(
+      const actions = await until(
         () => content.querySelector("[data-citation-popover-actions]"),
         () => `The popover never showed the reference: ${content.textContent}`,
       );
-      return {
-        shown,
-        popover: {
-          annotation: content.querySelector("[data-annotation-key]") !== null,
-          quote: content.textContent ?? "",
-          references: content.querySelectorAll("[data-citation-popover-block]")
-            .length,
-        },
+      const popover = {
+        annotation: content.querySelector("[data-annotation-key]") !== null,
+        quote: content.textContent ?? "",
+        references: content.querySelectorAll("[data-citation-popover-block]")
+          .length,
       };
+      page.press(
+        actions.querySelector<HTMLElement>(
+          `[aria-label="${literatureNote.action}"]`,
+        ),
+        "the action that opens the note of the Item",
+      );
+      const opened = await until(
+        () => {
+          const path = app.workspace.getActiveFile()?.path;
+          return path !== notePath && path;
+        },
+        () => "The note of the Item did not open",
+      );
+      return { shown, popover, opened };
     },
     {
       notePath: NOTE,
+      literatureNote: {
+        path: LITERATURE_NOTE,
+        content: `---\nzotero-key: ${annotationItem.key}\n---\nA literature note.\n`,
+        action: run.m.references_open_note(),
+      },
       url: URL,
       noteGesture: gesture,
       quote: FIRST_PAGE.text!,
@@ -116,7 +142,7 @@ describe.skipIf(!reachable)("Annotation Citations", () => {
   registerEndToEndRunHooks();
 
   it.each(["live-preview", "reading"] as const)(
-    "show as the Item's citation at the Annotation's page, and hover with the Annotation and the reference, in %s",
+    "show as the Item's citation at the Annotation's page, hover with the Annotation and the reference, and open the Item's note, in %s",
     async (gesture) => {
       const outcome = await look(gesture);
 
@@ -130,6 +156,7 @@ describe.skipIf(!reachable)("Annotation Citations", () => {
       });
       expect(outcome.popover.quote).toContain(FIRST_PAGE.text);
       expect(outcome.popover.quote).toContain("Ten Simple Rules");
+      expect(outcome.opened).toBe(LITERATURE_NOTE);
     },
     120000,
   );

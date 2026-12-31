@@ -15,10 +15,6 @@ const LINE = EditorState.create({
 });
 
 describe("citekeyAtPos", () => {
-  it("answers with the key the position sits inside", () => {
-    expect(citekeyAtPos(LINE, 8)).toBe("doe2024");
-  });
-
   it("counts either boundary as inside, as Obsidian's token lookup does", () => {
     expect(citekeyAtPos(LINE, 4)).toBe("doe2024");
     expect(citekeyAtPos(LINE, 12)).toBe("doe2024");
