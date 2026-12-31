@@ -37,6 +37,10 @@ export class CitationHoverPopover extends SingletonHoverPopover {
     this.load();
   }
 
+  get shown(): boolean {
+    return this.hoverEl.isConnected;
+  }
+
   render(content: ReactNode): boolean {
     if (!this.#root) return false;
     flushSync(() => this.#root?.render(content));
