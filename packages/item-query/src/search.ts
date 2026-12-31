@@ -262,6 +262,7 @@ export interface PageExcerpt {
   /** UTF-16 offsets in the snippet. */
   readonly ranges: readonly MatchRange[];
   readonly anchor: DurableAnchor<PdfLocator>;
+  readonly quality?: Exclude<PageQualityStatus, "read">;
 }
 
 export interface PageOfText {

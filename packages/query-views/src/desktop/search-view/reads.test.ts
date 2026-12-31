@@ -187,7 +187,10 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     it("lists under its paper each page that ZotLit Cloud gave, and leaves out a PDF that this copy of the library does not have", async () => {
       await using h = await setup();
       const shown = await h.answer("chromatic", [], {
-        pages: [cloudPage("PDF2GONE", 0), cloudPage("PDF2LIVE", 6)],
+        pages: [
+          cloudPage("PDF2GONE", 0),
+          { ...cloudPage("PDF2LIVE", 6), quality: "broken-cmap" },
+        ],
         state: { _tag: "Ready", updating: false },
         cut: false,
       });
@@ -204,7 +207,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               pageIndex: 6,
               attachmentKey: "PDF2LIVE",
               anchor,
-              isGarbled: false,
+              isGarbled: true,
               isWithoutFile: false,
             },
           ],

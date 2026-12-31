@@ -302,6 +302,7 @@ const PAGE_HIT = {
     suffix: " recorded. This allows results",
     hint: { kind: "pdf", pageIndex: PAGE_INDEX },
   }),
+  quality: "read",
   snippet: "…this means that the random seed should be recorded",
   ranges: [[21, 32]],
   unlisted: 0,

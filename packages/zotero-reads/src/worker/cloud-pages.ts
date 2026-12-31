@@ -80,11 +80,11 @@ export function cloudPagePort(
               key === unit.key && pageIndex === unit.pageIndex,
           );
           if (page === undefined) return NO_PAGE_MARKS;
-          const { pageLabel, snippet, ranges, anchor } = page;
+          const { pageLabel, snippet, ranges, anchor, quality } = page;
           return {
             pageLabel,
             fields: [],
-            excerpt: { snippet, ranges, anchor },
+            excerpt: { snippet, ranges, anchor, ...(quality && { quality }) },
           };
         }),
       ),
