@@ -50,7 +50,6 @@ export function createTextDraftArea(
   return area;
 }
 
-/** Where a draft stands: its corner in percent of the page, and its box and font in PDF points with the scale to pixels. */
 export function textDraftBox(
   page: PageGeometry,
   {
@@ -61,8 +60,8 @@ export function textDraftBox(
   const unit = pageUnitSize(page);
   const corner = unitPointOf(page, [left, top]);
   return {
-    left: (corner.x / unit.width) * 100,
-    top: (corner.y / unit.height) * 100,
+    leftPercent: (corner.x / unit.width) * 100,
+    topPercent: (corner.y / unit.height) * 100,
     width: right - left,
     height: top - bottom,
     fontSize,
@@ -85,8 +84,8 @@ export function placeTextDraft(
 ): void {
   const box = textDraftBox(page, draft);
   area.setCssProps({
-    "--zt-text-draft-left": `${box.left}%`,
-    "--zt-text-draft-top": `${box.top}%`,
+    "--zt-text-draft-left": `${box.leftPercent}%`,
+    "--zt-text-draft-top": `${box.topPercent}%`,
     "--zt-text-draft-width": `${box.width}px`,
     "--zt-text-draft-height": `${box.height}px`,
     "--zt-text-draft-angle": `${box.angle}deg`,

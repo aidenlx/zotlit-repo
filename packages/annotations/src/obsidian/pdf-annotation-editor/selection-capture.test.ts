@@ -12,8 +12,15 @@ const SCALE = 1.5;
 const PAGE_HEIGHT = 792;
 const PAGE_WIDTH = 612;
 const UPRIGHT = [SCALE, 0, 0, -SCALE, 0, PAGE_HEIGHT * SCALE];
-/** A page whose box starts at 24, 36. */
-const QUARTER_TURN = [0, SCALE, SCALE, 0, -36 * SCALE, -24 * SCALE];
+const TURNED_ORIGIN = { x: 24, y: 36 };
+const QUARTER_TURN = [
+  0,
+  SCALE,
+  SCALE,
+  0,
+  -TURNED_ORIGIN.y * SCALE,
+  -TURNED_ORIGIN.x * SCALE,
+];
 const PAGE: ClientBox = {
   left: 20,
   top: 0,

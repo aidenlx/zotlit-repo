@@ -3,7 +3,7 @@ import { EditorState } from "@codemirror/state";
 import { expect, it } from "vitest";
 
 import { savesOnLeave } from "./editor-sheet.ts";
-import { replaceText } from "./field-editor.ts";
+import { externalTextChange } from "./field-editor.ts";
 
 import { stateEditor } from "#__fixtures__/annot-view/editor.ts";
 
@@ -20,7 +20,7 @@ it("keeps the place of the selection when the text changes from outside, up to i
     extensions: [history()],
   });
 
-  editor.dispatch(replaceText(editor.state, "1 2 one")!);
+  editor.dispatch(externalTextChange(editor.state, "1 2 one")!);
 
   const { anchor, head } = editor.state.selection.main;
   expect({ anchor, head }).toEqual({ anchor: 5, head: 7 });
@@ -29,5 +29,5 @@ it("keeps the place of the selection when the text changes from outside, up to i
 
 it("changes nothing for the text that the editor holds", () => {
   const state = EditorState.create({ doc: "one two" });
-  expect(replaceText(state, "one two")).toBeNull();
+  expect(externalTextChange(state, "one two")).toBeNull();
 });

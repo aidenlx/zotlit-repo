@@ -21,12 +21,12 @@ export function mountCardHistoryKeys(
 ): Disposable {
   return registerKeymap(scope, null, null, (event) => {
     if (!isOnCards(event.target)) return;
-    const answer = historyStepOf(event, {
+    const verb = historyStepOf(event, {
       inText: inTextEntry(event.target),
       isMacOS: platform.isMacOS,
     });
-    if (!answer) return;
-    if (answer.step) step(answer.step);
+    if (!verb) return;
+    if (verb !== "held") step(verb);
     return false;
   });
 }

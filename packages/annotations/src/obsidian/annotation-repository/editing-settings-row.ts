@@ -97,7 +97,6 @@ export interface EditingRowView {
   readonly show: (model: EditingRowModel) => void;
 }
 
-/** Follows the capability and the remembered key for as long as the row shows. */
 export const followEditing = Effect.fn("followEditing")(function* ({
   buttons,
   run,

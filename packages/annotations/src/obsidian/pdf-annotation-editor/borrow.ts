@@ -12,7 +12,6 @@ import {
 import type { ReaderDocument } from "@zotlit/reader-api";
 import type { OperatingSystem } from "@zotlit/shared/platform";
 
-/** The open reader of a file. The system says if letter case tells two paths apart. */
 export function readerAt<R extends { readonly absolutePath: string | null }>(
   readers: readonly R[],
   absolutePath: string,

@@ -8,7 +8,6 @@ import {
 
 export type PopupVariantKind = "selected" | "create";
 
-/** What of the state wants a popup now. */
 export function popupVariantOf({
   floating,
 }: ReaderSurfaceState): PopupVariantKind | null {
@@ -20,7 +19,6 @@ export function popupVariantOf({
   return floating.quiet || adjusts ? null : "selected";
 }
 
-/** Another tab covers the PDF: a change waits, and the popup draws it once the PDF is back. */
 export function planCover(
   waits: boolean,
   { covered, refresh }: { covered: boolean; refresh: boolean },
@@ -34,11 +32,10 @@ export function planCover(
 export type PopupPlan =
   | { readonly kind: "none" }
   | { readonly kind: "open"; readonly anchor: PopupAnchor }
-  /** Without an anchor the open popup docks at the lower edge. */
   | {
       readonly kind: "keep";
       readonly refresh: boolean;
-      readonly anchor: PopupAnchor | null;
+      readonly anchor: PopupAnchor | "lower-edge";
     }
   | { readonly kind: "hide" };
 
@@ -64,11 +61,10 @@ export function planPopup(
   const { floating } = state;
   const adjusting = floating.kind === "create" && floating.step === "adjusting";
   return keyboardOpen && !adjusting && holdsField(state)
-    ? { kind: "keep", refresh, anchor: null }
+    ? { kind: "keep", refresh, anchor: "lower-edge" }
     : { kind: "hide" };
 }
 
-/** The identity of the content: another one starts with empty fields. */
 export function popupContentKey(state: ReaderSurfaceState): string {
   const { kind, markId } = selectFloatingHead(state);
   const { floating } = state;
@@ -81,10 +77,6 @@ function openField(state: ReaderSurfaceState): string | null {
   return `${tagging ? "tags" : "comment"} of ${kind} ${markId}`;
 }
 
-/**
- * Whether the pages scroll to the text of the open field: one time for each
- * field, once the pages end above the keyboard.
- */
 export function planFieldScroll(
   state: ReaderSurfaceState,
   {

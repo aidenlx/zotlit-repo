@@ -105,7 +105,7 @@ it("draws a change that came while another tab covered the PDF once, when the PD
 });
 
 it("keeps an open field while the keyboard of a phone covers its mark, and hides it once the keyboard closes", () => {
-  const docked = { kind: "keep", refresh: false, anchor: null };
+  const docked = { kind: "keep", refresh: false, anchor: "lower-edge" };
   const covered = { ...OPEN, keyboardOpen: true };
   for (const state of [
     after(selectMark("WORD2222"), setCommenting(true)),

@@ -272,7 +272,6 @@ function boxOf(rect: DOMRect): ClientBox {
   return { left, top, right, bottom };
 }
 
-/** Client boxes as rectangles of the page, cut at its edges. */
 export function pdfRectsOf(
   box: ClientBox,
   transform: readonly number[],

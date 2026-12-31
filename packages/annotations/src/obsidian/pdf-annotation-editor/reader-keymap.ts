@@ -55,14 +55,13 @@ export function historyVerbOf(
   return chord?.verb ?? null;
 }
 
-/** What a history key does. `null` leaves the key to what has the focus. */
 export function historyStepOf(
   event: HistoryKeystroke & Pick<KeyboardEvent, "repeat">,
   { inText, isMacOS }: { inText: boolean; isMacOS: boolean },
-): { step: HistoryVerb | null } | null {
+): HistoryVerb | "held" | null {
   if (inText) return null;
   const verb = historyVerbOf(event, isMacOS);
-  return verb && { step: event.repeat ? null : verb };
+  return verb && event.repeat ? "held" : verb;
 }
 
 export interface ReaderKeymapVerbs {
@@ -88,12 +87,12 @@ export function mountReaderKeymap(
   });
   for (const { modifiers, key } of historyChords(platform.isMacOS)) {
     scope.register([...modifiers], key, (event) => {
-      const answer = historyStepOf(event, {
+      const step = historyStepOf(event, {
         inText: inTextEntry(event.target),
         isMacOS: platform.isMacOS,
       });
-      if (!answer) return;
-      if (answer.step) verbs[answer.step]();
+      if (!step) return;
+      if (step !== "held") verbs[step]();
       return false;
     });
   }

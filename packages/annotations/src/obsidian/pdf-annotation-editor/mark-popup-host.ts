@@ -188,8 +188,8 @@ export class MarkPopupHost implements Disposable {
       );
     if (plan.kind === "keep") {
       if (plan.refresh) this.#popup?.refresh();
-      if (plan.anchor) this.#popup?.retarget(plan.anchor);
-      else this.#popup?.dockAtBottom();
+      if (plan.anchor === "lower-edge") this.#popup?.dockAtBottom();
+      else this.#popup?.retarget(plan.anchor);
       return;
     }
     if (plan.kind !== "open") {

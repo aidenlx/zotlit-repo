@@ -176,7 +176,7 @@ export function createFieldEditor(opts: FieldEditorOptions): FieldEditor {
   return {
     view,
     setText(text) {
-      const change = replaceText(view.state, text);
+      const change = externalTextChange(view.state, text);
       if (change) view.dispatch(change);
     },
     setReadOnly(value) {
@@ -192,8 +192,7 @@ export function createFieldEditor(opts: FieldEditorOptions): FieldEditor {
   };
 }
 
-/** A change of the text from outside: it is no edit of the user, and the selection keeps its place. */
-export function replaceText(
+export function externalTextChange(
   { doc, selection: { main } }: EditorState,
   text: string,
 ): TransactionSpec | null {
