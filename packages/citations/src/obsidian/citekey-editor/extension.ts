@@ -183,6 +183,20 @@ const multiline = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+const pendingScans = new WeakMap<EditorView, Promise<void>>();
+
+export function citekeyAtCursor(
+  view: EditorView,
+): string | null | Promise<string | null> {
+  const read = () => citekeyAtPos(view.state, view.state.selection.main.head);
+  const known = read();
+  if (known !== null) return known;
+  const { doc, selection } = view.state;
+  const mayHoldKey = doc.lineAt(selection.main.head).text.includes("@");
+  const scan = pendingScans.get(view);
+  return scan && mayHoldKey ? scan.then(read) : null;
+}
+
 export function citekeyEditorExtension(
   handlers: CitekeyEditorHandlers,
 ): Extension {
@@ -199,34 +213,32 @@ export function citekeyEditorExtension(
       #generation = 0;
       #multilineRevision = 0;
       #request(view: EditorView) {
-        if (this.#changes) {
-          this.#waiting = true;
-          return;
-        }
-        const { doc } = view.state;
-        const text = doc.toString();
-        this.#changes = ChangeSet.empty(doc.length);
-        void handlers
-          .parse(
-            text,
-            ++this.#generation,
-            view.state.field(editorInfoField, false)?.file ?? null,
-          )
-          .then((groups) => {
-            if (this.#closed || !this.#changes) return;
+        if (this.#changes) this.#waiting = true;
+        else pendingScans.set(view, this.#scan(view));
+      }
+      async #scan(view: EditorView) {
+        try {
+          do {
+            this.#waiting = false;
+            const { doc } = view.state;
+            const text = doc.toString();
+            this.#changes = ChangeSet.empty(doc.length);
+            const groups = await handlers.parse(
+              text,
+              ++this.#generation,
+              view.state.field(editorInfoField, false)?.file ?? null,
+            );
+            if (this.#closed) return;
             const mapped = mapGroups(
               citationRanges(text, groups),
               this.#changes,
             );
             view.dispatch({ effects: scanned.of(mapped) });
-          })
-          .finally(() => {
-            this.#changes = null;
-            if (!this.#closed && this.#waiting) {
-              this.#waiting = false;
-              this.#request(view);
-            }
-          });
+          } while (this.#waiting);
+        } finally {
+          this.#changes = null;
+          if (!this.#closed) pendingScans.delete(view);
+        }
       }
       constructor(view: EditorView) {
         this.#lookup = new EditorLookup(handlers.observeLookup, () => {

@@ -1,7 +1,11 @@
+// @vitest-environment happy-dom
 import type { CitationLookupState } from "#obsidian/citation-index/lookup-service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
+import type { Extension } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Layer, Scope, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import type { HoverLinkSource } from "obsidian";
 import { describe, expect } from "vitest";
 
@@ -10,10 +14,12 @@ import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
+import { lookupAnswerFor } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
 import { layerCitekeyEditorExtension } from "./register.ts";
 import { CitekeyEditor } from "./service.ts";
 
+import { lookupObservation } from "#__fixtures__/citation-index/citation-lookup.ts";
 import { settingsFeed } from "#__fixtures__/settings.ts";
 import { AnnotationPopover } from "#obsidian/annotation-popover/service.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
@@ -48,13 +54,20 @@ const openExtension = Effect.fnUntraced(function* (
       Layer.provide(
         Layer.mergeAll(
           host.layer,
-          Layer.mock(CitationParse, {}),
+          Layer.mock(CitationParse, { parse: () => Effect.never }),
           Layer.mock(CitationIndex, {}),
           layerWorkspaceFrom(workspace),
           settings.layer,
           Layer.mock(CitekeyEditor, {}),
           Layer.mock(CitationText, { events: text.stream }),
           Layer.mock(CitationLookup, {
+            observe: (changed) =>
+              Effect.sync(() =>
+                lookupObservation(
+                  ({ citekeys = [] }) => lookupAnswerFor(citekeys, {}, "test"),
+                  changed,
+                ),
+              ),
             changes: lookup.stream,
             invalidated: lookup.stream.pipe(Stream.map(() => undefined)),
           }),
@@ -121,6 +134,34 @@ describe("CitekeyEditor extension settings lifecycle", () => {
 
         h.settings.update({ "citation.pandoc-citations": false });
         expect(h.registered()).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "leaves no unhandled rejection when the plugin unloads during a scan",
+    () =>
+      Effect.gen(function* () {
+        const rejections: unknown[] = [];
+        const record = (reason: unknown) => rejections.push(reason);
+        yield* Effect.acquireRelease(
+          Effect.sync(() => process.on("unhandledRejection", record)),
+          () => Effect.sync(() => process.off("unhandledRejection", record)),
+        );
+        const h = yield* openExtension();
+        yield* Effect.acquireRelease(
+          Effect.sync(
+            () =>
+              new EditorView({
+                doc: "[@doe2024]",
+                extensions: h.registered() as Extension[],
+              }),
+          ),
+          (view) => Effect.sync(() => view.destroy()),
+        );
+
+        yield* h.unload;
+        yield* TestClock.withLive(Effect.sleep("1 millis"));
+        expect(rejections).toEqual([]);
       }),
   );
 });
