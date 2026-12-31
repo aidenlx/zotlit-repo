@@ -1,4 +1,11 @@
-import type { App, ExtendedHotkey, TFile, View } from "obsidian";
+import type {
+  App,
+  ExtendedHotkey,
+  TFile,
+  View,
+  WorkspaceLeaf,
+  WorkspaceParent,
+} from "obsidian";
 
 export interface RenameListener {
   fn: (file: TFile, oldPath: string) => unknown;
@@ -93,6 +100,12 @@ export type PageApp = Omit<App, "loadLocalStorage"> & {
       value: boolean,
     ): void;
   };
+};
+
+export type TabGroup = WorkspaceParent & {
+  removeChild(leaf: WorkspaceLeaf): void;
+  insertChild(index: number, leaf: WorkspaceLeaf): void;
+  selectTab(leaf: WorkspaceLeaf): void;
 };
 
 export interface EmptyView extends View {

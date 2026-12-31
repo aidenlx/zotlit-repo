@@ -10,6 +10,7 @@ import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
+import type { TabGroup } from "./page-host.ts";
 import type {
   FileExplorerView,
   PagePdfReaderView,
@@ -100,6 +101,12 @@ const PAST_THE_PAGE = {
   subpath: "#page=5&selection=9999,0,9999,4",
   pageIndex: 4,
 };
+const near = (shown: { pageIndex: number; x: number; y: number }) => ({
+  pageIndex: shown.pageIndex,
+  x: expect.closeTo(shown.x, -1) as number,
+  y: expect.closeTo(shown.y, -1) as number,
+});
+
 const squeeze = (text: string) => text.replaceAll(/\s+/g, "");
 interface Registries {
   readonly viewRegistry: { typeByExtension: Record<string, string> };
@@ -1968,6 +1975,48 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
+    it("lands at the place of a link and at the top of a page on the first jump and on a later one, on a page turned the other way (E-11)", async () => {
+      const landed = await obRun(
+        vaultId,
+        async ({ app, page }, { path }) => {
+          const file = app.vault.getFileByPath(path)!;
+          const twice = async (
+            target: string | { pageIndex: number; top?: number },
+          ) => {
+            await using cleanup = new AsyncDisposableStack();
+            const view = await page.reader.openNew(cleanup, file, {
+              pane: "tab",
+              subpath: "#page=1",
+            });
+            const reader = await page.until("the reader", () => view.reader);
+            await reader.whenReady();
+            reader.set({ zoom: 1.5 });
+            const jump = async () => {
+              await reader.navigate({ pageIndex: 0 });
+              await reader.navigate(target);
+              await reader.settled();
+              return page.reader.pdfPointAtUpperEdge(reader);
+            };
+            return { first: await jump(), later: await jump() };
+          };
+          return {
+            place: await twice("#page=3&offset=300,400,0"),
+            top: await twice({ pageIndex: 2, top: 400 }),
+            page: await twice({ pageIndex: 2 }),
+          };
+        },
+        { path: PDF_PATH },
+        { timeoutMs: 30_000 },
+      );
+      const [turnedPageLeft, turnedPageTop] = [588, 36];
+      const at = (y: number) => near({ pageIndex: 2, x: turnedPageLeft, y });
+      expect(landed).toEqual({
+        place: { first: at(400), later: at(400) },
+        top: { first: at(400), later: at(400) },
+        page: { first: at(turnedPageTop), later: at(turnedPageTop) },
+      });
+    });
+
     it("restores the page, the scroll and the spread of a file, and goes back and forward (E-12)", async () => {
       const state = await obRun(
         vaultId,
@@ -2099,8 +2148,89 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
-    it("keeps the page and the place on it when a tab with pages of many sizes moves to a new window", async () => {
+    it("keeps the page and the place on it when a tab with pages of many sizes moves to a new window and back, and when its file changes", async () => {
+      // pdf.js knows the size of a page only when it draws it. At the right edge of these pages the page beside it is in view, so the reader settles with the size of both.
+      const targets = [
+        { pageIndex: 2, left: 88, top: 125 },
+        { pageIndex: 4, left: 548, top: 700 },
+      ];
       const places = await obRun(
+        vaultId,
+        async ({ app, page }, { path, targets }) => {
+          await using cleanup = new AsyncDisposableStack();
+          const file = app.vault.getFileByPath(path)!;
+          const view = await page.reader.openNew(cleanup, file, {
+            pane: "tab",
+          });
+          const { leaf } = view;
+          const home = leaf.parent as TabGroup;
+          // Obsidian removes a tab group with its last tab.
+          const stays = app.workspace.getLeaf("tab");
+          cleanup.defer(() => stays.detach());
+          app.workspace.setActiveLeaf(leaf, { focus: true });
+          const reader = await page.until("the reader", () => view.reader);
+          await reader.whenReady();
+          cleanup.defer(() => reader.set({ spread: "none" }));
+          reader.set({ zoom: 1.5, spread: "odd" });
+          const settled = async () => {
+            await reader.settled();
+            return page.reader.pdfPointAtUpperEdge(reader);
+          };
+          const after = async (act: () => void | Promise<void>) => {
+            await using step = new AsyncDisposableStack();
+            const ready = new Promise<void>((resolve) => {
+              step.defer(reader.on("ready", () => resolve()));
+            });
+            await act();
+            await ready;
+            return {
+              ...(await settled()),
+              inNewWindow: reader.root.win !== window,
+            };
+          };
+          const results = [];
+          for (const { pageIndex, left, top } of targets) {
+            // Obsidian puts a moved tab back at the offset of its last scroll event.
+            const scrolled = new Promise<void>((resolve) =>
+              reader.container.addEventListener("scroll", () => resolve(), {
+                once: true,
+              }),
+            );
+            await reader.navigate(
+              `#page=${pageIndex + 1}&offset=${left},${top},0`,
+            );
+            await scrolled;
+            results.push({
+              before: await settled(),
+              out: await after(() => {
+                app.workspace.moveLeafToPopout(leaf);
+              }),
+              back: await after(() => page.moveTab(leaf, home)),
+              reloaded: await after(async () =>
+                app.vault.modifyBinary(file, await app.vault.readBinary(file)),
+              ),
+            });
+          }
+          return results;
+        },
+        { path: PDF_PATH, targets },
+        { timeoutMs: 60_000 },
+      );
+      expect(places).toEqual(
+        targets.map(({ pageIndex, top }, index) => {
+          const kept = near({ pageIndex, x: places[index]!.before.x, y: top });
+          return {
+            before: kept,
+            out: { ...kept, inNewWindow: true },
+            back: { ...kept, inNewWindow: false },
+            reloaded: { ...kept, inNewWindow: false },
+          };
+        }),
+      );
+    });
+
+    it("keeps the page and the place on it when its pane is split down and right, and its tab moves to another pane and back", async () => {
+      const { before, ...after } = await obRun(
         vaultId,
         async ({ app, page }, { path }) => {
           await using cleanup = new AsyncDisposableStack();
@@ -2109,50 +2239,61 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             app.vault.getFileByPath(path)!,
             { pane: "tab" },
           );
+          const { leaf } = view;
+          const home = leaf.parent as TabGroup;
+          // Obsidian removes a tab group with its last tab.
+          const stays = app.workspace.getLeaf("tab");
+          cleanup.defer(() => stays.detach());
+          app.workspace.setActiveLeaf(leaf, { focus: true });
           const reader = await page.until("the reader", () => view.reader);
           await reader.whenReady();
           reader.set({ zoom: 1.5 });
-          await reader.navigate({ pageIndex: 1 });
+          await reader.navigate({ pageIndex: 2, top: 400 });
           await reader.settled();
-          const scrolled = new Promise<void>((resolve) =>
-            reader.container.addEventListener("scroll", () => resolve(), {
-              once: true,
-            }),
-          );
-          reader.container.scrollTop += 300;
-          await scrolled;
-          const shown = () => {
-            const { pageIndex, place } = reader.position()!;
-            return { pageIndex, place: place! };
+          const laidOut = () =>
+            new Promise<void>((resolve) => {
+              const observer = new ResizeObserver(() => {
+                observer.disconnect();
+                resolve();
+              });
+              observer.observe(reader.container);
+            });
+          const after = async (act: () => void) => {
+            act();
+            await laidOut();
+            await reader.settled();
+            return page.reader.pdfPointAtUpperEdge(reader);
           };
-          const before = shown();
-          const ready = new Promise<void>((resolve) => {
-            cleanup.defer(reader.on("ready", () => resolve()));
-          });
-          app.workspace.moveLeafToPopout(view.leaf);
-          await ready;
-          await reader.settled();
+          const split = (direction: "horizontal" | "vertical") => () => {
+            app.workspace.setActiveLeaf(leaf, { focus: true });
+            app.commands.executeCommandById(`workspace:split-${direction}`);
+          };
+          const before = page.reader.pdfPointAtUpperEdge(reader);
+          const down = await after(split("horizontal"));
+          const right = await after(split("vertical"));
+          const other = await page.until("the reader of the split pane", () =>
+            page.reader.views().find((shown) => shown.leaf.parent !== home),
+          );
           return {
             before,
-            after: shown(),
-            moved: reader.root.win !== window,
+            down,
+            right,
+            otherPane: await after(() =>
+              page.moveTab(leaf, other.leaf.parent as TabGroup),
+            ),
+            back: await after(() => page.moveTab(leaf, home)),
           };
         },
         { path: PDF_PATH },
         { timeoutMs: 30_000 },
       );
-      const { left, top } = places.before.place;
-      expect(places).toMatchObject({
-        before: { pageIndex: 1, place: { pageIndex: 1 } },
-        after: {
-          pageIndex: 1,
-          place: {
-            pageIndex: 1,
-            left: expect.closeTo(left, 0) as number,
-            top: expect.closeTo(top, 0) as number,
-          },
-        },
-        moved: true,
+      const kept = near(before);
+      expect(before.pageIndex).toBe(2);
+      expect(after).toEqual({
+        down: kept,
+        right: kept,
+        otherPane: kept,
+        back: kept,
       });
     });
 

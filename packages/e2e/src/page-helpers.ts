@@ -6,7 +6,7 @@ import type { Effect as PluginEffect } from "@zotlit/plugin-kernel/effect.ts";
 import type { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import type { TemplateWorkbenchView } from "@zotlit/template-workbench/desktop/view/view.tsx";
 
-import type { PageApp } from "./page-host.ts";
+import type { PageApp, TabGroup } from "./page-host.ts";
 import type { createPageInput } from "./page-input.ts";
 import type {
   LinkMarkdownView,
@@ -813,6 +813,11 @@ export function createPageHelpers(
   function activateMainWindow() {
     return activateWindow(app.workspace.rootSplit);
   }
+  function moveTab(leaf: WorkspaceLeaf, group: TabGroup) {
+    (leaf.parent as TabGroup).removeChild(leaf);
+    group.insertChild(-1, leaf);
+    group.selectTab(leaf);
+  }
   async function activateWindow(owner: WorkspaceContainer) {
     if (process.env.ZOTLIT_RUN_CONTAINER) {
       const win = owner.win as Window & typeof globalThis;
@@ -1289,6 +1294,7 @@ export function createPageHelpers(
     pageContainer,
     activateLeafWindow,
     activateMainWindow,
+    moveTab,
     showBehind,
     press,
     until,

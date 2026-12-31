@@ -7,7 +7,7 @@ import type {
 
 import { mountReader } from "#/core/index.ts";
 import { testHost } from "#test/host.ts";
-import { bytesSource, pagesPdf } from "#test/pdf.ts";
+import { buildPdf, bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
   addStyle,
   fixtureSource,
@@ -47,6 +47,7 @@ export interface ViewerReport {
     readonly settled: number;
     readonly zoomed: number;
   };
+  readonly posterPixels: number;
   readonly rendered: {
     readonly events: number;
     readonly allJoined: boolean;
@@ -214,6 +215,27 @@ async function rotated(engine: PdfEngine): Promise<ViewerReport["rotated"]> {
   );
   await within("rotated settled after zoom", reader.settled());
   return { settled, zoomed: reader.state.get().pageIndex };
+}
+
+/** pdf.js loads a page after it laid out the sheet of that page with the size of page 1. */
+async function posterPixels(engine: PdfEngine): Promise<number> {
+  using mounted = mountFixture(engine, {
+    source: bytesSource(
+      "poster.pdf",
+      buildPdf([
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 4000 5000] >>",
+      ]),
+    ),
+    subpath: "#page=2",
+  });
+  const { reader } = mounted;
+  const poster = await within("poster drawn", reader.whenRendered(1));
+  await within("poster settled", reader.settled());
+  const canvases = [...poster!.div.querySelectorAll("canvas")];
+  return Math.max(...canvases.map(({ width, height }) => width * height));
 }
 
 async function rendered(engine: PdfEngine): Promise<ViewerReport["rendered"]> {
@@ -636,6 +658,7 @@ export async function run(): Promise<ViewerReport> {
     textLayer: await textLayer(engine),
     layers: await layers(engine),
     rotated: await rotated(engine),
+    posterPixels: await posterPixels(engine),
     rendered: await rendered(engine),
     causes: await causes(engine),
     reload: await reload(engine),
