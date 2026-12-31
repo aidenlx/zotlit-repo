@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { middleOf, readAndroidScreen } from "@zotlit/scripts/android-screen";
 import { fillScreen, putBackWindows, sizeWindow, topLeft, withWindowsFound } from "@zotlit/scripts/ipad-window";
 import { QUERY_ALL_WINDOWS } from "@zotlit/scripts/obsidian-windows";
-import { refusal, sendToObsidian, unseenTouch } from "@zotlit/scripts/system-zones";
+import { moves, refusal, sendToObsidian, unseenTouch } from "@zotlit/scripts/system-zones";
 
 import { putBuild } from "./builds.mjs";
 import { adb, askIos, folderOfOpenVault, heldDevice, pageJson, putFiles, readSystemScreen, relaunch, sleep, vaultPath } from "./phone.mjs";
@@ -106,7 +106,7 @@ export async function connect(device) {
     const send = async () => {
       await evaluate("(" + watchTouches + ")(all, " + cornerOnScreen + ", " + !android + ")");
       await (android ? touchAndroid : touchIos)(now, fingers);
-      const report = await evaluate("(" + reportTouches + ")(" + fingers.length + ", " + TOUCH_SEEN_MS + ")", SYSTEM_SECONDS).catch((error) => ({ noAnswer: error.message }));
+      const report = await evaluate("(" + reportTouches + ")(" + [fingers.length, fingers.every(moves), TOUCH_SEEN_MS] + ")", SYSTEM_SECONDS).catch((error) => ({ noAnswer: error.message }));
       const problem = unseenTouch(fingers, report);
       if (problem) throw new Error("STOP: " + problem + ". Send nothing more, and find out what is on the screen");
     };
@@ -452,10 +452,10 @@ function watchTouches(all, cornerOf, ios) {
   }
 }
 
-async function reportTouches(sent, limit) {
+async function reportTouches(sent, allMove, limit) {
   if (!globalThis.zotlitTouches) return { pageLoadedAgain: true };
   const { touches, stop } = globalThis.zotlitTouches;
-  for (const end = performance.now() + limit; touches.fingersDown.length < sent && !touches.coasted && performance.now() < end; ) await new Promise((next) => setTimeout(next, 50));
+  for (const end = performance.now() + limit; touches.fingersDown.length < sent && !(allMove && touches.coasted) && performance.now() < end; ) await new Promise((next) => setTimeout(next, 50));
   stop.abort();
   delete globalThis.zotlitTouches;
   return touches;

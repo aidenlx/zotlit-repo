@@ -146,6 +146,9 @@ export function androidScreen(dump: string): SystemScreen {
 const contains = ([left, top, right, bottom]: Box, [, x, y]: Finger[number]) =>
   x >= left && x < right && y >= top && y < bottom;
 
+export const moves = ([first, ...rest]: Finger) =>
+  rest.some(([, x, y]) => x !== first![1] || y !== first![2]);
+
 export function refusal(
   { front, box, zones }: SystemScreen,
   fingers: readonly Finger[] = [],
@@ -154,12 +157,12 @@ export function refusal(
     return `Obsidian is not in front (in front: ${front})`;
   for (const finger of fingers) {
     const [first, last] = [finger[0]!, finger.at(-1)!];
-    const moves = finger.some(([, x, y]) => x !== first[1] || y !== first[2]);
     for (const at of [first, last]) {
       const place = `${Math.round(at[1])}, ${Math.round(at[2])}`;
       if (!contains(box, at)) return `${place} is outside the screen`;
       const zone = zones.find(
-        (each) => (moves || each.takesStillFinger) && contains(each.box, at),
+        (each) =>
+          (moves(finger) || each.takesStillFinger) && contains(each.box, at),
       );
       if (zone)
         return `${place} is in a zone of the system (${zone.name}: ${zone.box.map(Math.round).join(", ")})`;
@@ -185,7 +188,7 @@ const TOUCH_TOLERANCE = 8;
 export type TouchReport =
   | {
       fingersDown: readonly (readonly [x: number, y: number])[];
-      /** The page scrolled with no finger on it. iOS gives the page no event of a touch on such content. */
+      /** The page scrolled with no finger on it. iOS gives the page no event of a stroke on such content. */
       coasted: boolean;
     }
   | { pageLoadedAgain: true }
@@ -198,12 +201,14 @@ export function unseenTouch(
   if ("pageLoadedAgain" in report) return undefined;
   const places = (points: readonly (readonly number[])[]) =>
     points.map((point) => point.map(Math.round).join(", ")).join(" and ");
-  const sent = fingers.map(([first]) => [first![1], first![2]] as const);
-  const touch = `the touch at ${places(sent)}`;
+  const starts = (each: readonly Finger[]) =>
+    places(each.map(([first]) => first!.slice(1)));
+  const touch = `the touch at ${starts(fingers)}`;
   if ("noAnswer" in report)
     return `the page gave no answer after ${touch} (${report.noAnswer})`;
   const astray = [...report.fingersDown];
-  const unseen = sent.filter(([sentX, sentY]) => {
+  const unseen = fingers.filter(([first]) => {
+    const [, sentX, sentY] = first!;
     const index = astray.findIndex(
       ([x, y]) => Math.hypot(x - sentX, y - sentY) <= TOUCH_TOLERANCE,
     );
@@ -211,7 +216,8 @@ export function unseenTouch(
     return index === -1;
   });
   if (astray.length > 0) return `the page saw ${touch} at ${places(astray)}`;
-  return unseen.length > 0 && !report.coasted
-    ? `the page did not see the touch at ${places(unseen)}: it went to a native part or to another app`
+  const lost = report.coasted ? unseen.filter((each) => !moves(each)) : unseen;
+  return lost.length > 0
+    ? `the page did not see the touch at ${starts(lost)}: it went to a native part or to another app`
     : undefined;
 }

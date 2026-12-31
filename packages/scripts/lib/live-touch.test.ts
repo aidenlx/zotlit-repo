@@ -41,7 +41,7 @@ interface Job {
 
 async function fakeIphoneSe(
   visibility: "visible" | "hidden",
-  { fingersSeen = 2, offsetY = 0, scrolls = "" } = {},
+  { fingersSeen = 2, offsetY = 0, scrolls = "", lateMs = 0 } = {},
 ) {
   const stack = new AsyncDisposableStack();
   const dir = stack.use(mkdtempDisposableSync(join(tmpdir(), "zt-live-")));
@@ -91,7 +91,9 @@ async function fakeIphoneSe(
     }
     jobs.push(job);
     if (job.do === "touch")
-      for (const finger of job.fingers.slice(0, fingersSeen)) see(finger[0]!);
+      for (const finger of job.fingers.slice(0, fingersSeen))
+        if (lateMs > 0) setTimeout(() => see(finger[0]!), lateMs);
+        else see(finger[0]!);
     if (scrolls === "under a finger")
       view.dispatchEvent(
         Object.assign(new Event("touchstart"), { touches: [{}] }),
@@ -256,6 +258,25 @@ describe("live.mjs after a touch", () => {
         [408, 180, 200],
       ],
     );
+    expect(it.jobs).toHaveLength(1);
+  });
+
+  it("stops when the page did not see a still tap while content scrolls", async () => {
+    await using it = await fakeIphoneSe("visible", {
+      fingersSeen: 0,
+      scrolls: "after the finger",
+    });
+    await expect(it.phone.tap([180, 300])).rejects.toThrow(
+      "the page did not see the touch",
+    );
+  });
+
+  it("waits for a still tap that the page sees late while content scrolls", async () => {
+    await using it = await fakeIphoneSe("visible", {
+      scrolls: "after the finger",
+      lateMs: 200,
+    });
+    await it.phone.tap([180, 300]);
     expect(it.jobs).toHaveLength(1);
   });
 
