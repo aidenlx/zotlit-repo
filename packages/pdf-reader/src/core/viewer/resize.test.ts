@@ -8,7 +8,7 @@ import type { ResizeReport } from "./resize.browser-test.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "draws the pages that a larger reader shows, and fits the pages once at the edge of a scrollbar",
+  "draws the pages that a larger reader shows, shows the same place of an embed after it left its note and came back, and fits the pages once at the edge of a scrollbar",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "resize.browser-test.ts"),
@@ -24,6 +24,10 @@ it.skipIf(!testElectron)(
 
     const painted = { settled: "settled", painted: 4 };
     expect(report.grown).toEqual({ width: painted, fixed: painted });
+    for (const { pageIndex, movedPoints } of Object.values(report.returned)) {
+      expect(pageIndex).toBe(2);
+      expect(movedPoints).toBeLessThan(2);
+    }
     const still = { settled: "settled", changes: 0, sideways: 0 };
     expect(report.fitted).toMatchObject({
       width: still,
