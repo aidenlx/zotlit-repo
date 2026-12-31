@@ -22,6 +22,7 @@ const environmentDirective = regex(
 );
 
 const caseNames = new Set(["it", "test"]);
+const suiteNames = new Set(["describe", "suite"]);
 const caseModifiers = new Set([
   "concurrent",
   "each",
@@ -82,6 +83,8 @@ export function countTestUse(file: string, source: string): TestUse {
   const names = new Set(caseNames);
   const constants = new Map<string, Expression>();
   const inner = new Set<unknown>();
+  const repeats = [1];
+  const repeat = (rows: number) => repeats.push(repeats.at(-1)! * rows);
 
   function tableRows(table: CallExpression["arguments"][number] | undefined) {
     let at = table?.type === "Identifier" ? constants.get(table.name) : table;
@@ -93,14 +96,19 @@ export function countTestUse(file: string, source: string): TestUse {
     return at?.type === "ArrayExpression" ? at.elements.length : 1;
   }
 
-  function declaredCases(call: CallExpression): number {
-    if (caseReturningModifiers.has(memberName(call.callee) ?? "")) return 0;
+  function declaredRows(
+    call: CallExpression,
+    roots: ReadonlySet<string>,
+  ): number | undefined {
+    if (caseReturningModifiers.has(memberName(call.callee) ?? ""))
+      return undefined;
     let rows = 1;
     let at: Expression | Super = call.callee;
     for (;;) {
-      if (at.type === "Identifier") return names.has(at.name) ? rows : 0;
+      if (at.type === "Identifier")
+        return roots.has(at.name) ? rows : undefined;
       if (at.type === "MemberExpression") {
-        if (!caseModifiers.has(memberName(at) ?? "")) return 0;
+        if (!caseModifiers.has(memberName(at) ?? "")) return undefined;
         at = at.object;
       } else if (at.type === "CallExpression") {
         inner.add(at);
@@ -109,7 +117,7 @@ export function countTestUse(file: string, source: string): TestUse {
           rows = tableRows(at.arguments[0]);
         at = at.callee;
       } else if (at.type === "TaggedTemplateExpression") at = at.tag;
-      else return 0;
+      else return undefined;
     }
   }
 
@@ -121,8 +129,19 @@ export function countTestUse(file: string, source: string): TestUse {
     VariableDeclarator({ id, init }) {
       if (id.type === "Identifier" && init) constants.set(id.name, init);
     },
+    ForOfStatement({ right }) {
+      repeat(tableRows(right));
+    },
+    "ForOfStatement:exit"() {
+      repeats.pop();
+    },
+    "CallExpression:exit"() {
+      repeats.pop();
+    },
     CallExpression(call) {
-      if (!inner.has(call)) use.cases += declaredCases(call);
+      if (!inner.has(call))
+        use.cases += (declaredRows(call, names) ?? 0) * repeats.at(-1)!;
+      repeat(declaredRows(call, suiteNames) ?? 1);
       const { callee } = call;
       const name =
         callee.type === "Identifier" ? callee.name : memberName(callee);

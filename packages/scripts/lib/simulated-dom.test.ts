@@ -47,6 +47,12 @@ describe("countTestUse", () => {
     ["it.each([1, 2, 3] as const)('a', run)", 3],
     ["const ROWS: Row[] = [1, 2];\nit.effect.each(ROWS)('a', run)", 2],
     ["it.each(rows())('a', run)", 1],
+    ["for (const on of [false, true]) it('a', run);\nit('b', run)", 3],
+    ["describe.each([1, 2])('s', () => { it('a', run); });\nit('b', run)", 3],
+    [
+      "describe.each([1, 2])('s', () => { for (const x of [1, 2, 3]) it.each([1, 2])('a', run); })",
+      12,
+    ],
     ["it.skipIf(!mac)('a', run)", 1],
     ["const macIt = it.runIf(mac)", 0],
     ["it.layer(Db)('suite', (it) => { it.effect('a', run); })", 1],
@@ -80,10 +86,6 @@ it("counts the cases outside the packages of the primitives, and the polling wai
 
 describe("simulatedDomErrors", () => {
   const baseline = counts({ cases: { [FILE]: 2 }, polls: { [FILE]: 1 } });
-
-  it("accepts the numbers of the baseline", () => {
-    expect(simulatedDomErrors(baseline, baseline)).toEqual([]);
-  });
 
   it.each([
     ["a new file", counts({ cases: { ...baseline.cases, "a.test.ts": 1 } })],

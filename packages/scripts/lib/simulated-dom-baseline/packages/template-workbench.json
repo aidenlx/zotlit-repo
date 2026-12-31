@@ -10,7 +10,7 @@
     "packages/template-workbench/src/core/workbench-ui/native-completion.test.ts": 1,
     "packages/template-workbench/src/desktop/editor/actions.test.ts": 5,
     "packages/template-workbench/src/desktop/profile-settings/duplicate-profile.test.ts": 2,
-    "packages/template-workbench/src/desktop/profile-settings/profiles-page.test.ts": 10,
+    "packages/template-workbench/src/desktop/profile-settings/profiles-page.test.ts": 12,
     "packages/template-workbench/src/desktop/profile-settings/share-profile-modal.test.ts": 2,
     "packages/template-workbench/src/desktop/view/customize.test.ts": 3,
     "packages/template-workbench/src/desktop/view/open.test.ts": 1,
