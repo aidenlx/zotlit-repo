@@ -34,21 +34,25 @@ function elementsOf(note, recorded, copy) {
     )
       return null;
     // A widget does not hold the definition of its footnote.
-    const wanted = blocks(note).filter(
-      (block) => surface !== "live" || block !== "qnote",
-    );
+    const wanted =
+      surface === "editor"
+        ? []
+        : blocks(note).filter(
+            (block) => surface !== "live" || block !== "qnote",
+          );
     if (wanted.some((block) => !seen.flat().includes(block))) return null;
-    for (const [at, { html, text, parents, section }] of plain.entries()) {
+    for (const [at, element] of plain.entries()) {
+      const { html, text, parents, section, range } = element;
       const expected = labelled[at].text;
       if (!text.includes("@")) {
         if (/ZZ\d+ZZ/.test(expected)) return null;
         continue;
       }
-      const element = { html: stable(html), parents, section, expected };
-      const key = JSON.stringify(element);
+      const kept = { html: stable(html), parents, section, range, expected };
+      const key = JSON.stringify(kept);
       const known = merged.get(key);
       if (known) known.surfaces.push(surface);
-      else merged.set(key, { surfaces: [surface], ...element });
+      else merged.set(key, { surfaces: [surface], ...kept });
     }
   }
   return [...merged.values()];

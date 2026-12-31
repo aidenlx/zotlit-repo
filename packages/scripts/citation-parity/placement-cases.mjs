@@ -234,6 +234,53 @@ const tagKinds = {
   },
 };
 
+const widgetKinds = {
+  "html-span-citation": kinds["html-span-citation"],
+  "html-u-citation": moreKinds["html-u-citation"],
+  "html-mark-textual": moreKinds["html-mark-textual"],
+  "html-strong-citation": moreKinds["x-underline-strong-citation"],
+  "html-br-keys": {
+    text: `<u>@${P}<br>⟦@${W}⟧ says</u>`,
+    prefix: false,
+  },
+  "html-two": {
+    text: `<ins>⟦@${P}⟧ and ⟦[@${W}, p. 109]⟧</ins>`,
+    prefix: false,
+  },
+  "html-nested": {
+    text: `<mark>a <b>⟦@${P}⟧</b> and ⟦[see <i>also</i> @${W}, p. 109]⟧</mark>`,
+    prefix: false,
+  },
+  "html-entity": {
+    text: `<u>R&amp;D &lt; ⟦[@${P}, p.&nbsp;109]⟧</u>`,
+    prefix: false,
+  },
+  "html-comment-key": {
+    text: `<u>a <!-- @${W} --> ⟦@${P}⟧</u>`,
+    prefix: false,
+  },
+  "html-attribute-key": {
+    text: `<span title="@${W}">by ⟦@${P}⟧</span>`,
+    prefix: false,
+  },
+  "html-escape": { text: `<u>\\@${W} and ⟦@${P}⟧</u>`, prefix: false },
+  "html-code": { text: `<u>\`@${W}\` and ⟦@${P}⟧</u>`, prefix: false },
+  "html-mail": { text: `<u>me@example.org and ⟦@${P}⟧</u>`, prefix: false },
+  "html-url": {
+    text: `<u>https://ex.org/@${W} and ⟦@${P}⟧</u>`,
+    prefix: false,
+  },
+  "html-split": { text: `<u>by ⟦[see @${P},\np. 109]⟧ x</u>`, prefix: false },
+};
+
+const widgetNotes = {
+  "inline-html-keys": tagKinds["inline-html-keys"].text,
+  "html-div": `<div>by ⟦@${P}⟧ and ⟦[@${W}, p. 109]⟧</div>`,
+  "html-center": `  <center>⟦[@${W}, p. 109]⟧</center>`,
+  "html-details": `<details><summary>S ⟦@${P}⟧</summary>a ⟦[@${W}, p. 109]⟧</details>`,
+  "html-table": `<table>\n<tr><td>a ⟦[@${W}, p. 109]⟧</td>\n<td>b ⟦@${P}⟧</td></tr>\n</table>`,
+};
+
 const cite = (n) => `⟦[@${W}, p. ${n}]⟧`;
 
 const positions = {
@@ -326,6 +373,18 @@ export function placementCases() {
       "list-item": list,
     }),
     ...crossed(plainItem(knownKinds), moreContainers),
+    ...crossed(widgetKinds, {
+      "editor-paragraph": paragraph,
+      "editor-list-item": list,
+      "editor-blockquote": containers.blockquote,
+      "editor-heading": containers.heading,
+      "editor-footnote-definition": footnote,
+    }),
+    ...Object.entries(widgetNotes).map(([kind, text]) => ({
+      kind,
+      container: "editor-note",
+      ...strip(`Start.\n\n${text}\n\nLast line.\n`),
+    })),
     ...Object.entries(notes).map(([kind, text]) => ({
       kind,
       container: "note",

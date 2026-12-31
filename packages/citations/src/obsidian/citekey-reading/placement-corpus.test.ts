@@ -8,7 +8,28 @@ import type {
   MarkdownPostProcessorContext,
   MarkdownRenderChild,
 } from "obsidian";
-import { afterEach, describe, expect } from "vitest";
+import { afterEach, describe, expect, vi } from "vitest";
+
+vi.mock("@codemirror/language", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@codemirror/language")>();
+  // Obsidian adds this property to the package.
+  return { ...actual, tokenClassNodeProp: actual.foldNodeProp };
+});
+
+vi.mock("obsidian", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("obsidian")>();
+  const { StateField } = await import("@codemirror/state");
+  const field = <T>(value: T) =>
+    StateField.define({ create: () => value, update: (held) => held });
+  return {
+    ...actual,
+    editorInfoField: field({
+      file: { path: "note.md" },
+      app: { metadataCache: { getFirstLinkpathDest: () => null } },
+    }),
+    editorLivePreviewField: field(true),
+  };
+});
 
 import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
@@ -38,6 +59,7 @@ import {
 } from "#__fixtures__/citation-text.ts";
 import { OpenDocumentsStub } from "#__fixtures__/citation-text/open-documents.ts";
 import { readPlacementCorpus } from "#__fixtures__/placement/corpus.ts";
+import { editorWidget } from "#__fixtures__/placement/editor.ts";
 import {
   elementOf,
   labelled,
@@ -141,7 +163,9 @@ const openNote = Effect.fnUntraced(function* (
     ),
   );
   const text = fixture.runtime.runSync(CitationText);
-  yield* text.read(PATH).pipe(cannotFail("The labels need no formatting"));
+  const citations = (yield* text
+    .read(PATH)
+    .pipe(cannotFail("The labels need no formatting")))!;
 
   let process: MarkdownPostProcessor | undefined;
   const host = testPluginHost({
@@ -170,7 +194,7 @@ const openNote = Effect.fnUntraced(function* (
       ),
     ),
   );
-  return (el: HTMLElement, section: PlacementElement["section"]) =>
+  const place = (el: HTMLElement, section: PlacementElement["section"]) =>
     Effect.promise(async () => {
       await process!(
         el,
@@ -189,6 +213,7 @@ const openNote = Effect.fnUntraced(function* (
         ),
       );
     });
+  return { place, citations };
 });
 
 afterEach(() => {
@@ -211,15 +236,17 @@ describe.each(readPlacementCorpus().cases)(
         .filter(({ surfaces }) => !surfaces.includes("workbench"))
         .map((element) => ({
           ...element,
-          name: `${element.surfaces.join(" and ")}${element.section ? ` at line ${element.section[0] + 1}` : ""}`,
+          name: `${element.surfaces.join(" and ")}${element.section ? ` at line ${element.section[0] + 1}` : ""}${element.range ? ` at ${element.range[0]}` : ""}`,
         })),
-    )("$name", ({ html, parents, section, surfaces, expected }) =>
+    )("$name", ({ html, parents, section, range, surfaces, expected }) =>
       Effect.gen(function* () {
-        const place = yield* openNote(note, labels);
-        const el = elementOf(html, parents);
-        yield* place(el, section);
+        const opened = yield* openNote(note, labels);
+        const el = range
+          ? yield* editorWidget(note, { html, range }, opened.citations)
+          : elementOf(html, parents);
+        if (!range) yield* opened.place(el, section);
 
-        // Obsidian names no place in the note for a widget of Live Preview, so equal citations stand for each other there.
+        // Obsidian names no place in the note for a callout or table of Live Preview, so equal citations stand for each other there.
         const result = shown(
           el,
           expected,

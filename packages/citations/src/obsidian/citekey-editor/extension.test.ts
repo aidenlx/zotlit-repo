@@ -1,4 +1,5 @@
-import { EditorState } from "@codemirror/state";
+import type { Extension } from "@codemirror/state";
+import { EditorState, StateField } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +15,12 @@ const { editorMode, hoverLinks } = vi.hoisted(() => ({
   editorMode: { livePreview: false },
   hoverLinks: [] as [event: string, link: Record<string, unknown>][],
 }));
+
+vi.mock("@codemirror/language", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@codemirror/language")>();
+  // Obsidian adds this property to the package.
+  return { ...actual, tokenClassNodeProp: actual.foldNodeProp };
+});
 
 vi.mock("obsidian", async (importOriginal) => {
   const actual = await importOriginal<typeof import("obsidian")>();
@@ -72,6 +79,7 @@ import {
 } from "#__fixtures__/citation-index/citation-lookup.ts";
 import { occurrences, rendered } from "#__fixtures__/citation-text.ts";
 import { recordInlineRenders } from "#__fixtures__/citation-text/rendering.ts";
+import { HtmlWidget, completeSyntaxTree } from "#__fixtures__/html-widget.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { hoverPreferences } from "#obsidian/citekey-navigation/index.ts";
 
@@ -135,9 +143,23 @@ async function editorView(
   options: ConstructorParameters<typeof EditorView>[0],
 ) {
   const view = new EditorView(options);
-  vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
+  completeSyntaxTree(view);
   await lookupObservationsDelivered();
   return Object.assign(view, { [Symbol.dispose]: () => view.destroy() });
+}
+
+function htmlWidget(doc: string, html: string): Extension {
+  const from = doc.indexOf(html);
+  const widget = new HtmlWidget(html);
+  return StateField.define({
+    create: () =>
+      Decoration.set(
+        Decoration.replace({ widget }).range(from, from + html.length),
+      ),
+    // Obsidian shows the source of the element that the selection touches.
+    update: (set, tr) => (tr.selection ? Decoration.none : set.map(tr.changes)),
+    provide: (field) => EditorView.decorations.from(field),
+  });
 }
 
 const lineText = "See @doe2024 here.";
@@ -335,7 +357,8 @@ describe("citekeyEditorExtension citation widgets", () => {
 
   function viewWithCitationText(
     doc: string,
-    citationText: () => Held<DocumentCitations>,
+    citationText: () => Held<DocumentCitations> | null,
+    extension: Extension = [],
   ) {
     editorMode.livePreview = true;
     return editorView({
@@ -343,6 +366,7 @@ describe("citekeyEditorExtension citation widgets", () => {
       state: EditorState.create({
         doc,
         extensions: [
+          extension,
           editorInfoField,
           editorLivePreviewField,
           citekeyEditorExtension(
@@ -391,13 +415,13 @@ describe("citekeyEditorExtension citation widgets", () => {
       expect(view.dom.querySelector(`.${themeHook.citation}`)).not.toBeNull(),
     );
     view.dispatch({ effects: scanned.of([]) });
-    await Promise.resolve();
+    await lookupObservationsDelivered();
     expect(view.dom.querySelector(`.${themeHook.citation}`)).toBeNull();
     view.dispatch({
       effects: scanned.of(citationRanges(text, scanNote(text).citations)),
     });
     view.dispatch({});
-    await Promise.resolve();
+    await lookupObservationsDelivered();
     expect(view.dom.querySelector(`.${themeHook.citation}`)).not.toBeNull();
   });
   it("keeps the drawn citation while an edit lands away from it", async () => {
@@ -415,53 +439,70 @@ describe("citekeyEditorExtension citation widgets", () => {
     expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
   });
 
-  it("keeps the drawn citation only while a moved occurrence reads the same", async () => {
-    let held = heldRead({
-      formatted: new Map([
-        ["[@doe2024]", occurrences(rendered("Doe (2024)"), 3)],
-      ]),
-      entrySerials: false,
-      summaries: new Map([[DOE_KEY, "Doe (2024)"]]),
-      lookup: lookupForWorks(new Map([["doe2024", DOE_KEY]])),
-      literalWorks: new Map([["doe2024", DOE_KEY]]),
-    });
-    using view = await viewWithCitationText("Hi [@doe2024]", () => held);
+  it("keeps each drawn citation, also in an HTML element, only while a moved occurrence reads the same", async () => {
+    const doc = "Hi [@doe2024] <mark>[@doe2024]</mark>";
+    const starts = [doc.indexOf("[@"), doc.lastIndexOf("[@")];
+    const read = (text: string, moved = 0) =>
+      heldRead({
+        formatted: new Map([
+          [
+            "[@doe2024]",
+            starts.flatMap((start) =>
+              occurrences(rendered(text), start + moved),
+            ),
+          ],
+        ]),
+        entrySerials: false,
+        summaries: new Map([[DOE_KEY, text]]),
+        lookup: lookupForWorks(new Map([["doe2024", DOE_KEY]])),
+        literalWorks: new Map([["doe2024", DOE_KEY]]),
+      });
+    let held: Held<DocumentCitations> | null = read("Doe (2024)");
+    using view = await viewWithCitationText(
+      doc,
+      () => held,
+      htmlWidget(doc, "<mark>[@doe2024]</mark>"),
+    );
+    const citations = () => [
+      ...view.dom.querySelectorAll(`.${themeHook.citation}`),
+    ];
+    const redraw = async (next: typeof held) => {
+      held = next;
+      view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
+      await Promise.resolve();
+    };
     await Promise.resolve();
-    const drawn = view.dom.querySelector<HTMLElement>(
-      `.${themeHook.citation}`,
-    )!;
+    const drawn = citations();
+    expect(drawn).toHaveLength(2);
 
     view.dispatch({ changes: { from: 0, insert: "Before " } });
-    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
+    await Promise.resolve();
+    expect(citations().every((element, i) => element === drawn[i])).toBe(true);
 
-    held = heldRead({
-      formatted: new Map([
-        ["[@doe2024]", occurrences(rendered("Doe (2024)"), 10)],
-      ]),
-      entrySerials: false,
-      summaries: new Map([[DOE_KEY, "Doe (2024)"]]),
-      lookup: lookupForWorks(new Map([["doe2024", DOE_KEY]])),
-      literalWorks: new Map([["doe2024", DOE_KEY]]),
-    });
-    vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
-    view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
+    const moved = "Before ".length;
+    await redraw(read("Doe (2024)", moved));
 
-    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
-    drawn.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    expect(requests[0]?.shown?.at).toEqual({ kind: "offset", start: 10 });
+    expect(citations().every((element, i) => element === drawn[i])).toBe(true);
+    for (const element of drawn)
+      element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    expect(requests.map(({ shown }) => shown?.at)).toEqual(
+      starts.map((start) => ({ kind: "offset", start: start + moved })),
+    );
 
-    held = heldRead({
-      formatted: new Map([
-        ["[@doe2024]", occurrences(rendered("Roe (2025)"), 10)],
-      ]),
-      entrySerials: false,
-      summaries: new Map([[DOE_KEY, "Roe (2025)"]]),
-      lookup: lookupForWorks(new Map([["doe2024", DOE_KEY]])),
-      literalWorks: new Map([["doe2024", DOE_KEY]]),
-    });
-    view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
+    await redraw(read("Roe (2025)", moved));
 
-    expect(view.dom.querySelector(`.${themeHook.citation}`)).not.toBe(drawn);
+    expect(citations()).toHaveLength(2);
+    expect(citations().some((element) => drawn.includes(element))).toBe(false);
+
+    const element = view.state.doc.toString().indexOf("<mark>");
+    view.dispatch({ selection: { anchor: element } });
+    await Promise.resolve();
+
+    expect(citations()).toHaveLength(2);
+
+    await redraw(null);
+
+    expect(citations()).toEqual([]);
   });
 
   it("keeps the citation drawn over a bracket Obsidian hides when a new read redraws it", async () => {

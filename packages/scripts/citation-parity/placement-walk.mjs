@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 
 const ID = "placement-recorder";
 const FOLDER = `.obsidian/plugins/${ID}`;
@@ -45,7 +45,7 @@ async function evaluate(body) {
 }
 
 const decoded = (value) =>
-  `JSON.parse(Buffer.from("${Buffer.from(JSON.stringify(value)).toString("base64")}", "base64").toString())`;
+  `JSON.parse(window.require("zlib").gunzipSync(Buffer.from("${gzipSync(JSON.stringify(value)).toString("base64")}", "base64")).toString())`;
 
 export async function installRecorder() {
   const manifest = {
@@ -76,7 +76,7 @@ export async function installRecorder() {
 export const removeRecorder = () =>
   evaluate(`await ${PLUGIN}.stop(); await app.plugins.disablePlugin("${ID}");`);
 
-/** The recorded surfaces of each `[name, { note, widgets }]` pair. */
+/** The recorded surfaces of each `[name, { note, widgets, editorOnly }]` pair. */
 export async function recordNotes(notes) {
   const found = {};
   for (let from = 0; from < notes.length; from += 40) {
