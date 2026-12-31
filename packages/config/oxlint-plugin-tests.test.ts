@@ -9,6 +9,7 @@ import {
   noClassAssertion,
   noMarkupAssertion,
   noMountedViewTest,
+  noMutationObserver,
   noSourceText,
   noInternalMock,
   noTypedArgName,
@@ -770,6 +771,27 @@ tester.run("no-test-output", noTestOutput, {
     {
       code: "console.error(error)",
       errors: [{ messageId: "testOutput" }],
+    },
+  ],
+});
+
+tester.run("no-mutation-observer", noMutationObserver, {
+  valid: [
+    'const sample = "new MutationObserver(changed)"',
+    "new ResizeObserver(() => {})",
+  ],
+  invalid: [
+    {
+      code: "new MutationObserver(() => {})",
+      errors: [{ messageId: "mutationObserver" }],
+    },
+    {
+      code: "new window.MutationObserver(cb)",
+      errors: [{ messageId: "mutationObserver" }],
+    },
+    {
+      code: "new globalThis.MutationObserver(cb)",
+      errors: [{ messageId: "mutationObserver" }],
     },
   ],
 });
