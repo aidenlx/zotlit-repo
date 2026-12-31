@@ -75,7 +75,7 @@ export const noClassAssertion: Rule = {
     },
     messages: {
       ztClass:
-        "Assert the structure or the state of the element (role, state, data attribute), not its zt: classes; a person reviews the look with pnpm ui-diff (policies/ui-testing.md).",
+        "Assert the structure or the state of the element (role, state, data attribute), not its utility classes; a person reviews the look with pnpm ui-diff (policies/ui-testing.md).",
     },
     schema: [],
   },

@@ -17,6 +17,7 @@ import {
   resolveSource,
   subjectOf,
 } from "./oxlint-ast.ts";
+import { hostWritingOf } from "./oxlint-package-writing.ts";
 
 const TEST_FUNCTIONS = new Set(["it", "test"]);
 const EFFECT_TESTERS = new Set(["effect", "live", "layer", "prop"]);
@@ -800,11 +801,12 @@ export const noNoticeMock: Rule = {
       description: "Observe notices through the Notifier, not a module mock.",
     },
     messages: {
-      mock: "Move the module behind the Notifier and observe its notices with testNotifier() from @zotlit/obsidian-kit/__fixtures__/notifier.ts (policies/ui-seams.md).",
+      mock: "{{insteadOfNoticeMock}} (policies/ui-seams.md).",
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfNoticeMock } = hostWritingOf(context);
     return {
       CallExpression(node) {
         const source = node.arguments?.[0] as AstNode | undefined;
@@ -814,7 +816,11 @@ export const noNoticeMock: Rule = {
           source?.type === "Literal" &&
           NOTICE_MODULES.has(source.value as string)
         )
-          context.report({ node, messageId: "mock" });
+          context.report({
+            node,
+            messageId: "mock",
+            data: { insteadOfNoticeMock },
+          });
       },
     };
   },

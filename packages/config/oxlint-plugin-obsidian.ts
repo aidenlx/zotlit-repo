@@ -2,6 +2,8 @@ import obsidianmd from "eslint-plugin-obsidianmd";
 import { resolve } from "node:path";
 
 import type { Context, OxcNode, Rule as AstRule } from "./oxlint-ast.ts";
+import type { HostWriting } from "./oxlint-package-writing.ts";
+import { hostWritingOf } from "./oxlint-package-writing.ts";
 
 const typeAware = new Set([
   "no-plugin-as-component",
@@ -38,13 +40,79 @@ for (const [name, rule] of Object.entries(obsidianmd.rules)) {
 }
 rules["no-global-this"] = reportOnly(rules["no-global-this"]!);
 
-const restrictedGlobals: Record<string, string> = {
-  app: "Avoid using the global app object. Instead use the reference provided by your plugin instance.",
+/** Puts the advice of the package in place of the advice in an upstream message. The suggested edit stays where the record has its text, `edit`. */
+function advised(
+  name: string,
+  messages: Record<string, string>,
+  edit?: keyof HostWriting,
+): void {
+  const rule = rules[name]!;
+  rules[name] = {
+    ...rule,
+    meta: { ...rule.meta, messages },
+    create: (context) =>
+      rule.create(
+        new Proxy({} as typeof context, {
+          get: (_, key): unknown =>
+            key === "report"
+              ? (report: { data?: object; suggest?: { data?: object }[] }) => {
+                  const writing = hostWritingOf(context);
+                  context.report({
+                    ...report,
+                    data: { ...writing, ...report.data },
+                    suggest:
+                      edit && writing[edit]
+                        ? report.suggest?.map((each) => ({
+                            ...each,
+                            data: { ...writing, ...each.data },
+                          }))
+                        : undefined,
+                  } as never);
+                }
+              : Reflect.get(context, key, context),
+        }),
+      ),
+  };
+}
+advised("platform", {
+  avoidNavigator:
+    "Avoid using the navigator API to detect the operating system. {{insteadOfNavigator}}.",
+});
+advised("no-static-styles-assignment", {
+  avoidStyleAssignment:
+    "Avoid setting styles directly via `{{property}}`. Use CSS classes for better theming and maintainability. {{insteadOfStaticStyle}} if the CSS properties need to change dynamically.",
+});
+advised("hardcoded-config-path", {
+  configPath:
+    "Obsidian's configuration folder is not necessarily `.obsidian`, it can be configured by the user. {{insteadOfConfigFolder}}.",
+});
+advised(
+  "prefer-get-language",
+  {
+    localStorageLanguage:
+      "{{insteadOfDetectedLanguage}} instead of 'localStorage.getItem(\"language\")' to detect the user's language.",
+    i18nextDetector:
+      "{{insteadOfDetectedLanguage}} instead of 'i18next-browser-languagedetector' to detect the user's language.",
+    useGetLanguage: "{{languageEdit}}.",
+    useGetLanguageSince:
+      "{{languageEdit}} (needs Obsidian {{since}} or later).",
+  },
+  "languageEdit",
+);
+advised("prefer-abstract-input-suggest", {
+  preferAbstractInputSuggest:
+    "This appears to be a custom `TextInputSuggest` implementation. {{insteadOfTextInputSuggest}}.",
+});
+
+const restrictedGlobals = {
+  app: "Unexpected use of 'app'. Avoid using the global app object. {{insteadOfApp}}.",
   fetch:
-    "For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/device-grant/transport.ts`. It uses fetch with CORS. For other Obsidian requests, take `HttpClient` from the Layer graph, which each platform provides. In a Worker, use `layerPortHttpClient` from `@zotlit/plugin-kernel/worker/http-port.ts`. It sends them through the window.",
-  localStorage:
-    "Use DeviceStorage from @zotlit/obsidian-kit/obsidian-device-storage.ts in a service, or `App#saveLocalStorage` / `App#loadLocalStorage`; they keep the data of each vault apart, and the window's localStorage is shared by all vaults. For data that all vaults share, use allVaultsStorage of the same module with a key prefix.",
+    "Unexpected use of 'fetch'. For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/device-grant/transport.ts`. It uses fetch with CORS. For other Obsidian requests, take `HttpClient` from the Layer graph, which each platform provides. In a Worker, use `layerPortHttpClient` from `@zotlit/plugin-kernel/worker/http-port.ts`. It sends them through the window.",
+  localStorage: "Unexpected use of 'localStorage'. {{insteadOfLocalStorage}}.",
 };
+
+const isRestricted = (name: string): name is keyof typeof restrictedGlobals =>
+  Object.hasOwn(restrictedGlobals, name);
 
 const storageOwner = resolve(
   import.meta.dirname,
@@ -121,10 +189,11 @@ const noRestrictedGlobals: AstRule = {
         "Disallow the globals that the Obsidian guidelines restrict; only the owner module reads localStorage.",
     },
     schema: [],
-    messages: { restricted: "Unexpected use of '{{name}}'. {{message}}" },
+    messages: restrictedGlobals,
   },
   create: (context) => {
     const owner = resolve(context.filename) === storageOwner;
+    const { insteadOfApp, insteadOfLocalStorage } = hostWritingOf(context);
     const isWindow = (node: OxcNode): boolean => {
       const value = unwrapped(node);
       return (
@@ -136,23 +205,21 @@ const noRestrictedGlobals: AstRule = {
     const reportStorage = (node: OxcNode) =>
       context.report({
         node,
-        messageId: "restricted",
-        data: {
-          name: "localStorage",
-          message: restrictedGlobals["localStorage"],
-        },
+        messageId: "localStorage",
+        data: { insteadOfLocalStorage },
       });
     return {
       Identifier(node) {
-        const message = restrictedGlobals[node.name];
-        if (message === undefined || !isReference(node)) return;
+        if (!isRestricted(node.name) || !isReference(node)) return;
         if (owner && node.name === "localStorage") return;
         if (isDeclared(context.sourceCode.getScope(node), node.name)) return;
-        context.report({
-          node,
-          messageId: "restricted",
-          data: { name: node.name, message },
-        });
+        if (node.name === "localStorage") reportStorage(node);
+        else
+          context.report({
+            node,
+            messageId: node.name,
+            data: { insteadOfApp },
+          });
       },
       MemberExpression(node) {
         if (

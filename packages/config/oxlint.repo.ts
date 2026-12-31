@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSync, Visitor } from "oxc-parser";
+import type { OxlintOverride } from "oxlint";
 import { defineConfig } from "oxlint";
 
 import { resolveSource } from "./oxlint-ast.ts";
@@ -258,6 +259,15 @@ const repoLayer = defineConfig({
     },
   ],
 });
+
+/** Turns off the rules about what only a plugin holds, for code that cannot import it. */
+export function hostFreeCode(files: string[]): OxlintOverride {
+  return {
+    files,
+    jsPlugins: [jsPlugin("oxlint-plugin-owners.ts")],
+    rules: { "zotlit-owners/vault-file-bytes": "off" },
+  };
+}
 
 export default defineConfig({ extends: [baseConfig, repoLayer] });
 

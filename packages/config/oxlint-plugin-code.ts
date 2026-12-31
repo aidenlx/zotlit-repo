@@ -292,15 +292,12 @@ export const pluginTestImports = restrictImports(runtimeImports, {
   allow: testAllowances,
 });
 
-const platformProperty = (property: string) => ({
-  property,
-  message: platformFix,
-});
-
 /** `obsidianmd/platform` reports `navigator.userAgent`, but not `const { userAgent } = navigator`. */
-const platformProperties = ["userAgent", "userAgentData", "appVersion"].map(
-  platformProperty,
-);
+const platformProperties = (message: string) =>
+  ["userAgent", "userAgentData", "appVersion"].map((property) => ({
+    property,
+    message,
+  }));
 
 const capacitorProperty = {
   property: "Capacitor",
@@ -309,11 +306,6 @@ const capacitorProperty = {
 };
 
 const OBSIDIAN_GUIDELINE_RULES: DummyRuleMap = {
-  "no-restricted-properties": [
-    "error",
-    ...platformProperties,
-    capacitorProperty,
-  ],
   // zotlit-runtime/no-node-builtin checks Node imports by runtime zone.
   "obsidianmd/no-nodejs-modules": "off",
   "obsidianmd/rule-custom-message": [
@@ -368,7 +360,11 @@ const OBSIDIAN_GUIDELINE_RULES: DummyRuleMap = {
   "obsidianmd/sample-names": "error",
 };
 
-export function obsidianGuidelines(): OxlintOverride {
+export function obsidianGuidelines({
+  platformMessage = platformFix,
+}: {
+  platformMessage?: string;
+} = {}): OxlintOverride {
   return {
     files: ["src/**"],
     excludeFiles: [
@@ -379,7 +375,14 @@ export function obsidianGuidelines(): OxlintOverride {
       "src/**/__fixtures__.ts",
       "src/**/__mocks__/**",
     ],
-    rules: OBSIDIAN_GUIDELINE_RULES,
+    rules: {
+      ...OBSIDIAN_GUIDELINE_RULES,
+      "no-restricted-properties": [
+        "error",
+        ...platformProperties(platformMessage),
+        capacitorProperty,
+      ],
+    },
   };
 }
 
@@ -407,7 +410,12 @@ export function pluginCodeOverrides({
     obsidianGuidelines(),
     {
       files: ["src/mobile/**"],
-      rules: { "no-restricted-properties": ["error", ...platformProperties] },
+      rules: {
+        "no-restricted-properties": [
+          "error",
+          ...platformProperties(platformFix),
+        ],
+      },
     },
     ...effectPluginOverrides({ services }),
     {

@@ -5,8 +5,10 @@ import baseConfig, {
   jsPlugin,
   nodeAllowed,
   baseImports,
+  hostFreeCode,
+  hostFreeImports,
 } from "@zotlit/config/oxlint";
-import { readerWriting } from "@zotlit/config/oxlint-package-writing";
+import { readerSettings } from "@zotlit/config/oxlint-package-writing";
 import {
   noticePath,
   obsidianGuidelines,
@@ -35,6 +37,46 @@ const CORE_PACKAGES = [
   "@zotlit/config/regex",
 ];
 const otherPackages = zotlitPackagesExcept(CORE_PACKAGES);
+const obsidianBan = {
+  name: "obsidian",
+  message:
+    "The reader core runs outside Obsidian too. Reach the host through ReaderHost (src/core/host.ts), such as `report` for a failure, `menu`, `popover`, `sheet`, `icon` and `platform`, and put the import in an adapter such as src/obsidian/.",
+};
+const obsidianObjectRules = [
+  "obsidianmd/commands/no-command-in-command-id",
+  "obsidianmd/commands/no-command-in-command-name",
+  "obsidianmd/commands/no-default-hotkeys",
+  "obsidianmd/commands/no-plugin-id-in-command-id",
+  "obsidianmd/commands/no-plugin-name-in-command-name",
+  "obsidianmd/detach-leaves",
+  "obsidianmd/editor-drop-paste",
+  "obsidianmd/no-manifest-version",
+  "obsidianmd/no-sample-code",
+  "obsidianmd/no-save-data",
+  "obsidianmd/no-tfile-tfolder-cast",
+  "obsidianmd/prefer-file-manager-trash-file",
+  "obsidianmd/settings-tab/no-deprecated-display",
+  "obsidianmd/settings-tab/no-manual-html-headings",
+  "obsidianmd/settings-tab/no-problematic-settings-headings",
+  "obsidianmd/settings-tab/prefer-setting-definitions",
+  "obsidianmd/settings-tab/prefer-update-over-display",
+  "obsidianmd/settings-tab/require-display",
+  "obsidianmd/vault/iterate",
+  "zotlit-menu/anchor-to-control",
+  "zotlit-menu/item-look",
+  "zotlit-menu/raised-menu-sections",
+  "zotlit-menu/sync-construction",
+  "zotlit-private/guarded-member",
+  "zotlit-runtime/no-app-kind-branch",
+];
+const readerRegistryPath = {
+  ...registryProviderPath,
+  message:
+    "Give `registry` of makeReaderAtoms (src/core/state/atoms.ts) to RegistryContext.Provider, as src/core/chrome/root.tsx does: RegistryProvider makes its registry with React's scheduler, which picks setImmediate in Electron and can starve the renderer.",
+};
+const readerPlatform =
+  "The reader takes the platform from the plugin that registers it: read layer.platform (ReaderPlatform in src/obsidian/layer.ts), or ReaderHost.platform (src/core/host.ts) in the core.";
+const readerPlatformPath = { ...platformPath, message: readerPlatform };
 const readerState =
   "Reader state lives in effect/reactivity atoms (src/core/state/atoms.ts), and a synchronous state holder is a plain class, as Emitter, PageRegistry, Motion and FindSession are.";
 const stateStores = [
@@ -70,24 +112,17 @@ const stateStores = [
 ];
 // The reader's Obsidian code shows notices through BaseNotice and gets its atom registries from obsidian-kit, as plugin code does.
 const readerImports = restrictImports(baseImports, {
-  add: [
-    noticePath,
-    {
-      ...platformPath,
-      message:
-        "The reader takes the platform from the plugin that registers it: read layer.platform (ReaderPlatform in src/obsidian/layer.ts).",
-    },
-    registryProviderPath,
-  ],
+  add: [noticePath, readerPlatformPath, registryProviderPath],
 });
 const obsidianImports = restrictImports(readerImports, { add: stateStores });
-const coreImports = restrictImports(readerImports, {
-  add: [otherPackages, ...stateStores],
+const coreImports = restrictImports(hostFreeImports, {
+  allow: [noticePath, readerPlatformPath, registryProviderPath],
+  add: [obsidianBan, readerRegistryPath, otherPackages, ...stateStores],
 });
 
 export default defineConfig({
   extends: [baseConfig],
-  settings: { zotlit: readerWriting },
+  settings: readerSettings,
   jsPlugins: [
     jsPlugin("oxlint-plugin-obsidian.ts"),
     jsPlugin("oxlint-plugin-obsidian-css.ts"),
@@ -103,7 +138,7 @@ export default defineConfig({
     promiseBridge(["src/core/engine/engine.ts"]),
     // Build scripts, lint rules and test support run in Node.
     nodeAllowed(["build/**", "lint/**", "test/**"]),
-    obsidianGuidelines(),
+    obsidianGuidelines({ platformMessage: readerPlatform }),
     {
       // The reader core makes its one registry with its own scheduleBrowserTask (src/core/internal/scheduler.ts).
       files: ["src/core/state/atoms.ts"],
@@ -145,8 +180,15 @@ export default defineConfig({
       files: ["src/core/**/*.tsx"],
       rules: {
         "zotlit-css/no-obsidian-class": "error",
-        "zotlit-css/no-setting-in-react": "error",
       },
+    },
+    hostFreeCode(["src/core/**"]),
+    {
+      // The case of each of these rules needs a value or a type of obsidian, and the core can import neither.
+      files: ["src/core/**"],
+      rules: Object.fromEntries(
+        obsidianObjectRules.map((rule) => [rule, "off"]),
+      ),
     },
     {
       files: ["src/core/chrome/native/**"],

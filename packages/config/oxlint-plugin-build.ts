@@ -9,6 +9,8 @@ import postcss from "postcss";
 
 import { regex } from "@zotlit/config/regex";
 
+import { writingOf } from "./oxlint-package-writing.ts";
+
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
 type Member = Parameters<NonNullable<Visitor["MemberExpression"]>>[0];
@@ -255,13 +257,14 @@ export function appPathRule({ root }: { root: string }): Rule {
         module:
           "A package names no path inside apps/ ({{path}}): move the shared code down into a package, and let the host compose it.",
         stylesheet:
-          "This stylesheet names a path inside apps/ ({{path}}): reference the theme of @zotlit/obsidian-kit/theme.css, and let the host name its sources.",
+          "This stylesheet names a path inside apps/ ({{path}}): {{insteadOfAppStylesheet}}.",
       },
       schema: [],
     },
     create(context) {
       const filename = resolve(context.filename);
       if (!filename.startsWith(packages)) return {};
+      const { insteadOfAppStylesheet } = writingOf(context);
       const check = (node: unknown, specifier: unknown) => {
         if (typeof specifier !== "string" || !specifier.startsWith(".")) return;
         const target = resolve(dirname(filename), specifier.split("?")[0]!);
@@ -279,7 +282,7 @@ export function appPathRule({ root }: { root: string }): Rule {
             context.report({
               node: node as never,
               messageId: "stylesheet",
-              data: { path },
+              data: { path, insteadOfAppStylesheet },
             });
         }
       };

@@ -19,6 +19,7 @@
     "./oxlint-configs.ts",
     "./oxlint-env-reads.ts",
     "./oxlint-host-classes.ts",
+    "./oxlint-package-writing.ts",
     "./oxlint-plugin-boundaries.ts",
     "./oxlint-plugin-classes.ts",
     "./oxlint-plugin-comments.ts",

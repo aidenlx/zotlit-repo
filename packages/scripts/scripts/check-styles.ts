@@ -61,7 +61,7 @@ for (const file of tracked.filter((name) => stylesheet.test(name))) {
       const [workspace] = file.split("/src/");
       const config = await loadOxlintConfig(`${workspace}/oxlint.config.ts`);
       errors.push(
-        `${file}:${css.slice(0, index).split("\n").length} ${rawInsetMessage(name, writingOf(config))}`,
+        `${file}:${css.slice(0, index).split("\n").length} ${rawInsetMessage(name, writingOf({ ...config, filename: file }))}`,
       );
     }
   for (const { index, 1: list = "" } of css.matchAll(applied))

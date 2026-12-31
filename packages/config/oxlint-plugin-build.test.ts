@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
+import { headlessWriting, readerWriting } from "./oxlint-package-writing.ts";
 import {
   appPathRule,
   buildModules,
@@ -125,6 +126,18 @@ tester.run("no-app-path", appPathRule({ root: workspace }), {
       filename: packageFile,
       code: 'import "./host.css";',
       errors: [{ messageId: "stylesheet" }],
+    },
+    {
+      filename: packageFile,
+      code: 'import "./host.css";',
+      settings: { zotlit: readerWriting },
+      errors: [{ message: /own stylesheets \(src\/core\/styles\/\)/ }],
+    },
+    {
+      filename: packageFile,
+      code: 'import "./host.css";',
+      settings: { zotlit: headlessWriting },
+      errors: [{ message: /leave the stylesheet to the skin/ }],
     },
     {
       filename: packageFile,

@@ -18,6 +18,7 @@ import {
   isMemberOf,
   resolveSource,
 } from "./oxlint-ast.ts";
+import { writingOf } from "./oxlint-package-writing.ts";
 
 const EFFECT_GENERATOR_CALLEES = new Set(["gen", "fn", "fnUntraced"]);
 
@@ -392,13 +393,13 @@ export const noNanoevents: Rule = {
   },
 };
 
-const CAPABILITY_TAGS: Readonly<Record<string, string>> = {
-  vault: "Vault tag (@zotlit/obsidian-kit/obsidian-vault.ts)",
-  metadataCache:
-    "MetadataCache tag (@zotlit/obsidian-kit/obsidian-metadata-cache.ts)",
-  workspace: "Workspace tag (@zotlit/obsidian-kit/obsidian-workspace.ts)",
-  fileManager:
-    "FileManager tag (@zotlit/obsidian-kit/obsidian-file-manager.ts)",
+const CAPABILITY_TAGS: Readonly<
+  Record<string, { readonly tag: string; readonly file: string }>
+> = {
+  vault: { tag: "Vault", file: "obsidian-vault.ts" },
+  metadataCache: { tag: "MetadataCache", file: "obsidian-metadata-cache.ts" },
+  workspace: { tag: "Workspace", file: "obsidian-workspace.ts" },
+  fileManager: { tag: "FileManager", file: "obsidian-file-manager.ts" },
 };
 
 function isApp(node: AstNode | undefined): boolean {
@@ -430,7 +431,7 @@ export const obsidianCapabilities: Rule = {
     },
     messages: {
       capability:
-        "Read `app.{{name}}` through the {{tag}}; a file that imports Effect takes Obsidian from the capability tags.",
+        "Read `app.{{name}}` through the {{tag}} tag (@zotlit/obsidian-kit/{{file}}); a file that imports Effect takes Obsidian from the capability tags.",
       event:
         "Take `app.{{name}}` events from its capability tag's `changes` Stream (Vault, MetadataCache, Workspace); an event the tag does not expose enters through obsidianEvents from @zotlit/obsidian-kit/effect-obsidian-events.ts.",
       registerEvent:
@@ -455,12 +456,13 @@ export const obsidianCapabilities: Rule = {
       MemberExpression(node) {
         if (!effectNative) return;
         const name = appMember(node);
-        const tag = name === undefined ? undefined : CAPABILITY_TAGS[name];
-        if (!tag || isAppOn(node.parent)) return;
+        const capability =
+          name === undefined ? undefined : CAPABILITY_TAGS[name];
+        if (!capability || isAppOn(node.parent)) return;
         context.report({
           node: node,
           messageId: "capability",
-          data: { name: name!, tag },
+          data: { name: name!, ...capability },
         });
       },
       CallExpression(node) {
@@ -1830,11 +1832,18 @@ export const atomRegistryMake: Rule = {
         "Require makeViewRegistry or makeAtomRegistry to make an atom registry, in place of AtomRegistry.make, layer and layerOptions.",
     },
     messages: {
-      make: "Make the registry with `makeViewRegistry` (@zotlit/obsidian-kit/view-atoms.ts) for a view, or `makeAtomRegistry` (@zotlit/plugin-kernel/atom-registry.ts) for a registry with no services. Both schedule with `scheduleBrowserTask`, so Effect does not pick `setImmediate` and starve the renderer, and both give a zero idle TTL a 1 ms timeout resolution, so no node timeout is `NaN`.",
+      make: "{{insteadOfRegistryMake}}.",
     },
     schema: [],
   },
   create(context) {
+    const { insteadOfRegistryMake } = writingOf(context);
+    const report = (node: unknown) =>
+      context.report({
+        node: node as never,
+        messageId: "make",
+        data: { insteadOfRegistryMake },
+      });
     const isRegistryNamespace = (node: AstNode | null | undefined) => {
       const imported = importedFrom(context, node ?? undefined);
       return (
@@ -1857,7 +1866,7 @@ export const atomRegistryMake: Rule = {
             specifier.imported.type === "Identifier" &&
             REGISTRY_MAKERS.has(specifier.imported.name)
           )
-            context.report({ node: specifier, messageId: "make" });
+            report(specifier);
       },
       MemberExpression(node) {
         for (const name of REGISTRY_MAKERS)
@@ -1867,7 +1876,7 @@ export const atomRegistryMake: Rule = {
               name,
             })
           )
-            context.report({ node, messageId: "make" });
+            report(node);
       },
       VariableDeclarator(node) {
         const { id, init } = node as AstNode & {
@@ -1878,8 +1887,7 @@ export const atomRegistryMake: Rule = {
         };
         if (id?.type !== "ObjectPattern" || !isRegistryNamespace(init)) return;
         for (const property of id.properties ?? [])
-          if (REGISTRY_MAKERS.has(String(property.key?.name)))
-            context.report({ node: property as never, messageId: "make" });
+          if (REGISTRY_MAKERS.has(String(property.key?.name))) report(property);
       },
     };
   },
