@@ -1,6 +1,7 @@
 import type { ProbeData } from "#fixtures/reader-probe-plugin/main.ts";
 import type ReaderProbePlugin from "#fixtures/reader-probe-plugin/main.ts";
 import { join } from "node:path";
+import type { WorkspaceSidedock } from "obsidian";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
@@ -1754,13 +1755,16 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           pageIndex,
           { what: `page ${pageIndex + 1} of the PDF` },
         );
-      const stored = await obRun(vaultId, ({ app, page }) => {
-        const { workspace } = app;
-        const before = [workspace.leftSplit, workspace.rightSplit].map(
-          (split) => split.collapsed,
+      const stored = await obRun(vaultId, async ({ app, page }) => {
+        const { leftSplit, rightSplit } = app.workspace;
+        const sides = [leftSplit, rightSplit] as (WorkspaceSidedock & {
+          readonly containerEl: HTMLElement;
+        })[];
+        const before = sides.map((split) => split.collapsed);
+        for (const split of sides) split.collapse();
+        await page.until("the closed sidebars of Obsidian", () =>
+          sides.every(({ containerEl }) => containerEl.offsetWidth === 0),
         );
-        workspace.leftSplit.collapse();
-        workspace.rightSplit.collapse();
         const key = `${page.reader.viewType}:sidebar`;
         const sidebar = app.loadLocalStorage(key) as string | null;
         app.saveLocalStorage(key, null);
