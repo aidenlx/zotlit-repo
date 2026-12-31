@@ -9,12 +9,11 @@ body {
 }
 
 .menu.mod-sheet.zt-sheet {
-  /* The app shows above the sheet, until the keyboard of a phone on its side
-     leaves less than the header of the sheet and two rows. */
+  --zt-sheet-header-and-two-rows: calc(3 * var(--touch-size-m));
   --zt-sheet-above: clamp(
     0px,
-    100vh - var(--safe-area-inset-top) - var(--zotlit-keyboard-height) - 3 *
-      var(--touch-size-m),
+    100vh - var(--safe-area-inset-top) - var(--zotlit-keyboard-height) -
+      var(--zt-sheet-header-and-two-rows),
     var(--view-header-height)
   );
   --zt-sheet-full: calc(

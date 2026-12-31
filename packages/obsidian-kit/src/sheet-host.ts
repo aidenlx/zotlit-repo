@@ -63,7 +63,7 @@ export function hideNavbar(app: App): () => void {
   };
 }
 
-/** The window keeps its height under the keyboard, so the browser leaves a focused field behind it. The padding of `scroller` holds the room of the keyboard. */
+/** The keyboard of a phone does not resize the window, so the browser leaves a focused field behind it. `scroller` pads its end by the height of the keyboard, and that change of its content box starts the scroll. */
 export function keepFocusAboveKeyboard(scroller: HTMLElement): () => void {
   const size = observeResize(scroller, [scroller], () => {
     const { activeElement } = scroller.doc;
