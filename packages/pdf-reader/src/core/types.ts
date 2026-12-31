@@ -6,6 +6,7 @@ import type {
   Contribution,
   ContributionKind,
   ReaderContributions,
+  ToolsContribution,
 } from "#/core/extensions/contribution.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
@@ -178,6 +179,12 @@ export interface ReaderEvents {
   }) => void;
   subpath: (event: { readonly subpath: Subpath }) => void;
   "window-migrated": (event: { readonly window: Window }) => void;
+  "put-down-asked": (event: PutDownRequest) => void;
+}
+
+export interface PutDownRequest {
+  readonly extension: string | null;
+  readonly toolIds: readonly string[];
 }
 
 export interface SelectedPageText {
@@ -214,6 +221,11 @@ export interface PdfReader extends Disposable {
   whenRendered(pageIndex: number): Promise<ReaderPage | null>;
   navigate(target: NavigationTarget): Promise<NavigateOutcome>;
   offerOutline(outline: readonly OfferedOutlineItem[] | null): void;
+  contribute(
+    kind: "tools",
+    value: ReaderContributions["tools"],
+    options?: ContributeOptions,
+  ): ToolsContribution;
   contribute<K extends ContributionKind>(
     kind: K,
     value: ReaderContributions[K],

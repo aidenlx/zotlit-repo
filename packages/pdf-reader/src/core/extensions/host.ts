@@ -13,7 +13,7 @@ import type {
 } from "#/core/types.ts";
 
 import { DEFAULT_KINDS } from "#/core/extensions/contributions.ts";
-import { Fence } from "#/core/extensions/fence.ts";
+import { Fence, fencedObservable } from "#/core/extensions/fence.ts";
 
 interface Entry<H> {
   readonly extension: ReaderExtension<H>;
@@ -194,22 +194,10 @@ export class ExtensionHost<H> {
     const observed = <T>(
       name: "state" | "document" | "text-selection",
       source: Observable<T>,
-    ): Observable<T> => ({
-      get: () => source.get(),
-      subscribe: (listener) => {
-        const owner = entry();
-        if (!owner.fence.live) return () => {};
-        const off = source.subscribe((value, previous) => {
-          if (!owner.fence.live) return;
-          owner.fence.run(`subscribe:${name}`, () => listener(value, previous));
-        });
-        owner.offs.add(off);
-        return () => {
-          owner.offs.delete(off);
-          off();
-        };
-      },
-    });
+    ): Observable<T> =>
+      fencedObservable(source, `subscribe:${name}`, () =>
+        entry().fence.live ? entry() : null,
+      );
     const { textSelection } = reader;
     const ownedSelection: ReaderTextSelection | null = textSelection && {
       ...observed("text-selection", textSelection),
@@ -244,12 +232,7 @@ export class ExtensionHost<H> {
           pageOf(await reader.whenRendered(pageIndex)),
       },
       contribute: {
-        value: ((kind, value, options) =>
-          this.#options.contributions.by(entry().fence)(
-            kind,
-            value,
-            options,
-          )) satisfies PdfReader["contribute"],
+        get: () => this.#options.contributions.by(entry().fence),
       },
       slot: {
         value: (name: ReaderSlot) => this.#slot(entry(), reader, name),

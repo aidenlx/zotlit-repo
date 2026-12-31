@@ -1,10 +1,13 @@
 import type {
+  ContentFrame,
   ContentNode,
+  Contributed,
   ContributionKind,
+  DrawnContributions,
   ReaderAction,
   ReaderContributions,
 } from "#/core/extensions/contribution.ts";
-import type { PdfReader } from "#/core/index.ts";
+import type { Observable, PdfReader } from "#/core/index.ts";
 
 export const CONTRIBUTION_KINDS = [
   "tools",
@@ -13,6 +16,7 @@ export const CONTRIBUTION_KINDS = [
   "display-settings",
   "selection",
   "card",
+  "message",
   "sidebar-tab",
   "need",
   "search",
@@ -20,6 +24,36 @@ export const CONTRIBUTION_KINDS = [
 
 const TARGET = { pageIndex: 0, rects: [[10, 10, 90, 20]] } as const;
 const YELLOW = { value: "#ffd400", name: "Yellow" };
+
+export interface Cell<T> extends Observable<T> {
+  readonly listeners: ReadonlySet<unknown>;
+  set(value: T): void;
+}
+
+export function cell<T>(first: T): Cell<T> {
+  const listeners = new Set<Parameters<Observable<T>["subscribe"]>[0]>();
+  let value = first;
+  return {
+    listeners,
+    get: () => value,
+    set: (next) => {
+      const previous = value;
+      value = next;
+      for (const listener of listeners) listener(next, previous);
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+export const wideFrame = {
+  form: cell("wide"),
+  shown: cell(true),
+} as const satisfies ContentFrame;
 
 export function oneOfEach(
   called: (name: string) => void | Promise<void>,
@@ -40,9 +74,8 @@ export function oneOfEach(
         name: "Highlight",
         blocked: null,
         color: YELLOW.value,
-        pressed: true,
         options: node,
-        press: () => called("highlight"),
+        held: () => called("highlight"),
       },
     ],
     commands: [action("open")],
@@ -56,8 +89,13 @@ export function oneOfEach(
         colors: [YELLOW],
         recent: [],
         color: YELLOW,
-        made: null,
-        mark: () => called("mark"),
+        mark: async () => {
+          await called("mark");
+          return {
+            recolor: () => called("recolor"),
+            comment: () => called("comment on the mark"),
+          };
+        },
         comment: () => called("comment"),
       },
       actions: [
@@ -75,7 +113,13 @@ export function oneOfEach(
       name: "Mark",
       target: [TARGET],
       body: node,
-      closed: () => called("closed"),
+      closed: () => called("card closed"),
+    },
+    message: {
+      text: "Deleted",
+      action: { name: "Undo", run: () => called("undo deletion") },
+      target: [TARGET],
+      closed: () => called("message closed"),
     },
     "sidebar-tab": {
       id: "marks",
@@ -136,6 +180,15 @@ export function contributeEach(
     },
   };
 }
+
+export type ValueOf = <K extends ContributionKind>(
+  kind: K,
+) => DrawnContributions[K];
+
+export const valuesBy =
+  (contributed: Contributed, extension: string): ValueOf =>
+  (kind) =>
+    contributed[kind].find((offer) => offer.extension === extension)!.value;
 
 export function countsOf(
   reader: Pick<PdfReader, "contributed">,

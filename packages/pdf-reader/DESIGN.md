@@ -80,8 +80,8 @@ Escape and Back close things, the focus, the density and the safe areas.
 **An extension gives two kinds of things:**
 
 1. Data that the reader draws: tools, commands, view actions, display
-   settings, actions on a selection, a line that needs the user, and search
-   results.
+   settings, actions on a selection, a message, a line that needs the user, and
+   search results.
 2. Content nodes: the body of a card, of a sidebar tab or of a tool panel.
    The extension draws inside the node, and the reader frames it.
 
@@ -89,11 +89,12 @@ It gives each of them with `PdfReader.contribute`, and a view of the reader
 reads them from `contributedAtom`. These lifecycle rules apply to both:
 
 1. The reader creates the container in its own `ownerDocument`. The extension
-   fills it in `mount(container)`, which returns the function that unmounts
-   it. The reader calls that function before it removes the container.
+   fills it in `mount(container, frame)`, and the reader calls `unmount` before
+   it removes the container. `frame` tells the form of the reader and whether
+   the user can see the node, as values to follow.
 2. A contribution returns a handle that replaces its whole value and takes it
-   back. An answer that comes after a replace, after the end of the contribution
-   or after a change of document is dropped.
+   back. An answer that comes after the end of the contribution or after a
+   change of document is dropped, and rows of a search also after a replace.
 3. While a content node holds the focus, the shell neither moves nor remounts
    it. A change of form waits until the user ends the input.
 4. When the view moves to another window, the reader unmounts the content
@@ -105,10 +106,26 @@ reads them from `contributedAtom`. These lifecycle rules apply to both:
 7. When a callback of an extension throws, or returns a promise that rejects,
    the reader reports the error and removes what that extension added. The
    reader's own chrome stays.
+8. Before the reader closes or moves a content node, it calls the `save` that
+   `mount` returned and waits for it, so that a new mount shows the saved words.
+   It waits for one second at most: a write on the device takes milliseconds,
+   and after a second the user sees a card that does not close. The save goes on
+   without the node. When the reader itself closes, or the extension ends, there
+   is no time to wait: the save starts and the node goes. A view keeps the place
+   of the node in the page until `saveAndUnmount` resolves.
+9. The shell machine holds the one record of the tool in the hand. The reader
+   tells the tool with `held`, and the owner of the tool asks with `putDown`.
+10. A card closes the card before it. A message closes nothing: the registry
+    keeps it, and the shell shows it when nothing else is open.
+11. In one extension an id is unique for its kind, and a second one is refused
+    with an error to the caller. Contributions stand by their `order`, then by
+    the id of the extension, then in the order in which the extension added
+    them, so the order in which two plugins connect changes nothing.
 
 **Held by:** `src/obsidian/contract.test.ts` for the types of the contract, and
-`src/core/extensions/contributions.test.ts` for rules 1, 2, 4, 6 and 7. The
-shell will hold rules 3 and 5. It is planned with
+`src/core/extensions/contributions.test.ts` for rules 1, 2, 4, 6, 7, 8, 10 and
+11, and for the calls of rule 9. The shell will hold rules 3 and 5, the record
+of rule 9 and the wait of a message. It is planned with
 `feat(pdf-reader): replace the toolbar with a shell that the state machine draws`.
 Each pull request that adds a member to the contract extends the Contract
 probe.

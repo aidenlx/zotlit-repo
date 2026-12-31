@@ -1,18 +1,38 @@
-import type { ContentNode } from "#/core/extensions/contribution.ts";
-import type { Fence } from "#/core/extensions/fence.ts";
+import type {
+  ContentFrame,
+  ContentNode,
+  DrawnContent,
+  DrawnMount,
+  MountedContent,
+} from "#/core/extensions/contribution.ts";
+import type { Fence, ListenerOwner } from "#/core/extensions/fence.ts";
+import * as Predicate from "effect/Predicate";
 
-interface Mount {
-  readonly place: HTMLElement;
-  container: HTMLElement | null;
-  unmount: (() => void) | null;
+import { fencedObservable } from "#/core/extensions/fence.ts";
+import { settledWithin } from "#/core/internal/scheduler.ts";
+
+const SAVE_LIMIT = "1 second";
+
+interface Place {
+  readonly element: HTMLElement;
+  readonly frame: ContentFrame;
 }
 
-export class DrawnNode implements ContentNode {
+interface Mount extends ListenerOwner {
+  readonly place: Place;
+  readonly container: HTMLElement;
+  content: MountedContent | null;
+  saved: boolean;
+  leaving: Promise<void> | null;
+}
+
+export class DrawnNode implements DrawnContent {
   readonly #node: ContentNode;
   readonly #fence: Fence;
   readonly #name: string;
+  #wanted: Place | null = null;
   #mount: Mount | null = null;
-  #closed = false;
+  #ended = false;
 
   constructor(node: ContentNode, fence: Fence, name: string) {
     this.#node = node;
@@ -20,53 +40,106 @@ export class DrawnNode implements ContentNode {
     this.#name = name;
   }
 
-  mount(place: HTMLElement): () => void {
-    this.#leave();
-    if (this.#closed) return () => {};
-    const mount: Mount = { place, container: null, unmount: null };
-    this.#mount = mount;
-    this.#fill(mount);
-    return () => {
-      if (this.#mount === mount) this.#leave();
+  mount(element: HTMLElement, frame: ContentFrame): DrawnMount {
+    if (this.#ended) return { saveAndUnmount: () => Promise.resolve() };
+    const place: Place = { element, frame };
+    this.#wanted = place;
+    if (this.#mount) void this.#saveThenMove();
+    else this.#fill();
+    return {
+      saveAndUnmount: async () => {
+        if (this.#wanted === place) this.#wanted = null;
+        if (this.#mount?.place === place) await this.#saveThenMove();
+      },
     };
   }
 
   windowMigrated(): void {
+    void this.#saveThenMove();
+  }
+
+  finish(): Promise<void> | undefined {
+    this.#ended = true;
+    return this.#saveThenMove();
+  }
+
+  end({ save }: { readonly save: boolean }): void {
+    this.#ended = true;
     const mount = this.#mount;
     if (!mount) return;
-    this.#empty(mount);
-    // A field that the unmount removes loses its focus, and the extension can answer that with a dispose.
-    if (this.#mount === mount) this.#fill(mount);
+    if (save) void this.#save(mount);
+    this.#moveToWanted(mount);
   }
 
-  close(): void {
-    this.#closed = true;
-    this.#leave();
-  }
-
-  #leave(): void {
+  #saveThenMove(): Promise<void> | undefined {
     const mount = this.#mount;
-    this.#mount = null;
-    if (mount) this.#empty(mount);
+    if (!mount) return undefined;
+    if (mount.leaving) return mount.leaving;
+    const saving = this.#save(mount);
+    if (!saving) {
+      this.#moveToWanted(mount);
+      return undefined;
+    }
+    mount.leaving = saving.then(() => this.#moveToWanted(mount));
+    return mount.leaving;
   }
 
-  #fill(mount: Mount): void {
-    const container = mount.place.ownerDocument.createElement("div");
+  #save(mount: Mount): Promise<void> | undefined {
+    const { content, saved } = mount;
+    if (saved) return undefined;
+    mount.saved = true;
+    const answer = this.#fence.run(`${this.#name}:save`, () =>
+      content?.save?.(),
+    );
+    return Predicate.isPromiseLike(answer)
+      ? settledWithin(answer, SAVE_LIMIT)
+      : undefined;
+  }
+
+  #fill(): void {
+    const place = this.#wanted;
+    if (!place || this.#mount || this.#ended) return;
+    const container = place.element.ownerDocument.createElement("div");
     const { extension } = this.#fence;
     if (extension !== null) container.dataset.zprExtension = extension;
-    mount.container = container;
-    mount.place.append(container);
-    mount.unmount =
-      this.#fence.run(`${this.#name}:mount`, () =>
-        this.#node.mount(container),
-      ) ?? null;
+    const mount: Mount = {
+      fence: this.#fence,
+      offs: new Set(),
+      place,
+      container,
+      content: null,
+      saved: false,
+      leaving: null,
+    };
+    this.#mount = mount;
+    place.element.append(container);
+    const content = this.#fence.run(`${this.#name}:mount`, () =>
+      this.#node.mount(container, this.#frame(mount)),
+    );
+    if (!content) return;
+    if (this.#mount === mount) mount.content = content;
+    else this.#unmount(content);
   }
 
-  #empty(mount: Mount): void {
-    const { container, unmount } = mount;
-    mount.container = null;
-    mount.unmount = null;
-    if (unmount) this.#fence.run(`${this.#name}:unmount`, unmount);
-    container?.remove();
+  #frame(mount: Mount): ContentFrame {
+    const { form, shown } = mount.place.frame;
+    const liveOwner = () => (this.#mount === mount ? mount : null);
+    return {
+      form: fencedObservable(form, `${this.#name}:form`, liveOwner),
+      shown: fencedObservable(shown, `${this.#name}:shown`, liveOwner),
+    };
+  }
+
+  #moveToWanted(mount: Mount): void {
+    if (this.#mount !== mount) return;
+    this.#mount = null;
+    for (const off of mount.offs) off();
+    if (mount.content) this.#unmount(mount.content);
+    mount.container.remove();
+    this.#fill();
+  }
+
+  #unmount(content: MountedContent): void {
+    this.#fence.run(`${this.#name}:unmount`, () => content.unmount());
   }
 }

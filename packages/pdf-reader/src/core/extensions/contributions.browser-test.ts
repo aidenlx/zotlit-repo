@@ -1,11 +1,23 @@
-import type { ContentNode } from "#/core/extensions/contribution.ts";
+import type {
+  ContentNode,
+  DrawnContent,
+  DrawnMount,
+} from "#/core/extensions/contribution.ts";
 import type { PdfEngine, PdfReader } from "#/core/index.ts";
 import type { Mounted } from "#test/reader.ts";
 
-import { contributeEach, countsOf, oneOfEach } from "#test/contributions.ts";
+import {
+  cell,
+  contributeEach,
+  countsOf,
+  oneOfEach,
+  valuesBy,
+  wideFrame,
+} from "#test/contributions.ts";
 import {
   addStyle,
   fixtureSource,
+  frame,
   installStyles,
   mountFixture,
   testEngine,
@@ -27,10 +39,28 @@ export interface ContributionsReport {
     readonly log: readonly string[];
     readonly left: number;
   };
+  readonly disposedByItsMount: readonly string[];
+  readonly frame: {
+    readonly log: readonly string[];
+    readonly listeners: number;
+  };
+  readonly saves: Readonly<Record<SaveCase, readonly string[]>>;
   readonly failures: Readonly<Record<How, Failure>>;
 }
 
 type How = "throws" | "rejects";
+
+type SaveCase =
+  | "message"
+  | "closed"
+  | "takenAway"
+  | "moved"
+  | "laterCard"
+  | "ended"
+  | "failed"
+  | "ownDispose"
+  | "rejects"
+  | "neverSettles";
 
 interface Added {
   readonly contributions: readonly number[];
@@ -59,11 +89,14 @@ function fieldNode(
     mount: (container) => {
       log.push(`mount ${name}`);
       container.append(document.createElement("input"));
-      return () => {
-        const where = container.isConnected ? "in" : "out of";
-        log.push(`unmount ${name} ${where} the page`);
-        container.replaceChildren();
-        onBlur();
+      return {
+        save: null,
+        unmount: () => {
+          const where = container.isConnected ? "in" : "out of";
+          log.push(`unmount ${name} ${where} the page`);
+          container.replaceChildren();
+          onBlur();
+        },
       };
     },
   };
@@ -75,10 +108,14 @@ const nodesOf = (reader: PdfReader, extension: string) => [
   ),
 ];
 
-function show(reader: PdfReader, content: ContentNode | null): void {
+function show(
+  reader: PdfReader,
+  content: DrawnContent | null,
+  contentFrame: Parameters<DrawnContent["mount"]>[1] = wideFrame,
+): DrawnMount | undefined {
   const place = reader.root.ownerDocument.createElement("div");
   reader.root.append(place);
-  content?.mount(place);
+  return content?.mount(place, contentFrame);
 }
 
 function extend({ extensions }: Mounted, id: string): PdfReader {
@@ -165,6 +202,190 @@ function disposedByItsBlur(
   return { log, left: nodesOf(reader, "notes").length };
 }
 
+function disposedByItsMount(engine: PdfEngine): readonly string[] {
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/navigation.pdf"),
+  });
+  const { reader } = mounted;
+  const log: string[] = [];
+  const own = extend(mounted, "notes").contribute(
+    "sidebar-tab",
+    tabWith({
+      mount: () => {
+        own[Symbol.dispose]();
+        return { save: null, unmount: () => log.push("unmount") };
+      },
+    }),
+  );
+  show(reader, shownTab(reader));
+  return [...log, `${nodesOf(reader, "notes").length} left`];
+}
+
+async function frameOf(
+  engine: PdfEngine,
+): Promise<ContributionsReport["frame"]> {
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/navigation.pdf"),
+  });
+  const { reader } = mounted;
+  const log: string[] = [];
+  extend(mounted, "notes").contribute(
+    "sidebar-tab",
+    tabWith({
+      mount: (_container, { form, shown }) => {
+        const tell = () => void log.push(`${form.get()} ${shown.get()}`);
+        tell();
+        form.subscribe(tell);
+        shown.subscribe(tell);
+        return { save: null, unmount: () => {} };
+      },
+    }),
+  );
+  const form = cell<"narrow" | "wide">("wide");
+  const shown = cell(true);
+  const mount = show(reader, shownTab(reader), { form, shown });
+  form.set("narrow");
+  shown.set(false);
+  await mount?.saveAndUnmount();
+  form.set("wide");
+  return { log, listeners: form.listeners.size + shown.listeners.size };
+}
+
+function cardWithTypedWords(
+  engine: PdfEngine,
+  save: () => void | Promise<void>,
+) {
+  const mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/navigation.pdf"),
+  });
+  const { reader } = mounted;
+  const log: string[] = [];
+  const own = extend(mounted, "notes");
+  const card = own.contribute("card", {
+    ...oneOfEach(() => {}, fieldNode("field", [])).card,
+    body: {
+      mount: (container) => {
+        const field = document.createElement("textarea");
+        container.append(field);
+        return {
+          save: () => {
+            log.push(`save ${field.value}`);
+            return save();
+          },
+          unmount: () => {
+            log.push("unmount");
+            container.replaceChildren();
+          },
+        };
+      },
+    },
+    closed: () => void log.push("closed"),
+  });
+  const { value } = reader.contributed.get().card[0]!;
+  const mount = show(reader, value.body)!;
+  const field = () => reader.root.querySelector("textarea");
+  field()!.value = "river";
+  return {
+    mounted,
+    reader,
+    own,
+    card,
+    close: value.closed,
+    mount,
+    log,
+    look: async () => {
+      await frame();
+      await frame();
+      const [card] = reader.contributed.get().card;
+      log.push(
+        `${field()?.value ?? "no field"}, ${card?.value.name ?? "no card"}`,
+      );
+    },
+    [Symbol.dispose]: () => mounted[Symbol.dispose](),
+  };
+}
+
+async function saves(engine: PdfEngine): Promise<ContributionsReport["saves"]> {
+  const trial = async (
+    act: (
+      trial: ReturnType<typeof cardWithTypedWords>,
+      save: PromiseWithResolvers<void>,
+    ) => void | Promise<void>,
+  ): Promise<readonly string[]> => {
+    const save = Promise.withResolvers<void>();
+    using open = cardWithTypedWords(engine, () => save.promise);
+    await act(open, save);
+    await open.look();
+    return [...open.log];
+  };
+  const other = (open: ReturnType<typeof cardWithTypedWords>) =>
+    extend(open.mounted, "other");
+  return {
+    message: await trial((open) => {
+      const { message } = oneOfEach(() => {}, fieldNode("none", []));
+      other(open).contribute("message", message);
+    }),
+    closed: await trial(async ({ close, look }, save) => {
+      close();
+      close();
+      await look();
+      save.resolve();
+    }),
+    takenAway: await trial(async ({ mount, look }, save) => {
+      const left = mount.saveAndUnmount();
+      await look();
+      save.resolve();
+      await left;
+    }),
+    moved: await trial(async (open, save) => {
+      using popout = openWindow();
+      popout.document.body.append(open.mounted.element);
+      open.reader.windowMigrated();
+      await open.look();
+      save.resolve();
+      await open.look();
+    }),
+    laterCard: await trial(async (open, save) => {
+      const { card } = oneOfEach(() => {}, fieldNode("later", open.log));
+      other(open).contribute("card", { ...card, name: "Later" });
+      await open.look();
+      save.resolve();
+    }),
+    ended: await trial(({ reader, log }) => {
+      reader[Symbol.dispose]();
+      log.push("ended");
+    }),
+    failed: await trial(({ reader, own, log }) => {
+      own.contribute("commands", [
+        {
+          ...oneOfEach(() => {}, fieldNode("none", [])).commands[0]!,
+          run: () => {
+            throw new Error("fails");
+          },
+        },
+      ]);
+      reader.contributed.get().commands[0]!.value[0]!.run(reader.root);
+      log.push("failed");
+    }),
+    ownDispose: await trial(({ card }) => card[Symbol.dispose]()),
+    rejects: await trial(async (open, save) => {
+      open.own.contribute("sidebar-tab", tabWith(fieldNode("list", open.log)));
+      open.close();
+      save.reject(new Error("The words are not saved"));
+      await until("the report", () => open.mounted.host.reports.length > 0);
+      const { reports } = open.mounted.host;
+      open.log.push(
+        `${reports.map(({ phase }) => phase).join()}, ${open.reader.contributed.get()["sidebar-tab"].length} tab`,
+      );
+    }),
+    neverSettles: await trial(async (open) => {
+      open.close();
+      await open.look();
+      await until("the limit", () => open.log.includes("closed"));
+    }),
+  };
+}
+
 async function failure(engine: PdfEngine, how: How): Promise<Failure> {
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/navigation.pdf"),
@@ -180,9 +401,12 @@ async function failure(engine: PdfEngine, how: How): Promise<Failure> {
       contributeEach(
         own,
         oneOfEach(called, {
-          mount: () => () => {
-            if (id === "failing") unmounted++;
-          },
+          mount: () => ({
+            save: null,
+            unmount: () => {
+              if (id === "failing") unmounted++;
+            },
+          }),
         }),
       );
       for (const page of own.renderedPages()) page.layer(`${id}-marks`);
@@ -205,11 +429,10 @@ async function failure(engine: PdfEngine, how: How): Promise<Failure> {
       },
       { host: null, subpath: null },
     );
-    const { tools, card, ...rest } = reader.contributed.get();
-    show(reader, tools.at(-1)!.value[0]!.options);
-    const body = card.at(-1)?.value.body;
-    if (body && "mount" in body) show(reader, body);
-    show(reader, rest["sidebar-tab"].at(-1)!.value.content);
+    const valueOf = valuesBy(reader.contributed.get(), id);
+    show(reader, valueOf("tools")[0]!.options);
+    show(reader, valueOf("card").body);
+    show(reader, valueOf("sidebar-tab").content);
     return () => add(late[0]!);
   };
   const count = (selector: string) =>
@@ -228,7 +451,7 @@ async function failure(engine: PdfEngine, how: How): Promise<Failure> {
   });
   const before = added("failing");
   const other = added("other");
-  reader.contributed.get().tools.at(-1)!.value[0]!.press(true);
+  valuesBy(reader.contributed.get(), "failing")("tools")[0]!.held(true);
   await until("the failing extension is gone", () => host.reports.length > 0);
   const after = added("failing");
   addMore();
@@ -249,6 +472,9 @@ export async function run(): Promise<ContributionsReport> {
   return {
     content: content(engine),
     disposedByItsBlur: disposedByItsBlur(engine),
+    disposedByItsMount: disposedByItsMount(engine),
+    frame: await frameOf(engine),
+    saves: await saves(engine),
     failures: {
       throws: await failure(engine, "throws"),
       rejects: await failure(engine, "rejects"),

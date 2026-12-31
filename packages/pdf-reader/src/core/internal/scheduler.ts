@@ -1,5 +1,6 @@
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { MixedScheduler, Scheduler } from "effect/Scheduler";
@@ -108,6 +109,20 @@ export function joinIn<A, E>(
 ): Promise<A> {
   return Effect.runPromiseWith(readerServices)(
     Fiber.join(forkIn(scope, effect, options)),
+  );
+}
+
+/** Resolves when `work` settles, and after `limit` at the latest. */
+export function settledWithin(
+  work: PromiseLike<unknown>,
+  limit: Duration.Input,
+): Promise<void> {
+  return Effect.runPromiseWith(readerServices)(
+    Effect.promise(() => work).pipe(
+      Effect.ignoreCause,
+      Effect.timeoutOption(limit),
+      Effect.asVoid,
+    ),
   );
 }
 

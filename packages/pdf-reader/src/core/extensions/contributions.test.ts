@@ -1,13 +1,15 @@
 import type {
   ContentNode,
-  Contributed,
   Drawn,
+  MadeMark,
   ReaderContributions,
   ReadyMarks,
   SearchProvider,
   SearchRow,
+  SelectionActions,
 } from "#/core/extensions/contribution.ts";
-import type { SurfaceKind } from "#/core/types.ts";
+import type { PutDownRequest, SurfaceKind } from "#/core/types.ts";
+import type { ValueOf } from "#test/contributions.ts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
@@ -26,10 +28,13 @@ import {
   contributeEach,
   countsOf,
   oneOfEach,
+  valuesBy,
 } from "#test/contributions.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
-const NODE: ContentNode = { mount: () => () => {} };
+const NODE: ContentNode = {
+  mount: () => ({ unmount: () => {}, save: null }),
+};
 const ALL = CONTRIBUTION_KINDS.map(() => 1);
 const NONE = CONTRIBUTION_KINDS.map(() => 0);
 
@@ -37,14 +42,17 @@ function openReader(kind: SurfaceKind = "view") {
   const atoms = makeReaderAtoms(() => {});
   let document = Scope.makeUnsafe();
   const reports: { extension?: string; phase: string }[] = [];
+  const putDowns: PutDownRequest[] = [];
   const contributions = new Contributions({
     kind,
     atoms,
     documentScope: () => document,
+    onPutDownAsked: (request) => putDowns.push(request),
   });
   return {
     contributed: atoms.contributed,
     reports,
+    putDowns,
     extension: (id: string) => {
       const fence = new Fence({
         extension: id,
@@ -70,39 +78,42 @@ const each = (
 
 const SELECTED = { text: "river", pages: [] };
 const YELLOW = { value: "#ffd400", name: "Yellow" };
+const GREEN = { value: "#5fb236", name: "Green" };
 const QUERY = {
   text: "river",
   caseSensitive: false,
   entireWord: false,
   matchDiacritics: false,
 };
-const searchIn = (
-  { search }: Contributed,
-  signal = new AbortController().signal,
-) => search.at(-1)!.value.search(QUERY, signal);
-
-const CALLS: Record<string, (from: Contributed) => unknown> = {
-  highlight: ({ tools }) => tools.at(-1)!.value[0]!.press(true),
-  open: ({ commands }) => commands.at(-1)!.value[0]!.run(FROM),
-  undo: (from) => from["view-actions"].at(-1)!.value[0]!.run(FROM),
-  marks: (from) => from["display-settings"].at(-1)!.value[0]!.set(false),
-  mark: ({ selection }) => readyMarks(selection).mark(SELECTED, YELLOW),
-  comment: ({ selection }) => readyMarks(selection).comment(SELECTED),
-  recolor: ({ selection }) => readyMarks(selection).made!.recolor(YELLOW),
-  quote: ({ selection }) => selection.at(-1)!.value.actions[0]!.run(SELECTED),
-  closed: ({ card }) => card.at(-1)!.value.closed(),
-  need: ({ need }) => need.at(-1)!.value.action.run(),
-  search: (from) => searchIn(from),
-};
 const FROM = {} satisfies Partial<HTMLElement> as HTMLElement;
-function readyMarks(selection: Contributed["selection"]): Drawn<ReadyMarks> {
-  const { marks } = selection.at(-1)!.value;
+function readyMarks(valueOf: ValueOf): Drawn<ReadyMarks> {
+  const { marks } = valueOf("selection");
   if (marks.kind !== "ready") throw new Error("The marks are blocked");
   return marks;
 }
+const searchBy = (valueOf: ValueOf, signal = new AbortController().signal) =>
+  valueOf("search").search(QUERY, signal);
+
+type Made = Drawn<MadeMark>;
+const CALLS: Record<string, (valueOf: ValueOf, made: Made) => unknown> = {
+  highlight: (valueOf) => valueOf("tools")[0]!.held(true),
+  open: (valueOf) => valueOf("commands")[0]!.run(FROM),
+  undo: (valueOf) => valueOf("view-actions")[0]!.run(FROM),
+  marks: (valueOf) => valueOf("display-settings")[0]!.set(false),
+  mark: (valueOf) => readyMarks(valueOf).mark(SELECTED, YELLOW),
+  comment: (valueOf) => readyMarks(valueOf).comment(SELECTED),
+  recolor: (_valueOf, made) => made.recolor(GREEN),
+  "comment on the mark": (_valueOf, made) => made.comment(),
+  quote: (valueOf) => valueOf("selection").actions[0]!.run(SELECTED),
+  "card closed": (valueOf) => valueOf("card").closed(),
+  "undo deletion": (valueOf) => valueOf("message").action!.run(),
+  "message closed": (valueOf) => valueOf("message").closed(),
+  need: (valueOf) => valueOf("need").action.run(),
+  search: (valueOf) => searchBy(valueOf),
+};
 
 describe("the registries of a reader", () => {
-  it("hold what each extension gives until its dispose, and a replace keeps the place", () => {
+  it("hold what each extension gives until its dispose, and a replace keeps the place and the identity", () => {
     const reader = openReader();
     const a = contributeEach(reader.extension("a"), each());
     contributeEach(reader.extension("b"), each());
@@ -111,10 +122,11 @@ describe("the registries of a reader", () => {
     const after = reader.contributed.get();
     for (const kind of CONTRIBUTION_KINDS) {
       if (kind === "card") continue;
-      const owners = after[kind].map(({ extension }) => extension);
-      expect(owners, kind).toEqual(["a", "b"]);
-      expect(after[kind][0], kind).not.toBe(before[kind][0]);
-      expect(after[kind][1], kind).toBe(before[kind][1]);
+      const [first, second] = after[kind];
+      expect([first!.extension, second!.extension], kind).toEqual(["a", "b"]);
+      expect(first!.value, kind).not.toBe(before[kind][0]!.value);
+      expect(first!.contributionId, kind).toBe(before[kind][0]!.contributionId);
+      expect(second, kind).toBe(before[kind][1]);
     }
     a[Symbol.dispose]();
     a.replace(each());
@@ -155,6 +167,25 @@ describe("the registries of a reader", () => {
     expect(closed).toEqual(["first", "third"]);
   });
 
+  it("keep each message until the shell closes it, the first one first", () => {
+    const reader = openReader();
+    const closed: string[] = [];
+    const say = (extension: string, text: string) =>
+      reader.extension(extension).contribute("message", {
+        ...each().message,
+        text,
+        closed: () => void closed.push(text),
+      });
+    say("b", "The quote is not in the note");
+    say("a", "Deleted");
+    const [first] = reader.contributed.get().message;
+    first!.value.closed();
+    expect(closed).toEqual(["The quote is not in the note"]);
+    expect(
+      reader.contributed.get().message.map(({ value }) => value.text),
+    ).toEqual(["Deleted"]);
+  });
+
   it("take a contribution in the kinds of view that it names, and in a tab when it names none", () => {
     const view = openReader("view");
     const embed = openReader("embed");
@@ -180,34 +211,116 @@ describe("the registries of a reader", () => {
   });
 });
 
-describe("a callback of an extension", () => {
-  const values = (called: (name: string) => void | Promise<void>) => {
-    const all = each(called);
-    const { marks } = all.selection;
-    const made = { color: YELLOW, recolor: () => called("recolor") };
-    return {
-      ...all,
-      selection: {
-        ...all.selection,
-        marks: marks.kind === "ready" ? { ...marks, made } : marks,
-      },
-    };
+describe("the order of contributions", () => {
+  const tabOf = (id: string) => ({ ...each()["sidebar-tab"], id });
+  const add = (
+    reader: ReturnType<typeof openReader>,
+    extension: string,
+  ): Disposable => {
+    const { contribute } = reader.extension(extension);
+    const own = new DisposableStack();
+    own.use(contribute("sidebar-tab", tabOf(`${extension}-second`)));
+    own.use(contribute("sidebar-tab", tabOf(`${extension}-third`)));
+    own.use(
+      contribute("sidebar-tab", tabOf(`${extension}-last`), { order: 1 }),
+    );
+    own.use(
+      contribute("sidebar-tab", tabOf(`${extension}-first`), { order: -1 }),
+    );
+    return own;
   };
+  const shown = (reader: ReturnType<typeof openReader>) =>
+    reader.contributed.get()["sidebar-tab"].map(({ value }) => value.id);
+
+  it("is the same for each order in which two extensions connect, and after one connects again", () => {
+    const sorted = [
+      "a-first",
+      "b-first",
+      "a-second",
+      "a-third",
+      "b-second",
+      "b-third",
+      "a-last",
+      "b-last",
+    ];
+    for (const [one, other] of [
+      ["a", "b"],
+      ["b", "a"],
+    ] as const) {
+      const reader = openReader();
+      const first = add(reader, one);
+      add(reader, other);
+      expect(shown(reader), `${one} first`).toEqual(sorted);
+      first[Symbol.dispose]();
+      add(reader, one);
+      expect(shown(reader), `${one} again`).toEqual(sorted);
+    }
+  });
+});
+
+describe("an id that its extension has already for the same kind", () => {
+  const kinds = [
+    "tools",
+    "commands",
+    "view-actions",
+    "display-settings",
+    "selection",
+    "sidebar-tab",
+    "search",
+  ] as const;
+
+  it.each(kinds)("is refused in %s, and what is there stays", (kind) => {
+    const reader = openReader();
+    const extension = reader.extension("a");
+    extension.contribute(kind, each()[kind]);
+    const before = reader.contributed.get();
+    expect(() => extension.contribute(kind, each()[kind])).toThrow(
+      `a has a contribution "${kind}" with the id`,
+    );
+    expect(reader.contributed.get()).toBe(before);
+    expect(() =>
+      reader.extension("b").contribute(kind, each()[kind]),
+    ).not.toThrow();
+  });
+
+  it("is refused in one list and in a replace, and a replace may keep its own ids", () => {
+    const reader = openReader();
+    const { contribute } = reader.extension("a");
+    const [open] = each().commands;
+    const close = { ...open!, id: "close" };
+    expect(() => contribute("commands", [open!, open!])).toThrow(`"open"`);
+    contribute("commands", [open!]);
+    const other = contribute("commands", [close]);
+    expect(() => other.replace([close, open!])).toThrow(`"open"`);
+    other.replace([close, { ...open!, id: "print" }]);
+    expect(
+      reader.contributed
+        .get()
+        .commands.flatMap(({ value }) => value.map(({ id }) => id)),
+    ).toEqual(["open", "close", "print"]);
+  });
+});
+
+describe("a callback of an extension", () => {
+  const madeBy = async (valueOf: ValueOf) =>
+    (await readyMarks(valueOf).mark(SELECTED, YELLOW))!;
 
   it.each(Object.keys(CALLS))(
     "runs %s for the reader, and not after the dispose",
-    (name) => {
+    async (name) => {
       const reader = openReader();
       const called: string[] = [];
       const own = contributeEach(
         reader.extension("a"),
-        values((it) => void called.push(it)),
+        each((it) => void called.push(it)),
       );
-      const shown = reader.contributed.get();
-      CALLS[name]!(shown);
+      const shown = valuesBy(reader.contributed.get(), "a");
+      const made = await madeBy(shown);
+      called.splice(0);
+      CALLS[name]!(shown, made);
       expect(called).toEqual([name]);
       own[Symbol.dispose]();
-      CALLS[name]!(shown);
+      CALLS[name]!(shown, made);
       expect(called).toEqual([name]);
     },
   );
@@ -223,15 +336,20 @@ describe("a callback of an extension", () => {
       const reader = openReader();
       contributeEach(reader.extension("other"), each());
       const failing = reader.extension("failing");
+      let fails = false;
       contributeEach(
         failing,
-        values(() => {
+        each(() => {
+          if (!fails) return;
           if (how === "throws") throw new Error("fails");
           return Promise.reject(new Error("fails"));
         }),
       );
       const others = countsOf(reader, "other");
-      expect(() => CALLS[name]!(reader.contributed.get())).not.toThrow();
+      const shown = valuesBy(reader.contributed.get(), "failing");
+      const made = await madeBy(shown);
+      fails = true;
+      expect(() => CALLS[name]!(shown, made)).not.toThrow();
       await vi.waitFor(() => expect(countsOf(reader, "failing")).toEqual(NONE));
       expect(countsOf(reader, "other")).toEqual(others);
       expect(reader.reports.map(({ extension }) => extension)).toEqual([
@@ -243,25 +361,114 @@ describe("a callback of an extension", () => {
   );
 });
 
-it("runs the action of a message, on a card and in place of the colors", () => {
+it("runs the action that stands in place of the colors", () => {
   const reader = openReader();
-  const extension = reader.extension("a");
   const ran: string[] = [];
-  const messageOf = (name: string) => ({
-    text: "Deleted",
-    action: { name, run: () => void ran.push(name) },
-  });
-  extension.contribute("card", { ...each().card, body: messageOf("Undo") });
-  extension.contribute("selection", {
-    marks: { kind: "blocked", reason: messageOf("Sign in") },
+  reader.extension("a").contribute("selection", {
+    marks: {
+      kind: "blocked",
+      reason: "Sign in to mark",
+      action: { name: "Sign in", run: () => void ran.push("sign in") },
+    },
     actions: [],
   });
-  const { card, selection } = reader.contributed.get();
-  const { body } = card[0]!.value;
-  const { marks } = selection[0]!.value;
-  if ("text" in body) body.action?.run();
-  if (marks.kind === "blocked") marks.reason.action?.run();
-  expect(ran).toEqual(["Undo", "Sign in"]);
+  const { marks } = reader.contributed.get().selection[0]!.value;
+  if (marks.kind === "blocked") marks.action!.run();
+  expect(ran).toEqual(["sign in"]);
+});
+
+it("tells a tool when it is taken and put down, and passes on the wish of its owner to put it down", () => {
+  const reader = openReader();
+  const held: string[] = [];
+  const toolOf = (id: string) => ({
+    ...each().tools[0]!,
+    id,
+    held: (on: boolean) => void held.push(`${id} ${on}`),
+  });
+  const tools = reader
+    .extension("a")
+    .contribute("tools", [toolOf("highlight"), toolOf("ink")]);
+  const [highlight, ink] = reader.contributed.get().tools[0]!.value;
+  highlight!.held(true);
+  highlight!.held(false);
+  ink!.held(true);
+  expect(held).toEqual(["highlight true", "highlight false", "ink true"]);
+
+  tools.putDown();
+  expect(reader.putDowns).toEqual([
+    { extension: "a", toolIds: ["highlight", "ink"] },
+  ]);
+  tools[Symbol.dispose]();
+  tools.putDown();
+  expect(reader.putDowns).toHaveLength(1);
+});
+
+describe("a mark on the selected words", () => {
+  function marking() {
+    const reader = openReader();
+    const changed: string[] = [];
+    const answers: ((made: MadeMark | null) => void)[] = [];
+    const madeOf = (name: string): MadeMark => ({
+      recolor: (color) => void changed.push(`${name} ${color.name}`),
+      comment: () => {},
+    });
+    const value: SelectionActions = {
+      actions: [],
+      marks: {
+        kind: "ready",
+        colors: [YELLOW, GREEN],
+        recent: [],
+        color: YELLOW,
+        mark: () => {
+          const { promise, resolve } = Promise.withResolvers<MadeMark | null>();
+          answers.push(resolve);
+          return promise;
+        },
+        comment: () => {},
+      },
+    };
+    const own = reader.extension("a").contribute("selection", value);
+    return {
+      reader,
+      own,
+      value,
+      changed,
+      answers,
+      madeOf,
+      mark: () =>
+        readyMarks(valuesBy(reader.contributed.get(), "a")).mark(
+          SELECTED,
+          YELLOW,
+        ),
+    };
+  }
+
+  it("answers with that mark, so a color after the second mark changes the second, also when the extension replaced its value", async () => {
+    const { own, value, changed, answers, madeOf, mark } = marking();
+    const [first, second] = [mark(), mark()];
+    own.replace(value);
+    answers[1]!(madeOf("second"));
+    answers[0]!(madeOf("first"));
+    (await second)!.recolor(GREEN);
+    expect(changed).toEqual(["second Green"]);
+    (await first)!.recolor(YELLOW);
+    expect(changed).toEqual(["second Green", "first Yellow"]);
+  });
+
+  it("answers null when none was made, after a dispose and after a change of the document", async () => {
+    const none = marking();
+    const unmade = none.mark();
+    none.answers[0]!(null);
+    await expect(unmade).resolves.toBeNull();
+    for (const change of ["dispose", "document"] as const) {
+      const { reader, own, answers, madeOf, mark } = marking();
+      const answer = mark();
+      if (change === "dispose") own[Symbol.dispose]();
+      else await reader.changeDocument();
+      answers[0]!(madeOf("late"));
+      await expect(answer, change).resolves.toBeNull();
+    }
+  });
 });
 
 describe("a search", () => {
@@ -280,7 +487,10 @@ describe("a search", () => {
     };
     const own = reader.extension("a").contribute("search", provider);
     const user = new AbortController();
-    const answer = searchIn(reader.contributed.get(), user.signal);
+    const answer = searchBy(
+      valuesBy(reader.contributed.get(), "a"),
+      user.signal,
+    );
     return {
       reader,
       provider,
@@ -324,7 +534,7 @@ describe("a search", () => {
 });
 
 it.skipIf(!testElectron)(
-  "mounts a content node in the window of the reader, and removes all of an extension that fails",
+  "mounts a content node in the window of the reader, saves what was typed in it before it goes, and removes all of an extension that fails",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "contributions.browser-test.ts"),
@@ -351,12 +561,36 @@ it.skipIf(!testElectron)(
       log: ["mount field", "unmount field in the page"],
       left: 0,
     });
+    expect(report.disposedByItsMount).toEqual(["unmount", "0 left"]);
+    expect(report.frame).toEqual({
+      log: ["wide true", "narrow true", "narrow false"],
+      listeners: 0,
+    });
+
+    const waits = ["save river", "river, Mark", "unmount"];
+    expect(report.saves).toEqual({
+      message: ["river, Mark"],
+      closed: [...waits, "closed", "no field, no card"],
+      takenAway: [...waits, "no field, Mark"],
+      moved: [...waits, ", Mark", ", Mark"],
+      laterCard: [...waits, "closed", "no field, Later"],
+      ended: ["save river", "unmount", "ended", "no field, no card"],
+      failed: ["save river", "unmount", "failed", "no field, no card"],
+      ownDispose: ["unmount", "no field, no card"],
+      rejects: [
+        "save river",
+        "unmount",
+        "card:save, 0 tab",
+        "no field, no card",
+      ],
+      neverSettles: [...waits, "closed", "no field, no card"],
+    });
 
     const nothing = { contributions: NONE, layers: 0, buttons: 0, nodes: 0 };
     const pages: unknown = expect.any(Number);
     for (const failure of Object.values(report.failures)) {
       expect(failure.reports).toEqual([
-        { extension: "failing", phase: "tools:press" },
+        { extension: "failing", phase: "tools:held" },
       ]);
       expect(failure.before).toEqual({
         contributions: ALL,

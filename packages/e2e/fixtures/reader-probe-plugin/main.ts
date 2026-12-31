@@ -36,7 +36,12 @@ export default class ReaderProbePlugin extends Plugin {
 
   readonly asked: string[] = [];
   toolFails: "throws" | "rejects" | null = null;
-  readonly nodes: ("main" | "popout" | "unmounted")[] = [];
+  readonly nodes: (
+    | "main"
+    | "popout"
+    | "unmounted"
+    | { readonly saved: string }
+  )[] = [];
 
   readonly resolver: SourceResolver = {
     owner: this.manifest.id,
@@ -69,11 +74,17 @@ export default class ReaderProbePlugin extends Plugin {
 
   readonly node: ContentNode = {
     mount: (container) => {
-      container.createEl("input", { type: "text" });
+      const field = container.createEl("input", { type: "text" });
       this.nodes.push(container.win === window ? "main" : "popout");
-      return () => {
-        container.empty();
-        this.nodes.push("unmounted");
+      return {
+        save: async () => {
+          await Promise.resolve();
+          this.nodes.push({ saved: field.value });
+        },
+        unmount: () => {
+          container.empty();
+          this.nodes.push("unmounted");
+        },
       };
     },
   };
@@ -95,9 +106,8 @@ export default class ReaderProbePlugin extends Plugin {
         name: "Probe",
         blocked: null,
         color: yellow.value,
-        pressed: false,
         options: this.node,
-        press: () => {
+        held: () => {
           if (this.toolFails === "throws") throw new Error("The probe fails");
           if (this.toolFails === "rejects")
             return Promise.reject(new Error("The probe fails"));
@@ -115,8 +125,7 @@ export default class ReaderProbePlugin extends Plugin {
         colors: [yellow],
         recent: [yellow],
         color: yellow,
-        made: null,
-        mark: () => {},
+        mark: async () => ({ recolor: () => {}, comment: () => {} }),
         comment: () => {},
       },
       actions: [{ ...action("quote", "Quote"), key: "q", run: () => {} }],
@@ -125,6 +134,12 @@ export default class ReaderProbePlugin extends Plugin {
       name: "Probe",
       target: [target],
       body: this.node,
+      closed: () => {},
+    });
+    reader.contribute("message", {
+      text: "The probe says",
+      action: { name: "Undo", run: () => {} },
+      target: [target],
       closed: () => {},
     });
     reader.contribute("sidebar-tab", {

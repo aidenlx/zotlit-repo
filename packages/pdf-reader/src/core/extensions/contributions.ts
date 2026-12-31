@@ -1,53 +1,90 @@
 import type {
+  ContributeOptions,
   Contributed,
   Contribution,
   ContributionKind,
   Drawn,
   DrawnContributions,
+  MadeMark,
+  MessageAction,
   Offer,
   ReaderAction,
   ReaderContributions,
-  ReaderMessage,
-  ReadyMarks,
+  ToolsContribution,
 } from "#/core/extensions/contribution.ts";
 import type { Fence } from "#/core/extensions/fence.ts";
 import type { ReaderAtoms } from "#/core/state/atoms.ts";
-import type { PdfReader, SurfaceKind } from "#/core/types.ts";
+import type { PdfReader, PutDownRequest, SurfaceKind } from "#/core/types.ts";
+import * as Order from "effect/Order";
 import type * as Scope from "effect/Scope";
 
-import { Registration } from "#/core/extensions/registration.ts";
+import { Registration, nowOrAfter } from "#/core/extensions/registration.ts";
 
 interface ContributionsOptions {
   readonly kind: SurfaceKind;
   readonly atoms: ReaderAtoms;
   readonly documentScope: () => Scope.Scope | null;
+  readonly onPutDownAsked: (request: PutDownRequest) => void;
 }
+
+type Handle<T> = Contribution<T> & Pick<ToolsContribution, "putDown">;
 
 export const DEFAULT_KINDS: readonly SurfaceKind[] = ["view"];
 
-const INERT: Contribution<unknown> = {
+const INERT: Handle<unknown> = {
   replace: () => {},
+  putDown: () => {},
   [Symbol.dispose]: () => {},
 };
+
+const byPlace: Order.Order<
+  Pick<Offer<ContributionKind>, "order" | "extension">
+> = Order.combine(
+  Order.mapInput(Order.Number, ({ order }) => order),
+  Order.mapInput(Order.String, ({ extension }) => extension ?? ""),
+);
+
+function withOffer<K extends ContributionKind>(
+  kind: K,
+  offers: readonly Offer<K>[],
+  offer: Offer<K>,
+): readonly Offer<K>[] {
+  if (kind === "card") return [offer];
+  const all = [...offers, offer];
+  return kind === "message" ? all : all.toSorted(byPlace);
+}
+
+function idsOf(
+  value: (ReaderContributions | DrawnContributions)[ContributionKind],
+): readonly string[] {
+  if ("actions" in value) return value.actions.map(({ id }) => id);
+  if ("length" in value) return value.map(({ id }) => id);
+  return "id" in value ? [value.id] : [];
+}
 
 export class Contributions implements Disposable {
   readonly #options: ContributionsOptions;
   readonly #registrations = new Set<Registration>();
+  #lastId = 0;
 
   constructor(options: ContributionsOptions) {
     this.#options = options;
   }
 
   by(fence: Fence): PdfReader["contribute"] {
-    return (kind, value, { kinds = DEFAULT_KINDS } = {}) =>
+    return <K extends ContributionKind>(
+      kind: K,
+      value: ReaderContributions[K],
+      { kinds = DEFAULT_KINDS, order = 0 }: ContributeOptions = {},
+    ) =>
       fence.live && kinds.includes(this.#options.kind)
-        ? this.#register(fence, kind, value)
+        ? this.#register(fence, kind, { value, order })
         : INERT;
   }
 
   release(fence: Fence): void {
     for (const own of [...this.#registrations].reverse())
-      if (own.fence === fence) own.end();
+      if (own.fence === fence) own.end({ save: true });
   }
 
   windowMigrated(): void {
@@ -55,41 +92,84 @@ export class Contributions implements Disposable {
   }
 
   [Symbol.dispose](): void {
-    for (const own of [...this.#registrations].reverse()) own.end();
+    for (const own of [...this.#registrations].reverse())
+      own.end({ save: true });
   }
 
   #register<K extends ContributionKind>(
     fence: Fence,
     kind: K,
-    value: ReaderContributions[K],
-  ): Contribution<ReaderContributions[K]> {
+    {
+      value,
+      order,
+    }: { readonly value: ReaderContributions[K]; readonly order: number },
+  ): Handle<ReaderContributions[K]> {
     const { extension } = fence;
+    const contributionId = ++this.#lastId;
+    const refuseTakenId = (next: ReaderContributions[K]) => {
+      const others = this.#contributed[kind].filter(
+        (it) =>
+          it.extension === extension && it.contributionId !== contributionId,
+      );
+      const ids = [...others.map((it) => it.value), next].flatMap(idsOf);
+      const taken = ids.find((id, at) => ids.indexOf(id) !== at);
+      if (taken !== undefined)
+        throw new Error(
+          `${extension ?? "The reader"} has a contribution "${kind}" with the id "${taken}" already`,
+        );
+    };
+    refuseTakenId(value);
     const own = new Registration({
       fence,
       kind,
       documentScope: this.#options.documentScope,
       onEnd: () => {
         this.#registrations.delete(own);
-        this.#update(kind, (offers) => offers.filter((it) => it !== offer));
+        this.#update(kind, (offers) =>
+          offers.filter((it) => it.contributionId !== contributionId),
+        );
       },
     });
-    let offer: Offer<K> = { extension, value: DRAW[kind](value, own) };
-    const earlierCards = kind === "card" ? this.#contributed.card : [];
+    const offerOf = (next: ReaderContributions[K]): Offer<K> => ({
+      contributionId,
+      extension,
+      order,
+      value: DRAW[kind](next, own),
+    });
+    let offer = offerOf(value);
+    const earlierCards = [...this.#registrations].filter(
+      (it) => kind === "card" && it.kind === kind,
+    );
     this.#registrations.add(own);
-    this.#update(kind, (offers) => [...offers, offer]);
-    for (const card of earlierCards) card.value.closed();
+    void nowOrAfter(
+      earlierCards.map((card) => card.finishNodes()),
+      () => {
+        if (own.live)
+          this.#update(kind, (offers) => withOffer(kind, offers, offer));
+        for (const card of earlierCards) card.close();
+      },
+    );
     return {
       replace: (next) => {
         if (!own.live) return;
-        const last = offer;
+        refuseTakenId(next);
         own.renew(() => {
-          offer = { extension, value: DRAW[kind](next, own) };
+          offer = offerOf(next);
           this.#update(kind, (offers) =>
-            offers.map((it) => (it === last ? offer : it)),
+            offers.map((it) =>
+              it.contributionId === contributionId ? offer : it,
+            ),
           );
         });
       },
-      [Symbol.dispose]: () => own.end(),
+      putDown: () => {
+        if (own.live)
+          this.#options.onPutDownAsked({
+            extension,
+            toolIds: idsOf(offer.value),
+          });
+      },
+      [Symbol.dispose]: () => own.end({ save: false }),
     };
   }
 
@@ -125,23 +205,17 @@ const drawActions = (
     run: (from) => own.run("run", () => action.run(from)),
   }));
 
-const drawMessage = (
-  { text, action }: ReaderMessage,
+const drawAction = (
+  action: MessageAction,
   own: Registration,
-): Drawn<ReaderMessage> => ({
-  text,
-  action: action && {
-    name: action.name,
-    run: () => own.run("message", () => action.run()),
-  },
+): Drawn<MessageAction> => ({
+  name: action.name,
+  run: () => own.run("action", () => action.run()),
 });
 
-const drawMade = (
-  made: NonNullable<ReadyMarks["made"]>,
-  own: Registration,
-): Drawn<ReadyMarks["made"]> => ({
-  color: made.color,
+const drawMade = (made: MadeMark, own: Registration): Drawn<MadeMark> => ({
   recolor: (color) => own.run("recolor", () => made.recolor(color)),
+  comment: () => own.run("comment", () => made.comment()),
 });
 
 const DRAW: { readonly [K in ContributionKind]: Draw<K> } = {
@@ -149,7 +223,7 @@ const DRAW: { readonly [K in ContributionKind]: Draw<K> } = {
     tools.map((tool) => ({
       ...tool,
       options: tool.options && own.node(tool.options),
-      press: (on) => own.run("press", () => tool.press(on)),
+      held: (on) => own.run("held", () => tool.held(on)),
     })),
   commands: drawActions,
   "view-actions": drawActions,
@@ -161,12 +235,15 @@ const DRAW: { readonly [K in ContributionKind]: Draw<K> } = {
   selection: ({ marks, actions }, own) => ({
     marks:
       marks.kind === "blocked"
-        ? { kind: "blocked", reason: drawMessage(marks.reason, own) }
+        ? { ...marks, action: marks.action && drawAction(marks.action, own) }
         : {
             ...marks,
-            made: marks.made && drawMade(marks.made, own),
-            mark: (words, color) =>
-              own.run("mark", () => marks.mark(words, color)),
+            mark: async (words, color) => {
+              const made = await own.ask("mark", () =>
+                marks.mark(words, color),
+              );
+              return made && drawMade(made, own);
+            },
             comment: (words) => own.run("comment", () => marks.comment(words)),
           },
     actions: actions.map((action) => ({
@@ -174,25 +251,27 @@ const DRAW: { readonly [K in ContributionKind]: Draw<K> } = {
       run: (words) => own.run("run", () => action.run(words)),
     })),
   }),
-  card: (card, own) => ({
-    name: card.name,
-    target: card.target,
-    body:
-      "mount" in card.body ? own.node(card.body) : drawMessage(card.body, own),
-    closed: () => own.dismiss(() => card.closed()),
-  }),
+  card: (card, own) => {
+    own.onClosed(() => card.closed());
+    return {
+      ...card,
+      body: own.node(card.body),
+      closed: () => own.close(),
+    };
+  },
+  message: (message, own) => {
+    own.onClosed(() => message.closed());
+    return {
+      ...message,
+      action: message.action && drawAction(message.action, own),
+      closed: () => own.close(),
+    };
+  },
   "sidebar-tab": (tab, own) => ({ ...tab, content: own.node(tab.content) }),
-  need: ({ needs, text, action }, own) => ({
-    needs,
-    text,
-    action: {
-      name: action.name,
-      run: () => own.run("message", () => action.run()),
-    },
-  }),
+  need: (need, own) => ({ ...need, action: drawAction(need.action, own) }),
   search: (provider, own) => ({
-    id: provider.id,
-    name: provider.name,
-    search: (query, signal) => own.search(provider, query, signal),
+    ...provider,
+    search: (query, signal) =>
+      own.ask("search", (stopped) => provider.search(query, stopped), signal),
   }),
 };

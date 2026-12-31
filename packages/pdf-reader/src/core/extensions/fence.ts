@@ -1,4 +1,5 @@
 import type { ReaderHost } from "#/core/host.ts";
+import type { Observable } from "#/core/types.ts";
 import * as Predicate from "effect/Predicate";
 
 interface FenceOptions {
@@ -47,4 +48,32 @@ export class Fence {
     report(error, extension === null ? { phase } : { extension, phase });
     onFailure();
   }
+}
+
+export interface ListenerOwner {
+  readonly fence: Fence;
+  readonly offs: Set<() => void>;
+}
+
+export function fencedObservable<T>(
+  source: Observable<T>,
+  phase: string,
+  liveOwner: () => ListenerOwner | null,
+): Observable<T> {
+  return {
+    get: () => source.get(),
+    subscribe: (listener) => {
+      const owner = liveOwner();
+      if (!owner) return () => {};
+      const { fence, offs } = owner;
+      const off = source.subscribe((value, previous) => {
+        if (fence.live) fence.run(phase, () => listener(value, previous));
+      });
+      offs.add(off);
+      return () => {
+        offs.delete(off);
+        off();
+      };
+    },
+  };
 }

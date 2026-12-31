@@ -232,6 +232,8 @@ class Reader<H> {
       kind: options.kind,
       atoms: this.#atoms,
       documentScope: () => this.#lifetime.current?.scope ?? null,
+      onPutDownAsked: (request) =>
+        this.#emitter.emit("put-down-asked", request),
     });
     this.handle = this.#makeHandle();
     this.#extensions = new ExtensionHost({

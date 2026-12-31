@@ -3582,8 +3582,17 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               `[data-zpr-layer="${layerId}"]`,
             ).length,
           });
+          const still = <T>(value: T) => ({
+            get: () => value,
+            subscribe: () => () => {},
+          });
           const [tab] = reader.contributed.get()["sidebar-tab"];
-          tab!.value.content.mount(reader.root.createDiv());
+          const place = reader.root.createDiv();
+          tab!.value.content.mount(place, {
+            form: still("wide"),
+            shown: still(true),
+          });
+          place.querySelector("input")!.value = "typed words";
           const before = ofProbe();
 
           app.workspace.moveLeafToPopout(view.leaf);
@@ -3622,7 +3631,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         { timeoutMs: 30_000 },
       );
       const one = {
-        contributions: [1, 1, 1, 1, 1, 1, 1, 1, 1],
+        contributions: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
         nodes: 1,
         layers: expect.any(Number) as number,
       };
@@ -3630,9 +3639,16 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         before: one,
         moved: one,
         rows: ["band"],
-        nodes: ["main", "unmounted", "popout", "unmounted"],
+        nodes: [
+          "main",
+          { saved: "typed words" },
+          "unmounted",
+          "popout",
+          "unmounted",
+          { saved: "" },
+        ],
         after: {
-          contributions: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+          contributions: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
           nodes: 0,
           layers: 0,
         },
@@ -3657,10 +3673,16 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             await reader.settled();
             const [tools] = reader.contributed.get().tools;
             const [card] = reader.contributed.get().card;
-            const { body } = card!.value;
-            if ("mount" in body) body.mount(reader.root.createDiv());
+            const still = <T>(value: T) => ({
+              get: () => value,
+              subscribe: () => () => {},
+            });
+            card!.value.body.mount(reader.root.createDiv(), {
+              form: still("wide"),
+              shown: still(true),
+            });
             probe.toolFails = fails;
-            tools!.value[0]!.press(true);
+            tools!.value[0]!.held(true);
             await page.until(
               "the reader to drop the probe",
               () => reader.contributed.get().tools.length === 0,

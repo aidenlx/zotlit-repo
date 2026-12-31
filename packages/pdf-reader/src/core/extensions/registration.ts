@@ -1,9 +1,7 @@
 import type {
   ContentNode,
   ContributionKind,
-  SearchProvider,
-  SearchQuery,
-  SearchRow,
+  DrawnContent,
 } from "#/core/extensions/contribution.ts";
 import type { Fence } from "#/core/extensions/fence.ts";
 import * as Effect from "effect/Effect";
@@ -20,11 +18,22 @@ interface RegistrationOptions {
   readonly onEnd: () => void;
 }
 
+export function nowOrAfter(
+  waits: readonly (Promise<void> | undefined)[],
+  next: () => void,
+): Promise<void> | undefined {
+  const pending = waits.filter((wait) => wait !== undefined);
+  if (pending.length > 0) return Promise.all(pending).then(next);
+  next();
+  return undefined;
+}
+
 export class Registration {
   readonly #options: RegistrationOptions;
-  readonly #searches = new Set<Fiber.Fiber<unknown, unknown>>();
+  readonly #asked = new Set<Fiber.Fiber<unknown, unknown>>();
   #nodes = new Map<ContentNode, DrawnNode>();
   #lastNodes = new Map<ContentNode, DrawnNode>();
+  #closed: () => unknown = () => {};
   #live = true;
 
   constructor(options: RegistrationOptions) {
@@ -35,6 +44,10 @@ export class Registration {
     return this.#options.fence;
   }
 
+  get kind(): ContributionKind {
+    return this.#options.kind;
+  }
+
   get live(): boolean {
     return this.#live;
   }
@@ -43,7 +56,7 @@ export class Registration {
     if (this.#live) this.fence.run(this.#phase(name), callback);
   }
 
-  node(node: ContentNode): ContentNode {
+  node(node: ContentNode): DrawnContent {
     const drawn =
       this.#nodes.get(node) ??
       this.#lastNodes.get(node) ??
@@ -52,21 +65,20 @@ export class Registration {
     return drawn;
   }
 
-  search(
-    provider: SearchProvider,
-    query: SearchQuery,
-    signal: AbortSignal,
-  ): Promise<readonly SearchRow[] | null> {
+  ask<A>(
+    name: string,
+    question: (stopped: AbortSignal) => Promise<A>,
+    signal?: AbortSignal,
+  ): Promise<A | null> {
     const scope = this.#options.documentScope();
     if (!this.#live || !scope) return Promise.resolve(null);
-    const answer = Effect.withFiber<readonly SearchRow[] | null>((fiber) => {
-      this.#searches.add(fiber);
-      return reportFailure(
-        Effect.promise((stopped) => provider.search(query, stopped)),
-        (error) => this.fence.fail(this.#phase("search"), error),
+    const answer = Effect.withFiber<A | null>((fiber) => {
+      this.#asked.add(fiber);
+      return reportFailure(Effect.promise(question), (error) =>
+        this.fence.fail(this.#phase(name), error),
       ).pipe(
-        Effect.map((rows) => rows ?? null),
-        Effect.ensuring(Effect.sync(() => this.#searches.delete(fiber))),
+        Effect.map((given) => given ?? null),
+        Effect.ensuring(Effect.sync(() => this.#asked.delete(fiber))),
       );
     });
     return settleIn(scope, answer, { interrupted: null, signal });
@@ -74,37 +86,52 @@ export class Registration {
 
   renew(offer: () => void): void {
     const last = this.#nodes;
-    this.#stopSearches();
+    if (this.kind === "search") this.#dropAnswers();
     this.#lastNodes = last;
     this.#nodes = new Map();
     offer();
     this.#lastNodes = new Map();
-    for (const [node, drawn] of last) if (!this.#nodes.has(node)) drawn.close();
+    for (const [node, drawn] of last)
+      if (!this.#nodes.has(node)) drawn.end({ save: false });
   }
 
-  dismiss(closed: () => unknown): void {
-    if (!this.#live) return;
-    this.end();
-    this.fence.run(this.#phase("closed"), closed);
+  onClosed(closed: () => unknown): void {
+    this.#closed = closed;
+  }
+
+  finishNodes(): Promise<void> | undefined {
+    const drawn = [...this.#nodes.values()];
+    return nowOrAfter(
+      drawn.map((node) => node.finish()),
+      () => {},
+    );
+  }
+
+  close(): void {
+    void nowOrAfter([this.finishNodes()], () => {
+      if (!this.#live) return;
+      this.end({ save: false });
+      this.fence.run(this.#phase("closed"), this.#closed);
+    });
   }
 
   windowMigrated(): void {
     for (const drawn of this.#nodes.values()) drawn.windowMigrated();
   }
 
-  end(): void {
+  end(options: { readonly save: boolean }): void {
     if (!this.#live) return;
     this.#live = false;
-    this.#stopSearches();
+    this.#dropAnswers();
     this.#options.onEnd();
-    for (const drawn of this.#nodes.values()) drawn.close();
+    for (const drawn of this.#nodes.values()) drawn.end(options);
   }
 
   #phase(name: string): string {
     return `${this.#options.kind}:${name}`;
   }
 
-  #stopSearches(): void {
-    for (const fiber of this.#searches) fiber.interruptUnsafe();
+  #dropAnswers(): void {
+    for (const fiber of this.#asked) fiber.interruptUnsafe();
   }
 }

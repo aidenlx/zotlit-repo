@@ -49,6 +49,7 @@ export const nothingContributed: Contributed = {
   "display-settings": [],
   selection: [],
   card: [],
+  message: [],
   "sidebar-tab": [],
   need: [],
   search: [],
