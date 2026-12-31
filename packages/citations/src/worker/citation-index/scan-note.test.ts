@@ -1,8 +1,13 @@
+import type { Inline } from "#worker/citation-reader/ast.ts";
 // Some payloads are adapted from quartz-community/remark-obsidian (MIT License, Copyright (c) 2026 Quartz Community).
 import { expect, it } from "vitest";
 
 import type { NoteScanRecord } from "./scan-note.ts";
 import { scanNote } from "./scan-note.ts";
+
+import { Parser } from "#worker/citation-reader/parser.ts";
+import { noteSource } from "#worker/citation-reader/source.ts";
+import { readerOptions } from "#worker/reader.ts";
 
 const empty: Omit<NoteScanRecord, "links" | "ranges"> = {
   citations: [],
@@ -895,3 +900,29 @@ it.each([
     expect(citations[0]!.items[0]).toMatchObject({ prefix, suffix });
   },
 );
+
+it("bounds retries for unclosed spans before and beyond the nesting limit", () => {
+  class CountingParser extends Parser {
+    steps = 0;
+    override inline(out: Inline[]): boolean {
+      if (++this.steps > 20000) throw new Error("Too many inline attempts");
+      return super.inline(out);
+    }
+  }
+  for (const opener of [
+    "<span>",
+    "[<span>",
+    "*<span>",
+    "<div><span>",
+    "[ * <div><span>",
+  ]) {
+    for (const count of [24, 40, 100, 1000]) {
+      const text = `${opener.repeat(count)}@inside\n\n[@after]`;
+      const parser = new CountingParser(noteSource(text), readerOptions);
+      parser.blocks();
+      expect(parser.steps).toBeLessThan(64 * count);
+      const { citekeys } = scanNote(text);
+      expect(citekeys.at(-1)?.raw).toBe("after");
+    }
+  }
+});

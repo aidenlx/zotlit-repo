@@ -62,7 +62,7 @@ interface State {
   readonly notes: Def<Block[]> | null;
 }
 
-interface BracketMemo {
+interface InlineMemo {
   failures?: Pick<State, "html" | "divs" | "inList" | "breaks"> & {
     at: Set<number>;
   };
@@ -155,15 +155,15 @@ export class Parser {
     return find(this.st.notes, ref);
   }
 
-  readonly #brackets = new WeakMap<Source, BracketMemo>();
-  #memoizedBracket<T>(kind: number, f: () => T | null): T | null {
+  readonly #inlineMemo = new WeakMap<Source, InlineMemo>();
+  #memoizedInline<T>(kind: 0 | 1 | 2 | 3 | 4, f: () => T | null): T | null {
     const { src, st, strSrc } = this;
     if (strSrc !== null && strSrc !== src && strSrc.depth >= src.depth)
       return f();
-    let memo = this.#brackets.get(src);
+    let memo = this.#inlineMemo.get(src);
     if (!memo) {
       memo = {};
-      this.#brackets.set(src, memo);
+      this.#inlineMemo.set(src, memo);
     }
     let failures = memo.failures;
     if (
@@ -180,10 +180,11 @@ export class Parser {
         inList: st.inList,
         breaks: st.breaks,
       };
-    const key = this.i * 32 + kind * 8 + (st.links ? 4 : 0) + st.quote;
+    const key = this.i * 40 + kind * 8 + (st.links ? 4 : 0) + st.quote;
     if (failures.at.has(key)) return null;
-    const saved = memo.successes?.get(key);
-    if (saved && kind !== 1 && saved.before === st.noteNum) {
+    const cacheSuccess = kind !== 1 && kind !== 4;
+    const saved = cacheSuccess ? memo.successes?.get(key) : undefined;
+    if (saved && saved.before === st.noteNum) {
       this.#set({ noteNum: saved.after });
       this.i = saved.end;
       this.strSrc = saved.strSrc;
@@ -192,7 +193,7 @@ export class Parser {
     }
     const got = f();
     if (got === null) failures.at.add(key);
-    else if (kind !== 1) {
+    else if (cacheSuccess) {
       memo.successes ??= new Map();
       memo.successes.set(key, {
         value: got,
@@ -1149,7 +1150,7 @@ export class Parser {
   #balanced(): boolean {
     return (
       this.#code_() === LB &&
-      this.#memoizedBracket(2, () => this.#balancedText() || null) === true
+      this.#memoizedInline(2, () => this.#balancedText() || null) === true
     );
   }
   #balancedText(): boolean {
@@ -1365,7 +1366,7 @@ export class Parser {
 
   #source(): { url: string; title: string } | null {
     if (this.#code_() !== LP) return null;
-    return this.#memoizedBracket(3, () => this.#target_());
+    return this.#memoizedInline(3, () => this.#target_());
   }
   #target_(): { url: string; title: string } | null {
     return this.#attempt(() => {
@@ -1470,6 +1471,11 @@ export class Parser {
     return true;
   }
   #spanHtml(out: Inline[]): boolean {
+    return (
+      this.#memoizedInline(4, () => this.#readSpanHtml(out) || null) === true
+    );
+  }
+  #readSpanHtml(out: Inline[]): boolean {
     return this.#attempt(() => {
       const tag = this.#htmlTag((t) => t.kind === "open" && t.name === "span");
       if (tag === null) return false;
@@ -1735,7 +1741,7 @@ export class Parser {
   }
 
   #bareloc(first: CiteItem): CiteItem[] | null {
-    return this.#memoizedBracket(1, () => this.#locatorCite(first));
+    return this.#memoizedInline(1, () => this.#locatorCite(first));
   }
   #locatorCite(first: CiteItem): CiteItem[] | null {
     return this.#attempt(() => {
@@ -1765,7 +1771,7 @@ export class Parser {
 
   #normalCite(): CiteItem[] | null {
     if (this.#code_() !== LB) return null;
-    return this.#memoizedBracket(0, () => this.#bracketCite());
+    return this.#memoizedInline(0, () => this.#bracketCite());
   }
   #bracketCite(): CiteItem[] | null {
     return this.#attempt(() => {

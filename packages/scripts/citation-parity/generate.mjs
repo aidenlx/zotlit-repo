@@ -264,6 +264,7 @@ export const CLASSES = [
   "keyform",
   "adjacent",
   "mixed",
+  "span",
 ];
 
 function maker(seed, cls) {
@@ -397,6 +398,19 @@ function block(r, cls) {
   switch (
     cls === "mixed" ? r.pick(["", "", "list", "table", "blockquote"]) : cls
   ) {
+    case "span": {
+      const depth = r.pick([2, 3, 4, 5, 6]);
+      const open = r.pick(["<span>", '<span class="mark">', '<span id="s">']);
+      const closed = r.pick([0, 1, depth - 1, depth]);
+      const inner = r.pick([r.key(), r.cite(), r.word()]);
+      const nested = open.repeat(depth) + inner + "</span>".repeat(closed);
+      return r.pick([
+        `see ${nested} and ${r.key()}`,
+        `[${nested} ${r.key()}, p. 3]`,
+        `[${r.key()}, ${nested}]`,
+        `${r.pick(["[", "*", "<div>"])}${nested} ${r.key()}`,
+      ]);
+    }
     case "list":
       return r.pick([
         () => `- ${line()}\n- ${line()}`,
