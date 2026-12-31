@@ -415,6 +415,160 @@ views:
   });
 });
 
+describe("a note whose property has a type that the condition cannot use", () => {
+  const MIXED = notes({
+    ITEMAAAA: { status: "read", rating: 5, limit: 3, due: "2026-01-02" },
+    ITEMBBBB: { status: 5, rating: "high", limit: 3, due: "soon" },
+    ITEMCCCC: { status: ["read"], rating: true, limit: 9, due: null },
+    ITEMDDDD: {},
+  });
+  const mixed = (filters: string) => plan(items(filters), 0, { notes: MIXED });
+  const skip = (itemKey: string) => (property: string, type: string) => ({
+    itemKey,
+    property,
+    type,
+  });
+  const [A, B, C] = ["ITEMAAAA", "ITEMBBBB", "ITEMCCCC"].map(skip) as [
+    ReturnType<typeof skip>,
+    ReturnType<typeof skip>,
+    ReturnType<typeof skip>,
+  ];
+
+  it.each([
+    {
+      operation: "a method",
+      filter: `vault.status.contains("r")`,
+      keys: '["ITEMAAAA"].contains(indexedKey)',
+      skipped: [B("status", "number")],
+    },
+    {
+      operation: "a method of one type",
+      filter: "vault.status.lower() == 'read'",
+      keys: '["ITEMAAAA"].contains(indexedKey)',
+      skipped: [B("status", "number"), C("status", "list")],
+    },
+    {
+      operation: "a property",
+      filter: "vault.status.length > 3",
+      keys: '["ITEMAAAA"].contains(indexedKey)',
+      skipped: [B("status", "number")],
+    },
+    {
+      operation: "an argument",
+      filter: `"read, high".contains(vault.rating)`,
+      keys: '["ITEMBBBB"].contains(indexedKey)',
+      skipped: [A("rating", "number"), C("rating", "checkbox")],
+    },
+    {
+      operation: "arithmetic",
+      filter: "vault.rating * 2 > 3",
+      keys: '["ITEMAAAA"].contains(indexedKey)',
+      skipped: [B("rating", "text"), C("rating", "checkbox")],
+    },
+    {
+      operation: "a comparison",
+      filter: "vault.rating > 3",
+      keys: '["ITEMAAAA"].contains(indexedKey)',
+      skipped: [B("rating", "text"), C("rating", "checkbox")],
+    },
+    {
+      operation: "a conversion to a date",
+      filter: `date(vault.due) < date("2026-02-01")`,
+      keys: '["ITEMAAAA"].contains(indexedKey)',
+      skipped: [B("due", "text")],
+    },
+    {
+      operation: "a comparison of two properties",
+      filter: "vault.rating > vault.limit",
+      keys: '["ITEMAAAA"].contains(indexedKey)',
+      skipped: [B("rating", "text"), C("rating", "checkbox")],
+    },
+  ])(
+    "is skipped for $operation, and the others stay",
+    ({ filter, keys, skipped }) => {
+      const planned = mixed(JSON.stringify(filter));
+      expect(planned.fault).toBeNull();
+      expect(planned.keys).toBe(keys);
+      expect(planned.skipped).toEqual(skipped);
+    },
+  );
+
+  it.each([
+    [`!vault.status.contains("x")`, [B("status", "number")]],
+    [
+      "!(vault.rating >= 7 && vault.rating <= 9)",
+      [B("rating", "text"), C("rating", "checkbox")],
+    ],
+  ])("is left out of %s too, which holds for no value", (filter, skipped) => {
+    const planned = mixed(JSON.stringify(filter));
+    const keys = JSON.stringify(skipped.map(({ itemKey }) => itemKey));
+    expect(planned.keys).toBe(`!${keys}.contains(indexedKey)`);
+    expect(planned.skipped).toEqual(skipped);
+  });
+
+  it.each([
+    [
+      `vault.status == 5 || vault.status.contains("r")`,
+      '["ITEMAAAA","ITEMBBBB"].contains(indexedKey)',
+    ],
+    [
+      `vault.status.contains("read") && vault.limit > 5`,
+      '["ITEMCCCC"].contains(indexedKey)',
+    ],
+  ])("is not skipped where the rest of %s decides", (filter, keys) => {
+    const planned = mixed(JSON.stringify(filter));
+    expect(planned.keys).toBe(keys);
+    expect(planned.skipped).toEqual([]);
+  });
+
+  it("is told of by no equality, which every type answers", () => {
+    const planned = mixed(`'vault.status == "read"'`);
+    expect(planned.keys).toBe('["ITEMAAAA"].contains(indexedKey)');
+    expect(planned.skipped).toEqual([]);
+  });
+
+  it("is not blamed for an error that the condition gives for every value", () => {
+    const planned = mixed(`'date(vault.due) < date("someday")'`);
+    expect(planned.keys).toBe("[].contains(indexedKey)");
+    expect(planned.skipped).toEqual([]);
+  });
+
+  it("does not hide a mistake of a later condition", () => {
+    const text = `vault.status == "none" && vault.rating.nope()`;
+    expect(mixed(`'${text}'`).fault?.at).toEqual({
+      section: "view",
+      path: [0],
+      fault: { text, span: span(text, "nope") },
+    });
+  });
+
+  it("changes the run key when only the skipped notes change", () => {
+    const filter = items(`'vault.status.contains("x")'`);
+    const keyOf = (status: unknown) =>
+      plan(filter, 0, { notes: notes({ ITEMAAAA: { status } }) }).key;
+    expect(keyOf(5)).not.toBe(keyOf("read"));
+  });
+
+  it("does not stop a sort, which puts the types apart", () => {
+    const file = `views:
+  - type: table
+    name: Items
+    from: items
+    sort:
+      - property: vault.rating
+        direction: ASC
+`;
+    const rows = ["ITEMBBBB", "ITEMDDDD", "ITEMCCCC", "ITEMAAAA"].map(
+      (indexedKey): QueryViewRow => ({ indexedKey, values: {} }),
+    );
+    expect(
+      plan(file, 0, { notes: MIXED })
+        .layout(rows)
+        .rows.map(({ annotationKey }) => annotationKey),
+    ).toEqual(["ITEMCCCC", "ITEMAAAA", "ITEMBBBB", "ITEMDDDD"]);
+  });
+});
+
 describe("a vault condition the vault cannot answer apart from ZotLit Query", () => {
   it("marks the first one inside an or or a not group, and keeps the view from running", () => {
     const planned = plan(`filters:
