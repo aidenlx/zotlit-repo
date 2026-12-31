@@ -107,7 +107,6 @@ function livePreview(setting: () => string, matches: Match[] = []) {
       editor: {
         cm: {
           state: EditorState.create({ doc: "tce", extensions: decorations }),
-          dispatch: update,
         },
         offsetToPos: (ch: number) => ({ line: 0, ch }),
         addHighlights: (
