@@ -22,7 +22,7 @@ import {
   layerLibraryScopeOf,
   layerTestItemLookup,
   scopeState,
-} from "#obsidian/item-lookup/__fixtures__.ts";
+} from "#obsidian/item-lookup/__fixtures__/item-lookup.ts";
 import { searchGuidance } from "#obsidian/item-lookup/guidance.ts";
 import { ItemLookup } from "#obsidian/item-lookup/service.ts";
 

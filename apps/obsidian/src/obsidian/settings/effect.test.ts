@@ -21,7 +21,7 @@ import {
   layerSettings,
   settingsOf,
   settingsRuntimeOf,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/settings.ts";
 
 import { countSleeps } from "#__fixtures__/sleeps.ts";
 import { layerSettingsOf } from "#obsidian/settings/layer.ts";

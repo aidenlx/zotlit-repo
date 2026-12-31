@@ -17,7 +17,7 @@ import {
   DOWNLOADED_COPY,
   layerTestItemLookup,
   onlineStatus,
-} from "@zotlit/plugin-services/obsidian/item-lookup/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/item-lookup/__fixtures__/item-lookup.ts";
 import { searchStateAtom } from "@zotlit/plugin-services/obsidian/item-lookup/atoms.ts";
 import { searchGuidance } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
 import { SearchComponent } from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";

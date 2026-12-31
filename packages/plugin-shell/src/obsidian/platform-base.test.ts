@@ -15,7 +15,7 @@ import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { ShellProvides } from "./compose.ts";

@@ -8,7 +8,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import { layerAttachmentStore } from "./service.ts";
 
-import { layerPackDevice } from "#obsidian/managed-binary/__fixtures__.ts";
+import { layerPackDevice } from "#obsidian/managed-binary/__fixtures__/managed-binary.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();

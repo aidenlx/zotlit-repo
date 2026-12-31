@@ -3,10 +3,10 @@ import { TestClock } from "effect/testing";
 
 import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
 
-import type { OnlineAccessPorts } from "./online-access.ts";
-import type { LibrarySourcePorts } from "./service.ts";
-import { ReplicaRoot } from "./service.ts";
-import type { OriginDirectory, OriginEntry } from "./stored-replica.ts";
+import type { OnlineAccessPorts } from "#obsidian/library-source/online-access.ts";
+import type { LibrarySourcePorts } from "#obsidian/library-source/service.ts";
+import { ReplicaRoot } from "#obsidian/library-source/service.ts";
+import type { OriginDirectory, OriginEntry } from "#obsidian/library-source/stored-replica.ts";
 
 export interface OriginSlot {
   readonly size: number;

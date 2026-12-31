@@ -17,7 +17,7 @@ import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts
 import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 
-import { layerAttachmentImport } from "./service.ts";
+import { layerAttachmentImport } from "#desktop/attachment-import/service.ts";
 
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { NativeAddon } from "#desktop/native-addon/service.ts";

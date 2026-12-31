@@ -7,7 +7,7 @@ import { Deferred, Effect, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, expect } from "vitest";
 
-import { ROUGIER_ANNOTATIONS } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+import { ROUGIER_ANNOTATIONS } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 
 import {
   collect,

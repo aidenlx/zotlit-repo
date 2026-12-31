@@ -6,8 +6,8 @@ import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
-import { QueryClients } from "./service.ts";
-import { layerQueryClients } from "./service.ts";
+import { QueryClients } from "#core/query-client/service.ts";
+import { layerQueryClients } from "#core/query-client/service.ts";
 
 export function buildQueryClients(
   stack: AsyncDisposableStack,

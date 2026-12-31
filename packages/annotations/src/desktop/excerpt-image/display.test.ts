@@ -18,7 +18,7 @@ import type {
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
-import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
+import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__/query-client.ts";
 
 import { excerptKey } from "./key.ts";
 

@@ -30,12 +30,12 @@ import type { NativeAddonStatus } from "@zotlit/plugin-kernel/worker/native-addo
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { NativeAddon } from "@zotlit/plugin-services/desktop/native-addon/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
-import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
+import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__/zotero-pref.ts";
 import {
   layerPackDevice,
   packDevice,
   packFile,
-} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type {
@@ -55,7 +55,7 @@ import { launchWorker } from "@zotlit/zotero-reads/worker/worker-launch.ts";
 
 import { workerClient } from "./worker-client.ts";
 
-import { settingsOf } from "#obsidian/settings/__fixtures__.ts";
+import { settingsOf } from "#obsidian/settings/__fixtures__/settings.ts";
 
 const dbPath = (dataDir: string) => join(dataDir, "zotero.sqlite");
 

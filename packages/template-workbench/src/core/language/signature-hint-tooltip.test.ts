@@ -4,7 +4,7 @@ import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, ViewPlugin, showTooltip } from "@codemirror/view";
 import { expect, it } from "vitest";
 
-import { documentFocus } from "./__fixtures__.ts";
+import { documentFocus } from "./__fixtures__/language.ts";
 import { filterExpressionLanguage } from "./filter-expression.ts";
 import {
   SIGNATURE_HINT_CLASS,

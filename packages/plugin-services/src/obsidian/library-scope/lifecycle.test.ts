@@ -19,7 +19,7 @@ import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { ChangeEvent } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { libraryScopeFixture } from "./__fixtures__.ts";
+import { libraryScopeFixture } from "./__fixtures__/library-scope.ts";
 import { LibraryScope, layerLibraryScope } from "./service.ts";
 
 import { platformSettings } from "#__fixtures__/platform-settings.ts";

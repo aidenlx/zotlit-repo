@@ -39,7 +39,7 @@ import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { createNoteHost } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
+import { createNoteHost } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__/note-index.ts";
 import { layerNoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -62,7 +62,7 @@ import type { ResolvedLibraryScope } from "@zotlit/zotero-reads/contract/library
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { layerSettings } from "#obsidian/settings/__fixtures__.ts";
+import { layerSettings } from "#obsidian/settings/__fixtures__/settings.ts";
 import { defaults } from "#obsidian/settings/schema.ts";
 
 const MY_LIBRARY: AvailableLibrary = {

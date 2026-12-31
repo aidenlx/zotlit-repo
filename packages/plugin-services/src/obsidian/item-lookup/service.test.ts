@@ -53,7 +53,7 @@ import {
   layerTestItemLookup,
   onlineStatus,
   scopeState,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/item-lookup.ts";
 import { SearchComponent } from "./search-component.ts";
 import type { SearchComponentMissing, SearchState } from "./search-state.ts";
 import type { SearchHit } from "./service.ts";

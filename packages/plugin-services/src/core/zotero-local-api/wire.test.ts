@@ -14,7 +14,7 @@ import {
   serverChanged,
   staleVersion,
   staleVersionPatch,
-} from "#obsidian/zotero-local-api/__fixtures__.ts";
+} from "#obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 
 const ITEM = {
   libraryType: "users",

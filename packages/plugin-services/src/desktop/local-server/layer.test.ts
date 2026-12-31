@@ -12,7 +12,7 @@ import {
   SOURCE_ID_HEADER,
 } from "@zotlit/protocol";
 
-import { buildLocalServer } from "./__fixtures__.ts";
+import { buildLocalServer } from "./__fixtures__/local-server.ts";
 
 import { platformSettings } from "#__fixtures__/platform-settings.ts";
 

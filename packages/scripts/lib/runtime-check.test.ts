@@ -466,9 +466,9 @@ describe("checkZone", () => {
       feature: {
         files: {
           "src/obsidian/view.ts":
-            'import { host } from "./__fixtures__.ts";\nexport const h = host;\n',
-          "src/obsidian/__fixtures__.ts":
-            'export { host } from "../desktop/host.ts";\n',
+            'import { host } from "./__fixtures__/host.ts";\nexport const h = host;\n',
+          "src/obsidian/__fixtures__/host.ts":
+            'export { host } from "../../desktop/host.ts";\n',
           "src/desktop/host.ts": "export const host = 1;\n",
         },
       },
@@ -480,10 +480,10 @@ describe("checkZone", () => {
       violations: [
         {
           file: "packages/feature/src/obsidian/view.ts",
-          rule: "Plugin code loads no test support; packages/feature/src/obsidian/__fixtures__.ts is test support.",
+          rule: "Plugin code loads no test support; packages/feature/src/obsidian/__fixtures__/host.ts is test support.",
           chain: [
             "packages/feature/src/obsidian/view.ts",
-            "packages/feature/src/obsidian/__fixtures__.ts",
+            "packages/feature/src/obsidian/__fixtures__/host.ts",
           ],
         },
       ],

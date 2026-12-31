@@ -4,8 +4,8 @@ import { describe } from "vitest";
 
 import { replicaDirectory } from "@zotlit/zotero-reads/client/web-worker.ts";
 
-import type { Engine, OriginTree } from "./__fixtures__.ts";
-import { originPools } from "./__fixtures__.ts";
+import type { Engine, OriginTree } from "./__fixtures__/library-source.ts";
+import { originPools } from "./__fixtures__/library-source.ts";
 import {
   listOtherPools,
   removeOriginDirectory,

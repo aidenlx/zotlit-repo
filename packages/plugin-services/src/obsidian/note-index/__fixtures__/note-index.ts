@@ -13,7 +13,7 @@ import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
-import { layerNoteIndex, NoteIndex } from "./service.ts";
+import { layerNoteIndex, NoteIndex } from "#obsidian/note-index/service.ts";
 
 export const noteIndexOver = (host: HostSources) =>
   layerNoteIndex.pipe(Layer.provide(layerHost(host)));

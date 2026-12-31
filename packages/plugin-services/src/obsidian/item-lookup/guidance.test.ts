@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { DOWNLOADED_COPY, onlineStatus } from "./__fixtures__.ts";
+import { DOWNLOADED_COPY, onlineStatus } from "./__fixtures__/item-lookup.ts";
 import type { SearchTarget } from "./guidance.ts";
 import {
   awaitingCopyOf,

@@ -27,7 +27,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import { testClock } from "@zotlit/plugin-services/__fixtures__/query-test-clock.ts";
-import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
+import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__/query-client.ts";
 import type { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";

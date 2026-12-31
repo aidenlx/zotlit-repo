@@ -11,8 +11,8 @@ import {
   ROUGIER_ANNOTATIONS,
   SERVER_ID,
   unreachable,
-} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
-import type { WireAnnotation } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
+import type { WireAnnotation } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 import type { ZoteroReadLease } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { AnnotationList } from "./service.ts";

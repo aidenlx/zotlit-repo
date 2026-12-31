@@ -89,6 +89,5 @@ export const secretTestFiles = [
   "**/*.test.{ts,tsx}",
   "**/*.bench.ts",
   "**/__fixtures__/**",
-  "**/__fixtures__.ts",
   "**/__mocks__/**",
 ];

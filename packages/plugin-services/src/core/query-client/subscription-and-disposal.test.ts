@@ -4,7 +4,10 @@ import { expect } from "vitest";
 
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 
-import { queryClientsFixture, queryClientsOf } from "./__fixtures__.ts";
+import {
+  queryClientsFixture,
+  queryClientsOf,
+} from "./__fixtures__/query-client.ts";
 import type { HeldReadChange } from "./service.ts";
 
 it.effect(

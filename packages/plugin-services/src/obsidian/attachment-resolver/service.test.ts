@@ -8,13 +8,13 @@ import type { AttachmentPathEntry } from "@zotlit/db";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { OperatingSystem } from "@zotlit/shared/platform";
 
-import type { ResolverHarnessOptions } from "./__fixtures__.ts";
+import type { ResolverHarnessOptions } from "./__fixtures__/attachment-resolver.ts";
 import {
   DATA_DIR,
   nextAnnouncement,
   openResolver,
   resolverFixture,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/attachment-resolver.ts";
 import { buildPathIndex } from "./service.ts";
 
 import { LibrarySource } from "#obsidian/library-source/service.ts";

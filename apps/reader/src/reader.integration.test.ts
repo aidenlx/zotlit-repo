@@ -19,7 +19,7 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { jsonLine } from "@zotlit/plugin-services/obsidian/log/vault-sink.ts";
-import { packFile } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { packFile } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 import { layerResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { shellProvided } from "@zotlit/plugin-shell/obsidian/feature.ts";

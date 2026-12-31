@@ -31,7 +31,7 @@ import type {
   PreparedExcerpts,
 } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { snapshotAt } from "@zotlit/plugin-services/desktop/attachment-import/__fixtures__.ts";
+import { snapshotAt } from "@zotlit/plugin-services/desktop/attachment-import/__fixtures__/attachment-import.ts";
 import { Template } from "#obsidian/template/service.ts";
 import type { TemplateOperations } from "#obsidian/template/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";

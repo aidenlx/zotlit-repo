@@ -11,7 +11,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { NativeAddon } from "@zotlit/plugin-services/desktop/native-addon/service.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
-import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 import { fakeHttpClient } from "@zotlit/web-library/fake-zotero-api";
 import type { WebApiFetch } from "@zotlit/web-library/fake-zotero-api";
 import {

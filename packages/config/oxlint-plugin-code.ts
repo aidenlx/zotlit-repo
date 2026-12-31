@@ -368,7 +368,6 @@ export function obsidianGuidelines({
       "src/**/*.test.{ts,tsx}",
       "src/**/*.bench.ts",
       "src/**/__fixtures__/**",
-      "src/**/__fixtures__.ts",
       "src/**/__mocks__/**",
     ],
     rules: {
@@ -410,7 +409,6 @@ export function pluginCodeOverrides({
       excludeFiles: [
         "src/**/*.test.{ts,tsx}",
         "src/**/__fixtures__/**",
-        "src/**/__fixtures__.ts",
         "src/**/__mocks__/**",
       ],
       rules: {
@@ -433,7 +431,6 @@ export function pluginCodeOverrides({
       excludeFiles: [
         "**/*.test.{ts,tsx}",
         "**/__fixtures__/**",
-        "**/__fixtures__.ts",
         "**/__mocks__/**",
       ],
       rules: { "zotlit-services/obsidian-capabilities": "error" },
@@ -457,7 +454,6 @@ export function pluginCodeOverrides({
       excludeFiles: [
         "**/*.test.{ts,tsx}",
         "**/__fixtures__/**",
-        "**/__fixtures__.{ts,tsx}",
         "**/__mocks__/**",
       ],
       rules: {
@@ -477,7 +473,6 @@ export function pluginCodeOverrides({
       excludeFiles: [
         "**/*.test.{ts,tsx}",
         "**/__fixtures__/**",
-        "**/__fixtures__.{ts,tsx}",
         "**/__mocks__/**",
       ],
       rules: {

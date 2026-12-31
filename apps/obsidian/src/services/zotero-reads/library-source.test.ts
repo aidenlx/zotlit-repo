@@ -8,7 +8,7 @@ import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { databaseSettings } from "@zotlit/plugin-services/core/database/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import { withReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__.ts";
+import { withReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__/library-source.ts";
 import {
   layerWebLibrarySource,
   LibrarySource,
@@ -18,7 +18,7 @@ import {
   LIBRARY_SOURCE_KEY,
   WEB_API_KEY_SECRET_KEY,
 } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
-import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { fakeHttpClient } from "@zotlit/web-library/fake-zotero-api";

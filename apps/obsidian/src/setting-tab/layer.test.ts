@@ -39,7 +39,7 @@ import type { SettingTabOrder } from "@zotlit/plugin-shell/obsidian/setting-tab/
 import {
   stubInertElementFactories,
   unimplementedTabServices,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/setting-tab.ts";
 
 import { countSleeps } from "#__fixtures__/sleeps.ts";
 import { features } from "#features.ts";

@@ -6,7 +6,7 @@ import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
-import { layerLocalServer } from "./layer.ts";
+import { layerLocalServer } from "#desktop/local-server/layer.ts";
 
 import { applySettings, layerTestSettings } from "#__fixtures__/settings.ts";
 import { LocalServer } from "#core/local-server/service.ts";

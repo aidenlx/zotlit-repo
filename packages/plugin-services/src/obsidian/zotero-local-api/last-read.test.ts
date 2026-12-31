@@ -22,7 +22,7 @@ import {
   unreachable,
   writeAccepted,
   serverChanged,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/zotero-local-api.ts";
 import { writeReadUse } from "./last-read.ts";
 import { ZoteroLocalApi } from "./service.ts";
 

@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe } from "vitest";
 
-import { libraryReadOnly } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+import { libraryReadOnly } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 
 import {
   DRAFT,

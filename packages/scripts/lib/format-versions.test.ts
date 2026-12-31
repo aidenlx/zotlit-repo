@@ -25,7 +25,7 @@ const tsFile = regex("\\.[cm]?tsx?$");
 function numericVersions(): string[] {
   const versionName = regex("(?:^|_)(?:VERSION|REVISION|COMPAT)$");
   const support = regex(
-    "(?:^|/)(?:__fixtures__|__mocks__)(?:/|\\.[cm]?tsx?$)|\\.(?:test|bench)\\.[cm]?tsx?$|\\.d\\.[cm]?ts$",
+    "(?:^|/)(?:__fixtures__|__mocks__)/|\\.(?:test|bench)\\.[cm]?tsx?$|\\.d\\.[cm]?ts$",
   );
   return ["apps", "packages"].flatMap((group) =>
     readdirSync(join(root, group)).flatMap((name) => {

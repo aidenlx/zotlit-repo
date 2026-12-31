@@ -21,7 +21,7 @@ import {
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-import { openNoteVault } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
+import { openNoteVault } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__/note-index.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import type { ReaderTextSelection } from "@zotlit/reader-api";
 

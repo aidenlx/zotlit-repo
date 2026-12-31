@@ -651,8 +651,9 @@ tester.run("no-plain-service-adapters", noPlainServiceAdapters, {
       errors: [{ messageId: "adapter" }],
     },
     {
-      code: 'import { plain } from "./plain";',
-      filename: "/repo/apps/obsidian/src/services/template/__fixtures__.ts",
+      code: 'import { plain } from "../plain";',
+      filename:
+        "/repo/apps/obsidian/src/services/template/__fixtures__/plain.ts",
       errors: [{ messageId: "adapter" }],
     },
     {

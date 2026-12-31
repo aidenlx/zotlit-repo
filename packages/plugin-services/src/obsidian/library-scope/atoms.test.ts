@@ -10,7 +10,7 @@ import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { libraryScopeFixture } from "./__fixtures__.ts";
+import { libraryScopeFixture } from "./__fixtures__/library-scope.ts";
 import { libraryScopeRevisionAtom } from "./atoms.ts";
 import { LIBRARY_SCOPE_KEY } from "./service.ts";
 

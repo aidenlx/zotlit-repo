@@ -5,7 +5,7 @@ import {
   annotationPage,
   rootOk,
   ROUGIER_ANNOTATIONS,
-} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 
 import {
   DRAFT,

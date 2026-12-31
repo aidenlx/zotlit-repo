@@ -8,7 +8,7 @@ import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
-import { layerUseLedger, UseLedger } from "./service.ts";
+import { layerUseLedger, UseLedger } from "#obsidian/use-ledger/service.ts";
 
 export interface LedgerHost extends HostSources {
   readonly deviceStorage: MemoryDeviceStorage;

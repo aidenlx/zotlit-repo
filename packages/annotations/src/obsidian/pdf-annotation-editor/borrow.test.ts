@@ -9,7 +9,7 @@ import {
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { openNoteVault } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
+import { openNoteVault } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__/note-index.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import type { OperatingSystem } from "@zotlit/shared/platform";
 

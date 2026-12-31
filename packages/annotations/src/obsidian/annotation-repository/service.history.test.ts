@@ -6,8 +6,8 @@ import {
   localApiDisabled,
   rootOk,
   ROUGIER_ANNOTATIONS,
-} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
-import type { WireAnnotation } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
+import type { WireAnnotation } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 
 import { JOIN_WINDOW_MS } from "./history.ts";
 import type { AnnotationRepository, CreateOutcome } from "./service.ts";

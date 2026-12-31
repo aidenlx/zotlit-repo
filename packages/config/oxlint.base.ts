@@ -81,7 +81,6 @@ const nodeExemptFiles = [
   "**/*.{test,spec,bench}.{ts,tsx,js,mjs}",
   "**/*.e2e.ts",
   "**/__fixtures__/**",
-  "**/__fixtures__.ts",
   "**/__mocks__/**",
   "**/*.{config,setup,preset}.{ts,js,mjs,cjs}",
   "scripts/**",
@@ -491,7 +490,6 @@ export const testSupportFiles = [
   "**/*.{test,spec,bench}.{ts,tsx,js,mjs}",
   "**/*.e2e.ts",
   "**/__fixtures__/**",
-  "**/__fixtures__.ts",
   "**/__mocks__/**",
   "**/bench/**",
 ];
@@ -706,7 +704,6 @@ const baseConfig = defineConfig({
       files: [
         "**/*.{test,spec,bench}.{ts,tsx}",
         "**/__fixtures__/**",
-        "**/__fixtures__.ts",
         "**/__mocks__/**",
       ],
       rules: { "effecttsgo/strict-effect-provide": "off" },

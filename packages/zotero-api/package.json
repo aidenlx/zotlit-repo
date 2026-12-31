@@ -6,10 +6,13 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "sideEffects": false,
+  "imports": {
+    "#*": "./src/*"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./fixtures/web-api-public-group.json": "./fixtures/web-api-public-group.json",
-    "./memory-socket": "./src/__fixtures__.ts",
+    "./memory-socket": "./src/__fixtures__/memory-socket.ts",
     "./object": "./src/object.ts",
     "./origin": "./src/origin.ts",
     "./fixtures/web-api-sandbox-user.json": "./fixtures/web-api-sandbox-user.json",

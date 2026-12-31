@@ -15,7 +15,7 @@ import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { NoteFeatureHandle } from "@zotlit/notes/desktop/note-feature/handle.ts";
 import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
-import type { buildNoteIndex } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
+import type { buildNoteIndex } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__/note-index.ts";
 import { noteIndexSnapshotAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";

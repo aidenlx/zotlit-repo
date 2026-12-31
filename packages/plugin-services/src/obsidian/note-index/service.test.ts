@@ -13,7 +13,7 @@ import {
   cache,
   paths,
   makeFile,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/note-index.ts";
 import type { ReadingProgress } from "./service.ts";
 import { isLiteratureNote, resolveIndexedKey } from "./service.ts";
 

@@ -18,7 +18,7 @@ import {
   layerPackDevice,
   packDevice,
   packFile,
-} from "#obsidian/managed-binary/__fixtures__.ts";
+} from "#obsidian/managed-binary/__fixtures__/managed-binary.ts";
 
 const ADDON = hostAddon();
 
