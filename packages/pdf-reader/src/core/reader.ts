@@ -111,7 +111,7 @@ import {
 } from "#/core/shell/list-tabs.ts";
 import { Shell } from "#/core/shell/shell.ts";
 import { isAtRest } from "#/core/shell/state.ts";
-import { Surroundings } from "#/core/shell/surroundings.ts";
+import { firstSize, Surroundings } from "#/core/shell/surroundings.ts";
 import { Tools } from "#/core/shell/tools.ts";
 import { makeReaderAtoms } from "#/core/state/atoms.ts";
 import { untouchedContents } from "#/core/state/contents.ts";
@@ -268,6 +268,7 @@ class Reader<H> {
       host: this.#host,
       atoms: this.#atoms,
       list,
+      size: firstSize(this.#host, this.#root, this.#atoms.state.get().sidebar),
       dropSelection: () => void this.#selection?.clear(),
       stepped: () => this.#shellStepped(),
     });
@@ -425,8 +426,6 @@ class Reader<H> {
     this.#stopTheme =
       this.#host.watchTheme?.(() => this.#themeChanged()) ?? (() => {});
     this.#observeResize();
-    // A kept list takes its room before the first page gets its width and its place.
-    if (this.#root.clientWidth > 0) this.#surroundings.measure();
     this.#lifetime.open();
   }
 

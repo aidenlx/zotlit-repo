@@ -4,6 +4,7 @@ import type { Turn } from "#/core/shell/form.ts";
 import type { Sides } from "#/core/shell/free-area.ts";
 import type { InputKind } from "#/core/shell/input-kind.ts";
 import type { Shell } from "#/core/shell/shell.ts";
+import type { Size } from "#/core/shell/state.ts";
 import type { ListRoom } from "#/core/state/atoms.ts";
 import type { SurfaceKind } from "#/core/types.ts";
 
@@ -26,6 +27,26 @@ interface SurroundingsOptions {
   readonly onListRoom: (room: ListRoom) => void;
   readonly edgeChanged: () => void;
   readonly signal: AbortSignal;
+}
+
+const sizeIn = (
+  { clientWidth: width }: HTMLElement,
+  list: ListWant,
+  phone: Turn | null,
+): Size | null => sizeOf({ width, phone, fitsList: fitsBeside(width, list) });
+
+/** For the first draw, so that a kept list has its room before the first page gets its place. */
+export function firstSize(
+  { platform, lowerEdge }: SurroundingsOptions["host"],
+  root: HTMLElement,
+  list: ListWant,
+): Size | null {
+  const { clientWidth: width, clientHeight: height } = root;
+  const { keyboard } = lowerEdge.get();
+  const turn = platform.phone
+    ? turnOf({ width, height, keyboard }, null)
+    : null;
+  return sizeIn(root, list, turn);
 }
 
 export class Surroundings implements Disposable {
@@ -100,14 +121,7 @@ export class Surroundings implements Disposable {
       inUse.addEventListener("focusout", this.#onContentBlur);
       return;
     }
-    shell.send({
-      type: "resize",
-      size: sizeOf({
-        width,
-        phone: this.#turn,
-        fitsList: fitsBeside(width, wanted),
-      }),
-    });
+    shell.send({ type: "resize", size: sizeIn(root, wanted, this.#turn) });
   }
 
   stepped(): void {
