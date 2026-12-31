@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { StoredCell, StoredRun } from "./baseline.ts";
-import { addRun, boundsOf, floorsOf, isSameReader } from "./baseline.ts";
+import { addRun, boundsOf, floorsOf } from "./baseline.ts";
 import { noiseBand } from "./noise.ts";
 
 const run = (base: number, fresh: number, spread = 5): StoredRun => ({
@@ -66,16 +66,6 @@ describe("boundsOf", () => {
       never(...none, pinches(0, 0, 0)),
       never(...none, pinches(0, 1, 0)),
     ]).toEqual([false, true, false]);
-  });
-});
-
-describe("isSameReader", () => {
-  it("knows a later commit with the same reader from one that changed it", () => {
-    const cell = stored(quiet);
-    expect([
-      isSameReader(cell, { commit: "new", digest: "old reader" }),
-      isSameReader(cell, next),
-    ]).toEqual([true, false]);
   });
 });
 
