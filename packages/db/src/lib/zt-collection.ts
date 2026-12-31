@@ -67,7 +67,7 @@ export function toTemplateCollection(
   collection: TemplateCollection,
 ): TemplateCollection {
   return defineToString(
-    { key: collection.key, name: collection.name, path: collection.path },
+    { key: collection.key, name: collection.name, path: [...collection.path] },
     function () {
       return this.name;
     },

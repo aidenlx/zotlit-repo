@@ -1221,6 +1221,32 @@ describe("createNote", () => {
     });
   });
 
+  it("gives each render the whole path of a collection when the template shortens it in place", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    const { app, deps, engine, feature, state } = await createExcerptNote(
+      "unused",
+      cleanup,
+    );
+    deps.db.client.sqlite.exec(`
+      insert into collections (collectionID, collectionName, libraryID, key) values (1, 'Reading', 1, 'CLCTN234');
+      insert into collectionItems (collectionID, itemID) values (1, 1);
+    `);
+    engine.define(
+      "content",
+      `<%= zt.collections.map((c) => c.path.pop()).join() %>\n${INK_IMAGES}`,
+    );
+    const file = app.host.file("Literature/Paper.md");
+    app.vault.modifyFile(
+      file.path,
+      `---\nzotero-key: RTKEY234\n---\n${formatManagedRegion("Old")}`,
+    );
+    state.leaseReleased = false;
+
+    await feature.updateNote(file, { indexedKey: "RTKEY234" });
+
+    expect(app.host.text(file.path)).toMatch(/^Reading\n!\[\[Images\//m);
+  });
+
   it("gives a property of a Profile document the link of its image when it updates a note", async () => {
     await using cleanup = new AsyncDisposableStack();
     const { app, deps, feature, root, state } = await createExcerptNote(
