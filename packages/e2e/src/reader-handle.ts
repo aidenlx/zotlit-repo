@@ -26,6 +26,11 @@ export interface ReaderHandle {
   views(): PdfReaderView[];
   readerOf: PdfReaderRegistration["readerOf"];
   zotlitToolsId(reader: Pick<PdfReader, "contributed">): number | null;
+  pdfPointAtUpperEdge(reader: NonNullable<PdfReaderView["reader"]>): {
+    readonly pageIndex: number;
+    readonly x: number;
+    readonly y: number;
+  };
   loadDocument: ReaderApi["loadDocument"];
   stored(key: string): unknown;
 }
@@ -100,6 +105,20 @@ export function createReaderHandle(
         .get()
         .tools.find(({ extension }) => extension === "zotlit-annotation-editor")
         ?.contributionId ?? null,
+    pdfPointAtUpperEdge: (reader) => {
+      const edge = reader.container.getBoundingClientRect().top;
+      for (let pageIndex = 0; ; pageIndex++) {
+        const page = reader.pageAt(pageIndex);
+        if (!page) throw new Error("No page is under the edge of the reader");
+        const { top, bottom } = page.div.getBoundingClientRect();
+        if (bottom <= edge + 1) continue;
+        const [x = 0, y = 0] = page.viewport.convertToPdfPoint(
+          0,
+          edge - top - page.div.clientTop,
+        ) as number[];
+        return { pageIndex, x, y };
+      }
+    },
     loadDocument: (source, options) => api().loadDocument(source, options),
     stored: (key) =>
       (
