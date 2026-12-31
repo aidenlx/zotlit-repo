@@ -66,7 +66,40 @@ const patterns = {
 const coveredBottom = (inCode: string) =>
   `Use --zotlit-covered-bottom for an element over a pane, --zotlit-view-padding-bottom for the end of a scroll box, --zotlit-window-covered-bottom for an element placed against the window, and ${inCode} in code`;
 
-const pluginWriting: HostWriting = {
+const hostFreeWriting: PackageWriting = {
+  ...patterns,
+  utilities: "the utility classes of the package",
+  insteadOfAncestorHas:
+    "Show the state as a data-* attribute of the element, and style that",
+  insteadOfHasAttribute: "style that attribute",
+  controlGuide: "see the AGENTS.md of the package",
+  insteadOfJsxTitle: "Write aria-label",
+  insteadOfDomTitle: "Set aria-label",
+  insteadOfRawInset:
+    "Leave the room at the lower edge to the host, and take a height that the code needs as a parameter",
+  insteadOfHtmlPopover: "Let the host open the menu or the pop-over",
+  insteadOfRegistryMake:
+    "Take the registry, or the value that it holds, from the host as a parameter",
+  insteadOfAppStylesheet:
+    "name only the files of the package, and let the host name its sources",
+  insteadOfImportant:
+    "outrank the other rule with a class on the element of the package",
+  insteadOfLowerCase:
+    "Fold both sides of the match with searchFold from @zotlit/shared/search-fold, fold the query once, and mark a highlight with searchRanges",
+  insteadOfHostRead:
+    "Take what differs between the hosts as a parameter, or as a Context.Service that each host supplies",
+  insteadOfSleep:
+    "Wait with Effect.sleep in Effect code, or with delay from @zotlit/shared/async in other code",
+  insteadOfServiceCast:
+    "Build the fake with Tag.of({ … }) or Layer.mock(Tag, { … })",
+  insteadOfHookString: "When it has none of these, give it a data attribute",
+  completionSignal: "a model, a store or a service",
+  errnoTest: 'its `code` ("ENOENT")',
+  insteadOfCannotFail: "cannotFail(reason) from @zotlit/shared/cannot-fail",
+  typedFake: "`{ … } satisfies Partial<T> as T`",
+};
+
+export const pluginWriting: HostWriting = {
   ...skin("zt"),
   ...patterns,
   errnoTest: 'isErrno(error, "ENOENT") from @zotlit/plugin-kernel/errno.ts',
@@ -110,7 +143,7 @@ const pluginWriting: HostWriting = {
   insteadOfFetch:
     "For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/device-grant/transport.ts`. It uses fetch with CORS. For other Obsidian requests, take `HttpClient` from the Layer graph, which each platform provides. In a Worker, use `layerPortHttpClient` from `@zotlit/plugin-kernel/worker/http-port.ts`. It sends them through the window",
   insteadOfLocalLogger:
-    "Capture plugin logs with captureLogRecords, forwardLogRecords or capturedLogQueue from @zotlit/plugin-kernel/__fixtures__/log-capture.ts, and Companion logs with replaceLogSink from apps/zotero/src/kit/log.ts",
+    "Capture plugin logs with captureLogRecords, forwardLogRecords or capturedLogQueue from @zotlit/plugin-kernel/__fixtures__/log-capture.ts",
   typedFake:
     "stubService<T>(name, { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts",
 };
@@ -179,6 +212,35 @@ const readerAdapterWriting: HostWriting = {
 };
 
 const readerToolWriting: HostWriting = { ...pluginWriting, ...skin("zpr") };
+
+const driverWriting: PackageWriting = {
+  ...hostFreeWriting,
+  insteadOfLowerCase: "Let the caller match the text, with both sides folded",
+  insteadOfHostRead: "Take what differs between the hosts as a parameter",
+  insteadOfSleep: "Let the caller wait",
+  insteadOfServiceCast:
+    "The driver takes no service: give the test a typed value",
+  insteadOfGroup: "let the caller read the text",
+  insteadOfDynamicPattern:
+    "Write the pattern as a literal, or let the caller match the text",
+  insteadOfArkregex: "Write the pattern as a RegExp literal",
+  insteadOfCannotFail: "a throw, which the caller maps",
+};
+
+const companionWriting: PackageWriting &
+  Pick<HostWriting, "insteadOfLocalLogger"> = {
+  ...hostFreeWriting,
+  ...skin("zt"),
+  controlGuide: "see apps/zotero/DESIGN.md",
+  insteadOfRawInset:
+    "Zotero runs only on a computer, where no keyboard covers the window: remove the read",
+  insteadOfRegistryMake:
+    "Keep the state in a SubscriptionRef of a service, and draw the pane again on its changes, as src/cloud/pane.tsx does",
+  insteadOfHostRead:
+    "Zotero runs only on a computer: remove a branch for a phone or a tablet, and read any other fact of the host from a service of src/kit, such as ZoteroEnv",
+  insteadOfLocalLogger:
+    "Capture the logs of the Companion with replaceLogSink from src/kit/log.ts",
+};
 
 const headlessTooltip =
   "Take aria-label from the props of the part, and leave the tooltip to the skin of the plugin,";
@@ -250,6 +312,14 @@ export const headlessSettings = {
   zotlitTests: headlessToolWriting,
 } satisfies WritingSettings;
 
+export const driverSettings = {
+  zotlit: driverWriting,
+} satisfies WritingSettings;
+
+export const companionSettings = {
+  zotlit: companionWriting,
+} satisfies WritingSettings;
+
 export function writingOf({
   settings = {},
   filename = "",
@@ -258,7 +328,7 @@ export function writingOf({
   readonly filename?: string;
 }): PackageWriting {
   const {
-    zotlit = pluginWriting,
+    zotlit = hostFreeWriting,
     zotlitFolders = {},
     zotlitTests = zotlit,
   } = settings as WritingSettings;

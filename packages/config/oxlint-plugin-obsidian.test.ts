@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
+import { pluginCodeSettings } from "./oxlint-plugin-code.ts";
 import plugin from "./oxlint-plugin-obsidian.ts";
 
 RuleTester.describe = (name, fn) => {
@@ -14,6 +15,11 @@ RuleTester.it = (name, fn) => {
 
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },
+});
+
+const inPlugin = <T extends object>(each: T) => ({
+  ...each,
+  settings: pluginCodeSettings,
 });
 
 const rule = (name: string) => plugin.rules[name] as never;
@@ -35,7 +41,7 @@ tester.run("no-static-styles-assignment", rule("no-static-styles-assignment"), {
       code: "el.style.setProperty('font-variant', 'small-caps');",
       errors: [{ messageId: "avoidStyleAssignment" }],
     },
-  ],
+  ].map(inPlugin),
 });
 
 tester.run("no-restricted-globals", rule("no-restricted-globals"), {
@@ -87,7 +93,7 @@ tester.run("no-restricted-globals", rule("no-restricted-globals"), {
       filename: join(import.meta.dirname, "../notes/src/device-storage.ts"),
       errors: [{ messageId: "localStorage" }],
     },
-  ],
+  ].map(inPlugin),
 });
 
 tester.run("no-save-data", rule("no-save-data"), {

@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
+import { pluginCodeSettings } from "./oxlint-plugin-code.ts";
 import {
   noEffectRunInTest,
   noLiveTest,
@@ -403,6 +404,11 @@ Effect.repeat(Effect.yieldNow, { times: 50 });`,
   ],
 });
 
+const inPlugin = <T extends object>(each: T) => ({
+  ...each,
+  settings: pluginCodeSettings,
+});
+
 const mock = [{ messageId: "mock" }];
 
 tester.run("no-notice-mock", noNoticeMock, {
@@ -425,7 +431,7 @@ tester.run("no-notice-mock", noNoticeMock, {
       code: 'const v = vi;\nv.mock("@zotlit/obsidian-kit/notice.ts")',
       errors: mock,
     },
-  ],
+  ].map(inPlugin),
 });
 
 const stub = [{ messageId: "stub" }];
@@ -626,5 +632,5 @@ tester.run("no-local-logger", noLocalLogger, {
       filename: kernelTest("effect-stream.test.ts"),
       errors: local,
     },
-  ],
+  ].map(inPlugin),
 });

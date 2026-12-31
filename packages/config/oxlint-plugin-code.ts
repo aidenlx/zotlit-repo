@@ -9,6 +9,7 @@ import {
   pluginTestFiles,
 } from "./oxlint-effect-code.ts";
 import { obsidianHostClasses } from "./oxlint-host-classes.ts";
+import { pluginWriting } from "./oxlint-package-writing.ts";
 import type { RestrictedModule } from "./oxlint-plugin-imports.ts";
 import { testRules } from "./oxlint-test-rules.ts";
 import {
@@ -46,6 +47,7 @@ export const pluginCodeJsPlugins: string[] = [
 ];
 
 export const pluginCodeSettings = {
+  zotlit: pluginWriting,
   shadcn: {
     ignoreImports: ["^@zotlit/obsidian-kit/components/obsidian/icon"],
     note: "The rules are in packages/obsidian-kit/DESIGN.md; the components are in packages/obsidian-kit/registry.json.",

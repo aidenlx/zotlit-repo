@@ -5,6 +5,7 @@ import {
   nonEffectConfig,
   promiseBridge,
 } from "@zotlit/config/oxlint";
+import { driverSettings } from "@zotlit/config/oxlint-package-writing";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const hostFree = {
@@ -32,6 +33,7 @@ const driverImports = restrictImports(baseImports, {
 
 export default defineConfig({
   extends: [nonEffectConfig],
+  settings: driverSettings,
   rules: {
     "no-restricted-imports": ["error", driverImports],
     "zotlit-errors/no-effect-die": "off",
