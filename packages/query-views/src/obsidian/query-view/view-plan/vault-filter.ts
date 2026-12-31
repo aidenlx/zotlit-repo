@@ -70,7 +70,7 @@ export function planVaultFilter({
       const filled = substitute(text, reads, value);
       let matched = tests.get(filled.text);
       if (matched === undefined) {
-        const filter = planItemFilter(filled.text);
+        const filter = planItemFilter(filled.text, { longLiterals: true });
         if ("code" in filter) {
           const span = filter.location?.span;
           const place = span && filled.source(span);
