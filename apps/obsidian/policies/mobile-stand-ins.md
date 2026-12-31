@@ -8,6 +8,6 @@
 
 When only desktop uses a service, move its tag to a `desktop/` folder, so that Mobile needs no stand-in.
 
-An **inert** stand-in answers the empty state (no items, `false`, `null`, a Stream that never emits), so its reader cannot tell that Mobile lacks the service. The lint `zotlit-runtime/no-inert-service` refuses a new one: make it Absent, or move the tag. The present ones stay until their end date in `INERT_SERVICES` of [host-reads.ts](../../../packages/config/host-reads.ts).
+An **inert** stand-in answers the empty state (no items, `false`, `null`, a Stream that never emits), so its reader cannot tell that Mobile lacks the service. The lint `zotlit-runtime/no-inert-service` refuses a new one: make it Absent, or move the tag. `INERT_SERVICES` of [host-reads.ts](../../../packages/config/host-reads.ts) lists the present ones, each with the last day that it may stay.
 
 A stand-in answers with a value a reader can trust. Where the desktop value is a path or a handle that Mobile does not have, give its absence as a type (Absent), and give the reader the decision.
