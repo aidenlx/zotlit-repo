@@ -239,7 +239,16 @@ describe("live.mjs after a touch", () => {
       scrolls: "under a finger",
     });
     await expect(
-      it.phone.touch([[0, 180, 200]], [[0, 180, 400]]),
+      it.phone.touch(
+        [
+          [0, 180, 200],
+          [78, 180, 100],
+        ],
+        [
+          [0, 180, 400],
+          [78, 180, 500],
+        ],
+      ),
     ).rejects.toThrow("the page did not see the touch at 180, 400");
   });
 
