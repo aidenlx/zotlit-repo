@@ -356,6 +356,15 @@ views:
     ).toBe('["ITEMAAAA"].contains(indexedKey)');
   });
 
+  it("reads a value of any length, so one long abstract does not stop the view", () => {
+    const abstract = `${"长".repeat(2000)} attention`;
+    expect(
+      plan(items(`'vault.abstract.contains("attention")'`), 0, {
+        notes: notes({ ITEMAAAA: { abstract }, ITEMBBBB: { abstract: "x" } }),
+      }).keys,
+    ).toBe('["ITEMAAAA"].contains(indexedKey)');
+  });
+
   it("keeps no Item where no note passes", () => {
     expect(plan(items(`'vault.status == "unknown"'`)).keys).toBe(
       "[].contains(indexedKey)",
