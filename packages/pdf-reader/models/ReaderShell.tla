@@ -29,6 +29,7 @@ AllFaults == {
   "answer-ends-away",          \* a late answer hides the bars of Obsidian, also behind another tab
   "sync-at-once",              \* a mark that is deleted in Zotero goes during the writing
   "owner-waits",               \* what an extension drew stays behind another tab and during the writing, although the extension went
+  "tool-takes-the-rest",       \* wide: a tool whose owner puts it down closes what stands beside it too
   "turn-hides-the-host-bars",  \* a turn with the bars of Obsidian out hides them again
   "away-is-a-dead-end",        \* phone: with the bars of Obsidian out, the person can do nothing
   "no-way-to-the-bar",         \* phone: with the bars of Obsidian out, no button brings the bar of the reader back
@@ -425,8 +426,10 @@ MarkGoes ==
 
 \* An extension went, or took back what it gave: its tool that is in the hand, the card that shows, the message
 \* that shows. The reader has nothing to draw there any more, so these never wait. A card saves its words as it goes.
+\* ToolGoes has two causes: the tool is no longer there, or its owner puts it down and the tool stays in the bar.
 OwnerWaits == Has("owner-waits") /\ (~Here \/ s.writing)
-ToolGoes == s.tool # "off" /\ ~OwnerWaits /\ s' = Shut(s, "tool")
+ToolGoes ==
+  s.tool # "off" /\ ~OwnerWaits /\ s' = IF Has("tool-takes-the-rest") THEN Drop(s, Open(s)) ELSE Shut(s, "tool")
 CardGoes == s.surface = "card" /\ ~OwnerWaits /\ s' = Shut(s, "card")
 MessageGoes == s.surface \in {"said", "toast"} /\ ~OwnerWaits /\ s' = Shut(s, s.surface)
 
@@ -555,6 +558,8 @@ NothingOutlivesItsOwner ==
   /\ s.tool # "off" => ENABLED ToolGoes
   /\ s.surface = "card" => ENABLED CardGoes
   /\ s.surface \in {"said", "toast"} => ENABLED MessageGoes
+\* The tool goes with its colors and sizes, and nothing else does.
+ToolGoesAlone == [][ToolGoes => Things(s') = Things(s) \ {"tool"} /\ s'.surface = s.surface /\ s'.writing = s.writing]_s
 \* Who goes to another place is not taken away from there by a passage that is found later.
 GoingEndsTheLanding == s.passage = "looking" => ~ENABLED (Went /\ s'.passage = "looking")
 \* An answer that comes late closes nothing, and leaves the bars of Obsidian where they are.

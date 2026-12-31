@@ -377,6 +377,16 @@ describe("an event that nobody pressed", () => {
     }
   });
 
+  it.each(SIZES)("a tool that is put down leaves the rest on %s", (size) => {
+    const writing = from(size, "tap-mark", "start-writing", "type-words");
+    expect(step(writing, { type: "tool-goes" })).toEqual({
+      state: writing,
+      effects: [],
+    });
+    const line = from(size, "press-tools", "press-tool-again", "link-arrives");
+    expect(things(run(line, "tool-goes"))).toEqual(["passage"]);
+  });
+
   it("the card of an extension that goes saves the words", () => {
     const writing = from("tight", "tap-mark", "start-writing", "type-words");
     const { state, effects } = step(writing, { type: "card-goes" });
