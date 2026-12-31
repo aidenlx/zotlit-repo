@@ -358,10 +358,8 @@ describe.skipIf(process.platform === "win32")(
     it("leaves no claimed slot and no ticket when a signal comes during the wait at the Memory Gate", async () => {
       const held = await run({
         command: ["true"],
-        env: { HELD_DEVICE_GATE: "closed" },
+        env: { HELD_DEVICE_GATE: "sigterm-at-refusal" },
       });
-      await held.until("gate");
-      held.child.kill("SIGTERM");
       expect((await held.end()).code).toBe(143);
       expect(existsSync(join(held.slot, "slot-0"))).toBe(false);
       expect(await readdir(join(held.slot, "queue"))).toEqual([]);
