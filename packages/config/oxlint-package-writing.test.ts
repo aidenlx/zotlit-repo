@@ -97,12 +97,11 @@ interface Limits {
   readonly packageName: string;
   readonly imports: RestrictedImports;
   readonly ownUtilities: string;
-  /** The utilities of the package, whose prefix also starts the classes of its stylesheets, those of a folder with its own record too. */
-  readonly packageUtilities: string;
+  readonly stylesheetUtilities: string;
 }
 
 function refusedNames(message: string, limits: Limits): string[] {
-  const { packageName, imports, ownUtilities, packageUtilities } = limits;
+  const { packageName, imports, ownUtilities, stylesheetUtilities } = limits;
   const modules = [...message.matchAll(namedImport)]
     .map(([name]) => name)
     .filter(
@@ -116,7 +115,7 @@ function refusedNames(message: string, limits: Limits): string[] {
     .filter((name) => !ownUtilities.includes(name));
   const classes = [...message.matchAll(namedClass)]
     .map(([name]) => name)
-    .filter((name) => !packageUtilities.includes(name.replace("-", ":")));
+    .filter((name) => !stylesheetUtilities.includes(name.replace("-", ":")));
   return [...modules, ...prefixes, ...classes];
 }
 
@@ -194,7 +193,7 @@ describe("each message names what the package of the file may write", async () =
               packageName: `@zotlit/${basename(directory)}`,
               imports,
               ownUtilities: writing.utilities,
-              packageUtilities: writingOf(config).utilities,
+              stylesheetUtilities: writingOf(config).utilities,
             }))
               found.set(
                 `${source} names ${name}: ${message}`,
@@ -220,7 +219,6 @@ describe("each message names what the package of the file may write", async () =
       });
 });
 
-/** The texts of a source that name an import or a class prefix. */
 function adviceIn(file: string): string[] {
   const found: string[] = [];
   const check = (text: string) => {

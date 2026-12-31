@@ -258,7 +258,6 @@ const repoLayer = defineConfig({
   ],
 });
 
-/** Turns off each rule whose case needs an import that this code refuses: Obsidian, Node or the kernel of the plugins. */
 export function hostFreeCode(files: string[]): OxlintOverride {
   return {
     files,

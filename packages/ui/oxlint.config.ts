@@ -47,11 +47,6 @@ export default defineConfig({
     nodeAllowed(["lint/**"]),
     hostFreeCode(["src/**"]),
     {
-      // The rule reads a call of the wrapper of arkregex, which a part cannot import.
-      files: ["src/**"],
-      rules: { "zotlit-regex/as-source": "off" },
-    },
-    {
       files: ["src/**/*.{ts,tsx}"],
       rules: {
         "zotlit-css/no-ancestor-has-variant": "error",
@@ -68,6 +63,7 @@ export default defineConfig({
       excludeFiles: TESTS,
       rules: {
         "no-restricted-imports": ["error", headlessImports],
+        "zotlit-regex/as-source": "off",
         "zotlit-ui/no-class": "error",
       },
     },
