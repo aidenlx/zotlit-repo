@@ -1858,6 +1858,7 @@
       }
     }
   ],
+  "profile_import_replace_folders": "Keeps your note folders: {names}",
   "profile_import_replace": "Replace",
   "profile_import_cancel": "Cancel",
   "profile_import_invalid": "This is not a profile that ZotLit can read. Ask the sender to share it again, or import another one.",

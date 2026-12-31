@@ -586,22 +586,25 @@ describe("Profile", () => {
       incoming: "",
       folder: "Reading",
       importFolder: "Imported",
+      keptFolders: ["Reading", "Imported"],
     },
     {
       carried: "both folders",
       incoming: "folder: Sender\nimportFolder: Sender notes",
       folder: "Sender",
       importFolder: "Sender notes",
+      keptFolders: [],
     },
     {
       carried: "one folder",
       incoming: "folder: Sender",
       folder: "Sender",
       importFolder: "Imported",
+      keptFolders: ["Imported"],
     },
   ])(
     "replaces a Profile that has its own folders with a file that carries $carried",
-    ({ incoming, folder, importFolder }) =>
+    ({ incoming, folder, importFolder, keptFolders }) =>
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const f = yield* Effect.acquireDisposable(
@@ -621,6 +624,7 @@ describe("Profile", () => {
         const plan = yield* f.profileService.prepareImport(
           document(BOOKS, incoming).replace("1.0.0", "2.0.0"),
         );
+        expect(plan).toMatchObject({ kind: "replace", held: { keptFolders } });
         const pending = yield* Effect.forkChild(plan.import(), {
           startImmediately: true,
         });

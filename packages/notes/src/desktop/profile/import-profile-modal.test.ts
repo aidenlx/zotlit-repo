@@ -105,6 +105,7 @@ function fixture(
       version: "1.0.0",
       literatureNotes: 2,
       importedNotes: 1,
+      keptFolders: [],
     },
     manifest: {
       id,

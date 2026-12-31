@@ -3027,6 +3027,7 @@
       }
     }
   ],
+  "profile_import_replace_folders": "保留您的笔记文件夹：{names}",
   "profile_import_replace": "替换",
   "profile_import_cancel": "取消",
   "profile_import_invalid": "ZotLit 无法将其识别为配置方案。请让发送者重新分享，或导入其他配置方案。",

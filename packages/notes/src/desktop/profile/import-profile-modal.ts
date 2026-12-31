@@ -133,6 +133,13 @@ export class ImportProfileModal extends Modal {
         imported: plan.held.importedNotes,
       }),
     });
+    if (plan.held.keptFolders.length > 0)
+      this.contentEl.createEl("p", {
+        cls: NOTE_CLASS,
+        text: m.profile_import_replace_folders({
+          names: plan.held.keptFolders.map((name) => name || "/").join(", "),
+        }),
+      });
     this.#match(this.contentEl);
     this.#partials(this.contentEl);
     const error = note(this.contentEl, { status: true });
