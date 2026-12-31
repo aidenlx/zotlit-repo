@@ -92,7 +92,7 @@ const ANDROID_WINDOW = regex(
 );
 
 export const ANDROID_SCREEN_COMMAND =
-  "dumpsys window windows | grep -E 'Window #|package=|mCurrentFocus='; dumpsys window displays | grep -E 'mDisplayFrame=|InsetsSource '";
+  "dumpsys window windows | grep -E 'Window #|package='; dumpsys window displays | grep -E 'mCurrentFocus=|mDisplayFrame=|^ *InsetsSource '";
 
 export function androidScreen(dump: string): SystemScreen {
   const boxOf = (groups: Record<string, string | undefined> | undefined) => {
