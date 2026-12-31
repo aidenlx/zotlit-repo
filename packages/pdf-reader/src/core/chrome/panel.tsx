@@ -67,11 +67,15 @@ function surfaceRoot({ owner, part }: PanelRequest): HTMLElement {
   return element;
 }
 
-const draw = (
+/** Base UI finds the items of a group only in a document, so the first draw is in one. The host then takes the element. */
+function draw(
   model: ChromeModel,
   into: HTMLElement,
   children: ComponentChildren,
-) => render(<ChromeProvider model={model}>{children}</ChromeProvider>, into);
+): void {
+  into.ownerDocument.body.append(into);
+  render(<ChromeProvider model={model}>{children}</ChromeProvider>, into);
+}
 
 export function closePanel({ registry, shell, actions }: ChromeModel): void {
   const { panel } = registry.get(shell);
