@@ -494,6 +494,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
         BinaryDataFactory: dataFactory(pdfjs.files),
         wasmUrl: "zpr-wasm/",
         cMapPacked: true,
+        enableHWA: true,
       });
       const proxy = yield* Effect.tryPromise({
         try: () =>

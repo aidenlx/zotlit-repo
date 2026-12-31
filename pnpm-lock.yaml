@@ -222,8 +222,8 @@ catalogs:
       specifier: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
       version: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
     '@zotlit/pdfjs':
-      specifier: https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz
-      version: https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz
+      specifier: https://packages.zotlit.com/pdfjs/c79d0cadd7a17d684a5efd206c80f8b540d0b905.tgz
+      version: https://packages.zotlit.com/pdfjs/c79d0cadd7a17d684a5efd206c80f8b540d0b905.tgz
     '@zotlit/pristine-zotero':
       specifier: https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz
       version: https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz
@@ -664,7 +664,7 @@ importers:
         version: link:../pandoc-pack
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz
+        version: https://packages.zotlit.com/pdfjs/c79d0cadd7a17d684a5efd206c80f8b540d0b905.tgz
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack
@@ -816,7 +816,7 @@ importers:
         version: link:../../packages/pdf-reader
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz
+        version: https://packages.zotlit.com/pdfjs/c79d0cadd7a17d684a5efd206c80f8b540d0b905.tgz
       '@zotlit/plugin-messages':
         specifier: workspace:*
         version: link:../../packages/plugin-messages
@@ -867,7 +867,7 @@ importers:
         version: link:../../packages/pdf-reader
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz
+        version: https://packages.zotlit.com/pdfjs/c79d0cadd7a17d684a5efd206c80f8b540d0b905.tgz
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack
@@ -1161,7 +1161,7 @@ importers:
         version: link:../pdf-structure
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz
+        version: https://packages.zotlit.com/pdfjs/c79d0cadd7a17d684a5efd206c80f8b540d0b905.tgz
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
@@ -1683,7 +1683,7 @@ importers:
         version: link:../pdf-reader
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz
+        version: https://packages.zotlit.com/pdfjs/c79d0cadd7a17d684a5efd206c80f8b540d0b905.tgz
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
@@ -2458,7 +2458,7 @@ importers:
         version: link:../electron-renderer
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz
+        version: https://packages.zotlit.com/pdfjs/c79d0cadd7a17d684a5efd206c80f8b540d0b905.tgz
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
@@ -2516,7 +2516,7 @@ importers:
         version: link:../item-query
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz
+        version: https://packages.zotlit.com/pdfjs/c79d0cadd7a17d684a5efd206c80f8b540d0b905.tgz
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../scripts
@@ -6803,9 +6803,9 @@ packages:
     resolution: {integrity: sha512-6xv2wKs2MXATv+E2CmR4I5g9hv/cn6XI8mPJd9jIolWJxDDCaoZ/KEUjHk65q1EBc7wFHq3tPUEWXXMSYLXYUg==, tarball: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz}
     version: 0.0.0-g553a89715de7
 
-  '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz':
-    resolution: {integrity: sha512-qmmHf2okCw/0qLibYfMtTY+jVCpktQYcVO0U9/2k7nY6DK8Ko1zyB0TYgsquVpWzEfhCsiQhm2ku6LGnq/pMZA==, tarball: https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz}
-    version: 6.5.438-zotlit.23
+  '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/c79d0cadd7a17d684a5efd206c80f8b540d0b905.tgz':
+    resolution: {integrity: sha512-AGCFuYjaeMtsMsDPElgCSgL+mFUXdMEr4d+noITuMKkBq2lOHfR8aHRLrxfshPdxg8SbS2BvWLa12XB6LaG+/w==, tarball: https://packages.zotlit.com/pdfjs/c79d0cadd7a17d684a5efd206c80f8b540d0b905.tgz}
+    version: 6.5.438-zotlit.24
 
   '@zotlit/pristine-zotero@https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz':
     resolution: {integrity: sha512-Ec8hg9gS57dbSa4o4rYo97B2l8U1DVZjcUZpgX7jV9aR5IpyDS+s9YzHqHtpYF6yUjpMmhfcirG78ma/3Bvfbg==, tarball: https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz}
@@ -13066,7 +13066,7 @@ snapshots:
 
   '@zotlit/opencc-data@https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz': {}
 
-  '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/b0c4ad88e891abef7bb3a3ee50300646c33d38f3.tgz': {}
+  '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/c79d0cadd7a17d684a5efd206c80f8b540d0b905.tgz': {}
 
   '@zotlit/pristine-zotero@https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz': {}
 
