@@ -166,25 +166,25 @@ export async function sendToObsidian(
 
 const TOUCH_TOLERANCE = 8;
 
-/**
- * Tells why a touch did not reach the page as sent.
- *
- * @param seen - where the page saw a finger go down, null when it loaded again, or the error of a page that gave no answer
- */
+export type TouchReport =
+  | { fingersDown: readonly (readonly [x: number, y: number])[] }
+  | { pageLoadedAgain: true }
+  | { noAnswer: string };
+
 export function unseenTouch(
   fingers: readonly Finger[],
-  seen: readonly (readonly [x: number, y: number])[] | string | null,
+  report: TouchReport,
 ): string | undefined {
-  if (seen === null) return undefined;
+  if ("pageLoadedAgain" in report) return undefined;
   const places = (points: readonly (readonly number[])[]) =>
     points.map((point) => point.map(Math.round).join(", ")).join(" and ");
   const sent = fingers.map(([first]) => [first![1], first![2]] as const);
   const touch = `the touch at ${places(sent)}`;
-  if (typeof seen === "string")
-    return `the page gave no answer after ${touch} (${seen})`;
-  if (seen.length === 0)
+  if ("noAnswer" in report)
+    return `the page gave no answer after ${touch} (${report.noAnswer})`;
+  if (report.fingersDown.length === 0)
     return `the page did not see ${touch}: it went to a native part or to another app`;
-  const astray = seen.filter(
+  const astray = report.fingersDown.filter(
     ([x, y]) =>
       !sent.some(
         ([sentX, sentY]) => Math.hypot(x - sentX, y - sentY) <= TOUCH_TOLERANCE,

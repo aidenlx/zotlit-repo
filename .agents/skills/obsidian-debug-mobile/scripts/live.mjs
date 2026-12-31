@@ -106,8 +106,8 @@ export async function connect(device) {
     const send = async () => {
       await evaluate("(" + watchTouches + ")(all, " + cornerOnScreen + ")");
       await (android ? touchAndroid : touchIos)(now, fingers);
-      const seen = await evaluate("(" + touchesSeen + ")(" + TOUCH_SEEN_MS + ")", SYSTEM_SECONDS).catch((error) => error.message);
-      const problem = unseenTouch(fingers, seen);
+      const report = await evaluate("(" + reportTouches + ")(" + TOUCH_SEEN_MS + ")", SYSTEM_SECONDS).catch((error) => ({ noAnswer: error.message }));
+      const problem = unseenTouch(fingers, report);
       if (problem) throw new Error("STOP: " + problem + ". Send nothing more, and find out what is on the screen");
     };
     await sendToObsidian(system, send, fingers.map((points) => points.map(([ms, x, y]) => [ms, x * scale, y * scale])));
@@ -164,7 +164,6 @@ export async function connect(device) {
     await sendToObsidian(system, () => adb(device, ["shell", ["input swipe", x, y, x, y, hold].join(" ")]), [[[0, x, y]]]);
   }
 
-  /** Only ios-phone.py learns the place of a name, so it gets the zones and refuses there. */
   async function tapNameOnIos(name, nth, hold) {
     await sendToObsidian(system, async (found) => {
       const now = await screen();
@@ -437,24 +436,24 @@ function cornerOnScreen(page) {
   return [view.screenX, view.screenY + (isIosSheet ? innerHeight - view.innerHeight : 0)];
 }
 
-/** A touch can close its window or load the page again, so the record is in the main page, and a new page has none. */
+/** A touch can close its window, so the record is in the main page. */
 function watchTouches(all, cornerOf) {
   globalThis.zotlitTouches?.stop.abort();
-  const [seen, stop] = [[], new AbortController()];
-  globalThis.zotlitTouches = { seen, stop };
+  const [fingersDown, stop] = [[], new AbortController()];
+  globalThis.zotlitTouches = { fingersDown, stop };
   for (const { ownerDocument: page } of all("html")) {
     const [left, top] = cornerOf(page);
-    page.defaultView.addEventListener("pointerdown", (event) => seen.push([event.clientX + left, event.clientY + top]), { capture: true, signal: stop.signal });
+    page.defaultView.addEventListener("pointerdown", (event) => fingersDown.push([event.clientX + left, event.clientY + top]), { capture: true, signal: stop.signal });
   }
 }
 
-async function touchesSeen(limit) {
+async function reportTouches(limit) {
   const touches = globalThis.zotlitTouches;
-  if (!touches) return null;
-  for (const end = performance.now() + limit; touches.seen.length === 0 && performance.now() < end; ) await new Promise((next) => setTimeout(next, 50));
+  if (!touches) return { pageLoadedAgain: true };
+  for (const end = performance.now() + limit; touches.fingersDown.length === 0 && performance.now() < end; ) await new Promise((next) => setTimeout(next, 50));
   touches.stop.abort();
   delete globalThis.zotlitTouches;
-  return touches.seen;
+  return { fingersDown: touches.fingersDown };
 }
 
 function placeInPage(all, cornerOf, { css, nth }) {

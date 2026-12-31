@@ -37,10 +37,9 @@ interface Job {
   fingers: [ms: number, x: number, y: number][][];
 }
 
-/** An iPhone SE with an ios-phone.py that runs the code of live.mjs in a page of its own, and records each other job. The page sees each touch `off` px lower, or not at all. */
-async function iphone(
+async function fakeIphoneSe(
   visibility: "visible" | "hidden",
-  off?: number | "unseen",
+  touchOffsetY?: number | "unseen",
 ) {
   const stack = new AsyncDisposableStack();
   const dir = stack.use(mkdtempDisposableSync(join(tmpdir(), "zt-live-")));
@@ -75,11 +74,11 @@ async function iphone(
       getPropertyValue: (name: string) => insets[name] ?? "",
     }),
   });
-  const see = ([, x, y]: Job["fingers"][number][number], lower: number) =>
+  const see = ([, x, y]: Job["fingers"][number][number], offsetY: number) =>
     view.dispatchEvent(
       Object.assign(new Event("pointerdown"), {
         clientX: x * innerWidth,
-        clientY: y * innerHeight + lower,
+        clientY: y * innerHeight + offsetY,
       }),
     );
   const answer = async (line: string) => {
@@ -89,8 +88,8 @@ async function iphone(
       return { code: 0, line: value };
     }
     jobs.push(job);
-    if (job.do === "touch" && off !== "unseen")
-      for (const finger of job.fingers) see(finger[0]!, off ?? 0);
+    if (job.do === "touch" && touchOffsetY !== "unseen")
+      for (const finger of job.fingers) see(finger[0]!, touchOffsetY ?? 0);
     const refused = job.name === "Clock" ? [0.5, 0.01] : undefined;
     return {
       touched: refused === undefined,
@@ -130,8 +129,7 @@ const APPS = {
   launcher: "com.google.android.apps.nexuslauncher",
 };
 
-/** A phone with a program `adb` that records the shell commands and shows a button at the lower edge. */
-async function android(front: keyof typeof APPS) {
+async function fakeAndroid(front: keyof typeof APPS) {
   const stack = new DisposableStack();
   const dir = stack.use(mkdtempDisposableSync(join(tmpdir(), "zt-live-")));
   const [log, windows, elements] = ["log", "windows", "elements"].map((name) =>
@@ -179,7 +177,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("live.mjs on an iPhone", () => {
   it("sends a tap and a drag to Obsidian", async () => {
-    await using it = await iphone("visible");
+    await using it = await fakeIphoneSe("visible");
     await it.phone.tap([340, 42]);
     await it.phone.drag([180, 500], [180, 200]);
     await it.phone.tap("Search");
@@ -191,20 +189,20 @@ describe("live.mjs on an iPhone", () => {
     ["a tap by name", (phone) => phone.tap("Search")],
     ["a drag", (phone) => phone.drag([180, 500], [180, 200])],
   ])("refuses %s while another app is in front", async (_, act) => {
-    await using it = await iphone("hidden");
+    await using it = await fakeIphoneSe("hidden");
     await expect(act(it.phone)).rejects.toThrow("Obsidian is not in front");
     expect(it.jobs).toEqual([]);
   });
 
   it("tells the zone of a name that ios-phone.py did not touch", async () => {
-    await using it = await iphone("visible");
+    await using it = await fakeIphoneSe("visible");
     await expect(it.phone.tap("Clock")).rejects.toThrow(
       "188, 7 is in a zone of the system (the safe area that the page reports: 0, 0, 375, 20)",
     );
   });
 
   it("sends no drag from the lower edge", async () => {
-    await using it = await iphone("visible");
+    await using it = await fakeIphoneSe("visible");
     await expect(it.phone.drag([180, 650], [180, 300])).rejects.toThrow(
       "48 px edge of iOS",
     );
@@ -216,14 +214,14 @@ describe("live.mjs after a touch", () => {
   it.each([
     ["the page did not see it", "unseen", "the page did not see the touch"],
     ["the page saw it at another place", 9, "at 180, 309"],
-  ] as const)("stops when %s", async (_, off, message) => {
-    await using it = await iphone("visible", off);
+  ] as const)("stops when %s", async (_, touchOffsetY, message) => {
+    await using it = await fakeIphoneSe("visible", touchOffsetY);
     await expect(it.phone.tap([180, 300])).rejects.toThrow(message);
     expect(it.jobs).toHaveLength(1);
   });
 
   it("takes a touch that the page saw some pixels away", async () => {
-    await using it = await iphone("visible", 8);
+    await using it = await fakeIphoneSe("visible", 8);
     await it.phone.touch([[0, 180, 200]], [[0, 180, 400]]);
     expect(it.jobs).toHaveLength(1);
   });
@@ -231,7 +229,7 @@ describe("live.mjs after a touch", () => {
 
 describe("live.mjs on Android", () => {
   it("sends a tap by name and a key to Obsidian", async () => {
-    using it = await android("obsidian");
+    using it = await fakeAndroid("obsidian");
     await it.phone.tap("Search");
     await it.phone.press("Back");
     expect(it.sent()).toContain("input swipe 500 1050 500 1050 60");
@@ -242,13 +240,13 @@ describe("live.mjs on Android", () => {
     ["a tap by name", (phone) => phone.tap("Search")],
     ["a key", (phone) => phone.press("Back")],
   ])("refuses %s while another app is in front", async (_, act) => {
-    using it = await android("launcher");
+    using it = await fakeAndroid("launcher");
     await expect(act(it.phone)).rejects.toThrow(APPS.launcher);
     expect(it.sent()).toBe("");
   });
 
   it("sends no tap by name to a button of the system", async () => {
-    using it = await android("obsidian");
+    using it = await fakeAndroid("obsidian");
     await expect(it.phone.tap("Home")).rejects.toThrow("navigationBars");
     expect(it.sent()).toBe("");
   });
