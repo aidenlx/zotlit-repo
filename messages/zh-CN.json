@@ -347,6 +347,7 @@
   "batch_import_item_not_note": "条目 {id}（不是笔记）",
   "batch_import_item_trashed": "条目 {id}（在回收站中）",
   "batch_update_untitled": "无标题 {id}",
+  "batch_reading_notes_label": "正在等待 Obsidian 读取您的笔记…",
   "batch_update_loading_label": "正在加载条目…",
   "batch_update_load_failed": "无法从 Zotero 加载条目。",
   "batch_update_run_failed": "无法更新这些文献笔记。",

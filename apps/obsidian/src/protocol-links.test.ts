@@ -280,7 +280,7 @@ function servicesFor(setup: Setup = {}) {
     }),
     Layer.mock(NoteIndex, {
       whenIndexed: setup.whenIndexed ?? Effect.void,
-      whenSettled: Effect.void,
+      settle: () => Effect.void,
       getImportedNoteByNoteKey: () =>
         Effect.succeed([...(setup.importedNotes ?? [])]),
     }),

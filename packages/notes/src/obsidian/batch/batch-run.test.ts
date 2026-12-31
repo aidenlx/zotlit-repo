@@ -517,6 +517,7 @@ describe("classifyStream", () => {
     const progress: number[] = [];
     return {
       controls: {
+        onReading: vi.fn(),
         onProgress: (n) => progress.push(n),
         signal: abort.signal,
       },

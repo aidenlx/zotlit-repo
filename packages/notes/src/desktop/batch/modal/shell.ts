@@ -29,6 +29,7 @@ export class BatchModal extends Modal {
   #choosingProfile = false;
 
   readonly #finalStatus = new Map<number, "done" | "skipped" | "failed">();
+  #labelEl: HTMLElement | null = null;
   #barFill: HTMLElement | null = null;
   #countEl: HTMLElement | null = null;
   #failedEl: HTMLElement | null = null;
@@ -69,8 +70,14 @@ export class BatchModal extends Modal {
     let manifest: BatchManifest;
     try {
       manifest = await this.#options.onClassify({
-        onProgress: (classified) =>
-          this.#setBar(classified, this.#options.total),
+        onReading: ({ read, total }) => {
+          this.#labelEl?.setText(m.batch_reading_notes_label());
+          this.#setBar(read, total);
+        },
+        onProgress: (classified) => {
+          this.#labelEl?.setText(this.#options.text.loadingLabel);
+          this.#setBar(classified, this.#options.total);
+        },
         signal: abort.signal,
       });
     } catch {
@@ -239,7 +246,7 @@ export class BatchModal extends Modal {
     const headline = shell.createDiv({
       cls: cn("zt:shrink-0 zt:flex zt:flex-col zt:gap-2 zt:py-2"),
     });
-    headline.createEl("p", {
+    this.#labelEl = headline.createEl("p", {
       text: label,
       cls: cn("zt:m-0 zt:text-base zt:font-medium zt:text-(--text-normal)"),
     });

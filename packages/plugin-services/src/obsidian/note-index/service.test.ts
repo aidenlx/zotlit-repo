@@ -14,6 +14,7 @@ import {
   paths,
   makeFile,
 } from "./__fixtures__.ts";
+import type { ReadingProgress } from "./service.ts";
 import { isLiteratureNote, resolveIndexedKey } from "./service.ts";
 
 const ITEM_A = "ABCD2345";
@@ -251,6 +252,32 @@ describe("NoteIndex", () => {
           paths(service.bridge.runSync(service.getNotesByItemKey(ITEM_B))),
         ).toEqual(["paper.md"]);
       }),
+  );
+
+  it.effect("counts the notes that Obsidian reads while it settles", () =>
+    Effect.gen(function* () {
+      const { service, vault, metadataCache } = yield* makeHarness(
+        { "read.md": cache({ itemKey: ITEM_A }) },
+        { enabledAtRuntime: true },
+      );
+      const progress: ReadingProgress[] = [];
+      const settle = service.settle((reading) => progress.push(reading));
+      yield* Effect.promise(() => service.bridge.runPromise(settle));
+      expect(progress).toEqual([]);
+
+      const added = ["one.md", "two.md"].map((path) => vault.addFile(path));
+      metadataCache.clean = false;
+      const settling = service.bridge.runPromise(settle);
+      for (const file of [vault.files.get("read.md")!, ...added])
+        metadataCache.change(file, cache({ itemKey: ITEM_B }));
+      metadataCache.resolve();
+      yield* Effect.promise(() => settling);
+      expect(progress).toEqual([
+        { read: 0, total: 2 },
+        { read: 1, total: 2 },
+        { read: 2, total: 2 },
+      ]);
+    }),
   );
 
   it.effect("runs the Full Scan at once when enabled at runtime", () =>

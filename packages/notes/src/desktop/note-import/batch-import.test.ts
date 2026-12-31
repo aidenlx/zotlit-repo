@@ -25,6 +25,7 @@ import type { ChildNote, Library, Note } from "@zotlit/db";
 import { createFixtureSchema, rowInstant } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -35,7 +36,11 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { anyOf, anyString } from "@zotlit/shared/__fixtures__/matchers";
+import {
+  anyOf,
+  anyString,
+  objectContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessReadsService,
@@ -82,7 +87,11 @@ const openedModals: BatchModalOptions[] = [];
 const confirmMock = vi.fn();
 
 function classifyControls(): BatchClassifyControls {
-  return { onProgress: vi.fn(), signal: new AbortController().signal };
+  return {
+    onReading: vi.fn(),
+    onProgress: vi.fn(),
+    signal: new AbortController().signal,
+  };
 }
 
 type ClassifiedManifest = {
@@ -274,10 +283,11 @@ interface ImportDeps {
   noteImport: PromiseNoteImporter;
   noteIndex: {
     whenIndexed(): Promise<void>;
-    whenSettled(): Promise<void>;
+    settle: (onReading: BatchClassifyControls["onReading"]) => Promise<void>;
     getImportedNoteByNoteKey(noteKey: string): TFile[];
   };
   metadataCache: { getFileCache(file: TFile): CachedMetadata | null };
+  notifier: ReturnType<typeof testNotifier>;
 }
 
 const settled = <A>(call: () => Promise<A>) =>
@@ -364,10 +374,12 @@ function layerOver(deps: ImportDeps): Layer.Layer<BatchImportServices> {
     }),
     Layer.mock(NoteIndex, {
       whenIndexed: Effect.promise(() => deps.noteIndex.whenIndexed()),
-      whenSettled: Effect.promise(() => deps.noteIndex.whenSettled()),
+      settle: (onReading) =>
+        Effect.promise(() => deps.noteIndex.settle(onReading)),
       getImportedNoteByNoteKey: (noteKey) =>
         Effect.sync(() => deps.noteIndex.getImportedNoteByNoteKey(noteKey)),
     }),
+    deps.notifier.layer,
     Layer.mock(PluginSettings, {
       current: Effect.suspend(() => deps.settings.current),
       update: (patch) => deps.settings.update(patch),
@@ -446,7 +458,7 @@ function makeDeps(
     },
     noteIndex: {
       whenIndexed: async () => {},
-      whenSettled: async () => {},
+      settle: async () => {},
       getImportedNoteByNoteKey: () => options.existing ?? [],
     },
     metadataCache: {
@@ -455,6 +467,7 @@ function makeDeps(
         return fm ? { frontmatter: fm } : null;
       },
     },
+    notifier: testNotifier(),
     view: {
       openBatchModal: (opts) => {
         openedModals.push(opts);
@@ -664,6 +677,7 @@ describe("classify through the NoteRefs stream", () => {
     const modal = openedModals.at(-1)!;
     const manifest = classifiedOf(
       await modal.onClassify({
+        onReading: vi.fn(),
         onProgress: (classified) => progress.push(classified),
         signal: new AbortController().signal,
       }),
@@ -725,6 +739,7 @@ describe("classify through the NoteRefs stream", () => {
 
     await importOver(deps).runBatchImport("note", [1, 2]);
     const classified = openedModals.at(-1)!.onClassify({
+      onReading: vi.fn(),
       onProgress: () => abort.abort(),
       signal: abort.signal,
     });
@@ -749,20 +764,27 @@ it.each([
         ]),
       },
     );
-    deps.noteIndex.whenSettled = async () => {
+    deps.noteIndex.settle = async (onReading) => {
+      onReading({ read: 1200, total: 3965 });
       deps.noteIndex.getImportedNoteByNoteKey = () => [file];
     };
     seedNotes([1, 2]);
 
     await importOver(deps).runBatchImport(mode, itemIDs);
-    const manifest = await openedModals.at(-1)!.onClassify(classifyControls());
+    const controls = classifyControls();
+    const manifest = await openedModals.at(-1)!.onClassify(controls);
+    expect(controls.onReading).toHaveBeenCalledWith({
+      read: 1200,
+      total: 3965,
+    });
     expect(manifest.counts.actionable).toBe(0);
   },
 );
 
-it("asks before it overwrites one note that Obsidian reads only after the command starts", async () => {
+it("shows the wait, then asks before it overwrites one note that Obsidian reads only after the command starts", async () => {
   const { deps, importNote } = makeDeps({});
-  deps.noteIndex.whenSettled = async () => {
+  deps.noteIndex.settle = async (onReading) => {
+    onReading({ read: 1200, total: 3965 });
     deps.noteIndex.getImportedNoteByNoteKey = () => [
       makeFile("Imports/Note 1.md"),
     ];
@@ -771,6 +793,12 @@ it("asks before it overwrites one note that Obsidian reads only after the comman
   seedNotes([1]);
 
   const answer = await importOver(deps).runBatchImport("note", [1]);
+  expect(deps.notifier.notices).toEqual([
+    objectContaining({
+      messages: [objectContaining({ progress: { value: 1200, max: 3965 } })],
+      hidden: true,
+    }),
+  ]);
   expect(answer).toEqual({ outcome: "cancelled" });
   expect(importNote).not.toHaveBeenCalled();
 });

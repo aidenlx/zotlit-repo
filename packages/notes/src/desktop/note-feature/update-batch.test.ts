@@ -325,7 +325,7 @@ function makeDeps(
       Layer.mock(Workspace, {}),
       Layer.mock(NoteIndex, {
         whenIndexed: Effect.promise(() => deps.noteIndex.whenIndexed()),
-        whenSettled: Effect.void,
+        settle: () => Effect.void,
         getNotesByItemKey: (indexedKey) =>
           Effect.sync(() => deps.noteIndex.getNotesByItemKey(indexedKey)),
       }),
@@ -439,6 +439,7 @@ async function classifyLastModal(): Promise<{
   if (!opts) throw new Error("no modal was opened");
   const manifest = classifiedOf(
     await opts.onClassify({
+      onReading: vi.fn(),
       onProgress: vi.fn(),
       signal: new AbortController().signal,
     }),
@@ -532,6 +533,7 @@ describe("classify through the DisplayRefs stream", () => {
         const modal = openedModals.at(-1)!;
         yield* Effect.promise(() =>
           modal.onClassify({
+            onReading: vi.fn(),
             onProgress: (classified) => progress.push(classified),
             signal: new AbortController().signal,
           }),
@@ -584,6 +586,7 @@ describe("classify through the DisplayRefs stream", () => {
 
         yield* runBatchUpdate(deps, [1, 2]);
         const classified = openedModals.at(-1)!.onClassify({
+          onReading: vi.fn(),
           onProgress: () => sliced.resolve(),
           signal: yield* Effect.abortSignal.pipe(Scope.provide(cancel)),
         });
@@ -626,6 +629,7 @@ describe("classify through the DisplayRefs stream", () => {
 
         yield* runBatchUpdate(deps, [1, 2]);
         const classified = openedModals.at(-1)!.onClassify({
+          onReading: vi.fn(),
           onProgress: vi.fn(),
           signal,
         });
@@ -654,6 +658,7 @@ describe("unload during a batch run", () => {
     const modal = openedModals.at(-1)!;
     yield* Effect.promise(() =>
       modal.onClassify({
+        onReading: vi.fn(),
         onProgress: vi.fn(),
         signal: new AbortController().signal,
       }),
@@ -722,6 +727,7 @@ describe("a write that rejects", () => {
         const modal = openedModals.at(-1)!;
         yield* Effect.promise(() =>
           modal.onClassify({
+            onReading: vi.fn(),
             onProgress: vi.fn(),
             signal: new AbortController().signal,
           }),
@@ -818,6 +824,7 @@ describe("a write that rejects", () => {
         const modal = openedModals.at(-1)!;
         yield* Effect.promise(() =>
           modal.onClassify({
+            onReading: vi.fn(),
             onProgress: vi.fn(),
             signal: new AbortController().signal,
           }),
@@ -868,6 +875,7 @@ describe("a write that rejects", () => {
         const modal = openedModals.at(-1)!;
         yield* Effect.promise(() =>
           modal.onClassify({
+            onReading: vi.fn(),
             onProgress: vi.fn(),
             signal: new AbortController().signal,
           }),
@@ -911,7 +919,11 @@ describe("the run's Snapshot", () => {
     const modal = openedModals.at(-1)!;
     const signal = yield* Effect.abortSignal;
     yield* Effect.promise(() =>
-      modal.onClassify({ onProgress: vi.fn(), signal }),
+      modal.onClassify({
+        onReading: vi.fn(),
+        onProgress: vi.fn(),
+        signal,
+      }),
     );
     return yield* Effect.promise(() =>
       modal
@@ -1364,6 +1376,7 @@ it.effect(
       const modal = openedModals.at(-1)!;
       yield* Effect.promise(() =>
         modal.onClassify({
+          onReading: vi.fn(),
           onProgress: vi.fn(),
           signal: new AbortController().signal,
         }),
@@ -1465,6 +1478,7 @@ it.effect(
       const modal = openedModals.at(-1)!;
       const onClassify = yield* Effect.promise(() =>
         modal.onClassify({
+          onReading: vi.fn(),
           onProgress: vi.fn(),
           signal: new AbortController().signal,
         }),
@@ -1552,6 +1566,7 @@ it.effect.each([true])(
       const options = openedModals.at(-1)!;
       const onClassify = yield* Effect.promise(() =>
         options.onClassify({
+          onReading: vi.fn(),
           onProgress: vi.fn(),
           signal: new AbortController().signal,
         }),
@@ -1693,6 +1708,7 @@ const classifyMixedBatch = Effect.fnUntraced(function* (
   const modal = openedModals.at(-1)!;
   const onClassify = yield* Effect.promise(() =>
     modal.onClassify({
+      onReading: vi.fn(),
       onProgress: vi.fn(),
       signal: new AbortController().signal,
     }),

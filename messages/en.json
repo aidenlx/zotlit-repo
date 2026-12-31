@@ -209,6 +209,7 @@
   "batch_import_item_not_note": "Item {id} (not a note)",
   "batch_import_item_trashed": "Item {id} (in trash)",
   "batch_update_untitled": "Untitled item {id}",
+  "batch_reading_notes_label": "Waiting for Obsidian to read your notes…",
   "batch_update_loading_label": "Loading items…",
   "batch_update_load_failed": "Couldn't load items from Zotero.",
   "batch_update_run_failed": "Could not update the literature notes.",

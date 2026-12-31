@@ -4,6 +4,7 @@ import { formatErrorMessage } from "@zotlit/obsidian-kit/toast.ts";
 import { exitOver, valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { settleAtEdge } from "@zotlit/plugin-kernel/signal-edge.ts";
+import type { ReadingProgress } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
 export interface BatchFailure {
   label: string;
@@ -12,6 +13,7 @@ export interface BatchFailure {
 }
 
 export interface BatchClassifyControls {
+  onReading: (progress: ReadingProgress) => void;
   onProgress: (classified: number) => void;
   signal: AbortSignal;
 }
