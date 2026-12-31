@@ -437,11 +437,12 @@ export const layerCitationText = (open?: OpenDocuments) =>
         for (const occurrences of formatted.values())
           occurrences.forEach(({ start }, i) => ordinals.set(start, i));
         for (const group of scanned) {
-          if (group.display == null) continue;
+          const { display, keys } = group;
+          if (display == null) continue;
           const source = body.slice(group.start, group.end);
           const ordinal = ordinals.get(group.start);
           if (ordinal === undefined) continue;
-          const key = readingKey(group.display, group.inFootnote === true);
+          const key = readingKey({ display, keys }, group.inFootnote === true);
           const entries = reading.get(key) ?? [];
           entries.push({ source, ordinal });
           reading.set(key, entries);

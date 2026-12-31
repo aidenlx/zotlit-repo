@@ -242,7 +242,15 @@ it("reads the root embed while excluding its nested embed", () => {
   );
 });
 it("looks up a smart double quote by its straight source quote", () => {
-  expect(readingKey("[“see” @a]", false)).toBe(readingKey('["see" @a]', false));
+  const keys = [{ citekey: "a" }];
+  expect(readingKey({ display: "[“see” @a]", keys }, false)).toBe(
+    readingKey({ display: '["see" @a]', keys }, false),
+  );
+});
+it("keeps two citation keys apart that differ by an underscore", () => {
+  const key = (citekey: string) =>
+    readingKey({ display: `[@${citekey}]`, keys: [{ citekey }] }, false);
+  expect(key("smith_2020")).not.toBe(key("smith2020"));
 });
 it("replaces one citation across different parents", () => {
   const root = section("<p><em>before [see</em> @a] after</p>");

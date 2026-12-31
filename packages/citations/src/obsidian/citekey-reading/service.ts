@@ -284,7 +284,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
       const counts = new Map<string, number>();
       const resolved = citations.map((citation, index) => {
         if (!rebuilt) return citation;
-        const key = readingKey(citation.display, citation.footnote);
+        const key = readingKey(citation, citation.footnote);
         const ordinal = counts.get(key) ?? 0;
         counts.set(key, ordinal + 1);
         const choices = text?.value.reading?.get(key);
