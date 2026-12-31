@@ -60,7 +60,6 @@ export function onlineAccessOf(
   };
 }
 
-/** Not "all" while the asked library is closed or missing in the answer. */
 export function editingGiven(
   { library, groups }: OnlineAccess,
   asked: AskedLibrary | null = null,

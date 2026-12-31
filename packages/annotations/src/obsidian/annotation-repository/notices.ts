@@ -72,7 +72,6 @@ export type PopupQuestion = "shown" | "after-comment" | null;
 export class CapabilityNotices extends Context.Service<
   CapabilityNotices,
   {
-    /** The key names the annotation whose library needs the access. */
     allowEditing(annotationKey?: string): Effect.Effect<void>;
     readonly askOnlineAccess: Effect.Effect<void, Error>;
     showEditingCapability(annotationKey?: string): Effect.Effect<void>;

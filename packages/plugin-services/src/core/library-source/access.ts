@@ -16,7 +16,6 @@ export const OnlineAccess = Schema.Struct({
 });
 export type OnlineAccess = typeof OnlineAccess.Type;
 
-/** `groupID` is `null` for My Library. */
 export interface AskedLibrary {
   readonly groupID: number | null;
 }
