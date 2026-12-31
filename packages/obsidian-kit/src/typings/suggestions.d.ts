@@ -31,6 +31,12 @@ declare module "obsidian" {
     Hidden = 3,
   }
   interface HoverPopover {
+    popover: {
+      /** Places the popover against a box, with the gap, height limit and alignment of the last `position()`. */
+      reposition(
+        box: Pick<DOMRectReadOnly, "left" | "right" | "top" | "bottom">,
+      ): void;
+    };
     targetEl: HTMLElement | null;
     onTarget: boolean;
     isFocused: boolean;

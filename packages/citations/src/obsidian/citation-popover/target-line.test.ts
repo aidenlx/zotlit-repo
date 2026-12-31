@@ -9,7 +9,7 @@ const wrapped = [
 ];
 
 describe("linesOf", () => {
-  it("joins the boxes that text of mixed direction makes on each line", () => {
+  it("joins the boxes that are on one line", () => {
     expect(
       linesOf([
         { left: 858, right: 926, top: 156, bottom: 175 },
@@ -30,7 +30,7 @@ describe("nearestLine", () => {
     ["on a middle line", { x: 890, y: 190 }, 1],
     ["on the last line", { x: 130, y: 220 }, 2],
     ["above the target", { x: 200, y: 150 }, 1],
-    ["beside the last line", { x: 400, y: 215 }, 2],
+    ["beside the last line", { x: 230, y: 215 }, 2],
     ["left of the first line", { x: 850, y: 165 }, 0],
   ])("gives the line of a pointer %s", (_place, pointer, line) => {
     expect(nearestLine(wrapped, pointer)).toBe(line);

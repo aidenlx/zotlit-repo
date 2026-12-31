@@ -804,7 +804,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
                 return null;
               hovered = citation;
               hovers++;
-              const box = citation.getBoundingClientRect();
+              const box = [...citation.getClientRects()].at(-1)!;
               citation.dispatchEvent(
                 new MouseEvent("mouseover", {
                   clientX: box.x + box.width / 2,
