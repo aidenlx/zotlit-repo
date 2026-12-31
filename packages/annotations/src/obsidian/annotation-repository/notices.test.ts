@@ -462,7 +462,7 @@ it.effect(
 );
 
 it.effect.each<[boolean, string]>([
-  [true, "ask"],
+  [true, "ask 7"],
   [false, "open"],
 ])(
   "asks for edit access from the first annotation, and shows the steps for an own key (account: %s)",
@@ -472,9 +472,9 @@ it.effect.each<[boolean, string]>([
       const { events, notifier, ran } = yield* seam({
         online: {
           followAccess: Effect.void,
-          askAccess: (answered) =>
+          askAccess: (answered, asked) =>
             Effect.andThen(
-              Effect.sync(() => steps.push("ask")),
+              Effect.sync(() => steps.push(`ask ${asked?.groupID}`)),
               answered({
                 kind: "known",
                 access: { userID: 42, library: null, groups: { 7: "edit" } },
@@ -492,56 +492,14 @@ it.effect.each<[boolean, string]>([
         },
       });
       events.writeConflicts.emit({
-        annotationKey: ANNOTATION,
-        attachmentKey: ATTACHMENT,
+        annotationKey: `${ANNOTATION}g7`,
+        attachmentKey: `${ATTACHMENT}g7`,
         unsent: REFUSED,
       });
       expect(notifier.notices).toHaveLength(1);
       press(notifier.notices[0]!);
       expect([...steps, ...ran]).toEqual([expected]);
       expect(notifier.notices).toHaveLength(fromAccount ? 2 : 1);
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "asks for the group of the unsent change, first and from the button of the answer",
-  () =>
-    Effect.gen(function* () {
-      const groups: (number | null | undefined)[] = [];
-      const { events, notifier } = yield* seam({
-        online: {
-          ...ONLINE,
-          askAccess: (answered, asked) =>
-            Effect.andThen(
-              Effect.sync(() => groups.push(asked?.groupID)),
-              answered({
-                kind: "known",
-                access: {
-                  userID: 42,
-                  library: { access: "edit", notes: true },
-                  groups: {},
-                },
-              }),
-            ),
-          view: Effect.succeed({
-            status: {
-              kind: "running",
-              fromAccount: true,
-              sync: {} as WebSyncStatus,
-              account: "ada",
-              serverSchemaVersion: null,
-            },
-          }),
-        },
-      });
-      events.writeConflicts.emit({
-        annotationKey: `${ANNOTATION}g7`,
-        attachmentKey: `${ATTACHMENT}g7`,
-        unsent: { ...REFUSED, refusal: { kind: "group-lost" } },
-      });
-      press(notifier.notices[0]!);
-      press(notifier.notices[1]!);
-      expect(groups).toEqual([7, 7]);
     }).pipe(Effect.scoped),
 );
 

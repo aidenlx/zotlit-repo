@@ -5,6 +5,7 @@ import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import {
+  accessNotice,
   allowEditingNotice,
   CapabilityNoticeLedger,
   onlineAccessNotice,
@@ -82,8 +83,34 @@ it("tells why the group that needs edit access is still closed", () => {
     refusalText({ kind: "group-lost" }),
   ]);
   const given = onlineAccessNotice(settled, { groupID: 8 });
-  expect(given).toEqual(onlineAccessNotice(settled));
+  expect(given).toEqual({
+    ...onlineAccessNotice(settled),
+    asked: { groupID: 8 },
+  });
   expect(given.action).toBeNull();
+});
+
+it("asks for the group of the refused change, first and from the answer", () => {
+  const first = accessNotice({
+    reason: refusalText({ kind: "group-lost" }),
+    action: "Connect",
+    annotationKey: "PUPR5FG5g7",
+  });
+  expect(first.asked).toMatchObject({ groupID: 7 });
+
+  const answer = onlineAccessNotice(
+    {
+      kind: "known",
+      access: {
+        userID: 42,
+        library: { access: "edit", notes: true },
+        groups: {},
+      },
+    },
+    first.asked,
+  );
+  expect(answer.action).not.toBeNull();
+  expect(answer.asked).toMatchObject({ groupID: 7 });
 });
 
 describe("a blocked keyboard gesture", () => {

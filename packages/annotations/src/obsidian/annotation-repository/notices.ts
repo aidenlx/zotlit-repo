@@ -19,17 +19,19 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { dateTimeClock } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { AskedLibrary } from "@zotlit/plugin-services/core/library-source/access.ts";
 import type { LibrarySourceView } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type {
   AccessPrompt,
+  AnnotationAsking,
   UnsentLibraryState,
 } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { CapabilityNotice } from "./capability-notices.ts";
+import type { AccessNotice, CapabilityNotice } from "./capability-notices.ts";
 import {
   allowEditingNotice,
   accessNotice,
@@ -143,15 +145,10 @@ export function layerCapabilityNotices(
         if (notice) yield* show(notice, allowEditing());
       });
       const askOnlineAccess = Effect.fn("CapabilityNotices.askOnlineAccess")(
-        function* (annotationKey?: string) {
-          const asked = annotationKey ? parseIndexedKey(annotationKey) : null;
+        function* (asked: AskedLibrary | null) {
           yield* (
             ports.online?.askAccess(
-              (access) =>
-                show(
-                  onlineAccessNotice(access, asked),
-                  allowEditing(annotationKey),
-                ),
+              (access) => showAccess(onlineAccessNotice(access, asked)),
               asked,
             ) ?? Effect.void
           );
@@ -159,13 +156,13 @@ export function layerCapabilityNotices(
       );
       const allowOnline = (
         { view }: NonNullable<typeof ports.online>,
-        annotationKey?: string,
+        asked: AskedLibrary | null,
       ) =>
         Effect.gen(function* () {
           const { status } = yield* view;
           if (status.kind !== "running" || !status.fromAccount)
             return yield* openEditingSettings;
-          yield* askOnlineAccess(annotationKey).pipe(
+          yield* askOnlineAccess(asked).pipe(
             Effect.catch((error) =>
               Effect.andThen(
                 Effect.logWarning("The account page did not open", error),
@@ -174,11 +171,13 @@ export function layerCapabilityNotices(
             ),
           );
         });
+      const allowLibrary = (asked: AskedLibrary | null): Effect.Effect<void> =>
+        ports.online ? allowOnline(ports.online, asked) : authorizeLocally;
+      const showAccess = (notice: AccessNotice) =>
+        show(notice, allowLibrary(notice.asked));
       const allowEditing: (annotationKey?: string) => Effect.Effect<void> =
         Effect.fn("CapabilityNotices.allowEditing")((annotationKey) =>
-          ports.online
-            ? allowOnline(ports.online, annotationKey)
-            : authorizeLocally,
+          allowLibrary(annotationKey ? parseIndexedKey(annotationKey) : null),
         );
       if (ports.online) yield* Effect.forkScoped(ports.online.followAccess);
 
@@ -208,14 +207,10 @@ export function layerCapabilityNotices(
         yield* show(notice, openEditingSettings);
       });
       const askPermission = Effect.fnUntraced(function* (
-        prompt: AccessPrompt,
-        annotationKey: string,
+        prompt: AccessPrompt & AnnotationAsking,
       ) {
         if (question) yield* question.hide;
-        question = yield* show(
-          accessNotice(prompt),
-          allowEditing(annotationKey),
-        );
+        question = yield* showAccess(accessNotice(prompt));
       });
       const library = yield* UnsentLibrary;
       const known = library.changes.pipe(
@@ -246,7 +241,7 @@ export function layerCapabilityNotices(
       };
       yield* forkEach(known, (state) =>
         state.summary?.decisions === 0 && state.access
-          ? askPermission(state.access, state.access.annotationKey)
+          ? askPermission(state.access)
           : tellDecisions(state),
       );
       yield* forkEach(repository.writeConflicts, (conflict) =>
@@ -259,7 +254,8 @@ export function layerCapabilityNotices(
           if (message?.annotationKey === annotationKey) return;
           const prompt = conflict.unsent && accessPrompt(conflict.unsent);
           if (prompt) {
-            if (inPopup === null) yield* askPermission(prompt, annotationKey);
+            if (inPopup === null)
+              yield* askPermission({ ...prompt, annotationKey });
             return;
           }
           if (!ledger.conflictOffScreen(annotationKey)) return;
@@ -369,7 +365,7 @@ export function layerCapabilityNotices(
 
       return CapabilityNotices.of({
         allowEditing,
-        askOnlineAccess: askOnlineAccess(),
+        askOnlineAccess: askOnlineAccess(null),
         leaveQuestionsToPopup: Effect.fn(
           "CapabilityNotices.leaveQuestionsToPopup",
         )((inPopup) =>
