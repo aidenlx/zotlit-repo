@@ -16,6 +16,7 @@ import { hideBin } from "yargs/helpers";
 import { $ } from "zx";
 
 import { getWorkspaceRoot } from "#package-roots";
+import { readSiteNames } from "#site-check";
 
 const FILES = [
   "LICENSE",
@@ -30,7 +31,7 @@ const FILES = [
 
 const { output } = await yargs(hideBin(process.argv))
   .usage(
-    "$0 --output <folder>\n\nPack the files that zotlit-site reads, at their repository paths, as site-data.tgz. gitHead of its package.json is the commit of this checkout.",
+    "$0 --output <folder>\n\nPack the files that zotlit-site reads, at their repository paths, as site-data.tgz. site-names.json holds the template fields and the query functions that the site manifest lists, from the function that the site check runs. gitHead of its package.json is the commit of this checkout.",
   )
   .option("output", {
     type: "string",
@@ -58,6 +59,14 @@ try {
     if (files.length === 0) throw new Error(`No file matches ${pattern}.`);
     for (const file of files) await cp(join(root, file), join(stage, file));
   }
+  const { templateFields, queryFunctions } = await readSiteNames(
+    stage,
+    "Add it to FILES of pack-site-data.ts.",
+  );
+  await writeFile(
+    join(stage, "site-names.json"),
+    `${JSON.stringify({ templateFields: [...templateFields], queryFunctions: [...queryFunctions] }, null, 2)}\n`,
+  );
   await writeFile(
     join(stage, "package.json"),
     `${JSON.stringify(
