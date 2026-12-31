@@ -1,4 +1,4 @@
-import type { PdfEngine, ReaderZoom } from "#/core/index.ts";
+import type { PdfEngine, PdfReader, ReaderZoom } from "#/core/index.ts";
 
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
@@ -22,7 +22,7 @@ export interface ResizeReport {
   >;
   readonly returned: Readonly<
     Record<
-      "width" | "fixed",
+      "width" | "fixed" | "atOnce",
       {
         readonly pageIndex: number;
         readonly movedPoints: number;
@@ -127,7 +127,10 @@ async function grown(engine: PdfEngine): Promise<ResizeReport["grown"]> {
 }
 
 async function returned(engine: PdfEngine): Promise<ResizeReport["returned"]> {
-  const takeOutAndPutBack = async (zoom: ReaderZoom) => {
+  const takeOutAndPutBack = async (
+    zoom: ReaderZoom,
+    putBack: (element: HTMLElement, reader: PdfReader) => Promise<void>,
+  ) => {
     using mounted = mountFixture(engine, {
       source: bytesSource("returned.pdf", pagesPdf(4)),
       kind: "embed",
@@ -139,20 +142,28 @@ async function returned(engine: PdfEngine): Promise<ResizeReport["returned"]> {
     await within("returned settled", reader.settled());
     const before = topEdge(reader, 2);
     element.remove();
-    await frame();
-    await frame();
-    addStyle(element, "width: 620px;");
-    document.body.append(element);
-    await within("returned layout", layoutObserved(reader.container));
+    await putBack(element, reader);
     await within("returned settled again", reader.settled());
     return {
       pageIndex: reader.state.get().pageIndex,
       movedPoints: Math.abs(topEdge(reader, 2) - before),
     };
   };
+  const later = async (element: HTMLElement, reader: PdfReader) => {
+    await frame();
+    await frame();
+    addStyle(element, "width: 620px;");
+    document.body.append(element);
+    await within("returned layout", layoutObserved(reader.container));
+  };
+  const atOnce = async (element: HTMLElement, reader: PdfReader) => {
+    document.body.append(element);
+    reader.reattached();
+  };
   return {
-    width: await takeOutAndPutBack("page-width"),
-    fixed: await takeOutAndPutBack(0.5),
+    width: await takeOutAndPutBack("page-width", later),
+    fixed: await takeOutAndPutBack(0.5, later),
+    atOnce: await takeOutAndPutBack("page-width", atOnce),
   };
 }
 

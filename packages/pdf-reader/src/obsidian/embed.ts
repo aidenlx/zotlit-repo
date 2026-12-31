@@ -90,6 +90,7 @@ export class PdfEmbed extends Component {
     this.register(
       containerEl.onWindowMigrated(() => this.reader?.windowMigrated()),
     );
+    this.#tellReattached(reader);
     if (this.kind === "embed") {
       reader.root.addClass("interactive-child");
       this.#contributeCommands(reader);
@@ -109,6 +110,24 @@ export class PdfEmbed extends Component {
     const mounted = this.#mounted;
     this.#mounted = null;
     mounted?.[Symbol.dispose]();
+  }
+
+  /** Obsidian can take a section out of the note and put it back between two layouts. No resize event tells of that. */
+  #tellReattached(reader: PdfReader): void {
+    const { containerEl } = this.#context;
+    const observer = new MutationObserver((records) => {
+      const isBack = records.some(({ addedNodes }) =>
+        [...addedNodes].some((node) => node.contains(containerEl)),
+      );
+      if (isBack) reader.reattached();
+    });
+    this.register(() => observer.disconnect());
+    this.register(
+      containerEl.onNodeInserted(() => {
+        const note = containerEl.closest(".markdown-preview-sizer");
+        if (note) observer.observe(note, { childList: true });
+      }),
+    );
   }
 
   #fitHeight(reader: PdfReader): void {
