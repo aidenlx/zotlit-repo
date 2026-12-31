@@ -164,7 +164,10 @@ export const followEditing = Effect.fn("followEditing")(function* ({
   );
   buttons.enable?.onClick(
     () =>
-      void run(notices.allowEditing(), m.settings_failed_zotero_editing_enable()),
+      void run(
+        notices.allowEditing(),
+        m.settings_failed_zotero_editing_enable(),
+      ),
   );
 
   yield* apply;
