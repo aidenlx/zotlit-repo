@@ -985,6 +985,26 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           });
           app.workspace.setActiveLeaf(leaf, { focus: true });
           await page.activateLeafWindow(leaf);
+          if (mode === "source") return;
+          const { renderer } = (
+            leaf.view as MarkdownView & {
+              previewMode: {
+                renderer: {
+                  rendered: unknown[] | null;
+                  renderedWidth: number;
+                  previewEl: HTMLElement;
+                };
+              };
+            }
+          ).previewMode;
+          // Obsidian takes the sections of a note out and draws them again when its tab is shown, so a press at this moment loses its click.
+          await until(
+            "the shown note to be drawn",
+            () =>
+              renderer.rendered === null &&
+              renderer.renderedWidth === renderer.previewEl.offsetWidth,
+            10_000,
+          );
         };
         const view = () => leaf.view as MarkdownView;
         const paragraph = (start: string) =>
