@@ -1789,6 +1789,15 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       );
       await open();
 
+      await obRun(vaultId, ({ page }) =>
+        page
+          .until("the button of the list in the header of the view", () =>
+            document.querySelector(
+              ".workspace-leaf.mod-active .view-header [data-zpr-part='list-button']",
+            ),
+          )
+          .then(() => true),
+      );
       await walk.click(vaultId, { role: "button", name: "Show PDF sidebar" });
       await walk.click(vaultId, { role: "button", name: "Page 1" });
       await pageReached(1);
