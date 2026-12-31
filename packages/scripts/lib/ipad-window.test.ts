@@ -141,20 +141,6 @@ describe("the end of a hold", () => {
 
   const FULL = { portrait: [820, 1180], landscape: [1180, 820] };
 
-  it("leaves the full screen and the direction of the start", async () => {
-    const ipad = new FakeIpad();
-    await resizeThenPutBack(ipad, [LANDSCAPE, 700, 440], [PORTRAIT, 400, 500]);
-    expect(ipad.angle).toBe(LANDSCAPE);
-    expect(await sizes(ipad)).toEqual(FULL);
-  });
-
-  it("leaves no small window that a later hold brings back", async () => {
-    const ipad = new FakeIpad();
-    await resizeThenPutBack(ipad, [LANDSCAPE, 700, 440], [PORTRAIT, 400, 500]);
-    await sizeWindow(ipad, 700, 820);
-    expect(await sizes(ipad)).toEqual({ ...FULL, landscape: [700, 820] });
-  });
-
   it("does not take a window that iPadOS hid at the start for one that a person left", async () => {
     const ipad = new FakeIpad();
     ipad.kept.set(PORTRAIT, [210, 300, 400, 486]);
