@@ -25,7 +25,7 @@ export const obsidianHostClasses = [
   "is-closing",
 ];
 
-/** Classes of a state of an Obsidian control. A test reads the state itself, so isHostClass leaves them out. */
+/** isHostClass leaves these out: a test reads the state itself. */
 export const hostStateClasses = new Set(["is-active", "is-enabled"]);
 
 export function isObsidianClass(name: string): boolean {

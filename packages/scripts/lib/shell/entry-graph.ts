@@ -43,7 +43,6 @@ function loadTimeImports(node: unknown, found: AstNode[] = []): AstNode[] {
   return found;
 }
 
-/** The import chain to a module, from the module that each one was reached through. */
 function chain(
   root: string,
   from: ReadonlyMap<string, string | null>,
@@ -130,7 +129,7 @@ export interface LazyGraphRule {
   readonly fix: string;
 }
 
-/** Fails the build when an import() of the folder loads a module that the rule refuses, itself or through static imports, and prints the import chain. */
+/** Fails the build when an import() in the folder loads a refused module, directly or through static imports. */
 export function lazyGraph(
   packageRoot: string,
   { folder, refuse, fix }: LazyGraphRule,
