@@ -12,10 +12,20 @@ const EDIT_GESTURE_KEYS = new Set([
   "8",
 ]);
 
+type KeyPress = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">;
+
+export function isEditKey({
+  key,
+  ctrlKey,
+  metaKey,
+  altKey,
+}: KeyPress): boolean {
+  if (ctrlKey || metaKey || altKey) return false;
+  return EDIT_GESTURE_KEYS.has(key.toLowerCase());
+}
+
 export function isEditGesture(event: KeyboardEvent): boolean {
-  if (event.ctrlKey || event.metaKey || event.altKey) return false;
-  if (!EDIT_GESTURE_KEYS.has(event.key.toLowerCase())) return false;
-  return !inTextEntry(event.target);
+  return isEditKey(event) && !inTextEntry(event.target);
 }
 
 export function inTextEntry(target: EventTarget | null): boolean {

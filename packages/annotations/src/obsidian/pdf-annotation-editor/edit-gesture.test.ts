@@ -1,30 +1,32 @@
-// @vitest-environment happy-dom
 import { expect, it } from "vitest";
 
-import { isEditGesture } from "./edit-gesture.ts";
+import { isEditKey } from "./edit-gesture.ts";
 
-it("reads the reader's edit keystrokes, and nothing else, as edit gestures", () => {
-  const gesture = (init: KeyboardEventInit, target?: HTMLElement): boolean => {
-    const event = new KeyboardEvent("keydown", init);
-    if (target) target.dispatchEvent(event);
-    return isEditGesture(event);
-  };
+const press = (key: string, modifier: object = {}) =>
+  isEditKey({
+    key,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    ...modifier,
+  });
 
-  expect(["h", "u", "c", "1", "8", "H"].map((key) => gesture({ key }))).toEqual(
-    [true, true, true, true, true, true],
-  );
-  expect(["9", "0", "x", "Escape"].map((key) => gesture({ key }))).toEqual([
-    false,
-    false,
-    false,
-    false,
-  ]);
-  expect(gesture({ key: "h", ctrlKey: true })).toBe(false);
-  expect(gesture({ key: "h", metaKey: true })).toBe(false);
-  expect(gesture({ key: "h", altKey: true })).toBe(false);
-
-  const field = document.createElement("input");
-  document.body.append(field);
-  expect(gesture({ key: "h", bubbles: true }, field)).toBe(false);
-  field.remove();
+it.each([
+  ["h", true],
+  ["u", true],
+  ["c", true],
+  ["1", true],
+  ["8", true],
+  ["H", true],
+  ["9", false],
+  ["0", false],
+])("reads %s as an edit key: %s", (key, edits) => {
+  expect(press(key)).toBe(edits);
 });
+
+it.each(["ctrlKey", "metaKey", "altKey"])(
+  "leaves h with %s to its command",
+  (modifier) => {
+    expect(press("h", { [modifier]: true })).toBe(false);
+  },
+);

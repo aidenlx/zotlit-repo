@@ -971,12 +971,15 @@ it("probes before a blocked keystroke is answered, and stays out of the way othe
     ...(await standingDeps()),
   });
 
-  const press = async (key: string): Promise<void> => {
-    view.containerEl.dispatchEvent(
-      new KeyboardEvent("keydown", { key, bubbles: true }),
-    );
+  const press = async (key: string, at = view.containerEl): Promise<void> => {
+    at.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
     await service.bindings[0]!.gestured;
   };
+
+  const field = document.createElement("input");
+  view.containerEl.append(field);
+  await press("h", field);
+  expect(annotations.probeRuns).not.toHaveBeenCalled();
 
   await press("h");
   expect(annotations.probeRuns).toHaveBeenCalledOnce();
@@ -1345,7 +1348,7 @@ async function onlineReader(
   return { annotations, attached, attachments, editor, harness, reader, view };
 }
 
-it("draws the marks of a PDF that ZotLit opened from the online library, and each later sync", async () => {
+it("draws the marks of a read-only PDF of the online library and each later sync, while the display setting shows them", async () => {
   const { annotations, attached, attachments, editor, reader } =
     await onlineReader({ key: "RGRPDF24", owner: "zotlit-attachment" });
   await using _editor = editor;
@@ -1358,25 +1361,16 @@ it("draws the marks of a PDF that ZotLit opened from the online library, and eac
   await editor.bindings[0]!.refreshed;
   expect(markedKeys(reader.page)).toEqual(["PUPR5FG5", "K3JRFLFQ"]);
 
-  attached?.[Symbol.dispose]();
-  expect(editor.bindings).toEqual([]);
-  expect(reader.listening).toBe(0);
-});
-
-it("hides and shows the marks with the display setting, also in a library that is read-only", async () => {
-  const { editor, reader } = await onlineReader({
-    key: "RGRPDF24",
-    owner: "zotlit-attachment",
-  });
-  await using _editor = editor;
   const setting = () => reader.contributions.settings[0]!;
-
   void setting().set(false);
   expect(markedKeys(reader.page)).toEqual([]);
   expect(setting().value).toBe(false);
-
   void setting().set(true);
-  expect(markedKeys(reader.page)).toEqual(["PUPR5FG5"]);
+  expect(markedKeys(reader.page)).toEqual(["PUPR5FG5", "K3JRFLFQ"]);
+
+  attached?.[Symbol.dispose]();
+  expect(editor.bindings).toEqual([]);
+  expect(reader.listening).toBe(0);
 });
 
 it("offers no edit on a PDF of the online library, and starts no sync on focus", async () => {

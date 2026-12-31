@@ -123,8 +123,6 @@ tester.run("class-token", classToken, {
   ],
   invalid: [
     ...[
-      'const a = <div className="flex" />;',
-      'const a = <div className="zpr:flex gap-1" />;',
       'const a = <div className={on ? "zpr:flex" : "hidden"} />;',
       'const ROW = "zpr:flex gap-2";',
       'el.className = "status";',

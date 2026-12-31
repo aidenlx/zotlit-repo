@@ -11,8 +11,6 @@
     "packages/annotations/src/obsidian/annotation-repository/notices.test.ts": 21,
     "packages/annotations/src/obsidian/annotation-repository/online/unsent-library.test.ts": 21,
     "packages/annotations/src/obsidian/pdf-annotation-editor/borrow.test.ts": 5,
-    "packages/annotations/src/obsidian/pdf-annotation-editor/capability-affordance.test.ts": 1,
-    "packages/annotations/src/obsidian/pdf-annotation-editor/creation-toolbar.test.ts": 6,
     "packages/annotations/src/obsidian/pdf-annotation-editor/creation.test.ts": 118,
     "packages/annotations/src/obsidian/pdf-annotation-editor/lifecycle.test.ts": 7,
     "packages/annotations/src/obsidian/pdf-annotation-editor/mark-popup-host.test.ts": 10,

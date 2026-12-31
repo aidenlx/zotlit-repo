@@ -9,11 +9,9 @@ export interface CopyInstant {
 export type CapabilityTone = "ready" | "action" | "busy" | "warning";
 
 export interface CapabilityCopy {
-  icon: string;
   tone: CapabilityTone;
   label: string;
   detail: string | null;
-  spinning: boolean;
 }
 
 export function editingCapabilityCopy(
@@ -23,23 +21,18 @@ export function editingCapabilityCopy(
   switch (capability.kind) {
     case "writable":
       return {
-        icon: "pencil",
         tone: "ready",
         label: m.capability_writable(),
         detail: null,
-        spinning: false,
       };
     case "authorization-required":
       return {
-        icon: "pencil",
         tone: "action",
         label: m.capability_authorization_required(),
         detail: m.capability_authorization_required_detail(),
-        spinning: false,
       };
     case "authorizing":
       return {
-        icon: "loader",
         tone: "busy",
         label:
           capability.awaiting === "obsidian"
@@ -49,17 +42,14 @@ export function editingCapabilityCopy(
           capability.awaiting === "obsidian"
             ? m.capability_confirming_detail()
             : m.capability_authorizing_detail(),
-        spinning: true,
       };
     case "cooldown":
       return {
-        icon: "clock",
         tone: "busy",
         label: m.capability_cooldown(),
         detail: m.capability_cooldown_detail({
           seconds: secondsUntil(capability.retryAfter, now),
         }),
-        spinning: false,
       };
     case "read-only":
       return readOnlyCopy(capability.reason);
@@ -77,11 +67,9 @@ function readOnlyCopy(
   switch (reason) {
     case "probing":
       return {
-        icon: "loader",
         tone: "busy",
         label: m.capability_probing(),
         detail: null,
-        spinning: true,
       };
     case "zotero-unavailable":
       return warning(
@@ -123,10 +111,8 @@ function readOnlyCopy(
 
 function warning(label: string, detail: string): CapabilityCopy {
   return {
-    icon: "alert-triangle",
     tone: "warning",
     label,
     detail,
-    spinning: false,
   };
 }

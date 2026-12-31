@@ -28,6 +28,8 @@ export interface SurroundingsReport {
     readonly finger: string | undefined;
     readonly mouseAtOnce: string | undefined;
   };
+  /** Whether the root says that the device has a touch screen. */
+  readonly touch: { readonly desktop: boolean; readonly phone: boolean };
   /** Of a link that lands on a passage: whether the reader marks it and speaks of it. */
   readonly link: {
     readonly behindAnotherTab: Landed;
@@ -85,14 +87,14 @@ export async function run(): Promise<SurroundingsReport> {
     target.dispatchEvent(new PointerEvent(type, { bubbles: true, ...init }));
   };
 
-  using tablet = mount({});
-  await within("ready", tablet.reader.whenReady());
-  const inPane = seenIn(tablet);
+  using desktop = mount({});
+  await within("ready", desktop.reader.whenReady());
+  const inPane = seenIn(desktop);
   edge.set({ covered: 30, keyboard: 0 });
   const wide = await inPane("inset: 0;");
   const narrow = await inPane("inset: 0 auto 0 0; width: 499px;");
   const inAnotherPlace = await inPane("inset: 0 0 200px;");
-  const { container, root } = tablet.reader;
+  const { container, root } = desktop.reader;
   press(container, "pointerdown", { pointerType: "touch", buttons: 1 });
   const finger = root.dataset.zprInput;
   const moveMouse = () => {
@@ -107,21 +109,23 @@ export async function run(): Promise<SurroundingsReport> {
     marked: root.querySelector("[data-zpr-highlight]") !== null,
     said: root.querySelector('[data-zpr-part="passage-bar"]') !== null,
   });
-  tablet.element.style.display = "none";
+  desktop.element.style.display = "none";
   await until("behind another tab", () => root.clientWidth === 0);
   await frame();
   await frame();
-  await within("navigated", tablet.reader.navigate(MOVED_PASSAGE));
-  await within("settled", tablet.reader.settled());
+  await within("navigated", desktop.reader.navigate(MOVED_PASSAGE));
+  await within("settled", desktop.reader.settled());
   const behindAnotherTab = landed();
-  tablet.element.style.display = "";
+  desktop.element.style.display = "";
   await until("in front", () => landed().said);
-  await within("settled in front", tablet.reader.settled());
+  await within("settled in front", desktop.reader.settled());
   const inFront = landed();
 
   using phone = mount({ phone: true });
   const onPhone = seenIn(phone);
   using embed = mount({ kind: "embed" });
+  const hasTouch = ({ reader }: ReturnType<typeof mount>) =>
+    "zprTouch" in reader.root.dataset;
   return {
     wide,
     narrow,
@@ -130,6 +134,7 @@ export async function run(): Promise<SurroundingsReport> {
     onItsSide: await onPhone("inset: auto 0 0; height: 300px;"),
     embed: await seenIn(embed)("inset: 0;"),
     input: { finger, mouseAtOnce },
+    touch: { desktop: hasTouch(desktop), phone: hasTouch(phone) },
     link: { behindAnotherTab, inFront },
   };
 }

@@ -163,10 +163,14 @@ Take the first that fits:
   `packages/obsidian-kit/src/components/obsidian` does for ZotLit. The first
   part that needs another look of Obsidian adds its wrapper there.
 
-**Held by:** `zotlit-reader/class-token`: each class in `src/core/` starts with
-`zpr:` or `zpr-`, and a wrapper may also write a class of Obsidian that
-`packages/config/oxlint-host-classes.ts` lists. Review holds the rest. The first
-part that uses Base UI adds the package.
+**Held by:** `zotlit-reader/class-token`, for what `className`, `cx` and `cva`
+get in `src/core/`, and for each string with a `zpr:` class: a class there
+starts with `zpr:` or `zpr-`, or is the `pdfViewer` of PDF.js, and a wrapper may
+also write a class of Obsidian that `packages/config/oxlint-host-classes.ts`
+lists. The rule does not see a constant with no `zpr:` class, or a class that
+`classList` sets. The one such class is `mod-themed` on the root, which
+Obsidian's own PDF view has too while it adapts to the theme. Review holds the
+rest. The first part that uses Base UI adds the package.
 
 ## Colors
 
@@ -247,9 +251,11 @@ target is 36 px high, because it stands in the reading area.
   keeps no touch. Obsidian does not read a `touch-action` that a class sets.
   Mark the handle or the strip that the user drags, and leave the content
   around it unmarked. The `obsidian-css` skill has the general rule.
-- Room at the lower edge comes from the variables of
-  `packages/obsidian-kit/src/covered-bottom.css`, which are already less the
-  keyboard.
+- Room at the lower edge comes from the shell, as `--zpr-lower-room` for what
+  covers the window there (`ReaderHost.lowerEdge`: a bar of Obsidian, the safe
+  area, the keyboard) and `--zpr-bar-room` for the reader's own bar. The pages
+  end above both. An embed is as high as its page and `--zpr-bar-room`
+  together, so its bar covers no line of the page.
 
 **Held by:** `zotlit-css/no-raw-inset` and `pnpm lint:styles` for the safe
 areas, and `src/core/shell/surroundings.test.ts` for the root attributes.
