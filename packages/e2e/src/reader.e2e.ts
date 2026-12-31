@@ -1379,6 +1379,13 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             side.collapse();
             cleanup.defer(() => side.expand());
           }
+          await page.until("the sidebars to be folded", () =>
+            [
+              ...document.querySelectorAll<HTMLElement>(
+                ".is-sidedock-collapsed",
+              ),
+            ].every(({ offsetWidth }) => offsetWidth === 0),
+          );
           const file = app.vault.getFileByPath(path)!;
           await page.reader.open(file, { pane: "tab" });
           const view = page.reader.views().find((v) => v.file === file)!;
