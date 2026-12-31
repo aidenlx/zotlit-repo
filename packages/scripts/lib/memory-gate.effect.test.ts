@@ -17,6 +17,7 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 
 import {
   BACKFILL_BOUND_MS,
+  GATE_OWNER_ENV,
   MEMORY_GATE_ADMITTED_ENV,
   MEMORY_GATE_ENV,
   MemoryGateClosedError,
@@ -35,6 +36,8 @@ vi.mock("node:child_process", async (original) => ({
 }));
 
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+const OWNER_NAME = "session-a";
+const OWNER = `named:${OWNER_NAME}`;
 let dir: string;
 function pressure(level: number) {
   probe.mockImplementation((...args) => {
@@ -47,6 +50,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "memory-gate-effect-"));
   vi.stubEnv(MEMORY_GATE_ENV, "");
   vi.stubEnv(MEMORY_GATE_ADMITTED_ENV, "");
+  vi.stubEnv(GATE_OWNER_ENV, OWNER_NAME);
   vi.stubEnv(MEMORY_CONFIG_ENV, join(dir, "memory.json"));
   Object.defineProperty(process, "platform", { value: "darwin" });
   pressure(2);
@@ -294,7 +298,7 @@ it.effect(
     Effect.gen(function* () {
       pressure(1);
       slots(10);
-      recordAdmittedRun(dir, process.ppid, 8);
+      recordAdmittedRun(dir, process.ppid, { width: 8 });
       const logs = yield* Queue.unbounded<string>();
       const fiber = yield* Effect.forkChild(
         Effect.exit(
@@ -397,7 +401,7 @@ it.effect(
     Effect.gen(function* () {
       pressure(1);
       slots(4);
-      recordAdmittedRun(dir, process.ppid, 3);
+      recordAdmittedRun(dir, process.ppid, { width: 3 });
       const ticket = memoryGateTicket({ dir, width: 2, deadline: 3_600_000 });
       const full = { wait: "3 of 4 CPU slots in use, and this run needs 2" };
       const first = yield* ticket.tryOnce();
@@ -446,14 +450,25 @@ it.effect(
     ),
 );
 
-const queueTicket = (seq: number, pid: number, width: number) => {
+const queueTicket = (
+  seq: number,
+  pid: number,
+  { width, owner = OWNER }: { readonly width: number; readonly owner?: string },
+) => {
   mkdirSync(join(dir, "memory-queue"), { recursive: true });
-  writeFileSync(join(dir, "memory-queue.seq"), "10");
+  writeFileSync(join(dir, "memory-queue.seq"), "30");
   const token = `ticket-${seq}`;
   const path = join(dir, "memory-queue", `${seq}-${token}.json`);
   writeFileSync(
     path,
-    JSON.stringify({ token, pid, deadline: 3_600_000, width, queuedAt: 0 }),
+    JSON.stringify({
+      token,
+      pid,
+      deadline: 3_600_000,
+      width,
+      queuedAt: 0,
+      owner,
+    }),
   );
   return path;
 };
@@ -464,8 +479,8 @@ it.effect(
     Effect.gen(function* () {
       pressure(1);
       slots(10);
-      recordAdmittedRun(dir, process.ppid, 4);
-      queueTicket(1, process.ppid, 8);
+      recordAdmittedRun(dir, process.ppid, { width: 4, owner: OWNER });
+      queueTicket(1, process.ppid, { width: 8 });
       const fiber = yield* Effect.forkChild(
         Effect.exit(
           passMemoryGate({ dir, width: 2, deadline: 1000, log: () => {} }),
@@ -477,43 +492,45 @@ it.effect(
     }),
 );
 
-it.effect("lets no later run pass a head that has waited 2 minutes", () =>
-  Effect.gen(function* () {
-    pressure(1);
-    slots(10);
-    recordAdmittedRun(dir, process.ppid, 4);
-    queueTicket(1, process.ppid, 8);
-    yield* TestClock.adjust(120_000);
-    const logs = yield* Queue.unbounded<string>();
-    const fiber = yield* Effect.forkChild(
-      Effect.exit(
-        passMemoryGate({
-          dir,
-          width: 2,
-          deadline: 121_000,
-          log: (message) => {
-            Queue.offerUnsafe(logs, message);
-          },
-        }),
-      ),
-    );
-    const waiting = yield* Queue.take(logs);
-    expect(waiting).toBe(
-      `Memory Gate: waiting: behind pid ${process.ppid}, which has waited 2 min, so no later run starts before it. The Admission Deadline is in 1 min.`,
-    );
-    yield* TestClock.adjust(1000);
-    const narrow = yield* Fiber.join(fiber);
-    expect(Exit.isFailure(narrow)).toBe(true);
-  }),
+it.effect(
+  "lets no later run of its owner pass a head that has waited 2 minutes and reserves its slots",
+  () =>
+    Effect.gen(function* () {
+      pressure(1);
+      slots(10);
+      recordAdmittedRun(dir, process.ppid, { width: 4, owner: OWNER });
+      queueTicket(1, process.ppid, { width: 8 });
+      yield* TestClock.adjust(120_000);
+      const logs = yield* Queue.unbounded<string>();
+      const fiber = yield* Effect.forkChild(
+        Effect.exit(
+          passMemoryGate({
+            dir,
+            width: 2,
+            deadline: 121_000,
+            log: (message) => {
+              Queue.offerUnsafe(logs, message);
+            },
+          }),
+        ),
+      );
+      const waiting = yield* Queue.take(logs);
+      expect(waiting).toBe(
+        `Memory Gate: waiting: behind pid ${process.ppid}, which has waited 2 min, so it reserves its 8 CPU slots and only a run that fits beside them starts before it. The Admission Deadline is in 1 min.`,
+      );
+      yield* TestClock.adjust(1000);
+      const narrow = yield* Fiber.join(fiber);
+      expect(Exit.isFailure(narrow)).toBe(true);
+    }),
 );
 
 it.effect("keeps FIFO order among the runs that pass a wider head", () =>
   Effect.gen(function* () {
     pressure(1);
     slots(10);
-    recordAdmittedRun(dir, process.ppid, 4);
-    queueTicket(1, process.ppid, 8);
-    const earlier = queueTicket(2, process.pid, 2);
+    recordAdmittedRun(dir, process.ppid, { width: 4, owner: OWNER });
+    queueTicket(1, process.ppid, { width: 8 });
+    const earlier = queueTicket(2, process.pid, { width: 2 });
     const logs = yield* Queue.unbounded<string>();
     const fiber = yield* Effect.forkChild(
       passMemoryGate({
@@ -572,7 +589,7 @@ it.effect(
       expect(lateExit).toEqual(
         Exit.fail(
           new MemoryGateClosedError(
-            `behind pid ${process.pid}, which has waited 2 min, so no later run starts before it`,
+            `behind pid ${process.pid}, which has waited 2 min, so it reserves its 12 CPU slots and only a run that fits beside them starts before it`,
           ),
         ),
       );
@@ -594,7 +611,7 @@ it.effect(
           JSON.stringify({ cpuSlots, unknownKey: 1 }),
         );
       config(10);
-      recordAdmittedRun(dir, process.ppid, 8);
+      recordAdmittedRun(dir, process.ppid, { width: 8 });
       const logs: string[] = [];
       const fiber = yield* Effect.forkChild(
         Effect.exit(
@@ -614,5 +631,147 @@ it.effect(
       expect(logs.filter((line) => line.includes("unknownKey"))).toHaveLength(
         1,
       );
+    }),
+);
+
+it.effect(
+  "starts the first run of another owner after at most one more run of an owner with 18 queued runs",
+  () =>
+    Effect.gen(function* () {
+      pressure(1);
+      slots(16);
+      recordAdmittedRun(dir, process.ppid, {
+        width: 12,
+        owner: "named:session-b",
+      });
+      const head = queueTicket(1, process.ppid, {
+        width: 4,
+        owner: "named:session-b",
+      });
+      for (let seq = 2; seq <= 18; seq++)
+        queueTicket(seq, process.ppid, { width: 4, owner: "named:session-b" });
+      const logs = yield* Queue.unbounded<string>();
+      const fiber = yield* Effect.forkChild(
+        passMemoryGate({
+          dir,
+          width: 4,
+          deadline: 1000,
+          log: (message) => {
+            Queue.offerUnsafe(logs, message);
+          },
+        }),
+      );
+      const waiting = yield* Queue.take(logs);
+      expect(waiting).toContain(
+        `waiting behind pid ${process.ppid} at the Memory Gate`,
+      );
+      rmSync(head);
+      writeFileSync(
+        join(dir, "memory-admitted.json"),
+        JSON.stringify({ "named:session-b": 50 }),
+      );
+      yield* TestClock.adjust(100);
+      const admitted = yield* Fiber.join(fiber);
+      expect(admitted).toBe(true);
+    }),
+);
+
+it.effect(
+  "holds a run at ownerSlots while another owner waits, and starts it when none waits",
+  () =>
+    Effect.gen(function* () {
+      pressure(1);
+      writeFileSync(
+        join(dir, "memory.json"),
+        JSON.stringify({ cpuSlots: 16, ownerSlots: 4 }),
+      );
+      recordAdmittedRun(dir, process.ppid, { width: 4, owner: OWNER });
+      const other = queueTicket(1, process.ppid, {
+        width: 16,
+        owner: "named:session-b",
+      });
+      const logs = yield* Queue.unbounded<string>();
+      const fiber = yield* Effect.forkChild(
+        passMemoryGate({
+          dir,
+          width: 2,
+          deadline: 1000,
+          log: (message) => {
+            Queue.offerUnsafe(logs, message);
+          },
+        }),
+      );
+      const waiting = yield* Queue.take(logs);
+      expect(waiting).toBe(
+        "Memory Gate: waiting: its owner has 4 of 4 owner slots in use, this run needs 2, and a run of another owner waits. The Admission Deadline is in 1 min.",
+      );
+      rmSync(other);
+      yield* TestClock.adjust(100);
+      const admitted = yield* Fiber.join(fiber);
+      expect(admitted).toBe(true);
+      expect(marker(process.pid)).toBe("2");
+      expect(
+        readFileSync(join(dir, "memory-owners", String(process.pid)), "utf8"),
+      ).toBe(OWNER);
+    }),
+);
+
+it.effect(
+  "starts the first run of another owner before the next run of an owner whose last run has ended",
+  () =>
+    Effect.gen(function* () {
+      pressure(1);
+      slots(12);
+      const first = yield* passMemoryGate({ dir, width: 8, log: () => {} });
+      expect(first).toBe(true);
+      queueTicket(1, process.ppid, { width: 8 });
+      const fiber = yield* Effect.forkChild(
+        Effect.exit(
+          passMemoryGate({ dir, width: 8, deadline: 1000, log: () => {} }),
+        ).pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnvRecord({ [GATE_OWNER_ENV]: "session-b" }),
+            ),
+          ),
+        ),
+      );
+      yield* TestClock.adjust(1000);
+      const other = yield* Fiber.join(fiber);
+      expect(other).toEqual(Exit.succeed(true));
+    }),
+);
+
+it.effect(
+  "reads a ticket without an owner, from an older gate, in arrival order, so a run that arrived first does not wait for it, also when its owner was admitted after that ticket arrived",
+  () =>
+    Effect.gen(function* () {
+      pressure(1);
+      slots(12);
+      recordAdmittedRun(dir, process.ppid, { width: 4, owner: OWNER });
+      writeFileSync(
+        join(dir, "memory-admitted.json"),
+        JSON.stringify({ [OWNER]: 10 }),
+      );
+      mkdirSync(join(dir, "memory-queue"), { recursive: true });
+      writeFileSync(join(dir, "memory-queue.seq"), "30");
+      writeFileSync(
+        join(dir, "memory-queue", "40-older.json"),
+        JSON.stringify({
+          token: "older",
+          pid: process.ppid,
+          deadline: 3_600_000,
+          width: 2,
+          queuedAt: 0,
+        }),
+      );
+      const fiber = yield* Effect.forkChild(
+        Effect.exit(
+          passMemoryGate({ dir, width: 2, deadline: 1000, log: () => {} }),
+        ),
+      );
+      yield* TestClock.adjust(1000);
+      const first = yield* Fiber.join(fiber);
+      expect(first).toEqual(Exit.succeed(true));
     }),
 );

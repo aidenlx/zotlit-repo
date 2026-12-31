@@ -65,6 +65,7 @@ export interface MemoryConfig {
   readonly gateSwapUsedGb: number | null;
   readonly loneRunWaits: boolean;
   readonly cpuSlots: number | null;
+  readonly ownerSlots: number | null;
   readonly maxCommitRatio: number;
   readonly maxCgroupUsagePercent: number;
   readonly guardLogPressureLevel: RaisedPressure;
@@ -85,6 +86,7 @@ export const MEMORY_CONFIG_DEFAULTS: MemoryConfig = {
   gateSwapUsedGb: null,
   loneRunWaits: false,
   cpuSlots: null,
+  ownerSlots: null,
   maxCommitRatio: 1.25,
   maxCgroupUsagePercent: 90,
   guardLogPressureLevel: "warning",
@@ -155,6 +157,13 @@ export const MEMORY_SETTINGS: { readonly [K in MemoryConfigKey]: Setting } = {
       value === null || (Number.isInteger(value) && (value as number) >= 1),
     meaning:
       "a number: a new run waits while the CPU slots of the admitted runs and its own would be more than this; a wider run waits until no other admitted run runs",
+  },
+  ownerSlots: {
+    expected: "null or a whole number of 1 or more",
+    accepts: (value) =>
+      value === null || (Number.isInteger(value) && (value as number) >= 1),
+    meaning:
+      "a number: while a run of another owner (a Claude Code session, or ZOTLIT_GATE_OWNER) waits, a new run waits while the CPU slots of its owner's admitted runs and its own would be more than this; a wider run waits until its owner has no admitted run",
   },
   maxCommitRatio: {
     ...positive,

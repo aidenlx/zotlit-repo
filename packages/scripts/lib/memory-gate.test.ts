@@ -13,17 +13,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
+import type { GateLoad, QueuedTicket } from "@zotlit/config/memory-gate";
 import {
+  BACKFILL_BOUND_MS,
   DESKTOP_DIR_ENV,
   DESKTOP_WAIT_ENV,
   EXIT_ADMISSION_BLOCKED,
+  formatOwnerLoad,
+  GATE_OWNER_ENV,
   largestHolders,
   linuxCgroupVerdict,
   linuxVerdict,
   macosVerdict,
   MEMORY_GATE_ADMITTED_ENV,
   MEMORY_GATE_ENV,
+  ownerLabel,
+  ownerVerdict,
+  parseOwnerTable,
+  queueVerdict,
   recordAdmittedRun,
+  sessionOwner,
   windowsVerdict,
 } from "@zotlit/config/memory-gate";
 import { endRun, MEMORY_GUARD_ENDS } from "@zotlit/config/memory-guard";
@@ -98,6 +107,7 @@ function gated(
         [MEMORY_CONFIG_ENV]: config,
         [MEMORY_GATE_ENV]: "",
         [MEMORY_GATE_ADMITTED_ENV]: "",
+        [GATE_OWNER_ENV]: "",
         ...env,
       },
       stdio: ["ignore", "ignore", "pipe"],
@@ -211,7 +221,7 @@ it("probes the CPU slots for the --width of a run when cpuSlots is set", async (
     const [code] = (await once(child, "exit")) as [number | null];
     return { code, lines: output.split("\n") };
   };
-  recordAdmittedRun(dir, process.pid, 5);
+  recordAdmittedRun(dir, process.pid, { width: 5 });
   const plain = await probe();
   expect(plain.code).toBe(0);
   expect(plain.lines[0]).toBe("Memory Gate: open.");
@@ -286,12 +296,17 @@ it("probes with the verdict, the numbers, the config, the admitted runs and the 
     "macOS memory pressure warning, free 17%, compressor 10.1 GB (32% of 32.0 GB), swap 13.0 GB used.",
     "Largest: com.apple.Virtua 5.6 GB, node x2 1.6 GB.",
     "Admitted runs running: 1.",
+    "Owners, in the order the gate serves them:",
+    expect.stringContaining(
+      `pid ${process.pid}: 1 CPU slot admitted in 1 run; 0 tickets queued for 0 CPU slots`,
+    ),
     `Config: ${config}`,
     '  gatePressureLevel: "warning" (default)',
     "  gateCompressorPercent: null (default)",
     "  gateSwapUsedGb: null (default)",
     "  loneRunWaits: false (default)",
     "  cpuSlots: null (default)",
+    "  ownerSlots: null (default)",
     "  maxCommitRatio: 1.25 (default)",
     "  maxCgroupUsagePercent: 90 (default)",
     '  guardLogPressureLevel: "warning" (default)',
@@ -606,4 +621,247 @@ it("an admitted process prints the reason of the Memory Guard on SIGTERM and exi
   const plain = await admittedRun();
   plain.child.kill("SIGTERM");
   expect((await plain.exit).code).toBe(128 + 15);
+});
+
+const MIN = 60_000;
+const ticket = (seq: number, owner: string, width: number): QueuedTicket => ({
+  token: `${owner}-${seq}`,
+  pid: 1000 + seq,
+  owner,
+  seq,
+  width,
+  queuedAt: 0,
+});
+const rules = (
+  now: number,
+  cpuSlots: number,
+  ownerSlots: number | null = null,
+) => ({
+  now,
+  cpuSlots,
+  ownerSlots,
+});
+
+it("starts the first run of another owner after at most one more of the 17 queued runs of an owner", () => {
+  const queued = Array.from({ length: 17 }, (_, at) => ticket(at + 1, "a", 4));
+  const first = { ...ticket(18, "b", 4), queuedAt: 17 * MIN };
+  const runs = [{ pid: 1, width: 8, owner: "a" }];
+  const before: GateLoad = {
+    runs,
+    tickets: [...queued, first],
+    served: new Map([["a", 16 * MIN]]),
+  };
+  expect(queueVerdict(before, first, rules(18 * MIN, 16))).toBe(
+    "waiting behind pid 1001 at the Memory Gate",
+  );
+  expect(queueVerdict(before, queued[0]!, rules(18 * MIN, 16))).toBeUndefined();
+  const after: GateLoad = {
+    runs: [...runs, { pid: 2, width: 4, owner: "a" }],
+    tickets: [...queued.slice(1), first],
+    served: new Map([["a", 18 * MIN]]),
+  };
+  expect(queueVerdict(after, first, rules(18 * MIN, 16))).toBeUndefined();
+  expect(queueVerdict(after, queued[1]!, rules(18 * MIN, 16))).toBe(
+    "waiting behind pid 1018 at the Memory Gate",
+  );
+});
+
+it("keeps arrival order within one owner and among owners whose turns started together", () => {
+  const load: GateLoad = {
+    runs: [],
+    tickets: [ticket(1, "a", 2), ticket(2, "b", 2), ticket(3, "a", 2)],
+  };
+  expect(queueVerdict(load, load.tickets[1]!, rules(0, 16))).toBe(
+    "waiting behind pid 1001 at the Memory Gate",
+  );
+  expect(queueVerdict(load, load.tickets[0]!, rules(0, 16))).toBeUndefined();
+});
+
+it("starts the owner whose turn started first: the later of its last admission and the arrival of its first ticket", () => {
+  const load: GateLoad = {
+    runs: [],
+    tickets: [ticket(1, "a", 8), ticket(2, "a", 8), ticket(3, "b", 8)],
+    served: new Map([["a", 4]]),
+  };
+  expect(queueVerdict(load, load.tickets[2]!, rules(10, 12))).toBeUndefined();
+  expect(queueVerdict(load, load.tickets[0]!, rules(10, 12))).toBe(
+    "waiting behind pid 1003 at the Memory Gate",
+  );
+  const bothServed = {
+    ...load,
+    served: new Map([
+      ["a", 4],
+      ["b", 5],
+    ]),
+  };
+  expect(
+    queueVerdict(bothServed, load.tickets[0]!, rules(10, 12)),
+  ).toBeUndefined();
+  const arrivedLater: GateLoad = {
+    ...load,
+    tickets: [
+      ...load.tickets.slice(0, 2),
+      { ...ticket(3, "b", 8), queuedAt: 5 },
+    ],
+  };
+  expect(
+    queueVerdict(arrivedLater, arrivedLater.tickets[2]!, rules(10, 12)),
+  ).toBe("waiting behind pid 1001 at the Memory Gate");
+});
+
+it("does not wait for a later ticket of an older gate, which waits for it in arrival order", () => {
+  const mine = ticket(2, "a", 2);
+  const later: QueuedTicket = {
+    ...ticket(3, "pid:1003", 2),
+    arrivalOnly: true,
+  };
+  const earlier: QueuedTicket = {
+    ...ticket(1, "pid:1001", 2),
+    arrivalOnly: true,
+  };
+  const runs = [{ pid: 1, width: 4, owner: "a" }];
+  expect(
+    queueVerdict({ runs, tickets: [mine, later] }, mine, rules(0, 12)),
+  ).toBeUndefined();
+  expect(
+    queueVerdict({ runs, tickets: [earlier, mine] }, mine, rules(0, 12)),
+  ).toBe("waiting behind pid 1001 at the Memory Gate");
+});
+
+it("caps an owner at ownerSlots only while a run of another owner waits", () => {
+  const runs = [{ pid: 1, width: 4, owner: "a" }];
+  const mine = ticket(2, "a", 2);
+  const waits: GateLoad = { runs, tickets: [ticket(1, "b", 16), mine] };
+  expect(ownerVerdict(waits, mine, 4)).toBe(
+    "its owner has 4 of 4 owner slots in use, this run needs 2, and a run of another owner waits",
+  );
+  expect(ownerVerdict({ runs, tickets: [mine] }, mine, 4)).toBeUndefined();
+  expect(ownerVerdict(waits, mine, null)).toBeUndefined();
+  expect(ownerVerdict(waits, mine, 6)).toBeUndefined();
+  const wide = ticket(3, "c", 8);
+  expect(
+    ownerVerdict({ runs, tickets: [mine, wide] }, wide, 4),
+  ).toBeUndefined();
+});
+
+it("lets runs pass a capped ticket, and after its bound only those that fit beside its reserved slots", () => {
+  const capped = ticket(1, "c", 9);
+  const narrow = ticket(2, "a", 2);
+  const wide = ticket(3, "a", 4);
+  const load: GateLoad = {
+    runs: [
+      { pid: 1, width: 4, owner: "c" },
+      { pid: 2, width: 8, owner: "a" },
+    ],
+    tickets: [capped, narrow, wide],
+  };
+  expect(ownerVerdict(load, capped, 12)).toBe(
+    "its owner has 4 of 12 owner slots in use, this run needs 9, and a run of another owner waits",
+  );
+  expect(queueVerdict(load, narrow, rules(0, 24, 12))).toBeUndefined();
+  const late = rules(BACKFILL_BOUND_MS, 24, 12);
+  expect(queueVerdict(load, narrow, late)).toBeUndefined();
+  expect(queueVerdict(load, wide, late)).toBe(
+    "behind pid 1001, which has waited 2 min, so it reserves its 9 CPU slots and only a run that fits beside them starts before it",
+  );
+});
+
+it("lets a run that fits pass a wide ticket within its bound, and after it only runs whose owner's turn started earlier", () => {
+  const wide = { ...ticket(1, "c", 12), queuedAt: MIN };
+  const runs = [
+    { pid: 1, width: 4, owner: "c" },
+    { pid: 2, width: 6, owner: "a" },
+  ];
+  const served = new Map([
+    ["c", MIN],
+    ["a", 0],
+  ]);
+  const later = { ...ticket(2, "d", 2), queuedAt: 2 * MIN };
+  const earlier = { ...ticket(3, "e", 2), queuedAt: 0 };
+  const late = rules(MIN + 20 * MIN, 16);
+  const reserves =
+    "behind pid 1001, which has waited 20 min, so it reserves its 12 CPU slots and only a run that fits beside them starts before it";
+  const behind: GateLoad = { runs, tickets: [wide, later], served };
+  expect(
+    queueVerdict(behind, later, rules(MIN + BACKFILL_BOUND_MS - 1, 16)),
+  ).toBeUndefined();
+  expect(queueVerdict(behind, later, late)).toBe(reserves);
+  expect(
+    queueVerdict({ runs, tickets: [wide, earlier], served }, earlier, late),
+  ).toBeUndefined();
+  const drained: GateLoad = {
+    runs: [runs[1]!],
+    tickets: [wide, later],
+    served,
+  };
+  expect(queueVerdict(drained, later, late)).toBe(reserves);
+  expect(queueVerdict(drained, wide, late)).toBeUndefined();
+});
+
+it("keeps strict order behind a ticket of an older gate and behind a ticket that waits for memory", () => {
+  const older: QueuedTicket = {
+    token: "old",
+    pid: 7,
+    owner: "pid:7",
+    seq: 1,
+    arrivalOnly: true,
+  };
+  const fits = ticket(2, "a", 2);
+  expect(
+    queueVerdict({ runs: [], tickets: [older, fits] }, fits, rules(0, 16)),
+  ).toBe("waiting behind pid 7 at the Memory Gate");
+  const head = ticket(1, "a", 2);
+  expect(
+    queueVerdict({ runs: [], tickets: [head, fits] }, fits, rules(0, 16)),
+  ).toBe("waiting behind pid 1001 at the Memory Gate");
+});
+
+const PS = [
+  "    1     0 Tue Dec 29 18:48:19 2026     /sbin/launchd",
+  " 5873   1 Thu Dec 31 03:23:00 2026     /Users/me/.local/bin/claude daemon run --origin transient",
+  " 5918  5873 Thu Dec 31 03:23:00 2026     claude bg-pty-host --bg-pty-host /tmp/cc/59fe74e2.pty.sock 200 50",
+  " 5930  5918 Thu Dec 31 03:23:01 2026     claude bg-spare --bg-spare /tmp/cc/59fe74e2.claim.sock",
+  " 6001  5930 Thu Dec 31 17:58:00 2026     /bin/bash -c node memory-gate.ts",
+  " 6002  6001 Thu Dec 31 17:58:00 2026     node packages/scripts/scripts/memory-gate.ts --width 2 -- pnpm test",
+  "38198     1 Thu Dec  1 00:26:00 2026     claude --resume a4c271b1-be49-4f51-94d0-eaff4304d5f3",
+  "40001 38198 Thu Dec 31 17:59:00 2026     node verify.ts",
+  "50001  5918 Thu Dec 31 17:59:00 2026     node orphan.ts",
+].join("\n");
+
+it("finds the owner of a run: the nearest Claude Code session above it by pid and start, or else the run", () => {
+  const table = parseOwnerTable(PS);
+  expect(sessionOwner(table, 6002)).toBe("claude:5930:2026-Dec-31T03:23:01");
+  expect(sessionOwner(table, 40001)).toBe("claude:38198:2026-Dec-01T00:26:00");
+  expect(sessionOwner(table, 50001)).toBe("pid:50001");
+  expect(sessionOwner(table, 99999)).toBe("pid:99999");
+});
+
+it("probes the admitted slots and queued tickets of each owner, in fair order", () => {
+  const load: GateLoad = {
+    runs: [
+      { pid: 2, width: 8, owner: "claude:38198:2026-Dec-01T00:26:00" },
+      { pid: 3, width: 1, owner: "pid:40001" },
+    ],
+    tickets: [
+      ticket(1, "claude:38198:2026-Dec-01T00:26:00", 11),
+      ticket(2, "claude:38198:2026-Dec-01T00:26:00", 4),
+      { ...ticket(3, "named:ci-runner", 2), queuedAt: MIN },
+    ],
+    served: new Map([["claude:38198:2026-Dec-01T00:26:00", 5 * MIN]]),
+  };
+  const table = parseOwnerTable(PS);
+  const commands = new Map(
+    [...table.values()].map((each) => [each.pid, each.command]),
+  );
+  const label = (owner: string) =>
+    ownerLabel(owner, commands, new Map([[38198, "~/repo/zotlit"]]));
+  expect(formatOwnerLoad(load, label)).toEqual([
+    "Owners, in the order the gate serves them:",
+    "  ci-runner: 0 CPU slots admitted in 0 runs; 1 ticket queued for 2 CPU slots",
+    "  claude --resume a4c271b1 pid 38198 in ~/repo/zotlit: 8 CPU slots admitted in 1 run; 2 tickets queued for 15 CPU slots",
+    "  node verify.ts pid 40001: 1 CPU slot admitted in 1 run; 0 tickets queued for 0 CPU slots",
+  ]);
+  expect(formatOwnerLoad({ runs: [], tickets: [] }, label)).toEqual([
+    "Owners: none admitted or queued.",
+  ]);
 });

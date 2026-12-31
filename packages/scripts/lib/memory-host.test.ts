@@ -53,6 +53,7 @@ it("gives the defaults when the config file is absent", () => {
     gateSwapUsedGb: null,
     loneRunWaits: false,
     cpuSlots: null,
+    ownerSlots: null,
     maxCommitRatio: 1.25,
     maxCgroupUsagePercent: 90,
     guardLogPressureLevel: "warning",
@@ -101,25 +102,28 @@ it("takes the values of the file, and keeps the default of a key with a wrong ty
   });
 });
 
-it("reads cpuSlots as null or a whole number of 1 or more", () => {
-  const path = join(dir, "memory.json");
-  const read = (cpuSlots: unknown) => {
-    writeFileSync(path, JSON.stringify({ cpuSlots }));
-    return readMemoryConfig(path);
-  };
-  expect(read(10)).toMatchObject({ config: { cpuSlots: 10 }, problems: [] });
-  expect(read(null)).toMatchObject({
-    config: { cpuSlots: null },
-    problems: [],
-  });
-  for (const bad of [0, 2.5, "10"])
-    expect(read(bad)).toMatchObject({
-      config: { cpuSlots: null },
-      problems: [
-        `${path}: "cpuSlots" must be null or a whole number of 1 or more, not ${JSON.stringify(bad)}; the default null is used`,
-      ],
+it.each(["cpuSlots", "ownerSlots"])(
+  "reads %s as null or a whole number of 1 or more",
+  (key) => {
+    const path = join(dir, "memory.json");
+    const read = (value: unknown) => {
+      writeFileSync(path, JSON.stringify({ [key]: value }));
+      return readMemoryConfig(path);
+    };
+    expect(read(10)).toMatchObject({ config: { [key]: 10 }, problems: [] });
+    expect(read(null)).toMatchObject({
+      config: { [key]: null },
+      problems: [],
     });
-});
+    for (const bad of [0, 2.5, "10"])
+      expect(read(bad)).toMatchObject({
+        config: { [key]: null },
+        problems: [
+          `${path}: "${key}" must be null or a whole number of 1 or more, not ${JSON.stringify(bad)}; the default null is used`,
+        ],
+      });
+  },
+);
 
 it("reads the start of each process from ps", () => {
   expect(elapsedSeconds("05")).toBe(5);
