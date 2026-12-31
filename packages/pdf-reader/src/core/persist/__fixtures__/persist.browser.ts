@@ -24,7 +24,7 @@ import {
 
 type Kept = Pick<
   ReaderState,
-  "pageIndex" | "spread" | "sidebar" | "zoom" | "themed"
+  "pageIndex" | "spread" | "sidebar" | "zoom" | "themed" | "showPageLabels"
 >;
 
 export interface PersistReport {
@@ -58,6 +58,7 @@ function kept(state: ReaderState): Kept {
     sidebar: state.sidebar,
     zoom: state.zoom,
     themed: state.themed,
+    showPageLabels: state.showPageLabels,
   };
 }
 
@@ -75,6 +76,7 @@ async function firstVisit(
   reader.set({
     spread: "odd",
     themed: true,
+    showPageLabels: false,
     sidebar: { open: true, panel: "outline", width: 220 },
   });
   reader.set({ zoom: 1.5 });

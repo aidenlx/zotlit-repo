@@ -25,7 +25,7 @@ const trial = async () => {
   return report;
 };
 
-it("reopens a file at its page with its spread, keeps the tab and width of the list and the theme for every view, resets the zoom to fit width, and saves the position of a scroll while the view stays open", async () => {
+it("reopens a file at its page with its spread, keeps the tab and width of the list the theme and the page labels for every view, resets the zoom to fit width, and saves the position of a scroll while the view stays open", async () => {
   const report = await trial();
 
   const list = { panel: "outline", width: 220 };
@@ -36,6 +36,7 @@ it("reopens a file at its page with its spread, keeps the tab and width of the l
     zoom: 1.5,
     scale: 1.5,
     themed: true,
+    showPageLabels: false,
   });
   expect(report.before.pageIndex).toBeGreaterThanOrEqual(4);
   const anyNumber: unknown = expect.any(Number);
@@ -45,6 +46,7 @@ it("reopens a file at its page with its spread, keeps the tab and width of the l
     sidebar,
     zoom: "page-width",
     themed: true,
+    showPageLabels: false,
     rootThemed: true,
     top: anyNumber,
   });

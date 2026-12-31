@@ -59,9 +59,11 @@ import { writePosition } from "#/core/persist/position.ts";
 import {
   readFindOptions,
   readSidebar,
+  readPageLabels,
   readThemed,
   writeFindOptions,
   writeSidebar,
+  writePageLabels,
   writeThemed,
 } from "#/core/persist/settings.ts";
 import { ReaderSelection } from "#/core/selection/text-selection.ts";
@@ -349,10 +351,12 @@ class Reader<H> {
     const host = this.#host;
     const find = readFindOptions(host);
     const sidebar = this.#options.kind === "view" ? readSidebar(host) : null;
+    const showPageLabels = readPageLabels(host);
     this.#atoms.update((state) =>
       intended(state, {
         ...(sidebar ? { sidebar } : {}),
         ...(find ? { find } : {}),
+        showPageLabels,
       }),
     );
   }
@@ -888,6 +892,8 @@ class Reader<H> {
       intended(state, zoom === undefined ? intent : { ...intent, zoom }),
     );
     if (intent.themed !== undefined) writeThemed(this.#host, intent.themed);
+    if (intent.showPageLabels !== undefined)
+      writePageLabels(this.#host, intent.showPageLabels);
     if ((intent.find?.open ?? find.open) !== find.open)
       this.#shell.send({ type: find.open ? "close-panel" : "press-search" });
     if ((intent.sidebar?.open ?? sidebar.open) !== sidebar.open)
