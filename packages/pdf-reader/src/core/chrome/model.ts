@@ -8,6 +8,7 @@ import type { PassageNotice } from "#/core/subpath/passage.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type {
   ContextTarget,
+  ReaderCommand,
   ReaderIntent,
   ReaderState,
   SurfaceKind,
@@ -30,6 +31,7 @@ export interface OutlineNode {
 
 export interface ChromeActions {
   set(intent: ReaderIntent): void;
+  command(command: ReaderCommand): void;
   goToPage(pageIndex: number): void;
   goToDestination(dest: string | readonly unknown[]): void;
   openUrl(url: string): void;

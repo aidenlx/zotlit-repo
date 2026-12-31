@@ -32,7 +32,6 @@ it.each([
   (kind, wide, narrow) => {
     expect(edgeAt(placeOf(kind, "roomy", none))).toBe(wide);
     expect(edgeAt(placeOf(kind, "narrow", none))).toBe(narrow);
-    expect(buttonsAt(placeOf(kind, "roomy", none))).toEqual([]);
   },
 );
 

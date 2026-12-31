@@ -69,6 +69,7 @@ import { Shell } from "#/core/shell/shell.ts";
 import { isAtRest } from "#/core/shell/state.ts";
 import { Surroundings } from "#/core/shell/surroundings.ts";
 import { makeReaderAtoms } from "#/core/state/atoms.ts";
+import { displayRows } from "#/core/state/display.ts";
 import { offeredNodes, unreadOutline } from "#/core/state/outline.ts";
 import { intended, opened, scaled } from "#/core/state/transitions.ts";
 import { clampZoom, stepped, zoomOf } from "#/core/state/zoom.ts";
@@ -373,6 +374,7 @@ class Reader<H> {
       passage: atoms.passageAtom,
       actions: {
         set: (intent) => this.#set(intent),
+        command: (command) => void this.#command(command),
         goToPage: (pageIndex) => {
           if (!this.#disposed) void this.#navigation.navigate({ pageIndex });
         },
@@ -1055,6 +1057,14 @@ class Reader<H> {
       contribute: this.#contributions.by(this.#ownFence),
       set: (intent) => this.#set(intent),
       command: (command) => this.#command(command),
+      displayRows: () =>
+        displayRows({
+          state: this.#atoms.state.get(),
+          form: this.#shell.state.form,
+          settings: this.#atoms.contributed.get()["display-settings"],
+          host: this.#host,
+          set: (intent) => this.#set(intent),
+        }),
       redraw: (pageIndex) => this.#redraw(pageIndex),
       position: () => {
         if (this.#disposed || !this.#lifetime.hadReady) return null;

@@ -1,0 +1,106 @@
+/** @jsxImportSource preact */
+import type { DisplayRow } from "#/core/state/display.ts";
+import { useAtomValue } from "@effect/atom-react";
+import type { JSX } from "preact";
+
+import { IconButton } from "./native/icon-button.tsx";
+import { Toggle } from "./native/toggle.tsx";
+import { Segmented } from "./ui/segmented.tsx";
+
+import { useChrome } from "#/core/chrome/model.ts";
+import { displayRows } from "#/core/state/display.ts";
+
+type RowOf<K extends DisplayRow["kind"]> = Extract<
+  DisplayRow,
+  { readonly kind: K }
+>;
+
+const LINE =
+  "zpr:flex zpr:min-h-9 zpr:items-center zpr:justify-between zpr:gap-3 zpr:finger:min-h-11";
+
+const ZOOM_NAME = "zpr-display-zoom";
+const PAGES_NAME = "zpr-display-pages";
+
+function ZoomRow({ row }: { readonly row: RowOf<"zoom"> }): JSX.Element {
+  const { host, actions } = useChrome();
+  const { percent } = row;
+  return (
+    <div className={LINE}>
+      <span id={ZOOM_NAME}>{host.t("pdf_reader_zoom")}</span>
+      <div
+        role="group"
+        aria-labelledby={ZOOM_NAME}
+        className="zpr:flex zpr:items-center zpr:gap-1"
+      >
+        <IconButton
+          icon="lucide-minus"
+          part="zoom-out"
+          label={host.t("pdf_reader_zoom_out")}
+          disabled={!row.canZoomOut}
+          onClick={() => actions.command("zoom-out")}
+        />
+        <button
+          type="button"
+          data-zpr-part="zoom-percent"
+          aria-label={host.t("pdf_reader_zoom_reset", { percent })}
+          onClick={() => actions.set({ zoom: "page-width" })}
+          className="zpr:min-w-16 zpr:tabular-nums zpr:finger:min-h-11"
+        >
+          {percent}%
+        </button>
+        <IconButton
+          icon="lucide-plus"
+          part="zoom-in"
+          label={host.t("pdf_reader_zoom_in")}
+          disabled={!row.canZoomIn}
+          onClick={() => actions.command("zoom-in")}
+        />
+      </div>
+    </div>
+  );
+}
+
+function ChoiceRow({ row }: { readonly row: RowOf<"choice"> }): JSX.Element {
+  const { host } = useChrome();
+  if (row.id === "fit")
+    return <Segmented labelledBy={ZOOM_NAME} options={row.options} />;
+  return (
+    <div className="zpr:flex zpr:flex-col zpr:gap-1">
+      <span id={PAGES_NAME}>{host.t("pdf_reader_pages")}</span>
+      <Segmented labelledBy={PAGES_NAME} options={row.options} />
+    </div>
+  );
+}
+
+function ToggleRow({ row }: { readonly row: RowOf<"toggle"> }): JSX.Element {
+  const name = `zpr-display-${row.id}`;
+  return (
+    <label className={LINE}>
+      <span id={name}>{row.label}</span>
+      <Toggle labelledBy={name} value={row.value} onChange={row.set} />
+    </label>
+  );
+}
+
+export function DisplayPanel(): JSX.Element {
+  const { host, state, shell, contributed, actions } = useChrome();
+  const rows = displayRows({
+    state: useAtomValue(state),
+    form: useAtomValue(shell).form,
+    settings: useAtomValue(contributed)["display-settings"],
+    host,
+    set: (intent) => actions.set(intent),
+  });
+  return (
+    <div className="zpr:flex zpr:flex-col zpr:gap-2 zpr:px-4 zpr:pt-1 zpr:pb-3 zpr:text-sm zpr:text-foreground">
+      {rows.map((row) => {
+        if (row.kind === "zoom") return <ZoomRow key="zoom" row={row} />;
+        return row.kind === "choice" ? (
+          <ChoiceRow key={row.id} row={row} />
+        ) : (
+          <ToggleRow key={row.id} row={row} />
+        );
+      })}
+    </div>
+  );
+}

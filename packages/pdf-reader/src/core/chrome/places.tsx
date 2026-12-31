@@ -4,6 +4,7 @@ import type { ShellState, Thing } from "#/core/shell/state.ts";
 import type { SurfaceKind } from "#/core/types.ts";
 import type { FunctionComponent } from "preact";
 
+import { Display } from "./display.tsx";
 import { More } from "./more.tsx";
 
 import { isSmall, openThings } from "#/core/shell/state.ts";
@@ -35,6 +36,12 @@ interface OpenParts {
 
 /** In the order in which they stand: down the rail, and along the bar to its end. */
 const BUTTONS: readonly ShellButton[] = [
+  {
+    id: "display",
+    Button: Display,
+    end: "end",
+    stands: ({ kind }) => kind !== "hover",
+  },
   {
     id: "more",
     Button: More,

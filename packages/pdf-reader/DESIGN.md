@@ -142,8 +142,9 @@ Take the first that fits:
    the look of a sheet. Give it layout utilities only (margin, width, flex
    and grid placement). Its look is Obsidian's.
 2. **Base UI, for behavior that Obsidian lacks:** tabs, a segmented control,
-   and arrow keys that move the focus in a tool bar. The skin draws it. Load
-   it outside the start-up path.
+   and arrow keys that move the focus in a tool bar. The skin draws it in
+   `src/core/chrome/ui/`. The surface that shows it comes with `import()` when
+   the user opens it, as `src/core/chrome/display.tsx` does.
 3. **A part of our own for the rest:** the split handle, the wedge size
    slider, the progress line, a row of color swatches, the drag of the tool
    bar to an edge, a row with swipe actions.
@@ -170,7 +171,9 @@ also write a class of Obsidian that `packages/config/oxlint-host-classes.ts`
 lists. The rule does not see a constant with no `zpr:` class, or a class that
 `classList` sets. The one such class is `mod-themed` on the root, which
 Obsidian's own PDF view has too while it adapts to the theme. Review holds the
-rest. The first part that uses Base UI adds the package.
+rest. `oxlint.config.ts` refuses `@base-ui/react` outside
+`src/core/chrome/ui/`, and the build of the Reader fails when
+`src/core/reader.ts` reaches it through static imports.
 
 ## Colors
 
@@ -286,6 +289,9 @@ that adds a control.
   attribute and an absolutely placed box of our own.
 - On a phone a panel is a **sheet** with Obsidian's sheet look, reached through
   `ReaderHost.sheet`. The narrow form of a computer has no sheet.
+- `src/core/chrome/panel.tsx` frames both: the name, the visible Close, the free
+  height, and the hide before the content goes, which lets the host give the
+  focus back.
 - A menu is Obsidian's `Menu`, through `ReaderHost.menu`. A dialog is
   Obsidian's `Modal`, which the host opens.
 
