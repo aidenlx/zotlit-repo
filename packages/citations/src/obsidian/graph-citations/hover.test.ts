@@ -157,4 +157,16 @@ describe("Graph node hovers", () => {
 
     expect(popover.state).toBe(PopoverState.Hiding);
   });
+
+  it("lets the popover of the node before close through a poll on the next node", () => {
+    using graph = hoveredGraph("page-preview");
+    graph.enter(NOTE);
+    const popover = graph.engine.hoverPopover!;
+    graph.leave();
+    graph.enter(OTHER_NOTE);
+    graph.engine.hoverPopover = popover;
+    graph.obsidianPoll();
+
+    expect(popover.state).toBe(PopoverState.Hiding);
+  });
 });

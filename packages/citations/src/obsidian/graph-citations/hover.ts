@@ -6,7 +6,7 @@ import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
 import { Effect } from "effect";
 import { around } from "monkey-around";
 import type { GraphData, MetadataCache, Workspace } from "obsidian";
-import { Keymap, PopoverState } from "obsidian";
+import { Keymap } from "obsidian";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import {
@@ -198,16 +198,11 @@ function nodeScreenPosition(
   };
 }
 
-const HOLD_INTERVAL_MS = 200;
-
-const HOLD_WAIT_MS = 2000;
-
 class NodeStand implements Disposable {
   readonly #members: GraphLeafMembers;
   readonly #citationPopover;
   readonly #anchors = new Map<HTMLElement, string>();
-  #hold = 0;
-  #holdWin: Window | null = null;
+  #standing: HTMLElement | null = null;
 
   readonly bridge: Pick<PopoverBridge, "runSync">;
 
@@ -228,15 +223,12 @@ class NodeStand implements Disposable {
     element.style.left = `${position.left}px`;
     element.style.top = `${position.top}px`;
     this.#anchors.set(element, id);
-    this.#startHold(element);
+    this.#standing = element;
     return element;
   }
 
   release(): void {
-    if (this.#hold === 0) return;
-    this.#holdWin?.clearInterval(this.#hold);
-    this.#hold = 0;
-    this.#holdWin = null;
+    this.#standing = null;
   }
 
   retire(): void {
@@ -271,34 +263,6 @@ class NodeStand implements Disposable {
     this.#anchors.clear();
   }
 
-  #startHold(anchor: HTMLElement): void {
-    this.release();
-    const { engine, renderer } = this.#members;
-    let stood = false;
-    let waited = 0;
-    const win = renderer.containerEl.win;
-    this.#holdWin = win;
-    this.#hold = win.setInterval(() => {
-      const popover = engine.hoverPopover;
-      if (!this.#anchors.has(anchor)) {
-        this.release();
-        return;
-      }
-      if (
-        !popover ||
-        popover.targetEl !== anchor ||
-        popover.state === PopoverState.Hidden
-      ) {
-        waited += HOLD_INTERVAL_MS;
-        if (stood || waited > HOLD_WAIT_MS) this.release();
-        return;
-      }
-      stood = true;
-      popover.onTarget = true;
-      popover.transition();
-    }, HOLD_INTERVAL_MS);
-  }
-
   #returnTo(id: string): HTMLElement | null {
     const popover = this.#members.engine.hoverPopover;
     const anchor = popover?.targetEl;
@@ -310,9 +274,13 @@ class NodeStand implements Disposable {
   }
 
   #build(): HTMLElement {
-    return this.#members.renderer.containerEl.createDiv({
+    const anchor = this.#members.renderer.containerEl.createDiv({
       cls: "zt-graph-hover-anchor",
       attr: { "data-graph-hover-anchor": "" },
     });
+    // Every 500 ms, Obsidian asks the target of a popover whether it contains
+    // the element under the pointer. For a node that is the canvas.
+    anchor.contains = () => this.#standing === anchor;
+    return anchor;
   }
 }
