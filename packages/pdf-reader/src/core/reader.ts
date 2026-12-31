@@ -165,6 +165,7 @@ class Reader<H> {
   #popup: { readonly id: string; readonly view: Disposable } | null = null;
   #press: AbortController | null = null;
   #resize: ResizeObserver | null = null;
+  #pane = "";
   #window: Window | null;
   #followed: ReaderState;
   #disposed = false;
@@ -261,6 +262,7 @@ class Reader<H> {
       scroller: this.#chrome.scroller,
       shell: this.#shell,
       listWidth: () => this.#atoms.state.get().sidebar.width,
+      edgeChanged: () => this.#followPane(),
       signal: this.#viewer.signal,
     });
     this.handle = this.#makeHandle();
@@ -808,21 +810,21 @@ class Reader<H> {
     this.#resize?.disconnect();
     const Observer = this.#root.ownerDocument.defaultView?.ResizeObserver;
     if (!Observer) return;
-    const { scroller } = this.#chrome;
-    let fitted = "";
-    let room = "";
-    this.#resize = new Observer(() => {
-      // The keyboard covers the paper for a moment, so it changes no fit.
-      if (this.#host.lowerEdge.get().keyboard === 0)
-        room = getComputedStyle(scroller).padding;
-      const now = `${scroller.offsetWidth} ${scroller.offsetHeight} ${room}`;
-      // The fit itself can show or hide a scrollbar, which changes the content box too.
-      if (now === fitted) return;
-      fitted = now;
-      this.#navigation.resized();
-    });
+    this.#pane = "";
+    this.#resize = new Observer(() => this.#followPane());
     // Not the border box: the shell takes room at an edge by the padding, which changes only the content box.
-    this.#resize.observe(scroller);
+    this.#resize.observe(this.#chrome.scroller);
+  }
+
+  #followPane(): void {
+    const { scroller } = this.#chrome;
+    const { padding } = getComputedStyle(scroller);
+    const keyboardOpen = this.#host.lowerEdge.get().keyboard > 0;
+    const pane = `${scroller.offsetWidth} ${scroller.offsetHeight} ${padding} ${keyboardOpen}`;
+    // The fit itself can show or hide a scrollbar, which changes the content box too.
+    if (pane === this.#pane) return;
+    this.#pane = pane;
+    this.#navigation.resized({ fit: !keyboardOpen });
   }
 
   #show(held: Held, kept: ReaderPlace | null): Promise<void> {

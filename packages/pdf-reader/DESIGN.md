@@ -269,8 +269,10 @@ target is 36 px high, because it stands in the reading area.
   area, the keyboard) and `--zpr-bar-room` for the reader's own bar. The pages
   end above both. **Whole page** and **Fit height** end there too: a fit
   leaves out the padding of the scroller, so a new room counts once it is part
-  of that padding. An embed is as high as its page and `--zpr-bar-room`
-  together, so its bar covers no line of the page.
+  of that padding. While the keyboard is open, the page keeps its size, and a
+  fit follows the pane again when the keyboard closes. An embed is as high as
+  its page and `--zpr-bar-room` together, so its bar covers no line of the
+  page.
 
 **Held by:** `zotlit-css/no-raw-inset` and `pnpm lint:styles` for the safe
 areas, `src/core/shell/surroundings.test.ts` for the root attributes, and

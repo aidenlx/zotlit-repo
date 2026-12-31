@@ -57,7 +57,12 @@ export interface DisplayReport {
   >;
   readonly covered: {
     readonly fitsAboveABar: boolean;
-    readonly sameUnderTheKeyboard: boolean;
+    readonly keyboard: {
+      readonly keepsTheFit: boolean;
+      readonly keepsItAtANewSize: boolean;
+      readonly fitsOnceClosed: boolean;
+      readonly fitsAPaneThatItLeftAsItWas: boolean;
+    };
   };
   readonly goneWithTheReader: boolean;
   readonly phone: {
@@ -254,6 +259,7 @@ async function covered(engine: PdfEngine): Promise<DisplayReport["covered"]> {
     element,
     "position: fixed; bottom: 0; left: 0; width: 480px; height: 400px;",
   );
+  let paneHeight = 400;
   await within("open", reader.whenReady());
   reader.set({ zoom: "page-fit" });
   await within("the whole page", reader.settled());
@@ -261,13 +267,42 @@ async function covered(engine: PdfEngine): Promise<DisplayReport["covered"]> {
   const before = page();
   edge.set({ covered: 100, keyboard: 0 });
   await until("the page to fit above the bar", () => page() < before);
-  const bar = part(reader, "bar").getBoundingClientRect();
-  const { top } = reader.container.getBoundingClientRect();
+  const room = () =>
+    part(reader, "bar").getBoundingClientRect().top -
+    reader.container.getBoundingClientRect().top;
   const fitted = page();
-  const fitsAboveABar = fills(fitted, bar.top - top);
-  edge.set({ covered: 200, keyboard: 200 });
-  await observeFor(200, "the keyboard changes no fit");
-  return { fitsAboveABar, sameUnderTheKeyboard: page() === fitted };
+  const fitsAboveABar = fills(fitted, room());
+  const type = async (keyboard: number) => {
+    // Obsidian makes its app shorter by the keyboard.
+    element.style.bottom = `${keyboard}px`;
+    element.style.height = `${paneHeight - keyboard}px`;
+    edge.set({ covered: Math.max(100, keyboard), keyboard });
+    await observeFor(200, `the page with a keyboard of ${keyboard}px`);
+    return page();
+  };
+  const typing = await type(200);
+  const closed = await type(0);
+  await type(200);
+  paneHeight = 300;
+  const resized = await type(150);
+  await type(0);
+  const fitsOnceClosed = fills(page(), room());
+
+  edge.set({ covered: 100, keyboard: 100 });
+  element.style.height = "400px";
+  await observeFor(200, "a new size under the keyboard");
+  edge.set({ covered: 100, keyboard: 0 });
+  await observeFor(200, "the closed keyboard");
+  const fitsAPaneThatItLeftAsItWas = fills(page(), room());
+  return {
+    fitsAboveABar,
+    keyboard: {
+      keepsTheFit: typing === fitted && closed === fitted,
+      keepsItAtANewSize: resized === fitted,
+      fitsOnceClosed,
+      fitsAPaneThatItLeftAsItWas,
+    },
+  };
 }
 
 export async function run(): Promise<DisplayReport> {

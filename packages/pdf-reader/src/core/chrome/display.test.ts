@@ -38,7 +38,15 @@ it.skipIf(!testElectron)(
         "Whole page": { inside: true, fillsTheRoom: true },
         "Fit height": { inside: true, fillsTheRoom: true },
       },
-      covered: { fitsAboveABar: true, sameUnderTheKeyboard: true },
+      covered: {
+        fitsAboveABar: true,
+        keyboard: {
+          keepsTheFit: true,
+          keepsItAtANewSize: true,
+          fitsOnceClosed: true,
+          fitsAPaneThatItLeftAsItWas: true,
+        },
+      },
       goneWithTheReader: true,
       phone: { inSheet: true, themed: [false, true], closed: true },
       reports: 0,
