@@ -500,6 +500,7 @@ const classifyNoteImport = Effect.fnUntraced(function* (
   itemIDs: readonly number[],
   controls: Pick<BatchClassifyControls, "onProgress">,
 ) {
+  yield* (yield* NoteIndex).whenSettled;
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
@@ -625,6 +626,7 @@ const classifyChildImport = Effect.fnUntraced(function* (
   parentItemIDs: readonly number[],
   controls: Pick<BatchClassifyControls, "onProgress">,
 ) {
+  yield* (yield* NoteIndex).whenSettled;
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
@@ -669,6 +671,7 @@ const importSingleNote = Effect.fnUntraced(function* (
   ports: BatchImportPorts,
   itemID: number,
 ) {
+  yield* (yield* NoteIndex).whenSettled;
   const ref = yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;

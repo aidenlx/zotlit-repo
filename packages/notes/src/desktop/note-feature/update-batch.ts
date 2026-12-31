@@ -621,6 +621,7 @@ const classifyActions = Effect.fnUntraced(function* (
   },
 ) {
   const noteIndex = yield* NoteIndex;
+  yield* noteIndex.whenSettled;
   const profiles = yield* Profile;
   return yield* Effect.scoped(
     Effect.gen(function* () {

@@ -91,7 +91,9 @@ export class NoteIndex extends Context.Service<
     }>;
     readonly getPropertyNames: Effect.Effect<string[]>;
     readonly getIndexedItemKeys: Effect.Effect<string[]>;
+    /** Waits for the first scan only. */
     readonly whenIndexed: Effect.Effect<void>;
+    /** Waits until the index holds each new or changed file. */
     readonly whenSettled: Effect.Effect<void>;
   }
 >()("zotlit/note-index/NoteIndex") {}
@@ -194,6 +196,8 @@ const makeNoteIndex = Effect.gen(function* () {
   );
 
   const whenSettled = Effect.gen(function* () {
+    yield* whenIndexed;
+    yield* metadata.whenResolved;
     if (disposed) return;
     const barrier = yield* Deferred.make<void>();
     pendingBarriers.add(barrier);

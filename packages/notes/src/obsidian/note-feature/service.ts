@@ -6,7 +6,6 @@ import {
   Exit,
   Layer,
   PubSub,
-  Ref,
   Stream,
   SynchronizedRef,
 } from "effect";
@@ -71,8 +70,6 @@ import {
   updateNote,
   writeNoteUpdate,
 } from "./write-pipeline.ts";
-
-const MAX_UNINDEXED_CREATES = 256;
 
 export type NoteFeatureServices = NoteWriteServices | CreationPlanningServices;
 
@@ -268,32 +265,14 @@ export const makeCreateGate = Effect.fnUntraced(function* (
   const pending = yield* SynchronizedRef.make<ReadonlyMap<string, CreateRun>>(
     new Map(),
   );
-  const createdBeforeIndex = yield* Ref.make(new Map<string, TFile>());
-
-  const remember = (indexedKey: string, file: TFile) =>
-    Ref.update(createdBeforeIndex, (created) => {
-      const next = new Map(created);
-      if (next.size >= MAX_UNINDEXED_CREATES && !next.has(indexedKey)) {
-        const oldest = next.keys().next().value;
-        if (oldest !== undefined) next.delete(oldest);
-      }
-      next.set(indexedKey, file);
-      return next;
-    });
-  const forget = (indexedKey: string) =>
-    Ref.update(createdBeforeIndex, (created) => {
-      if (!created.has(indexedKey)) return created;
-      const next = new Map(created);
-      next.delete(indexedKey);
-      return next;
-    });
+  const createdBeforeIndex = new Map<string, TFile>();
 
   const recentRefusal = Effect.fnUntraced(function* (indexedKey: string) {
-    const recent = (yield* Ref.get(createdBeforeIndex)).get(indexedKey);
+    const recent = createdBeforeIndex.get(indexedKey);
     if (!recent) return undefined;
     const indexed = yield* (yield* NoteIndex).getNotesByItemKey(indexedKey);
     if (indexed.length > 0) {
-      yield* forget(indexedKey);
+      createdBeforeIndex.delete(indexedKey);
       return refusedCreate(indexedKey, indexed);
     }
     if ((yield* (yield* Vault).getAbstractFileByPath(recent.path)) === recent) {
@@ -302,7 +281,7 @@ export const makeCreateGate = Effect.fnUntraced(function* (
         return refusedCreate(indexedKey, [recent]);
       }
     }
-    yield* forget(indexedKey);
+    createdBeforeIndex.delete(indexedKey);
     return undefined;
   });
 
@@ -350,7 +329,10 @@ export const makeCreateGate = Effect.fnUntraced(function* (
           );
         return write(item, {
           ...options,
-          onFileCreated: (file) => remember(indexedKey, file),
+          onFileCreated: (file) =>
+            Effect.sync(() => {
+              createdBeforeIndex.set(indexedKey, file);
+            }),
         });
       },
       (step, exit) =>
