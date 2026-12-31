@@ -1355,6 +1355,15 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             ))
               leaf.detach();
           });
+          // The pages stand beside each other only in a wide reader.
+          for (const side of [
+            app.workspace.leftSplit,
+            app.workspace.rightSplit,
+          ]) {
+            if (side.collapsed) continue;
+            side.collapse();
+            cleanup.defer(() => side.expand());
+          }
           const file = app.vault.getFileByPath(path)!;
           await page.reader.open(file, { pane: "tab" });
           const view = page.reader.views().find((v) => v.file === file)!;
