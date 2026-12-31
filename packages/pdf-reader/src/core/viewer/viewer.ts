@@ -31,6 +31,7 @@ export interface PageView {
   };
   pageBackground: string | null;
   pageInvert: boolean;
+  setPdfPage(page: PDFPageProxy): void;
   reset(): void;
 }
 
@@ -65,6 +66,8 @@ export interface ReaderViewer extends Disposable {
   on<E>(event: string, listener: (event: E) => void): void;
   open(proxy: PDFDocumentProxy | null): void;
   pageView(pageIndex: number): PageView | null;
+  /** pdf.js lays out each page at the size of page 1 until it loads that page. */
+  sizePage(page: PDFPageProxy): void;
   pageCount(): number;
   visiblePages(): readonly PageView[];
   refreshLocation(): void;
@@ -176,6 +179,10 @@ export function createViewer(options: {
       linkService.setDocument(proxy);
     },
     pageView,
+    sizePage: (page) => {
+      const view = pageView(page.pageNumber - 1);
+      if (view && !view.pdfPage) view.setPdfPage(page);
+    },
     pageCount: () => pdfViewer.pagesCount,
     visiblePages: () => {
       const visible = pdfViewer._getVisiblePages() as {
