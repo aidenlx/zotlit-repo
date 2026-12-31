@@ -1,27 +1,20 @@
-import type {
-  ElementCitation,
-  NoteScanRecord,
-} from "#worker/citation-index/scan-note.ts";
-import { decodeHTMLStrict } from "entities/decode";
+import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 
-import { MARKDOWN_ESCAPE_OR_REFERENCE } from "#worker/citation-index/display.ts";
-
-function literalEscapes(source: string) {
-  let removed = 0;
+function literalEscapes(source: string, escapes: NoteScanRecord["escapes"]) {
+  if (!escapes) return;
   const offsets = new Set<number>();
-  const text = source.replaceAll(
-    MARKDOWN_ESCAPE_OR_REFERENCE,
-    (match, escaped: string | undefined, at: number) => {
-      const value = escaped ?? decodeHTMLStrict(match);
-      if (value === "@" || value === "[" || value === "]" || value === "\\")
-        offsets.add(at - removed);
-      removed += match.length - value.length;
-      return value;
-    },
-  );
+  let text = "",
+    cursor = 0;
+  for (const { at, length, value } of escapes) {
+    text += source.slice(cursor, at);
+    if (/^[!-/:-@[-`{-~]$/.test(value)) offsets.add(text.length);
+    text += value;
+    cursor = at + length;
+  }
+  text += source.slice(cursor);
   if (offsets.size === 0) return;
   return (part: string) => {
-    if (!part.includes("@")) return;
+    if (!part) return;
     const start = text.indexOf(part);
     if (start < 0) return;
     const escaped = new Set<number>();
@@ -42,6 +35,7 @@ function literalEscapes(source: string) {
 export function readingSource(
   text: string,
   groups: NoteScanRecord["citations"],
+  escapes?: NoteScanRecord["escapes"],
 ) {
   const lines = [0];
   for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1))
@@ -49,22 +43,12 @@ export function readingSource(
   const ordered = groups.toSorted((a, b) => a.start - b.start);
   return {
     text,
-    escapes: literalEscapes(text),
+    escapes: literalEscapes(text, escapes),
     range(start: number, end: number) {
       return {
         from: lines[start] ?? text.length,
         to: lines[end + 1] ?? text.length,
       };
-    },
-    resolveDisplay(from: number, group: ElementCitation) {
-      const start = from + group.start;
-      const end = start + group.source.length;
-      const [original] = this.within(start, end);
-      return original?.start === start &&
-        original.end === end &&
-        original.display
-        ? { ...group, display: original.display }
-        : group;
     },
     within(from: number, to: number) {
       let lo = 0,

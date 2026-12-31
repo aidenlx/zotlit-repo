@@ -63,7 +63,7 @@
     "scannerRevision": 2,
     "note": "citation-markup.md",
     "input": "9df117881f4c9cb9d9e532e89e1faf9d75d072fdd4dc77732f913e2fd277ca8a",
-    "record": "ba5f6f53d25ec8503af94a0a8e6186d445189d698c0abdbdce0190afcb0b9da9"
+    "record": "cc54137a5a47562f9a8a558e3c517509c4ffaae7ffb545422b871c07094e133f"
   },
   {
     "scannerRevision": 2,
@@ -81,13 +81,13 @@
     "scannerRevision": 2,
     "note": "links-and-escapes.md",
     "input": "ae99608b402118b1d4d8eddf26c219bac5008e3a9037c7baac6e87ebbf38d2e6",
-    "record": "37f57dedce55d90694589b700b211deeede4ccfa76de34ffacf9a3b700c04cb9"
+    "record": "0aa9a909f7a354b5a6d9ba3133ac30fe485b6868b55793794905aaf2e5150db2"
   },
   {
     "scannerRevision": 2,
     "note": "pandoc-citations.md",
     "input": "6aa73cec61eb4343807f906c079120a0b6888a3e5c9f88883b3959eb880d748e",
-    "record": "666885e711d9a388aa0f0220b70afec473610e45d61a6449a23a1f053fb9ef95"
+    "record": "e9ef2a52b041eca55a68249e53b5cfff17685faac1895588242aab80b34a52ef"
   },
   {
     "scannerRevision": 2,
@@ -99,7 +99,7 @@
     "scannerRevision": 2,
     "note": "@zotlit/remark-obsidian-parity",
     "input": "1137714391e9c23d93bba25724fb3eab47f0546ff823c6e0a645681a7ee7d2f8",
-    "record": "b245ce7098530f5dd788c2c1ffdd71f288b8eda3f59bdcc158f0a8c5247b124e"
+    "record": "2fa7fe597bf2637c62795c34bb7cf511770271aa040c26add51d401e89657d18"
   },
   {
     "scannerRevision": 2,

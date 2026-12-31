@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { scanElement, scanNote } from "#worker/citation-index/scan-note.ts";
 function sectionCitations(root: HTMLElement, text = root.textContent ?? "") {
-  return renderedSection(root, text).place(scanElement(text));
+  const section = renderedSection(root, text);
+  return section.place(scanElement(section.input));
 }
 
 import { describe, expect, it } from "vitest";
@@ -12,6 +13,7 @@ import { replaceCitations, renderedSection } from "./render.ts";
 
 import { rendered } from "#__fixtures__/citation-text.ts";
 import {
+  readingKey,
   citationContent,
   citationElement,
 } from "#obsidian/citation-text/present.ts";
@@ -58,9 +60,9 @@ describe("sectionCitations", () => {
     expect(sectionCitations(root, "[[@doe2024]] and @doe2024")).toHaveLength(1);
   });
 
-  it.each<[markdown: string, html: string, fits?: boolean]>([
+  it.each<[markdown: string, html: string]>([
     ["[*see* @a, p. 1]", "[<em>see</em> @a, p. 1]"],
-    ["[see @a, **not** @b]", "[see @a, <strong>not</strong> @b]", false],
+    ["[see @a, **not** @b]", "[see @a, <strong>not</strong> @b]"],
     ["[***see*** @a]", "[<strong><em>see</em></strong> @a]"],
     ["[where $x < y$ in @a]", '[where <span class="math">x</span> in @a]'],
     ["[`grep` in @a]", "[<code>grep</code> in @a]"],
@@ -69,8 +71,8 @@ describe("sectionCitations", () => {
       '[see <a class="external-link">the <em>paper</em></a> and @a]',
     ],
     ["@a [see *also* p. 3]", "@a [see <em>also</em> p. 3]"],
-    ["[*see* @a]", "[<em>cf.</em> @a]", false],
-    ["[*see* the @a]", "[<em>see</em> @a]", false],
+    ["[*see* @a]", "[<em>cf.</em> @a]"],
+    ["[*see* the @a]", "[<em>see</em> @a]"],
     [
       "[see [[a/Note#One]] @a]",
       '[see <a class="internal-link" data-href="a/Note#One">a/Note &gt; One</a> @a]',
@@ -82,7 +84,6 @@ describe("sectionCitations", () => {
     [
       "[see [[Note|other]] @a]",
       '[see <a class="internal-link" data-href="Note" aria-label="Note">shown</a> @a]',
-      false,
     ],
     [
       "[see [the *note*](My%20Note.md) @a]",
@@ -92,7 +93,7 @@ describe("sectionCitations", () => {
       "[see ==a *b*== and ==🔴c== @a]",
       '[see <mark data-highlight="">a <em>b</em></mark> and <mark data-highlight="red">c</mark> @a]',
     ],
-  ])("matches %s with its rendered nodes %s", (markdown, html, fits = true) => {
+  ])("matches %s with its rendered nodes %s", (markdown, html) => {
     const [citation] = sectionCitations(
       section(`<p>Blah ${html}.</p>`),
       markdown,
@@ -102,16 +103,18 @@ describe("sectionCitations", () => {
     ]);
     expect(
       citation && citationContent(citation, { ...unread, formatted })?.text,
-    ).toEqual(fits ? rendered(markdown) : undefined);
+    ).toEqual(rendered(markdown));
   });
 
-  it("leaves an embed and a footnote reference outside a citation", () => {
+  it("places citations whose affix contains an embed or footnote reference", () => {
     const root = section(
       '<p>[see <span class="internal-embed">Note</span> @a] and [@b<sup class="footnote-ref">1</sup>]</p>',
     );
-    expect(sectionCitations(root, "[see ![[Note]] @a] and [@b[^1]]")).toEqual(
-      [],
-    );
+    expect(
+      sectionCitations(root, "[see ![[Note]] @a] and [@b[^1]]").map(
+        (c) => c.source,
+      ),
+    ).toEqual(["[see ![[Note]] @a]", "[@b[^1]]"]);
   });
 
   it("reads the citations of nested elements in the order of the note", () => {
@@ -228,4 +231,24 @@ it("counts an automatic URL and an escaped marker before a real citation", () =>
     "https://medium.com/@user/x Escaped \\@key then @key",
   );
   expect(citation?.from.offset).toBe(" Escaped @key then ".length);
+});
+
+it("reads the root embed while excluding its nested embed", () => {
+  const root = section('<p>[@a] <span class="internal-embed">[@b]</span></p>');
+  root.className = "internal-embed";
+  expect(sectionCitations(root, "[@a] ![[note]]").map((c) => c.source)).toEqual(
+    ["[@a]"],
+  );
+});
+it("looks up a smart double quote by its straight source quote", () => {
+  expect(readingKey("[“see” @a]", false)).toBe(readingKey('["see" @a]', false));
+});
+it("replaces one citation across different parents", () => {
+  const root = section("<p><em>before [see</em> @a] after</p>");
+  const replacement = document.createTextNode("A");
+  replaceCitations(
+    sectionCitations(root, "before [see @a] after"),
+    () => replacement,
+  );
+  expect(root.contains(replacement)).toBe(true);
 });

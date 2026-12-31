@@ -1,7 +1,6 @@
 import type { RenderedProperty, RenderedRange } from "#core/render/index.ts";
 import type { PreviewCitation } from "#obsidian/view/preview/citations.ts";
 import type { WorkbenchMarkdownProps } from "#obsidian/workbench-ui/index.tsx";
-import { Effect } from "effect";
 import type { App } from "obsidian";
 import { Component, MarkdownRenderer } from "obsidian";
 import { useEffect, useRef, useState } from "react";
@@ -15,14 +14,12 @@ import { renderCitationRuns } from "@zotlit/citations/obsidian/wikilink-reading/
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
   previewSheet,
+  logPreviewFailure,
+  parsePreviewElement,
   previewMarkdownContext,
   previewMarkdownSource,
 } from "./presentation.ts";
@@ -156,6 +153,7 @@ export function renderPreviewMarkdown(
     markdown,
     sourcePath,
     citations,
+    parseElements,
   }: ReturnType<typeof previewMarkdownContext> & { app: App; markdown: string },
   onRendered: (empty: boolean) => void,
 ) {
@@ -170,19 +168,15 @@ export function renderPreviewMarkdown(
   void (async () => {
     await MarkdownRenderer.render(app, markdown, target, sourcePath, lifecycle);
     if (disposed) return;
-    presentCitations(target, citations, markdown);
+    await presentCitations(target, citations, { markdown, parseElements });
+    if (disposed) return;
     const empty =
       visibleText(target) === "" &&
       target.querySelector("img, svg, video, audio, iframe, input") === null;
     delete element.dataset["zotlitPreviewPending"];
     onRendered(empty);
   })().catch((error: unknown) => {
-    Effect.runSyncWith(logServices)(
-      Effect.logWarning("Draft Markdown rendering failed").pipe(
-        Effect.annotateLogs({ error }),
-        withLogCategory("views", "template-workbench", "preview"),
-      ),
-    );
+    logPreviewFailure(error);
     if (!disposed) {
       target.textContent = markdown;
       delete element.dataset["zotlitPreviewPending"];
@@ -209,17 +203,26 @@ function compact(value: string): string {
 function visibleText(element: HTMLElement): string {
   return compact(element.textContent ?? "");
 }
-export function presentCitations(
+export async function presentCitations(
   target: HTMLElement,
   formatted: readonly PreviewCitation[],
-  markdown: string,
-): void {
+  {
+    markdown,
+    parseElements,
+  }: { markdown: string; parseElements: PreviewRenderResult["parseElements"] },
+): Promise<void> {
   const literal = formatted.filter(({ links }) => links.length === 0);
-  const byStart = new Map(literal.map((value) => [value.start, value]));
-  const citations = renderedSection(target, markdown).place(literal);
-  replaceCitations(citations, ({ start }) =>
-    citationElement(target.ownerDocument, byStart.get(start)!),
-  );
+  if (literal.length > 0 && parseElements) {
+    const byStart = new Map(literal.map((value) => [value.start, value]));
+    const section = renderedSection(target, markdown);
+    const groups = await parsePreviewElement(parseElements, section.input);
+    const citations = section.place(
+      (groups ?? []).filter((group) => byStart.has(group.start)),
+    );
+    replaceCitations(citations, ({ start }) =>
+      citationElement(target.ownerDocument, byStart.get(start)!),
+    );
+  }
   const anchors = [
     ...target.querySelectorAll<HTMLAnchorElement>("a.internal-link"),
   ].filter((anchor) => !anchor.hasAttribute("aria-label"));

@@ -53,7 +53,10 @@ import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
-import { scanNote } from "#worker/citation-index/scan-note.ts";
+import {
+  scanForRendering,
+  scanNote,
+} from "#worker/citation-index/scan-note.ts";
 
 const PATH = "note.md";
 const WORKS = {
@@ -97,7 +100,7 @@ const openNote = Effect.fnUntraced(function* (
           getCitationDocument: () =>
             Effect.promise(async () => ({
               source: note,
-              citations: scanNote(note).citations,
+              ...scanForRendering(note),
               anchors: "",
               set: {
                 occurrences,

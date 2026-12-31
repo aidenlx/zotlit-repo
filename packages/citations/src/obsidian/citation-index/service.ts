@@ -696,7 +696,7 @@ function makeCitationIndex() {
       file: TFile,
       source: string,
       record: CitationRecord &
-        Pick<CitationDocumentRecord, "citations" | "anchors">,
+        Pick<CitationDocumentRecord, "citations" | "anchors" | "escapes">,
     ) {
       const set = yield* composeDocument(file, record, {
         syntaxes: syntaxes(),
@@ -705,6 +705,7 @@ function makeCitationIndex() {
       return {
         source,
         citations: record.citations,
+        ...(record.escapes && { escapes: record.escapes }),
         anchors: record.anchors,
         set,
       };

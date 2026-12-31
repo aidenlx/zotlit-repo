@@ -10,6 +10,7 @@ import { Cause, DateTime, Effect, Exit } from "effect";
 import type { App } from "obsidian";
 import { stringifyYaml } from "obsidian";
 
+import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import { DEFAULT_CITATION_VARIANT, withAnnotationCitation } from "@zotlit/db";
 import type {
@@ -145,6 +146,7 @@ const loadTemplateData = (
     : readTemplateData(key, root);
 
 export interface PreviewRenderResult extends TemplateRenderResult {
+  readonly parseElements?: CitationParse["Service"]["parseElements"];
   readonly sourcePath: string;
   readonly annotationSourcePath?: string;
   readonly citations: readonly PreviewCitation[];
@@ -165,6 +167,7 @@ export function retainPreviewOutputs(
     ...retained,
     sourcePath: note.sourcePath,
     citations: note.citations,
+    parseElements: note.parseElements ?? annotation.parseElements,
     annotationSourcePath:
       annotation.annotationSourcePath ?? annotation.sourcePath,
     annotationCitations: annotation.annotationCitations,
@@ -679,6 +682,7 @@ const renderPreviewProfileEffect = Effect.fn(
             ...presentation,
             markdown: annotation ?? "",
           });
+    const parser = yield* CitationParse;
     diagnostics.push(
       ...noteCitations.diagnostics,
       ...annotationCitations.diagnostics,
@@ -687,6 +691,7 @@ const renderPreviewProfileEffect = Effect.fn(
       ...identity,
       sourcePath,
       citations: noteCitations.citations,
+      parseElements: (inputs) => parser.parseElements(inputs),
       annotationCitations: annotationCitations.citations,
       filename: noteName,
       notePath: resolveNoteRelPath(noteName),

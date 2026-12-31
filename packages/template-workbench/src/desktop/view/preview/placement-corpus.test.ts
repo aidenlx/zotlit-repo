@@ -39,22 +39,24 @@ describe.each(
       );
       const labels = labelled(citations, cited);
       const el = elementOf(html, parents);
-      presentCitations(
-        el,
-        cited.map((citation, i) => ({
-          ...citation,
-          display: citation.display ?? null,
-          source: note.slice(citation.start, citation.end),
-          keys: citation.keys.map((key) => ({
-            ...key,
-            start: key.start - citation.start,
-            end: key.end - citation.start,
+      yield* Effect.promise(() =>
+        presentCitations(
+          el,
+          cited.map((citation, i) => ({
+            ...citation,
+            display: citation.display ?? null,
+            source: note.slice(citation.start, citation.end),
+            keys: citation.keys.map((key) => ({
+              ...key,
+              start: key.start - citation.start,
+              end: key.end - citation.start,
+            })),
+            links: [],
+            text: rendered(labels[i]!),
+            serials: [],
           })),
-          links: [],
-          text: rendered(labels[i]!),
-          serials: [],
-        })),
-        note,
+          { markdown: note, parseElements: inProcessParseClient.parseElements },
+        ),
       );
 
       const result = shown(el, expected);

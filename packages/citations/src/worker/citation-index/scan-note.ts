@@ -11,9 +11,10 @@ import {
 } from "@zotlit/plugin-kernel/worker/linktext.ts";
 import type { ScannedPandocCitation } from "@zotlit/templates/pandoc-citation";
 
+import { align } from "./align.ts";
 import type { AnnotationLink } from "./annotation-link.ts";
 import { classifyAnnotationLink } from "./annotation-link.ts";
-import { VisibleMarkers, MARKDOWN_ESCAPE_OR_REFERENCE } from "./display.ts";
+import { normalize, MARKDOWN_ESCAPE_OR_REFERENCE } from "./display.ts";
 import { pandocCitation } from "./pandoc.ts";
 
 import { hide } from "#worker/citation-reader-obsidian/hide.ts";
@@ -47,6 +48,7 @@ export interface AnnotationOccurrence extends AnnotationLink {
 }
 
 export interface NoteScanRecord {
+  escapes?: { at: number; length: number; value: string }[];
   ranges: (
     | {
         kind: "comment" | "text-dollar" | "front-matter" | "math";
@@ -70,7 +72,6 @@ export interface NoteScanRecord {
   citations: (ScannedPandocCitation & {
     pandoc: ReturnType<typeof pandocCitation>[];
     inFootnote?: true;
-    marker?: number;
     display?: string | null;
     keys: { citekey: string; start: number; end: number }[];
   })[];
@@ -416,12 +417,23 @@ function displayMathClose(text: string, from: number): number {
 }
 
 export function scanNote(text: string): NoteScanRecord {
-  return readNote(text, false);
+  return readNote(text);
 }
 export function scanForRendering(text: string): NoteScanRecord {
-  return readNote(text, true);
+  const record = scanNote(text);
+  if (!text.includes("@")) return record;
+  for (const match of text.matchAll(MARKDOWN_ESCAPE_OR_REFERENCE)) {
+    const value = match[1] ?? decodeHTMLStrict(match[0]);
+    if (value !== match[0])
+      (record.escapes ??= []).push({
+        at: match.index,
+        length: match[0].length,
+        value,
+      });
+  }
+  return record;
 }
-function readNote(text: string, placement: boolean): NoteScanRecord {
+function readNote(text: string, projection?: Projection): NoteScanRecord {
   const record: NoteScanRecord = {
     ranges: [],
     links: [],
@@ -631,12 +643,12 @@ function readNote(text: string, placement: boolean): NoteScanRecord {
   const { groups, resolved } = resolveCitations(
     source,
     readerOptions,
-    placement,
+    !!projection,
   );
   const displays = new Map(
-    groups.map((group) => [group.start, visibleGroup(group, text)]),
+    groups.map((group) => [group.start, visibleGroup(group, text, projection)]),
   );
-  const markers = placement ? visibleMarkers(resolved, displays) : undefined;
+  if (projection) project(resolved, displays, projection);
   for (const group of groups) {
     const items = group.items.map((item) => {
       const suppressAuthor = item.mode === "suppress-author";
@@ -663,9 +675,7 @@ function readNote(text: string, placement: boolean): NoteScanRecord {
       mode: items[0]!.mode,
       items,
     };
-    const marker = markers?.get(group.start);
     record.citations.push({
-      ...(placement && marker !== undefined && { marker }),
       ...(group.inFootnote && { inFootnote: true as const }),
       ...citation,
       pandoc: group.items.map(pandocCitation),
@@ -688,31 +698,35 @@ function readNote(text: string, placement: boolean): NoteScanRecord {
   return record;
 }
 
-function visibleMarkers(blocks: Block[], displays: Map<number, string | null>) {
-  const markers = new Map<number, number>();
-  const visible = new VisibleMarkers();
-  function visit(block: Block, note: boolean) {
+interface Projection {
+  body: string;
+  notes: string;
+  starts: Map<number, number>;
+  keyOffsets: Map<number, number>;
+}
+function project(
+  blocks: Block[],
+  displays: Map<number, string>,
+  output: Projection,
+) {
+  function visit(block: Block, stream: "body" | "notes") {
     function inline(x: Inline): void {
       if (x.t === "Note") {
-        for (const b of x.c) visit(b, true);
+        for (const child of x.c) visit(child, "notes");
         return;
       }
       if (x.t === "Cite") {
-        if (markers.has(x.start)) return;
-        markers.set(x.start, visible.positions(note).length);
-      } else if (x.t !== "Image" && "c" in x && typeof x.c !== "string") {
+        if (output.starts.has(x.start)) return;
+        output.starts.set(x.start, output[stream].length);
+        output[stream] += normalize(displays.get(x.start) ?? x.raw);
+      } else if (x.t !== "Image" && "c" in x && typeof x.c !== "string")
         x.c.forEach(inline);
-        return;
-      }
-      const value =
-        x.t === "Cite" ? (displays.get(x.start) ?? x.raw) : visibleInline(x);
-      visible.append(value, note);
+      else output[stream] += normalize(visibleInline(x));
     }
     block.inlines?.forEach(inline);
-    block.blocks?.forEach((b) => visit(b, note));
+    block.blocks?.forEach((child) => visit(child, stream));
   }
-  for (const b of blocks) visit(b, false);
-  return markers;
+  for (const block of blocks) visit(block, "body");
 }
 
 function visibleInline(x: Inline): string {
@@ -745,42 +759,27 @@ function visibleInline(x: Inline): string {
       return "c" in x ? x.c.map(visibleInline).join("") : " ";
   }
 }
-function visibleGroup(group: Group, text: string): string | null {
-  function unsupported(x: Inline): boolean {
-    return (
-      x.t === "Note" ||
-      x.t === "Image" ||
-      x.t === "Cite" ||
-      (x.t !== "Link" &&
-        "c" in x &&
-        typeof x.c !== "string" &&
-        x.c.some(unsupported))
-    );
-  }
-  if (
-    group.items.some(
-      (x) => x.prefix.some(unsupported) || x.suffix.some(unsupported),
-    )
-  )
-    return null;
+function visibleGroup(group: Group, text: string, projection?: Projection) {
   const bracket = text[group.start] === "[";
-  const parts = group.items.map((item, i) => {
-    const key =
-      (item.mode === "suppress-author" ? "-" : "") +
-      (text[item.start + 1] === "{" ? `@{${item.id}}` : `@${item.id}`);
-    const suffix = item.suffix.map(visibleInline).join("");
-    if (!bracket && i === 0)
-      return key + (text[group.end - 1] === "]" ? `[${suffix}` : "");
-    return item.prefix.map(visibleInline).join("") + key + suffix;
+  const closes = text[group.end - 1] === "]";
+  let value = bracket ? "[" : "";
+  let length = value.length;
+  function append(part: string) {
+    value += part;
+    if (projection) length += normalize(part).length;
+  }
+  group.items.forEach((item, i) => {
+    const textual = !bracket && i === 0;
+    if (i > 0 && (bracket || i > 1 || !value.endsWith("["))) append(";");
+    if (!textual) append(item.prefix.map(visibleInline).join(""));
+    const suppressed = item.mode === "suppress-author";
+    projection?.keyOffsets.set(item.start - Number(suppressed), length);
+    if (suppressed) append("-");
+    append(text[item.start + 1] === "{" ? `@{${item.id}}` : `@${item.id}`);
+    if (textual && closes) append("[");
+    if (!textual || closes) append(item.suffix.map(visibleInline).join(""));
   });
-
-  return (
-    (bracket ? "[" : "") +
-    (!bracket && parts[0]?.endsWith("[")
-      ? parts[0] + parts.slice(1).join(";")
-      : parts.join(";")) +
-    (text[group.end - 1] === "]" ? "]" : "")
-  );
+  return closes ? `${value}]` : value;
 }
 
 function markdownInline(x: Inline): string {
@@ -995,28 +994,96 @@ export interface ElementCitation {
   start: number;
   source: string;
   display: string;
-  marker: number;
+  from: number;
+  to: number;
+  note: boolean;
   keys: NoteScanRecord["citations"][number]["keys"];
 }
 
-export function scanElement(text: string): ElementCitation[] {
-  const record = scanForRendering(text);
-  return record.citations.flatMap(
-    ({ start, end, display, keys, inFootnote, marker }) => {
-      if (display == null || inFootnote) return [];
-      return [
-        {
-          start,
-          source: text.slice(start, end),
-          display,
-          marker: marker ?? -1,
-          keys: keys.map((key) => ({
-            ...key,
-            start: key.start - start,
-            end: key.end - start,
-          })),
-        },
-      ];
-    },
-  );
+export interface ElementInput {
+  markdown: string;
+  visible?: { body: string; notes: string };
+}
+export function scanElement({
+  markdown: text,
+  visible,
+}: ElementInput): ElementCitation[] {
+  const projection: Projection = {
+    body: "",
+    notes: "",
+    starts: new Map(),
+    keyOffsets: new Map(),
+  };
+  const record = readNote(text, visible ? projection : undefined);
+  const body = visible && align(projection.body, visible.body);
+  const notes = visible && align(projection.notes, visible.notes);
+  const found: ElementCitation[] = [];
+  for (const { start, end, display, keys, inFootnote } of record.citations) {
+    if (display == null) continue;
+    const outer = found.at(-1);
+    if (
+      !visible &&
+      outer &&
+      outer.start <= start &&
+      end <= outer.start + outer.source.length
+    )
+      continue;
+    const note = !!inFootnote;
+    let from = start,
+      to = end;
+    if (visible) {
+      const at = projection.starts.get(start);
+      if (at === undefined) continue;
+      const map = (note ? notes : body)!;
+      const value = normalize(display);
+      from = map(at);
+      to = map(at + value.length - 1) + 1;
+      const target = note ? visible.notes : visible.body;
+
+      if (
+        !keys.every((key, i) => {
+          const token = normalize(text.slice(key.start, key.end));
+          const index = projection.keyOffsets.get(key.start);
+          if (index === undefined) return false;
+          const cursor = index + token.length;
+          const first = map(at + index);
+          if (
+            first < 0 ||
+            !target.startsWith(token, first) ||
+            map(at + cursor - 1) !== first + token.length - 1
+          )
+            return false;
+          // Extend an aligned key through identical text on either side of an ambiguous edit.
+          if (
+            i === 0 &&
+            first >= index &&
+            target.startsWith(value.slice(0, cursor), first - index)
+          )
+            from = first - index;
+          if (
+            i === keys.length - 1 &&
+            target.startsWith(value.slice(index), first)
+          )
+            to = first + value.length - index;
+          return true;
+        })
+      )
+        continue;
+      if (from < 0 || to <= from) continue;
+    }
+    found.push({
+      start,
+      source: text.slice(start, end),
+      display,
+      from,
+      to,
+      note,
+      keys: keys.map((key) => ({
+        ...key,
+        start: key.start - start,
+        end: key.end - start,
+      })),
+    });
+  }
+  return found;
 }

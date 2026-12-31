@@ -264,7 +264,7 @@ export async function createRenderFixture(options: { existing?: string; javascri
       compileEvents: Stream.unwrap(Effect.sync(() => deps.templates.compileEvents)),
     }),
     Layer.mock(Profile, { resolveProfile: (selector) => Effect.suspend(() => deps.profile.resolveProfile(selector)), getBuiltInSource: Effect.suspend(() => deps.profile.getBuiltInSource), changes: Stream.unwrap(Effect.suspend(() => Effect.map(deps.profile.profiles, (profiles) => profilesReady({ profiles }).changes)).pipe(cannotFail("the fixture gives its Profiles"))) }),
-    Layer.mock(CitationParse, { parseWritten: inProcessParseClient.parseWritten, parse: (request) => Effect.suspend(() => deps.citationParse.parse(request)) }),
+    Layer.mock(CitationParse, { ...inProcessParseClient, parse: (request) => Effect.suspend(() => deps.citationParse.parse(request)) }),
     Layer.mock(CitationLookup, { read: (request) => Effect.promise(() => deps.citationLookup.read(request)) }),
     Layer.mock(BibliographyRender, {
       state: Effect.sync(() => ({ missingStyle: null, vaultPresentation: deps.bibliographyRender.vaultPresentation })),

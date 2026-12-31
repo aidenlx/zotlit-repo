@@ -8,7 +8,10 @@ import type {
   CitationNavigation,
   HoverPreferences,
 } from "#obsidian/citekey-navigation/index.ts";
-import type { ElementCitation } from "#worker/citation-index/scan-note.ts";
+import type {
+  ElementCitation,
+  ElementInput,
+} from "#worker/citation-index/scan-note.ts";
 import { Effect, Layer } from "effect";
 import type { MarkdownPostProcessorContext } from "obsidian";
 import { MarkdownRenderChild, setTooltip } from "obsidian";
@@ -368,21 +371,25 @@ export const layerCitekeyReading = Layer.effectDiscard(
     const parser = yield* CitationParse;
     const pending = new Map<
       string,
-      ReturnType<typeof Promise.withResolvers<ElementCitation[]>>
+      {
+        input: ElementInput;
+        entry: ReturnType<typeof Promise.withResolvers<ElementCitation[]>>;
+      }
     >();
-    const parseElement = (text: string) => {
+    const parseElement = (input: ElementInput) => {
+      const text = JSON.stringify(input);
       const known = pending.get(text);
-      if (known) return known.promise;
+      if (known) return known.entry.promise;
       const request = Promise.withResolvers<ElementCitation[]>();
-      pending.set(text, request);
+      pending.set(text, { input, entry: request });
       if (pending.size === 1)
         queueMicrotask(() => {
-          const batch = [...pending];
+          const batch = [...pending.values()];
           pending.clear();
           const finish = (groups: ElementCitation[][]) =>
-            batch.forEach(([, entry], i) => entry.resolve(groups[i] ?? []));
+            batch.forEach(({ entry }, i) => entry.resolve(groups[i] ?? []));
           void bridge
-            .runPromise(parser.parseElements(batch.map(([source]) => source)))
+            .runPromise(parser.parseElements(batch.map(({ input }) => input)))
             .then(finish, () => finish([]));
         });
       return request.promise;
@@ -424,15 +431,11 @@ export const layerCitekeyReading = Layer.effectDiscard(
         source && range && exact ? plainSection(el, range, exact) : undefined;
       if (!citations) {
         const section = renderedSection(el, source, record?.escapes);
-        if (!section.markdown.includes("@")) return;
-        const groups = await parseElement(section.markdown);
+        if (!section.input.markdown.includes("@")) return;
+        const groups = await parseElement(section.input);
         if (discarded || !active) return;
         current = run(citationText.peek(ctx.sourcePath));
-        citations = section.place(
-          exact && range
-            ? groups.map((group) => exact.resolveDisplay(range.from, group))
-            : groups,
-        );
+        citations = section.place(groups);
       }
       if (citations.length === 0) return;
       let rewrite: Effect.Effect<void> = Effect.void;

@@ -1,12 +1,11 @@
 import type { HeldCitation } from "#obsidian/citation-text/present.ts";
 import type { readingSource } from "#obsidian/citation-text/reading-source.ts";
-import type { ElementCitation } from "#worker/citation-index/scan-note.ts";
+import type {
+  ElementCitation,
+  ElementInput,
+} from "#worker/citation-index/scan-note.ts";
 
-import {
-  autolinkText,
-  normalize,
-  VisibleMarkers,
-} from "#worker/citation-index/display.ts";
+import { normalize } from "#worker/citation-index/display.ts";
 
 interface TextPoint {
   node: Text;
@@ -40,12 +39,6 @@ function delimiters(el: Element): [string, string] {
   }
 }
 
-type Placement = Pick<ElementCitation, "start" | "source" | "keys"> & {
-  display?: string | null;
-  marker?: number;
-  inFootnote?: boolean;
-};
-
 export function plainSection(
   root: HTMLElement,
   { from, to }: { from: number; to: number },
@@ -64,8 +57,10 @@ export function plainSection(
     return;
   const node = part as Text;
   const found: SectionCitation[] = [];
+  let covered = from;
   for (const group of record.within(from, to)) {
-    if (group.display == null) continue;
+    if (group.display == null || group.start < covered) continue;
+    covered = group.end;
     const start = group.start - from;
     found.push({
       start,
@@ -89,42 +84,56 @@ export function renderedSection(
   source?: string,
   escapes?: ReturnType<typeof readingSource>["escapes"],
 ) {
-  const points: TextPoint[] = [];
-  const markers = new VisibleMarkers();
-  let text = "";
+  const body: TextPoint[] = [],
+    notes: TextPoint[] = [];
+  let text = "",
+    noteText = "";
   const rebuilt = source === undefined;
   function append(s: string) {
     text += s;
-    points.length = text.length;
+    body.length = text.length;
   }
   function visit(node: Node, footnote: boolean) {
     if (node.nodeType === Node.TEXT_NODE) {
       const part = node as Text;
       const literal = rebuilt ? escapes?.(part.data) : undefined;
-      const value = rebuilt ? part.data : autolinkText(part.data);
-      const start = text.length;
-      for (let offset = 0; offset < value.length; offset++) {
-        const ch = value[offset]!;
-        if (literal?.has(offset)) append("\\");
+      const points = footnote && !rebuilt ? notes : body;
+      let value = "";
+      for (let offset = 0; offset < part.length; offset++) {
+        if (literal?.has(offset)) {
+          value += "\\";
+          points.length++;
+        }
+        const ch = part.data[offset]!;
         const chars = !rebuilt && /[\s“”‘’–—…]/.test(ch) ? normalize(ch) : ch;
-        text += chars;
+        value += chars;
         for (let i = 0; i < chars.length; i++)
           points.push({ node: part, offset });
       }
-      if (!rebuilt) markers.append(text.slice(start), footnote, start);
+      if (points === notes) noteText += value;
+      else text += value;
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const el = node as Element;
     if (
       el.matches(excluded) ||
+      el.hasAttribute("data-preview-embed") ||
       (el !== root && el.matches(".internal-embed"))
     ) {
-      append(rebuilt ? "\n\n" : "\0");
+      if (rebuilt)
+        append(
+          el.matches("img,.internal-embed,[data-preview-embed]") ? " " : "\n\n",
+        );
       return;
     }
+    const note = footnote || el.matches(".footnotes");
     if (el.matches(".math")) {
-      append(rebuilt ? "$x$" : "\uFFFC");
+      if (rebuilt) append("$x$");
+      else if (note) {
+        noteText += "\uFFFC";
+        notes.length++;
+      } else append("\uFFFC");
       return;
     }
     if (rebuilt && el.matches("a,code")) {
@@ -136,38 +145,22 @@ export function renderedSection(
       append(`${fence} ${value} ${fence}`);
       return;
     }
-    const [open, close] = rebuilt
-      ? delimiters(el)
-      : el.matches(blocks)
-        ? ["\0", "\0"]
-        : ["", ""];
-    append(open);
-    const note = footnote || el.matches(".footnotes");
-
+    const [open, close] = rebuilt ? delimiters(el) : ["", ""];
+    if (open) append(open);
     for (const child of el.childNodes) visit(child, note);
-    append(close);
+    if (close) append(close);
   }
   if (!root.closest(excluded)) visit(root, false);
+  const input: ElementInput = rebuilt
+    ? { markdown: text }
+    : { markdown: source, visible: { body: text, notes: noteText } };
   return {
-    markdown: source ?? text,
-    place(groups: readonly Placement[]): SectionCitation[] {
+    input,
+    place(groups: readonly ElementCitation[]): SectionCitation[] {
       const found: SectionCitation[] = [];
       for (const group of groups) {
-        if (group.display == null) continue;
-        let start = group.start;
-        let end = start + group.source.length;
-        if (!rebuilt) {
-          const anchor = markers.positions(!!group.inFootnote)[
-            group.marker ?? -1
-          ];
-          if (anchor === undefined) continue;
-          const target = normalize(group.display);
-          const prefix = target.indexOf("@");
-          if (prefix < 0) continue;
-          start = anchor - prefix;
-          end = start + target.length;
-          if (text.slice(start, end) !== target) continue;
-        }
+        const { from: start, to: end } = group;
+        const points = group.note && !rebuilt ? notes : body;
         const from = points[start],
           last = points[end - 1];
         if (!from || !last || from.node.parentElement?.closest("a,code"))

@@ -293,6 +293,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
         const {
           source: body,
           citations: scanned,
+          escapes,
           anchors,
           set,
         } = yield* index.getCitationDocument(file);
@@ -463,7 +464,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
             : { presentationFailure: failure }),
           formatted,
           reading,
-          placement: readingSource(body, scanned),
+          placement: readingSource(body, scanned, escapes),
           entrySerials,
           summaries: new Map(
             [...works].map(([indexedKey, { summary }]) => [

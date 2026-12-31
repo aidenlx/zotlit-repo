@@ -433,7 +433,10 @@ frontmatter: []
     const el = document.createElement("div");
     el.innerHTML =
       '<p>First [@figures2014]. Foot<sup class="footnote-ref">1</sup> then [@figures2014].</p><section class="footnotes"><ol><li>note [@figures2014, p. 3]</li></ol></section>';
-    presentCitations(el, result.citations, result.creationBody!);
+    await presentCitations(el, result.citations, {
+      markdown: result.creationBody!,
+      parseElements: result.parseElements,
+    });
     expect(el.querySelector("p")!.children).toHaveLength(3);
     expect(el.querySelector("li")!.children).toHaveLength(1);
   });
@@ -447,7 +450,10 @@ frontmatter: []
     });
     const element = document.createElement("div");
     element.textContent = markdown.slice(1);
-    presentCitations(element, result.citations, result.creationBody!);
+    await presentCitations(element, result.citations, {
+      markdown: result.creationBody!,
+      parseElements: result.parseElements,
+    });
     expect(
       Array.from(element.children, (node) => node.previousSibling?.nodeValue),
     ).toEqual(["@figures2014 then ", " and "]);
@@ -531,7 +537,10 @@ frontmatter: []
       expect(result.diagnostics).toEqual([]);
       const element = document.createElement("div");
       element.innerHTML = `<a class="internal-link" data-href="${target}" href="${target}">${target}</a>`;
-      presentCitations(element, result.citations, `[[${target}]]`);
+      await presentCitations(element, result.citations, {
+        markdown: `[[${target}]]`,
+        parseElements: result.parseElements,
+      });
       expect(result.citations[0]?.text.content).toEqual([
         { t: "Str", c: "[1]" },
       ]);

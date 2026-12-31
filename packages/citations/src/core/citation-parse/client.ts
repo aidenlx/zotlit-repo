@@ -6,6 +6,7 @@ import type {
 } from "#worker/citation-index/index-store.ts";
 import type {
   ElementCitation,
+  ElementInput,
   NoteScanRecord,
 } from "#worker/citation-index/scan-note.ts";
 import type {
@@ -102,7 +103,7 @@ export interface IndexClient {
 
 export interface CitationParseClient extends ParseClient, IndexClient {
   parseElements(
-    texts: readonly string[],
+    texts: readonly ElementInput[],
   ): Effect.Effect<ElementCitation[][], ParseError>;
   parseWritten(
     texts: readonly string[],

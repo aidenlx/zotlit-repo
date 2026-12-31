@@ -779,7 +779,7 @@ describe("CitekeyReading", () => {
       const source = "Blah [see @alpha, p. 3] blah.";
       expect(
         renderedSection(el, source)
-          .place(scanElement(source))
+          .place(scanElement(renderedSection(el, source).input))
           .map((found) => found.source),
       ).toEqual(["[see @alpha, p. 3]"]);
     }),
@@ -924,7 +924,7 @@ describe("CitekeyReading refresh", () => {
         const source = "[@alpha]";
         expect(
           renderedSection(el, source)
-            .place(scanElement(source))
+            .place(scanElement(renderedSection(el, source).input))
             .map((found) => found.source),
         ).toEqual(["[@alpha]"]);
 

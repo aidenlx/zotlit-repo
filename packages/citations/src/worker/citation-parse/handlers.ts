@@ -15,14 +15,13 @@ import {
   openRebuiltCitekeyStore,
 } from "#worker/citation-index/rebuilt-store.ts";
 import {
-  scanNote,
-  scanElement,
   scanForRendering,
+  scanElement,
 } from "#worker/citation-index/scan-note.ts";
 
 const scanIndex = (request: IndexRequest) =>
   Effect.try({
-    try: () => scanNote(request.text),
+    try: () => scanForRendering(request.text),
     catch: (error) => ParseError.make({ message: String(error) }),
   });
 

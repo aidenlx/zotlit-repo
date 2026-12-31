@@ -62,7 +62,16 @@ const storeError = Schema.Union([ParseError, CitationStoreFailed]);
 
 export const CitationParseRpc = RpcGroup.make(
   Rpc.make("ParseElements", {
-    payload: { texts: Keys },
+    payload: {
+      texts: Schema.Array(
+        Schema.Struct({
+          markdown: Schema.String,
+          visible: Schema.optionalKey(
+            Schema.Struct({ body: Schema.String, notes: Schema.String }),
+          ),
+        }),
+      ),
+    },
     success: Schema.String,
     error: ParseError,
   }),
