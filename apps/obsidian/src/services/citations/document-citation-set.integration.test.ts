@@ -718,7 +718,7 @@ function openText(
       }),
       readCitations: (citations, items) =>
         Effect.suspend(() => {
-          observeInput?.(citations);
+          observeInput?.(citations.map((group) => JSON.stringify(group)));
           return engine.citations({ citations, items, ...request });
         }).pipe(Effect.mapError((error) => renderFailure(error))),
       readBibliography: (items) =>

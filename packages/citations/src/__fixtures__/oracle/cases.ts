@@ -15,6 +15,7 @@ export interface Oracle {
 export interface OracleCase {
   readonly name: string;
   readonly items: readonly number[];
+  readonly input?: readonly Block[];
   readonly citations?: readonly string[];
   readonly style?: string;
   readonly styleLocale?: string;

@@ -8,6 +8,10 @@ import type {
   CitationNavigation,
   HoverPreferences,
 } from "#obsidian/citekey-navigation/index.ts";
+import type {
+  ElementCitation,
+  ElementInput,
+} from "#worker/citation-index/scan-note.ts";
 import { Effect, Layer } from "effect";
 import type { MarkdownPostProcessorContext } from "obsidian";
 import { MarkdownRenderChild, setTooltip } from "obsidian";
@@ -41,10 +45,11 @@ import { heldResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts
 import type { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
 import type { SectionCitation } from "./render.ts";
-import { replaceCitations, sectionCitations } from "./render.ts";
+import { plainSection, replaceCitations, renderedSection } from "./render.ts";
 
 import { citationSettings } from "#core/citation-index/settings.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
+import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import {
   citationContent,
@@ -57,6 +62,7 @@ import {
   literalKeyStateOf,
   presentedCitationEqual,
   sectionCoordinates,
+  readingKey,
 } from "#obsidian/citation-text/present.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
@@ -84,6 +90,7 @@ interface PlacedCitation {
 }
 
 interface HeldSection {
+  rebuilt: boolean;
   citations: readonly SectionCitation[];
   lookup: CitationLookupObservation;
   placed: PlacedCitation[];
@@ -244,10 +251,15 @@ export const layerCitekeyReading = Layer.effectDiscard(
       ctx: MarkdownPostProcessorContext,
       {
         citations,
+        rebuilt,
+        range,
         lookup,
         placed,
         text,
-      }: HeldSection & { text: Held<DocumentCitations> | null },
+      }: HeldSection & {
+        text: Held<DocumentCitations> | null;
+        range?: ReturnType<typeof sectionRange>;
+      },
     ): void => {
       const answer = text?.value.lookup ?? lookup.current?.value ?? null;
       const resolutionPending = answer === null;
@@ -265,7 +277,26 @@ export const layerCitekeyReading = Layer.effectDiscard(
         citekeyState(heldResolution(answer, citekey));
       const stateOf =
         text === null ? snapshotState : literalKeyStateOf(text.value);
-      const coordinates = sectionCoordinates(citations, sectionRange(ctx, el));
+      const coordinates = sectionCoordinates(
+        citations,
+        rebuilt ? null : (range ?? sectionRange(ctx, el)),
+      );
+      const counts = new Map<string, number>();
+      const resolved = citations.map((citation, index) => {
+        if (!rebuilt) return citation;
+        const key = readingKey(citation.display, citation.footnote);
+        const ordinal = counts.get(key) ?? 0;
+        counts.set(key, ordinal + 1);
+        const choices = text?.value.reading?.get(key);
+        const match = choices?.[ordinal] ?? choices?.[0];
+        if (!match) return citation;
+        const occurrence = text?.value.formatted.get(match.source)?.[
+          match.ordinal
+        ];
+        if (occurrence)
+          coordinates[index] = { kind: "offset", start: occurrence.start };
+        return { ...citation, source: match.source };
+      });
       const place = (
         citation: SectionCitation,
         index: number,
@@ -274,7 +305,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
         const content = showFormatted
           ? text === null
             ? null
-            : citationContent(citation, text.value, coordinates[index])
+            : citationContent(resolved[index]!, text.value, coordinates[index])
           : null;
         const previous = placed[index];
         const shown =
@@ -286,7 +317,9 @@ export const layerCitekeyReading = Layer.effectDiscard(
         const states = citationKeyStates(citation, stateOf);
         const works = text === null ? [] : citedWorks(citation, text.value);
         const at =
-          content === null ? undefined : { citation, at: coordinates[index] };
+          content === null
+            ? undefined
+            : { citation: resolved[index]!, at: coordinates[index] };
         if (
           previous !== undefined &&
           shownEqual(previous.shown, shown) &&
@@ -335,39 +368,134 @@ export const layerCitekeyReading = Layer.effectDiscard(
       }
     };
 
+    const parser = yield* CitationParse;
+    interface PendingElement {
+      input: ElementInput;
+      entry: ReturnType<typeof Promise.withResolvers<ElementCitation[]>>;
+    }
+    const pending = new Map<string, PendingElement>();
+    const send = (batch: PendingElement[]) => {
+      const finish = (groups: ElementCitation[][]) =>
+        batch.forEach(({ entry }, i) => entry.resolve(groups[i] ?? []));
+      void bridge
+        .runPromise(parser.parseElements(batch.map(({ input }) => input)))
+        .then(finish, () => finish([]));
+    };
+    const parseElement = (input: ElementInput) => {
+      const text = JSON.stringify(input);
+      const known = pending.get(text);
+      if (known) return known.entry.promise;
+      const request = Promise.withResolvers<ElementCitation[]>();
+      pending.set(text, { input, entry: request });
+      if (pending.size === 1)
+        queueMicrotask(() => {
+          const batch = [...pending.values()];
+          pending.clear();
+          const firstScreen = 24;
+          send(batch.slice(0, firstScreen));
+          if (batch.length > firstScreen) send(batch.slice(firstScreen));
+        });
+      return request.promise;
+    };
     const process = (
       el: HTMLElement,
       ctx: MarkdownPostProcessorContext,
-    ): void => {
+    ): void | Promise<void> => {
       if (isDraftMarkdown(el)) return;
       if (active !== true) return;
-      const citations = sectionCitations(el);
-      if (citations.length === 0) return;
+      if (!el.textContent?.includes("@")) return;
       const file = run(vault.getFileByPath(ctx.sourcePath));
       if (!file) return;
 
-      let rewrite: Effect.Effect<void> = Effect.void;
-      const lookup = run(citationLookup.observe(() => run(rewrite)));
+      let discarded = false;
       const child = new MarkdownRenderChild(el);
-      child.onunload = () => lookup[Symbol.dispose]();
+      child.onunload = () => {
+        discarded = true;
+      };
       ctx.addChild(child);
-      const held: HeldSection = { citations, lookup, placed: [] };
-      rewrite = Effect.gen(function* () {
-        if (active !== true) return;
-        const text = yield* citationText.peek(ctx.sourcePath);
-        show(el, ctx, { ...held, text });
-      });
-      lookup.set({
-        citekeys: [
-          ...new Set(
-            citations.flatMap((citation) =>
-              citation.keys.map(({ citekey }) => citekey),
+      const info = ctx.getSectionInfo(el);
+      const current = run(citationText.peek(ctx.sourcePath));
+      const record = current?.value.placement;
+      const exact = record && record.text === info?.text ? record : undefined;
+      const range =
+        info &&
+        !el.closest(".footnotes") &&
+        !el.querySelector(":scope > .footnotes")
+          ? (exact?.range(info.lineStart, info.lineEnd) ??
+            sectionRange(ctx, el))
+          : null;
+      const source =
+        info && range && range.to > range.from
+          ? info.text.slice(range.from, range.to)
+          : undefined;
+      const place = (
+        citations: readonly SectionCitation[],
+        text: Held<DocumentCitations> | null,
+      ) => {
+        if (citations.length === 0) return;
+        let rewrite: Effect.Effect<void> = Effect.void;
+        const lookup = run(citationLookup.observe(() => run(rewrite)));
+        child.onunload = () => lookup[Symbol.dispose]();
+        const held: HeldSection = {
+          citations,
+          rebuilt: source === undefined,
+          lookup,
+          placed: [],
+        };
+        rewrite = Effect.gen(function* () {
+          if (active !== true) return;
+          const text = yield* citationText.peek(ctx.sourcePath);
+          show(el, ctx, { ...held, text });
+        });
+        lookup.set({
+          citekeys: [
+            ...new Set(
+              citations.flatMap((citation) =>
+                citation.keys.map(({ citekey }) => citekey),
+              ),
             ),
-          ),
-        ],
-      });
-      sections.hold(el, ctx, rewrite);
-      run(rewrite);
+          ],
+        });
+        sections.hold(el, ctx, rewrite);
+        show(el, ctx, { ...held, range, text });
+      };
+      const direct =
+        source && range && exact ? plainSection(el, range, exact) : undefined;
+      if (direct) return place(direct, current);
+
+      let missing = false;
+      let visibleKey = false;
+      let escapes = record?.escapes;
+      if (source === undefined && (!record || current?.status !== "fresh")) {
+        escapes = (part) => {
+          if (part.includes("@")) visibleKey = true;
+          if (
+            !record ||
+            (!missing &&
+              /[!-/:-@[-`{-~]/.test(part) &&
+              !record.decoded.includes(part))
+          )
+            missing = true;
+          return record?.escapes?.(part);
+        };
+      }
+      const section = renderedSection(el, source, escapes);
+      if (!section.input.markdown.includes("@")) return;
+      const parse = (target: typeof section) =>
+        parseElement(target.input).then((groups) => {
+          if (discarded || !active) return;
+          place(target.place(groups), run(citationText.peek(ctx.sourcePath)));
+        });
+      if (!missing || !visibleKey) return parse(section);
+      return bridge
+        .runPromise(citationText.read(ctx.sourcePath))
+        .catch(() => null)
+        .then((document) => {
+          if (discarded || !active) return;
+          const latest =
+            document ?? run(citationText.peek(ctx.sourcePath))?.value;
+          return parse(renderedSection(el, source, latest?.placement?.escapes));
+        });
     };
 
     host.registerMarkdownPostProcessor((el, ctx) => process(el, ctx));

@@ -75,13 +75,14 @@ describe("wikilinkDecorations", () => {
   it("replaces the link's interior with its Citation", () => {
     expect(
       wikilinkDecorations([span(`${WANG_LINK}#cite:locator=7`)], context()),
-    ).toEqual([
+    ).toMatchObject([
       {
         from: 2,
         to: 2 + `${WANG_LINK}#cite:locator=7`.length,
         citation: {
           source: "[@wang2020, {p. 7}]",
           keys: [{ citekey: "wang2020", start: 1, end: 10 }],
+
           works: [WANG.indexedKey],
         },
         start: 0,

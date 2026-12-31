@@ -415,11 +415,48 @@ frontmatter: []
       { t: "Str", c: "(Rougier 2014)" },
     ]);
     expect(fixture.renderCitations).toHaveBeenLastCalledWith(
-      ["[@MAIN2345]"],
+      [[expect.objectContaining({ citationId: "MAIN2345" })]],
       [expect.objectContaining({ id: "MAIN2345", title: "Better figures" })],
       { styleId: "author-date", locale: null },
     );
     expect(fixture.vault.contents.get("notes/paper.md")).toBe(SAVED_NOTE);
+  });
+
+  it("places citations after an inline footnote in the draft body", async () => {
+    await using fixture = await createRenderFixture({});
+    const markdown =
+      "First [@figures2014]. Foot^[note [@figures2014, p. 3]] then [@figures2014].";
+    const result = await renderPreviewProfile(fixture.deps, {
+      source: PROFILE_SOURCE.replace("Personal space.", markdown),
+      snapshot: fixture.snapshot,
+    });
+    const el = document.createElement("div");
+    el.innerHTML =
+      '<p>First [@figures2014]. Foot<sup class="footnote-ref">1</sup> then [@figures2014].</p><section class="footnotes"><ol><li>note [@figures2014, p. 3]</li></ol></section>';
+    await presentCitations(el, result.citations, {
+      markdown: result.creationBody!,
+      parseElements: result.parseElements,
+    });
+    expect(el.querySelector("p")!.children).toHaveLength(3);
+    expect(el.querySelector("li")!.children).toHaveLength(1);
+  });
+
+  it("leaves the escaped key in a draft and places both real citations", async () => {
+    await using fixture = await createRenderFixture({});
+    const markdown = "\\@figures2014 then @figures2014 and @figures2014";
+    const result = await renderPreviewProfile(fixture.deps, {
+      source: PROFILE_SOURCE.replace("Personal space.", markdown),
+      snapshot: fixture.snapshot,
+    });
+    const element = document.createElement("div");
+    element.textContent = markdown.slice(1);
+    await presentCitations(element, result.citations, {
+      markdown: result.creationBody!,
+      parseElements: result.parseElements,
+    });
+    expect(
+      Array.from(element.children, (node) => node.previousSibling?.nodeValue),
+    ).toEqual(["@figures2014 then ", " and "]);
   });
 
   it("renders an inherited style while keeping the note's style stamp sparse", async () => {
@@ -437,7 +474,7 @@ frontmatter: []
     expect(result.diagnostics).toEqual([]);
     expect(parse(result.frontmatterBlock!)).not.toHaveProperty("zotlit-csl");
     expect(fixture.renderCitations).toHaveBeenCalledWith(
-      ["[@MAIN2345]"],
+      [[expect.objectContaining({ citationId: "MAIN2345" })]],
       expect.any(Array),
       { styleId: "author-date", locale: null },
     );
@@ -461,7 +498,7 @@ frontmatter: []
     });
     expect(result.diagnostics).toEqual([]);
     expect(fixture.renderCitations).toHaveBeenCalledWith(
-      ["[@MAIN2345]"],
+      [[expect.objectContaining({ citationId: "MAIN2345" })]],
       expect.any(Array),
       { styleId: "numeric", locale: "de-DE" },
     );
@@ -500,7 +537,10 @@ frontmatter: []
       expect(result.diagnostics).toEqual([]);
       const element = document.createElement("div");
       element.innerHTML = `<a class="internal-link" data-href="${target}" href="${target}">${target}</a>`;
-      presentCitations(element, result.citations);
+      await presentCitations(element, result.citations, {
+        markdown: `[[${target}]]`,
+        parseElements: result.parseElements,
+      });
       expect(result.citations[0]?.text.content).toEqual([
         { t: "Str", c: "[1]" },
       ]);
@@ -644,6 +684,8 @@ describe("retained output metadata", () => {
         start: 11,
         source: "First note",
         links: [],
+        display: null,
+        keys: [],
         serials: [],
         text: { content: [], citations: [] },
       },
@@ -653,6 +695,8 @@ describe("retained output metadata", () => {
         start: 16,
         source: "First highlight",
         links: [],
+        display: null,
+        keys: [],
         serials: [],
         text: { content: [], citations: [] },
       },
@@ -671,6 +715,8 @@ describe("retained output metadata", () => {
           start: 14,
           source: "New highlight",
           links: [],
+          display: null,
+          keys: [],
           serials: [],
           text: { content: [], citations: [] },
         },
@@ -687,6 +733,8 @@ describe("retained output metadata", () => {
           start: 11,
           source: "First note",
           links: [],
+          display: null,
+          keys: [],
           serials: [],
           text: { content: [], citations: [] },
         },
@@ -699,6 +747,8 @@ describe("retained output metadata", () => {
           start: 14,
           source: "New highlight",
           links: [],
+          display: null,
+          keys: [],
           serials: [],
           text: { content: [], citations: [] },
         },
@@ -719,6 +769,8 @@ describe("retained output metadata", () => {
           start: 9,
           source: "New note",
           links: [],
+          display: null,
+          keys: [],
           serials: [],
           text: { content: [], citations: [] },
         },
@@ -736,6 +788,8 @@ describe("retained output metadata", () => {
           start: 9,
           source: "New note",
           links: [],
+          display: null,
+          keys: [],
           serials: [],
           text: { content: [], citations: [] },
         },
@@ -748,6 +802,8 @@ describe("retained output metadata", () => {
           start: 16,
           source: "First highlight",
           links: [],
+          display: null,
+          keys: [],
           serials: [],
           text: { content: [], citations: [] },
         },

@@ -13,13 +13,15 @@ import { heldResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts
 import type { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
+import type { readingSource } from "./reading-source.ts";
+
 import { renderInlineContent } from "#obsidian/pandoc/inline-content.tsx";
+import { normalize } from "#worker/citation-index/display.ts";
 
 export type { CitationSource } from "@zotlit/plugin-kernel/citation-source.ts";
 
 export interface HeldCitation extends CitationSource {
   works?: readonly string[];
-  markdownPattern?: RegExp;
 }
 
 export function citationKey({
@@ -59,7 +61,13 @@ export interface ShownCitation {
   at?: CitationCoordinate;
 }
 
+export function readingKey(display: string, footnote: boolean) {
+  return (footnote ? "note:" : "body:") + normalize(display);
+}
+
 export interface DocumentCitations {
+  placement?: ReturnType<typeof readingSource>;
+  reading?: ReadonlyMap<string, readonly { source: string; ordinal: number }[]>;
   lookup: CitationLookupAnswer;
   presentationFailure?: ProfilePresentationFailure | ProfilesLoadFailure;
   formatted: ReadonlyMap<string, readonly FormattedOccurrence[]>;
@@ -193,15 +201,7 @@ function formattedOccurrences(
   citation: HeldCitation,
   formatted: DocumentCitations["formatted"],
 ): readonly FormattedOccurrence[] | undefined {
-  const { markdownPattern } = citation;
-  if (markdownPattern === undefined)
-    return formatted.get(citationKey(citation));
-  const found = [...formatted].flatMap(([source, occurrences]) =>
-    markdownPattern.test(source) ? occurrences : [],
-  );
-  return found.length === 0
-    ? undefined
-    : found.sort((a, b) => a.start - b.start);
+  return formatted.get(citationKey(citation));
 }
 
 function occurrenceAt(
@@ -224,7 +224,7 @@ export function sectionCoordinates(
   if (section === null) return citations.map(() => undefined);
   const counts = new Map<string, number>();
   return citations.map((citation) => {
-    const identity = citation.markdownPattern?.source ?? citationKey(citation);
+    const identity = citationKey(citation);
     const ordinal = counts.get(identity) ?? 0;
     counts.set(identity, ordinal + 1);
     return { kind: "section", ...section, ordinal };

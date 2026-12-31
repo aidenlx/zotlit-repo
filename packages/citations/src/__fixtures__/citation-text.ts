@@ -1,3 +1,5 @@
+import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
+import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { Context, Effect, Layer, Stream } from "effect";
 
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
@@ -125,6 +127,7 @@ export function citationTextFixture(
       Layer.provide(
         Layer.mergeAll(
           layerHost(deps.host),
+          Layer.mock(CitationParse, inProcessParseClient),
           Layer.succeed(
             CitationIndex,
             stubService<CitationIndex["Service"]>("CitationIndex", {

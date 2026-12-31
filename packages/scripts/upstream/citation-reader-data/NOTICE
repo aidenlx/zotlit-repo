@@ -1,0 +1,17 @@
+@zotlit/citation-reader-data holds unchanged files at their upstream paths.
+package.json names the commits.
+
+pandoc/
+
+  Pandoc (https://github.com/jgm/pandoc)
+    Copyright (C) 2006-2024 John MacFarlane
+    GNU GPL version 2 or later: pandoc/COPYING.md and pandoc/COPYRIGHT
+
+citeproc/
+
+  citeproc (https://github.com/jgm/citeproc)
+    Copyright (c) 2020, John MacFarlane
+    BSD 2-Clause License: citeproc/LICENSE
+  The CSL US English locale credits its translators in citeproc/locales/en-US.xml.
+    Creative Commons Attribution-ShareAlike 3.0
+    https://creativecommons.org/licenses/by-sa/3.0/

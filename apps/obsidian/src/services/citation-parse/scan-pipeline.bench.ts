@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { expect, it } from "vitest";
 
-import { scanCitekeyOccurrences } from "@zotlit/citations/__fixtures__/citation-index/legacy-citekey-scan.ts";
 import { effectTestParseClient } from "@zotlit/citations/__fixtures__/citation-index/parse-client.ts";
 import { syntheticNote } from "@zotlit/citations/__fixtures__/citation-index/scan-pipeline-note.ts";
 import { createCitationIndexHarness } from "@zotlit/citations/__fixtures__/citation-index/test-harness.ts";
@@ -179,7 +178,7 @@ it("meets the host scanner and worker budgets", async () => {
     files: 0,
     characters: 0,
     trials: [] as {
-      legacy: Sample[];
+      direct: Sample[];
       worker: Sample[];
       mainCpuRatio: number;
       wallRatio: number;
@@ -209,10 +208,10 @@ it("meets the host scanner and worker budgets", async () => {
     );
     expect(backfill.files).toBeGreaterThan(0);
     for (let comparison = 0; comparison < 5; comparison++) {
-      const trial = { legacy: [] as Sample[], worker: [] as Sample[] };
+      const trial = { direct: [] as Sample[], worker: [] as Sample[] };
       for (let run = -3; run < RUNS; run++) {
         const modes =
-          run % 2 === 0 ? ["legacy", "worker"] : ["worker", "legacy"];
+          run % 2 === 0 ? ["direct", "worker"] : ["worker", "direct"];
         for (const mode of modes) {
           if (mode === "worker")
             await Effect.runPromise(production.client.clear(APP_ID));
@@ -225,7 +224,7 @@ it("meets the host scanner and worker budgets", async () => {
           const thread = production.thread!;
           const threadLoop = thread.performance.eventLoopUtilization();
           const sample = await measureMainThread(async () => {
-            if (mode === "legacy") {
+            if (mode === "direct") {
               const scans = new Map();
               const persisted = new Map();
               let count = 0;
@@ -234,7 +233,7 @@ it("meets the host scanner and worker budgets", async () => {
                 const scan = {
                   mtime: file.stat.mtime,
                   size: file.stat.size,
-                  occurrences: scanCitekeyOccurrences(body),
+                  occurrences: scanNote(body).citekeys,
                 };
                 scans.set(file.path, scan);
                 persisted.set(
@@ -253,7 +252,7 @@ it("meets the host scanner and worker budgets", async () => {
           sample.workerActiveMs =
             thread.performance.eventLoopUtilization(threadLoop).active;
           if (run >= 0)
-            trial[mode === "legacy" ? "legacy" : "worker"].push(sample);
+            trial[mode === "direct" ? "direct" : "worker"].push(sample);
           if (mode === "worker") {
             assert.equal(
               harness.index.bridge.runSync(harness.index.current).coverage,
@@ -272,9 +271,9 @@ it("meets the host scanner and worker budgets", async () => {
         ...trial,
         mainCpuRatio:
           medianOf(trial.worker, "mainCpuMs") /
-          medianOf(trial.legacy, "mainCpuMs"),
+          medianOf(trial.direct, "mainCpuMs"),
         wallRatio:
-          medianOf(trial.worker, "wallMs") / medianOf(trial.legacy, "wallMs"),
+          medianOf(trial.worker, "wallMs") / medianOf(trial.direct, "wallMs"),
       });
     }
   } finally {
@@ -314,12 +313,12 @@ it("meets the host scanner and worker budgets", async () => {
   );
   const wallRatio = median(backfill.trials.map((trial) => trial.wallRatio));
   check(
-    "Fixture backfill main-thread CPU worker/legacy, median of five",
+    "Fixture backfill main-thread CPU worker/direct, median of five",
     mainCpuRatio,
     1,
   );
   check(
-    "Fixture backfill wall time worker/legacy, median of five",
+    "Fixture backfill wall time worker/direct, median of five",
     wallRatio,
     1.6,
   );
@@ -357,7 +356,7 @@ it("meets the host scanner and worker budgets", async () => {
   );
   console.table(
     backfill.trials.flatMap((trial, index) =>
-      (["legacy", "worker"] as const).map((mode) => ({
+      (["direct", "worker"] as const).map((mode) => ({
         trial: index + 1,
         mode,
         mainCpuMs: medianOf(trial[mode], "mainCpuMs"),

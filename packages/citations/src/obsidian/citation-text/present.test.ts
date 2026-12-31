@@ -3,7 +3,6 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { scanPandocCitations } from "@zotlit/templates/pandoc-citation";
 import {
   lookupAnswer,
   lookupForWorks,
@@ -25,9 +24,10 @@ import {
 } from "./present.ts";
 
 import { rendered } from "#__fixtures__/citation-text.ts";
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 function citation(source: string): CitationSource {
-  const [found] = scanPandocCitations(source);
+  const [found] = scanNote(source).citations;
   return {
     source,
     keys: found!.items.map(({ citationKey, start, end }) => ({

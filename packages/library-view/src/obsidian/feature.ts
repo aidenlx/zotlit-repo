@@ -1,6 +1,7 @@
 import { Effect, Stream } from "effect";
 
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { citationTemplateOf } from "@zotlit/notes/obsidian/note-feature/citation-template.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
@@ -62,6 +63,7 @@ export const libraryView = defineFeature({
           LibraryViewHost,
           Template,
           Profile,
+          CitationParse,
         ],
       },
       layerPaperMenu,
@@ -112,7 +114,7 @@ export const libraryView = defineFeature({
         app,
         citationTemplate: citationTemplateOf(
           bridge,
-          read(Effect.context<Template | Profile>()),
+          read(Effect.context<Template | Profile | CitationParse>()),
         ),
         opener,
         opens,

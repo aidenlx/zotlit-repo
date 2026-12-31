@@ -4,8 +4,6 @@ import { Effect } from "effect";
 import type { TFile } from "obsidian";
 
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
-import { rewriteScannedPandocCitation } from "@zotlit/templates/pandoc-citation";
-import type { ScannedPandocCitation } from "@zotlit/templates/pandoc-citation";
 
 import type { CitationOccurrence } from "./scan.ts";
 import { occurrencesEqual } from "./scan.ts";
@@ -23,13 +21,6 @@ export function annotationCitations(
       position,
       pageLabel,
     }));
-}
-
-export function renderParsedCitation(
-  citation: ScannedPandocCitation,
-  keys: readonly (string | null)[],
-): string {
-  return rewriteScannedPandocCitation(citation, keys);
 }
 
 export class ParsedNote {

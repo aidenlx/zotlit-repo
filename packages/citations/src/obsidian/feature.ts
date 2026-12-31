@@ -101,6 +101,7 @@ export const citations = defineFeature({
       {
         provides: [CitationText],
         requires: [
+          CitationParse,
           BibliographyRender,
           CitationIndex,
           CitationLookup,

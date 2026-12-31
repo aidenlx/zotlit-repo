@@ -14,9 +14,7 @@ import {
   oracleTexts,
   readOracle,
 } from "#__fixtures__/oracle/cases.ts";
-
-const MARKDOWN_READER =
-  "markdown+wikilinks_title_after_pipe-blank_before_blockquote-pandoc_title_block-yaml_metadata_block-simple_tables-multiline_tables";
+import { MARKDOWN_READER } from "#worker/reader.ts";
 
 const oracle = readOracle();
 const pandoc = await createPandocRuntime(
@@ -53,6 +51,19 @@ function officialBlocks(oracleCase: OracleCase): OracleCase["blocks"] {
 
 const recorded = oracle.cases.map((oracleCase) => ({
   ...oracleCase,
+  ...(oracleCase.citations === undefined
+    ? {}
+    : {
+        input: (
+          JSON.parse(
+            pandoc.convert({
+              options: { from: MARKDOWN_READER, to: "json" },
+              stdin: oracleCase.citations.join("\n\n"),
+              files: {},
+            }).stdout,
+          ) as Pandoc
+        ).blocks,
+      }),
   blocks: officialBlocks(oracleCase),
 }));
 const text = JSON.stringify({ ...oracle, cases: recorded });

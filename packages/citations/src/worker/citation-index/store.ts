@@ -23,7 +23,7 @@ export interface CitekeyRecord extends FileScan {
 }
 
 export interface StoredRecord
-  extends CitekeyRecord, Pick<NoteScanRecord, "citations"> {
+  extends CitekeyRecord, Pick<NoteScanRecord, "citations" | "escapes"> {
   citationDigest: string;
 }
 
@@ -32,7 +32,7 @@ export interface AnchoredRecord extends CitekeyRecord {
 }
 
 export interface CitationDocumentRecord
-  extends AnchoredRecord, Pick<NoteScanRecord, "citations"> {}
+  extends AnchoredRecord, Pick<NoteScanRecord, "citations" | "escapes"> {}
 
 export interface CitekeyStore {
   readonly rebuilt?: boolean;

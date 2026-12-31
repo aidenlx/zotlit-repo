@@ -3,6 +3,8 @@ import { Effect } from "effect";
 import type { RpcClientError } from "effect/rpc";
 
 import type { ParseError } from "@zotlit/citations/core/citation-parse/client.ts";
+import { namedCitations } from "@zotlit/citations/core/pandoc/citations.ts";
+import type { CitationGroup } from "@zotlit/citations/core/pandoc/citations.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import type { PresentedCitation } from "@zotlit/citations/obsidian/citation-text/present.ts";
@@ -29,12 +31,17 @@ import type {
 } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import type { SnapshotExpired } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-export interface PreviewCitation extends PresentedCitation {
+export interface PreviewCitation extends PresentedCitation, CitationSource {
+  inFootnote?: true;
+  display: string | null;
   source: string;
   start: number;
   links: readonly { target: string; citation: WikilinkCitation }[];
 }
 interface DraftCitation extends CitationSource {
+  inFootnote?: true;
+  display: string | null;
+  pandoc: CitationGroup | null;
   start: number;
   works: (string | null)[];
   links: readonly { target: string; citation: WikilinkCitation }[];
@@ -104,20 +111,25 @@ export const renderDraftCitations = Effect.fn(
       note ? [note.indexedKey] : [],
     ),
   });
-  const placed: DraftCitation[] = scanned.map(({ start, end, keys }) => ({
-    start,
-    source: input.markdown.slice(start, end),
-    links: [],
-    keys: keys.map((key) => ({
-      ...key,
-      start: key.start - start,
-      end: key.end - start,
-    })),
-    works: keys.map(({ citekey }) => {
-      const found = lookup.resolve(citekey);
-      return found.kind === "unique" ? found.item.indexedKey : null;
+  const placed: DraftCitation[] = scanned.map(
+    ({ start, end, keys, pandoc, display, inFootnote }) => ({
+      ...(inFootnote && { inFootnote }),
+      display: display ?? null,
+      pandoc,
+      start,
+      source: input.markdown.slice(start, end),
+      links: [],
+      keys: keys.map((key) => ({
+        ...key,
+        start: key.start - start,
+        end: key.end - start,
+      })),
+      works: keys.map(({ citekey }) => {
+        const found = lookup.resolve(citekey);
+        return found.kind === "unique" ? found.item.indexedKey : null;
+      }),
     }),
-  }));
+  );
   if (input.wikilinks) {
     const runs = citationRuns(
       links,
@@ -136,15 +148,19 @@ export const renderDraftCitations = Effect.fn(
         }),
       (left, right) => input.markdown.slice(left.end, right.start),
     );
-    for (const run of runs)
+    for (const run of runs) {
+      const citation = citationOfRun(run);
       placed.push({
-        ...citationOfRun(run),
+        ...citation,
+        display: null,
+        pandoc: null,
         start: run[0]!.source.start,
         links: run.map(({ source, citation }) => ({
           target: source.target,
           citation,
         })),
       });
+    }
   }
   placed.sort((left, right) => left.start - right.start);
   if (placed.length === 0) return { citations: [], diagnostics: [] };
@@ -175,7 +191,15 @@ export const renderDraftCitations = Effect.fn(
     works.every((key) => key !== null && items.has(key)),
   );
   if (complete.length === 0) return { citations: [], diagnostics: [] };
-  const sources = complete.map(namedSource);
+  const written = complete.flatMap((c) =>
+    c.pandoc === null ? [c.source] : [],
+  );
+  const groups =
+    written.length > 0 ? yield* citationParse.parseWritten(written) : [];
+  let next = 0;
+  const sources = complete.map((x, i) =>
+    namedCitations(x.pandoc ?? groups[next++]!, x.works, i + 1),
+  );
   const presentation = { styleId: input.styleId, locale: input.locale };
   const outcome = yield* bibliographyRender.renderCitations(
     sources,
@@ -214,6 +238,9 @@ export const renderDraftCitations = Effect.fn(
   return {
     citations: formatted.map((text, index) => ({
       source: complete[index]!.source,
+      keys: complete[index]!.keys,
+      ...(complete[index]!.inFootnote && { inFootnote: true as const }),
+      display: complete[index]!.display,
       start: complete[index]!.start,
       links: complete[index]!.links,
       text,
@@ -224,12 +251,3 @@ export const renderDraftCitations = Effect.fn(
     diagnostics: [],
   };
 });
-function namedSource(citation: DraftCitation): string {
-  let source = citation.source;
-  for (let index = citation.keys.length - 1; index >= 0; index--) {
-    const key = citation.keys[index]!;
-    const marker = source[key.start] === "-" ? "-@" : "@";
-    source = `${source.slice(0, key.start)}${marker}${citation.works[index]}${source.slice(key.end)}`;
-  }
-  return source;
-}

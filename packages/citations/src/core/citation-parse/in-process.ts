@@ -13,7 +13,13 @@ import type {
   ParseError as ParseClientError,
   ParseReply,
 } from "./client.ts";
-import { decodeParseReply, ParseFailed, ParseSuperseded } from "./client.ts";
+import {
+  decodeElements,
+  decodeWritten,
+  decodeParseReply,
+  ParseFailed,
+  ParseSuperseded,
+} from "./client.ts";
 
 import { makeIndexStore } from "#worker/citation-index/index-store.ts";
 import { layerParseHandlers } from "#worker/citation-parse/handlers.ts";
@@ -39,7 +45,28 @@ export const makeInProcessClient = Effect.fnUntraced(function* (
   }).pipe(Effect.provideService(RpcClient.Protocol, protocols.client));
 });
 
-export const inProcessParseClient: ParseClient = {
+export const inProcessParseClient: Pick<
+  CitationParseClient,
+  "parse" | "parseWritten" | "parseElements"
+> = {
+  parseElements: (texts) =>
+    Effect.flatMap(makeInProcessClient(), (client) =>
+      client.ParseElements({ texts }).pipe(
+        Effect.mapBoth({
+          onSuccess: (json) => decodeElements(json),
+          onFailure: (error) => ParseFailed.make({ message: String(error) }),
+        }),
+      ),
+    ).pipe(Effect.scoped),
+  parseWritten: (texts) =>
+    Effect.flatMap(makeInProcessClient(), (client) =>
+      client.ParseWritten({ texts }).pipe(
+        Effect.mapBoth({
+          onSuccess: (json) => decodeWritten(json),
+          onFailure: (error) => ParseFailed.make({ message: String(error) }),
+        }),
+      ),
+    ).pipe(Effect.scoped),
   parse: (request, isCurrent) =>
     Effect.flatMap(makeInProcessClient(), (client) =>
       client.Parse(request).pipe(
@@ -98,6 +125,8 @@ export const makeLocalParseClient = Effect.fnUntraced(function* (
       Effect.ensuring(Effect.sync(() => scanFailures.delete(request))),
     );
   return {
+    parseElements: inProcessParseClient.parseElements,
+    parseWritten: inProcessParseClient.parseWritten,
     parse: (request, isCurrent) => parser.parse(request, isCurrent),
     states: Stream.make({ state: "live" }),
     index: (_appId, request) => index(request),

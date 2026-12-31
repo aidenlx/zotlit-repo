@@ -1,8 +1,13 @@
+import type { Inline } from "#worker/citation-reader/ast.ts";
 // Some payloads are adapted from quartz-community/remark-obsidian (MIT License, Copyright (c) 2026 Quartz Community).
 import { expect, it } from "vitest";
 
 import type { NoteScanRecord } from "./scan-note.ts";
 import { scanNote } from "./scan-note.ts";
+
+import { Parser } from "#worker/citation-reader/parser.ts";
+import { noteSource } from "#worker/citation-reader/source.ts";
+import { readerOptions } from "#worker/reader.ts";
 
 const empty: Omit<NoteScanRecord, "links" | "ranges"> = {
   citations: [],
@@ -52,14 +57,6 @@ const conformance: {
       wikilinks: [
         {
           kind: "wikilink",
-          raw: "Note",
-          position: {
-            start: { line: 1, col: 2, offset: 8 },
-            end: { line: 1, col: 10, offset: 16 },
-          },
-        },
-        {
-          kind: "wikilink",
           raw: "After",
           position: {
             start: { line: 3, col: 0, offset: 18 },
@@ -74,14 +71,6 @@ const conformance: {
     text: "> [!note]\n> $$x\n> [[Note]]\n\n[[After]]",
     record: {
       wikilinks: [
-        {
-          kind: "wikilink",
-          raw: "Note",
-          position: {
-            start: { line: 2, col: 2, offset: 18 },
-            end: { line: 2, col: 10, offset: 26 },
-          },
-        },
         {
           kind: "wikilink",
           raw: "After",
@@ -199,14 +188,6 @@ const conformance: {
     text: "> $$x\n> [[Note]]\n\n[[After]]",
     record: {
       wikilinks: [
-        {
-          kind: "wikilink",
-          raw: "Note",
-          position: {
-            start: { line: 1, col: 2, offset: 8 },
-            end: { line: 1, col: 10, offset: 16 },
-          },
-        },
         {
           kind: "wikilink",
           raw: "After",
@@ -328,7 +309,22 @@ const conformance: {
   {
     name: "raw HTML block",
     text: `<div>\n${hidden}\n</div>\n\n[[After]]`,
-    record: { wikilinks: [afterLink(4, 0, 126)] },
+    record: {
+      citations: [
+        { start: 6, end: 10, keys: [{ citekey: "k", start: 7, end: 9 }] },
+      ],
+      citekeys: [
+        {
+          kind: "citekey",
+          raw: "k",
+          position: {
+            start: { line: 1, col: 1, offset: 7 },
+            end: { line: 1, col: 3, offset: 9 },
+          },
+        },
+      ],
+      wikilinks: [afterLink(4, 0, 126)],
+    },
   },
   {
     name: "HTML comment block",
@@ -557,7 +553,25 @@ const conformance: {
     text: `- item\n\n      ${hidden}\n\n[[After]]`,
     record: { wikilinks: [afterLink(4, 0, 127)] },
   },
-  { name: "unclosed fence", text: `\`\`\`\n${hidden}`, record: {} },
+  {
+    name: "unclosed fence",
+    text: `\`\`\`\n${hidden}`,
+    record: {
+      citations: [
+        { start: 4, end: 8, keys: [{ citekey: "k", start: 5, end: 7 }] },
+      ],
+      citekeys: [
+        {
+          kind: "citekey",
+          raw: "k",
+          position: {
+            start: { line: 1, col: 1, offset: 5 },
+            end: { line: 1, col: 3, offset: 7 },
+          },
+        },
+      ],
+    },
+  },
   {
     name: "inline code",
     text: `\`${hidden}\` [[After]]`,
@@ -850,9 +864,9 @@ it.each([
     ["see <https://example.org/a>, ", null],
   ],
   ["@k [see $x$]", [null, "see $x$"]],
-  ["[see %%my note%% @k]", [`see ${" ".repeat(11)} `, null]],
+  ["[see %%my note%% @k]", ["see ", null]],
   ["[see [[@other]] @k]", ["see [[@other|@other]] ", null]],
-  ["[see [[Note|shown]] @k, p. 3]", ["see [[Note|shown]] ", ", p. 3"]],
+  ["[see [[Note|shown]] @k, p. 3]", ["see [[Note|shown]] ", null]],
   [
     "[see [[a/Note#One#Two]] @k]",
     ["see [[a/Note#One#Two|a/Note > One > Two]] ", null],
@@ -871,7 +885,7 @@ it.each([
     ['see <span class="mark" data-highlight="red">red</span> ', null],
   ],
   ["[a == b == @k]", ["a == b == ", null]],
-  ["[see %%==my note==%% @k]", [`see ${" ".repeat(15)} `, null]],
+  ["[see %%==my note==%% @k]", ["see ", null]],
   [
     "@k [see ==a== [[Note]]]",
     [null, 'see <span class="mark">a</span> [[Note|Note]]'],
@@ -886,3 +900,29 @@ it.each([
     expect(citations[0]!.items[0]).toMatchObject({ prefix, suffix });
   },
 );
+
+it("bounds retries for unclosed spans before and beyond the nesting limit", () => {
+  class CountingParser extends Parser {
+    steps = 0;
+    override inline(out: Inline[]): boolean {
+      if (++this.steps > 20000) throw new Error("Too many inline attempts");
+      return super.inline(out);
+    }
+  }
+  for (const opener of [
+    "<span>",
+    "[<span>",
+    "*<span>",
+    "<div><span>",
+    "[ * <div><span>",
+  ]) {
+    for (const count of [24, 40, 100, 1000]) {
+      const text = `${opener.repeat(count)}@inside\n\n[@after]`;
+      const parser = new CountingParser(noteSource(text), readerOptions);
+      parser.blocks();
+      expect(parser.steps).toBeLessThan(64 * count);
+      const { citekeys } = scanNote(text);
+      expect(citekeys.at(-1)?.raw).toBe("after");
+    }
+  }
+});

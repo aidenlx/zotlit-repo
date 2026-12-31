@@ -4,6 +4,7 @@ import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/p
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { citationsPageSlots } from "@zotlit/citations/obsidian/citation-index/settings-page.ts";
+import type { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { registerCitationSuggest } from "@zotlit/citations/obsidian/citation-suggest/register.ts";
 import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -135,7 +136,7 @@ export const notes = defineFeature({
       lookup: bindItemLookup(bridge, read(ItemLookup)),
       citationTemplate: citationTemplateOf(
         bridge,
-        read(Effect.context<Template | Profile>()),
+        read(Effect.context<Template | Profile | CitationParse>()),
       ),
       settings: read(PluginSettings),
       bridge,

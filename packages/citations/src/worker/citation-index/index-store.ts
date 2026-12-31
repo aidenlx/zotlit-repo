@@ -70,6 +70,7 @@ export type ScannedFields = Pick<
   | "annotations"
   | "malformedAnnotationCitations"
   | "citations"
+  | "escapes"
 >;
 
 export function scanContentEqual(
@@ -177,6 +178,7 @@ export const makeIndexStore = Effect.fnUntraced(function* (
         annotations: scanned.annotations,
         malformedAnnotationCitations: scanned.malformedAnnotationCitations,
         citations: scanned.citations,
+        escapes: scanned.escapes,
         citationDigest: citationDigest(request.text, scanned),
       };
       const read = yield* Effect.result(
@@ -260,6 +262,7 @@ export const makeIndexStore = Effect.fnUntraced(function* (
             records.map(
               ({
                 citations: _citations,
+                escapes: _escapes,
                 citationDigest: _digest,
                 ...record
               }) => ({

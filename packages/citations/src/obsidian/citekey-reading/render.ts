@@ -1,17 +1,11 @@
 import type { HeldCitation } from "#obsidian/citation-text/present.ts";
+import type { readingSource } from "#obsidian/citation-text/reading-source.ts";
+import type {
+  ElementCitation,
+  ElementInput,
+} from "#worker/citation-index/scan-note.ts";
 
-import { dynamicRegExp } from "@zotlit/config/regex";
-import { scanPandocCitations } from "@zotlit/templates/pandoc-citation";
-
-const EXCLUDED_SELECTOR =
-  "code, pre, a, .math, mjx-container, .frontmatter, .metadata-container";
-
-const EMPHASIS_SELECTOR = "em, strong, del";
-
-const MARKUP_SELECTOR = `${EMPHASIS_SELECTOR}, mark, code, .math, a.external-link, a.internal-link`;
-
-const MARKUP = "\uFFFC";
-const BOUNDARY = "\n";
+import { normalize } from "#worker/citation-index/display.ts";
 
 interface TextPoint {
   node: Text;
@@ -19,103 +13,179 @@ interface TextPoint {
 }
 
 export interface SectionCitation extends HeldCitation {
+  start: number;
+  display: string;
+  footnote: boolean;
   from: TextPoint;
   to: TextPoint;
 }
 
-export function sectionCitations(root: HTMLElement): SectionCitation[] {
-  if (root.closest(EXCLUDED_SELECTOR)) return [];
-  return elementCitations(root).sort((a, b) => order(a.from, b.from));
-}
+const excluded =
+  "pre, mjx-container, .frontmatter, .metadata-container, .footnote-ref, .footnote-backref, img";
+const blocks = "p, li, td, th, blockquote, div, h1, h2, h3, h4, h5, h6";
 
-function order(a: TextPoint, b: TextPoint): number {
-  if (a.node === b.node) return a.offset - b.offset;
-  const position = a.node.compareDocumentPosition(b.node);
-  return (position & Node.DOCUMENT_POSITION_FOLLOWING) === 0 ? 1 : -1;
-}
-
-interface Piece {
-  child: Node;
-  start: number;
-  end: number;
-}
-
-function elementCitations(element: Element): SectionCitation[] {
-  const found: SectionCitation[] = [];
-  const pieces: Piece[] = [];
-  let text = "";
-  for (const child of element.childNodes) {
-    const start = text.length;
-    if (child.nodeType === Node.TEXT_NODE) text += (child as Text).data;
-    else if (child.nodeType === Node.ELEMENT_NODE) {
-      const inner = child as Element;
-      const own = inner.matches(EXCLUDED_SELECTOR)
-        ? []
-        : elementCitations(inner);
-      found.push(...own);
-      text +=
-        own.length === 0 && inner.matches(MARKUP_SELECTOR) ? MARKUP : BOUNDARY;
-    }
-    pieces.push({ child, start, end: text.length });
+function delimiters(el: Element): [string, string] {
+  switch (el.tagName) {
+    case "EM":
+      return ["*", "*"];
+    case "STRONG":
+      return ["**", "**"];
+    case "DEL":
+      return ["~~", "~~"];
+    case "BR":
+      return [" ", ""];
+    default:
+      return el.matches(blocks) ? ["\n\n", "\n\n"] : ["", ""];
   }
-  for (const { start, end, items } of scanPandocCitations(text)) {
-    const within = pieces.filter(
-      (piece) => piece.end > start && piece.start < end,
-    );
-    const first = within[0]!;
-    const last = within.at(-1)!;
+}
+
+export function plainSection(
+  root: HTMLElement,
+  { from, to }: { from: number; to: number },
+  record: ReturnType<typeof readingSource>,
+) {
+  const source = record.text.slice(from, to);
+  const part = root.firstChild?.firstChild;
+  if (
+    part?.nodeType !== Node.TEXT_NODE ||
+    part.nextSibling ||
+    root.childNodes.length !== 1 ||
+    part.parentElement?.tagName !== "P" ||
+    part.nodeValue?.trimEnd() !== source.trimEnd() ||
+    root.closest(excluded)
+  )
+    return;
+  const node = part as Text;
+  const found: SectionCitation[] = [];
+  let covered = from;
+  for (const group of record.within(from, to)) {
+    if (group.display == null || group.start < covered) continue;
+    covered = group.end;
+    const start = group.start - from;
     found.push({
-      from: { node: first.child as Text, offset: start - first.start },
-      to: { node: last.child as Text, offset: end - last.start },
-      source: text.slice(start, end),
-      markdownPattern:
-        within.length === 1
-          ? undefined
-          : dynamicRegExp(
-              "the Markdown that can stand behind the rendered nodes",
-              `^${within
-                .map(({ child, start: at }) =>
-                  child.nodeType === Node.TEXT_NODE
-                    ? RegExp.escape(
-                        (child as Text).data.slice(
-                          Math.max(0, start - at),
-                          end - at,
-                        ),
-                      )
-                    : markdownOf(child),
-                )
-                .join("")}$`,
-              "u",
-            ),
-      keys: items.map((item) => ({
-        citekey: item.citationKey,
-        start: item.start - start,
-        end: item.end - start,
+      start,
+      display: group.display,
+      source: source.slice(start, group.end - from),
+      footnote: false,
+      keys: group.keys.map((key) => ({
+        ...key,
+        start: key.start - group.start,
+        end: key.end - group.start,
       })),
+      from: { node, offset: start },
+      to: { node, offset: group.end - from },
     });
   }
   return found;
 }
 
-function markdownOf(node: Node): string {
-  if (node.nodeType !== Node.ELEMENT_NODE)
-    return RegExp.escape(node.textContent ?? "");
-  const element = node as Element;
-  if (element.matches(".math")) return String.raw`\$+[^$]+\$+`;
-  const text = [...element.childNodes].map(markdownOf).join("");
-  if (element.matches("code")) return `\`+ ?${text} ?\`+`;
-  if (element.matches("mark"))
-    return String.raw`==\p{Extended_Pictographic}?${text}==`;
-  if (element.matches("a.internal-link")) {
-    const linktext = RegExp.escape(element.getAttribute("data-href") ?? "");
-    const alias = element.hasAttribute("aria-label")
-      ? String.raw`\\?\|\s*${text}\s*`
-      : "";
-    return String.raw`(?:\[\[\s*${linktext}\s*${alias}\]\]|\[${text}\]\(.*?\))`;
+export function renderedSection(
+  root: HTMLElement,
+  source?: string,
+  escapes?: ReturnType<typeof readingSource>["escapes"],
+) {
+  const body: TextPoint[] = [],
+    notes: TextPoint[] = [];
+  let text = "",
+    noteText = "";
+  const rebuilt = source === undefined;
+  function append(s: string) {
+    text += s;
+    body.length = text.length;
   }
-  if (element.matches("a"))
-    return String.raw`(?:\[${text}\]\(.*?\)|<?${text}>?)`;
-  return element.matches(EMPHASIS_SELECTOR) ? `[*_~]+${text}[*_~]+` : text;
+  function visit(node: Node, footnote: boolean) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const part = node as Text;
+      const literal = rebuilt ? escapes?.(part.data) : undefined;
+      const points = footnote && !rebuilt ? notes : body;
+      let value = "";
+      for (let offset = 0; offset < part.length; offset++) {
+        if (literal?.has(offset)) {
+          value += "\\";
+          points.length++;
+        }
+        const ch = part.data[offset]!;
+        const chars = !rebuilt && /[\s“”‘’–—…]/.test(ch) ? normalize(ch) : ch;
+        value += chars;
+        for (let i = 0; i < chars.length; i++)
+          points.push({ node: part, offset });
+      }
+      if (points === notes) noteText += value;
+      else text += value;
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const el = node as Element;
+    if (
+      el.matches(excluded) ||
+      el.hasAttribute("data-preview-embed") ||
+      (el !== root && el.matches(".internal-embed"))
+    ) {
+      if (rebuilt)
+        append(
+          el.matches("img,.internal-embed,[data-preview-embed]") ? " " : "\n\n",
+        );
+      return;
+    }
+    const note = footnote || el.matches(".footnotes");
+    if (el.matches(".math")) {
+      if (rebuilt) append("$x$");
+      else if (note) {
+        noteText += "\uFFFC";
+        notes.length++;
+      } else append("\uFFFC");
+      return;
+    }
+    if (rebuilt && el.matches("a,code")) {
+      const value = el.textContent ?? "";
+      const fence = "`".repeat(
+        1 +
+          Math.max(0, ...Array.from(value.matchAll(/`+/g), (m) => m[0].length)),
+      );
+      append(`${fence} ${value} ${fence}`);
+      return;
+    }
+    const [open, close] = rebuilt ? delimiters(el) : ["", ""];
+    if (open) append(open);
+    for (const child of el.childNodes) visit(child, note);
+    if (close) append(close);
+  }
+  if (!root.closest(excluded)) visit(root, false);
+  const input: ElementInput = rebuilt
+    ? { markdown: text }
+    : { markdown: source, visible: { body: text, notes: noteText } };
+  return {
+    input,
+    place(groups: readonly ElementCitation[]): SectionCitation[] {
+      const found: SectionCitation[] = [];
+      for (const group of groups) {
+        const { from: start, to: end } = group;
+        const points = group.note && !rebuilt ? notes : body;
+        const from = points[start],
+          last = points[end - 1];
+        if (!from || !last || from.node.parentElement?.closest("a,code"))
+          continue;
+        found.push({
+          source: group.source,
+          display: group.display,
+          keys: group.keys,
+          start: group.start,
+          footnote: from.node.parentElement?.closest(".footnotes") != null,
+          from,
+          to: { node: last.node, offset: last.offset + 1 },
+        });
+      }
+      return found.sort((a, b) =>
+        a.from.node === b.from.node
+          ? a.from.offset - b.from.offset
+          : (a.from.node.compareDocumentPosition(b.from.node) &
+                Node.DOCUMENT_POSITION_FOLLOWING) !==
+              0
+            ? -1
+            : 1,
+      );
+    },
+  };
 }
 
 export type FormatCitation = (
@@ -130,6 +200,18 @@ export function replaceCitations(
 ): void {
   for (let index = citations.length - 1; index >= 0; index -= 1) {
     const citation = citations[index]!;
+    if (citation.from.node.parentNode !== citation.to.node.parentNode) {
+      const range = citation.from.node.ownerDocument.createRange();
+      range.setStart(citation.from.node, citation.from.offset);
+      range.setEnd(citation.to.node, citation.to.offset);
+      const nodes = [...range.cloneContents().childNodes];
+      const formatted = format(citation, index, nodes);
+      if (formatted) {
+        range.deleteContents();
+        range.insertNode(formatted);
+      }
+      continue;
+    }
     const renderedNodes = splitOutRenderedNodes(citation);
     const parent = renderedNodes[0]!.parentNode!;
     const after = renderedNodes.at(-1)!.nextSibling;

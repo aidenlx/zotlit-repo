@@ -1,5 +1,12 @@
 import type { RenderedProperty } from "#core/render/index.ts";
 import type { WorkbenchMarkdownProps } from "#obsidian/workbench-ui/index.tsx";
+import { Effect } from "effect";
+
+import type { ElementInput } from "@zotlit/citations/worker/citation-index/scan-note.ts";
+import {
+  logServices,
+  withLogCategory,
+} from "@zotlit/plugin-kernel/effect-log.ts";
 
 import type { PreviewRenderResult } from "./render.ts";
 
@@ -21,11 +28,21 @@ export function previewMarkdownContext(
     citations =
       offset < 0
         ? []
-        : citations.filter(
-            ({ start }) => start >= offset && start < offset + markdown.length,
-          );
+        : citations
+            .filter(
+              ({ start }) =>
+                start >= offset && start < offset + markdown.length,
+            )
+            .map((citation) => ({
+              ...citation,
+              start: citation.start - offset,
+            }));
   }
-  return { sourcePath, citations };
+  return {
+    sourcePath,
+    citations,
+    ...(result?.parseElements && { parseElements: result.parseElements }),
+  };
 }
 
 export function previewMarkdownSource(
@@ -43,4 +60,20 @@ export function previewSheet(
   const present = properties.filter(({ missing }) => !missing);
   const blank = markdown.trim() === "";
   return { present, blank, empty: blank && present.length === 0 };
+}
+
+export function logPreviewFailure(error: unknown) {
+  Effect.runSyncWith(logServices)(
+    Effect.logWarning("Draft Markdown rendering failed").pipe(
+      Effect.annotateLogs({ error }),
+      withLogCategory("views", "template-workbench", "preview"),
+    ),
+  );
+}
+export async function parsePreviewElement(
+  parse: NonNullable<PreviewRenderResult["parseElements"]>,
+  input: ElementInput,
+) {
+  const [groups] = await Effect.runPromiseWith(logServices)(parse([input]));
+  return groups;
 }

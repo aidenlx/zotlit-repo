@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { EditorState } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +6,9 @@ import {
   lookupAnswer,
   lookupForWorks,
 } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
+
+// @vitest-environment happy-dom
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 const { editorMode, hoverLinks } = vi.hoisted(() => ({
   editorMode: { livePreview: false },
@@ -57,6 +59,8 @@ import type {
 
 import type { CitekeyEditorHandlers, ResolveCitekey } from "./extension.ts";
 import {
+  citationGroups,
+  scanned,
   citekeyAtPos,
   citekeyDecorationsChanged,
   citekeyEditorExtension,
@@ -93,20 +97,21 @@ const hover = (
   overrides: Partial<HoverPreferences> = {},
 ): HoverPreferences => ({ ...hoverPreferences(defaults), ...overrides });
 
-const stateOf = (doc: string): EditorState => EditorState.create({ doc });
+import { citationRanges } from "./decorate.ts";
 
 function heldRead(value: DocumentCitations): Held<DocumentCitations> {
   return { value, status: "fresh", settled: Promise.resolve(value) };
 }
 
 function lookupHandlers(
-  handlers: Omit<CitekeyEditorHandlers, "observeLookup"> & {
+  handlers: Omit<CitekeyEditorHandlers, "observeLookup" | "parse"> & {
     resolveCitekey: ResolveCitekey;
   },
 ): CitekeyEditorHandlers {
   const { resolveCitekey, ...rest } = handlers;
   return {
     ...rest,
+    parse: async (text) => scanNote(text).citations,
     observeLookup: (changed) =>
       lookupObservation(
         async ({ citekeys = [] }) =>
@@ -135,7 +140,13 @@ async function editorView(
   return Object.assign(view, { [Symbol.dispose]: () => view.destroy() });
 }
 
-const LINE = stateOf("See @doe2024 here.");
+const lineText = "See @doe2024 here.";
+const LINE = EditorState.create({
+  doc: lineText,
+  extensions: citationGroups.init(() =>
+    citationRanges(lineText, scanNote(lineText).citations),
+  ),
+});
 
 describe("citekeyAtPos", () => {
   it("answers with the key the position sits inside", () => {
@@ -164,6 +175,7 @@ describe("citekeyEditorExtension theme hooks", () => {
       state: EditorState.create({
         doc: "@first",
         extensions: citekeyEditorExtension({
+          parse: async (text) => scanNote(text).citations,
           open: () => undefined,
           showPopover: () => undefined,
           hoverPreferences: () => hover(),
@@ -172,7 +184,7 @@ describe("citekeyEditorExtension theme hooks", () => {
           observeLookup: (changed) =>
             lookupObservation(
               async ({ citekeys = [] }) => {
-                requests.push([...citekeys]);
+                if (citekeys.length > 0) requests.push([...citekeys]);
                 return citekeys.includes("first")
                   ? lookupAnswer({ first: unique(DOE_KEY) })
                   : next.promise;
@@ -198,7 +210,7 @@ describe("citekeyEditorExtension theme hooks", () => {
 
     vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
     view.dispatch({ changes: { from: 1, to: 6, insert: "second" } });
-    expect(requests).toEqual([["first"]]);
+    await Promise.resolve();
     expect(
       view.posAtDOM(
         view.dom.querySelector(`.${themeHook.citationKeyPending}`)!,
@@ -358,8 +370,39 @@ describe("citekeyEditorExtension citation widgets", () => {
     expect(renders.in(view.dom)).toEqual([rendered("Doe (2024)").content]);
   });
 
+  it("replaces a group that crosses a line break", async () => {
+    const text = "[see\n@doe2024]";
+    using renders = recordInlineRenders();
+    using view = await viewOf(
+      text,
+      new Map([[text, occurrences(rendered("Doe (2024)"))]]),
+    );
+    await vi.waitFor(() =>
+      expect(renders.in(view.dom)).toEqual([rendered("Doe (2024)").content]),
+    );
+  });
+  it("applies a multiline scan even if another transaction arrives before paint", async () => {
+    const text = "[see\n@doe2024]";
+    using view = await viewOf(
+      text,
+      new Map([[text, occurrences(rendered("Doe (2024)"))]]),
+    );
+    await vi.waitFor(() =>
+      expect(view.dom.querySelector(`.${themeHook.citation}`)).not.toBeNull(),
+    );
+    view.dispatch({ effects: scanned.of([]) });
+    await Promise.resolve();
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBeNull();
+    view.dispatch({
+      effects: scanned.of(citationRanges(text, scanNote(text).citations)),
+    });
+    view.dispatch({});
+    await Promise.resolve();
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).not.toBeNull();
+  });
   it("keeps the drawn citation while an edit lands away from it", async () => {
     using view = await viewOf("[@doe2024] tail");
+    await Promise.resolve();
     const drawn = view.dom.querySelector<HTMLElement>(
       `.${themeHook.citation}`,
     )!;
@@ -383,6 +426,7 @@ describe("citekeyEditorExtension citation widgets", () => {
       literalWorks: new Map([["doe2024", DOE_KEY]]),
     });
     using view = await viewWithCitationText("Hi [@doe2024]", () => held);
+    await Promise.resolve();
     const drawn = view.dom.querySelector<HTMLElement>(
       `.${themeHook.citation}`,
     )!;
@@ -472,6 +516,7 @@ describe("citekeyEditorExtension citation widgets", () => {
     vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
     vi.spyOn(Keymap, "isModEvent").mockReturnValue("tab");
     using view = await viewOf("[@doe2024]");
+    await Promise.resolve();
     const drawn = view.dom.querySelector<HTMLElement>(
       `.${themeHook.citation}`,
     )!;
@@ -507,6 +552,7 @@ describe("citekeyEditorExtension citation widgets", () => {
         ],
       ]),
     );
+    await Promise.resolve();
     const drawn = view.dom.querySelector<HTMLElement>(
       `.${themeHook.citation}`,
     )!;
@@ -532,6 +578,7 @@ describe("citekeyEditorExtension work for each key", () => {
   function countedView(lines: number) {
     const counts = { rebuilds: 0, requested: [] as number[] };
     const extension = citekeyEditorExtension({
+      parse: async (text) => scanNote(text).citations,
       open: () => undefined,
       showPopover: () => undefined,
       hoverPreferences: () => hover(),

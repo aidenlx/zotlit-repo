@@ -7,9 +7,7 @@ import {
   pluginCodeRules,
   pluginCodeSettings,
   runtimeImports,
-  scanPattern,
 } from "@zotlit/config/oxlint-plugin-code";
-import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const SERVICES = [
   "src/*/annotation-popover/**",
@@ -33,6 +31,14 @@ export default defineConfig({
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(runtimeImports),
   overrides: [
+    {
+      // The port uses the upstream captures and cannot import the host regex helpers.
+      files: ["src/worker/citation-reader/{parser,latex}.ts"],
+      rules: {
+        "zotlit-regex/capture-group": "off",
+        "zotlit-regex/dynamic-pattern": "off",
+      },
+    },
     // the parse answer and the library scopes are plain data, compared or sent as JSON text; the parse runs inside Effect.try
     // the citation module takes the items and gives its document as JSON text that it makes itself
     jsonWireText([
@@ -40,16 +46,6 @@ export default defineConfig({
       "src/obsidian/citation-index/lookup-service.ts",
       "src/worker/citation-parse/handlers.ts",
     ]),
-    {
-      // The editor decoration scans the open document itself, as the parse worker does.
-      files: ["src/obsidian/citekey-editor/decorate.ts"],
-      rules: {
-        "no-restricted-imports": [
-          "error",
-          restrictImports(runtimeImports, { allow: [scanPattern] }),
-        ],
-      },
-    },
     ...pluginCodeOverrides({
       services: SERVICES,
     }),

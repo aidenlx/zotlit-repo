@@ -652,16 +652,22 @@ describe(
         absent: ["data-cites=", 'id="ref-'],
       },
       {
-        name: "inline comment preserves the worker citation key boundary",
+        name: "inline comment is cut before resolving the key",
         markdown: "[@a%% hidden %%b]",
-        contains: ['data-cites="a"', 'id="ref-a"'],
-        absent: ['data-cites="ab"', 'id="ref-ab"', "hidden", "%%"],
+        contains: ['data-cites="ab"', 'id="ref-ab"'],
+        absent: ['data-cites="a"', 'id="ref-a"', "hidden", "%%"],
       },
       {
-        name: "worker-excluded math citation stays source text in Pandoc",
-        markdown: "$$\n[@hidden]\n\n[@a]",
-        contains: ["[@hidden]"],
-        absent: ['data-cites="hidden"', 'id="ref-hidden"'],
+        name: "a display equation between citations",
+        markdown: "Text [@a].\n\n$$\nE=mc^2\n$$\n\nAfter [@b].",
+        contains: ["E=mc", 'data-cites="a"', 'data-cites="b"'],
+        absent: [],
+      },
+      {
+        name: "the text of an open display equation",
+        markdown: "$$\nE=mc^2",
+        contains: ["E=mc"],
+        absent: [],
       },
       {
         name: "document-wide note numbers and ibid",
@@ -753,7 +759,7 @@ describe(
             },
             {
               ...ports({
-                citekeys: { a: "ZETA1234", b: "ADAM5678g5" },
+                citekeys: { a: "ZETA1234", b: "ADAM5678g5", ab: "ZETA1234" },
                 notes: { Note: "ADAM5678g5", "./Note": "ADAM5678g5" },
                 placed: CITED.placed,
                 items: CITED.items,
@@ -801,7 +807,7 @@ describe(
         const result = yield* exportParsed(
           {
             document: { sourcePath: SOURCE, links: [] },
-            markdown: "$5 [@zeta2020] x$",
+            markdown: "$5 [@zeta2020] x$6",
             format: "html",
           },
           {
@@ -819,7 +825,7 @@ describe(
         );
         expect(html).toContain('data-cites="zeta2020"');
         expect(html).toContain("$5");
-        expect(html).toContain("x$");
+        expect(html).toContain("x$6");
       }),
     );
 

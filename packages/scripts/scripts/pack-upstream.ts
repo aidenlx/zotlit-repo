@@ -7,7 +7,7 @@ import { hideBin } from "yargs/helpers";
 import { packUpstreamPackage } from "#upstream-package";
 import { UPSTREAM_PACKAGES } from "#upstream-packages";
 
-const { output } = await yargs(hideBin(process.argv))
+const { output, package: selected } = await yargs(hideBin(process.argv))
   .usage(
     "$0 --output <folder>\n\nBuild each package of packages/scripts/upstream-packages.ts from its pinned commits, and write <name>.tgz.",
   )
@@ -16,6 +16,12 @@ const { output } = await yargs(hideBin(process.argv))
     requiresArg: true,
     demandOption: true,
     describe: "the folder that gets the tarballs",
+  })
+  .option("package", {
+    type: "string",
+    choices: Object.keys(UPSTREAM_PACKAGES),
+    requiresArg: true,
+    describe: "build only this package",
   })
   .epilogue(
     `To take newer upstream code, change the commit in upstream-packages.ts, and merge. The publish-packages workflow uploads the tarball to https://packages.zotlit.com/<name>/<commit SHA>.tgz. Then change the address in the catalog of pnpm-workspace.yaml.
@@ -30,6 +36,7 @@ To add a package, add its recipe there, its NOTICE and entries in packages/scrip
   .parse();
 
 for (const [name, recipe] of Object.entries(UPSTREAM_PACKAGES)) {
+  if (selected && selected !== name) continue;
   const file = await packUpstreamPackage(name, {
     recipe,
     source: join(import.meta.dirname, "../upstream", name),

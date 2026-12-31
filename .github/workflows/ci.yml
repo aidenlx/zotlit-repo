@@ -24,6 +24,13 @@ jobs:
           filter: blob:none
       - uses: ./.github/actions/setup-workspace
       - run: mise run lint
+      - name: Check the citation reader tables
+        run: |
+          node packages/scripts/scripts/pack-upstream.ts --package citation-reader-data --output "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/citation-reader-data.tgz" -C "$RUNNER_TEMP"
+          node packages/scripts/citation-parity/tables.mjs --data "$RUNNER_TEMP/package"
+          git diff --exit-code -- packages/citations/src/worker/citation-reader/{tables,terms}.ts
+      - run: node packages/scripts/citation-parity/run.mjs
 
   tokenizer:
     name: Tokenizer Build

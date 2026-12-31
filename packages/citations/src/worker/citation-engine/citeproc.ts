@@ -17,7 +17,7 @@ export type CiteprocAnswer =
 export interface Citeproc {
   bibliography(items: string, style: Text, locale: Text): CiteprocAnswer;
   citations(
-    markdown: string,
+    blocksJson: string,
     items: string,
     style: Text,
     locale: Text,

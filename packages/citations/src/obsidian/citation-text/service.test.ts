@@ -2,6 +2,7 @@ import type {
   CitationTextFixture as CitationText,
   CitationTextFixtureDeps as CitationTextDeps,
 } from "#__fixtures__/citation-text.ts";
+import type { CitationGroup } from "#core/pandoc/citations.ts";
 import type { RenderedCitation } from "#core/pandoc/rendered.ts";
 import type {
   Citation,
@@ -43,6 +44,7 @@ import type { DocumentCitations, FormattedOccurrence } from "./present.ts";
 import { citationKey, literalSummaryOf } from "./present.ts";
 
 import { changeSignal, reached, record } from "#__fixtures__/change-signal.ts";
+import { groupLabel } from "#__fixtures__/citation-groups.ts";
 import { annotationRows } from "#__fixtures__/citation-index/annotations.ts";
 import {
   createCitationIndexHarness,
@@ -295,7 +297,7 @@ async function makeHarness({
           missingStyle: null,
         }),
         readCitations: (
-          citations: readonly string[],
+          groups: readonly CitationGroup[],
           _items: unknown,
           _options?: Parameters<
             BibliographyRender["Service"]["readCitations"]
@@ -303,6 +305,7 @@ async function makeHarness({
         ) =>
           Effect.tryPromise({
             try: async (signal) => {
+              const citations = groups.map(groupLabel);
               citationRequests.push({ citations });
               const answer = formatCitations
                 ? formatCitations(citations, signal)
@@ -417,7 +420,7 @@ describe("CitationText", () => {
         },
       };
       const h = await makeHarness({
-        body: "$5 [@alpha] x$",
+        body: "$5 [@alpha] x$6",
         documentCitationSet: {
           occurrences: [occurrence],
           citations: [{ ...citation("alpha"), occurrences: [occurrence] }],
@@ -469,9 +472,10 @@ describe("CitationText", () => {
                 vaultPresentation: { styleId: null, locale: null },
                 missingStyle: null,
               }),
-              readCitations: (sources: readonly string[]) =>
+              readCitations: (sources: readonly CitationGroup[]) =>
                 Effect.tryPromise({
-                  try: async () => sources.map((source) => rendered(source)),
+                  try: async () =>
+                    sources.map((source) => rendered(groupLabel(source))),
                   catch: renderFailure,
                 }),
               readBibliography: () =>
@@ -705,7 +709,7 @@ describe("CitationText over wikilink Citations", () => {
         const { formatted } = await readText(service);
 
         expect(citationRequests).toEqual([
-          { citations: [`[@${LIT_KEY}, {p. 4}]`] },
+          { citations: [`[@${LIT_KEY}, {p.\u00a04}]`] },
         ]);
         expect(
           firstText(
@@ -716,7 +720,7 @@ describe("CitationText over wikilink Citations", () => {
               }),
             ),
           ),
-        ).toBe(`«[@${LIT_KEY}, {p. 4}]»`);
+        ).toBe(`«[@${LIT_KEY}, {p.\u00a04}]»`);
         await dispose();
       }),
   );
@@ -739,7 +743,7 @@ describe("CitationText over wikilink Citations", () => {
       await readText(service);
 
       expect(citationRequests).toEqual([
-        { citations: [`[@${LIT_KEY}, {p. 4}; @${LIT_KEY}]`] },
+        { citations: [`[@${LIT_KEY}, {p.\u00a04}; @${LIT_KEY}]`] },
       ]);
       await dispose();
     }),
@@ -758,7 +762,12 @@ describe("CitationText over wikilink Citations", () => {
       await readText(service);
 
       expect(citationRequests).toEqual([
-        { citations: [`[@${LIT_KEY}, {p. 5}]`, `[@${ALPHA_KEY}, p. 6]`] },
+        {
+          citations: [
+            `[@${LIT_KEY}, {p.\u00a05}]`,
+            `[@${ALPHA_KEY}, p.\u00a06]`,
+          ],
+        },
       ]);
       await dispose();
     }),
@@ -1493,8 +1502,9 @@ describe("CitationText over the stored citation record", () => {
         }),
         readCitations: (sources) =>
           Effect.sync(() => {
-            renders.push(sources);
-            return style(sources);
+            const labels = sources.map(groupLabel);
+            renders.push(labels);
+            return style(labels);
           }),
         readBibliography: () =>
           Effect.succeed({ entries: [], hasEntryMarkers: false }),

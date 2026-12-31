@@ -653,11 +653,12 @@ describe("Citation Suggester document citations", () => {
             "%% [@roe2025] %%",
             "$x [@roe2025]$",
             "> [!note] Example",
+            "> ",
             "> ~~~",
             "> [@roe2025]",
             "> ~~~",
             "",
-            "$5 [@doe2024] x$",
+            "$5 [@doe2024] x$6",
           ].join("\n"),
         });
         index.workspace.layoutReady();

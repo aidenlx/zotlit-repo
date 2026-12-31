@@ -22,6 +22,7 @@ import {
   resolveDocumentCslStyle as resolveDocumentEffect,
 } from "#desktop/pandoc/csl.ts";
 import { resolveInstalledStyle } from "#desktop/pandoc/styles.ts";
+import { MARKDOWN_READER } from "#worker/reader.ts";
 const resolveCslStyle = (...args: Parameters<typeof resolveStyleEffect>) =>
   runFileEffect(resolveStyleEffect(...args));
 const resolveDocumentCslStyle = (
@@ -405,7 +406,7 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
           [
             "input.md",
             "--from",
-            "markdown+wikilinks_title_after_pipe-blank_before_blockquote",
+            MARKDOWN_READER,
             "--lua-filter",
             join(workspace, PANDOC_FILTER_FILENAME),
             "--to",

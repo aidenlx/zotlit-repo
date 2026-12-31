@@ -163,6 +163,10 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
       run((connection) => connection.move(appId, oldPath, path)),
     drop: (appId, path) => run((connection) => connection.drop(appId, path)),
     clear: (appId) => run((connection) => connection.clear(appId)),
+    parseElements: (texts) =>
+      run((connection) => connection.parseElements(texts)),
+    parseWritten: (texts) =>
+      run((connection) => connection.parseWritten(texts)),
     parse: (request, isCurrent) =>
       run((connection) => connection.parse(request, isCurrent)).pipe(
         Effect.tapError((error) =>

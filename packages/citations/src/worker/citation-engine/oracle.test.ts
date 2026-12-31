@@ -6,6 +6,10 @@ import { loadCiteproc } from "./citeproc.ts";
 
 import { CITEPROC_PATH } from "#__fixtures__/citation-engine.ts";
 import { oracleTexts, readOracle } from "#__fixtures__/oracle/cases.ts";
+import { citationBlock } from "#core/pandoc/citations.ts";
+import { blocks as pandocBlocks } from "#worker/citation-index/pandoc.ts";
+import { readBlocks } from "#worker/citation-reader/groups.ts";
+import { readerOptions } from "#worker/reader.ts";
 
 const oracle = readOracle();
 const citeproc = await loadCiteproc(
@@ -14,11 +18,26 @@ const citeproc = await loadCiteproc(
 
 describe("the citation module beside the official Pandoc 3.15", () => {
   it.each(oracle.cases)("answers $name with the same blocks", (oracleCase) => {
-    const { markdown, items, style, locale } = oracleTexts(oracle, oracleCase);
+    const { items, style, locale } = oracleTexts(oracle, oracleCase);
+    const input =
+      oracleCase.citations === undefined
+        ? undefined
+        : pandocBlocks(
+            readBlocks(oracleCase.citations.join("\n\n"), readerOptions),
+          ).map((block) => {
+            if (
+              block.t !== "Para" ||
+              block.c.length !== 1 ||
+              block.c[0]?.t !== "Cite"
+            )
+              return block;
+            return citationBlock(...block.c[0].c);
+          });
+    expect(input).toEqual(oracleCase.input);
     const answer =
-      markdown === undefined
+      input === undefined
         ? citeproc.bibliography(items, style, locale)
-        : citeproc.citations(markdown, items, style, locale);
+        : citeproc.citations(JSON.stringify(input), items, style, locale);
     const blocks =
       answer.kind === "answer"
         ? (JSON.parse(answer.json) as Pandoc).blocks

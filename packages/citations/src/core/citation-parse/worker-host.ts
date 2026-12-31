@@ -4,12 +4,14 @@ import type { RpcMessage } from "effect/rpc";
 import type { Worker as EffectWorker } from "effect/workers";
 
 import type {
-  IndexClient,
+  CitationParseClient,
   ParseError,
   ParseRequest,
   ParseReply,
 } from "./client.ts";
 import {
+  decodeElements,
+  decodeWritten,
   decodeParseReply,
   ParseFailed,
   ParseSuperseded,
@@ -114,12 +116,8 @@ class EarlyMessageWorker extends EventTarget {
   }
 }
 
-export interface ParseConnection extends Omit<IndexClient, "state" | "states"> {
+export interface ParseConnection extends Omit<CitationParseClient, "states"> {
   readonly died: Effect.Effect<ParseWorkerDied>;
-  readonly parse: (
-    request: ParseRequest,
-    isCurrent?: () => boolean,
-  ) => Effect.Effect<ParseReply, ParseError>;
 }
 
 export const connectParseWorker = Effect.fnUntraced(function* (
@@ -198,6 +196,24 @@ export const connectParseWorker = Effect.fnUntraced(function* (
   const decodeRecords = Schema.decodeEffect(RecordsReply);
   return {
     died: Deferred.await(death),
+    parseElements: (texts) =>
+      guard(
+        client.ParseElements({ texts }).pipe(
+          Effect.mapError((error) => failed(error)),
+          Effect.flatMap((json) =>
+            Effect.try({ try: () => decodeElements(json), catch: failed }),
+          ),
+        ),
+      ),
+    parseWritten: (texts) =>
+      guard(
+        client.ParseWritten({ texts }).pipe(
+          Effect.mapError((error) => failed(error)),
+          Effect.flatMap((json) =>
+            Effect.try({ try: () => decodeWritten(json), catch: failed }),
+          ),
+        ),
+      ),
     parse: (request, isCurrent) =>
       guard(
         client.Parse(request).pipe(

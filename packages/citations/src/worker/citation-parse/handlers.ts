@@ -9,15 +9,19 @@ import { CitationParseRpc, ParseError } from "./rpc.ts";
 
 import { documentStream } from "#worker/citation-index/document-chunks.ts";
 import { makeIndexStore } from "#worker/citation-index/index-store.ts";
+import { readWrittenCitation } from "#worker/citation-index/pandoc.ts";
 import {
   deleteCitekeyStore,
   openRebuiltCitekeyStore,
 } from "#worker/citation-index/rebuilt-store.ts";
-import { scanNote } from "#worker/citation-index/scan-note.ts";
+import {
+  scanForRendering,
+  scanElement,
+} from "#worker/citation-index/scan-note.ts";
 
 const scanIndex = (request: IndexRequest) =>
   Effect.try({
-    try: () => scanNote(request.text),
+    try: () => scanForRendering(request.text),
     catch: (error) => ParseError.make({ message: String(error) }),
   });
 
@@ -40,13 +44,23 @@ export const layerParseHandlers = (
         return made;
       });
       return CitationParseRpc.of({
+        ParseElements: ({ texts }) =>
+          Effect.try({
+            try: () => JSON.stringify(texts.map(scanElement)),
+            catch: (error) => ParseError.make({ message: String(error) }),
+          }),
+        ParseWritten: ({ texts }) =>
+          Effect.try({
+            try: () => JSON.stringify(texts.map(readWrittenCitation)),
+            catch: (error) => ParseError.make({ message: String(error) }),
+          }),
         Parse: ({ path, generation, text }) =>
           Effect.try({
             try: () =>
               JSON.stringify({
                 path,
                 generation,
-                record: scanNote(text),
+                record: scanForRendering(text),
               }),
             catch: (error) => ParseError.make({ message: String(error) }),
           }),

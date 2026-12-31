@@ -59,8 +59,7 @@ export class ExportEngineError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ExportEngineError", { message: Schema.String }) {}
 
-const MARKDOWN_READER =
-  "markdown+wikilinks_title_after_pipe-blank_before_blockquote-pandoc_title_block-yaml_metadata_block-simple_tables-multiline_tables";
+import { MARKDOWN_READER } from "#worker/reader.ts";
 
 const STYLE_FILE = "style.csl";
 const BIBLIOGRAPHY_FILE = "bibliography.json";

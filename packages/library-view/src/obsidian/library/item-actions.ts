@@ -128,8 +128,8 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
         return notice(
           m.notice_citekey_ambiguous_insert({ citekey: citationKey }),
         );
-      const rendered = yield* Effect.try({
-        try: () =>
+      const rendered = yield* Effect.tryPromise({
+        try: async () =>
           deps.citationTemplate.renderCitation([{ citationKey, item }], "main"),
         catch: (cause) => CitationRenderFailed.make({ cause }),
       });

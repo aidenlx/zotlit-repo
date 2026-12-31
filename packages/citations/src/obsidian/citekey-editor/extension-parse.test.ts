@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -9,6 +8,8 @@ import {
 } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
 import { lookupObservation } from "#__fixtures__/citation-index/citation-lookup.ts";
+// @vitest-environment happy-dom
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 const { editorMode, parseState, tokenClassNodeProp, lineClassNodeProp } =
   vi.hoisted(() => ({
@@ -90,58 +91,66 @@ it.each([
       vi.spyOn(view, "composing", "get").mockReturnValue(true);
     },
   },
-])("keeps a citation's footnote treatment while $condition", ({ prepare }) => {
-  const doc = "[^1]: [@doe2024] tail";
-  const citations: DocumentCitations = {
-    formatted: new Map([
-      ["[@doe2024]", [{ start: 6, text: rendered("Doe (2024)"), serials: [] }]],
-    ]),
-    entrySerials: false,
-    summaries: new Map([["DOE22345", "Doe (2024)"]]),
-    lookup: lookupForWorks(new Map([["doe2024", "DOE22345"]])),
-    literalWorks: new Map([["doe2024", "DOE22345"]]),
-  };
-  const held: Held<DocumentCitations> = {
-    value: citations,
-    status: "fresh",
-    settled: Promise.resolve(citations),
-  };
-  using view = Object.assign(
-    new EditorView({
-      parent: document.body,
-      state: EditorState.create({
-        doc,
-        extensions: [
-          editorInfoField,
-          editorLivePreviewField,
-          citekeyEditorExtension({
-            open: () => undefined,
-            showPopover: () => undefined,
-            hoverPreferences: () => hoverPreferences(defaults),
-            hoverNotePath: () => null,
-            workspace: { trigger: () => {} },
-            observeLookup: (changed) =>
-              lookupObservation(
-                ({ citekeys = [] }) => lookupAnswerFor(citekeys, {}, "test"),
-                changed,
-              ),
-            navigationEnabled: () => true,
-            showFormatted: () => true,
-            citationText: () => held,
-          }),
+])(
+  "keeps a citation's footnote treatment while $condition",
+  async ({ prepare }) => {
+    const doc = "[^1]: [@doe2024] tail\n\nsee[^1]";
+    const citations: DocumentCitations = {
+      formatted: new Map([
+        [
+          "[@doe2024]",
+          [{ start: 6, text: rendered("Doe (2024)"), serials: [] }],
         ],
+      ]),
+      entrySerials: false,
+      summaries: new Map([["DOE22345", "Doe (2024)"]]),
+      lookup: lookupForWorks(new Map([["doe2024", "DOE22345"]])),
+      literalWorks: new Map([["doe2024", "DOE22345"]]),
+    };
+    const held: Held<DocumentCitations> = {
+      value: citations,
+      status: "fresh",
+      settled: Promise.resolve(citations),
+    };
+    using view = Object.assign(
+      new EditorView({
+        parent: document.body,
+        state: EditorState.create({
+          doc,
+          extensions: [
+            editorInfoField,
+            editorLivePreviewField,
+            citekeyEditorExtension({
+              parse: async (text) => scanNote(text).citations,
+              open: () => undefined,
+              showPopover: () => undefined,
+              hoverPreferences: () => hoverPreferences(defaults),
+              hoverNotePath: () => null,
+              workspace: { trigger: () => {} },
+              observeLookup: (changed) =>
+                lookupObservation(
+                  ({ citekeys = [] }) => lookupAnswerFor(citekeys, {}, "test"),
+                  changed,
+                ),
+              navigationEnabled: () => true,
+              showFormatted: () => true,
+              citationText: () => held,
+            }),
+          ],
+        }),
       }),
-    }),
-    { [Symbol.dispose]: () => view.destroy() },
-  );
-  const drawn = view.dom.querySelector(`.${themeHook.citation}`);
-  expect(drawn?.matches(".cm-footref")).toBe(true);
+      { [Symbol.dispose]: () => view.destroy() },
+    );
+    await Promise.resolve();
+    const drawn = view.dom.querySelector(`.${themeHook.citation}`);
+    expect(drawn?.matches(".cm-footref")).toBe(true);
 
-  prepare(view);
-  view.dispatch({
-    changes: { from: 0, insert: "x" },
-  });
+    prepare(view);
+    view.dispatch({
+      changes: { from: 0, insert: "x" },
+    });
 
-  expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
-  expect(drawn?.matches(".cm-footref")).toBe(true);
-});
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
+    expect(drawn?.matches(".cm-footref")).toBe(true);
+  },
+);

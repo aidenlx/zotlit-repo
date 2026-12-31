@@ -1,6 +1,33 @@
 import type { UpstreamPackage } from "#upstream-package";
 
 export const UPSTREAM_PACKAGES: Readonly<Record<string, UpstreamPackage>> = {
+  "citation-reader-data": {
+    description: "Pandoc and citeproc data for the citation reader",
+    upstreamByFolder: {
+      pandoc: {
+        repository: "jgm/pandoc",
+        commit: "b9c90f7a582ebfc4ae4b5b8a9bd10c6e1ed92ab9",
+        paths: [
+          "COPYING.md",
+          "COPYRIGHT",
+          "data/abbreviations",
+          "src/Text/Pandoc/URI.hs",
+          "src/Text/Pandoc/Citeproc/Locator.hs",
+          "src/Text/Pandoc/Readers/HTML/TagCategories.hs",
+          "src/Text/Pandoc/Readers/LaTeX.hs",
+        ],
+      },
+      citeproc: {
+        repository: "jgm/citeproc",
+        commit: "51d3b81728b1c8909afac2c45b768c11415098a5",
+        paths: ["LICENSE", "locales/en-US.xml"],
+      },
+    },
+    dataFolders: ["pandoc", "citeproc"],
+    pathByImportPrefix: {},
+    entries: [],
+    upstreamPathByPackedFile: {},
+  },
   "opencc-data": {
     description:
       "The dictionaries of OpenCC that ZotLit makes its table of Chinese variants from",

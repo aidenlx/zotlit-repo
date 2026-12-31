@@ -1,7 +1,5 @@
 import { expect, it } from "vitest";
 
-import { maskWikilinks } from "./scan.ts";
-
 import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 it("groups an Author-in-text Citation with its trailing items", () => {
@@ -29,11 +27,4 @@ it("reads no citation inside a wikilink or an embed", () => {
       source.slice(start, end),
     ),
   ).toEqual(["[@c]", "@d"]);
-});
-
-it("keeps every offset when it masks a wikilink", () => {
-  const source = "a [[@x]] b\n[[unclosed @y\n";
-  const masked = maskWikilinks(source);
-  expect(masked).toHaveLength(source.length);
-  expect(masked).toBe("a        b\n[[unclosed @y\n");
 });

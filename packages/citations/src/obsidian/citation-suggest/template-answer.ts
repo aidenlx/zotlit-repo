@@ -14,7 +14,7 @@ export interface CitationTemplate {
   renderCitation(
     citations: readonly CiteRef[],
     variant: CitationVariant,
-  ): CitationTemplateAnswer;
+  ): CitationTemplateAnswer | Promise<CitationTemplateAnswer>;
 }
 
 export function citationRefusalText(refusal: CitationTemplateRefusal): string {

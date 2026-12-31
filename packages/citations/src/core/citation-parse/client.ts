@@ -1,9 +1,14 @@
+import type { CitationGroup } from "#core/pandoc/citations.ts";
 import type {
   IndexAnswer,
   IndexRequest,
   RestoredPath,
 } from "#worker/citation-index/index-store.ts";
-import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
+import type {
+  ElementCitation,
+  ElementInput,
+  NoteScanRecord,
+} from "#worker/citation-index/scan-note.ts";
 import type {
   AnchoredRecord,
   CitationDocumentRecord,
@@ -96,7 +101,18 @@ export interface IndexClient {
   clear(appId: string): Effect.Effect<void, ParseError>;
 }
 
-export interface CitationParseClient extends ParseClient, IndexClient {}
+export interface CitationParseClient extends ParseClient, IndexClient {
+  parseElements(
+    texts: readonly ElementInput[],
+  ): Effect.Effect<ElementCitation[][], ParseError>;
+  parseWritten(
+    texts: readonly string[],
+  ): Effect.Effect<readonly CitationGroup[], ParseError>;
+}
+export const decodeElements = (json: string) =>
+  JSON.parse(json) as ElementCitation[][];
+export const decodeWritten = (json: string) =>
+  JSON.parse(json) as readonly CitationGroup[];
 
 export const decodeParseReply = (json: string): ParseReply =>
   JSON.parse(json) as ParseReply;
