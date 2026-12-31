@@ -13,6 +13,7 @@ export interface ReaderDocument {
     | "getMarkInfo"
     | "getOptionalContentConfig"
   >;
+  readonly ownerDocument: Document;
   readonly fingerprint: string;
   readonly key: string;
   current(): boolean;
@@ -53,6 +54,7 @@ export function holdDocument(inner: ReaderDocument): ManagedDocument {
   return {
     document: {
       proxy: inner.proxy,
+      ownerDocument: inner.ownerDocument,
       fingerprint: inner.fingerprint,
       key: inner.key,
       current: () => live && inner.current(),
@@ -68,7 +70,7 @@ export function holdDocument(inner: ReaderDocument): ManagedDocument {
 
 export function manageDocument(
   proxy: PDFDocumentProxy,
-  key: string,
+  { ownerDocument, key }: Pick<ReaderDocument, "ownerDocument" | "key">,
   bytes: () => Promise<Uint8Array | null>,
 ): ManagedDocument {
   let live = true;
@@ -89,6 +91,7 @@ export function manageDocument(
   return {
     document: {
       proxy,
+      ownerDocument,
       fingerprint: proxy.fingerprints[0]!,
       key,
       current: () => live,

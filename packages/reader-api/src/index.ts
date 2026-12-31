@@ -307,6 +307,8 @@ export interface DocumentProxy {
 
 export interface ReaderDocument {
   readonly proxy: DocumentProxy;
+  /** The document that has the fonts of this PDF. Text is right only in a canvas that this document makes. */
+  readonly ownerDocument: Document;
   readonly fingerprint: string;
   readonly key: string;
   current(): boolean;

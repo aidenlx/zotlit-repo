@@ -33,6 +33,7 @@ export function borrowReaderDocument(
     document: document_.proxy,
     current: () => document_.current(),
     bytes: () => answered(document_.bytes(), "bytes"),
+    createCanvas: () => document_.ownerDocument.createElement("canvas"),
     page: (pageIndex) =>
       answered(
         document_.page(pageIndex) as Promise<ExcerptCropPage | null>,

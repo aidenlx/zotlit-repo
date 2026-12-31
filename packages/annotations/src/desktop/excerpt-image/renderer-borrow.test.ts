@@ -159,6 +159,7 @@ function readerDocument(options: {
     document: { name: "reader-document" },
     bytes,
     page,
+    createCanvas: () => document.createElement("canvas"),
     current,
   };
   const borrow = vi.fn(() => borrowed);
