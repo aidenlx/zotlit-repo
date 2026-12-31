@@ -4,7 +4,12 @@ import type {
   ReaderIntent,
   ReaderPlace,
 } from "#/core/index.ts";
-import type { Mounted, MountRequest, ReaderLayer } from "#/obsidian/layer.ts";
+import type {
+  Mounted,
+  MountRequest,
+  ReaderLayer,
+  ReaderMounts,
+} from "#/obsidian/layer.ts";
 import type { Menu, TFile, ViewStateResult, WorkspaceLeaf } from "obsidian";
 import { EditableFileView, Scope } from "obsidian";
 
@@ -16,8 +21,10 @@ interface PendingMount {
   readonly file: TFile;
   readonly restored: boolean;
   readonly win: Window;
-  readonly timer: number;
+  at: Pick<MountRequest, "subpath" | "place"> | null;
   focus: FocusRequest | null;
+  mounts: ReaderMounts | null;
+  timer: number;
 }
 
 interface FocusRequest {
@@ -165,16 +172,23 @@ export abstract class PdfReaderView extends EditableFileView {
 
   override async onLoadFile(file: TFile): Promise<void> {
     await super.onLoadFile(file);
-    const win = this.containerEl.win;
-    this.#pending = {
+    const { win } = this.containerEl;
+    const pending: PendingMount = {
       file,
       restored:
         this.readerLayer().claimRestored(this.leaf) ||
         !this.app.workspace.layoutReady,
       win,
-      timer: win.setTimeout(() => this.#mount({ subpath: null }), 0),
+      at: null,
       focus: null,
+      mounts: null,
+      timer: 0,
     };
+    this.#pending = pending;
+    pending.mounts = await this.readerLayer().mounts();
+    if (this.#pending !== pending) return;
+    if (pending.at) this.#mount();
+    else pending.timer = win.setTimeout(() => this.#mount(), 0);
   }
 
   override getState(): Record<string, unknown> {
@@ -203,7 +217,9 @@ export abstract class PdfReaderView extends EditableFileView {
     const pending = this.#pending;
     if (pending) {
       pending.focus ??= request;
-      if (subpath !== null) this.#mount({ subpath, place });
+      if (subpath === null) return;
+      pending.at = { subpath, place };
+      this.#mount();
       return;
     }
     const reader = this.reader;
@@ -231,12 +247,12 @@ export abstract class PdfReaderView extends EditableFileView {
     if (reader) addDisplayItems(menu, reader, this.readerLayer().t);
   }
 
-  #mount(at: Pick<MountRequest, "subpath" | "place">): void {
+  #mount(): void {
     const pending = this.#pending;
-    if (!pending) return;
+    if (!pending?.mounts) return;
     this.#pending = null;
     pending.win.clearTimeout(pending.timer);
-    this.#mounted = this.readerLayer().mount({
+    this.#mounted = pending.mounts.mount({
       element: this.contentEl,
       kind: "view",
       file: pending.file,
@@ -245,7 +261,7 @@ export abstract class PdfReaderView extends EditableFileView {
       sourcePath: null,
       restored: pending.restored,
       kept: this.#keptValues,
-      ...at,
+      ...(pending.at ?? { subpath: null }),
     });
     if (pending.focus && this.#mounted)
       focusWhenReady(this.#mounted.reader, pending.focus);

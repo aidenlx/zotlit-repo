@@ -8,9 +8,10 @@ import type { TFile } from "obsidian";
 import { Component, Menu, setIcon, setTooltip } from "obsidian";
 
 import { acquireDocument } from "#/core/engine/acquire.ts";
+import { PdfLoadError } from "#/core/engine/error.ts";
 import { renderPage } from "#/core/engine/render.ts";
-import { parseSubpath, PdfLoadError } from "#/core/index.ts";
 import { readerServices, reportFailure } from "#/core/internal/scheduler.ts";
+import { parseSubpath } from "#/core/subpath/parse.ts";
 import { showBelow } from "#/obsidian/host.ts";
 import { keptValues } from "#/obsidian/kept.ts";
 
@@ -68,8 +69,10 @@ export class PdfEmbed extends Component {
       await this.#paintStatic();
       return;
     }
+    const { mount } = await this.#layer.mounts();
+    if (this.#stopped.signal.aborted) return;
     const { containerEl, sourcePath } = this.#context;
-    const mounted = this.#layer.mount({
+    const mounted = mount({
       element: containerEl,
       kind: this.kind,
       file: this.#file,

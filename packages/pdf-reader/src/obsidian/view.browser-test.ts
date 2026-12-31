@@ -1,5 +1,9 @@
 import type { DocumentSource, PdfReader } from "#/core/index.ts";
-import type { ReaderLayer, SourceMountRequest } from "#/obsidian/layer.ts";
+import type {
+  ReaderLayer,
+  ReaderMounts,
+  SourceMountRequest,
+} from "#/obsidian/layer.ts";
 import type { ClosingViewStateResult } from "#/obsidian/private.ts";
 import type { WorkspaceLeaf } from "obsidian";
 
@@ -70,6 +74,12 @@ function namedSource(name: string): DocumentSource {
   };
 }
 
+function mounting(
+  mountSource: ReaderMounts["mountSource"],
+): ReaderLayer["mounts"] {
+  return () => Promise.resolve({ mount: () => null, mountSource });
+}
+
 async function sourceView(): Promise<SourceViewReport> {
   const offers = new Map<WorkspaceLeaf, DocumentSource>();
   const log: string[] = [];
@@ -87,7 +97,7 @@ async function sourceView(): Promise<SourceViewReport> {
           source && { kind: "source" as const, value: source, subpath: null }
         );
       },
-      mountSource: ({ source }: SourceMountRequest) => {
+      mounts: mounting(({ source }) => {
         log.push(`mount:${source.name}`);
         const reader = drawingReader({});
         names.set(reader, source.name);
@@ -98,7 +108,7 @@ async function sourceView(): Promise<SourceViewReport> {
             log.push(`release:${source.name}`);
           },
         };
-      },
+      }),
     },
   );
   const create = sourceViewCreator(layer, "trial-pdf-source");
@@ -246,7 +256,7 @@ function restoreHarness(drawing?: { readonly draws: boolean }) {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
-      mountSource: (request: SourceMountRequest) => {
+      mounts: mounting((request) => {
         const { source, restored, subpath, place } = request;
         mounts.push(request);
         log.push(
@@ -274,7 +284,7 @@ function restoreHarness(drawing?: { readonly draws: boolean }) {
             log.push(`release:${source.name}`);
           },
         };
-      },
+      }),
     },
   );
   const create = sourceViewCreator(layer, "trial-pdf-source");

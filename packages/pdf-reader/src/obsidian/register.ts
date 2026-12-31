@@ -27,7 +27,8 @@ import type {
   SourceResolver,
 } from "@zotlit/reader-api";
 
-import { createPdfEngine, englishT } from "#/core/index.ts";
+import { createPdfEngine } from "#/core/engine/engine.ts";
+import { englishT } from "#/core/english.ts";
 import { pdfjsBuild } from "#/generated/pdfjs-build.ts";
 import { makeReaderApi } from "#/obsidian/api.ts";
 import { PdfEmbed } from "#/obsidian/embed.ts";

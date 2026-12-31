@@ -1,6 +1,6 @@
 import preact from "@preact/preset-vite";
 import tailwindcss from "@tailwindcss/vite";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Plugin, UserConfig } from "vite";
 import { defineConfig } from "vite";
@@ -53,6 +53,9 @@ const pluginCode = [
     .filter(({ name }) => name !== PLUGIN_KERNEL)
     .map(({ root }) => join(root, "src")),
 ];
+
+const READER_ON_SHOW =
+  /packages\/pdf-reader\/src\/core\/(?:reader\.ts|shell\/.+|chrome\/.+\.tsx)$/;
 
 const SUBSET_FACADE = /reader-messages[\\/]generated[\\/]/;
 const OUTSIDE_SUBSET =
@@ -147,6 +150,12 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
         follow: "all",
         refuse: classMerger,
         fix: "Join the classes of a module that the Reader loads with cx from class-variance-authority, not cn (packages/obsidian-kit/AGENTS.md).",
+      }),
+      entryGraph(packageRoot, {
+        entry: "src/body.ts",
+        follow: "static",
+        refuse: (id) => (READER_ON_SHOW.test(id) ? basename(id) : undefined),
+        fix: "The first view that shows a PDF loads the reader: reach it through mounts() of packages/pdf-reader/src/obsidian/layer.ts, and import a type, a value or the engine from the module that owns it, not from core/index.ts.",
       }),
       obsidianBuildPlugin({
         packageRoot,
