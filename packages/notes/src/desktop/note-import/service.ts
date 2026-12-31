@@ -146,7 +146,6 @@ export interface PreparedExplicitImport {
   ): Effect.Effect<WriteOutcome, NoteImportError>;
 }
 
-/** Reads the HTML of a Zotero note. */
 export const NoteParser = Context.Reference<{
   references(html: string, groupID: number | null): NoteReferences;
   annotationKeys(html: string): string[];

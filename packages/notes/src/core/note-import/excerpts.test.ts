@@ -53,7 +53,7 @@ import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 
 const paragraph = (key: string, image: string) => ({
-  annotationKey: key,
+  soleAnnotationKey: key,
   attachmentKey: image,
   html: `<p><img data-attachment-key="${image}" data-annotation="${encodeURIComponent(JSON.stringify({ attachmentURI: "http://zotero.org/users/local/LOCAL/items/RGRPDF24", annotationKey: key }))}"></p>`,
 });

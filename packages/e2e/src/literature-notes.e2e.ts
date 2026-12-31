@@ -952,6 +952,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const importedPath = "templates/zotlit-profile.shared-books.md";
     const imported = () =>
       readFile(join(e2eVaultPath, importedPath), "utf-8").catch(() => "");
+    const authorOf = (source: string) =>
+      source
+        .split("\n")
+        .find((line) => line.startsWith("author: "))
+        ?.replaceAll('"', "");
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(() =>
       obRunUntil(
@@ -1040,8 +1045,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
     );
     expect(bundle).toContain(`id: ${booksProfile.id}`);
-    expect(bundle).toContain("author: Research group");
-    expect(books).not.toContain("author: Research group");
+    expect(authorOf(bundle)).toBe("author: Research group");
+    expect(authorOf(books)).toBeUndefined();
     await clickModalButton(run.vaultId, run.m.modal_cancel(), "settings");
 
     const received = bundle
@@ -1089,8 +1094,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await pressPromptKey(run.vaultId, "Enter");
     await clickModalButton(run.vaultId, run.m.profile_import_confirm());
     expect(
-      await waitFor(async () =>
-        (await imported()).includes("author: Research group"),
+      await waitFor(
+        async () => authorOf(await imported()) === "author: Research group",
       ),
     ).toBe(true);
     expect(await imported()).toContain(`id: ${shared.id}`);
@@ -1098,9 +1103,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await readFile(join(e2eVaultPath, run.booksNotePath), "utf-8"),
     ).toContain(`zotlit-profile: ${booksProfile.label} (${booksProfile.id})`);
 
-    await copyText(
-      received.replace("author: Research group", "author: Second group"),
-    );
+    await copyText(received.replace(/^author: .*$/m, "author: Second group"));
     await obRunUntil(
       run.vaultId,
       ({ app }) => app.commands.executeCommandById("zotlit:import-profile"),
@@ -1111,8 +1114,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await pressPromptKey(run.vaultId, "Enter");
     await clickModalButton(run.vaultId, run.m.profile_import_replace());
     expect(
-      await waitFor(async () =>
-        (await imported()).includes("author: Second group"),
+      await waitFor(
+        async () => authorOf(await imported()) === "author: Second group",
       ),
     ).toBe(true);
     expect(

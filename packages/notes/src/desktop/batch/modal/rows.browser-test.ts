@@ -8,8 +8,9 @@ const ROWS = 1000;
 export interface GroupReport {
   readonly isOpenAtFirst: boolean;
   readonly rowsAtFirst: number;
-  /** The statuses of the first, the second and the last row after the group opens. */
-  readonly statuses: readonly (string | undefined)[];
+  readonly statuses: Readonly<
+    Record<"first" | "second" | "last", string | undefined>
+  >;
   readonly rows: number;
 }
 
@@ -51,7 +52,11 @@ async function openGroup(manifest: BatchManifest): Promise<GroupReport> {
   return {
     isOpenAtFirst,
     rowsAtFirst,
-    statuses: [statuses[0], statuses[1], statuses.at(-1)],
+    statuses: {
+      first: statuses[0],
+      second: statuses[1],
+      last: statuses.at(-1),
+    },
     rows: list.childElementCount,
   };
 }

@@ -51,7 +51,7 @@ const paragraph = `<p><img data-attachment-key="SNAP2345" data-annotation="${enc
 const childNoteHtml = childNote(
   {
     html: paragraph,
-    annotationKey: "FDRFQ7C2",
+    soleAnnotationKey: "FDRFQ7C2",
     attachmentKey: "SNAP2345",
   },
   { html: "<p>Keep this prose.</p>" },

@@ -204,10 +204,9 @@ export class ImportProfileModal extends Modal {
           : (initial.manifest.citationStyle ?? "inherit"),
       )
       .onChange((value) => {
-        const chosen = value === "none" ? null : value;
-        void this.#session.setCitationStyle(
-          chosen === "inherit" ? undefined : chosen,
-        );
+        if (value === "inherit") void this.#session.inheritCitationStyle();
+        else
+          void this.#session.setCitationStyle(value === "none" ? null : value);
       });
     if (missingStyle)
       note(controls, {

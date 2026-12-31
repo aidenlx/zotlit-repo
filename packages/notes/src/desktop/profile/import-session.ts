@@ -47,9 +47,7 @@ export type ProfileImportState =
     }
   | { readonly kind: "replace"; readonly plan: ReplaceImport };
 
-/** What the Import dialog edits, and the import that the user can confirm. */
 export class ProfileImportSession {
-  /** The Citation Style that the shared Profile names and this computer lacks. */
   readonly missingStyle: string | undefined;
   readonly #ports: ProfileImportPorts;
   readonly #source: string;
@@ -121,11 +119,15 @@ export class ProfileImportSession {
     return this.check();
   }
 
-  /** `undefined` takes the style of the default Profile, and `null` takes none. */
-  setCitationStyle(style: string | null | undefined): Promise<void> {
-    this.#options.inheritCitationStyle = style === undefined;
-    if (style === undefined) delete this.#options.citationStyle;
-    else this.#options.citationStyle = style;
+  setCitationStyle(style: string | null): Promise<void> {
+    this.#options.inheritCitationStyle = false;
+    this.#options.citationStyle = style;
+    return this.check();
+  }
+
+  inheritCitationStyle(): Promise<void> {
+    this.#options.inheritCitationStyle = true;
+    delete this.#options.citationStyle;
     return this.check();
   }
 
@@ -135,7 +137,6 @@ export class ProfileImportSession {
     return this.check();
   }
 
-  /** The consent to replace a Profile holds for the plan that the user saw, so a replace is not checked again. */
   async check(): Promise<void> {
     if (this.#state.kind === "replace") return;
     const revision = ++this.#revision;
@@ -174,7 +175,6 @@ export class ProfileImportSession {
     }
   }
 
-  /** The imported Profile, or nothing when the import did not finish. */
   async save(): Promise<LiteratureNoteProfile | undefined> {
     const state = this.#state;
     if (this.#isSaving || (state.kind !== "ready" && state.kind !== "replace"))

@@ -67,7 +67,7 @@ it.skipIf(!testElectron)(
     const opened = {
       isOpenAtFirst: false,
       rowsAtFirst: 0,
-      statuses: ["failed", "pending", "done"],
+      statuses: { first: "failed", second: "pending", last: "done" },
       rows: rows.length,
     };
     expect(report).toEqual({ flat: opened, hierarchy: opened });

@@ -91,34 +91,37 @@ const INPUTS = {
   },
   subsumed: {
     html: note(excerptParagraph("K1")),
-    callouts: { K1: callout("K1") },
+    calloutByAnnotationKey: { K1: callout("K1") },
   },
-  declined: { html: note(excerptParagraph("GONE")), callouts: {} },
+  declined: {
+    html: note(excerptParagraph("GONE")),
+    calloutByAnnotationKey: {},
+  },
   leadIn: {
     html: note(`<p>an invented lead-in before ${excerpt("K1")}</p>`),
-    callouts: { K1: callout("K1") },
+    calloutByAnnotationKey: { K1: callout("K1") },
   },
   aside: {
     html: note(`<p>${excerpt("K1")} <em>hand-written aside</em></p>`),
-    callouts: { K1: callout("K1") },
+    calloutByAnnotationKey: { K1: callout("K1") },
   },
   inList: {
     html: note(`<ul><li>${excerptParagraph("K1")}</li></ul>`),
-    callouts: { K1: callout("K1") },
+    calloutByAnnotationKey: { K1: callout("K1") },
   },
   citationOnly: {
     html: note(`<p>${cite(`${ITEMS}/XMPLITM3`)} plain note text</p>`),
-    callouts: { K1: callout("K1") },
+    calloutByAnnotationKey: { K1: callout("K1") },
   },
   looseCallout: {
     html: note(excerptParagraph("K1")),
-    callouts: { K1: "> line one\n\n\n\n> line two\n\n\n" },
+    calloutByAnnotationKey: { K1: "> line one\n\n\n\n> line two\n\n\n" },
   },
   exampleFile: { html: fixture("zt-note-example.html") },
   excerptFile: { html: fixture("zt-excerpt-note.html") },
   excerptFileAsTemplate: {
     html: fixture("zt-excerpt-note.html"),
-    callouts: Object.fromEntries(
+    calloutByAnnotationKey: Object.fromEntries(
       EXCERPT_NOTE_KEYS.map((key) => [key, callout(key)]),
     ),
   },

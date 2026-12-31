@@ -3,11 +3,9 @@ import TurndownService from "turndown";
 import { createNoteParser } from "#desktop/note-import/note-parser.ts";
 import type { NoteParser } from "#desktop/note-import/service.ts";
 
-/** One block of a Zotero note, with what the note parser finds in it. */
 interface ChildNoteBlock {
   readonly html: string;
-  /** The block is a paragraph that holds this annotation and nothing else. */
-  readonly annotationKey?: string;
+  readonly soleAnnotationKey?: string;
   readonly citedIndexedKey?: string;
   readonly attachmentKey?: string;
 }
@@ -30,7 +28,6 @@ const uniqueKeys = (keys: readonly (string | undefined)[]) => [
   ...new Set(keys.filter((key) => key !== undefined)),
 ];
 
-/** Answers for the notes of `childNote` in Node, which has no HTML document to read. */
 export const childNoteParser: typeof NoteParser.Service = {
   references: (html) => ({
     citedIndexedKeys: uniqueKeys(
@@ -41,7 +38,7 @@ export const childNoteParser: typeof NoteParser.Service = {
     ),
   }),
   annotationKeys: (html) =>
-    uniqueKeys(blocksOf(html).map((block) => block.annotationKey)),
+    uniqueKeys(blocksOf(html).map((block) => block.soleAnnotationKey)),
   markdown(html, { renderAnnotationParagraph, ...deps }) {
     const blocks = blocksOf(html);
     const keys = this.annotationKeys(html);
@@ -53,9 +50,9 @@ export const childNoteParser: typeof NoteParser.Service = {
       citationSnapshots: new Map(),
     });
     return blocks
-      .map(({ html: block, annotationKey }) => {
+      .map(({ html: block, soleAnnotationKey }) => {
         const callout =
-          annotationKey === undefined ? undefined : callouts?.get(annotationKey);
+          soleAnnotationKey === undefined ? undefined : callouts?.get(soleAnnotationKey);
         return callout?.trim() || turndown.turndown(block);
       })
       .join("\n\n");

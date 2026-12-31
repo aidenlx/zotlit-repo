@@ -12,7 +12,6 @@ import { makeStopRequest } from "#obsidian/batch/batch-run.ts";
 
 export type BatchRunEnd =
   | { readonly kind: "finished"; readonly summary: string }
-  /** The dialog closed during the run, so only a notice can show the summary. */
   | { readonly kind: "dismissed"; readonly summary: string }
   | { readonly kind: "failed"; readonly error: unknown };
 
@@ -25,7 +24,6 @@ export type BatchSessionOptions = Pick<
 
 type RowStatus = "done" | "skipped" | "failed";
 
-/** The steps of one batch: classify, choose Profiles, run, and stop. */
 export class BatchSession {
   readonly finalStatus = new Map<number, RowStatus>();
   readonly failures: BatchFailure[] = [];

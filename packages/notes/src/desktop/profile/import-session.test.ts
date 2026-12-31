@@ -109,7 +109,7 @@ it("offers the import after a preview, without the Citation Style that this comp
     citationStyle: null,
     includeMatch: true,
   });
-  await session.setCitationStyle(undefined);
+  await session.inheritCitationStyle();
   expect(prepareImport).toHaveBeenLastCalledWith("IMPORTED SOURCE", {
     folder: "Reading",
     inheritCitationStyle: true,

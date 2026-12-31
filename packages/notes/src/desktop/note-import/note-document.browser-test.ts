@@ -14,8 +14,7 @@ import { parseNoteSchema } from "#core/note-import/note-marks.ts";
 export interface NoteInput {
   readonly html: string;
   readonly groupID?: number;
-  /** The callout of each annotation. With none, annotations stay inline. */
-  readonly callouts?: Readonly<Record<string, string>>;
+  readonly calloutByAnnotationKey?: Readonly<Record<string, string>>;
 }
 
 export interface NoteReport {
@@ -39,7 +38,11 @@ const storageImages = {
     ({ key, path: "storage:img.png", linkMode: 4 }) as Attachment,
 } as ReadonlyMap<string, Attachment>;
 
-function report({ html, callouts, ...input }: NoteInput): NoteReport {
+function report({
+  html,
+  calloutByAnnotationKey,
+  ...input
+}: NoteInput): NoteReport {
   const groupID = input.groupID ?? null;
   const schema = parseNoteSchema(
     new DOMParser().parseFromString(html, "text/html"),
@@ -70,12 +73,14 @@ function report({ html, callouts, ...input }: NoteInput): NoteReport {
           `[[${vaultName}]]`,
     },
     renderAnnotationParagraph:
-      callouts &&
+      calloutByAnnotationKey &&
       ((keys) => {
         renderedKeys.push(keys);
         return new Map(
           keys.flatMap((key) =>
-            callouts[key] === undefined ? [] : [[key, callouts[key]]],
+            calloutByAnnotationKey[key] === undefined
+              ? []
+              : [[key, calloutByAnnotationKey[key]]],
           ),
         );
       }),

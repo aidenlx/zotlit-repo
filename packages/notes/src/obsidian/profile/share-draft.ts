@@ -18,7 +18,6 @@ export type ShareBundle =
   | { readonly state: "ready"; readonly source: string }
   | { readonly state: "refused"; readonly message: string };
 
-/** What the Share dialog edits, and the bundle that the edits make. */
 export class ProfileShareDraft {
   readonly #plan: PreparedProfileShare;
   readonly #share: ShareOutput;

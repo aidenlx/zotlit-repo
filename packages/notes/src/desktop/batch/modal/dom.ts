@@ -192,7 +192,6 @@ const ROW_LABEL_CLS = lazyClasses(() =>
   cn("zt:truncate zt:text-sm zt:text-(--text-normal)"),
 );
 
-/** Mounts the first rows now, and each later chunk in a task of its own while the list is on the screen. */
 export async function mountInChunks<T>(
   items: readonly T[],
   mount: (item: T) => void,

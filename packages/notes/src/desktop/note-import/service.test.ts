@@ -55,7 +55,7 @@ const image = (key: string) => ({
 
 const excerptParagraph = {
   html: `<p>${excerpt()}</p>`,
-  annotationKey: "ANNT2345",
+  soleAnnotationKey: "ANNT2345",
 };
 
 const NOTE_BODY = childNote({ html: "<h1>Methods</h1><p>body</p>" });

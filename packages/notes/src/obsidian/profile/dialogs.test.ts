@@ -8,7 +8,6 @@ import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
 import type { DialogRun } from "./dialogs.ts";
 import { runDialog } from "./dialogs.ts";
 
-/** A dialog that is saving: its own `close` waits for the save, and `teardown` does not. */
 const savingDialog = Effect.gen(function* () {
   const answer = Promise.withResolvers<string>();
   const opened = yield* Deferred.make<DialogRun<never>>();
@@ -20,7 +19,7 @@ const savingDialog = Effect.gen(function* () {
       dialog.isOpen = true;
       Deferred.doneUnsafe(opened, Effect.succeed(run));
     },
-    close() {},
+    close: () => expect.unreachable("The close waits for the save"),
     teardown() {
       dialog.isOpen = false;
     },
