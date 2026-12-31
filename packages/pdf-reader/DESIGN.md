@@ -270,8 +270,8 @@ that adds a control.
 - A floating surface is **Obsidian's own pop-over**, reached through
   `ReaderHost.popover`. It replaces a pop-over of a library, the HTML `popover`
   attribute and an absolutely placed box of our own.
-- On a narrow form a panel is a **sheet** with Obsidian's sheet look, reached
-  through `ReaderHost.sheet`.
+- On a phone a panel is a **sheet** with Obsidian's sheet look, reached through
+  `ReaderHost.sheet`. The narrow form of a computer has no sheet.
 - A menu is Obsidian's `Menu`, through `ReaderHost.menu`. A dialog is
   Obsidian's `Modal`, which the host opens.
 
