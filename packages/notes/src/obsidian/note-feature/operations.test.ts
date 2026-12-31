@@ -834,25 +834,27 @@ describe("createNote", () => {
         NodeFileSystem.layer,
       );
       for (const [request] of resolver.resolve.mock.calls) {
-        const save = (bytes: Uint8Array) =>
+        const save = (bytes: Uint8Array, syncedPdfMd5: string | null) =>
           Effect.gen(function* () {
             const gate = yield* makePublicationGate;
             return yield* materializeExcerpt({
               gate,
               notePath: file.path,
               settings: yield* deps.settings.current,
-              request,
-              outcome: availableOutcome({
-                bytes,
-                format: PNG_FORMAT,
-                provenance: "rendered",
-                freshness: "checked",
-              }),
+              request: { ...request, syncedPdfMd5 },
+              resolve: Effect.succeed(
+                availableOutcome({
+                  bytes,
+                  format: PNG_FORMAT,
+                  provenance: "rendered",
+                  freshness: "checked",
+                }),
+              ),
             });
           }).pipe(Effect.scoped, Effect.provide(host), Effect.runPromise);
-        const oldAsset = await save(redPng),
-          newAsset = await save(bluePng);
-        if (oldAsset.kind !== "saved" || newAsset.kind !== "saved")
+        const oldAsset = await save(redPng, null),
+          newAsset = await save(bluePng, "1".repeat(32));
+        if (oldAsset.kind !== "reused" || newAsset.kind !== "saved")
           throw new Error("Fixture asset creation failed");
         current = current.replace(oldAsset.path, newAsset.path);
         retainedAssets.push(newAsset.path.slice("Images/".length));
@@ -910,6 +912,9 @@ describe("createNote", () => {
           return `${root}/${path}`;
         },
       });
+    deps.db.client.sqlite.exec(
+      `update itemAttachments set storageHash = '${"2".repeat(32)}', storageModTime = 1700000000000 where itemID = 90`,
+    );
     state.leaseReleased = false;
     if (mode === "overwrite") await feature.overwriteNote(file, "RTKEY234");
     else await feature.updateNote(file, { indexedKey: "RTKEY234" });

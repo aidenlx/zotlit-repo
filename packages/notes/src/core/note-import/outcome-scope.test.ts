@@ -221,7 +221,7 @@ async function setupFixture(
         .getMarkdownFiles()
         .map((file) => file.path)
         .sort(),
-    imageNames: () => readdir(join(vaultRoot, "Images")),
+    imageNames: (folder = "Images") => readdir(join(vaultRoot, folder)),
     content: (path: string) => host.text(path),
     [Symbol.asyncDispose]: () => cleanup[Symbol.asyncDispose](),
   };
@@ -236,12 +236,16 @@ const fixture = Effect.fnUntraced(function* (
   const importer = yield* noteImporterOver(f.fakes);
   return {
     ...f,
-    importNote: (noteKey: string, outcomes?: ExcerptOutcomeScope) => {
+    importNote: (
+      noteKey: string,
+      outcomes?: ExcerptOutcomeScope,
+      folder = "Images",
+    ) => {
       const report: ExcerptSummary[] = [];
       f.reports.push(report);
       return importer.importNote(getNotesByKey(f.client, 1, [noteKey])[0]!, {
         reads: f.reads,
-        settings: f.settings,
+        settings: { ...f.settings, "attachment.folder-path": folder },
         outcomes,
         reportExcerpts: (summary) => report.push(summary),
       });
@@ -258,20 +262,24 @@ it.effect(
         Effect.sync(() => new ExcerptOutcomeScope()),
       );
       yield* f.importNote("NTES2345", outcomes);
-      yield* f.importNote("NTES3456", outcomes);
+      yield* f.importNote("NTES3456", outcomes, "Other images");
       expect(f.render).toHaveBeenCalledTimes(1);
       expect(f.entries.size).toBe(0);
-      const [asset] = yield* Effect.promise(() => f.imageNames());
       const imageNames = yield* Effect.promise(() => f.imageNames());
       expect(imageNames).toHaveLength(1);
-      const files = f.notes();
-      expect(files).toHaveLength(2);
-      for (const path of files) {
-        const markdown = f.content(path);
+      const [asset] = imageNames;
+      const otherNames = yield* Effect.promise(() =>
+        f.imageNames("Other images"),
+      );
+      expect(otherNames).toEqual(imageNames);
+      const markdowns = f.notes().map((path) => f.content(path));
+      expect(markdowns).toHaveLength(2);
+      for (const markdown of markdowns) {
         expect(markdown).toContain("Keep this prose.");
-        expect(markdown).toContain(`![[Images/${asset}]]`);
-        expect(markdown).not.toContain("Images/SNAP2345-snapshot.png");
+        expect(markdown).not.toContain("SNAP2345-snapshot.png");
       }
+      expect(markdowns.join("\n")).toContain(`![[Images/${asset}]]`);
+      expect(markdowns.join("\n")).toContain(`![[Other images/${asset}]]`);
       const file = yield* Effect.promise(() =>
         readFile(join(f.vaultRoot, "Images", asset!)),
       );
@@ -296,12 +304,14 @@ it.effect("reuses the bytes a store whose write failed never kept", () =>
       Effect.sync(() => new ExcerptOutcomeScope()),
     );
     yield* f.importNote("NTES2345", outcomes);
-    yield* f.importNote("NTES3456", outcomes);
+    yield* f.importNote("NTES3456", outcomes, "Other images");
     expect(f.notes()).toHaveLength(2);
     expect(f.entries.size).toBe(0);
     expect(f.render).toHaveBeenCalledTimes(1);
-    const imageNames = yield* Effect.promise(() => f.imageNames());
-    expect(imageNames).toHaveLength(1);
+    for (const folder of ["Images", "Other images"]) {
+      const imageNames = yield* Effect.promise(() => f.imageNames(folder));
+      expect(imageNames).toHaveLength(1);
+    }
   }),
 );
 

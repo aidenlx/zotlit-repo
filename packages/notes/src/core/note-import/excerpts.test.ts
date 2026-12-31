@@ -201,6 +201,13 @@ async function setupFixture(mode = "normal") {
     setOutcome: (next: ExcerptOutcome) => {
       outcome = next;
     },
+    syncPdf: (md5: string) => {
+      client.sqlite
+        .prepare(
+          "update itemAttachments set storageHash=?, storageModTime=1700000000000 where itemID=2",
+        )
+        .run(md5);
+    },
     note: () => host.vault.getMarkdownFiles()[0]!,
     images: () => readdir(join(vaultRoot, "Images")),
     [Symbol.asyncDispose]: () => cleanup[Symbol.asyncDispose](),
@@ -247,6 +254,7 @@ it.effect(
           freshness: "checked",
         }),
       );
+      f.syncPdf("1".repeat(32));
       yield* f.import(file);
       const updated = yield* Effect.promise(() => f.app.vault.read(file));
       expect(updated).not.toBe(original);
@@ -262,6 +270,7 @@ it.effect(
         );
       }
       f.setOutcome({ kind: "unavailable" });
+      f.syncPdf("2".repeat(32));
       yield* f.import(file);
       const readResult = yield* Effect.promise(() => f.app.vault.read(file));
       expect(readResult).toBe(updated);
