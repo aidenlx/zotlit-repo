@@ -182,6 +182,12 @@ frontmatter:
 > <%= zt.tags.reverse().map((tag) => tag.name).join(" ") %> on <%= zt.text %>
 `;
 
+const listChangingSource = (call: string) =>
+  reversingSource("zt.collections[0].path").replace(
+    "{% managed %}",
+    `{% managed %}<% zt.collections[0].path.${call}() %>`,
+  );
+
 const FIRST_QUOTE = "> beta alpha on Use readable figures.\n";
 const SECOND_QUOTE = "> beta on Label the axes.\n";
 
@@ -197,6 +203,9 @@ async function twoAnnotations() {
       values (4, 2, 1, null, 'Label the axes.', null, '#ffd400', '3', '00001|000001|00000', '{"pageIndex":2,"rects":[]}', 0);
     insert into tags (tagID, name) values (1, 'alpha'), (2, 'beta');
     insert into itemTags (itemID, tagID, type) values (3, 1, 0), (3, 2, 0), (4, 2, 0);
+    insert into collections (collectionID, collectionName, parentCollectionID, libraryID, key) values
+      (1, 'Thesis', null, 1, 'COLL2345'), (2, 'Methods', 1, 1, 'COLM2345');
+    insert into collectionItems (collectionID, itemID) values (2, 1);
   `);
   return fixture;
 }
@@ -336,6 +345,32 @@ describe("Note Preview fidelity against the real create and update paths", () =>
 
       expect(preview.diagnostics).toEqual([]);
       expect(note.body).toContain(quotes.join(""));
+      expect(preview.creationBody).toBe(note.body);
+    },
+  );
+
+  it.each(["reverse", "sort", "pop"])(
+    "shows the properties that an update writes when the managed block calls .%s() on a property's list",
+    async (call) => {
+      await using fixture = await twoAnnotations();
+      const source = listChangingSource(call);
+      const preview = await renderPreviewProfile(fixture.deps, {
+        source,
+        snapshot: fixture.snapshot,
+        mode: "update",
+      });
+      const note = splitNote(await realUpdate(fixture, source, STAMPED_NOTE));
+      const written = parse(note.block) as Record<string, unknown>;
+
+      expect(preview.diagnostics).toEqual([]);
+      expect(written.title).toEqual(["Thesis", "Methods"]);
+      expect(parse(preview.frontmatterBlock!)).toEqual(written);
+      expect(
+        Object.fromEntries(preview.fold.map(({ key, value }) => [key, value])),
+      ).toEqual(written);
+      expect(preview.properties.map(({ value }) => value)).toEqual([
+        written.title,
+      ]);
       expect(preview.creationBody).toBe(note.body);
     },
   );
