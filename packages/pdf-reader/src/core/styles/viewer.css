@@ -1,3 +1,7 @@
+.zpr-root [data-zpr-part="scroller"] {
+  overflow-anchor: none;
+}
+
 .zpr-root .pdfViewer .page {
   --page-border: calc(4px * var(--scale-factor)) solid transparent;
   --page-margin: 0 auto;

@@ -22,7 +22,7 @@ import type {
   SurfaceKind,
 } from "#/core/types.ts";
 import type { PageRegistry } from "#/core/viewer/pages.ts";
-import type { ReaderViewer, ViewArea } from "#/core/viewer/viewer.ts";
+import type { ReaderViewer } from "#/core/viewer/viewer.ts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -58,7 +58,7 @@ import {
   foundPassage,
   passageMarks,
 } from "#/core/subpath/passage.ts";
-import { Motion } from "#/core/viewer/motion.ts";
+import { ReadingPlace } from "#/core/viewer/place.ts";
 import { isPainted } from "#/core/viewer/viewer.ts";
 
 const SPREADS: Readonly<Record<ReaderState["spread"], number>> = {
@@ -110,11 +110,12 @@ interface NavigationOptions {
   readonly place: ReaderPlace | null;
   readonly lifetime: DocumentLifetime<ReaderPlace>;
   readonly hostMoved: () => void;
+  readonly moved: () => void;
 }
 
 export class Navigation {
   readonly #options: NavigationOptions;
-  readonly #motion: Motion;
+  readonly #place: ReadingPlace;
   #held: Held | null = null;
   #initialPending = false;
   readonly #latest = latestSlot();
@@ -124,14 +125,7 @@ export class Navigation {
 
   constructor(options: NavigationOptions) {
     this.#options = options;
-    this.#motion = new Motion(options.scroller);
-    const { pdfViewer, linkService } = options.viewer;
-    const scrollPageIntoView = pdfViewer.scrollPageIntoView.bind(pdfViewer);
-    pdfViewer.scrollPageIntoView = (params) =>
-      this.#motion.run("navigate", () => scrollPageIntoView(params));
-    const executeNamedAction = linkService.executeNamedAction.bind(linkService);
-    linkService.executeNamedAction = (action) =>
-      this.#motion.run("navigate", () => executeNamedAction(action));
+    this.#place = new ReadingPlace(options);
     options.viewer.on<{ readonly pageNumber: number }>(
       "pagechanging",
       (event) => this.#pageChanged(event.pageNumber - 1),
@@ -172,7 +166,7 @@ export class Navigation {
     if (spread || left)
       atoms.update((state) => intended(state, { spread, zoom: left?.zoom }));
     this.#held = held;
-    this.#motion.run("restore", () => {
+    this.#place.scroll("restore", () => {
       viewer.pdfViewer.spreadMode = SPREADS[atoms.state.get().spread];
       this.#applyZoom(atoms.state.get().zoom);
     });
@@ -200,17 +194,11 @@ export class Navigation {
     return this.#options.lifetime.inRange(pageIndex) ? pageIndex : 0;
   }
 
-  keptPage(held: Held, kept: ReaderPlace | null): number | null {
-    const { first, stored } = this.#start(held, kept);
-    return !first && stored && this.#options.lifetime.inRange(stored.pageIndex)
-      ? stored.pageIndex
-      : null;
-  }
-
   closing(): void {
     this.#held = null;
     this.#initialPending = false;
     this.#latest.release();
+    this.#place.clear();
     this.leavePassage();
   }
 
@@ -307,7 +295,7 @@ export class Navigation {
   }): void {
     if (!this.#held) return;
     const { spread, zoom } = view;
-    this.#motion.run("user", () => {
+    this.#place.hold("user", () => {
       if (spread !== undefined) {
         this.#options.viewer.pdfViewer.spreadMode = SPREADS[spread];
       }
@@ -316,15 +304,14 @@ export class Navigation {
   }
 
   resized(): void {
-    const { atoms, viewer, scroller } = this.#options;
-    if (!this.#held || scroller.clientHeight === 0) return;
+    if (!this.#held) return;
+    const { atoms, viewer } = this.#options;
     const { zoom } = atoms.state.get();
-    this.#motion.run("restore", () => {
-      this.#returnToPlace();
+    this.#place.holdAfterResize(() => {
       if (typeof zoom !== "number") this.#applyZoom(zoom);
-      // pdf.js draws nothing for a scale that stays the same, also when more pages came into view.
-      viewer.pdfViewer.update();
     });
+    // pdf.js draws nothing for a scale that stays the same, also when more pages came into view.
+    viewer.pdfViewer.update();
   }
 
   scale(): number {
@@ -340,7 +327,7 @@ export class Navigation {
   }): void {
     const { viewer, scroller } = this.#options;
     const { pdfViewer } = viewer;
-    this.#motion.run("user", () => {
+    this.#place.scroll("user", () => {
       const box = scroller.getBoundingClientRect();
       const [top, left] = pdfViewer.containerTopLeft as [number, number];
       viewer.refreshLocation();
@@ -358,7 +345,7 @@ export class Navigation {
   }
 
   pan(dx: number, dy: number): void {
-    this.#motion.run("user", () =>
+    this.#place.scroll("user", () =>
       this.#options.viewer.pdfViewer.panBy(dx, dy),
     );
   }
@@ -367,25 +354,22 @@ export class Navigation {
     const { pdfViewer } = this.#options.viewer;
     return (
       this.#held !== null &&
-      this.#motion.run("user", () =>
+      this.#place.turn("user", () =>
         direction === "next" ? pdfViewer.nextPage() : pdfViewer.previousPage(),
       )
     );
   }
 
   kept(): ReaderPlace | null {
-    if (!this.#held) return null;
-    const { viewer, atoms } = this.#options;
-    viewer.refreshLocation();
-    const location: ViewArea["location"] | null | undefined =
-      viewer.pdfViewer._location;
-    if (!location) return null;
-    return {
-      pageIndex: location.pageNumber - 1,
-      left: location.left,
-      top: location.top,
-      zoom: atoms.state.get().zoom,
-    };
+    this.takeScroll();
+    const point = this.#held && this.#place.point();
+    if (!point) return null;
+    const { pageIndex, left, top } = point;
+    return { pageIndex, left, top, zoom: this.#options.atoms.state.get().zoom };
+  }
+
+  takeScroll(): void {
+    if (this.#held) this.#place.takeScroll();
   }
 
   #start(held: Held, kept: ReaderPlace | null) {
@@ -401,23 +385,8 @@ export class Navigation {
     return { saved, left, stored, first };
   }
 
-  /** Obsidian takes an embed far from the view out of its note. The embed comes back with the offset 0 and no scroll event, so pdf.js still has the place. */
-  #returnToPlace(): void {
-    const { viewer, scroller } = this.#options;
-    const location: ViewArea["location"] | null | undefined =
-      viewer.pdfViewer._location;
-    if (!location || scroller.scrollTop !== 0 || scroller.scrollLeft !== 0)
-      return;
-    viewer.scrollTo(
-      location.pageNumber - 1,
-      [null, { name: "XYZ" }, location.left, location.top, null],
-      { allowNegativeOffset: true },
-    );
-  }
-
   #applyZoom(zoom: ReaderZoom): void {
     const { viewer, scroller } = this.#options;
-    viewer.refreshLocation();
     if (typeof zoom === "number") {
       viewer.pdfViewer.currentScale = clampZoom(zoom);
     } else if (scroller.clientWidth > 0) {
@@ -429,7 +398,7 @@ export class Navigation {
     const { atoms, emitter, lifetime } = this.#options;
     const state = atoms.state.get();
     if (state.pageIndex === pageIndex) return;
-    const cause = this.#motion.cause();
+    const cause = this.#place.cause();
     atoms.update((current) =>
       turned(current, pageIndex, lifetime.current?.labels ?? null),
     );
@@ -495,7 +464,7 @@ export class Navigation {
       readonly stored: Spot | null;
     },
   ): Effect.Effect<void> {
-    const { viewer, lifetime } = this.#options;
+    const { lifetime } = this.#options;
     const { queued, mount, stored } = initial;
     return Effect.gen({ self: this }, function* () {
       if (queued) {
@@ -504,20 +473,12 @@ export class Navigation {
         yield* this.#run(held, this.#applySubpath(held, mount, "restore"));
       } else if (stored) {
         // A file that changed under the tab can end before the kept page: show its last page.
-        const inside = lifetime.inRange(stored.pageIndex);
-        this.#motion.run("restore", () =>
-          viewer.scrollTo(
-            inside ? stored.pageIndex : held.headless.proxy.numPages - 1,
-            [
-              null,
-              { name: "XYZ" },
-              inside ? stored.left : null,
-              inside ? stored.top : null,
-              null,
-            ],
-            { allowNegativeOffset: true },
-          ),
-        );
+        if (!lifetime.inRange(stored.pageIndex))
+          this.#place.jump("restore", held.headless.proxy.numPages - 1, [
+            null,
+            { name: "XYZ" },
+          ]);
+        else this.#place.restore(stored);
       }
       for (
         let next = lifetime.takeQueued();
@@ -561,7 +522,7 @@ export class Navigation {
     cause: PageChangeCause,
   ): Effect.Effect<NavigateOutcome> {
     return Effect.suspend((): Effect.Effect<NavigateOutcome> => {
-      const { viewer, lifetime } = this.#options;
+      const { lifetime } = this.#options;
       if ("dest" in target) {
         return this.#applyDestination(held, target.dest, cause);
       }
@@ -569,15 +530,13 @@ export class Navigation {
         return Effect.succeed("out-of-range");
       }
       this.#abandonPassageSearch();
-      this.#motion.run(cause, () =>
-        viewer.scrollTo(target.pageIndex, [
-          null,
-          { name: "XYZ" },
-          null,
-          target.top ?? null,
-          null,
-        ]),
-      );
+      this.#place.jump(cause, target.pageIndex, [
+        null,
+        { name: "XYZ" },
+        null,
+        target.top ?? null,
+        null,
+      ]);
       return Effect.succeed("shown");
     });
   }
@@ -598,16 +557,14 @@ export class Navigation {
       } else if (destination && subpath.page !== null) {
         if (!lifetime.inRange(subpath.page - 1)) return "out-of-range";
         this.leavePassage();
-        this.#motion.run(cause, () =>
-          viewer.scrollTo(subpath.page! - 1, destination),
-        );
+        this.#place.jump(cause, subpath.page - 1, destination);
         if (target) this.#setHighlight(held, target, cause);
       } else if (subpath.dest !== null) {
         outcome = yield* this.#applyDestination(held, subpath.dest, cause);
       } else {
         const hash = viewerHash(subpath);
         if (hash) {
-          this.#motion.run(cause, () => viewer.linkService.setHash(hash));
+          this.#place.letJump(cause, () => viewer.linkService.setHash(hash));
         }
       }
       return outcome;
@@ -619,16 +576,14 @@ export class Navigation {
     dest: string | readonly unknown[],
     cause: PageChangeCause,
   ): Effect.Effect<NavigateOutcome> {
-    const { viewer, lifetime } = this.#options;
+    const { lifetime } = this.#options;
     return Effect.gen({ self: this }, function* () {
       const resolved = yield* this.#destination(held, dest);
       if (!resolved || !lifetime.inRange(resolved.pageIndex)) {
         return "unknown-destination";
       }
       this.#abandonPassageSearch();
-      this.#motion.run(cause, () =>
-        viewer.scrollTo(resolved.pageIndex, resolved.explicit),
-      );
+      this.#place.jump(cause, resolved.pageIndex, resolved.explicit);
       return "shown";
     });
   }
@@ -643,13 +598,11 @@ export class Navigation {
     anchor: DurableAnchor<PdfLocator>,
     cause: PageChangeCause,
   ): void {
-    const { atoms, host, lifetime, shell, viewer } = this.#options;
+    const { atoms, host, lifetime, shell } = this.#options;
     const { pageIndex, endPageIndex = pageIndex } = anchor.hint;
     // The open file can have fewer pages than the file of the link.
     const last = held.headless.proxy.numPages - 1;
-    this.#motion.run(cause, () =>
-      viewer.scrollTo(Math.min(pageIndex, last), PAGE_TOP),
-    );
+    this.#place.jump(cause, Math.min(pageIndex, last), PAGE_TOP);
     for (const hinted of new Set([pageIndex, endPageIndex]))
       if (lifetime.inRange(hinted)) held.chars.load(hinted).catch(() => {});
     const landing: Landing = { held, cause, found: null, flow: null };
@@ -729,7 +682,7 @@ export class Navigation {
     { held, found }: Landing,
     cause: PageChangeCause,
   ): Effect.Effect<void> {
-    const { atoms, pages, viewer } = this.#options;
+    const { atoms, pages } = this.#options;
     return Effect.gen({ self: this }, function* () {
       if (!found) return;
       const place = found.places[found.current];
@@ -747,7 +700,7 @@ export class Navigation {
       const [{ pageIndex }] = place;
       const view = pages.view(pageIndex);
       if (!view || !isPainted(view))
-        this.#motion.run(cause, () => viewer.scrollTo(pageIndex, PAGE_TOP));
+        this.#place.jump(cause, pageIndex, PAGE_TOP);
       const marks = passageMarks(place, (page) => held.chars.get(page) ?? []);
       this.#setHighlight(held, { kind: "passage", pageIndex, marks }, cause);
     });
@@ -839,7 +792,7 @@ export class Navigation {
     if (painted?.first) {
       const { first, last } = painted;
       const page = pages.view(pageIndex)?.div;
-      this.#motion.run(highlight.cause, () => {
+      this.#place.scroll(highlight.cause, () => {
         if (page && last) revealPassage(scroller, { first, last, page });
         else revealIn(scroller, first);
       });

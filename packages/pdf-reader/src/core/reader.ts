@@ -22,7 +22,6 @@ import type {
   PageView,
   ReaderViewer,
   ScaleEvent,
-  ViewArea,
 } from "#/core/viewer/viewer.ts";
 import * as Effect from "effect/Effect";
 
@@ -219,7 +218,6 @@ class Reader<H> {
           this.#applyTheme();
         },
         firstPage: (held, kept) => this.#navigation.firstPage(held, kept),
-        keptPage: (held, kept) => this.#navigation.keptPage(held, kept),
         show: (held, kept) => this.#show(held, kept),
         resumed: () => this.#find.resume(),
         closing: () => this.#closing(),
@@ -243,6 +241,7 @@ class Reader<H> {
         this.#find.dropLinked();
         this.#shell.send({ type: "host-moved" });
       },
+      moved: () => this.#keep(),
     });
     this.#bindInput();
     this.#selection = this.#host.ownTextSelection ? this.#ownSelection() : null;
@@ -330,7 +329,6 @@ class Reader<H> {
         scaled(state, event.scale, zoomOf(event.presetValue, event.scale)),
       );
     });
-    viewer.on<ViewArea>("updateviewarea", (event) => this.#keep(event));
     viewer.on<PageEvent>("annotationlayerrendered", (event) => {
       const view = pages.view(event.pageNumber - 1);
       if (view) showIcons(view.div, (key, vars) => this.#host.t(key, vars));
@@ -857,40 +855,18 @@ class Reader<H> {
     this.#lifetime.reload(this.#navigation.kept());
   }
 
-  #keep({ location }: ViewArea): void {
+  #keep(): void {
     const held = this.#lifetime.current;
-    if (!held || !this.#navigation.shown || this.#options.kind !== "view")
-      return;
+    const place = this.#navigation.kept();
+    if (!held || !place || this.#options.kind !== "view") return;
+    const { pageIndex, left, top } = place;
     writePosition(this.#host, {
       fingerprint: held.lease.document.fingerprint,
-      pageIndex: location.pageNumber - 1,
-      left: location.left,
-      top: location.top,
+      pageIndex,
+      left,
+      top,
       spread: this.#atoms.state.get().spread,
     });
-  }
-
-  #location(): ViewArea["location"] | undefined {
-    return this.#viewer.pdfViewer._location as ViewArea["location"] | undefined;
-  }
-
-  #keepNow(): void {
-    const location = this.#location();
-    if (location) this.#keep({ location });
-  }
-
-  #keepLatest(): void {
-    const last = this.#location();
-    this.#viewer.refreshLocation();
-    const location = this.#location();
-    if (
-      location &&
-      (location.pageNumber !== last?.pageNumber ||
-        location.left !== last.left ||
-        location.top !== last.top)
-    ) {
-      this.#keep({ location });
-    }
   }
 
   #rendered(page: ReaderPage): void {
@@ -936,8 +912,7 @@ class Reader<H> {
       writeSidebar(host, after.sidebar);
     }
     if (before.themed !== after.themed) this.#themeChanged();
-    if (before.spread !== after.spread && this.#navigation.shown)
-      this.#keepNow();
+    if (before.spread !== after.spread && this.#navigation.shown) this.#keep();
   }
 
   #applyTheme(): boolean {
@@ -1025,7 +1000,7 @@ class Reader<H> {
 
   #dispose(): void {
     if (this.#disposed) return;
-    this.#keepLatest();
+    this.#navigation.takeScroll();
     this.#extensions[Symbol.dispose]();
     this.#ownFence.end();
     this.#contributions[Symbol.dispose]();
