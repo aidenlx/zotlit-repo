@@ -1241,7 +1241,7 @@ esac
     const held = await start(run("--", "touch", join(flags, "gone")), env);
     expect(await held.code()).toBe(0);
     expect(held.output()).toContain(
-      "Device Slot: the page answered at the start of the hold and does not answer now",
+      "Device Slot: the page showed a vault at the start of the hold and shows none now",
     );
     expect(held.output()).toContain(
       "Device Slot: Obsidian answers again after a new start.",
@@ -1395,11 +1395,29 @@ esac
       secretStorage: Object.create(keychain) as typeof keychain,
     });
     const performance = { timeOrigin: 1 };
+    let onStartPage = false;
+    const load = (finishes = true) => {
+      performance.timeOrigin += 5000;
+      const id = stored["mobile-selected-vault"] ?? "Home";
+      const startup = JSON.parse(stored[`${id}-last-startup`] ?? "{}") as {
+        isOpening?: boolean;
+      };
+      onStartPage = startup.isOpening === true;
+      page.app = onStartPage || !finishes ? undefined : appOf(id);
+      if (!finishes)
+        stored[`${id}-last-startup`] = JSON.stringify({ isOpening: true });
+    };
     const page: Record<string, unknown> = createContext({
       FS,
       app: appOf("Home"),
       Capacitor: { Plugins: { Preferences: { set: () => undefined } } },
-      document: { visibilityState: "visible" },
+      document: {
+        visibilityState: "visible",
+        querySelector: (css: string) =>
+          onStartPage && css.startsWith(".mobile-onboarding-vault-hint")
+            ? {}
+            : null,
+      },
       performance,
       indexedDB: {
         databases: () => [...databases].map((name) => ({ name })),
@@ -1419,10 +1437,7 @@ esac
         },
       },
       location: {
-        reload: () => {
-          performance.timeOrigin += 5000;
-          page.app = appOf(stored["mobile-selected-vault"] ?? "Home");
-        },
+        reload: () => load(),
       },
       setTimeout: (step: () => void) => {
         step();
@@ -1439,6 +1454,12 @@ esac
       databases,
       laidOut,
       changed,
+      load,
+      finishOpening: () => {
+        const id = stored["mobile-selected-vault"] ?? "Home";
+        stored[`${id}-last-startup`] = "{}";
+        page.app = appOf(id);
+      },
       answer: async (expression: string): Promise<unknown> => {
         try {
           return await runInContext(expression, page);
@@ -1451,6 +1472,47 @@ esac
 
   const script = (name: string, ...args: string[]) =>
     `node ${join(MOBILE, name)} ${args.join(" ")}`;
+
+  it("opens the vault again when Obsidian stops at its start page because the vault did not finish opening", async () => {
+    const page = obsidianMobile({ Home: {} });
+    page.stored["mobile-selected-vault"] = "Home";
+    page.load(false);
+    page.load();
+    const { env } = await macWithEmulator({
+      pagePort: await answeringPage(page.answer),
+    });
+    const held = await start(run("--", "true"), env);
+    expect(await held.code()).toBe(0);
+    expect(held.output()).toContain(
+      "Obsidian shows its start page, because the vault Home did not finish opening",
+    );
+    expect(held.output()).not.toContain("gave no value");
+    expect(JSON.parse(page.stored["Home-last-startup"]!)).toEqual({
+      isOpening: false,
+    });
+  });
+
+  it("waits for a vault that still opens at the end of a hold, and does not end Obsidian", async () => {
+    const page = obsidianMobile({ Home: {} });
+    const flags = await tempDir();
+    const reloading = join(flags, "reloading");
+    let pings = 0;
+    const { env } = await macWithEmulator({
+      cases: `*force-stop*) touch ${flags}/ended ;;`,
+      pagePort: await answeringPage((expression) => {
+        if (existsSync(reloading)) {
+          pings += 1;
+          if (pings === 1) page.load(false);
+          if (pings === 3) page.finishOpening();
+        }
+        return page.answer(expression);
+      }),
+    });
+    const held = await start(run("--", "touch", reloading), env);
+    expect(await held.code()).toBe(0);
+    expect(existsSync(join(flags, "ended"))).toBe(false);
+    expect(held.output()).not.toContain("NOT REPAIRED");
+  });
 
   it("refuses to delete the secrets that listSecrets gives, and lets a test delete its own", async () => {
     const page = obsidianMobile({ Home: {} });

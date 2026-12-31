@@ -182,7 +182,7 @@ async def find(rsd, job, shot, finger):
             found.reverse()
         names = [name for name, _ in found]
         if not names:
-            raise RuntimeError("the screen has no element that iOS can read: unlock the phone and bring Obsidian to the front. After a change of the native interface, run relaunch.mjs")
+            raise RuntimeError("the screen has no element that iOS can read. After a change of the native interface, run relaunch.mjs")
         matches = [identifier for name, identifier in found if name == job.get("name")]
         answer = {"elements": [{"name": name} for name in names], "matches": len(matches), "cut": cut, "touched": False}
         if job["do"] == "list" or len(matches) < abs(nth or 1) or (nth is None and len(matches) > 1):
@@ -258,7 +258,7 @@ class Phone:
         except LookupError as error:
             answer = ios_page.EXIT_NO_ANSWER, str(error)
         except TimeoutError:
-            answer = ios_page.EXIT_NO_ANSWER, "NO ANSWER: the inspector did not reply; the page was replaced, the phone is locked, or Obsidian is in the background"
+            answer = ios_page.EXIT_NO_ANSWER, f"NO ANSWER: the inspector did not reply in {limit:.0f} s"
         except BaseException:
             await self.leave_page()
             raise

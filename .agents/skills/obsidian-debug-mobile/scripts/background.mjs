@@ -29,7 +29,7 @@ const seconds = Number(values.seconds);
 if (!(seconds >= 0)) fail("--seconds takes a number of seconds", EXIT_USAGE);
 const device = await heldDevice();
 const before = await ping(device);
-if (before.visibility !== "visible") throw new Error("Obsidian is not in front (visibility " + before.visibility + "): unlock the phone and bring Obsidian forward");
+if (before.visibility !== "visible") throw new Error("Obsidian is not in front (visibility " + before.visibility + "). relaunch.mjs starts it in front");
 const pid = await appPid(device);
 if (device.platform === "android") await adb(device, ["shell", "input keyevent KEYCODE_HOME"]);
 else await bringForwardOnIos(device, "com.apple.Preferences");
