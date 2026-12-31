@@ -164,7 +164,7 @@ async function layers(engine: PdfEngine): Promise<ViewerReport["layers"]> {
   await within("navigation ready", reader.whenReady());
   const page = (await within("page 1", reader.whenRendered(0)))!;
   await within("settled", reader.settled());
-  const above = page.layer("probe");
+  const above = page.layer("probe/probe");
   const below = page.layer("under", { order: "below-text" });
   reader.set({ zoom: 2 });
   await within("page 1 after zoom", reader.whenRendered(0));
@@ -178,7 +178,8 @@ async function layers(engine: PdfEngine): Promise<ViewerReport["layers"]> {
   return {
     draws,
     renders,
-    sameAbove: page.layer("probe") === above && above.parentNode === page.div,
+    sameAbove:
+      page.layer("probe/probe") === above && above.parentNode === page.div,
     sameBelow:
       page.layer("under", { order: "below-text" }) === below &&
       below.parentNode === page.div,

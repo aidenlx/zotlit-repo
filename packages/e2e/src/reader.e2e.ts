@@ -3485,7 +3485,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             reader
               .pageAt(1)
               ?.div.querySelector<HTMLElement>(
-                `[data-zpr-layer="${layerId}"]`,
+                `[data-zpr-layer="${layerId}/${layerId}"]`,
               ) ?? null;
           const early = await openAtPage2();
           await app.plugins.loadManifests();
@@ -3579,7 +3579,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               `[data-zpr-extension="${layerId}"]`,
             ).length,
             layers: reader.root.querySelectorAll(
-              `[data-zpr-layer="${layerId}"]`,
+              `[data-zpr-layer="${layerId}/${layerId}"]`,
             ).length,
           });
           const still = <T>(value: T) => ({
@@ -3703,7 +3703,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
                 `[data-zpr-extension="${layerId}"]`,
               ).length,
               layers: reader.root.querySelectorAll(
-                `[data-zpr-layer="${layerId}"]`,
+                `[data-zpr-layer="${layerId}/${layerId}"]`,
               ).length,
               status: reader.state.get().status,
               text: reader.renderedPages().length > 0,
@@ -3838,8 +3838,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               (reader.pageAt(1)?.textLayer?.querySelectorAll("span").length ??
                 0) > 0,
             probeLayer:
-              reader.root.querySelector(`[data-zpr-layer="${layerId}"]`) !==
-              null,
+              reader.root.querySelector(
+                `[data-zpr-layer="${layerId}/${layerId}"]`,
+              ) !== null,
             attached: probe.attached.length,
           };
         },

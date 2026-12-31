@@ -1,7 +1,9 @@
 import type {
   ContentNode,
+  Contribution,
   DrawnContent,
   DrawnMount,
+  SidebarTab,
 } from "#/core/extensions/contribution.ts";
 import type { PdfEngine, PdfReader } from "#/core/index.ts";
 import type { Mounted } from "#test/reader.ts";
@@ -39,7 +41,8 @@ export interface ContributionsReport {
     readonly log: readonly string[];
     readonly left: number;
   };
-  readonly disposedByItsMount: readonly string[];
+  readonly endedInItsMount: Readonly<Record<EndInMount, readonly string[]>>;
+  readonly failedInItsAttach: readonly string[];
   readonly frame: {
     readonly log: readonly string[];
     readonly listeners: number;
@@ -50,6 +53,13 @@ export interface ContributionsReport {
 
 type How = "throws" | "rejects";
 
+type EndInMount =
+  | "dispose"
+  | "replace"
+  | "disconnect"
+  | "failure"
+  | "window move";
+
 type SaveCase =
   | "message"
   | "closed"
@@ -59,6 +69,7 @@ type SaveCase =
   | "ended"
   | "failed"
   | "ownDispose"
+  | "ownReplace"
   | "rejects"
   | "neverSettles";
 
@@ -167,7 +178,9 @@ function content(engine: PdfEngine): ContributionsReport["content"] {
   reader.windowMigrated();
   const moved = log.splice(0);
   const inNewWindow = nodesOf(reader, "notes").map(
-    ({ ownerDocument }) => ownerDocument === other.document,
+    (node) =>
+      node.ownerDocument === other.document &&
+      node instanceof other.document.defaultView!.HTMLElement,
   );
   own[Symbol.dispose]();
   return {
@@ -202,23 +215,93 @@ function disposedByItsBlur(
   return { log, left: nodesOf(reader, "notes").length };
 }
 
-function disposedByItsMount(engine: PdfEngine): readonly string[] {
+async function endedInItsMount(
+  engine: PdfEngine,
+): Promise<ContributionsReport["endedInItsMount"]> {
+  const trial = async (
+    end: (trial: {
+      readonly mounted: Mounted;
+      readonly own: PdfReader;
+      readonly tab: Contribution<SidebarTab>;
+      readonly disconnect: () => void;
+    }) => void,
+  ): Promise<readonly string[]> => {
+    using mounted = mountFixture(engine, {
+      source: fixtureSource("pdf-reader/navigation.pdf"),
+    });
+    const { reader, extensions } = mounted;
+    const log: string[] = [];
+    const readers: PdfReader[] = [];
+    const extension = {
+      id: "notes",
+      attach: ({ reader: own }: { readonly reader: PdfReader }) =>
+        void readers.push(own),
+    };
+    extensions.add(extension, { host: null, subpath: null });
+    const own = readers[0]!;
+    let mounts = 0;
+    const tab = own.contribute(
+      "sidebar-tab",
+      tabWith({
+        mount: () => {
+          const name = ++mounts;
+          if (name === 1)
+            end({
+              mounted,
+              own,
+              tab,
+              disconnect: () => extensions.remove(extension),
+            });
+          return {
+            save: () => void log.push(`save ${name}`),
+            unmount: () => void log.push(`unmount ${name}`),
+          };
+        },
+      }),
+    );
+    await show(reader, shownTab(reader))?.saveAndUnmount();
+    return [...log, `${nodesOf(reader, "notes").length} left`];
+  };
+  const other = fieldNode("other", []);
+  return {
+    dispose: await trial(({ tab }) => tab[Symbol.dispose]()),
+    replace: await trial(({ tab }) => tab.replace(tabWith(other))),
+    disconnect: await trial(({ disconnect }) => disconnect()),
+    failure: await trial(({ mounted: { reader }, own }) => {
+      const fails = () => {
+        throw new Error("fails");
+      };
+      own.contribute("commands", oneOfEach(fails, other).commands);
+      reader.contributed.get().commands[0]!.value[0]!.run(reader.root);
+    }),
+    "window move": await trial(({ mounted }) =>
+      mounted.reader.windowMigrated(),
+    ),
+  };
+}
+
+function failedInItsAttach(engine: PdfEngine): readonly string[] {
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/navigation.pdf"),
   });
-  const { reader } = mounted;
+  const { extensions, host } = mounted;
   const log: string[] = [];
-  const own = extend(mounted, "notes").contribute(
-    "sidebar-tab",
-    tabWith({
-      mount: () => {
-        own[Symbol.dispose]();
-        return { save: null, unmount: () => log.push("unmount") };
+  extensions.add(
+    {
+      id: "notes",
+      attach: ({ reader }) => {
+        const { card } = oneOfEach(() => {}, fieldNode("card", []));
+        const closed = () => {
+          throw new Error("fails");
+        };
+        reader.contribute("card", { ...card, closed });
+        reader.contribute("card", card);
+        return { [Symbol.dispose]: () => void log.push("dispose") };
       },
-    }),
+    },
+    { host: null, subpath: null },
   );
-  show(reader, shownTab(reader));
-  return [...log, `${nodesOf(reader, "notes").length} left`];
+  return [...host.reports.map(({ phase }) => phase), ...log];
 }
 
 async function frameOf(
@@ -370,6 +453,9 @@ async function saves(engine: PdfEngine): Promise<ContributionsReport["saves"]> {
       log.push("failed");
     }),
     ownDispose: await trial(({ card }) => card[Symbol.dispose]()),
+    ownReplace: await trial(({ card }) =>
+      card.replace(oneOfEach(() => {}, fieldNode("other", [])).card),
+    ),
     rejects: await trial(async (open, save) => {
       open.own.contribute("sidebar-tab", tabWith(fieldNode("list", open.log)));
       open.close();
@@ -411,7 +497,7 @@ async function failure(engine: PdfEngine, how: How): Promise<Failure> {
           }),
         }),
       );
-      for (const page of own.renderedPages()) page.layer(`${id}-marks`);
+      for (const page of own.renderedPages()) page.layer("marks");
       const button = document.createElement("button");
       button.dataset.of = id;
       own.slot("toolbar-end").append(button);
@@ -441,7 +527,7 @@ async function failure(engine: PdfEngine, how: How): Promise<Failure> {
     reader.root.querySelectorAll(selector).length;
   const added = (id: string): Added => ({
     contributions: countsOf(reader, id),
-    layers: count(`[data-zpr-layer="${id}-marks"]`),
+    layers: count(`[data-zpr-layer="${id}/marks"]`),
     buttons: count(`button[data-of="${id}"]`),
     nodes: count(`div[data-zpr-extension="${id}"]:not([data-zpr-slot] *)`),
   });
@@ -474,7 +560,8 @@ export async function run(): Promise<ContributionsReport> {
   return {
     content: content(engine),
     disposedByItsBlur: disposedByItsBlur(engine),
-    disposedByItsMount: disposedByItsMount(engine),
+    endedInItsMount: await endedInItsMount(engine),
+    failedInItsAttach: failedInItsAttach(engine),
     frame: await frameOf(engine),
     saves: await saves(engine),
     failures: {

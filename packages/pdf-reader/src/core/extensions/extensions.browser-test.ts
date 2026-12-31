@@ -174,8 +174,8 @@ function nodes(reader: PdfReader): Nodes {
     reader.root.querySelectorAll(selector).length;
   return {
     slot: count('[data-zpr-slot="toolbar-end"] [data-probe="late-button"]'),
-    drawn: count('[data-zpr-layer="late"]'),
-    marks: count('[data-zpr-layer="late-marks"]'),
+    drawn: count('[data-zpr-layer="late/late"]'),
+    marks: count('[data-zpr-layer="late/late-marks"]'),
   };
 }
 

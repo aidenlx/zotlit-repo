@@ -361,6 +361,51 @@ describe("a callback of an extension", () => {
   );
 });
 
+describe("an action that rejects", () => {
+  function running() {
+    const reader = openReader();
+    const { contribute } = reader.extension("a");
+    contribute("sidebar-tab", each()["sidebar-tab"]);
+    const { promise, reject } = Promise.withResolvers<void>();
+    const commands = each(() => promise).commands;
+    const own = contribute("commands", commands);
+    valuesBy(reader.contributed.get(), "a")("commands")[0]!.run(FROM);
+    return {
+      reader,
+      commands,
+      own,
+      fail: async () => {
+        reject(new Error("fails"));
+        await expect(promise).rejects.toThrow("fails");
+        return {
+          reports: reader.reports.length,
+          tabs: reader.contributed.get()["sidebar-tab"].length,
+        };
+      },
+    };
+  }
+
+  it("removes its extension while the call is current", async () => {
+    expect(await running().fail()).toEqual({ reports: 1, tabs: 0 });
+  });
+
+  type Running = ReturnType<typeof running>;
+  const changes: Record<string, (action: Running) => void | Promise<void>> = {
+    "a replace": ({ own, commands }) => own.replace(commands),
+    "a dispose": ({ own }) => own[Symbol.dispose](),
+    "a change of the document": ({ reader }) => reader.changeDocument(),
+  };
+
+  it.each(Object.entries(changes))(
+    "is dropped after %s",
+    async (_what, change) => {
+      const action = running();
+      await change(action);
+      expect(await action.fail()).toEqual({ reports: 0, tabs: 1 });
+    },
+  );
+});
+
 it("runs the action that stands in place of the colors", () => {
   const reader = openReader();
   const ran: string[] = [];
@@ -561,7 +606,15 @@ it.skipIf(!testElectron)(
       log: ["mount field", "unmount field in the page"],
       left: 0,
     });
-    expect(report.disposedByItsMount).toEqual(["unmount", "0 left"]);
+    const once = ["save 1", "unmount 1"];
+    expect(report.endedInItsMount).toEqual({
+      dispose: [...once, "0 left"],
+      replace: [...once, "0 left"],
+      disconnect: [...once, "0 left"],
+      failure: [...once, "0 left"],
+      "window move": [...once, "save 2", "unmount 2", "0 left"],
+    });
+    expect(report.failedInItsAttach).toEqual(["card:closed", "dispose"]);
     expect(report.frame).toEqual({
       log: ["wide true", "narrow true", "narrow false"],
       listeners: 0,
@@ -576,7 +629,8 @@ it.skipIf(!testElectron)(
       laterCard: [...waits, "closed", "no field, Later"],
       ended: ["save river", "unmount", "ended", "no field, no card"],
       failed: ["save river", "unmount", "failed", "no field, no card"],
-      ownDispose: ["unmount", "no field, no card"],
+      ownDispose: ["save river", "unmount", "no field, no card"],
+      ownReplace: ["save river", "unmount", "no field, Mark"],
       rejects: [
         "save river",
         "unmount",

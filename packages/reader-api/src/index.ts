@@ -339,6 +339,7 @@ export interface ReaderPage {
   readonly viewport: PageViewport;
   readonly textLayer: HTMLElement | null;
   readonly rendered: boolean;
+  /** The layer belongs to one extension: another one can use the same `id`. */
   layer(
     id: string,
     options?: { readonly order?: "above-text" | "below-text" },
@@ -440,11 +441,11 @@ export interface MountedContent {
   unmount(): void;
   /**
    * Saves the words that the user typed and did not save. Null for a node with
-   * nothing to type in. The reader calls it before it closes or moves the node,
-   * waits for one second at most, then unmounts, also while the save still runs.
-   * When the reader itself closes, or the extension fails or disconnects, the save
-   * starts and the node goes at once. The reader does not call it for a node that
-   * the extension replaces or takes back: save first.
+   * nothing to type in. The reader calls it once before each unmount. Before it
+   * closes or moves the node, it waits for the save for one second at most, and a
+   * slower save goes on after the unmount. When the reader itself closes, or the
+   * extension replaces the node, takes it back, fails or disconnects, the save
+   * starts and the unmount comes at once.
    */
   readonly save: (() => void | Promise<void>) | null;
 }

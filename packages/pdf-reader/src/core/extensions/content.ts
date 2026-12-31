@@ -63,11 +63,11 @@ export class DrawnNode implements DrawnContent {
     return this.#saveThenMove();
   }
 
-  end({ save }: { readonly save: boolean }): void {
+  end(): void {
     this.#ended = true;
     const mount = this.#mount;
     if (!mount) return;
-    if (save) void this.#save(mount);
+    void this.#save(mount);
     this.#moveToWanted(mount);
   }
 
@@ -86,10 +86,10 @@ export class DrawnNode implements DrawnContent {
 
   #save(mount: Mount): Promise<void> | undefined {
     const { content, saved } = mount;
-    if (saved) return undefined;
+    if (!content || saved) return undefined;
     mount.saved = true;
     const answer = this.#fence.run(`${this.#name}:save`, () =>
-      content?.save?.(),
+      content.save?.(),
     );
     return Predicate.isPromiseLike(answer)
       ? settledWithin(answer, SAVE_LIMIT)
@@ -117,8 +117,10 @@ export class DrawnNode implements DrawnContent {
       this.#node.mount(container, this.#frame(mount)),
     );
     if (!content) return;
-    if (this.#mount === mount) mount.content = content;
-    else this.#unmount(content);
+    mount.content = content;
+    if (this.#mount === mount) return;
+    void this.#save(mount);
+    this.#unmount(content);
   }
 
   #frame(mount: Mount): ContentFrame {

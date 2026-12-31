@@ -79,6 +79,7 @@ export class ExtensionHost<H> {
       });
       if (instance) entry.instance = instance;
     });
+    if (!entry.fence.live) this.#disposeInstance(entry);
   }
 
   remove(extension: ReaderExtension<H>): void {
@@ -138,8 +139,9 @@ export class ExtensionHost<H> {
         value: (id: string, options?: Parameters<ReaderPage["layer"]>[1]) => {
           if (!entry.fence.live)
             return page.div.ownerDocument.createElement("div");
-          entry.layers.add(id);
-          return page.layer(id, options);
+          const own = `${entry.extension.id}/${id}`;
+          entry.layers.add(own);
+          return page.layer(own, options);
         },
       },
     }) as ReaderPage;
@@ -241,15 +243,20 @@ export class ExtensionHost<H> {
   }
 
   #retire(entry: Entry<H>): void {
-    const { fence, instance } = entry;
+    const { fence } = entry;
     if (!fence.live) return;
     fence.end();
     this.#options.contributions.release(fence);
     for (const off of entry.offs) off();
     entry.offs.clear();
-    entry.instance = null;
-    if (instance) fence.run("dispose", () => instance[Symbol.dispose]());
+    this.#disposeInstance(entry);
     for (const layer of entry.layers) this.#options.dropLayer(layer);
     for (const slot of entry.slots.values()) slot.remove();
+  }
+
+  #disposeInstance(entry: Entry<H>): void {
+    const { fence, instance } = entry;
+    entry.instance = null;
+    if (instance) fence.run("dispose", () => instance[Symbol.dispose]());
   }
 }

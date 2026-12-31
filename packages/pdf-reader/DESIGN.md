@@ -93,8 +93,10 @@ reads them from `contributedAtom`. These lifecycle rules apply to both:
    it removes the container. `frame` tells the form of the reader and whether
    the user can see the node, as values to follow.
 2. A contribution returns a handle that replaces its whole value and takes it
-   back. An answer that comes after the end of the contribution or after a
-   change of document is dropped, and rows of a search also after a replace.
+   back. A replace, the end of the contribution and a change of document
+   supersede the calls that still run: their answers and their rejections are
+   dropped. Two calls outlive a replace: `mark`, whose mark the next color goes
+   to, and `save`, which nothing supersedes.
 3. While a content node holds the focus, the shell neither moves nor remounts
    it. A change of form waits until the user ends the input.
 4. When the view moves to another window, the reader unmounts the content
@@ -103,15 +105,17 @@ reads them from `contributedAtom`. These lifecycle rules apply to both:
    has the focus, the field gets the key first.
 6. Each contribution names the kinds of view that it appears in. The default
    is the tab view only.
-7. When a callback of an extension throws, or returns a promise that rejects,
-   the reader reports the error and removes what that extension added. The
-   reader's own chrome stays.
-8. Before the reader closes or moves a content node, it calls the `save` that
-   `mount` returned and waits for it, so that a new mount shows the saved words.
-   It waits for one second at most: a write on the device takes milliseconds,
-   and after a second the user sees a card that does not close. The save goes on
-   without the node. When the reader itself closes, or the extension ends, there
-   is no time to wait: the save starts and the node goes. A view keeps the place
+7. When a callback of an extension throws, or a call that rule 2 did not
+   supersede rejects, the reader reports the error and removes what that
+   extension added. The reader's own chrome stays, and so does what another
+   extension drew, also in a page layer with the same name.
+8. The reader calls the `save` that `mount` returned once before each unmount.
+   When it closes or moves the node, it waits for the save, so that a new mount
+   shows the saved words. It waits for one second at most: a write on the device
+   takes milliseconds, and after a second the user sees a card that does not
+   close. The save goes on without the node. When the reader itself closes, or
+   the extension replaces the node, takes it back or ends, there is no time to
+   wait: the save starts and the node goes. A view keeps the place
    of the node in the page until `saveAndUnmount` resolves.
 9. The shell machine holds the one record of the tool in the hand. The reader
    tells the tool with `held`, and the owner of the tool asks with `putDown`.

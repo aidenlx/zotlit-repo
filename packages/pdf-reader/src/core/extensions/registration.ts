@@ -34,6 +34,7 @@ export class Registration {
   #nodes = new Map<ContentNode, DrawnNode>();
   #lastNodes = new Map<ContentNode, DrawnNode>();
   #closed: () => unknown = () => {};
+  #generation = 0;
   #live = true;
 
   constructor(options: RegistrationOptions) {
@@ -53,7 +54,18 @@ export class Registration {
   }
 
   run(name: string, callback: () => unknown): void {
-    if (this.#live) this.fence.run(this.#phase(name), callback);
+    if (!this.#live) return;
+    const { documentScope } = this.#options;
+    const generation = this.#generation;
+    const scope = documentScope();
+    this.fence.run(
+      this.#phase(name),
+      callback,
+      () =>
+        this.#live &&
+        this.#generation === generation &&
+        documentScope() === scope,
+    );
   }
 
   node(node: ContentNode): DrawnContent {
@@ -86,13 +98,13 @@ export class Registration {
 
   renew(offer: () => void): void {
     const last = this.#nodes;
+    this.#generation++;
     if (this.kind === "search") this.#dropAnswers();
     this.#lastNodes = last;
     this.#nodes = new Map();
     offer();
     this.#lastNodes = new Map();
-    for (const [node, drawn] of last)
-      if (!this.#nodes.has(node)) drawn.end({ save: false });
+    for (const [node, drawn] of last) if (!this.#nodes.has(node)) drawn.end();
   }
 
   onClosed(closed: () => unknown): void {
@@ -110,7 +122,7 @@ export class Registration {
   close(): void {
     void nowOrAfter([this.finishNodes()], () => {
       if (!this.#live) return;
-      this.end({ save: false });
+      this.end();
       this.fence.run(this.#phase("closed"), this.#closed);
     });
   }
@@ -119,12 +131,12 @@ export class Registration {
     for (const drawn of this.#nodes.values()) drawn.windowMigrated();
   }
 
-  end(options: { readonly save: boolean }): void {
+  end(): void {
     if (!this.#live) return;
     this.#live = false;
     this.#dropAnswers();
     this.#options.onEnd();
-    for (const drawn of this.#nodes.values()) drawn.end(options);
+    for (const drawn of this.#nodes.values()) drawn.end();
   }
 
   #phase(name: string): string {

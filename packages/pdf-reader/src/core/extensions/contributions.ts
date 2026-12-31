@@ -84,7 +84,7 @@ export class Contributions implements Disposable {
 
   release(fence: Fence): void {
     for (const own of [...this.#registrations].reverse())
-      if (own.fence === fence) own.end({ save: true });
+      if (own.fence === fence) own.end();
   }
 
   windowMigrated(): void {
@@ -92,8 +92,7 @@ export class Contributions implements Disposable {
   }
 
   [Symbol.dispose](): void {
-    for (const own of [...this.#registrations].reverse())
-      own.end({ save: true });
+    for (const own of [...this.#registrations].reverse()) own.end();
   }
 
   #register<K extends ContributionKind>(
@@ -169,7 +168,7 @@ export class Contributions implements Disposable {
             toolIds: idsOf(offer.value),
           });
       },
-      [Symbol.dispose]: () => own.end({ save: false }),
+      [Symbol.dispose]: () => own.end(),
     };
   }
 

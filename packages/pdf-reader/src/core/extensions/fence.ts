@@ -28,12 +28,16 @@ export class Fence {
     this.#live = false;
   }
 
-  run<A>(phase: string, callback: () => A): A | undefined {
+  run<A>(
+    phase: string,
+    callback: () => A,
+    isCurrent: () => boolean = () => true,
+  ): A | undefined {
     try {
       const answer = callback();
       if (Predicate.isPromiseLike(answer)) {
         answer.then(undefined, (error: unknown) => {
-          if (this.#live) this.fail(phase, error);
+          if (this.#live && isCurrent()) this.fail(phase, error);
         });
       }
       return answer;
