@@ -201,10 +201,7 @@ const repoLayer = defineConfig({
       },
     },
     {
-      files: [
-        "**/shell/templates/scripts/build.mjs",
-        "**/scripts/lib/shell/embedded-worker.ts",
-      ],
+      files: ["**/scripts/lib/shell/embedded-worker.ts"],
       rules: { "zotlit-build/strict-execution-order": "error" },
     },
     {

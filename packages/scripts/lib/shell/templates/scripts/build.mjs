@@ -59,7 +59,7 @@ export async function buildPlugin({
       lib: { entry, formats: ["cjs"], fileName: () => "main.js" },
       rolldownOptions: {
         external: HOST_MODULES,
-        output: { strictExecutionOrder: true, codeSplitting: false },
+        output: { codeSplitting: false },
       },
     },
   });

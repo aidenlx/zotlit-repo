@@ -23,16 +23,38 @@ export default class {
 }
 `;
 
+async function build(source: string): Promise<string> {
+  const entry = join(scratch, "entry.ts");
+  const styles = join(scratch, "styles.css");
+  const notices = join(scratch, "notices.txt");
+  await writeFile(entry, source);
+  await writeFile(styles, "");
+  await writeFile(notices, "alpha 1.0.0 (MIT)\n\nCopyright © /* Alpha */\n");
+  await buildPlugin({ entry, styles, notices, outDir: scratch });
+  return readFile(join(scratch, "main.js"), "utf8");
+}
+
 describe("buildPlugin", () => {
+  it("runs the bundle package at the top level of main.js", async () => {
+    await writeFile(
+      join(scratch, "bundle.js"),
+      "export default new Error().stack;",
+    );
+    const code = await build('export { default } from "./bundle.js";');
+
+    const module = { exports: "" };
+    const load = runInThisContext(`(function (module) {${code}\n})`, {
+      filename: "plugin:main.js",
+    }) as (module: object) => void;
+    load(module);
+    const frames = module.exports
+      .split("\n")
+      .filter((line) => line.includes("plugin:main.js"));
+    expect(frames).toHaveLength(1);
+  });
+
   it("starts with the licence notices, and loads each Node built-in at its first use, with its interop", async () => {
-    const entry = join(scratch, "entry.ts");
-    const styles = join(scratch, "styles.css");
-    const notices = join(scratch, "notices.txt");
-    await writeFile(entry, ENTRY);
-    await writeFile(styles, "");
-    await writeFile(notices, "alpha 1.0.0 (MIT)\n\nCopyright © /* Alpha */\n");
-    await buildPlugin({ entry, styles, notices, outDir: scratch });
-    const code = await readFile(join(scratch, "main.js"), "utf8");
+    const code = await build(ENTRY);
 
     expect(code).toMatch(
       /^\/\*\nalpha 1\.0\.0 \(MIT\)\n\nCopyright \(c\) \/\* Alpha \*\\\/\n\*\/\n/,
