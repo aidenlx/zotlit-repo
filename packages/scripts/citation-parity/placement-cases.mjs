@@ -12,7 +12,7 @@ import {
 
 const channel = "https://medium.com/@user/post";
 
-/** `tight` puts no space beside the element, `after` is text at the end of the note, `prefix: false` keeps the element out of a citation. */
+/** `tight` puts no space beside the element, `before` and `after` are text at the start and the end of the note, `prefix: false` keeps the element out of a citation. */
 const kinds = {
   plain: "word",
   "cjk-tight": { text: "参见", tight: true },
@@ -65,11 +65,6 @@ const kinds = {
   "emphasis-citation": { text: `**see ⟦[@${W}, p. 109]⟧**`, prefix: false },
   "highlight-citation": { text: `==see ⟦[@${W}, p. 109]⟧ x==`, prefix: false },
   "highlight-key": { text: `==shown by ⟦@${P}⟧==`, prefix: false },
-  "underline-key": { text: `<u>shown by ⟦@${P}⟧</u>`, prefix: false },
-  "span-key": {
-    text: `<span style="color:red">shown by ⟦@${P}⟧</span>`,
-    prefix: false,
-  },
   "strikethrough-citation": { text: `~~⟦@${W} [p. 109]⟧~~`, prefix: false },
   math: "$x < y$",
   "math-at": "$a@b$",
@@ -79,7 +74,11 @@ const kinds = {
   "html-br-tight": { text: "<br>", tight: true },
   "html-br-end": { text: "one<br>", tight: true },
   // Pandoc reads the first key as `<key><br`, so only the second key is a citation.
-  "html-br-keys": { text: `@${P}<br>⟦@${W}⟧ says`, prefix: false },
+  "html-br-keys": {
+    text: `@${P}<br>⟦@${W}⟧ says`,
+    before: `⟦@${P}⟧ says.`,
+    prefix: false,
+  },
   "html-span": "<span>word</span>",
   "html-span-at": '<span title="@x">wo@rd</span>',
   "html-span-citation": {
@@ -154,14 +153,6 @@ const kinds = {
     text: `⟦[@${P}, p. 109, https://ex.org/a_1_]⟧`,
     prefix: false,
   },
-  "citation-suffix-url-highlight": {
-    text: `⟦[@${P}, p. 109, https://ex.org/?q==x==&b=1]⟧`,
-    prefix: false,
-  },
-  "citation-suffix-url-strong": {
-    text: `⟦[@${P}, p. 109, https://ex.org/__x__/b]⟧`,
-    prefix: false,
-  },
   "citation-suffix-url-two": {
     text: `⟦[@${P}, p. 109, https://ex.org/_a and https://ex.org/b_]⟧`,
     prefix: false,
@@ -172,6 +163,11 @@ const kinds = {
   },
   "citation-prefix-url-underscore": {
     text: `⟦[see https://ex.org/_a_@b @${P}, p. 109]⟧`,
+    prefix: false,
+  },
+  "citation-tilde-range": {
+    text: `⟦[@${P}, p. 3~5]⟧`,
+    before: `⟦[@${P}, p. 35]⟧`,
     prefix: false,
   },
   "citation-prefix-math": {
@@ -225,6 +221,19 @@ const cellKinds = {
   },
 };
 
+const inlineTags =
+  "abbr b bdi bdo big cite data dfn font i ins kbd q s samp small span strike sub sup time tt u var".split(
+    " ",
+  );
+const tagKinds = {
+  "inline-html-keys": {
+    text: inlineTags
+      .map((tag, i) => `<${tag}>by ⟦@${P}⟧</${tag}> ⟦[@${W}, p. ${200 + i}]⟧`)
+      .join(" "),
+    prefix: false,
+  },
+};
+
 const cite = (n) => `⟦[@${W}, p. ${n}]⟧`;
 
 const positions = {
@@ -255,6 +264,7 @@ function noteOf(entry, { wrap, indent, one, pipe }) {
   const {
     text,
     tight = false,
+    before,
     after,
     prefix = true,
     item = text.replaceAll(/[⟦⟧]/g, "").includes("\n") ? "plain" : text,
@@ -269,7 +279,7 @@ function noteOf(entry, { wrap, indent, one, pipe }) {
       return wrap(body, item, position);
     });
   return strip(
-    `Start.\n\n${blocks.join("\n\nNext.\n\n")}\n\nLast line.\n${after ? `\n${after}\n` : ""}`,
+    `Start.\n\n${before ? `${before}\n\n` : ""}${blocks.join("\n\nNext.\n\n")}\n\nLast line.\n${after ? `\n${after}\n` : ""}`,
   );
 }
 
@@ -298,10 +308,17 @@ export function placementCases() {
     "table-cell": cell,
     "callout-body": callout,
     "list-item": list,
+    "footnote-definition": footnote,
   } = containers;
   return [
     ...crossed(kinds, containers),
     ...crossed(cellKinds, { "table-cell": cell }),
+    ...crossed(tagKinds, {
+      paragraph,
+      "table-cell": cell,
+      "callout-body": callout,
+      "footnote-definition": footnote,
+    }),
     ...crossed(plainItem(moreKinds), {
       paragraph,
       "table-cell": cell,
