@@ -10,6 +10,7 @@ import {
   reachable,
 } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
+import * as suite from "./e2e-run-suite-helpers.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { raiseWindow } from "./reader-gestures.ts";
 import { READER_VIEW_TYPE } from "./reader-handle.ts";
@@ -135,6 +136,51 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       });
       expect(await landedAt(null)).toMatchObject({ attachment: STORED.key });
       expect(await untilOnlyMarked(STORED.words, "term")).toEqual([1]);
+    }, 120_000);
+
+    it("goes to a section of a paper that has no bookmarks from the contents that ZotLit makes", async () => {
+      await using cleanup = new AsyncDisposableStack();
+      await suite.wideWindow(cleanup);
+      await newReader(cleanup);
+      await obRun(
+        run.vaultId,
+        async ({ app, page }, { path }) => {
+          await page.reader.open(app.vault.getFileByPath(path)!, {
+            pane: "tab",
+            subpath: "#page=1",
+          });
+          const known = page.scratch.knownReaders;
+          await page.reader
+            .views()
+            .find((view) => !known?.has(view))!
+            .reader!.whenReady();
+          return true;
+        },
+        { path: annotationAttachment.path! },
+        { timeoutMs: 30_000 },
+      );
+      await walk.click(run.vaultId, {
+        role: "button",
+        name: "Show PDF sidebar",
+      });
+      await walk.click(run.vaultId, { role: "tab", name: "Contents" });
+      const section = {
+        role: "treeitem",
+        textIncludes: "Rule 9: Message Trumps Beauty",
+      };
+      // ZotLit can still read the PDFs of the library.
+      await walk.sees(run.vaultId, section, 60_000);
+      await walk.click(run.vaultId, section);
+      await obRunUntil(
+        run.vaultId,
+        ({ page }) =>
+          page.reader
+            .views()
+            .find((view) => !page.scratch.knownReaders?.has(view))!
+            .reader!.state.get().pageIndex === 4,
+        undefined,
+        { what: "the page of Rule 9" },
+      );
     }, 120_000);
 
     it("opens an Attachment in the reader from ZotLit, from the file explorer and in an embed while Open all PDFs is off and on, and keeps PDFs in ZotLit Reader when ZotLit turns off with it on (E-18, forum topic 107)", async () => {

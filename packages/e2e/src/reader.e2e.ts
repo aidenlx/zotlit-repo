@@ -38,6 +38,7 @@ import {
   isObsidianReachable,
   vaultScript,
 } from "./vault-script.ts";
+import * as walk from "./walk/walk.ts";
 import { reloadWindow } from "./window-reload.ts";
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
@@ -1721,6 +1722,118 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         escape: { highlighted: true, fallsThrough: true },
       });
     });
+
+    it("goes to a page and to a section from the list beside the paper, has the list open in the next tab, and uses it in a sheet while the pane is narrow (E-5)", async () => {
+      await using cleanup = new AsyncDisposableStack();
+      const open = () =>
+        obRun(
+          vaultId,
+          async ({ app, page }, { path }) => {
+            const known = new Set(page.reader.views());
+            await page.reader.open(app.vault.getFileByPath(path)!, {
+              pane: "tab",
+            });
+            const { reader } = page.reader
+              .views()
+              .find((view) => !known.has(view))!;
+            await reader!.whenReady();
+            await reader!.settled();
+            return true;
+          },
+          { path: CHROME_PDF },
+          { timeoutMs: 30_000 },
+        );
+      const pageReached = (pageIndex: number) =>
+        obRunUntil(
+          vaultId,
+          ({ app, page }, wanted) =>
+            page.reader.readerOf(app.workspace.activeLeaf!.view)?.state.get()
+              .pageIndex === wanted,
+          pageIndex,
+          { what: `page ${pageIndex + 1} of the PDF` },
+        );
+      const stored = await obRun(vaultId, ({ app, page }) => {
+        const { workspace } = app;
+        const before = [workspace.leftSplit, workspace.rightSplit].map(
+          (split) => split.collapsed,
+        );
+        workspace.leftSplit.collapse();
+        workspace.rightSplit.collapse();
+        const key = `${page.reader.viewType}:sidebar`;
+        const sidebar = app.loadLocalStorage(key) as string | null;
+        app.saveLocalStorage(key, null);
+        return { before, sidebar };
+      });
+      cleanup.defer(() =>
+        obRun(
+          vaultId,
+          ({ app, page }, { before, sidebar }) => {
+            const { viewType } = page.reader;
+            const { leftSplit, rightSplit } = app.workspace;
+            app.workspace.detachLeavesOfType(viewType);
+            for (const [index, split] of [leftSplit, rightSplit].entries())
+              if (!before[index]) split.expand();
+            app.saveLocalStorage(`${viewType}:sidebar`, sidebar);
+          },
+          stored,
+        ),
+      );
+      await open();
+
+      await walk.click(vaultId, { role: "button", name: "Show PDF sidebar" });
+      await walk.click(vaultId, { role: "link", name: "Page 1" });
+      await pageReached(1);
+      const link = await obRun(vaultId, async ({ page }) => {
+        const menu = await page.menu("the menu of the page", () =>
+          page.press(
+            document.querySelector<HTMLElement>('[data-zpr-part="page-more"]'),
+            "the menu of the page",
+          ),
+        );
+        await navigator.clipboard.writeText("");
+        menu.press("Copy link to page 2");
+        return page.until("the copied link", () =>
+          navigator.clipboard.readText(),
+        );
+      });
+      expect(link).toBe("[[chrome.pdf#page=2|chrome, page 2]]");
+      await walk.click(vaultId, { role: "link", name: "Page 2" });
+      await pageReached(2);
+      await walk.click(vaultId, { role: "tab", name: "Contents" });
+      await walk.click(vaultId, {
+        role: "treeitem",
+        textIncludes: "Introduction",
+      });
+      await pageReached(0);
+      await walk.fill(vaultId, { label: "Search contents" }, "sam");
+      await walk.click(vaultId, { role: "treeitem", textIncludes: "Sampling" });
+      await pageReached(2);
+
+      await open();
+      await walk.click(vaultId, { role: "treeitem", textIncludes: "Methods" });
+      await pageReached(1);
+
+      await obRun(vaultId, ({ app }) => {
+        const { activeLeaf } = app.workspace;
+        app.workspace.createLeafBySplit(activeLeaf!, "vertical");
+        app.workspace.setActiveLeaf(activeLeaf!, { focus: true });
+        return true;
+      });
+      await walk.click(vaultId, { role: "button", name: "Browse" });
+      await walk.click(vaultId, {
+        role: "treeitem",
+        textIncludes: "Introduction",
+      });
+      await pageReached(0);
+      await walk.gone(vaultId, { role: "tree" });
+      await obRun(vaultId, ({ app }) => {
+        for (const leaf of app.workspace.getLeavesOfType("empty"))
+          leaf.detach();
+        return true;
+      });
+      await walk.click(vaultId, { role: "treeitem", textIncludes: "Methods" });
+      await pageReached(1);
+    }, 120_000);
 
     it("copies the selected text, as a quote and as a link from its context menu (E-9)", async () => {
       const text = await obRun(
