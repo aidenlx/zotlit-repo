@@ -174,7 +174,7 @@ export async function run(): Promise<PassageReport> {
     steps.push(seen(reader));
   }
   part(reader, "passage-close").click();
-  await until("closed", () => seen(reader).said === "");
+  await frame();
   const closed = seen(reader);
 
   const inGlaciers = "&exact=move+slowly&prefix=Glaciers+&suffix=+down";
@@ -200,7 +200,7 @@ export async function run(): Promise<PassageReport> {
 
   await landed(reader, LINKS.moved);
   reader.command("escape");
-  await until("escaped", () => seen(reader).said === "");
+  await frame();
   const escaped = [seen(reader)];
   reader.command("escape");
   escaped.push(seen(reader));

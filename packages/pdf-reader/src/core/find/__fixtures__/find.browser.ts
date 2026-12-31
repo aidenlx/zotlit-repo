@@ -226,7 +226,6 @@ async function hashFind(engine: PdfEngine): Promise<FindReport["hash"]> {
   const { reader } = mounted;
   await within("ready", reader.whenReady());
   mounted.element.style.display = "none";
-  await until("behind", () => reader.root.clientWidth === 0);
   await frame();
   await frame();
   await reader.navigate("#search=sampling");

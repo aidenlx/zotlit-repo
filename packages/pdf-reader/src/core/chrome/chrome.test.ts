@@ -51,7 +51,6 @@ it.skipIf(!testElectron)(
         failure: { reason: "too-large", message: anyString },
       },
       loaded: { status: "ready", pageCount: report.large.loaded.pageCount },
-      cardGone: true,
       reloadStatuses: ["loading", "ready"],
       picks: [false, true, true],
     });

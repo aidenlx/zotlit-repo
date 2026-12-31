@@ -30,7 +30,7 @@ it.skipIf(!testElectron)(
       phone: { form: "phone", lowerRoomPx: 30 },
       onItsSide: { form: "side", lowerRoomPx: 30 },
       embed: { form: "wide", lowerRoomPx: 0 },
-      input: { finger: "finger", mouseAtOnce: "finger" },
+      input: { finger: "finger", mouseAtOnce: "finger", mouseLater: "mouse" },
       rootSaysTouch: { desktop: false, phone: true },
       link: {
         behindAnotherTab: { marked: false, said: false },
