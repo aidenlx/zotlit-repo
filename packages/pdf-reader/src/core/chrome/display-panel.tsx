@@ -46,7 +46,7 @@ function ZoomRow({ row }: { readonly row: RowOf<"zoom"> }): JSX.Element {
           data-zpr-part="zoom-percent"
           aria-label={host.t("pdf_reader_zoom_reset", { percent })}
           onClick={() => actions.set({ zoom: "page-width" })}
-          className="zpr:min-w-16 zpr:tabular-nums zpr:finger:min-h-11"
+          className="zpr:min-h-8 zpr:min-w-16 zpr:tabular-nums zpr:finger:min-h-11"
         >
           {percent}%
         </button>
