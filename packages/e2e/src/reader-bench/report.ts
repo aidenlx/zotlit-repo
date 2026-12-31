@@ -43,7 +43,7 @@ function blindLine(floors: readonly Floor[]): string[] {
   if (blind.length === 0) return [];
   const each = blind.map(
     ({ metric, loss }) =>
-      `${METRICS[metric]!.label} (from ${showEach(metric, loss)})`,
+      `${METRICS[metric]!.label} (fails from ${showEach(metric, loss)})`,
   );
   return [
     `**Blind on this device:** a loss of ${100 * BLIND_SHARE} % of the value can pass in ${each.join("; ")}.`,
