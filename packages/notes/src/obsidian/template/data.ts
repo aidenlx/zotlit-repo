@@ -157,7 +157,7 @@ export const readNoteContext = Effect.fn("TemplateData.readNoteContext")(
   ): Effect.fn.Return<
     NoteContextLoadResult,
     TemplateDataError,
-    Exclude<TemplateDataServices, Template>
+    TemplateDataServices
   > {
     const [settings] = yield* readySettings;
     const selected = yield* readItemSource(indexedKey);

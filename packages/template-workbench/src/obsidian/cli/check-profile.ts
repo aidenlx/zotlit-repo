@@ -2,7 +2,7 @@ import type {
   RenderCallerSource,
   RenderDiagnostic,
 } from "#core/render/index.ts";
-import { stringifyYaml } from "obsidian";
+import { parseYaml, stringifyYaml } from "obsidian";
 
 import type { NoteTemplateContext } from "@zotlit/db";
 import { prepareManagedFrontmatter } from "@zotlit/notes/core/note-feature/frontmatter.ts";
@@ -82,7 +82,7 @@ export function checkComposedProfile(
     >;
     profile: ResolvedProfile;
     source: string;
-    note: NoteTemplateContext;
+    buildNote: () => NoteTemplateContext;
     filename: object;
     existing?: string | null;
     annotations: readonly {
@@ -93,7 +93,8 @@ export function checkComposedProfile(
     }[];
   },
 ): Record<ProfileOutput, ProfileCheck> {
-  const { document, profile, source, note } = input;
+  const { document, profile, source } = input;
+  const note = input.buildNote();
   const caller = {
     source,
     language: document.manifest.language ?? "liquid",
@@ -127,19 +128,7 @@ export function checkComposedProfile(
   run("filename", () =>
     replaceSuffixMarkers(document.renderFilename(input.filename), () => ""),
   );
-  run("body", () => document.renderForCreate(note));
-  run("managed", () => document.renderForUpdate(note));
   const updating = input.existing !== undefined;
-  if (
-    updating &&
-    checks.body.status === "passed" &&
-    checks.managed.status === "passed"
-  ) {
-    const created = checks.body.output as string;
-    const managed = checks.managed.output as string | null;
-    run("body", () => previewBaseline(input.existing!, created, managed).body);
-    checks.body.behavior = managed === null ? "static-body" : "managed-region";
-  }
   const annotations: {
     key: string;
     check: ProfileCheck;
@@ -215,24 +204,26 @@ export function checkComposedProfile(
           : [];
     return { result, fields };
   });
+  if (!updating) run("body", () => document.renderForCreate(note));
   if (checks.properties.status === "passed") {
     const { result, fields } = checks.properties.output as {
       result: ReturnType<typeof prepareManagedFrontmatter>;
       fields: readonly EvaluatedFrontmatterField[];
     };
-    checks.properties.output = previewPropertyRows(fields).map((row, index) =>
-      updating
-        ? {
-            ...row,
-            merge: fields[index]!.merge,
-            omission: row.missing
-              ? fields[index]!.value === FRONTMATTER_ABSENT &&
-                fields[index]!.merge === "replace"
-                ? "static-key-deleted"
-                : "preserved"
-              : undefined,
-          }
-        : row,
+    checks.properties.output = structuredClone(previewPropertyRows(fields)).map(
+      (row, index) =>
+        updating
+          ? {
+              ...row,
+              merge: fields[index]!.merge,
+              omission: row.missing
+                ? fields[index]!.value === FRONTMATTER_ABSENT &&
+                  fields[index]!.merge === "replace"
+                  ? "static-key-deleted"
+                  : "preserved"
+                : undefined,
+            }
+          : row,
     );
     if (updating) {
       const rows = checks.properties.output as object[];
@@ -298,7 +289,23 @@ export function checkComposedProfile(
                 result.prepared.kind === "document" ? result.prepared.keys : [],
               ),
         );
+      if (checks.frontmatter.status === "passed")
+        checks.fold.output = parseYaml(checks.frontmatter.output as string);
     }
+  }
+  if (updating) run("body", () => document.renderForCreate(input.buildNote()));
+  run("managed", () =>
+    document.renderForUpdate(updating ? note : input.buildNote()),
+  );
+  if (
+    updating &&
+    checks.body.status === "passed" &&
+    checks.managed.status === "passed"
+  ) {
+    const created = checks.body.output as string;
+    const managed = checks.managed.output as string | null;
+    run("body", () => previewBaseline(input.existing!, created, managed).body);
+    checks.body.behavior = managed === null ? "static-body" : "managed-region";
   }
   return checks;
 }

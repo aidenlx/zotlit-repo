@@ -8,14 +8,17 @@ import { beforeEach, describe, expect, vi } from "vitest";
 import { parse } from "yaml";
 
 import { withAnnotationCitation } from "@zotlit/db";
-import type { TemplateAnnotation } from "@zotlit/db";
+import type { NoteTemplateContext, TemplateAnnotation } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { profileServiceFixture } from "@zotlit/notes/__fixtures__/profile/service.ts";
 import { getProfileBinding } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
-import { readTemplateData } from "@zotlit/notes/obsidian/template/data.ts";
+import {
+  readNoteContext,
+  readTemplateData,
+} from "@zotlit/notes/obsidian/template/data.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
@@ -36,7 +39,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { TEMPLATE_CHECK_COMMAND } from "./check.ts";
 import { registerTemplateWorkbench } from "./register.ts";
-import { TemplateDataRead } from "./template-data.ts";
+import { NoteContextRead, TemplateDataRead } from "./template-data.ts";
 
 import {
   fixtureServices,
@@ -60,6 +63,7 @@ import {
 } from "#__fixtures__/view/preview/real-notes.ts";
 
 const templateData = vi.fn<typeof readTemplateData>();
+const noteContext = vi.fn<typeof readNoteContext>();
 
 const PATH = "templates/zotlit-profile.books.md";
 
@@ -164,6 +168,7 @@ async function fixture(
       }),
       Context.make(NoteIndex, noteIndex),
       Context.make(TemplateDataRead, (key, root) => templateData(key, root)),
+      Context.make(NoteContextRead, (key) => noteContext(key)),
       Context.make(
         ZoteroPref,
         stubService<ZoteroPref["Service"]>("ZoteroPref", {
@@ -744,6 +749,17 @@ describe("plain document checks", () => {
 
 beforeEach(() => {
   loadedSettings.length = 0;
+  noteContext.mockImplementation((key) =>
+    Effect.map(templateData(key, "note"), (note) =>
+      note.kind === "data"
+        ? {
+            kind: "data",
+            buildContext: () => note.data as NoteTemplateContext,
+            annotationTexts: {},
+          }
+        : note,
+    ),
+  );
   templateData.mockImplementation((_key, root) =>
     Effect.gen(function* () {
       const current = yield* PluginSettings.use((settings) => settings.current);
@@ -1411,6 +1427,7 @@ My conclusion.
     ({ mode, source }) =>
       Effect.gen(function* () {
         templateData.mockImplementation(readTemplateData);
+        noteContext.mockImplementation(readNoteContext);
         const real = yield* Effect.acquireDisposable(
           Effect.promise(() => twoAnnotations()),
         );
@@ -1448,6 +1465,7 @@ My conclusion.
     (mode) =>
       Effect.gen(function* () {
         templateData.mockImplementation(readTemplateData);
+        noteContext.mockImplementation(readNoteContext);
         const real = yield* Effect.acquireDisposable(
           Effect.promise(() =>
             twoAnnotations({ frontmatterFields: DATE_ADDED_SETTINGS_FIELDS }),
