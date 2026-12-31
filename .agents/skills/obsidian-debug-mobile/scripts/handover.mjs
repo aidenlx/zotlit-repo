@@ -65,7 +65,7 @@ open that vault again.
 const PING_SECONDS = 10;
 /** The start command of Obsidian, the last ping of the wait for its page, and the adb calls, which have no limit of their own. */
 const SLACK_SECONDS = 60;
-/** On an iPad, two drags of the corner of its window in each direction and five turns, with reads of the page and of the place of the window. */
+/** On an iPad, two drags of the corner of its window in each direction and three turns, with reads of the page and of the place of the window. */
 const SCREEN_SECONDS = 40;
 /** The longest begin or end: the screen, a ping, the wait for a vault that still opens, a new start of Obsidian, the wait for its page, the put-back, and the removal of the test vault with a put-back in the home vault. The repair of the network runs beside them. The Device Slot ends a handover that a blocking call holds 50 s after it. */
 const LIMIT_SECONDS = PING_SECONDS + 2 * START_SECONDS + 2 * SWAP_SECONDS + SLACK_SECONDS + SCREEN_SECONDS + REMOVE_SECONDS;

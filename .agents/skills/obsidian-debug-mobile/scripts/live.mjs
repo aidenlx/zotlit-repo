@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { middleOf, readAndroidScreen } from "@zotlit/scripts/android-screen";
-import { fillScreen, putBackWindows, sizeWindow, topLeft, withDirectionRecorded } from "@zotlit/scripts/ipad-window";
+import { fillScreen, putBackWindows, sizeWindow, topLeft, withWindowsFound } from "@zotlit/scripts/ipad-window";
 import { QUERY_ALL_WINDOWS } from "@zotlit/scripts/obsidian-windows";
 
 import { putBuild } from "./builds.mjs";
@@ -272,8 +272,8 @@ export async function connect(device) {
       const [auto, rotation, override] = (await adb(device, ["shell", "settings get system accelerometer_rotation; settings get system user_rotation; wm size | grep Override | sed 's/.*: //'"])).split("\n").map((line) => line.trim());
       before = { auto, rotation, override };
     } else {
-      before ??= { angle: (await screen()).angle, windows: [] };
-      if (window) before = await withDirectionRecorded(ipad, before);
+      before ??= { angle: (await screen()).angle };
+      if (window) before = await withWindowsFound(ipad, before);
     }
     writeFileSync(record, JSON.stringify(before));
   }
@@ -286,6 +286,7 @@ export async function connect(device) {
   }
 
   async function size(width, height) {
+    if (!android && width === undefined && (await screen()).full) return;
     await recordScreenBefore({ window: true });
     if (!android) return width === undefined ? fillScreen(ipad) : sizeWindow(ipad, width, height);
     const { ratio } = await screen();

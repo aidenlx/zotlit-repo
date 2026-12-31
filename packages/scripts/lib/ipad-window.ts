@@ -20,10 +20,11 @@ export interface Ipad {
   turnTo(angle: number): Promise<void>;
 }
 
-/** iPadOS keeps one window for each direction. */
+type FoundWindow = IpadPage & { bottom: number };
+
 export interface WindowsBefore {
   angle: number;
-  windows: (IpadPage & { bottom: number })[];
+  windows?: [FoundWindow, FoundWindow];
 }
 
 const HANDLE_FROM_LOWER_RIGHT: Point = [8, 18];
@@ -73,40 +74,56 @@ export async function sizeWindow(
   await dragCorner(ipad, (across + width) / 2, bottom);
 }
 
-export async function withDirectionRecorded(
+async function foundWindow(ipad: Ipad): Promise<FoundWindow> {
+  const page = await ipad.page();
+  const [, top] = await topLeft(ipad, page);
+  return { ...page, bottom: top + page.height };
+}
+
+/** Reads both directions before the first change, because a change in one can bring back a window that iPadOS hid in the other. */
+export async function withWindowsFound(
   ipad: Ipad,
   before: WindowsBefore,
 ): Promise<WindowsBefore> {
-  const page = await ipad.page();
-  if (before.windows.some((each) => isLandscape(each) === isLandscape(page)))
-    return before;
-  const [, top] = await topLeft(ipad, page);
-  return {
-    ...before,
-    windows: [...before.windows, { ...page, bottom: top + page.height }],
-  };
+  if (before.windows) return before;
+  const here = await foundWindow(ipad);
+  await ipad.turnTo(isLandscape(here) ? 0 : 90);
+  const there = await foundWindow(ipad);
+  await ipad.turnTo(here.angle);
+  return { ...before, windows: [here, there] };
+}
+
+/**
+ * iPadOS keeps one window for each direction, and only a drag in that direction changes it. The full screen of one
+ * direction hides the window of the other one, so a page that fills the screen can still have a smaller window.
+ */
+async function forgetSmallerWindow(ipad: Ipad) {
+  const { full, across, down } = await ipad.page();
+  if (full) await sizeWindow(ipad, Math.round(across * 0.7), down);
+  await fillScreen(ipad);
+}
+
+async function putBackSmallerWindow(ipad: Ipad, before: FoundWindow) {
+  await sizeWindow(ipad, before.width, before.bottom);
+  const now = await ipad.page();
+  if (
+    now.width < before.width - SIZE_TOLERANCE ||
+    now.height < before.height - SIZE_TOLERANCE
+  )
+    throw new Error(
+      `the window of Obsidian was ${sizeOf(before)} before the hold and is ${sizeOf(now)} now`,
+    );
 }
 
 export async function putBackWindows(
   ipad: Ipad,
   { angle, windows }: WindowsBefore,
 ): Promise<void> {
-  // A drag that fills one direction fills the other one too, so each smaller window comes after the last fill.
-  for (const { angle: direction } of windows) {
-    await ipad.turnTo(direction);
-    await fillScreen(ipad);
-  }
-  for (const before of windows.filter(({ full }) => !full)) {
+  // The full screen would hide a smaller window, so the smaller ones come last.
+  for (const before of (windows ?? []).toSorted((a, b) => +b.full - +a.full)) {
     await ipad.turnTo(before.angle);
-    await sizeWindow(ipad, before.width, before.bottom);
-    const now = await ipad.page();
-    if (
-      now.width < before.width - SIZE_TOLERANCE ||
-      now.height < before.height - SIZE_TOLERANCE
-    )
-      throw new Error(
-        `the window of Obsidian was ${sizeOf(before)} before the hold and is ${sizeOf(now)} now`,
-      );
+    if (before.full) await forgetSmallerWindow(ipad);
+    else await putBackSmallerWindow(ipad, before);
   }
   await ipad.turnTo(angle);
 }
