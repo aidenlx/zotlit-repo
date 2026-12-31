@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, matchesGlob } from "node:path";
-import { describe, it } from "node:test";
 import { parseSync, Visitor } from "oxc-parser";
 import { RuleTester } from "oxlint/plugins-dev";
+import { describe, it } from "vitest";
 
 import type { Rule } from "./oxlint-ast.ts";
 import { findWorkspaceRoot } from "./oxlint-ast.ts";
@@ -46,7 +46,10 @@ const rules = new Map(
   (
     await Promise.all(
       pluginFiles.map(
-        (name) => import(`./${name}`) as Promise<{ default?: unknown }>,
+        (name) =>
+          import(/* @vite-ignore */ `./${name}`) as Promise<{
+            default?: unknown;
+          }>,
       ),
     )
   )
@@ -308,10 +311,10 @@ for (const file of [
   });
 
 RuleTester.describe = (name, fn) => {
-  void describe(name, fn);
+  describe(name, fn);
 };
 RuleTester.it = (name, fn) => {
-  void it(name, fn);
+  it(name, fn);
 };
 const reader = readerSettings;
 const headless = headlessSettings;

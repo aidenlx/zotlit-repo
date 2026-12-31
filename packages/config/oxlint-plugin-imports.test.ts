@@ -1,16 +1,16 @@
 import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
+import { afterAll, describe, it } from "vitest";
 
 import { narrowestEntry, noRestrictedModule } from "./oxlint-plugin-imports.ts";
 
 RuleTester.describe = (name, fn) => {
-  void describe(name, fn);
+  describe(name, fn);
 };
 RuleTester.it = (name, fn) => {
-  void it(name, fn);
+  it(name, fn);
 };
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },
@@ -177,7 +177,7 @@ tester.run("no-restricted-module", noRestrictedModule, {
 
 const probe = inWorkspace("packages/entry-probe/src/probe.ts");
 const installed = mkdtempSync(join(realpathSync(tmpdir()), "narrowest-entry-"));
-after(() => rmSync(installed, { recursive: true, force: true }));
+afterAll(() => rmSync(installed, { recursive: true, force: true }));
 cpSync(
   inWorkspace("packages/entry-probe"),
   join(installed, "node_modules/@zotlit/entry-probe"),

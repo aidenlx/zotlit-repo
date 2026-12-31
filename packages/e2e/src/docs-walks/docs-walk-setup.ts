@@ -1,3 +1,6 @@
+import type { TestProject } from "vitest/node";
+
+import { refuseFullRun, unfocusedVitestRun } from "@zotlit/config/focused-run";
 import {
   acquireDesktopSlotOrExit,
   SILENCE_LIMIT_MS,
@@ -8,7 +11,13 @@ import { assertDevBundleFresh } from "#bundle-freshness.ts";
 import { pinPdfSidebar } from "#pdf-sidebar-pin.ts";
 import { isObsidianReachable } from "#vault-script.ts";
 
-export default async function setup() {
+export default async function setup({ vitest }: TestProject) {
+  const unfocused = unfocusedVitestRun(vitest, {
+    command: "pnpm --filter @zotlit/e2e docs-walk",
+    instead:
+      "pnpm --filter @zotlit/e2e docs-walk src/docs-walks/<slug>.walk.ts",
+  });
+  if (unfocused) refuseFullRun(unfocused);
   const cwd = await getWorkspaceRoot(import.meta.dirname);
   const slot = await acquireDesktopSlotOrExit({
     cwd,

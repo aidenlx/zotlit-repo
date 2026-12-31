@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { it } from "node:test";
+import { it } from "vitest";
 
 import {
+  ANDROID_JOURNEYS,
+  CONTAINER_JOURNEYS,
   FOCUSED_JOURNEY_COMMAND,
   FOCUSED_TEST_COMMAND,
   FULL_RUN_ENV,
@@ -57,6 +59,7 @@ it("takes a Vitest run as focused when it names a file or the changed sources", 
     { filenamePattern: ["src/find.test.ts"] },
     { filenamePattern: ["./src/a.dom.test.tsx:12", "/repo/src/b.bench.ts"] },
     { config: { related: ["/repo/src/find.ts"] } },
+    { filenamePattern: ["src/find.test.ts", "src/core/read.test.ts"] },
     { config: { changed: "HEAD~1" } },
   ])
     assert.equal(unfocusedVitestRun(selection), undefined);
@@ -72,18 +75,37 @@ it("takes a Vitest run as focused when it names a file or the changed sources", 
     assert.ok(unfocusedVitestRun(selection));
 });
 
-it("takes a journey run as focused when it names a file and a case, or is held", () => {
-  const file = { files: ["src/reader.e2e.ts"], held: false, repeat: 1 };
-  assert.equal(unfocusedJourneyRun({ ...file, testName: "R-2" }), undefined);
-  assert.equal(unfocusedJourneyRun({ ...file, held: true }), undefined);
+it("takes a journey run as focused when it names one file and a case, or is held", () => {
+  const file = { files: ["src/reader.e2e.ts"] };
+  for (const run of [
+    { ...file, testName: "R-2" },
+    { ...file, held: true },
+  ])
+    assert.equal(unfocusedJourneyRun(CONTAINER_JOURNEYS, run), undefined);
   for (const run of [
     file,
-    { ...file, files: [], testName: "R-2" },
-    { ...file, files: ["src/"], testName: "R-2" },
+    { files: [], testName: "R-2" },
+    { files: ["src/"], testName: "R-2" },
+    { files: [...file.files, "src/query-cli.e2e.ts"], testName: "R-2" },
     { ...file, testName: "R-2", repeat: 20 },
     { ...file, held: true, repeat: 2 },
   ])
     assert.ok(
-      unfocusedJourneyRun(run)?.instead.includes(FOCUSED_JOURNEY_COMMAND),
+      unfocusedJourneyRun(CONTAINER_JOURNEYS, run)?.instead.includes(
+        FOCUSED_JOURNEY_COMMAND,
+      ),
     );
+});
+
+it("takes an Android run as focused when it names a journey file and a case, and names its own command", () => {
+  const files = ["src/mobile/query-block.mobile.ts"];
+  assert.equal(
+    unfocusedJourneyRun(ANDROID_JOURNEYS, { files, testName: /CSV/ }),
+    undefined,
+  );
+  assert.ok(
+    unfocusedJourneyRun(ANDROID_JOURNEYS, { files })?.instead.startsWith(
+      "pnpm e2e:mobile src/mobile/",
+    ),
+  );
 });

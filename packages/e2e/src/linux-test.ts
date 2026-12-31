@@ -4,6 +4,7 @@ import { constants } from "node:os";
 import { resolve } from "node:path";
 import { hideBin } from "yargs/helpers";
 
+import { refuseFullRun, unfocusedVitestRun } from "@zotlit/config/focused-run";
 import {
   EXIT_USAGE,
   linuxTestDockerArgs,
@@ -21,6 +22,15 @@ const args = await linuxTestArgs(hideBin(process.argv))
     process.exit(EXIT_USAGE);
   })
   .parse();
+
+const unfocused = unfocusedVitestRun(
+  { filenamePattern: args.files },
+  {
+    command: "pnpm test:linux",
+    instead: "pnpm test:linux packages/<name> <test file>",
+  },
+);
+if (unfocused) refuseFullRun(unfocused);
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const pkg = resolve(workspaceRoot, args.package);

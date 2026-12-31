@@ -5,7 +5,7 @@ Use one test per lesson step, in reading order, and check the result the reader 
 ## Run a walk
 
 1. Build the bundles with `pnpm exec turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/zotero --filter=@zotlit/resources --filter=@zotlit/reader --filter=@zotlit/reader-pack`.
-2. Run one walk at a time. Set up prerequisites from earlier lessons in the walk’s `beforeAll`. Add missing scene data to the [Fixture Spec](../../../../docs/fixture.md).
+2. Run one walk at a time: `pnpm --filter @zotlit/e2e docs-walk src/docs-walks/<slug>.walk.ts`. Set up prerequisites from earlier lessons in the walk’s `beforeAll`. Add missing scene data to the [Fixture Spec](../../../../docs/fixture.md).
 3. Set `DOCS_WALK_CAPTURE=1` for step images or `DOCS_WALK_RECORD=1` for clips. Use `DOCS_WALK_ONLY=step-<n>` to record one step while still running its prerequisites. A walk writes its images and clips to `public/img` of the zotlit-site checkout: `ZOTLIT_SITE_DIR`, else the zotlit-site worktree of the same branch beside this checkout, else `zotlit-site` beside it. Commit them there.
 
 A recorded native step needs an unattended desktop, Screen Recording and the required automation permissions. Keep the other apps hidden. Use `DOCS_WALK_NATIVE=1` only for steps recording those interactions. Keep ordinary lesson checks reproducible offline.

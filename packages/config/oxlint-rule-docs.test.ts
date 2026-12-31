@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
-import { it } from "node:test";
+import { it } from "vitest";
 
 import { assertRuleDescriptions, isLintPlugin } from "./oxlint-rule-docs.ts";
 
@@ -13,7 +13,12 @@ it("each rule of each lint plugin states what it rejects in meta.docs.descriptio
           name.endsWith(".ts") &&
           !name.endsWith(".test.ts"),
       )
-      .map((name) => import(`./${name}`) as Promise<{ default?: unknown }>),
+      .map(
+        (name) =>
+          import(/* @vite-ignore */ `./${name}`) as Promise<{
+            default?: unknown;
+          }>,
+      ),
   );
   const exported = modules
     .map((module) => module.default)

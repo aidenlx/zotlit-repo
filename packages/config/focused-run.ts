@@ -83,10 +83,13 @@ export interface VitestSelection {
   };
 }
 
-export function unfocusedVitestRun({
-  filenamePattern,
-  config,
-}: VitestSelection): UnfocusedRun | undefined {
+export function unfocusedVitestRun(
+  { filenamePattern, config }: VitestSelection,
+  {
+    command = "vitest",
+    instead = FOCUSED_TEST_COMMAND,
+  }: Partial<Pick<UnfocusedRun, "command" | "instead">> = {},
+): UnfocusedRun | undefined {
   const { related = [], changed = false } = config ?? {};
   if (
     namesOnlyTestFiles(filenamePattern ?? []) ||
@@ -95,40 +98,55 @@ export function unfocusedVitestRun({
   )
     return undefined;
   return {
-    command: "vitest",
+    command,
     reason:
       "This run does not name its test files: no file, a folder or a part of a name runs a whole package or folder.",
-    instead: FOCUSED_TEST_COMMAND,
+    instead,
   };
 }
+
+export interface JourneyRunner {
+  readonly command: string;
+  readonly instead: string;
+}
+
+export const CONTAINER_JOURNEYS: JourneyRunner = {
+  command: "pnpm e2e",
+  instead: `${FOCUSED_JOURNEY_COMMAND}
+To inspect the app, hold the run with ZOTLIT_E2E_HOLD=1.`,
+};
+export const ANDROID_JOURNEYS: JourneyRunner = {
+  command: "pnpm e2e:mobile",
+  instead: 'pnpm e2e:mobile src/mobile/<journey>.mobile.ts -t "<case>"',
+};
+export const IOS_READER_JOURNEYS: JourneyRunner = {
+  command: "pnpm --filter @zotlit/e2e ios-reader",
+  instead:
+    'pnpm --filter @zotlit/e2e ios-reader src/ios-reader/<area>.ios.ts -t "<case>"',
+};
 
 export interface JourneySelection {
   readonly files: readonly string[];
   readonly testName?: string | RegExp | undefined;
-  readonly held: boolean;
-  readonly repeat: number;
+  readonly held?: boolean;
+  readonly repeat?: number;
 }
 
-export function unfocusedJourneyRun({
-  files,
-  testName,
-  held,
-  repeat,
-}: JourneySelection): UnfocusedRun | undefined {
-  const reason =
-    repeat > 1
-      ? "This run repeats a journey."
-      : held ||
-          (namesOnlyTestFiles(files) &&
-            testName !== undefined &&
-            testName !== "")
-        ? undefined
-        : "This run does not name both a journey file and a case (-t).";
-  return reason === undefined
-    ? undefined
-    : {
-        command: "pnpm e2e",
-        reason,
-        instead: `${FOCUSED_JOURNEY_COMMAND}\nTo inspect the app, hold the run with ZOTLIT_E2E_HOLD=1.`,
-      };
+export function unfocusedJourneyRun(
+  { command, instead }: JourneyRunner,
+  { files, testName, held = false, repeat = 1 }: JourneySelection,
+): UnfocusedRun | undefined {
+  const named =
+    files.length === 1 &&
+    namesOnlyTestFiles(files) &&
+    testName !== undefined &&
+    testName !== "";
+  if (repeat > 1)
+    return { command, reason: "This run repeats a journey.", instead };
+  if (held || named) return undefined;
+  return {
+    command,
+    reason: "This run does not name one journey file and a case (-t).",
+    instead,
+  };
 }
