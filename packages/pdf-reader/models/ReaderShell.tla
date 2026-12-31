@@ -28,6 +28,7 @@ AllFaults == {
   "answer-takes-the-place",    \* a late answer closes what is open
   "answer-ends-away",          \* a late answer hides the bars of Obsidian, also behind another tab
   "sync-at-once",              \* a mark that is deleted in Zotero goes during the writing
+  "owner-waits",               \* what an extension drew stays behind another tab and during the writing, although the extension went
   "turn-hides-the-host-bars",  \* a turn with the bars of Obsidian out hides them again
   "away-is-a-dead-end",        \* phone: with the bars of Obsidian out, the person can do nothing
   "no-way-to-the-bar",         \* phone: with the bars of Obsidian out, no button brings the bar of the reader back
@@ -422,6 +423,13 @@ PassageMissing == Here /\ s.passage = "looking" /\ s' = [s EXCEPT !.passage = "t
 MarkGoes ==
   s.surface = "card" /\ (~s.writing \/ Has("sync-at-once")) /\ s' = Shut(s, "card")
 
+\* An extension went, or took back what it gave: its tool that is in the hand, the card that shows, the message
+\* that shows. The reader has nothing to draw there any more, so these never wait. A card saves its words as it goes.
+OwnerWaits == Has("owner-waits") /\ (~Here \/ s.writing)
+ToolGoes == s.tool # "off" /\ ~OwnerWaits /\ s' = Shut(s, "tool")
+CardGoes == s.surface = "card" /\ ~OwnerWaits /\ s' = Shut(s, "card")
+MessageGoes == s.surface \in {"said", "toast"} /\ ~OwnerWaits /\ s' = Shut(s, s.surface)
+
 \* The person pressed the link, in a note or in another app. So it does not wait: it ends the writing and saves the words.
 LinkArrives ==
   /\ ~s.writing \/ ~Has("link-waits")
@@ -442,6 +450,7 @@ Person ==
 Outside ==
   \/ TargetLeaves \/ TargetReturns \/ Resize \/ FormFollows \/ GoBehind \/ ComeBack \/ HostMoved
   \/ LateAnswer \/ PassageFound \/ PassageMissing \/ MarkGoes \/ LinkArrives \/ MessageEnds
+  \/ ToolGoes \/ CardGoes \/ MessageGoes
   \/ NeedComes \/ NeedGoes
 Next == Person \/ Outside
 
@@ -531,7 +540,7 @@ UndoAfterDelete == \* principle 10
 UnaskedStep == LateAnswer \/ PassageFound \/ PassageMissing \/ MarkGoes \/ NeedComes \/ NeedGoes
 
 \* Nothing that the person did not ask for takes the field in which the person writes. A link that the person
-\* pressed can, and TypedWordsAreSaved holds then. Principle 20.
+\* pressed can, and so can the end of the extension that drew the field. TypedWordsAreSaved holds then. Principle 20.
 NothingTakesTheField ==
   [][s.writing /\ (FormStep \/ UnaskedStep) => s'.writing /\ s'.surface = s.surface]_s
 \* The same for the fields of the search and of the page number.
@@ -541,6 +550,11 @@ ScrollKeepsTheField == [][s.writing /\ (ReadDown \/ ReadUp) => s'.writing]_s \* 
 \* The person pressed the link, so it does not wait for the writing.
 PressedLinkNeverWaits == ENABLED LinkArrives
 HostMoveNeverWaits == ENABLED HostMoved
+\* What an extension gave goes with it, also behind another tab and during the writing.
+NothingOutlivesItsOwner ==
+  /\ s.tool # "off" => ENABLED ToolGoes
+  /\ s.surface = "card" => ENABLED CardGoes
+  /\ s.surface \in {"said", "toast"} => ENABLED MessageGoes
 \* Who goes to another place is not taken away from there by a passage that is found later.
 GoingEndsTheLanding == s.passage = "looking" => ~ENABLED (Went /\ s'.passage = "looking")
 \* An answer that comes late closes nothing, and leaves the bars of Obsidian where they are.

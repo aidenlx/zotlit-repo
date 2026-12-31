@@ -24,6 +24,7 @@ A researcher reads a PDF on a phone, in a narrow pane or in a wide pane. The ste
 | OnePageNumber, PageNumberStays | The page number is on the screen, in one place. |
 | BackOnlyAfterALink, OneBack, BackIsInSight, BackCanBePressed, BackGoesWhenUsed | After a link in the text, Back is in one place where I see it, and it works. It goes after I used it or went elsewhere, also with an arrow of Obsidian. |
 | HostMoveNeverWaits | An arrow of Obsidian, its key and the swipe from the edge count at once, also while I write. |
+| NothingOutlivesItsOwner | When a plugin goes, its tool, its card and its message go with it at once, and the words that I typed in its card are saved. |
 | HostBarsComeBack, ReaderBarComesBack, ArrowKeepsItsBar | The bars of Obsidian are out when I ask for them, and in each other tab. Its arrows leave them out, and a button brings the bar of the reader back. |
 | NeedIsTold, NeedLineIsQuiet | "Needs you" shows when nothing is open, and only then. |
 | PressedLinkNeverWaits, GoingEndsTheLanding | A link that I press in a note opens at once. When I go elsewhere before its passage is found, I stay there. |

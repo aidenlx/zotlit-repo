@@ -79,6 +79,10 @@ type OutsideEvent =
         | "mark-goes"
         | "link-arrives"
         | "message-ends"
+        /** An extension went, or took back what it gave. These never wait. */
+        | "tool-goes"
+        | "card-goes"
+        | "message-goes"
         | "need-comes"
         | "need-goes";
     }
@@ -515,13 +519,20 @@ function after(state: ShellState, event: ShellEvent): ShellState {
       return state.passage === "looking"
         ? { ...state, passage: "told" }
         : state;
-    case "mark-goes":
-      return state.surface === "card" ? shut(state, "card") : state;
     case "link-arrives":
       return { ...clear(state), passage: "looking" };
     case "message-ends":
       return !state.undo &&
         (state.surface === "said" || state.surface === "toast")
+        ? shut(state, state.surface)
+        : state;
+    case "tool-goes":
+      return state.tool === "off" ? state : shut(state, "tool");
+    case "card-goes":
+    case "mark-goes":
+      return state.surface === "card" ? shut(state, "card") : state;
+    case "message-goes":
+      return state.surface === "said" || state.surface === "toast"
         ? shut(state, state.surface)
         : state;
     case "need-comes":

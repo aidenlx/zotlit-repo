@@ -361,6 +361,28 @@ describe("an event that nobody pressed", () => {
     waits(run(card, "start-writing"), { type: "mark-goes" });
     expect(run(card, "mark-goes")).toEqual(shellAt("phone"));
   });
+
+  it.each(SIZES)("what an extension gave goes with it on %s", (size) => {
+    const gone = [
+      ["tool", "tool-goes"],
+      ["card", "card-goes"],
+      ["said", "message-goes"],
+      ["toast", "message-goes"],
+    ] as const;
+    for (const [thing, event] of gone) {
+      const behind = from(size, ...OPENERS[thing], "go-behind");
+      expect(things(run(behind, event)), thing).toEqual([]);
+      const other = from(size, "press-search");
+      expect(run(other, event), thing).toBe(other);
+    }
+  });
+
+  it("the card of an extension that goes saves the words", () => {
+    const writing = from("tight", "tap-mark", "start-writing", "type-words");
+    const { state, effects } = step(writing, { type: "card-goes" });
+    expect(state).toEqual(shellAt("tight"));
+    expect(effects).toEqual([{ kind: "save-words" }]);
+  });
 });
 
 describe("another form", () => {
