@@ -10,6 +10,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { render } from "preact";
 
 import { IconButton } from "./native/icon-button.tsx";
+import { GAP } from "./panel-place.ts";
 import { ChromeProvider } from "./provider.tsx";
 
 import { useChrome } from "#/core/chrome/model.ts";
@@ -94,13 +95,19 @@ export function openPopover(
 ): Disposable {
   const { owner, part, label, place, content } = request;
   const { ownerDocument } = owner;
+  const pane = owner.closest<HTMLElement>("[data-zpr-part='root']")!;
   const body = surfaceRoot(request);
+  const keepInPane = () => {
+    const width = pane.getBoundingClientRect().width - 2 * GAP;
+    body.style.setProperty("--zpr-panel-width", `${width}px`);
+  };
+  keepInPane();
   body.setAttribute("role", "dialog");
   body.setAttribute("aria-labelledby", headId(part));
   draw(
     model,
     body,
-    <div className="zpr:flex zpr:max-h-(--zpr-popover-room) zpr:w-80 zpr:max-w-full zpr:flex-col zpr:bg-pop">
+    <div className="zpr:flex zpr:max-h-(--zpr-popover-room) zpr:w-80 zpr:max-w-(--zpr-panel-width) zpr:flex-col zpr:bg-pop">
       <PanelHead id={headId(part)} label={label} />
       <div className="zpr:min-h-0 zpr:overflow-y-auto">{content}</div>
     </div>,
@@ -115,10 +122,11 @@ export function openPopover(
     onCloseRequest: askShell(model),
     onHidden: () => lifetime.dispose(),
   });
-  const moves = new ownerDocument.defaultView!.ResizeObserver(() =>
-    popover.reposition(),
-  );
-  moves.observe(owner.closest("[data-zpr-part='root']")!);
+  const moves = new ownerDocument.defaultView!.ResizeObserver(() => {
+    keepInPane();
+    popover.reposition();
+  });
+  moves.observe(pane);
   lifetime.defer(() => moves.disconnect());
   const onScroll = ({ target }: Event) => {
     if ((target as Node).contains(owner)) popover.reposition();

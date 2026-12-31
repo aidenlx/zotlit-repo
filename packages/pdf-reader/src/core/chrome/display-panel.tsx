@@ -1,6 +1,7 @@
 /** @jsxImportSource preact */
 import type { DisplayRow } from "#/core/state/display.ts";
 import { useAtomValue } from "@effect/atom-react";
+import { cx } from "class-variance-authority";
 import type { JSX } from "preact";
 
 import { IconButton } from "./native/icon-button.tsx";
@@ -26,7 +27,7 @@ function ZoomRow({ row }: { readonly row: RowOf<"zoom"> }): JSX.Element {
   const { host, actions } = useChrome();
   const { percent } = row;
   return (
-    <div className={LINE}>
+    <div className={cx(LINE, "zpr:flex-wrap")}>
       <span id={ZOOM_NAME}>{host.t("pdf_reader_zoom")}</span>
       <div
         role="group"

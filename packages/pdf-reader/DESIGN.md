@@ -291,7 +291,8 @@ that adds a control.
   `ReaderHost.popover`. It replaces a pop-over of a library, the HTML `popover`
   attribute and an absolutely placed box of our own.
 - On a phone a panel is a **sheet** with Obsidian's sheet look, reached through
-  `ReaderHost.sheet`. The narrow form of a computer has no sheet.
+  `ReaderHost.sheet`. The narrow form of a computer has no sheet: its panel
+  stands over the bar and is never wider than its pane.
 - `src/core/chrome/panel.tsx` frames both: the name, the visible Close, the free
   height, and the hide before the content goes, which lets the host give the
   focus back.
