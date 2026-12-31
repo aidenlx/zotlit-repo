@@ -292,12 +292,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const scope = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:library-scope"),
     ) as LibraryScopeReport;
-    const inScopeIDs = expectedLibraryIDs(
-      (scope.available ?? []).map(({ selector }) => selector),
-    );
-    const inScope = LIBRARIES.filter(({ libraryID }) =>
-      inScopeIDs.includes(libraryID),
-    );
+    const inScope = (scope.available ?? []).map(({ selector }) => {
+      const [scopedID] = expectedLibraryIDs([selector]);
+      return LIBRARIES.find(({ libraryID }) => libraryID === scopedID)!;
+    });
     expect(inScope.length).toBeGreaterThan(1);
 
     const limited = JSON.parse(
