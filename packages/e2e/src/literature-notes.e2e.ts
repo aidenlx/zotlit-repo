@@ -733,6 +733,37 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
   it("opens the PDF of the paper in ZotLit Reader from the attachment link that the built-in template writes", async () => {
     const pdf = ATTACHMENTS.find(({ key }) => key === "IANPDF25")!;
+    const paper = ITEMS.find(({ itemID }) => itemID === pdf.parentItemID)!;
+    await using cleanup = new AsyncDisposableStack();
+    const seeded = await obRun(
+      run.vaultId,
+      async ({ app, zotlit }, { itemKey }) => {
+        await zotlit.services.bridge.runPromise(
+          zotlit.services.noteIndex.whenIndexed,
+        );
+        const notes: { path: string; text: string }[] = [];
+        for (const note of zotlit.services.bridge.runSync(
+          zotlit.services.noteIndex.getNotesByItemKey(itemKey),
+        )) {
+          const file = app.vault.getFileByPath(note.path)!;
+          notes.push({ path: note.path, text: await app.vault.read(file) });
+          await app.vault.delete(file);
+        }
+        return notes;
+      },
+      { itemKey: paper.key },
+    );
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app }, { seeded }) => {
+          for (const { path, text } of seeded)
+            await app.vault.create(path, text);
+        },
+        { seeded },
+      ),
+    );
+    await waitForIndexedNotes(run.vaultId, paper.key, 0);
     const result = await createFixtureNote(
       run.vaultId,
       pdf.parentItemID,
@@ -740,7 +771,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     if (result.outcome !== "created")
       throw new Error("The default Profile did not create a Literature Note");
-    await using cleanup = new AsyncDisposableStack();
     cleanup.defer(() =>
       obRun(
         run.vaultId,
