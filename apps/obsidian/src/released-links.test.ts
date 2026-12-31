@@ -22,6 +22,16 @@ const newSinceLastRelease: readonly {
     reason:
       "open and update share one query; no release made scope on an open link",
   },
+  {
+    action: "zotlit/open-in-reader",
+    field: "",
+    reason: "no release made the reader link of a template",
+  },
+  {
+    action: "zotlit/open-in-reader",
+    field: "attachment-key",
+    reason: "no release made the reader link of a template",
+  },
 ];
 
 const handlers = new Map(

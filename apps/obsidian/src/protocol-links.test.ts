@@ -27,6 +27,7 @@ import type { ObsidianOpenableAttachment } from "@zotlit/annotations/core/attach
 import { attachmentLink } from "@zotlit/annotations/desktop/attachment-open/link.ts";
 import type { AttachmentLinkPorts } from "@zotlit/annotations/desktop/attachment-open/link.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import { readerLink } from "@zotlit/annotations/obsidian/attachment-open/reader-link.ts";
 import type { Attachment, getItemDisplayRefByID, Library } from "@zotlit/db";
 import { rowInstant } from "@zotlit/db-testing";
 import { showInLibraryLink } from "@zotlit/library-view/obsidian/library/show-in-library-link.ts";
@@ -72,6 +73,7 @@ import { LinkOutcome } from "@zotlit/plugin-services/obsidian/protocol/outcome.t
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { layerProtocolHandlers } from "@zotlit/plugin-shell/obsidian/protocol.ts";
+import { readerUri } from "@zotlit/protocol";
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { EXPLORER_VIEW_TYPE } from "@zotlit/template-workbench/desktop/data-explorer/view.tsx";
@@ -317,6 +319,7 @@ function linksOf(deps: LinkDeps) {
     ...noteLinks(ports),
     ...workbenchLinks(),
     showInLibraryLink,
+    readerLink,
   ];
 }
 
@@ -464,6 +467,44 @@ describe("show-in-library protocol link", () => {
       expect(shownInLibrary).toEqual([]);
       expect(outcome).toEqual(LinkOutcome.InvalidLink());
     }),
+  );
+});
+
+describe("open-in-reader protocol link", () => {
+  const opener = {
+    open: vi.fn(() => Effect.succeed({ kind: "reader" as const })),
+  };
+  beforeEach(() => opener.open.mockClear());
+
+  it.effect("opens the attachment that the link of a template names", () =>
+    Effect.gen(function* () {
+      yield* register({ opener });
+      const link = new URL(readerUri("ATCH2345", 7));
+      const outcome = yield* dispatch(
+        `${link.host}${link.pathname}`,
+        Object.fromEntries(link.searchParams),
+      );
+      expect(opener.open).toHaveBeenCalledExactlyOnceWith(
+        { kind: "attachment", attachmentKey: "ATCH2345g7" },
+        false,
+      );
+      expect(outcome).toEqual(LinkOutcome.Opened());
+    }),
+  );
+
+  it.effect(
+    "tells the user that a link whose key names no attachment is not valid",
+    () =>
+      Effect.gen(function* () {
+        const shown = Notice.instances.length;
+        yield* register({ opener });
+        const outcome = yield* dispatch("zotlit/open-in-reader", {
+          "attachment-key": "not a key",
+        });
+        expect(opener.open).not.toHaveBeenCalled();
+        expect(outcome).toEqual(LinkOutcome.InvalidLink());
+        expect(Notice.instances.slice(shown)).toHaveLength(1);
+      }),
   );
 });
 
@@ -675,6 +716,7 @@ describe("layerProtocolHandlers", () => {
           "zotlit/import-notes",
           "zotlit/open",
           "zotlit/open-attachment",
+          "zotlit/open-in-reader",
           "zotlit/show-in-library",
           "zotlit/update",
           "zotlit/update-all",

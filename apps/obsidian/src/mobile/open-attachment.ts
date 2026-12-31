@@ -188,6 +188,7 @@ export function openAttachmentKeys(
  *
  * | Refusal | Why it stands here |
  * |---|---|
+ * | `not-pdf` | No sign-in and no download makes the Reader open another file. |
  * | the need of the source | A sign-in, the API key of the online library, or the WebDAV address, user name and password. |
  * | the answer of the source | Offline, no plan, no file, a web snapshot, a file over the limit, a key with no file access, a pause. |
  * | `reader` | A free step, worth it only once the source holds the file. |
@@ -205,7 +206,7 @@ export type OpenRefusal =
       FileUnavailableReason,
       { readonly kind: "not-in-source" | "offline" | "group-library" }
     >
-  | { readonly kind: "file-changed" }
+  | { readonly kind: "file-changed" | "not-pdf" }
   | {
       readonly kind: "reader";
       readonly status: Exclude<ReaderStatus, "connected">;
@@ -310,6 +311,8 @@ export function refusalNotice(
       return { title: m.notice_open_mobile_file_changed() };
     case "several-files":
       return { title: m.notice_open_mobile_several_files(), actions: onZotero };
+    case "not-pdf":
+      return { title: m.notice_open_mobile_not_pdf(), actions: onZotero };
     case "plan-required":
       return {
         title: m.notice_open_mobile_plan_required(),
@@ -1508,18 +1511,20 @@ export const layerMobileTargetOpener = Layer.effectContext(
         });
       });
 
-    const nameOf = (attachment: AttachmentRef, indexedKey: string) =>
+    const storedFileOf = (attachment: AttachmentRef, indexedKey: string) =>
       library.reads
         .AttachmentSources({ attachmentKeys: [indexedKey], username: null })
         .pipe(
-          Effect.map(({ attachments }) =>
-            storedName(
-              attachments.find((row) => row.indexedKey === indexedKey)?.path ??
-                null,
-              attachment.key,
-            ),
+          Effect.map(
+            ({ attachments }) =>
+              attachments.find((row) => row.indexedKey === indexedKey) ?? null,
           ),
-          Effect.orElseSucceed(() => storedName(null, attachment.key)),
+          Effect.orElseSucceed(() => null),
+          Effect.map((row) => ({
+            name: storedName(row?.path ?? null, attachment.key),
+            pdf:
+              row === null || isPdfAttachment(row.contentType, row.path ?? ""),
+          })),
         );
 
     const firstPdf = (itemKey: string) =>
@@ -1689,14 +1694,20 @@ export const layerMobileTargetOpener = Layer.effectContext(
             yield* end(entry, { kind: "failed", reason: "not-in-source" });
             return yield* showPassage(place, passage, null);
           }
+          const file =
+            name === null
+              ? yield* storedFileOf(attachment, target.attachmentKey)
+              : { name, pdf: true };
+          if (!file.pdf) {
+            yield* end(entry, { kind: "failed", reason: "not-pdf" });
+            return yield* refused({ kind: "not-pdf" }, attachment, null);
+          }
           if (
             state.status !== "connected" ||
             (yield* needOf(attachment)) !== null
           )
             return yield* openNow(open);
-          const shownName =
-            name ?? (yield* nameOf(attachment, target.attachmentKey));
-          return yield* openInTab(open, shownName, state.api);
+          return yield* openInTab(open, file.name, state.api);
         }),
         { success: () => undefined, error: openFailedNotice },
       ).pipe(

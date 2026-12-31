@@ -14,6 +14,7 @@ import {
   importManyProtocolActionId,
   importProtocolActionId,
   openAttachmentProtocolActionId,
+  openInReaderProtocolActionId,
   protocolActionId,
   showInLibraryProtocolActionId,
   updateAllProtocolActionId,
@@ -26,6 +27,7 @@ export {
   importManyProtocolActionId,
   importProtocolActionId,
   openAttachmentProtocolActionId,
+  openInReaderProtocolActionId,
   type ProtocolAction,
   protocolActionId,
   protocolActions,
@@ -273,10 +275,12 @@ export function parseExploreProtocolQuery(
   return Schema.decodeUnknownSync(exploreProtocolQuerySchema)(data);
 }
 
+const indexedKeyValue = Schema.String.check(
+  Schema.makeFilter((key: string) => parseIndexedKey(key) !== null),
+);
+
 export const showInLibraryProtocolQuerySchema = Schema.Struct({
-  indexedKey: Schema.String.check(
-    Schema.makeFilter((key: string) => parseIndexedKey(key) !== null),
-  ),
+  indexedKey: indexedKeyValue,
 }).pipe(Schema.encodeKeys({ indexedKey: "item-key" }));
 
 export function libraryViewUri(key: string, groupID: number | null): string {
@@ -292,6 +296,17 @@ export function parseShowInLibraryProtocolQuery(
   data: Record<string, unknown>,
 ): ShowInLibraryProtocolQuery {
   return Schema.decodeUnknownSync(showInLibraryProtocolQuerySchema)(data);
+}
+
+export const openInReaderProtocolQuerySchema = Schema.Struct({
+  indexedKey: indexedKeyValue,
+}).pipe(Schema.encodeKeys({ indexedKey: "attachment-key" }));
+
+export function readerUri(key: string, groupID: number | null): string {
+  const params = new URLSearchParams({
+    "attachment-key": formatIndexedKey(key, groupID),
+  });
+  return `obsidian://${openInReaderProtocolActionId}?${params}`;
 }
 
 const exactLibraryTargetQuerySchema = Schema.Struct({
@@ -465,5 +480,9 @@ export const publicLinks = {
   showInLibrary: publicLink(
     showInLibraryProtocolActionId,
     showInLibraryProtocolQuerySchema,
+  ),
+  openInReader: publicLink(
+    openInReaderProtocolActionId,
+    openInReaderProtocolQuerySchema,
   ),
 } as const;

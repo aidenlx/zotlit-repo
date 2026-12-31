@@ -38,6 +38,11 @@ const PROTOCOL_SHOW_IN_LIBRARY_ACTION = "show-in-library";
 export const showInLibraryProtocolActionId =
   `${PROTOCOL_NAMESPACE}/${PROTOCOL_SHOW_IN_LIBRARY_ACTION}` as const;
 
+const PROTOCOL_OPEN_IN_READER_ACTION = "open-in-reader";
+
+export const openInReaderProtocolActionId =
+  `${PROTOCOL_NAMESPACE}/${PROTOCOL_OPEN_IN_READER_ACTION}` as const;
+
 const PROTOCOL_UPDATE_ALL_ACTION = "update-all";
 
 const PROTOCOL_IMPORT_ALL_NOTES_ACTION = "import-all-notes";

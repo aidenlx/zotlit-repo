@@ -19,7 +19,11 @@ import {
   importAllNotesProtocolQuerySchema,
   importManyProtocolQuerySchema,
   importProtocolQuerySchema,
+  openInReaderProtocolActionId,
+  openInReaderProtocolQuerySchema,
   protocolActions,
+  publicLinks,
+  readerUri,
   protocolBatchQuerySchema,
   protocolQuerySchema,
   parseShowInLibraryProtocolQuery,
@@ -65,6 +69,13 @@ function showInLibraryUrlWireSurface(): unknown {
   return {
     example: libraryViewUri("ABCD2345", 7),
     params: encodedKeys(showInLibraryProtocolQuerySchema),
+  };
+}
+
+function openInReaderUrlWireSurface(): unknown {
+  return {
+    example: readerUri("ABCD2345", 7),
+    params: encodedKeys(openInReaderProtocolQuerySchema),
   };
 }
 
@@ -115,6 +126,7 @@ describe("wire format", () => {
       url: protocolUrlWireSurface(),
       exploreUrl: exploreUrlWireSurface(),
       showInLibraryUrl: showInLibraryUrlWireSurface(),
+      openInReaderUrl: openInReaderUrlWireSurface(),
       updateAllUrl: updateAllUrlWireSurface(),
       importAllNotesUrl: importAllNotesUrlWireSurface(),
       importNoteUrl: importNoteUrlWireSurface(),
@@ -155,6 +167,12 @@ describe("wire format", () => {
             "items",
             "mode",
             "source-id",
+          ],
+        },
+        "openInReaderUrl": {
+          "example": "obsidian://zotlit/open-in-reader?attachment-key=ABCD2345g7",
+          "params": [
+            "attachment-key",
           ],
         },
         "showInLibraryUrl": {
@@ -207,6 +225,22 @@ describe("wire format", () => {
       }
     `);
   });
+});
+
+describe("open-in-reader link", () => {
+  it.each([
+    ["my library", null, "ABCD2345"],
+    ["a group", 7, "ABCD2345g7"],
+  ] as const)(
+    "names an attachment of %s by the key that the action reads back",
+    (_library, groupID, indexedKey) => {
+      const url = new URL(readerUri("ABCD2345", groupID));
+      expect(`${url.host}${url.pathname}`).toBe(openInReaderProtocolActionId);
+      expect(
+        publicLinks.openInReader.query(Object.fromEntries(url.searchParams)),
+      ).toEqual({ indexedKey });
+    },
+  );
 });
 
 describe("show-in-library link", () => {

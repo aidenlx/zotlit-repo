@@ -22,27 +22,38 @@ class ProtocolQueryInvalid extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+interface ProtocolQueryOptions<Query> {
+  action: string;
+  parse: (data: Record<string, unknown>) => Query;
+}
+
+export function decodeProtocolQuery<Query>(
+  data: ObsidianProtocolData,
+  { action, parse }: ProtocolQueryOptions<Query>,
+): Effect.Effect<Result.Result<Query, LinkOutcome>> {
+  return Effect.try({
+    try: () => Result.succeed(parse(data)),
+    catch: (cause) => ProtocolQueryInvalid.make({ cause }),
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Invalid protocol query").pipe(
+        Effect.annotateLogs({ action, error: error.cause }),
+        Effect.as(refuse(LinkOutcome.InvalidLink())),
+      ),
+    ),
+    withLogCategory("protocol"),
+  );
+}
+
 export function parseProtocolData<Query extends { sourceId: string }>(
   data: ObsidianProtocolData,
-  options: {
-    action: string;
-    parse: (data: Record<string, unknown>) => Query;
-  },
+  options: ProtocolQueryOptions<Query>,
 ): Effect.Effect<Result.Result<Query, LinkOutcome>, never, ZoteroPref> {
-  const { action, parse } = options;
+  const { action } = options;
   return Effect.gen(function* () {
-    const parsed = yield* Effect.try({
-      try: () => parse(data),
-      catch: (cause) => ProtocolQueryInvalid.make({ cause }),
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Invalid protocol query").pipe(
-          Effect.annotateLogs({ action, error: error.cause }),
-          Effect.as(null),
-        ),
-      ),
-    );
-    if (!parsed) return refuse(LinkOutcome.InvalidLink());
+    const decoded = yield* decodeProtocolQuery(data, options);
+    if (Result.isFailure(decoded)) return decoded;
+    const parsed = decoded.success;
 
     const { acceptedSourceIds } = yield* (yield* ZoteroPref).current;
     if (!protocolSourceMatches(parsed, acceptedSourceIds)) {
@@ -64,7 +75,7 @@ export function parseProtocolData<Query extends { sourceId: string }>(
       return refuse(LinkOutcome.NeedsLocalZotero());
     }
 
-    return Result.succeed(parsed);
+    return decoded;
   }).pipe(withLogCategory("protocol"));
 }
 

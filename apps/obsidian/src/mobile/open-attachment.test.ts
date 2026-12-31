@@ -367,6 +367,7 @@ interface Stand {
   readonly locate?: (
     key: string,
   ) => Effect.Effect<FileLocation, AccountApiFailed>;
+  readonly attachment?: Pick<Attachment, "path" | "contentType">;
   readonly shows?: boolean;
   readonly reads?: readonly (readonly [offset: number, length: number])[];
   readonly changes?: Stream.Stream<"connected" | "absent">;
@@ -852,6 +853,8 @@ function standOf(stand: Stand) {
             AttachmentSources: attachmentSources(stand, {
               linkMode: 0,
               path: "storage:Zotero 2020.pdf",
+              contentType: "application/pdf",
+              ...stand.attachment,
             }),
             ItemsByIndexedKeys: (({ indexedKeys }) =>
               Effect.succeed(
@@ -1698,6 +1701,28 @@ it.effect(
         opened: [],
       });
       expect(open).toHaveBeenCalledWith(WEB);
+    }),
+);
+
+it.effect(
+  "says that ZotLit Reader opens no attachment that is not a PDF, and downloads nothing",
+  () =>
+    Effect.gen(function* () {
+      const { titles, opened, locates } = yield* openWith(
+        { kind: "attachment", attachmentKey: ANNOTATION.attachmentKey },
+        {
+          attachment: {
+            path: "storage:Zotero 2020.epub",
+            contentType: "application/epub+zip",
+          },
+        },
+      );
+
+      expect({ titles, opened, locates }).toEqual({
+        titles: [refusalTitle({ kind: "not-pdf" })],
+        opened: [],
+        locates: [],
+      });
     }),
 );
 

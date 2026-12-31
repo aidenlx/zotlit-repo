@@ -10,6 +10,7 @@ import {
   importManyProtocolActionId,
   importProtocolActionId,
   openAttachmentProtocolActionId,
+  openInReaderProtocolActionId,
   protocolActionId,
   showInLibraryProtocolActionId,
   updateAllProtocolActionId,
@@ -31,10 +32,12 @@ export const linkActions = [
   exploreProtocolActionId,
   showInLibraryProtocolActionId,
   openAttachmentProtocolActionId,
+  openInReaderProtocolActionId,
   ...accountLinkActions,
 ] as const;
 
 export const mobileLinkActions = [
   showInLibraryProtocolActionId,
+  openInReaderProtocolActionId,
   ...accountLinkActions,
 ] as const;
