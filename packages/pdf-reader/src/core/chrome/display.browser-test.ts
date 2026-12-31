@@ -1,11 +1,16 @@
-import type { ReaderZoom } from "#/core/index.ts";
+import type { PopoverCloseReason, PopoverRequest } from "#/core/host.ts";
+import type { PdfEngine, ReaderZoom } from "#/core/index.ts";
 import type { Mounted } from "#test/reader.ts";
 
 import { testHost } from "#test/host.ts";
+import { plainPopover } from "#test/popover.ts";
 import {
+  addStyle,
   fixtureSource,
   installStyles,
   mountFixture,
+  observeFor,
+  openWindow,
   part,
   stateWhere,
   testEngine,
@@ -20,6 +25,22 @@ export interface DisplayReport {
     readonly pressed: readonly (string | null)[];
     readonly open: boolean;
   };
+  readonly zoom: {
+    readonly zoomedIn: boolean;
+    readonly backOut: boolean;
+    readonly percent: ReaderZoom;
+  };
+  readonly closedBy: Readonly<Record<PopoverCloseReason, boolean>>;
+  readonly narrow: {
+    readonly pane: readonly [number, number];
+    readonly panel: readonly [number, number];
+  };
+  readonly moved: {
+    readonly leftBehind: boolean;
+    readonly inTheNewWindow: boolean;
+  };
+  readonly closedByAMove: boolean;
+  readonly focus: readonly (string | undefined)[];
   readonly goneWithTheReader: boolean;
   readonly phone: {
     readonly inSheet: boolean;
@@ -29,8 +50,10 @@ export interface DisplayReport {
   readonly reports: number;
 }
 
-const panel = () =>
-  document.querySelector<HTMLElement>("[data-zpr-part='display-panel']");
+const SOURCE = fixtureSource("pdf-reader/chrome.pdf");
+
+const panel = (doc = document) =>
+  doc.querySelector<HTMLElement>("[data-zpr-part='display-panel']");
 
 const button = (name: string) =>
   [...document.querySelectorAll<HTMLElement>("button")].find(
@@ -56,12 +79,123 @@ async function openDisplay({ reader }: Mounted): Promise<void> {
   await until("the panel", () => panel() !== null);
 }
 
+async function zoomFrom(mounted: Mounted): Promise<DisplayReport["zoom"]> {
+  const { reader } = mounted;
+  const press = async (name: string) => {
+    const { scale } = reader.state.get();
+    panel()!.querySelector<HTMLElement>(`[data-zpr-part="${name}"]`)!.click();
+    const next = await within(
+      name,
+      stateWhere(reader, (state) => state.scale !== scale),
+    );
+    return { from: scale, to: next.scale, zoom: next.zoom };
+  };
+  const zoomedIn = await press("zoom-in");
+  const zoomedOut = await press("zoom-out");
+  await press("zoom-in");
+  const { zoom } = await press("zoom-percent");
+  return {
+    zoomedIn: zoomedIn.to > zoomedIn.from,
+    backOut: zoomedOut.to < zoomedOut.from,
+    percent: zoom,
+  };
+}
+
+async function closedBy(engine: PdfEngine): Promise<DisplayReport["closedBy"]> {
+  let ask: PopoverRequest["onCloseRequest"];
+  const host = testHost();
+  Object.assign(host, {
+    popover: (request: PopoverRequest) => {
+      ask = request.onCloseRequest;
+      return plainPopover(request);
+    },
+  });
+  using mounted = mountFixture(engine, { source: SOURCE, host });
+  const closes = async (reason: PopoverCloseReason) => {
+    await openDisplay(mounted);
+    ask!(reason);
+    await until(`${reason} to close the panel`, () => panel() === null);
+    return panel() === null;
+  };
+  return {
+    escape: await closes("escape"),
+    back: await closes("back"),
+    outside: await closes("outside"),
+  };
+}
+
+async function narrow(engine: PdfEngine): Promise<DisplayReport["narrow"]> {
+  using mounted = mountFixture(engine, {
+    source: SOURCE,
+    kind: "embed",
+    extensions: [
+      {
+        id: "with-more",
+        attach: ({ reader }) => {
+          reader.contribute("commands", [
+            { id: "open", icon: "", name: "Open", blocked: null, run() {} },
+          ]);
+        },
+      },
+    ],
+  });
+  addStyle(mounted.element, "margin-left: 400px; width: 273px;");
+  await openDisplay(mounted);
+  const sides = (element: HTMLElement): readonly [number, number] => {
+    const { left, right } = element.getBoundingClientRect();
+    return [Math.round(left), Math.round(right)];
+  };
+  await until("the panel in the pane", () => sides(panel()!)[1] > 0);
+  return { pane: sides(mounted.reader.root), panel: sides(panel()!) };
+}
+
+async function moved(engine: PdfEngine): Promise<DisplayReport["moved"]> {
+  using other = openWindow();
+  using mounted = mountFixture(engine, { source: SOURCE });
+  await openDisplay(mounted);
+  other.document.body.append(mounted.element);
+  mounted.reader.windowMigrated();
+  await until(
+    "the panel in the new window",
+    () => panel(other.document) !== null,
+  );
+  return {
+    leftBehind: panel() !== null,
+    inTheNewWindow: panel(other.document) !== null,
+  };
+}
+
+/** As a canvas that pans: a transform moves the reader, with no scroll and no resize. */
+async function closedByAMove(engine: PdfEngine): Promise<boolean> {
+  using mounted = mountFixture(engine, { source: SOURCE });
+  await openDisplay(mounted);
+  await observeFor(100, "a panel at rest stays open");
+  if (panel() === null) return false;
+  mounted.element.style.transform = "translate(0, -40px)";
+  await until("the move to close the panel", () => panel() === null);
+  return true;
+}
+
+async function focusOver(engine: PdfEngine): Promise<DisplayReport["focus"]> {
+  using mounted = mountFixture(engine, { source: SOURCE });
+  const { reader, element } = mounted;
+  await within("open", reader.whenReady());
+  part(reader, "display").focus();
+  const at = async (width: number, edge: string) => {
+    element.style.width = `${width}px`;
+    await until(
+      `the ${edge}`,
+      () => reader.root.querySelector(`[data-zpr-part="${edge}"]`) !== null,
+    );
+    return (document.activeElement as HTMLElement).dataset.zprPart;
+  };
+  return [await at(400, "bar"), await at(760, "rail")];
+}
+
 export async function run(): Promise<DisplayReport> {
   installStyles();
   using engine = testEngine();
-  const source = fixtureSource("pdf-reader/chrome.pdf");
-
-  const wide = mountFixture(engine, { source });
+  const wide = mountFixture(engine, { source: SOURCE });
   await openDisplay(wide);
   button("Fit width").focus();
   key("ArrowRight");
@@ -82,11 +216,12 @@ export async function run(): Promise<DisplayReport> {
     pressed: pressed(),
     open: panel() !== null,
   };
+  const zoomed = await zoomFrom(wide);
   wide[Symbol.dispose]();
   const goneWithTheReader = panel() === null;
 
   using phone = mountFixture(engine, {
-    source,
+    source: SOURCE,
     host: Object.assign(testHost(), {
       platform: { phone: true, touchScreen: true },
     }),
@@ -103,6 +238,12 @@ export async function run(): Promise<DisplayReport> {
   await until("the panel goes", () => panel() === null);
   return {
     keys,
+    zoom: zoomed,
+    closedBy: await closedBy(engine),
+    narrow: await narrow(engine),
+    moved: await moved(engine),
+    closedByAMove: await closedByAMove(engine),
+    focus: await focusOver(engine),
     goneWithTheReader,
     phone: { inSheet, themed: [before, themed], closed: panel() === null },
     reports: wide.host.reports.length + phone.host.reports.length,

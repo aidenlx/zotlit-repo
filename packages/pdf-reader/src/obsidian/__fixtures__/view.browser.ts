@@ -1,15 +1,19 @@
 import type { DocumentSource, PdfReader } from "#/core/index.ts";
+import type { ReaderIntent } from "#/core/types.ts";
 import type {
   ReaderLayer,
   ReaderMounts,
   SourceMountRequest,
 } from "#/obsidian/layer.ts";
 import type { ClosingViewStateResult } from "#/obsidian/private.ts";
-import type { WorkspaceLeaf } from "obsidian";
+import type { ItemView, WorkspaceLeaf } from "obsidian";
 
+import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { SourceResolver } from "@zotlit/reader-api";
 
+import { englishT } from "#/core/english.ts";
 import { initialReaderState } from "#/core/state/atoms.ts";
+import { displayRows } from "#/core/state/display.ts";
 import {
   LOADING_SHOWN_AFTER_MS,
   sourceViewCreator,
@@ -18,7 +22,14 @@ import { viewCreator } from "#/obsidian/view.ts";
 import { observeFor, within } from "#test/reader.ts";
 import { recordWaiter } from "#test/records.ts";
 
+interface MenuReport {
+  readonly entries: readonly string[];
+  readonly checked: readonly string[];
+  readonly asked: readonly ReaderIntent[];
+}
+
 export interface ViewStateReport {
+  readonly menus: Readonly<Record<"file" | "source", MenuReport>>;
   readonly restored: Record<string, unknown>;
   readonly sameFile: Record<string, unknown>;
   readonly otherFile: Record<string, unknown>;
@@ -722,6 +733,30 @@ async function loading(): Promise<LoadingReport> {
   return { slowAnswer: { opened, waited, answered }, fastAnswer, tryAgain };
 }
 
+function optionsMenu(view: ItemView): MenuReport {
+  const asked: ReaderIntent[] = [];
+  const reader = drawingReader({
+    displayRows: () =>
+      displayRows({
+        state: { ...initialReaderState, status: "ready", spread: "none" },
+        form: "wide",
+        settings: [],
+        host: { t: englishT },
+        set: (intent) => void asked.push(intent),
+      }),
+  });
+  Object.defineProperty(view, "reader", { value: reader });
+  const menu = new Menu();
+  view.onPaneMenu(menu as never, "more-options");
+  const { items } = menu;
+  for (const item of items) item.click();
+  return {
+    entries: items.map(({ title }) => title),
+    checked: items.filter(({ checked }) => checked).map(({ title }) => title),
+    asked,
+  };
+}
+
 export async function run(): Promise<ViewStateReport> {
   const leaf = trialLeaf();
   const view = viewCreator({} as ReaderLayer)(leaf);
@@ -737,6 +772,12 @@ export async function run(): Promise<ViewStateReport> {
   await view.setState({ file: "papers/other.pdf" }, result);
   const otherFile = view.getState();
   return {
+    menus: {
+      file: optionsMenu(viewCreator({} as ReaderLayer)(trialLeaf())),
+      source: optionsMenu(
+        sourceViewCreator({} as ReaderLayer, "trial-pdf-source")(trialLeaf()),
+      ),
+    },
     restored,
     sameFile,
     otherFile,

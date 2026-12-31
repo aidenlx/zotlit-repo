@@ -138,6 +138,24 @@ export function mountFixture(
   };
 }
 
+export interface OtherWindow extends Disposable {
+  readonly document: Document;
+}
+
+export function openWindow(): OtherWindow {
+  const frame = document.createElement("iframe");
+  addStyle(frame, "width: 800px; height: 600px; border: 0;");
+  document.body.append(frame);
+  const frameDocument = frame.contentDocument!;
+  for (const style of document.head.querySelectorAll("style")) {
+    frameDocument.head.append(frameDocument.importNode(style, true));
+  }
+  return {
+    document: frameDocument,
+    [Symbol.dispose]: () => frame.remove(),
+  };
+}
+
 export function nextEvent<K extends keyof ReaderEvents>(
   reader: PdfReader,
   event: K,
