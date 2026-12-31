@@ -30,6 +30,7 @@
     "@tanstack/query-core": "catalog:",
     "@zotlit/cloud-contract": "catalog:",
     "@zotlit/db": "workspace:*",
+    "@zotlit/host-files": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",
     "@zotlit/obsidian-i18n": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",

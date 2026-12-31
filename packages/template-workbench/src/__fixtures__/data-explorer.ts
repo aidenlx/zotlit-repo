@@ -1,6 +1,7 @@
 import { Effect, Layer } from "effect";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import type { ContractRoot } from "@zotlit/db";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
@@ -108,6 +109,7 @@ export async function makeExplorerHost(
   const runtime = buildRuntime(
     Layer.mergeAll(
       layerUnreadViewServices,
+      Layer.mock(HostFiles, {}),
       layerHost(sources),
       Layer.mock(ItemLookup, {
         search: () =>

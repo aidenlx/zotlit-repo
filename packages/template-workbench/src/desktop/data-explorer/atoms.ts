@@ -17,7 +17,7 @@ export const makeExportTemplateDataCommand = () =>
           target.indexedKey,
           target.root,
         );
-        yield* Effect.sync(() => saveTemplateDataExport(result, target));
+        yield* saveTemplateDataExport(result, target);
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.sync(() =>

@@ -1,5 +1,6 @@
 import { FileSystem, Layer, Option, Stream } from "effect";
 
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
@@ -43,6 +44,7 @@ import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 
 export const layerUnreadViewServices = Layer.mergeAll(
+  Layer.mock(HostFiles, {}),
   Layer.mock(PdfAnnotationEditor, {
     extension: { id: "zotlit-annotation-editor" },
     sessions: Stream.make(new Map()),

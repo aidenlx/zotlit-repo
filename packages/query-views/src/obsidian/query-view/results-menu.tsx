@@ -1,10 +1,10 @@
 import { Effect } from "effect";
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { GhostButton } from "@zotlit/obsidian-kit/components/ghost-button.tsx";
 import { PinnedPopover } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
 import type { PinnedPopoverHandle } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
-import { saveFile } from "@zotlit/obsidian-kit/file-save.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
@@ -75,12 +75,26 @@ export async function copyResults(view: QueryView): Promise<void> {
 }
 
 export const saveResults = (name: string, table: ResultTable) =>
-  saveFile(new Blob([toCSV(table)], { type: "text/csv" }), `${name}.csv`);
+  HostFiles.use((files) =>
+    files.save({
+      name: `${name}.csv`,
+      type: "text/csv",
+      bytes: new TextEncoder().encode(toCSV(table)),
+    }),
+  );
+
+declare module "@zotlit/obsidian-kit/view-atoms.ts" {
+  interface ViewServiceRegistry {
+    HostFiles: HostFiles;
+  }
+}
 
 export function exportResults(view: QueryView): void {
   const name = view.state.getState().saved?.name || m.query_view_results_menu();
   view.runTask(
-    Effect.flatMap(view.everyRowTable(), (table) => saveResults(name, table)),
+    Effect.flatMap(view.everyRowTable(), (table) =>
+      Effect.asVoid(saveResults(name, table)),
+    ),
     () => m.query_view_export_failed(),
   );
 }

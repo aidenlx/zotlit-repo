@@ -2,9 +2,7 @@ import type { Effect } from "effect";
 import { Context, Schema } from "effect";
 
 export interface FileToSave {
-  /** The name that the user sees first, with its extension. */
   readonly name: string;
-  /** The media type. */
   readonly type: string;
   readonly bytes: Uint8Array<ArrayBuffer>;
 }
@@ -33,7 +31,7 @@ export class HostFiles extends Context.Service<
      * with no async step before it: a host opens its picker only for a tap.
      *
      * @param accept As the `accept` attribute of a file input. It is a hint, so
-     *   check the content. Android needs the media type beside the extension.
+     *   check the content.
      */
     choose(accept: string): Effect.Effect<File | null>;
     /** `null` when the user closes the dialog. */

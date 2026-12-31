@@ -535,6 +535,9 @@ importers:
       '@zotlit/device-grant':
         specifier: workspace:*
         version: link:../../packages/device-grant
+      '@zotlit/host-files':
+        specifier: workspace:*
+        version: link:../../packages/host-files
       '@zotlit/library-view':
         specifier: workspace:*
         version: link:../../packages/library-view
@@ -756,6 +759,9 @@ importers:
 
   apps/reader:
     dependencies:
+      '@zotlit/host-files':
+        specifier: workspace:*
+        version: link:../../packages/host-files
       '@zotlit/obsidian-kit':
         specifier: workspace:*
         version: link:../../packages/obsidian-kit
@@ -1796,22 +1802,49 @@ importers:
 
   packages/host-files:
     dependencies:
+      '@zotlit/obsidian-desktop':
+        specifier: workspace:*
+        version: link:../obsidian-desktop
+      '@zotlit/obsidian-kit':
+        specifier: workspace:*
+        version: link:../obsidian-kit
       effect:
         specifier: 'catalog:'
         version: 4.2.0
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.1.2
+      '@types/node-24':
+        specifier: 'catalog:'
+        version: '@types/node@24.13.3'
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
-      '@zotlit/obsidian-kit':
+      '@zotlit/plugin-kernel':
         specifier: workspace:*
-        version: link:../obsidian-kit
+        version: link:../plugin-kernel
+      obsidian:
+        specifier: 'catalog:'
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/item-query:
     dependencies:
@@ -2603,6 +2636,9 @@ importers:
       '@zotlit/db':
         specifier: workspace:*
         version: link:../db
+      '@zotlit/host-files':
+        specifier: workspace:*
+        version: link:../host-files
       '@zotlit/obsidian-desktop':
         specifier: workspace:*
         version: link:../obsidian-desktop
@@ -2706,6 +2742,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+      '@zotlit/host-files':
+        specifier: workspace:*
+        version: link:../host-files
       '@zotlit/obsidian-desktop':
         specifier: workspace:*
         version: link:../obsidian-desktop
@@ -2816,6 +2855,9 @@ importers:
       '@zotlit/filter-expression':
         specifier: workspace:*
         version: link:../filter-expression
+      '@zotlit/host-files':
+        specifier: workspace:*
+        version: link:../host-files
       '@zotlit/item-query':
         specifier: workspace:*
         version: link:../item-query
@@ -3304,6 +3346,9 @@ importers:
       '@zotlit/filter-expression':
         specifier: workspace:*
         version: link:../filter-expression
+      '@zotlit/host-files':
+        specifier: workspace:*
+        version: link:../host-files
       '@zotlit/item-query':
         specifier: workspace:*
         version: link:../item-query

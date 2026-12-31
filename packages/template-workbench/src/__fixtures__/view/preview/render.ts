@@ -5,6 +5,7 @@ import { makePreviewRenderer } from "#desktop/view/preview/render.ts";
 import type { PreviewRenderDeps, PreviewRenderResult } from "#desktop/view/preview/render.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { layerHostApp } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { layerUnreadViewServices } from "@zotlit/notes/__fixtures__/view-atoms.ts";
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
@@ -248,6 +249,7 @@ export async function createRenderFixture(options: { existing?: string; javascri
   const template = templates.runtime.runSync(Template);
   const runtime = buildRuntime(Layer.mergeAll(
     layerUnreadViewServices,
+    Layer.mock(HostFiles, {}),
     layerHostApp(app),
     Layer.succeed(PluginSettings, settings),
     Layer.mock(NoteIndex, { getNotesByItemKey: (key) => Effect.sync(() => deps.noteIndex.getNotesByItemKey(key)), getImportedNoteByNoteKey: () => Effect.succeed([]), whenIndexed: Effect.void }),

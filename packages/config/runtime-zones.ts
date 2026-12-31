@@ -87,23 +87,28 @@ export const TEST_SUPPORT =
 export interface PackageZones {
   readonly zone: FileZone | undefined;
   readonly layers: Readonly<Record<string, FileZone>>;
+  /** The file that picks the body of the host. It has no zone, because it reaches the body of each. */
+  readonly entry: string | undefined;
 }
 
 export function packageZones(manifest: {
   readonly zotlit?: {
     readonly layer?: FileZone;
     readonly layers?: Record<string, FileZone>;
+    readonly entry?: string;
   };
 }): PackageZones {
   return {
     zone: manifest.zotlit?.layer,
     layers: { ...FOLDER_ZONES, ...manifest.zotlit?.layers },
+    entry: manifest.zotlit?.entry,
   };
 }
 
 /** The zone of a file, from its path in its package with "/" between the parts. */
 export function zoneOfPath(pkg: PackageZones, path: string): FileZone | "none" {
   if (TEST_SUPPORT.test(path)) return "test-support";
+  if (path === pkg.entry) return "none";
   const [top, folder, ...rest] = path.split("/");
   if (top === "src" && folder && rest.length > 0 && pkg.layers[folder])
     return pkg.layers[folder];

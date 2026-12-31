@@ -15,6 +15,8 @@ import {
   CitationStyles,
   layerDefaultCitationStyle,
 } from "@zotlit/citations/obsidian/pandoc/citation-styles.ts";
+import { layerShareSheet } from "@zotlit/host-files/mobile/share-sheet.ts";
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { layerCitekeyNoteActions } from "@zotlit/notes/obsidian/note-feature/citekey-actions.ts";
 import { NoteFeature } from "@zotlit/notes/obsidian/note-feature/service.ts";
 import {
@@ -94,6 +96,7 @@ import { ZoteroReadsWebWorker } from "#obsidian/zotero-reads/web-worker-client.t
 
 export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
   services: [
+    serviceGroup("HostFiles", { provides: [HostFiles] }, layerShareSheet),
     serviceGroup(
       "ReplicaRoot",
       {

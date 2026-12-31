@@ -8,8 +8,9 @@ import { Clock, Effect } from "effect";
 import { strToU8, zipSync } from "fflate";
 import type { SettingGroupItem } from "obsidian";
 
+import { exportTimestamp } from "@zotlit/host-files/core/export-timestamp.ts";
+import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
-import { exportTimestamp, saveFile } from "@zotlit/obsidian-kit/file-save.ts";
 import { reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import { Vault, vaultTextWriter } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
@@ -116,10 +117,12 @@ export function loggingItems(
 
 export const saveLogArchive = Effect.fnUntraced(function* (path: string) {
   const text = yield* (yield* Vault).readPath(path);
-  const zipBytes = zipSync({ [LOG_FILENAME]: strToU8(text) });
-  const blob = new Blob([zipBytes], { type: "application/zip" });
   const now = yield* Clock.currentTimeMillis;
-  yield* saveFile(blob, `zotlit-logs-${exportTimestamp(now)}.zip`);
+  yield* (yield* HostFiles).save({
+    name: `zotlit-logs-${exportTimestamp(now)}.zip`,
+    type: "application/zip",
+    bytes: zipSync({ [LOG_FILENAME]: strToU8(text) }),
+  });
 });
 
 const exportLogArchive = Effect.fn("SettingTab.exportLogArchive")(

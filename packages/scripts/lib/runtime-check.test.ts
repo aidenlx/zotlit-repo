@@ -35,6 +35,7 @@ const checkRoot = async (...args: Parameters<typeof runtimeCheck.checkRoot>) =>
 interface Pkg {
   readonly layer?: string;
   readonly layers?: Record<string, string>;
+  readonly entry?: string;
   readonly dependencies?: readonly string[];
   readonly files: Record<string, string>;
 }
@@ -67,7 +68,7 @@ async function workspace(packages: Record<string, Pkg>): Promise<Workspace> {
         name: `@ws/${name}`,
         type: "module",
         exports: { "./*": "./src/*" },
-        zotlit: { layer: pkg.layer, layers: pkg.layers },
+        zotlit: { layer: pkg.layer, layers: pkg.layers, entry: pkg.entry },
       }),
     );
     for (const [file, content] of Object.entries(pkg.files)) {
@@ -569,6 +570,24 @@ describe("checkZone", () => {
     ]);
     expect(await rules("desktop")).toEqual([
       "A desktop file loads in desktop Obsidian, where Capacitor is absent; packages/files/src/mobile/share.ts is in the Mobile zone.",
+    ]);
+  });
+
+  it("lets the entry of a plugin pick the body of each host", async () => {
+    await using ws = await workspace({
+      reader: {
+        layer: "obsidian",
+        entry: "src/main.ts",
+        files: {
+          "src/main.ts": 'void import("./mobile/body.ts");\n',
+          "src/host.ts": 'import "./mobile/body.ts";\n',
+          "src/mobile/body.ts": "export const start = 1;\n",
+        },
+      },
+    });
+    const report = await checkZone(ws.root, "obsidian");
+    expect(report.violations.map(({ file }) => file)).toEqual([
+      "packages/reader/src/host.ts",
     ]);
   });
 

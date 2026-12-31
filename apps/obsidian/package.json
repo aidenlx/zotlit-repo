@@ -43,6 +43,7 @@
     "@zotlit/cloud-contract": "catalog:",
     "@zotlit/db": "workspace:*",
     "@zotlit/device-grant": "workspace:*",
+    "@zotlit/host-files": "workspace:*",
     "@zotlit/library-view": "workspace:*",
     "@zotlit/notes": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",
