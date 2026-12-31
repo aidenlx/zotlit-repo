@@ -200,6 +200,37 @@ it.effect(
     }),
 );
 
+it.effect.each([
+  {
+    device: "Android, where the window returns with the close",
+    isAndroidApp: true,
+    reported: 0,
+  },
+  {
+    device: "iOS, where the page is a sheet over the window",
+    isAndroidApp: false,
+    reported: 1,
+  },
+])(
+  "reports $reported closes without a return for a page that the user closed on $device",
+  ({ isAndroidApp, reported }) =>
+    Effect.gen(function* () {
+      const device = watchedPage();
+      const browser = makeBrowser(device.value, { isAndroidApp });
+      let closes = 0;
+      yield* Stream.runForEach(browser.closedWithoutReturn, () =>
+        Effect.sync(() => {
+          closes += 1;
+        }),
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* browser.open(SIGN_IN);
+      device.closeByHand();
+      yield* Effect.yieldNow;
+      yield* Effect.yieldNow;
+      expect(closes).toBe(reported);
+    }).pipe(Effect.scoped),
+);
+
 it.effect("reports no close by the user on a page with no in-app browser", () =>
   Effect.gen(function* () {
     const browser = makeBrowser(page().value, { isAndroidApp: false });
