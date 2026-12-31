@@ -65,7 +65,7 @@ export const SCENARIOS = {
   {
     title: string;
     seconds: number;
-    /** The time of its frames grows with the heat of a phone, so each visit waits until the device is cool. */
+    /** Heat slows its frames, so the device rests before each measurement. */
     startsCool?: true;
     cells: readonly (readonly [PaperName, number])[];
   }
