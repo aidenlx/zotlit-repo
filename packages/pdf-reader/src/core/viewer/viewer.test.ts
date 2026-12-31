@@ -8,7 +8,7 @@ import type { ViewerReport } from "./viewer.browser-test.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "paints pages with their text layer, keeps extension layers across wipes, and names each page change's cause",
+  "paints pages with their text layer, keeps the canvas of a page larger than page 1 within the limit, keeps extension layers across wipes, and names each page change's cause",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "viewer.browser-test.ts"),
@@ -29,6 +29,8 @@ it.skipIf(!testElectron)(
     expect(report.textLayer.language).toBe(report.textLayer.expectedLanguage);
 
     expect(report.rotated).toEqual({ settled: 1, zoomed: 1 });
+    expect(report.posterPixels).toBeGreaterThan(0);
+    expect(report.posterPixels).toBeLessThanOrEqual(16_777_216);
     expect(report.layers.draws).toBeGreaterThanOrEqual(2);
     expect(report.layers.draws).toBe(report.layers.renders);
     expect(report.layers).toMatchObject({
