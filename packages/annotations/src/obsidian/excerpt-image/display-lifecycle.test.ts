@@ -50,6 +50,7 @@ const request: ExcerptRequest = {
   attachmentKey: "PDF1",
   libraryID: 1,
   pdfPath: "/paper.pdf",
+  syncedPdfMd5: null,
   zoteroPngPath: null,
 };
 
@@ -86,7 +87,7 @@ it.effect.each(["visible", "stored"] as const)(
               resolve: () => pending,
               stored: () =>
                 kind === "stored" ? pending : Effect.succeed(null),
-              key: () => Effect.succeed("excerpt"),
+              key: () => "excerpt",
             }),
           ),
         ),
@@ -124,7 +125,7 @@ it.effect(
               },
               resolve: () => Effect.succeed({ kind: "unavailable" }),
               stored: () => Deferred.await(fallback),
-              key: () => Effect.succeed("excerpt"),
+              key: () => "excerpt",
             }),
           ),
         ),

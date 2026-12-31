@@ -35,10 +35,9 @@ import {
   savedExcerptRequestOver,
 } from "./request.ts";
 import type { ExcerptEntry } from "./service.ts";
-import { excerptRequest } from "./service.ts";
+import { excerptAnnotationRecord, excerptRequest } from "./service.ts";
 
 import { NodeExcerptImageFixture as ExcerptImageService } from "#__fixtures__/excerpt-image/node-service.ts";
-import { fakeReaderEngine } from "#__fixtures__/pdf-engine.ts";
 import { PNG_FORMAT } from "#core/excerpt-image/format.ts";
 import { excerptKey } from "#desktop/excerpt-image/key.ts";
 
@@ -48,6 +47,7 @@ const USER_ID = 654321;
 const GROUP_ID = 99;
 const ATTACHMENT = "ATCH2345";
 const ANNOTATION = "ANNT2345";
+const PDF_MD5 = "0123456789abcdef0123456789abcdef";
 
 const annotation: AnnotationRecord = {
   key: ANNOTATION,
@@ -109,6 +109,7 @@ async function fixture(serverID: string | null = SERVER_ID): Promise<
     insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path) values
       (1, null, 0, 'application/pdf', 'storage:paper.pdf'),
       (2, null, 0, 'application/pdf', 'storage:paper.pdf');
+    update itemAttachments set storageHash = '${PDF_MD5}', storageModTime = 1700000000000 where itemID = 1;
   `);
   const zoteroReads = stack.use(
     inProcessReadsService(sharedClientOpener(client)),
@@ -294,11 +295,10 @@ describe("Excerpt request verification", () => {
           paths,
         });
         expect(fromApi).not.toBeNull();
-        expect(excerptKey(fromApi!, fakeReaderEngine)).toBe(
-          excerptKey(fromDatabase!, fakeReaderEngine),
-        );
+        expect(excerptKey(fromApi!)).toBe(excerptKey(fromDatabase!));
         expect(fromApi!.pdfPath).toBe(fromDatabase!.pdfPath);
         expect(fromApi!.attachmentKey).toBe(ATTACHMENT);
+        expect(fromApi!.syncedPdfMd5).toBe(PDF_MD5);
       }),
   );
 
@@ -352,7 +352,7 @@ describe("Excerpt request verification", () => {
           provenance: "cache",
           bytes,
           identity: {
-            key: excerptKey(fromApi, fakeReaderEngine),
+            key: excerptKey(fromApi),
             pdf: { size: 100, mtimeMs: 10 },
           },
         });
@@ -418,14 +418,12 @@ describe("Excerpt request verification", () => {
         source: apiSource,
       });
       expect(otherServerRequest).toBeNull();
-      expect(excerptKey(request!, fakeReaderEngine)).not.toBe(
-        excerptKey(
-          (yield* excerptRequest({
-            ...standalone,
-            paths: { ...paths, dataDir: "/copied-zotero" },
-          }))!,
-          fakeReaderEngine,
-        ),
+      const copied = yield* excerptRequest({
+        ...standalone,
+        paths: { ...paths, dataDir: "/copied-zotero" },
+      });
+      expect(excerptAnnotationRecord(request!)).not.toBe(
+        excerptAnnotationRecord(copied!),
       );
     }),
   );
@@ -552,6 +550,7 @@ describe("Excerpt request for an Indexed Key", () => {
           attachmentKey: "PDF2LIVE",
           libraryID: 1,
           pdfPath: posix.join(dataDir, "storage", "PDF2LIVE", "exact.pdf"),
+          syncedPdfMd5: null,
           zoteroPngPath: posix.join(
             dataDir,
             "cache",

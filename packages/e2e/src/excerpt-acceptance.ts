@@ -379,6 +379,7 @@ async function verifyReaderBackedExcerptsInVault(
           pdfPath: (app.vault.adapter as FileSystemAdapter).getFullPath(
             vaultPath!,
           ),
+          syncedPdfMd5: null,
           zoteroPngPath: require("path").join(
             services.bridge.runSync(services.zoteroPref.current).dataDir,
             "cache",
@@ -635,6 +636,7 @@ async function verifyReaderBackedExcerptsInVault(
           pdfPath: (app.vault.adapter as FileSystemAdapter).getFullPath(
             vaultPath!,
           ),
+          syncedPdfMd5: null,
           zoteroPngPath: require("path").join(
             services.bridge.runSync(services.zoteroPref.current).dataDir,
             "cache",
@@ -1454,6 +1456,7 @@ export async function verifyMultiPdfExcerptBatch(
           attachmentKey: excerpt.attachmentKey,
           libraryID: 1,
           pdfPath: excerpt.pdfPath,
+          syncedPdfMd5: null,
           zoteroPngPath: null,
         });
         const memory = {

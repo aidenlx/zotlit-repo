@@ -127,6 +127,7 @@ function request(entry: FixtureExcerptCase, index: number): ExcerptRequest {
     attachmentKey: "EXCERPT1",
     libraryID: 1,
     pdfPath: PDF_PATH,
+    syncedPdfMd5: null,
     zoteroPngPath: null,
   };
 }

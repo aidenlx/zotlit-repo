@@ -58,6 +58,7 @@ export async function run(): Promise<string[]> {
     attachmentKey: "JKLMNPQR",
     libraryID: 1,
     pdfPath: "/paper.pdf",
+    syncedPdfMd5: null,
     zoteroPngPath: "/zotero/cache/ABCDEFGH.png",
   };
   const passed: string[] = [];

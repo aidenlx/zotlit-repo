@@ -559,6 +559,10 @@ it.effect("cancels during registration and preserves pre-existing assets", () =>
   Effect.gen(function* () {
     const f = yield* fixture("success");
     yield* f.insert();
+    f.options.annotation = {
+      ...card,
+      position: { kind: "pdf-rects", pageIndex: 2, rects: [[1, 2, 30, 50]] },
+    };
     const register = f.adapter.reconcileInternalFile.bind(f.adapter);
     vi.spyOn(f.adapter, "reconcileInternalFile").mockImplementationOnce(
       async (path) => {

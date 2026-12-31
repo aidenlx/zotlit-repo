@@ -5,33 +5,21 @@ import {
   EXCERPT_RENDERER_VERSION,
   excerptAssetIdentity,
   excerptFingerprint,
-  excerptSourceIdentity,
 } from "#obsidian/excerpt-image/contract.ts";
 
-const sha256 = (inputs: readonly unknown[]) =>
-  createHash("sha256").update(JSON.stringify(inputs)).digest("hex");
-
-export function excerptKey(request: ExcerptRequest, engine: string): string {
-  const { annotation: a, source } = request;
-  return sha256([
-    EXCERPT_RENDERER_VERSION,
-    engine,
-    request.sourceScope,
-    excerptSourceIdentity(source),
-    request.libraryID,
-    request.attachmentKey,
-    a.key,
-    excerptFingerprint(a),
-  ]);
-}
-
-export function excerptAssetKey({
+export function excerptKey({
   attachmentKey,
   annotation,
+  syncedPdfMd5,
 }: ExcerptRequest): string {
-  return sha256([
-    EXCERPT_RENDERER_VERSION,
-    excerptAssetIdentity(attachmentKey, annotation.key),
-    excerptFingerprint(annotation),
-  ]);
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        EXCERPT_RENDERER_VERSION,
+        excerptAssetIdentity(attachmentKey, annotation.key),
+        excerptFingerprint(annotation),
+        syncedPdfMd5,
+      ]),
+    )
+    .digest("hex");
 }

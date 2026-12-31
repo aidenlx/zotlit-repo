@@ -8,12 +8,10 @@ import type {
   ReaderApi,
 } from "@zotlit/reader-api";
 
-import { readerEngineId } from "#obsidian/excerpt-image/engine.ts";
 import type { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
 
 const FIXTURE_PDFJS_BUILD = "fixture-build";
-export const fakeReaderEngine = readerEngineId(FIXTURE_PDFJS_BUILD);
 
 export interface FakePdfEngine {
   readonly load: ReaderApi["loadDocument"];

@@ -1,5 +1,4 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
-import type { DatabaseAnnotationSource } from "#obsidian/annotation-repository/service.ts";
 import { it } from "@effect/vitest";
 import {
   Cause,
@@ -34,7 +33,6 @@ import { redPng, corruptPng } from "#__fixtures__/excerpt-image/png.ts";
 import {
   fakePdfEngine,
   fakeReaderApi,
-  fakeReaderEngine,
   layerReaderRefusingLoads,
 } from "#__fixtures__/pdf-engine.ts";
 import { ExcerptCacheWriteError } from "#core/excerpt-image/error.ts";
@@ -71,6 +69,7 @@ const request: ExcerptRequest = {
   libraryID: 1,
   attachmentKey: "ATTACH01",
   pdfPath: "/paper.pdf",
+  syncedPdfMd5: null,
   zoteroPngPath: "/fallback.png",
 };
 const generated: Uint8Array = new Uint8Array([1, 2, 3]);
@@ -237,7 +236,7 @@ describe("Excerpt Image resolution", () => {
           .pipe(Effect.forkChild({ startImmediately: true }));
         try {
           yield* Effect.promise(() => cleanupStarted.promise);
-          const key = yield* service.key({
+          const key = service.key({
             ...request,
             annotation: { ...request.annotation, key: "SECOND" },
           });
@@ -303,9 +302,7 @@ describe("Excerpt Image resolution", () => {
             libraryRevision: 8,
           } as ExcerptRequest["source"],
         };
-        expect(excerptKey(edited, fakeReaderEngine)).toBe(
-          excerptKey(inkRequest, fakeReaderEngine),
-        );
+        expect(excerptKey(edited)).toBe(excerptKey(inkRequest));
         const resolveResult = yield* service.resolve(edited);
         expect(resolveResult).toMatchObject({
           provenance: "cache",
@@ -384,7 +381,7 @@ describe("Excerpt Image resolution", () => {
           ...inkRequest,
           annotation: { ...inkRequest.annotation, color: "#00ff00" },
         };
-        secondKey = yield* service.key(secondRequest);
+        secondKey = service.key(secondRequest);
         const first = yield* service
           .resolve(inkRequest)
           .pipe(Effect.forkChild({ startImmediately: true }));
@@ -400,7 +397,7 @@ describe("Excerpt Image resolution", () => {
         const third = yield* service
           .resolve(thirdRequest)
           .pipe(Effect.forkChild({ startImmediately: true }));
-        const keyResult = yield* service.key(thirdRequest);
+        const keyResult = service.key(thirdRequest);
         yield* queueEntry(records, keyResult);
         expect(service.queueDiagnostics.queued).toBe(1);
         secondCheck.resolve();
@@ -575,6 +572,7 @@ describe("Excerpt Image resolution", () => {
         });
         const resolveResult = yield* service.resolve({
           ...request,
+          syncedPdfMd5: null,
           zoteroPngPath: path,
         });
         expect(resolveResult).toEqual({
@@ -606,7 +604,7 @@ describe("Excerpt Image resolution", () => {
         const rejection = assertRejected(cancelled, {
           name: "AbortError",
         });
-        const key = yield* service.key(cancelledRequest);
+        const key = service.key(cancelledRequest);
         yield* queueEntry(records, key);
         expect(service.queueDiagnostics.queued).toBe(1);
         yield* Fiber.interrupt(cancelled);
@@ -713,9 +711,7 @@ describe("Excerpt Image resolution", () => {
           bytes: replacement,
           identity: { pdf: { size: 101, mtimeMs: 11 } },
         });
-        expect(
-          entries.get(excerptKey(lateRequest, fakeReaderEngine))?.pdf,
-        ).toEqual({
+        expect(entries.get(excerptKey(lateRequest))?.pdf).toEqual({
           size: 101,
           mtimeMs: 11,
         });
@@ -751,78 +747,39 @@ describe("Excerpt Image resolution", () => {
     }),
   );
 
-  it("isolates geometry, renderer input, Library, and unverified source identities", () => {
-    const api: ExcerptRequest = {
-      ...request,
-      source: { kind: "zotero-local-api", serverID: "SAME" },
-    };
-    expect(excerptKey({ ...api, libraryID: 2 }, fakeReaderEngine)).not.toBe(
-      excerptKey(api, fakeReaderEngine),
-    );
-    if (request.source.kind !== "zotero-db")
-      throw new Error("Expected database fixture");
-    const standalone = (
-      database: DatabaseAnnotationSource["database"],
-    ): ExcerptRequest => ({
-      ...request,
-      source: { kind: "zotero-db", database, libraryID: 1, libraryRevision: 0 },
-    });
-    expect(
-      excerptKey(
-        standalone({ userID: 1, localUserKey: "LOCAL-A", serverID: null }),
-        fakeReaderEngine,
-      ),
-    ).not.toBe(
-      excerptKey(
-        standalone({ userID: 2, localUserKey: "LOCAL-B", serverID: null }),
-        fakeReaderEngine,
-      ),
-    );
-    expect(
-      excerptKey(
-        standalone({ userID: 1, localUserKey: "LOCAL-A", serverID: null }),
-        fakeReaderEngine,
-      ),
-    ).not.toBe(excerptKey(api, fakeReaderEngine));
-    expect(
-      excerptKey(
-        standalone({ userID: 1, localUserKey: "LOCAL-A", serverID: "OTHER" }),
-        fakeReaderEngine,
-      ),
-    ).not.toBe(excerptKey(api, fakeReaderEngine));
-    expect(
-      excerptKey(
-        standalone({ userID: 1, localUserKey: "LOCAL-A", serverID: "SAME" }),
-        fakeReaderEngine,
-      ),
-    ).toBe(excerptKey(api, fakeReaderEngine));
-    expect(
-      excerptKey({ ...api, sourceScope: "/copied-database" }, fakeReaderEngine),
-    ).not.toBe(excerptKey(api, fakeReaderEngine));
-    const changed = structuredClone(request);
-    changed.annotation.position = {
-      kind: "pdf-rects",
-      pageIndex: 0,
-      rects: [[11, 20, 80, 90]],
-    };
-    expect(excerptKey(changed, fakeReaderEngine)).not.toBe(
-      excerptKey(request, fakeReaderEngine),
-    );
-    expect(
-      excerptKey({ ...request, sourceScope: "/other" }, fakeReaderEngine),
-    ).not.toBe(excerptKey(request, fakeReaderEngine));
-    expect(
-      excerptKey({ ...request, attachmentKey: "ATTACH01g2" }, fakeReaderEngine),
-    ).not.toBe(excerptKey(request, fakeReaderEngine));
-    expect(
-      excerptKey(
-        {
-          ...request,
-          annotation: { ...request.annotation, comment: "New comment" },
+  it.each<[string, Partial<ExcerptRequest>]>([
+    [
+      "geometry",
+      {
+        annotation: {
+          ...request.annotation,
+          position: {
+            kind: "pdf-rects",
+            pageIndex: 0,
+            rects: [[11, 20, 80, 90]],
+          },
         },
-        fakeReaderEngine,
-      ),
-    ).toBe(excerptKey(request, fakeReaderEngine));
+      },
+    ],
+    ["PDF version", { syncedPdfMd5: "0123456789abcdef0123456789abcdef" }],
+    ["library", { attachmentKey: "ATTACH01g2" }],
+  ])("gives another %s another key", (_input, change) => {
+    expect(excerptKey({ ...request, ...change })).not.toBe(excerptKey(request));
+  });
+
+  it.each<[string, Partial<ExcerptRequest>]>([
+    ["Zotero data folder", { sourceScope: "/other" }],
+    ["local library ID", { libraryID: 2 }],
+    [
+      "local API source",
+      { source: { kind: "zotero-local-api", serverID: "X" } },
+    ],
+    [
+      "comment",
+      { annotation: { ...request.annotation, comment: "New comment" } },
+    ],
+  ])("keeps the key of an excerpt with another %s", (_input, change) => {
+    expect(excerptKey({ ...request, ...change })).toBe(excerptKey(request));
   });
 
   it.effect(
@@ -920,7 +877,7 @@ describe("Excerpt Image resolution", () => {
       const f = yield* fixture();
       const service = f.service;
       const identity = {
-        key: excerptKey(request, fakeReaderEngine),
+        key: excerptKey(request),
         fingerprint: excerptFingerprint(request.annotation),
       };
       const resolveResult = yield* service.resolve(request);
@@ -1118,7 +1075,7 @@ describe("Excerpt latest references", () => {
         yield* service.resolve(inkRequest);
         const previous = f.references.get(record);
         expect(previous).toEqual({
-          key: excerptKey(inkRequest, fakeReaderEngine),
+          key: excerptKey(inkRequest),
           fingerprint: excerptFingerprint(inkRequest.annotation),
           pdf: { size: 100, mtimeMs: 10 },
         });
@@ -1191,7 +1148,7 @@ describe("Excerpt latest references", () => {
         });
 
         expect(references.get(record)).toMatchObject({
-          key: excerptKey(latest, fakeReaderEngine),
+          key: excerptKey(latest),
           fingerprint: excerptFingerprint(latest.annotation),
         });
         expect(references.get(record)?.fingerprint).not.toBe(
@@ -1215,8 +1172,7 @@ describe("Excerpt latest references", () => {
           read: async () => fallback,
           cache: {
             get: async (key) => {
-              if (stale && key === excerptKey(inkRequest, fakeReaderEngine))
-                await gate.promise;
+              if (stale && key === excerptKey(inkRequest)) await gate.promise;
               return entries.get(key);
             },
             put: (key, entry) =>
@@ -1377,7 +1333,7 @@ describe("Excerpt latest references", () => {
           freshness: "unchecked",
           bytes: generated,
           identity: {
-            key: excerptKey(inkRequest, fakeReaderEngine),
+            key: excerptKey(inkRequest),
             fingerprint: excerptFingerprint(inkRequest.annotation),
             pdf: { size: 100, mtimeMs: 10 },
           },
@@ -1477,7 +1433,7 @@ it.effect("keeps capacity waits open beyond a preflight deadline", () =>
       { concurrency: 1 },
     );
     yield* Effect.promise(() => started.promise);
-    const key = yield* service.key({
+    const key = service.key({
       ...request,
       annotation: { ...request.annotation, key: "ANNOT128" },
     });
@@ -1581,7 +1537,7 @@ it.effect("an interrupted startup disposes a store that opens later", () =>
 );
 
 it.effect(
-  "answers unavailable without ZotLit Reader, then draws through each Reader build and keeps their crops apart",
+  "answers unavailable without ZotLit Reader, then draws once and keeps the crop across a Reader update",
   () =>
     Effect.gen(function* () {
       const entries = new Map<string, ExcerptEntry>();
@@ -1627,13 +1583,8 @@ it.effect(
         { kind: "unavailable", reader: { status: "absent" } },
         { kind: "available", provenance: "rendered" },
         { kind: "available", provenance: "cache" },
-        { kind: "available", provenance: "rendered" },
+        { kind: "available", provenance: "cache" },
       ]);
-      const keys = [reader, other].map((outcome) =>
-        outcome.kind === "available" ? outcome.identity.key : null,
-      );
-      expect(keys[0]).not.toBe(keys[1]);
-      expect(entries.size).toBe(2);
-      expect(render).toHaveBeenCalledTimes(2);
+      expect(render).toHaveBeenCalledTimes(1);
     }),
 );

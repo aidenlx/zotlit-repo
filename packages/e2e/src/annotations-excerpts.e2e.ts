@@ -534,15 +534,30 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const services = zotlit.services;
           const file = app.vault.getFileByPath(resultPath)!;
           if (file == null) throw new Error("Created note missing");
+          await services.bridge.runPromise(services.excerptImage.clear);
+          const loads = () =>
+            services.excerptImage.rendererDiagnostics!.snapshot().loads;
+          const before = loads();
           const updated = await services.noteFeature.overwriteNote(
             file,
             indexedKey,
           );
-          return { diagnostic: updated.diagnostic ?? null };
+          const after = loads();
+          return {
+            diagnostic: updated.diagnostic ?? null,
+            drawn:
+              after.borrowed +
+              after.detached -
+              (before.borrowed + before.detached),
+            files: app.vault
+              .getFiles()
+              .filter((f) => f.name.startsWith("zotlit-excerpt-"))
+              .map((f) => f.path),
+          };
         },
         { resultPath: result.path, indexedKey: result.indexedKey },
       ),
-    ).toEqual({ diagnostic: null });
+    ).toEqual({ diagnostic: null, drawn: 0, files });
     const overwritten = await readFile(join(path, result.path), "utf8");
     expect(overwritten).toContain("zotlit-excerpt-");
     for (const [file, initial] of initialImages)

@@ -19,7 +19,6 @@ import { ExcerptDisplayFixture } from "#__fixtures__/excerpt-image/display.ts";
 import { encodeExcerptImage } from "#__fixtures__/excerpt-image/encode.ts";
 import { renderGate } from "#__fixtures__/excerpt-image/render-gate.ts";
 import { ExcerptImageFixture as ExcerptImageService } from "#__fixtures__/excerpt-image/service.ts";
-import { fakeReaderEngine } from "#__fixtures__/pdf-engine.ts";
 import { EXCERPT_JOB_LIMIT } from "#core/excerpt-image/pdf-queue.ts";
 import { excerptAnnotationRecord } from "#obsidian/excerpt-image/contract.ts";
 import { EXCERPT_DISPLAY } from "#obsidian/excerpt-image/display.ts";
@@ -89,6 +88,7 @@ function request(color: string, key = "INK1"): ExcerptRequest {
     attachmentKey: "ATTACH01",
     libraryID: 1,
     pdfPath: "/paper.pdf",
+    syncedPdfMd5: null,
     zoteroPngPath: null,
   };
 }
@@ -246,7 +246,7 @@ export async function run(): Promise<RefreshReport> {
       );
       check(
         (await app.store.latest(excerptAnnotationRecord(pixels)))?.key ===
-          excerptKey(pixels, fakeReaderEngine),
+          excerptKey(pixels),
         "A resolution left no reference to the image it stored",
       );
       passed.push("one resolution over the real store");
@@ -265,7 +265,7 @@ export async function run(): Promise<RefreshReport> {
       check(first.image !== null, "The first crop never reached the card");
       check(
         (await app.store.latest(excerptAnnotationRecord(request("#ff0000"))))
-          ?.key === excerptKey(request("#ff0000"), fakeReaderEngine),
+          ?.key === excerptKey(request("#ff0000")),
         "A displayed image left no reference",
       );
 
@@ -287,7 +287,7 @@ export async function run(): Promise<RefreshReport> {
       );
       check(
         (await app.store.latest(excerptAnnotationRecord(saved)))?.key ===
-          excerptKey(saved, fakeReaderEngine),
+          excerptKey(saved),
         "The inactive replacement left the reference behind",
       );
       queue = { ...app.service.queueDiagnostics, limit: EXCERPT_JOB_LIMIT };
@@ -349,7 +349,7 @@ export async function run(): Promise<RefreshReport> {
       check(replaced.image !== null, "The current crop never reached the card");
       check(
         (await app.store.latest(excerptAnnotationRecord(saved)))?.key ===
-          excerptKey(saved, fakeReaderEngine),
+          excerptKey(saved),
         "The current crop left the reference behind",
       );
       card.release();
@@ -371,20 +371,20 @@ export async function run(): Promise<RefreshReport> {
     try {
       const oldest = request("#ff0000");
       await Effect.runPromise(
-        app.store.put(excerptKey(oldest, fakeReaderEngine), {
+        app.store.put(excerptKey(oldest), {
           bytes: measured.bytes,
           format: measured.format,
           pdf: PDF,
         }),
       );
       await app.store.putLatest(excerptAnnotationRecord(oldest), {
-        key: excerptKey(oldest, fakeReaderEngine),
+        key: excerptKey(oldest),
         fingerprint: "F1",
         pdf: PDF,
       });
       check(
         (await app.store.latest(excerptAnnotationRecord(oldest)))?.key ===
-          excerptKey(oldest, fakeReaderEngine),
+          excerptKey(oldest),
         "A reference did not survive its own write",
       );
 
@@ -417,8 +417,7 @@ export async function run(): Promise<RefreshReport> {
         }),
       );
       check(
-        (await app.store.get(excerptKey(oldest, fakeReaderEngine))) ===
-          undefined &&
+        (await app.store.get(excerptKey(oldest))) === undefined &&
           (await app.store.latest(excerptAnnotationRecord(oldest))) ===
             undefined,
         "Eviction kept the oldest image or its reference",
@@ -428,8 +427,8 @@ export async function run(): Promise<RefreshReport> {
         "Eviction took the newest image",
       );
       const kept = await Promise.all(
-        [excerptKey(oldest, fakeReaderEngine), "replacement", "newest"].map(
-          (key) => app.store.get(key),
+        [excerptKey(oldest), "replacement", "newest"].map((key) =>
+          app.store.get(key),
         ),
       );
       bytes.retained = kept.reduce(
@@ -488,8 +487,7 @@ export async function run(): Promise<RefreshReport> {
       for (const color of ["#ff0000", "#00ff00", "#0000ff"]) {
         const pixels = request(color);
         check(
-          (await app.store.get(excerptKey(pixels, fakeReaderEngine))) ===
-            undefined &&
+          (await app.store.get(excerptKey(pixels))) === undefined &&
             (await app.store.latest(excerptAnnotationRecord(pixels))) ===
               undefined,
           `A clear left ${color} behind`,

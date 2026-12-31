@@ -36,6 +36,7 @@ export type MaterializedExcerpt =
       path: string;
       outcome: Extract<ExcerptOutcome, { kind: "available" }>;
     }
+  | { kind: "reused"; path: string }
   | { kind: "retained"; path: string }
   | { kind: "kept"; linkpath: string }
   | { kind: "unavailable"; reason: "disabled" | "source" | "write" };
@@ -232,7 +233,7 @@ function createExcerptLink(
 function summarizeExcerpts(states: Iterable<PreparedExcerpt>): ExcerptSummary {
   const summary: ExcerptSummary = { zotero: 0, unchecked: 0, unavailable: 0 };
   for (const { used, result } of states) {
-    if (!used || result.kind === "kept") continue;
+    if (!used || result.kind === "kept" || result.kind === "reused") continue;
     if (result.kind === "unavailable") summary.unavailable++;
     else if (result.kind === "retained")
       summary.notRefreshed = (summary.notRefreshed ?? 0) + 1;

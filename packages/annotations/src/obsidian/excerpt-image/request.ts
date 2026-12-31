@@ -33,7 +33,7 @@ import type { ExcerptRequest } from "./contract.ts";
 
 export type ExcerptRequestReads = Pick<
   ZoteroReadsApi,
-  "AttachmentSources" | "DatabaseIdentity"
+  "AttachmentFile" | "AttachmentSources" | "DatabaseIdentity"
 >;
 
 export function savedExcerptRequestFor(input: {
@@ -113,9 +113,7 @@ export function excerptRequest(options: {
   paths: AttachmentPathContext;
 }) {
   return excerptInputs(options.reads, options.annotation.parentKey).pipe(
-    Effect.map(({ identity, attachment }) =>
-      excerptRequestFrom({ ...options, identity, attachment }),
-    ),
+    Effect.map((inputs) => excerptRequestFrom({ ...options, ...inputs })),
   );
 }
 
@@ -124,17 +122,20 @@ export function excerptInputs(reads: ExcerptRequestReads, parentKey: string) {
     [
       reads.DatabaseIdentity({}),
       reads.AttachmentSources({ attachmentKeys: [parentKey] }),
+      syncedPdfMd5Of(reads, parentKey),
     ],
     { concurrency: "unbounded" },
   ).pipe(
     Effect.map(
-      ([identity, sources]): {
+      ([identity, sources, syncedPdfMd5]): {
         identity: ZoteroDatabaseIdentity;
         sources: AnnotationSources;
         attachment: Attachment | null;
+        syncedPdfMd5: string | null;
       } => ({
         identity,
         sources,
+        syncedPdfMd5,
         attachment:
           sources.attachments.find(
             ({ indexedKey }) => indexedKey === parentKey,
@@ -143,6 +144,15 @@ export function excerptInputs(reads: ExcerptRequestReads, parentKey: string) {
     ),
   );
 }
+
+export const syncedPdfMd5Of = (
+  reads: Pick<ZoteroReadsApi, "AttachmentFile">,
+  attachmentKey: string,
+) =>
+  Effect.map(
+    reads.AttachmentFile({ attachmentKey }),
+    (file) => file?.md5 ?? null,
+  );
 
 export function annotationAttachmentFrom(options: {
   annotation: AnnotationRecord;
@@ -169,6 +179,7 @@ export function excerptRequestFrom(options: {
   source: AnnotationSource;
   identity: ZoteroDatabaseIdentity;
   attachment: Attachment | null;
+  syncedPdfMd5: string | null;
   paths: AttachmentPathContext;
 }): ExcerptRequest | null {
   const { annotation, source, paths } = options;
@@ -182,6 +193,7 @@ export function excerptRequestFrom(options: {
     attachmentKey: annotation.parentKey,
     libraryID: attachment.libraryID,
     pdfPath: attachmentAbsPath(attachment, paths),
+    syncedPdfMd5: options.syncedPdfMd5,
     zoteroPngPath: resolveAnnotCachePath(
       { key: key.key, type: annotation.type },
       { dataDir: paths.dataDir, groupID: key.groupID },
@@ -191,7 +203,7 @@ export function excerptRequestFrom(options: {
 
 export type ExcerptKeyReads = Pick<
   ZoteroReadsApi,
-  "AnnotationSources" | "DatabaseIdentity" | "Libraries"
+  "AnnotationSources" | "AttachmentFile" | "DatabaseIdentity" | "Libraries"
 >;
 
 export interface ExcerptFilesUnavailable {
@@ -252,7 +264,8 @@ export function excerptRequestForKey(options: {
             annotation: input.annotation,
           } satisfies ExcerptFilesUnavailable)
         : null;
-    return excerptRequestFrom({ ...input, paths });
+    const syncedPdfMd5 = yield* syncedPdfMd5Of(reads, attachment.indexedKey);
+    return excerptRequestFrom({ ...input, syncedPdfMd5, paths });
   }).pipe(
     Effect.mapError((error) =>
       ExcerptSourceUnavailable.make({

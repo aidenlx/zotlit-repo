@@ -231,6 +231,7 @@ function fixture() {
     libraryID: 1,
     attachmentKey: "ATTACH01",
     pdfPath: "/paper.pdf",
+    syncedPdfMd5: null,
     zoteroPngPath: null,
   };
   return {

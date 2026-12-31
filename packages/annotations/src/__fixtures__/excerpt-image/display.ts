@@ -8,8 +8,7 @@ import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { layerReaderRefusingLoads } from "#__fixtures__/pdf-engine.ts";
-import { excerptEngine, excerptEngineId } from "#obsidian/excerpt-image/engine.ts";
-import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
+import type { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 import { ExcerptDisplays, layerExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { excerptKey } from "#desktop/excerpt-image/key.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
@@ -31,16 +30,13 @@ export class ExcerptDisplayFixture implements AsyncDisposable {
     stored: (request: ExcerptRequest) => Promise<AvailableExcerpt | null>;
     reader?: Layer.Layer<ReaderConnection>;
   }) {
-    const images = Layer.unwrap(Effect.gen(function* () {
-      const connection = yield* ReaderConnection;
-      return Layer.mock(ExcerptImageService, {
-        rendererDiagnostics: undefined,
-        queueDiagnostics: { admitted: 0, rendering: 0, queued: 0, checking: 0, awaiting: 0 },
-        resolve: (request) => Effect.promise((signal) => deps.resolve(request, signal)),
-        stored: (request) => Effect.promise(() => deps.stored(request)),
-        key: (request) => connection.current.pipe(Effect.map((state) => excerptKey(request, excerptEngineId(excerptEngine(state))))),
-      });
-    }));
+    const images = Layer.mock(ExcerptImageService, {
+      rendererDiagnostics: undefined,
+      queueDiagnostics: { admitted: 0, rendering: 0, queued: 0, checking: 0, awaiting: 0 },
+      resolve: (request) => Effect.promise((signal) => deps.resolve(request, signal)),
+      stored: (request) => Effect.promise(() => deps.stored(request)),
+      key: excerptKey,
+    });
     const runtime = buildRuntime(layerExcerptDisplays.pipe(Layer.provide(Layer.mergeAll(
       Layer.mock(QueryClients, deps.queries),
       images.pipe(Layer.provideMerge(layerDisplayReaderHost(deps.reader))),

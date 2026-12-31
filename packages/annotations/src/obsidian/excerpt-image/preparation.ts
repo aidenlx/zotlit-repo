@@ -41,7 +41,7 @@ export const nonEmptySummary = (
 
 export type ExcerptPreparationReads = Pick<
   ZoteroReadsApi,
-  "AttachmentsByKeys" | "DatabaseIdentity" | "Libraries"
+  "AttachmentFile" | "AttachmentsByKeys" | "DatabaseIdentity" | "Libraries"
 >;
 
 export type ExcerptPrepareError =

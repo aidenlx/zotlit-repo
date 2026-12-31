@@ -17,6 +17,7 @@ export interface ExcerptRequest {
   attachmentKey: string;
   libraryID: number;
   pdfPath: string | null;
+  syncedPdfMd5: string | null;
   zoteroPngPath: string | null;
 }
 
