@@ -61,7 +61,8 @@ export const DUMP_LIB = String.raw`
       const sp = strictPath + " > " + seg.strict;
       const lp = loosePath + " > " + seg.loose;
       const cs = getComputedStyle(e);
-      const vals = PROPS.map((p) => cs.getPropertyValue(p));
+      const computed = e.computedStyleMap?.();
+      const vals = PROPS.map((p) => (p.startsWith("margin-") && computed?.get(p)?.toString()) || cs.getPropertyValue(p));
       const k = JSON.stringify(vals);
       let id = styleIndex.get(k);
       if (id === undefined) { id = styles.length; styles.push(vals); styleIndex.set(k, id); }
