@@ -336,6 +336,26 @@ for (const { rule, code, messages } of [
     code: 'vi.mock("@zotlit/obsidian-kit/notice.ts");',
     messages: [[reader, /which testHost \(test\/host\.ts\) records/]],
   },
+  {
+    rule: "obsidianmd/hardcoded-config-path",
+    code: 'const folder = ".obsidian/plugins";',
+    messages: [[reader, /`\.obsidian`.+add a member to ReaderHost/]],
+  },
+  {
+    rule: "obsidianmd/prefer-get-language",
+    code: 'localStorage.getItem("language");',
+    messages: [[reader, /^Take a text from ReaderHost\.t/]],
+  },
+  {
+    rule: "obsidianmd/prefer-get-language",
+    code: 'import detector from "i18next-browser-languagedetector";',
+    messages: [[reader, /^Take a text from ReaderHost\.t/]],
+  },
+  {
+    rule: "obsidianmd/prefer-abstract-input-suggest",
+    code: 'createPopper(input, list, { modifiers: [{ name: "sameWidth" }] });',
+    messages: [[reader, /Show the list with ReaderHost\.popover/]],
+  },
 ] satisfies readonly {
   rule: string;
   code: string;

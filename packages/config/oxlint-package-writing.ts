@@ -21,6 +21,9 @@ export type HostWriting = PackageWriting & {
   readonly insteadOfNavigator: string;
   readonly insteadOfStaticStyle: string;
   readonly insteadOfNoticeMock: string;
+  readonly insteadOfConfigFolder: string;
+  readonly insteadOfDetectedLanguage: string;
+  readonly insteadOfTextInputSuggest: string;
 };
 
 export const ancestorVariant = (prefix: string): string =>
@@ -58,6 +61,10 @@ const pluginWriting: HostWriting = {
   insteadOfStaticStyle: "Use the `setCssProps` function",
   insteadOfNoticeMock:
     "Move the module behind the Notifier and observe its notices with testNotifier() from @zotlit/obsidian-kit/__fixtures__/notifier.ts",
+  insteadOfConfigFolder: "Use `Vault#configDir` to get the current value",
+  insteadOfDetectedLanguage: "Use Obsidian's 'getLanguage()'",
+  insteadOfTextInputSuggest:
+    "Please use the built-in `AbstractInputSuggest` API instead",
 };
 
 export const readerWriting: HostWriting = {
@@ -82,6 +89,12 @@ export const readerWriting: HostWriting = {
   insteadOfStaticStyle: "Set a custom property with `style.setProperty`",
   insteadOfNoticeMock:
     "Observe what the reader gives to `report` of its host, which testHost (test/host.ts) records",
+  insteadOfConfigFolder:
+    "Ask the host for the current value: add a member to ReaderHost (src/core/host.ts)",
+  insteadOfDetectedLanguage:
+    "Take a text from ReaderHost.t and a date from ReaderHost.dateTime, which follow the language of the host, and for the language itself add a member to ReaderHost (src/core/host.ts),",
+  insteadOfTextInputSuggest:
+    "Show the list with ReaderHost.popover (src/core/host.ts), with the input as its anchor",
 };
 
 /** For src/obsidian/ of the reader, which is plugin code but writes no class of its own. */

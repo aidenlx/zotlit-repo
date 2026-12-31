@@ -39,7 +39,7 @@ for (const [name, rule] of Object.entries(obsidianmd.rules)) {
 }
 rules["no-global-this"] = reportOnly(rules["no-global-this"]!);
 
-/** Puts the advice of the package in place of the advice in an upstream message. */
+/** Puts the advice of the package in place of the advice in an upstream message. The suggested edits go, because they write the upstream advice. */
 function advised(name: string, messages: Record<string, string>): void {
   const rule = rules[name]!;
   rules[name] = {
@@ -50,10 +50,11 @@ function advised(name: string, messages: Record<string, string>): void {
         new Proxy({} as typeof context, {
           get: (_, key): unknown =>
             key === "report"
-              ? (report: { data?: object }) =>
+              ? (report: { data?: object; suggest?: unknown }) =>
                   context.report({
                     ...report,
                     data: { ...hostWritingOf(context), ...report.data },
+                    suggest: undefined,
                   } as never)
               : Reflect.get(context, key, context),
         }),
@@ -67,6 +68,20 @@ advised("platform", {
 advised("no-static-styles-assignment", {
   avoidStyleAssignment:
     "Avoid setting styles directly via `{{property}}`. Use CSS classes for better theming and maintainability. {{insteadOfStaticStyle}} if the CSS properties need to change dynamically.",
+});
+advised("hardcoded-config-path", {
+  configPath:
+    "Obsidian's configuration folder is not necessarily `.obsidian`, it can be configured by the user. {{insteadOfConfigFolder}}.",
+});
+advised("prefer-get-language", {
+  localStorageLanguage:
+    "{{insteadOfDetectedLanguage}} instead of 'localStorage.getItem(\"language\")' to detect the user's language.",
+  i18nextDetector:
+    "{{insteadOfDetectedLanguage}} instead of 'i18next-browser-languagedetector' to detect the user's language.",
+});
+advised("prefer-abstract-input-suggest", {
+  preferAbstractInputSuggest:
+    "This appears to be a custom `TextInputSuggest` implementation. {{insteadOfTextInputSuggest}}.",
 });
 
 const restrictedGlobals = {
