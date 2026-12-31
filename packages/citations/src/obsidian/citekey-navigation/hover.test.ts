@@ -79,22 +79,46 @@ describe("citationHoverIntent under the Citation Popover", () => {
 
 describe("hoverGesture", () => {
   it.each([
-    [false, { kind: "nothing", reason: "needs-mod" }],
-    [true, { kind: "popover", citekeys: ["doe2024"] }],
-  ])("carries whether the hover holds Mod: %s", (ctrlKey, intent) => {
-    vi.spyOn(Keymap, "isModifier").mockImplementation(
-      (event, modifier) => modifier === "Mod" && event.ctrlKey,
-    );
-    const event = { pointerType: "mouse", ctrlKey } as PointerEvent;
+    [
+      "citation.hover-require-mod-source",
+      { surface: "editor", editorMode: "source" },
+    ],
+    [
+      "citation.hover-require-mod-live-preview",
+      { surface: "editor", editorMode: "live-preview" },
+    ],
+    ["citation.hover-require-mod-reading", { surface: "reading" }],
+  ] as const)(
+    "holds the hover back until Mod is held under %s",
+    (setting, where) => {
+      vi.spyOn(Keymap, "isModifier").mockImplementation(
+        (event, modifier) => modifier === "Mod" && event.ctrlKey,
+      );
+      const preferences = hoverPreferences({
+        ...defaults,
+        "citation.hover-require-mod-source": false,
+        "citation.hover-require-mod-live-preview": false,
+        "citation.hover-require-mod-reading": false,
+        [setting]: true,
+      });
 
-    expect(
-      citationHoverIntent(
-        hoverGesture(event, { surface: "editor", editorMode: "source" }),
-        hover(),
-        ["doe2024"],
-      ),
-    ).toEqual(intent);
-  });
+      const intents = [false, true].map((ctrlKey) =>
+        citationHoverIntent(
+          hoverGesture(
+            { pointerType: "mouse", ctrlKey } as PointerEvent,
+            where,
+          ),
+          preferences,
+          ["doe2024"],
+        ),
+      );
+
+      expect(intents).toEqual([
+        { kind: "nothing", reason: "needs-mod" },
+        { kind: "popover", citekeys: ["doe2024"] },
+      ]);
+    },
+  );
 });
 
 describe("citationHoverIntent under Page preview", () => {

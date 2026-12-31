@@ -1213,6 +1213,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
               (el) => el.checkVisibility(),
             ),
           );
+        let holdsMod = false;
         const preview = async <T>(
           view: MarkdownView,
           el: HTMLElement,
@@ -1224,8 +1225,8 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
               clientX: box.x + box.width / 2,
               clientY: box.y + box.height / 2,
               bubbles: true,
-              ctrlKey: true,
-              metaKey: true,
+              ctrlKey: holdsMod,
+              metaKey: holdsMod,
               view: el.ownerDocument.defaultView,
             }),
           );
@@ -1261,6 +1262,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           await drawn(live, "[draggable][data-zt-click]"),
           citekeys,
         );
+        holdsMod = true;
         const source = await show({ mode: "source", source: true });
         const sourceCitekey = await preview(
           source,

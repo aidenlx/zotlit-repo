@@ -320,18 +320,7 @@ function Highlight({
   );
 }
 
-export function noteLinkPress(
-  linktext: string,
-  open: NonNullable<NoteLinks["open"]>,
-) {
-  return (event: MouseEvent): void => {
-    if (event.button === 2) return;
-    event.preventDefault();
-    open(linktext, event);
-  };
-}
-
-function NoteLink({
+export function NoteLink({
   linktext,
   aliased,
   links: { isUnresolved, open },
@@ -343,7 +332,13 @@ function NoteLink({
   children: ReactNode;
 }) {
   const [linkpath] = linktext.split("#", 1);
-  const onClick = open && noteLinkPress(linktext, open);
+  const onClick =
+    open &&
+    ((event: MouseEvent) => {
+      if (event.button === 2) return;
+      event.preventDefault();
+      open(linktext, event);
+    });
   return (
     <a
       className={cn(
