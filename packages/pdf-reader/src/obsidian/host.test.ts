@@ -1,13 +1,23 @@
 import type { ReaderLayer } from "#/obsidian/layer.ts";
+import { resolve } from "node:path";
 import type { App } from "obsidian";
 import { TExternalFile, TFile } from "obsidian";
-import { expect, it } from "vitest";
+import { expect, it, onTestFailed } from "vitest";
 
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ShownPdf } from "@zotlit/reader-api";
 
+import type { HostReport } from "./host.browser-test.ts";
+
 import { obsidianHost } from "#/obsidian/host.ts";
 import { TEST_PLATFORM } from "#test/data.ts";
+import {
+  binaryAssets,
+  obsidianSetup,
+  obsidianStandIn,
+  readerAlias,
+} from "#test/vite.ts";
 
 function hostOf(pdf: ShownPdf, address: string | null = null) {
   const generateMarkdownLink = (
@@ -51,3 +61,39 @@ it("links a PDF of the vault by its file, and a PDF outside the vault only by th
     expect(hostOf(pdf).link("#page=2", "a, page 2")).toBeNull();
   }
 });
+
+it.skipIf(!testElectron)(
+  "tells what covers the lower edge of a phone, and holds one step of Back there",
+  async () => {
+    const entry = resolve(import.meta.dirname, "host.browser-test.ts");
+    const report = (await runInElectron({
+      entry,
+      name: "pdfReaderHostTrial",
+      marker: "PDF_READER_HOST_RESULT",
+      plugins: [binaryAssets, obsidianSetup(entry)],
+      alias: { ...readerAlias, ...obsidianStandIn },
+      timeoutMs: 60_000,
+    })) as HostReport;
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    });
+    const typing = { covered: 336, keyboard: 336 };
+    expect(report).toEqual({
+      phone: {
+        platform: { phone: true, touchScreen: true },
+        atRest: { covered: 64, keyboard: 0 },
+        typing,
+        heard: [typing],
+        boxesLeft: 0,
+      },
+      desktop: {
+        platform: { phone: false, touchScreen: false },
+        typing: { covered: 0, keyboard: 0 },
+        heard: 0,
+        backs: 0,
+      },
+      back: { scopes: 0, presses: 2, pressesAfterRelease: 0 },
+    });
+  },
+  90_000,
+);

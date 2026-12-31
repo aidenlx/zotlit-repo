@@ -49,7 +49,7 @@ skin.
 | Headless logic | Pure functions with no DOM and no Preact, such as a place, a progress value or a drag                                           | `src/core/shell/` when only the reader needs it, `packages/ui` when ZotLit needs it too |
 | Headless parts | Structure, ARIA, keys and pointer, with no class and no text                                                                    | `packages/ui`                                                                           |
 | Skin           | Classes, icons and text over a native element or a headless part                                                                | `src/core/chrome/`                                                                      |
-| Host interface | What only the host can do. Today: menus, icons, links and storage. Planned: the list below                                      | `ReaderHost` in `src/core/host.ts`, with the Obsidian side in `src/obsidian/`           |
+| Host interface | What only the host can do, such as menus, links, the pop-over, the covered lower edge and the step of Back                      | `ReaderHost` in `src/core/host.ts`, with the Obsidian side in `src/obsidian/`           |
 | Contract       | What another plugin adds to the reader                                                                                          | `packages/reader-api`                                                                   |
 
 - A view draws the state and sends events. A decision about what closes what
@@ -68,8 +68,6 @@ model with the machine, for what closes what (`.github/workflows/models.yml`).
 
 - The sheet, with
   `refactor(ui): share the drag of a sheet between both plugins`.
-- The step of Back, with
-  `feat(pdf-reader): replace the toolbar with a shell that the state machine draws`.
 - The bars of Obsidian on a phone, with
   `feat(pdf-reader): fold the bar while reading and hide the bars of Obsidian`.
 
@@ -81,19 +79,24 @@ Escape and Back close things, the focus, the density and the safe areas.
 
 **An extension gives two kinds of things:**
 
-1. Data that the reader draws: tools, commands, actions on a selection, a
-   line that needs the user, search results, and view actions.
+1. Data that the reader draws: tools, commands, view actions, display
+   settings, actions on a selection, a message, a line that needs the user, and
+   search results.
 2. Content nodes: the body of a card, of a sidebar tab or of a tool panel.
    The extension draws inside the node, and the reader frames it.
 
-Each member of the contract that takes data or a content node follows these
-lifecycle rules:
+It gives each of them with `PdfReader.contribute`, and a view of the reader
+reads them from `contributedAtom`. These lifecycle rules apply to both:
 
 1. The reader creates the container in its own `ownerDocument`. The extension
-   fills it in `mount(container)`, which returns the function that unmounts
-   it. The reader calls that function before it removes the container.
-2. A registration of data returns the function that removes it. An update
-   replaces the whole value.
+   fills it in `mount(container, frame)`, and the reader calls `unmount` before
+   it removes the container. `frame` tells the form of the reader and whether
+   the user can see the node, as values to follow.
+2. A contribution returns a handle that replaces its whole value and takes it
+   back. A replace, the end of the contribution and a change of document
+   supersede the calls that still run: their answers and their rejections are
+   dropped. Two calls outlive a replace: `mark`, whose mark the next color goes
+   to, and `save`, which nothing supersedes.
 3. While a content node holds the focus, the shell neither moves nor remounts
    it. A change of form waits until the user ends the input.
 4. When the view moves to another window, the reader unmounts the content
@@ -102,19 +105,34 @@ lifecycle rules:
    has the focus, the field gets the key first.
 6. Each contribution names the kinds of view that it appears in. The default
    is the tab view only.
-7. When a callback of an extension throws, or returns a promise that rejects,
-   the reader reports the error and removes what that extension added. The
-   reader's own chrome stays.
+7. When a callback of an extension throws, or a call that rule 2 did not
+   supersede rejects, the reader reports the error and removes what that
+   extension added. The reader's own chrome stays, and so does what another
+   extension drew, also in a page layer with the same name.
+8. The reader calls the `save` that `mount` returned once before each unmount.
+   When it closes or moves the node, it waits for the save, so that a new mount
+   shows the saved words. It waits for one second at most: a write on the device
+   takes milliseconds, and after a second the user sees a card that does not
+   close. The save goes on without the node. When the reader itself closes, or
+   the extension replaces the node, takes it back or ends, there is no time to
+   wait: the save starts and the node goes. A view keeps the place
+   of the node in the page until `saveAndUnmount` resolves.
+9. The shell machine holds the one record of the tool in the hand. The reader
+   tells the tool with `held`, and the owner of the tool asks with `putDown`.
+10. A card closes the card before it. A message closes nothing: the registry
+    keeps it, and the shell shows it when nothing else is open.
+11. In one extension an id is unique for its kind, and a second one is refused
+    with an error to the caller. Contributions stand by their `order`, then by
+    the id of the extension, then in the order in which the extension added
+    them, so the order in which two plugins connect changes nothing.
 
 **Held by:** `src/obsidian/contract.test.ts` for the types of the contract, and
-`ExtensionHost` in `src/core/extensions/host.ts` for the default kind. When a
-callback throws, `ExtensionHost` today reports the error, removes the
-listeners of the extension and disposes its instance. What the extension added
-to the view stays. The removal of it, and the same for a promise that rejects,
-are planned with
+`src/core/extensions/contributions.test.ts` for rules 1, 2, 4, 6, 7, 8, 10 and
+11, and for the calls of rule 9. The shell will hold rules 3 and 5, the record
+of rule 9 and the wait of a message. It is planned with
 `feat(pdf-reader): replace the toolbar with a shell that the state machine draws`.
-Review holds the rest. Each pull request that adds a member to the contract
-extends the Contract probe.
+Each pull request that adds a member to the contract extends the Contract
+probe.
 
 ## Choose a control
 

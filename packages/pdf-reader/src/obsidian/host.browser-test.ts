@@ -1,0 +1,102 @@
+import type { LowerEdge, ReaderHost } from "#/core/index.ts";
+import type { ReaderLayer } from "#/obsidian/layer.ts";
+
+import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
+import { pressBack } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import coveredBottomCss from "@zotlit/obsidian-kit/covered-bottom.css?inline";
+
+import { obsidianHost } from "#/obsidian/host.ts";
+import { frame, installStyles } from "#test/reader.ts";
+import { TRIAL_PLATFORM } from "#test/trial-host.ts";
+
+export interface HostReport {
+  readonly phone: {
+    readonly platform: ReaderHost["platform"];
+    readonly atRest: LowerEdge;
+    readonly typing: LowerEdge;
+    readonly heard: readonly LowerEdge[];
+    readonly boxesLeft: number;
+  };
+  readonly desktop: {
+    readonly platform: ReaderHost["platform"];
+    readonly typing: LowerEdge;
+    readonly heard: number;
+    readonly backs: number;
+  };
+  readonly back: {
+    readonly scopes: number;
+    readonly presses: number;
+    readonly pressesAfterRelease: number;
+  };
+}
+
+export async function run(): Promise<HostReport> {
+  installStyles();
+  const style = document.createElement("style");
+  style.textContent = coveredBottomCss;
+  document.head.append(style);
+  const { body } = document;
+  body.className = "is-phone is-floating-nav";
+  body.style.setProperty("--view-bottom-spacing", "64px");
+  const app = editorApp();
+  const hostFor = (platform: typeof TRIAL_PLATFORM) =>
+    obsidianHost(
+      Object.assign({} satisfies Partial<ReaderLayer> as ReaderLayer, {
+        app,
+        platform,
+      }),
+      {
+        pdf: { source: { key: "paper", name: "paper.pdf", owner: null } },
+        sourcePath: null,
+        element: body,
+      },
+    );
+  const phone = hostFor({ ...TRIAL_PLATFORM, isMobile: true, isPhone: true });
+  const desktop = hostFor(TRIAL_PLATFORM);
+
+  const heard: LowerEdge[] = [];
+  let heardOnDesktop = 0;
+  const stop = phone.lowerEdge.subscribe((edge) => heard.push(edge));
+  desktop.lowerEdge.subscribe(() => heardOnDesktop++);
+  const atRest = phone.lowerEdge.get();
+  const settle = async () => {
+    await frame();
+    await frame();
+  };
+  await settle();
+  body.style.setProperty("--keyboard-height", "336px");
+  await settle();
+  const typing = phone.lowerEdge.get();
+  const typingOnDesktop = desktop.lowerEdge.get();
+  stop();
+  body.style.setProperty("--keyboard-height", "0px");
+  await settle();
+
+  let presses = 0;
+  let backsOnDesktop = 0;
+  desktop.holdBack(() => backsOnDesktop++);
+  pressBack();
+  const release = phone.holdBack(() => presses++);
+  const scopes = app.scopes.length;
+  pressBack();
+  pressBack();
+  const held = presses;
+  release();
+  pressBack();
+  return {
+    phone: {
+      platform: phone.platform,
+      atRest,
+      typing,
+      heard,
+      boxesLeft: document.querySelectorAll(".zpr-lower-edge-probe").length,
+    },
+    desktop: {
+      platform: desktop.platform,
+      typing: typingOnDesktop,
+      heard: heardOnDesktop,
+      backs: backsOnDesktop,
+    },
+    back: { scopes, presses: held, pressesAfterRelease: presses - held },
+  };
+}

@@ -366,6 +366,7 @@ export function pdfReader(
     "page-change": new Set(),
     subpath: new Set(),
     "window-migrated": new Set(),
+    "put-down-asked": new Set(),
   };
   const emit = <K extends keyof ReaderEvents>(
     event: K,

@@ -1,3 +1,4 @@
+import type { Observable } from "#/core/types.ts";
 import type { ReaderStringKey } from "#/generated/strings.ts";
 
 import type { WordCutter } from "@zotlit/pdf-structure";
@@ -60,7 +61,23 @@ export interface PopoverHandle {
   hide(): void;
 }
 
+/** In CSS pixels from the lower edge of the window. */
+export interface LowerEdge {
+  /** What a bar of the host or the keyboard covers. */
+  readonly covered: number;
+  /** The keyboard alone. 0 while it is closed. */
+  readonly keyboard: number;
+}
+
 export interface ReaderHost {
+  readonly platform: {
+    /** A phone, and not a tablet. */
+    readonly phone: boolean;
+    readonly touchScreen: boolean;
+  };
+  readonly lowerEdge: Observable<LowerEdge>;
+  /** Until the returned function runs, `onBack` takes each press of the Back button or gesture of Android that nothing above the reader takes. */
+  holdBack(onBack: () => void): () => void;
   t(
     key: ReaderStringKey,
     vars?: Readonly<Record<string, string | number>>,

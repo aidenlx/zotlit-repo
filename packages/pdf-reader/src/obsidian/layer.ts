@@ -80,6 +80,7 @@ export interface MountedSource extends Mounted, FrontTurn {}
 
 export interface ReaderPlatform extends EnginePlatform {
   readonly isMobile: boolean;
+  readonly isPhone: boolean;
   readonly isDesktopApp: boolean;
 }
 

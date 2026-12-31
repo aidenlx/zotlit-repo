@@ -1,4 +1,5 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
+import type { Contributed } from "#/core/extensions/contribution.ts";
 import type { OutlineSources, ShownOutline } from "#/core/state/outline.ts";
 import type { PassageNotice } from "#/core/subpath/passage.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
@@ -41,6 +42,19 @@ export const initialReaderState: ReaderState = {
   themed: false,
 };
 
+export const nothingContributed: Contributed = {
+  tools: [],
+  commands: [],
+  "view-actions": [],
+  "display-settings": [],
+  selection: [],
+  card: [],
+  message: [],
+  "sidebar-tab": [],
+  need: [],
+  search: [],
+};
+
 export interface ReaderAtoms extends Disposable {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly stateAtom: Atom.Atom<ReaderState>;
@@ -50,10 +64,12 @@ export interface ReaderAtoms extends Disposable {
   readonly revealAtom: Atom.Writable<boolean>;
   readonly pageThemeAtom: Atom.Writable<PageTheme>;
   readonly passageAtom: Atom.Writable<PassageNotice | null>;
+  readonly contributedAtom: Atom.Writable<Contributed>;
   write<A>(atom: Atom.Writable<A>, value: A): void;
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
   readonly selected: Observable<TextSelectionState>;
+  readonly contributed: Observable<Contributed>;
   update(change: (state: ReaderState) => ReaderState): void;
   setDocument(document: ReaderDocument | null): void;
   setOutline(change: Partial<OutlineSources>): void;
@@ -112,6 +128,7 @@ export function makeReaderAtoms(
   const revealAtom = Atom.make(false);
   const pageThemeAtom = Atom.make<PageTheme>(plainPage);
   const passageAtom = Atom.make<PassageNotice | null>(null);
+  const contributedAtom = Atom.make(nothingContributed);
   const held = [
     registry.mount(stateAtom),
     registry.mount(documentAtom),
@@ -121,6 +138,7 @@ export function makeReaderAtoms(
     registry.mount(revealAtom),
     registry.mount(pageThemeAtom),
     registry.mount(passageAtom),
+    registry.mount(contributedAtom),
   ];
   let live = true;
   const isLive = () => live;
@@ -136,6 +154,10 @@ export function makeReaderAtoms(
     live: isLive,
     report: (error) => report(error, "subscribe:text-selection"),
   });
+  const contributed = observe(registry, contributedAtom, {
+    live: isLive,
+    report: (error) => report(error, "subscribe:contributed"),
+  });
   return {
     registry,
     stateAtom,
@@ -145,12 +167,14 @@ export function makeReaderAtoms(
     revealAtom,
     pageThemeAtom,
     passageAtom,
+    contributedAtom,
     write: (atom, value) => {
       if (live && registry.get(atom) !== value) registry.set(atom, value);
     },
     state,
     document,
     selected,
+    contributed,
     update: (change) => {
       if (!live) return;
       const current = registry.get(stateAtom);
@@ -178,6 +202,7 @@ export function makeReaderAtoms(
       state.close();
       document.close();
       selected.close();
+      contributed.close();
       for (const release of held) release();
       registry.dispose();
     },

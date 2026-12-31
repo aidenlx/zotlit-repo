@@ -1,3 +1,4 @@
+import type { Contributions } from "#/core/extensions/contributions.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
 import type {
@@ -9,18 +10,20 @@ import type {
   ReaderPage,
   ReaderSlot,
   ReaderTextSelection,
-  SurfaceKind,
 } from "#/core/types.ts";
+
+import { DEFAULT_KINDS } from "#/core/extensions/contributions.ts";
+import { Fence, fencedObservable } from "#/core/extensions/fence.ts";
 
 interface Entry<H> {
   readonly extension: ReaderExtension<H>;
+  readonly fence: Fence;
   readonly reader: PdfReader;
   readonly offs: Set<() => void>;
   readonly layers: Set<string>;
   readonly slots: Map<ReaderSlot, HTMLElement>;
   readonly pages: WeakMap<ReaderPage, ReaderPage>;
   instance: Disposable | null;
-  live: boolean;
 }
 
 export interface AttachContext<H> {
@@ -28,22 +31,19 @@ export interface AttachContext<H> {
   readonly subpath: Subpath | null;
 }
 
-const DEFAULT_KINDS: readonly SurfaceKind[] = ["view"];
+interface ExtensionHostOptions {
+  readonly host: ReaderHost;
+  readonly reader: PdfReader;
+  readonly contributions: Contributions;
+  readonly dropLayer: (id: string) => void;
+}
 
 export class ExtensionHost<H> {
-  readonly #host: ReaderHost;
-  readonly #reader: PdfReader;
-  readonly #dropLayer: (id: string) => void;
+  readonly #options: ExtensionHostOptions;
   #entries: Entry<H>[] = [];
 
-  constructor(
-    host: ReaderHost,
-    reader: PdfReader,
-    dropLayer: (id: string) => void,
-  ) {
-    this.#host = host;
-    this.#reader = reader;
-    this.#dropLayer = dropLayer;
+  constructor(options: ExtensionHostOptions) {
+    this.#options = options;
   }
 
   attach(
@@ -54,20 +54,24 @@ export class ExtensionHost<H> {
   }
 
   add(extension: ReaderExtension<H>, context: AttachContext<H>): void {
-    const reader = this.#reader;
+    const { host, reader } = this.#options;
     if (!(extension.kinds ?? DEFAULT_KINDS).includes(reader.kind)) return;
     const entry: Entry<H> = {
       extension,
+      fence: new Fence({
+        extension: extension.id,
+        report: (error, where) => host.report(error, where),
+        onFailure: () => this.#retire(entry),
+      }),
       reader: this.#facade(reader, () => entry),
       offs: new Set(),
       layers: new Set(),
       slots: new Map(),
       pages: new WeakMap(),
       instance: null,
-      live: true,
     };
     this.#entries.push(entry);
-    this.#fenced(entry, "attach", () => {
+    entry.fence.run("attach", () => {
       const instance = extension.attach?.({
         reader: entry.reader,
         host: context.host,
@@ -75,6 +79,7 @@ export class ExtensionHost<H> {
       });
       if (instance) entry.instance = instance;
     });
+    if (!entry.fence.live) this.#disposeInstance(entry);
   }
 
   remove(extension: ReaderExtension<H>): void {
@@ -84,20 +89,20 @@ export class ExtensionHost<H> {
     this.#entries = this.#entries.filter(
       (entry) => entry.extension !== extension,
     );
-    for (const entry of removed) {
-      this.#retire(entry);
-      for (const layer of entry.layers) this.#dropLayer(layer);
-      for (const slot of entry.slots.values()) slot.remove();
-    }
+    for (const entry of removed) this.#retire(entry);
   }
 
   drawPage(page: ReaderPage): void {
     for (const entry of this.#entries) {
-      const { extension } = entry;
-      if (!entry.live || !extension.drawPage) continue;
-      this.#fenced(entry, "draw-page", () => {
+      const { extension, fence } = entry;
+      if (!fence.live || !extension.drawPage) continue;
+      fence.run("draw-page", () => {
         const owned = this.#page(entry, page);
-        extension.drawPage?.(owned, owned.layer(extension.id), entry.reader);
+        return extension.drawPage?.(
+          owned,
+          owned.layer(extension.id),
+          entry.reader,
+        );
       });
     }
   }
@@ -105,16 +110,15 @@ export class ExtensionHost<H> {
   contextMenu(target: ContextTarget): MenuItem[] {
     const items: MenuItem[] = [];
     for (const entry of this.#entries) {
-      const { extension } = entry;
-      if (!entry.live || !extension.contextMenu) continue;
-      this.#fenced(entry, "context-menu", () => {
+      const { extension, fence } = entry;
+      if (!fence.live || !extension.contextMenu) continue;
+      fence.run("context-menu", () => {
         for (const item of extension.contextMenu?.(target, entry.reader) ??
           []) {
           items.push({
             ...item,
             run: () => {
-              if (entry.live)
-                this.#fenced(entry, "menu-item", () => item.run());
+              if (fence.live) fence.run("menu-item", () => item.run());
             },
           });
         }
@@ -133,8 +137,11 @@ export class ExtensionHost<H> {
     const owned = Object.create(page, {
       layer: {
         value: (id: string, options?: Parameters<ReaderPage["layer"]>[1]) => {
-          entry.layers.add(id);
-          return page.layer(id, options);
+          if (!entry.fence.live)
+            return page.div.ownerDocument.createElement("div");
+          const own = `${entry.extension.id}/${id}`;
+          entry.layers.add(own);
+          return page.layer(own, options);
         },
       },
     }) as ReaderPage;
@@ -145,6 +152,8 @@ export class ExtensionHost<H> {
   #slot(entry: Entry<H>, reader: PdfReader, name: ReaderSlot): HTMLElement {
     const known = entry.slots.get(name);
     if (known) return known;
+    if (!entry.fence.live)
+      return reader.root.ownerDocument.createElement("div");
     const slot = reader.slot(name);
     const owned = slot.ownerDocument.createElement("div");
     owned.className = "zpr:contents";
@@ -160,9 +169,9 @@ export class ExtensionHost<H> {
       listener: ReaderEvents[K],
     ): (() => void) => {
       const owner = entry();
-      if (!owner.live) return () => {};
+      if (!owner.fence.live) return () => {};
       const fenced = ((payload: Parameters<ReaderEvents[K]>[0]) => {
-        if (!owner.live) return;
+        if (!owner.fence.live) return;
         const owned =
           event === "page-rendered"
             ? {
@@ -173,9 +182,9 @@ export class ExtensionHost<H> {
                 ),
               }
             : payload;
-        this.#fenced(owner, `event:${event}`, () => {
-          (listener as (event: typeof owned) => void)(owned);
-        });
+        owner.fence.run(`event:${event}`, () =>
+          (listener as (event: typeof owned) => void)(owned),
+        );
       }) as ReaderEvents[K];
       const off = reader.on(event, fenced);
       owner.offs.add(off);
@@ -187,24 +196,10 @@ export class ExtensionHost<H> {
     const observed = <T>(
       name: "state" | "document" | "text-selection",
       source: Observable<T>,
-    ): Observable<T> => ({
-      get: () => source.get(),
-      subscribe: (listener) => {
-        const owner = entry();
-        if (!owner.live) return () => {};
-        const off = source.subscribe((value, previous) => {
-          if (!owner.live) return;
-          this.#fenced(owner, `subscribe:${name}`, () => {
-            listener(value, previous);
-          });
-        });
-        owner.offs.add(off);
-        return () => {
-          owner.offs.delete(off);
-          off();
-        };
-      },
-    });
+    ): Observable<T> =>
+      fencedObservable(source, `subscribe:${name}`, () =>
+        entry().fence.live ? entry() : null,
+      );
     const { textSelection } = reader;
     const ownedSelection: ReaderTextSelection | null = textSelection && {
       ...observed("text-selection", textSelection),
@@ -212,7 +207,7 @@ export class ExtensionHost<H> {
       endOn: (pageIndex) => textSelection.endOn(pageIndex),
       hideBar: () => {
         const owner = entry();
-        if (!owner.live) return () => {};
+        if (!owner.fence.live) return () => {};
         const off = textSelection.hideBar();
         owner.offs.add(off);
         return () => {
@@ -238,36 +233,30 @@ export class ExtensionHost<H> {
         value: async (pageIndex: number) =>
           pageOf(await reader.whenRendered(pageIndex)),
       },
+      contribute: {
+        get: () => this.#options.contributions.by(entry().fence),
+      },
       slot: {
         value: (name: ReaderSlot) => this.#slot(entry(), reader, name),
       },
     }) as PdfReader;
   }
 
-  #fenced(entry: Entry<H>, phase: string, run: () => void): void {
-    try {
-      run();
-    } catch (error) {
-      this.#host.report(error, { extension: entry.extension.id, phase });
-      this.#retire(entry);
-    }
-  }
-
   #retire(entry: Entry<H>): void {
-    if (!entry.live) return;
-    entry.live = false;
+    const { fence } = entry;
+    if (!fence.live) return;
+    fence.end();
+    this.#options.contributions.release(fence);
     for (const off of entry.offs) off();
     entry.offs.clear();
-    const instance = entry.instance;
+    this.#disposeInstance(entry);
+    for (const layer of entry.layers) this.#options.dropLayer(layer);
+    for (const slot of entry.slots.values()) slot.remove();
+  }
+
+  #disposeInstance(entry: Entry<H>): void {
+    const { fence, instance } = entry;
     entry.instance = null;
-    if (!instance) return;
-    try {
-      instance[Symbol.dispose]();
-    } catch (error) {
-      this.#host.report(error, {
-        extension: entry.extension.id,
-        phase: "dispose",
-      });
-    }
+    if (instance) fence.run("dispose", () => instance[Symbol.dispose]());
   }
 }

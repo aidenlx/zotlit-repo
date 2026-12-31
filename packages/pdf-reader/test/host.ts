@@ -22,6 +22,12 @@ export function testHost(name = "document.pdf"): TestHost {
     copied: [],
     opened: [],
     reports: [],
+    platform: { phone: false, touchScreen: false },
+    lowerEdge: {
+      get: () => ({ covered: 0, keyboard: 0 }),
+      subscribe: () => () => {},
+    },
+    holdBack: () => () => {},
     t: englishT,
     dateTime: (iso) => iso,
     icon: (element, icon) => {

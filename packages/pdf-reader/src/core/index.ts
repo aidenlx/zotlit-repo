@@ -17,12 +17,17 @@ export type {
 export { PdfLoadError } from "#/core/engine/error.ts";
 export type { PdfLoadFailure } from "#/core/engine/error.ts";
 export type {
+  LowerEdge,
   MenuItem,
   PopoverHandle,
   PopoverRequest,
   ReaderHost,
   ReaderLogRecord,
 } from "#/core/host.ts";
+export type {
+  Contributed,
+  ReaderContributions,
+} from "#/core/extensions/contribution.ts";
 export type { AttachContext } from "#/core/extensions/host.ts";
 export { mountExtensible, mountReader } from "#/core/reader.ts";
 export type { ExtensibleReader, LiveExtensions } from "#/core/reader.ts";

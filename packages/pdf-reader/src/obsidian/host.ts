@@ -9,6 +9,7 @@ import type { ElectronWindow, PluginApp } from "#/obsidian/private.ts";
 import type { App } from "obsidian";
 import { Menu, setIcon, TExternalFile } from "obsidian";
 
+import { BackStep } from "@zotlit/obsidian-kit/back-step.ts";
 import { PinnedHoverPopover } from "@zotlit/obsidian-kit/pinned-hover-popover.ts";
 import type { WordCutter } from "@zotlit/pdf-structure";
 import type { ShownPdf } from "@zotlit/reader-api";
@@ -18,6 +19,7 @@ import {
   wikilinkAlias,
 } from "@zotlit/shared/passage-label";
 
+import { NOTHING_COVERED, watchedLowerEdge } from "#/obsidian/lower-edge.ts";
 import { hostStorage } from "#/obsidian/storage.ts";
 
 const SECTIONS: Readonly<Record<NonNullable<MenuItem["section"]>, string>> = {
@@ -117,6 +119,16 @@ export function obsidianHost(
   const vaultFile =
     "file" in pdf && !(pdf.file instanceof TExternalFile) ? pdf.file : null;
   const host: ReaderHost = {
+    platform: { phone: platform.isPhone, touchScreen: platform.isMobile },
+    lowerEdge: platform.isMobile
+      ? watchedLowerEdge(target.element)
+      : NOTHING_COVERED,
+    holdBack: (onBack) => {
+      if (!platform.isMobile) return () => {};
+      const step = new BackStep(app, onBack);
+      step.open();
+      return () => step.close();
+    },
     t: layer.t,
     dateTime: layer.dateTime,
     icon: (element, name) => setIcon(element, name),

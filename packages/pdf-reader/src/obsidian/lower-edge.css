@@ -1,0 +1,8 @@
+.zpr-lower-edge-probe {
+  position: fixed;
+  bottom: 0;
+  width: var(--zotlit-keyboard-height);
+  height: var(--zotlit-window-covered-bottom);
+  visibility: hidden;
+  pointer-events: none;
+}

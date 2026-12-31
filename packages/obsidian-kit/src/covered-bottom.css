@@ -10,6 +10,7 @@ body {
     var(--zotlit-navbar-clearance),
     var(--keyboard-height, 0px)
   );
+  --zotlit-keyboard-height: var(--keyboard-height, 0px);
   /* The bar of Obsidian is away while a sheet is open. */
   --zotlit-sheet-covered-bottom: max(
     var(--safe-area-inset-bottom, 0px),

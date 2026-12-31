@@ -3,6 +3,9 @@ import { Plugin } from "obsidian";
 import type {
   ConnectHandlers,
   ConnectRequest,
+  ContentNode,
+  PdfReader,
+  ReaderAction,
   ReaderApi,
   ReaderExtension,
   ReaderPage,
@@ -32,6 +35,13 @@ export default class ReaderProbePlugin extends Plugin {
   }[] = [];
 
   readonly asked: string[] = [];
+  toolFails: "throws" | "rejects" | null = null;
+  readonly nodes: (
+    | "main"
+    | "popout"
+    | "unmounted"
+    | { readonly saved: string }
+  )[] = [];
 
   readonly resolver: SourceResolver = {
     owner: this.manifest.id,
@@ -57,9 +67,109 @@ export default class ReaderProbePlugin extends Plugin {
       });
       for (const page of reader.renderedPages()) this.draw(page);
       const off = reader.on("page-rendered", ({ page }) => this.draw(page));
+      this.contribute(reader);
       return { [Symbol.dispose]: off };
     },
   };
+
+  readonly node: ContentNode = {
+    mount: (container) => {
+      const field = container.createEl("input", { type: "text" });
+      this.nodes.push(container.win === window ? "main" : "popout");
+      return {
+        save: async () => {
+          await Promise.resolve();
+          this.nodes.push({ saved: field.value });
+        },
+        unmount: () => {
+          container.empty();
+          this.nodes.push("unmounted");
+        },
+      };
+    },
+  };
+
+  contribute(reader: PdfReader): void {
+    const yellow = { value: "#ffd400", name: "Yellow" };
+    const target = { pageIndex: 1, rects: [[72, 380, 300, 400]] } as const;
+    const action = (id: string, name: string): ReaderAction => ({
+      id,
+      icon: "star",
+      name,
+      blocked: null,
+      run: () => {},
+    });
+    reader.contribute("tools", [
+      {
+        id: "probe",
+        icon: "highlighter",
+        name: "Probe",
+        blocked: null,
+        color: yellow.value,
+        options: this.node,
+        held: () => {
+          if (this.toolFails === "throws") throw new Error("The probe fails");
+          if (this.toolFails === "rejects")
+            return Promise.reject(new Error("The probe fails"));
+        },
+      },
+    ]);
+    reader.contribute("commands", [action("open", "Open the probe")]);
+    reader.contribute("view-actions", [action("undo", "Undo the probe")]);
+    reader.contribute("display-settings", [
+      { id: "bands", name: "Bands", value: true, set: () => {} },
+    ]);
+    reader.contribute("selection", {
+      marks: {
+        kind: "ready",
+        colors: [yellow],
+        recent: [yellow],
+        color: yellow,
+        mark: async () => ({ recolor: () => {}, comment: () => {} }),
+        comment: () => {},
+      },
+      actions: [{ ...action("quote", "Quote"), key: "q", run: () => {} }],
+    });
+    reader.contribute("card", {
+      name: "Probe",
+      target: [target],
+      body: this.node,
+      closed: () => {},
+    });
+    reader.contribute("message", {
+      text: "The probe says",
+      action: { name: "Undo", run: () => {} },
+      target: [target],
+      closed: () => {},
+    });
+    reader.contribute("sidebar-tab", {
+      id: "probe",
+      icon: "star",
+      name: "Probe",
+      key: "b",
+      content: this.node,
+      thumbnailMarks: [{ ...target, color: yellow.value }],
+    });
+    reader.contribute("need", {
+      needs: ["probe"],
+      text: "The probe needs you",
+      action: { name: "Help", run: () => {} },
+    });
+    reader.contribute("search", {
+      id: "probe",
+      name: "Probe",
+      search: async ({ text }) => [
+        {
+          id: "band",
+          label: "Band",
+          text,
+          matches: [[0, text.length]],
+          color: yellow,
+          target,
+        },
+      ],
+    });
+  }
 
   draw(page: ReaderPage): void {
     this.drawn++;
