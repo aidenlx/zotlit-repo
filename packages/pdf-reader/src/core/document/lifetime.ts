@@ -46,6 +46,7 @@ export interface Held {
   readonly chars: PageChars;
   readonly passages: PdfAnchorResolver;
   readonly scope: Scope.Closeable;
+  readonly drawn: Deferred.Deferred<void>;
   labels: readonly string[] | null;
 }
 
@@ -122,6 +123,10 @@ async function loadPage(
     );
 }
 
+function isHidden(element: HTMLElement): boolean {
+  return element.getClientRects().length === 0;
+}
+
 function untilVisible(element: HTMLElement): Effect.Effect<void> {
   return Effect.callback<void>((resume) => {
     const View = element.ownerDocument.defaultView?.IntersectionObserver;
@@ -131,6 +136,25 @@ function untilVisible(element: HTMLElement): Effect.Effect<void> {
     }
     const observer = new View((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
+        observer.disconnect();
+        resume(Effect.void);
+      }
+    });
+    observer.observe(element);
+    return Effect.sync(() => observer.disconnect());
+  });
+}
+
+function untilHidden(element: HTMLElement): Effect.Effect<void> {
+  return Effect.callback<void>((resume) => {
+    if (isHidden(element)) {
+      resume(Effect.void);
+      return;
+    }
+    const View = element.ownerDocument.defaultView?.IntersectionObserver;
+    if (!View) return;
+    const observer = new View(() => {
+      if (isHidden(element)) {
         observer.disconnect();
         resume(Effect.void);
       }
@@ -269,6 +293,7 @@ export class DocumentLifetime<K> {
   }
 
   rendered(page: ReaderPage): void {
+    if (this.#current) Deferred.doneUnsafe(this.#current.drawn, Exit.void);
     const waiter = this.#renderWaiters.get(page.pageIndex);
     if (waiter) {
       this.#renderWaiters.delete(page.pageIndex);
@@ -394,6 +419,7 @@ export class DocumentLifetime<K> {
           chars,
           passages,
           scope,
+          drawn: Deferred.makeUnsafe(),
           labels: null,
         };
         this.#current = held;
@@ -432,11 +458,8 @@ export class DocumentLifetime<K> {
       held.labels = yield* Effect.promise(() =>
         held.headless.proxy.getPageLabels().catch(() => null),
       );
-      if (root.getClientRects().length === 0)
-        yield* Effect.raceFirst(
-          untilVisible(root),
-          this.#loadHidden(held, kept),
-        );
+      yield* Effect.forkIn(this.#loadWhileHidden(held, kept), held.scope);
+      if (isHidden(root)) yield* untilVisible(root);
       const keptIndex = view.keptPage(held, kept);
       const keptPage =
         keptIndex === null
@@ -509,9 +532,24 @@ export class DocumentLifetime<K> {
     );
   }
 
+  #loadWhileHidden(held: Held, kept: K | null): Effect.Effect<void> {
+    const { root } = this.#options;
+    return untilHidden(root).pipe(
+      Effect.andThen(
+        Effect.raceFirst(
+          untilVisible(root),
+          Effect.suspend(() => this.#loadHidden(held, kept)),
+        ),
+      ),
+      Effect.forever,
+      Effect.raceFirst(Deferred.await(held.drawn)),
+    );
+  }
+
   #loadHidden(held: Held, kept: K | null): Effect.Effect<never> {
-    const { view, emitter } = this.#options;
-    const pageIndex = view.firstPage(held, kept);
+    const { view, emitter, atoms } = this.#options;
+    const { status, pageIndex: current } = atoms.state.get();
+    const pageIndex = status === "ready" ? current : view.firstPage(held, kept);
     return Effect.logDebug(
       "Loading the first page while the reader is hidden",
     ).pipe(
