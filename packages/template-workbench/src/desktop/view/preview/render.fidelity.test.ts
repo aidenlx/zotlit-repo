@@ -22,6 +22,7 @@ import {
   renderPreviewProfile,
   SAVED_NOTE,
 } from "#__fixtures__/view/preview/render.ts";
+import { propertyText } from "#obsidian/workbench-ui/property-list.tsx";
 
 const EXPECTED_BLOCK = `title: Better figures
 tags:
@@ -191,27 +192,37 @@ describe("Note Preview fidelity against the real create and update paths", () =>
     },
   );
 
-  it("shows the date that an update writes for a frontmatter field of the settings", async () => {
-    await using fixture = await twoAnnotations({
-      frontmatterFields: DATE_ADDED_SETTINGS_FIELDS,
-    });
-    const source = SOURCE_WITHOUT_FRONTMATTER_KEY;
-    const preview = await renderPreviewProfile(fixture.deps, {
-      source,
-      snapshot: fixture.snapshot,
-      mode: "update",
-    });
-    const note = splitNote(await realUpdate(fixture, source, STAMPED_NOTE));
-    const written = parse(note.block) as Record<string, unknown>;
+  it.each(["create", "update"] as const)(
+    "shows the date that the real %s writes for a frontmatter field of the settings",
+    async (mode) => {
+      await using fixture = await twoAnnotations({
+        frontmatterFields: DATE_ADDED_SETTINGS_FIELDS,
+      });
+      const source = SOURCE_WITHOUT_FRONTMATTER_KEY;
+      const preview = await renderPreviewProfile(fixture.deps, {
+        source,
+        snapshot: fixture.snapshot,
+        mode,
+      });
+      const note = splitNote(
+        mode === "update"
+          ? await realUpdate(fixture, source, STAMPED_NOTE)
+          : (await realCreate(fixture, source)).written!.content,
+      );
+      const written = parse(note.block) as Record<string, unknown>;
 
-    expect(preview.diagnostics).toEqual([]);
-    expect(written.added).toBe("2024-01-01T00:00:00Z");
-    expect(parse(preview.frontmatterBlock!)).toEqual(written);
-    expect(
-      Object.fromEntries(preview.fold.map(({ key, value }) => [key, value])),
-    ).toEqual(written);
-    expect(preview.creationBody).toBe(note.body);
-  });
+      expect(preview.diagnostics).toEqual([]);
+      expect(written.added).toBe("2024-01-01T00:00:00Z");
+      expect(parse(preview.frontmatterBlock!)).toEqual(written);
+      expect(
+        propertyText(preview.fold.find(({ key }) => key === "added")!.value),
+      ).toBe(written.added);
+      expect(
+        Object.fromEntries(preview.fold.map(({ key, value }) => [key, value])),
+      ).toEqual(written);
+      expect(preview.creationBody).toBe(note.body);
+    },
+  );
 
   it.each(["create", "update"] as const)(
     "marks each annotation of the %s preview when the template reverses lists in place",
