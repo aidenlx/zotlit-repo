@@ -32,8 +32,6 @@ export function failureLine(
   code: Diagnostic["code"],
   library: LibraryRead,
 ): FailureLine {
-  if (code === "query-memory-limit" || code === "query-time-limit")
-    return tooLarge();
   const failure = readerFailure(code, library);
   if (failure.kind === "query-text") return failed();
   switch (failure.key) {
@@ -62,6 +60,8 @@ export function failureLine(
       return line(m.online_library_read_large_request());
     case "online_library_read_large_record":
     case "query_view_failure_too_large":
+    case "query_fault_memory":
+    case "query_fault_time":
       return tooLarge();
     case "query_view_failure_internal":
       return failed();
