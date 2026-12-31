@@ -25,7 +25,7 @@ Read in the code of Obsidian 1.15.1, and seen on the emulator on 2026-12-23.
 
 Read in the code of Obsidian 1.16.2 and seen on an iPhone 16 (iOS 27.3), a Pixel 7a and the emulator on 2026-12-24. The setting is "Native interface", on by default (`mobileNativeInterface`), and `app.nativeChrome.isShown()` tells if it is in use.
 
-- **Which device has it:** an Android phone, and an iPhone whose Obsidian registers the handler `nativeChrome`. The iPhone SE with iOS 18.6 registers none, and Obsidian does not offer it on an iPad: on both, `app.nativeChrome` shows nothing native and all is in the one page.
+- **Which device has it:** an Android phone, and an iPhone whose Obsidian registers the handler `nativeChrome`. The iPhone SE does (iOS 27.3.1 and Obsidian 1.16.2, read on 2027-01-01). Obsidian does not offer it on an iPad: there `app.nativeChrome` shows nothing native and all is in the one page.
 - **On and off:** the setting belongs to the vault and applies at once. To try both, use `app.vault.setConfig("mobileNativeInterface", false)` in a disposable vault. On an iPhone, `screen.mjs` reads the page only after a `relaunch.mjs`.
 - **Windows:** each sidebar is a page of its own, `about:blank#sidebar-left` or `-right`, and so are the settings. The main page opened them, so it reaches their DOM. The main page is the one with `window.opener === null`: on the iPhone, the settings have the address of the app page. A sidebar fills the screen from its top left corner. The settings of the iPhone are a sheet at the bottom of the screen, less high than the main page, with a `screenY` of 0.
 - **Settings:** the content is in `app.setting.modalEl`. `app.setting.containerEl` can be detached and empty.
@@ -75,6 +75,24 @@ Measured on an iPad 10 (iPadOS 27.3) on 2026-12-31, with drags of the lower righ
 - **Soft keyboard:** it can cover the corner, and a drag there types. `size()` closes it first.
 - **The three buttons of the window are out of bounds.** Their first tap makes them large for some seconds, and no script can tell if they still are. A second tap there closed or minimized Obsidian and left the Home Screen. Use `phone.size()`, and touch nothing outside the page of Obsidian.
 
+## Touches and the system
+
+A page knows neither what is on the screen nor where the system takes a touch first. On 2027-01-01 a script dragged on the Pixel 7a from 14 px above the lower edge. Android went to the Home Screen. The page in the background still gave the box of each button, so the next 3 drags and 3 taps went to the Home Screen of the owner. The end of that hold got no answer from the page, and the test vault stayed on the phone.
+
+So `live.mjs` reads the system before each input. When it refuses, it throws, and the message names what is in front, or the zone and its source. After a touch at a point or at `{ css }`, it reads that the page saw each finger go down within 8 px of its point, and throws `STOP` when not. One exception: iOS gives the page no event of a stroke on content that still scrolls after an earlier one, so there an unseen finger that moves passes. An unseen tap or long press always throws: wait until the content rests before a tap. Let each of these errors end the script: a caught one leaves the script in front of an unknown screen. After a refusal, choose another point, further inside the page. `live.mjs` does not move the point, because the touch would hit another target.
+
+| | Obsidian is in front when | A tap or a long press keeps out of | A drag begins and ends outside |
+| --- | --- | --- | --- |
+| Android | the window with the focus belongs to it (`dumpsys window`) | the status bar and the navigation bar | these, and the gesture zones that Android names: on the Pixel 7a 30 px at the left and right, 32 px at the lower edge |
+| iOS, iPadOS | `document.visibilityState` is `visible` | the safe area of the page, and its upper 20 px: after a turn, an iPhone SE draws the status bar and its page reports no inset | 48 px from each edge, and 24 px above the home indicator. iOS names no zone |
+
+- **A native part gives the page no touch:** a bar or a menu of the native interface, a key, a handle of a text selection. Tap it by its name, because a point there throws `STOP`.
+- A drag to scroll starts in the middle of the content, not near its lower end.
+- **Android:** the resumed activity still names Obsidian under the open notification shade. A dialog of the system or a file picker has the focus of another app, so a tap on it is refused: the owner answers it.
+- **iPad:** the page is `hidden` with Settings in front. **iPhone SE:** a page in the background gives no answer until it is back, and `document.hasFocus()` is false with Obsidian in front.
+- **Not measured:** what an iPad or iPhone page says under the Control Center, a dialog of the system or the app switcher, and beside a second window; and Android with three navigation buttons.
+- The start and the end of a hold bring Obsidian to the front with an intent, and print `NOT IN FRONT` with the app that was there.
+
 ## Leaves and taps
 
 Read in the code of Obsidian 1.15.1 (`refs/obsidian-app-1.15.1/app.js`, line numbers of that file) and seen on the emulator on 2026-12-12.
@@ -103,6 +121,7 @@ Read in the code of Obsidian 1.15.1 (`refs/obsidian-app-1.15.1/app.js`, line num
 | Tell "not connected", "on the cable but dropped by usbmuxd" (with the time of the drop) and "reachable" apart | `linkProblem` and `readDropTimes` in `device-slot.ts`; `device-slot.test.ts` |
 | Restart adb only when it lost an Android device | `repairAdb`: a restart re-enumerates each Android device, so it leaves adb running when adb lists them all |
 | Bring Obsidian back with no restart | `background.mjs`: it launches with the job `launch` of `ios-phone.py`, which leaves a running app as it is, or the launcher intent, and exits 3 when the pid or the page's `timeOrigin` changed |
+| Bring Obsidian to the front before the put-back of a hold | `handover.mjs` at the begin and the end of each hold, with an intent and no touch; `NOT REPAIRED` when it stays behind another app |
 | Start Obsidian again only on purpose | `startObsidianAgain` in `phone.mjs`, the only code that sends `ios-phone.py` a `launch` with `kill`, or `force-stop`; `relaunch.mjs` calls it, and `handover.mjs` at the end of a hold whose page showed a vault at its start and shows none now |
 | Serve files on a route that the phone reaches, and stop the server | `serve.mjs`: `adb reverse` to `127.0.0.1` on Android, the LAN address on the iPhone, both removed at the end |
 | Reach the held iPhone, not the first one that usbmuxd lists | A hold of an iPhone sets `PYMOBILEDEVICE3_UDID`, so a `pymobiledevice3` call with no `--udid` in the command reaches it; the scripts also pass `--udid` |

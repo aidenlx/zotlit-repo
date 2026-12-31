@@ -24,8 +24,7 @@ interface Phone {
 const LIVE = ".agents/skills/obsidian-debug-mobile/scripts/live.mjs";
 const READY =
   "app.vault.getName() === 'ZotLitTest' && app.workspace.layoutReady && !!app.plugins.manifests['zotlit-reader']";
-/** The native bar of Obsidian takes the touches near the lower edge. */
-const EDGE = { top: 20, bottom: 20, nativeBar: 110 };
+const EDGE = { top: 20, systemZone: 50, nativeBar: 110 };
 /** iOS takes five contacts in one call. */
 const IOS_STROKES = 5;
 /** Up to 4000 px each on an iPad: a scroll up must see where it is before it can reach the top. */
@@ -121,7 +120,7 @@ export async function phoneStage(
         left,
         top + EDGE.top,
         right,
-        bottom - (bars ? EDGE.nativeBar : EDGE.bottom),
+        bottom - (bars ? EDGE.nativeBar : EDGE.systemZone),
       ];
     },
     pinch: (at, span) => phone.touch(...pinchFingers(at, span)),

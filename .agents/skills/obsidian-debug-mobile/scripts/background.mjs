@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { adb, APP, appPid, bringForwardOnIos, cli, EXIT_RESTARTED, EXIT_USAGE, fail, heldDevice, ping, sleep, waitForPage } from "./phone.mjs";
+import { adb, appPid, bringForwardOnIos, bringObsidianForward, cli, EXIT_RESTARTED, EXIT_USAGE, fail, heldDevice, ping, sleep, waitForPage } from "./phone.mjs";
 
 const { values } = cli({
   usage: "background.mjs [--seconds <n>]",
@@ -10,7 +10,7 @@ Sends Obsidian to the background on the held phone, waits, and brings the same
 process back to the front. The page keeps its state: globals, timers, sockets.
 Run it inside pnpm device-slot run --device pixel|iphone|ipad.
 
-  Android: the Home key, then the launcher intent (monkey), which resumes the task.
+  Android: the Home key, then an intent (am start), which resumes the task.
   iPhone:  Settings to the front, then Obsidian, both with
            ios-phone.py, which leaves a running app as it is.
 
@@ -36,8 +36,7 @@ else await bringForwardOnIos(device, "com.apple.Preferences");
 const left = Date.now();
 console.log("Obsidian is in the background (pid " + pid + "); back in " + seconds + " s");
 await sleep(seconds * 1000);
-if (device.platform === "android") await adb(device, ["shell", "monkey -p " + APP + " -c android.intent.category.LAUNCHER 1"]);
-else await bringForwardOnIos(device, APP);
+await bringObsidianForward(device);
 const away = Math.round((Date.now() - left) / 1000);
 const after = await waitForPage(device, (state) => state.visibility === "visible", 60);
 const pidAfter = await appPid(device);

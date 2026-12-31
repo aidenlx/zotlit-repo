@@ -10,11 +10,13 @@ import { parseArgs, promisify } from "node:util";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { ANDROID_SCREEN_COMMAND, androidScreen, iosScreen, OBSIDIAN } from "@zotlit/scripts/system-zones";
+
 import { EXIT_NO_HOLD, EXIT_UNREACHABLE, heldDevice } from "./held-device.mjs";
 
 export { heldDevice, sleep };
 
-export const APP = "md.obsidian";
+export const APP = OBSIDIAN;
 /** The packs, which stay disabled: ZotLit and ZotLit Reader read their files. */
 export const PACKS = ["zotlit-resources", "zotlit-reader-pack"];
 const EXIT_FAILED = 1;
@@ -186,6 +188,19 @@ export async function relaunch(device) {
 
 export async function bringForwardOnIos(device, bundle) {
   await askIos(device, { do: "launch", bundle, kill: false });
+}
+
+/** A running Obsidian keeps its page. */
+export async function bringObsidianForward(device) {
+  if (device.platform === "android") await adb(device, ["shell", "am start -W -n " + APP + "/.MainActivity"]);
+  else await bringForwardOnIos(device, APP);
+}
+
+const IOS_SCREEN = `(() => { const style = getComputedStyle(document.body); const px = (name) => parseFloat(style.getPropertyValue(name)) || 0; return JSON.stringify({ visibility: document.visibilityState, width: innerWidth, height: innerHeight, safeAreaInsets: ["top", "right", "bottom", "left"].map((edge) => px("--safe-area-inset-" + edge)), keyboardHeight: px("--keyboard-height") }); })()`;
+
+export async function readSystemScreen(device, seconds) {
+  if (device.platform === "android") return androidScreen(await adb(device, ["shell", ANDROID_SCREEN_COMMAND]));
+  return iosScreen(await pageJson(device, IOS_SCREEN, seconds));
 }
 
 export async function waitForPage(device, check, seconds) {

@@ -7,7 +7,7 @@ import { DEVICE_HOST } from "@zotlit/scripts/device-slot";
 import { describeBuildCommit, recordKeptBuilds, withDistance } from "@zotlit/scripts/kept-builds";
 import { defineBuilds, holder, keptText, SWAP_SECONDS } from "./builds.mjs";
 import { connect } from "./live.mjs";
-import { adb, cli, REMOVE_SECRET_GUARD, heldDevice, pageJson, ping, PACKS, startObsidianAgain, TEST_SECRET_PREFIX, waitForPage } from "./phone.mjs";
+import { adb, APP, bringObsidianForward, cli, REMOVE_SECRET_GUARD, heldDevice, pageJson, ping, PACKS, readSystemScreen, startObsidianAgain, TEST_SECRET_PREFIX, waitForPage } from "./phone.mjs";
 import { REMOVE_SECONDS, removeTestVault, TEST_VAULT } from "./test-vault.mjs";
 
 const WIFI_SECONDS = 20;
@@ -25,7 +25,9 @@ free. Do not run it by hand.
 Each line that it prints says what the hold found or left, and what it repaired.
 begin and end first wait up to ${START_SECONDS} s for a vault that still opens. When
 Obsidian stays on its start page because the vault did not finish opening, they
-open that vault again.
+open that vault again. When Obsidian is not in front, they first bring it there
+with no touch: a page in the background stops its timers, and then no put-back
+gets an answer.
 
   begin  When the hold before it ended with no time for its end, it does that
          end first, but leaves the tabs as they are: the owner can have
@@ -67,8 +69,9 @@ const PING_SECONDS = 10;
 const SLACK_SECONDS = 60;
 /** On an iPad, two drags of the corner of its window in each direction and three turns, with reads of the page and of the place of the window. */
 const SCREEN_SECONDS = 40;
-/** The longest begin or end: the screen, a ping, the wait for a vault that still opens, a new start of Obsidian, the wait for its page, the put-back, and the removal of the test vault with a put-back in the home vault. The repair of the network runs beside them. The Device Slot ends a handover that a blocking call holds 50 s after it. */
-const LIMIT_SECONDS = PING_SECONDS + 2 * START_SECONDS + 2 * SWAP_SECONDS + SLACK_SECONDS + SCREEN_SECONDS + REMOVE_SECONDS;
+const FRONT_SECONDS = 10;
+/** The longest begin or end: Obsidian to the front, the screen, a ping, the wait for a vault that still opens, a new start of Obsidian, the wait for its page, the put-back, and the removal of the test vault with a put-back in the home vault. The repair of the network runs beside them. The Device Slot ends a handover that a blocking call holds 50 s after it. */
+const LIMIT_SECONDS = 2 * FRONT_SECONDS + PING_SECONDS + 2 * START_SECONDS + 2 * SWAP_SECONDS + SLACK_SECONDS + SCREEN_SECONDS + REMOVE_SECONDS;
 
 const say = (line) => console.error(`Device Slot: ${line}.`);
 const [phase] = positionals;
@@ -162,6 +165,22 @@ function report(answer) {
 
 const keptBuilds = ({ vault, stay }) => stay.filter(({ record }) => record.kept).map(({ id, record }) => ({ vault, id, kept: record.kept }));
 
+const readFront = () => readSystemScreen(device, FRONT_SECONDS).then(({ front }) => front, (error) => error.message);
+
+async function repairFront() {
+  const found = await readFront();
+  if (found === APP) return;
+  let now = found;
+  try {
+    await bringObsidianForward(device);
+    for (const end = Date.now() + FRONT_SECONDS * 1000; (now = await readFront()) !== APP && Date.now() < end; ) await sleep(500);
+  } catch (error) {
+    now = error.message;
+  }
+  if (now === APP) say(`Obsidian was NOT IN FRONT at the ${phase} of this hold (in front: ${found}); brought it to the front again with no touch`);
+  else say(`NOT REPAIRED: Obsidian is not in front (in front: ${found}), and its start command did not bring it there (${now}). The put-back can get no answer. Look at the screen of the phone, then run relaunch.mjs in a hold`);
+}
+
 async function repairScreen() {
   try {
     const phone = await connect(device);
@@ -229,6 +248,7 @@ async function settle(start, tabs) {
   return again;
 }
 
+await repairFront();
 const earlier = existsSync(record) ? JSON.parse(readFileSync(record, "utf8")) : undefined;
 if (phase === "end") {
   const start = earlier?.token === device.hold.token ? earlier : undefined;

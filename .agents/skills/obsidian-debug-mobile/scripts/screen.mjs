@@ -31,6 +31,9 @@ tap --css <selector>
              or the bottom bar fast.
 --hold <ms>  how long the finger stays down (default 60). 1300 is a long press.
 
+A touch goes only to Obsidian. It is refused while another app or a dialog of
+Android is in front, and on a bar of the system: the message says which.
+
 A touch needs iOS 27 or later. On an older one, list works, and tap() of eval.mjs
 clicks in the page. For a drag, two fingers, a turned screen or some steps in a
 row, write a script with live.mjs.
@@ -43,7 +46,7 @@ Names are in the language of the phone. To read or change the state of Obsidian,
 use eval.mjs.`,
   exits: {
     0: "the list, or the touch was sent",
-    1: "a step failed, or the element of a page is under another one or outside the screen (the message says what to do)",
+    1: "a step failed, the touch was refused, or the element of a page is under another one or outside the screen (the message says what to do)",
     [EXIT_NO_MATCH]: "no element matches, or more than one does and --nth is not given: nothing was touched",
   },
 });
