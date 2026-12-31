@@ -104,7 +104,6 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
     const editors = trackEditors();
     const decorateAgain = (path?: string) =>
       Effect.gen(function* () {
-        if (!treatment.active && !treatment.annotationCitations) return;
         const reached = editors.dispatch(
           citekeyDecorationsChanged.of(undefined),
           { path },
