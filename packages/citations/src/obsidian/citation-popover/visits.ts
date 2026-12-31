@@ -21,6 +21,7 @@ export interface PopoverPart {
 }
 
 interface Visit<T> {
+  hoverParent: HoverParent;
   popover: CitationHoverPopover;
   window: Window;
   subscriptions: DisposableStack;
@@ -28,7 +29,7 @@ interface Visit<T> {
 }
 
 export class HoverVisits<T> {
-  readonly #visits = new Map<HoverParent, Visit<T>>();
+  readonly #visits = new Set<Visit<T>>();
   readonly #fresh;
   readonly #openPopover;
 
@@ -42,28 +43,16 @@ export class HoverVisits<T> {
   }
 
   open(hoverParent: HoverParent, targetEl: HTMLElement): HoverVisit<T> {
-    let visit = this.#visits.get(hoverParent);
-    if (visit && visit.window !== targetEl.win) {
-      visit.popover.hide();
-      visit = undefined;
+    for (const { popover, window } of this.#under(hoverParent)) {
+      if (window !== targetEl.win) popover.hide();
     }
-    if (!visit) {
-      const popover = this.#openPopover(hoverParent, targetEl);
-      const opened: Visit<T> = {
-        popover,
-        window: targetEl.win,
-        subscriptions: new DisposableStack(),
-        state: this.#fresh(),
-      };
-      this.#visits.set(hoverParent, opened);
-      popover.register(() => {
-        opened.subscriptions.dispose();
-        if (this.#visits.get(hoverParent) === opened) {
-          this.#visits.delete(hoverParent);
-        }
-      });
-      return targetVisit(opened);
-    }
+    const visits = this.#under(hoverParent);
+    const shown = visits.find(({ popover }) => popover.shown);
+    const waiting = visits.find(({ popover }) => !popover.shown);
+    if (shown) waiting?.popover.hide();
+    const visit = shown ?? waiting;
+    if (!visit || (shown && shown.popover.targetEl !== targetEl))
+      return this.#start(hoverParent, targetEl);
     visit.subscriptions.dispose();
     visit.subscriptions = new DisposableStack();
     visit.state = this.#fresh();
@@ -73,12 +62,36 @@ export class HoverVisits<T> {
   }
 
   hide(hoverParent: HoverParent, targetEl?: HTMLElement): void {
-    const popover = this.#visits.get(hoverParent)?.popover;
-    if (popover && (!targetEl || popover.targetEl === targetEl)) popover.hide();
+    for (const { popover } of this.#under(hoverParent)) {
+      if (!targetEl || popover.targetEl === targetEl) popover.hide();
+    }
   }
 
   hideAll(): void {
-    for (const { popover } of this.#visits.values()) popover.hide();
+    for (const { popover } of this.#visits) popover.hide();
+  }
+
+  #under(hoverParent: HoverParent): Visit<T>[] {
+    return [...this.#visits].filter(
+      (visit) => visit.hoverParent === hoverParent,
+    );
+  }
+
+  #start(hoverParent: HoverParent, targetEl: HTMLElement): HoverVisit<T> {
+    const popover = this.#openPopover(hoverParent, targetEl);
+    const visit: Visit<T> = {
+      hoverParent,
+      popover,
+      window: targetEl.win,
+      subscriptions: new DisposableStack(),
+      state: this.#fresh(),
+    };
+    this.#visits.add(visit);
+    popover.register(() => {
+      visit.subscriptions.dispose();
+      this.#visits.delete(visit);
+    });
+    return targetVisit(visit);
   }
 }
 

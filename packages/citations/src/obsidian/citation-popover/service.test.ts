@@ -462,6 +462,7 @@ class FakePopover {
   targetEl: HTMLElement;
   readonly draws: ReactNode[] = [];
   readonly callbacks: Array<() => void> = [];
+  readonly shown = false;
   hidden = false;
   readonly #parent: HoverParent;
   readonly #failure: Error | undefined;
