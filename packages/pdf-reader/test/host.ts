@@ -39,6 +39,8 @@ export function testHost(name = "document.pdf"): TestHost {
     },
     popover: plainPopover,
     sheet: plainSheet,
+    findWords: async () =>
+      (await import("@zotlit/shared/search-fold")).searchRanges,
     copy: async (text) => {
       host.copied.push(text);
     },

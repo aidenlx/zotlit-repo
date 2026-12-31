@@ -103,6 +103,12 @@ export interface SheetHandle {
   hide(): void;
 }
 
+/** The parts of the text where the words are, in the order of the text, as each other search of the host finds them. */
+export type FindWords = (
+  text: string,
+  words: string,
+) => readonly (readonly [start: number, end: number])[];
+
 export interface ReaderHost {
   readonly platform: {
     /** A phone, and not a tablet. */
@@ -123,6 +129,8 @@ export interface ReaderHost {
   popover(request: PopoverRequest): PopoverHandle;
   /** Only for a phone: on a computer Obsidian gives the sheet no height, also in a narrow pane. */
   sheet(request: SheetRequest): SheetHandle;
+  /** Asked when the person can first search in a list, and not with the first PDF. */
+  findWords(): Promise<FindWords>;
   copy(text: string): Promise<void>;
   link(subpath: string, alias: string): string | null;
   /** The links also open in Obsidian's own PDF view, which knows no passage: they get its `selection` or `annotation` too. */

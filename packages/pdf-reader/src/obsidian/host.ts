@@ -132,6 +132,8 @@ export function obsidianHost(
     menu: showMenu,
     popover: (request) => showPopover(app, request),
     sheet: (request) => showSheet(app, request),
+    findWords: async () =>
+      (await import("@zotlit/shared/search-fold")).searchRanges,
     copy: (text) => target.element.win.navigator.clipboard.writeText(text),
     link: (subpath, alias) => {
       if (!vaultFile) {
