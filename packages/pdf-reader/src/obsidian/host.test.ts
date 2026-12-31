@@ -63,7 +63,7 @@ it("links a PDF of the vault by its file, and a PDF outside the vault only by th
 });
 
 it.skipIf(!testElectron)(
-  "tells what covers the lower edge of a phone and of a desktop, and holds one step of Back on a phone",
+  "tells what covers the lower edge of a phone, a tablet and a desktop, and holds one step of Back on a phone",
   async () => {
     const entry = resolve(import.meta.dirname, "host.browser-test.ts");
     const report = (await runInElectron({
@@ -86,6 +86,7 @@ it.skipIf(!testElectron)(
         heard: [typing],
         boxesLeft: 0,
       },
+      tablet: { atRest: { covered: 25, keyboard: 0 }, typing },
       desktop: {
         platform: { phone: false, touchScreen: false },
         statusBar: { covered: 26, keyboard: 0 },

@@ -17,6 +17,7 @@ export interface HostReport {
     readonly heard: readonly LowerEdge[];
     readonly boxesLeft: number;
   };
+  readonly tablet: { readonly atRest: LowerEdge; readonly typing: LowerEdge };
   readonly desktop: {
     readonly platform: ReaderHost["platform"];
     readonly statusBar: LowerEdge;
@@ -77,6 +78,17 @@ export async function run(): Promise<HostReport> {
   statusBar.style.display = "none";
   await settle();
 
+  const tabletEdge = (keyboardPx: number): LowerEdge => {
+    body.style.setProperty("--keyboard-height", `${keyboardPx}px`);
+    body.style.setProperty(
+      "--safe-area-inset-bottom",
+      `${Math.max(25, keyboardPx)}px`,
+    );
+    return phone.lowerEdge.get();
+  };
+  body.className = "";
+  const tablet = { atRest: tabletEdge(0), typing: tabletEdge(336) };
+
   let presses = 0;
   let backsOnDesktop = 0;
   desktop.holdBack(() => backsOnDesktop++);
@@ -96,6 +108,7 @@ export async function run(): Promise<HostReport> {
       heard,
       boxesLeft: document.querySelectorAll(".zpr-lower-edge-probe").length,
     },
+    tablet,
     desktop: {
       platform: desktop.platform,
       statusBar: overDesktop,
