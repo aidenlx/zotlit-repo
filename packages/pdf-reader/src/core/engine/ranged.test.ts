@@ -8,7 +8,7 @@ import type { RangedReport } from "./ranged.browser-test.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "opens a ranged source and shows its first and last pages from a few reads, with no read while idle; a failed read fails the load as unreadable and leaves no rejection unhandled, a disposal during a read delivers nothing, a watched source loads again at its new size, the document gives the whole file from its ranges, and a read that fails after the load shows the error, also before the reader shows the document, except a change that the watcher reloads, which logs no warning",
+  "opens a ranged source and shows its first and last pages from a few reads, with no read while idle; a failed read fails the load as unreadable and leaves no rejection unhandled, a disposal during a read delivers nothing, a watched source loads again at its new size, the document gives the whole file from its ranges, and a read that fails after the load fails the reader as unreadable, also before the reader shows the document, except a change that the watcher reloads, which logs no warning",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "ranged.browser-test.ts"),
@@ -45,19 +45,14 @@ it.skipIf(!testElectron)(
       warnings: 1,
       failedReads: 1,
       painted: null,
-      overlay: "unreadable",
     });
     expect(report.lateChangeUnwatched).toEqual({
       outcome: "unreadable",
       warnings: 1,
       failedReads: 1,
       painted: null,
-      overlay: "unreadable",
     });
-    expect(report.earlyFailure).toEqual({
-      outcome: "unreadable",
-      overlay: "unreadable",
-    });
+    expect(report.earlyFailure).toBe("unreadable");
     expect(report.logs).toEqual({
       failedRanges: [
         "debug engine A read of a range failed [0, 131072)",
@@ -74,7 +69,6 @@ it.skipIf(!testElectron)(
       warnings: 0,
       failedReads: 1,
       painted: false,
-      overlay: null,
     });
   },
   90_000,
