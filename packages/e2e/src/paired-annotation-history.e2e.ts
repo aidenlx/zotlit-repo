@@ -533,9 +533,27 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           await closeCommentEditor();
         }, 120000);
 
-        it("keeps the marked text and the open comment field in the room that the keyboard of a phone leaves", async () => {
+        it("keeps the marked text and the open tag field above the keyboard of a phone at each of its steps", async () => {
           await selectMark();
-          await openCommentEditor();
+          await obRun(
+            vaultId!,
+            async ({ page: pageHelpers }) => {
+              getSelection()!.removeAllRanges();
+              pageHelpers.press(
+                document.querySelector<HTMLElement>(
+                  ".zt-pdf-mark-popup [data-zt-verb='tags']",
+                ),
+                "tags of the mark",
+              );
+              const field = await pageHelpers.until("the tag field", () =>
+                document.querySelector<HTMLElement>(
+                  ".zt-pdf-mark-popup .zt-annot-tag-input",
+                ),
+              );
+              field.focus();
+            },
+            undefined,
+          );
           await using restore = new AsyncDisposableStack();
           restore.defer(async () => {
             await obRun(
@@ -551,73 +569,76 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               undefined,
             );
           });
-
-          await obRun(
-            vaultId!,
-            async ({ page: pageHelpers }) => {
-              pageHelpers.popupEditor()!.focus();
-              const room = 260;
-              document.documentElement.style.setProperty(
-                "--keyboard-height",
-                `${innerHeight - room}px`,
-              );
-              document
-                .querySelector<HTMLElement>(".app-container")!
-                .style.setProperty("height", `${room}px`);
-            },
-            undefined,
-          );
-
-          await obRunUntil(
-            vaultId!,
-            async (
-              { page: pageHelpers },
+          const leaveRoom = async (room: number, marked: "shown" | "any") => {
+            await obRun(
+              vaultId!,
+              async (_context, { room }: { room: number }) => {
+                document.documentElement.style.setProperty(
+                  "--keyboard-height",
+                  `${innerHeight - room}px`,
+                );
+                document
+                  .querySelector<HTMLElement>(".app-container")!
+                  .style.setProperty("height", `${room}px`);
+              },
+              { room },
+            );
+            await obRunUntil(
+              vaultId!,
+              async (
+                { page: pageHelpers },
+                {
+                  attachmentPath,
+                  historyKey,
+                  marked,
+                  room,
+                }: {
+                  attachmentPath: string;
+                  historyKey: "PUPR5FG5";
+                  marked: "shown" | "any";
+                  room: number;
+                },
+              ) => {
+                const view = pageHelpers.pdfView(attachmentPath)!;
+                const field = document.querySelector<HTMLElement>(
+                  ".zt-pdf-mark-popup .zt-annot-tag-input",
+                );
+                const mark = view.containerEl.querySelector<SVGGraphicsElement>(
+                  `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(historyKey)}]`,
+                );
+                if (!field) return "no tag field";
+                const inside = (
+                  { top, bottom }: DOMRect,
+                  box: { top: number; bottom: number },
+                ) => top >= box.top - 1 && bottom <= box.bottom + 1;
+                const fieldBox = field.getBoundingClientRect();
+                const popupBox = field
+                  .closest(".zt-pdf-mark-popup")!
+                  .getBoundingClientRect();
+                const pagesBox = pageHelpers
+                  .pageContainer(view)
+                  .getBoundingClientRect();
+                const markBox = mark?.getBoundingClientRect() ?? null;
+                const placed =
+                  inside(fieldBox, popupBox) &&
+                  inside(popupBox, { top: 0, bottom: room }) &&
+                  (marked === "any" ||
+                    (markBox !== null && inside(markBox, pagesBox)));
+                return (
+                  placed ||
+                  JSON.stringify({ fieldBox, popupBox, markBox, pagesBox })
+                );
+              },
+              { attachmentPath, historyKey, marked, room },
               {
-                attachmentPath,
-                historyKey,
-              }: { attachmentPath: string; historyKey: "PUPR5FG5" },
-            ) => {
-              const field = pageHelpers.popupEditor();
-              const view = pageHelpers.pdfView(attachmentPath)!;
-              const mark = view.containerEl.querySelector<SVGGraphicsElement>(
-                `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(historyKey)}]`,
-              );
-              if (!field || !mark) return "no field or mark";
-              const inside = (
-                { top, bottom }: DOMRect,
-                box: { top: number; bottom: number },
-              ) => top >= box.top - 1 && bottom <= box.bottom + 1;
-              const fieldBox = field.getBoundingClientRect();
-              const popupBox = field
-                .closest(".zt-pdf-mark-popup")!
-                .getBoundingClientRect();
-              const markBox = mark.getBoundingClientRect();
-              const pagesBox = pageHelpers
-                .pageContainer(view)
-                .getBoundingClientRect();
-              const placed = {
-                field: inside(fieldBox, popupBox),
-                popup: inside(popupBox, { top: 0, bottom: 260 }),
-                mark: inside(markBox, pagesBox),
-              };
-              return (
-                (placed.field && placed.popup && placed.mark) ||
-                JSON.stringify({
-                  placed,
-                  fieldBox,
-                  popupBox,
-                  markBox,
-                  pagesBox,
-                })
-              );
-            },
-            { attachmentPath, historyKey },
-            {
-              ready: (value) => value === true,
-              what: "the comment field and the marked text to stand above the keyboard",
-            },
-          );
-          await closeCommentEditor();
+                ready: (value) => value === true,
+                what: `the tag field and the marked text to stand in ${room} pixels above the keyboard`,
+              },
+            );
+          };
+
+          await leaveRoom(260, "shown");
+          await leaveRoom(130, "any");
         }, 120000);
 
         it("shows the new comment from the moment a blur closes its editor", async () => {
