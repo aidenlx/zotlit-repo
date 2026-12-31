@@ -1415,8 +1415,7 @@ describe("validation", () => {
         callee: { name: "date" },
         at: { from: 5, to: 6 },
         index: 0,
-        found: "a number",
-        expected: "a string or a date",
+        problem: { kind: "type", found: "number", takes: ["string", "date"] },
       },
     ],
     [
@@ -1433,8 +1432,7 @@ describe("validation", () => {
         },
         at: { from: 17, to: 18 },
         index: 0,
-        found: "a number",
-        expected: "a string",
+        problem: { kind: "type", found: "number", takes: ["string"] },
       },
     ],
   ] as const)(

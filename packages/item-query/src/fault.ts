@@ -6,6 +6,7 @@ import type { UnsupportedSearchForm } from "@zotlit/shared/search-string";
 
 import type { ItemQueryErrorCode } from "./error.ts";
 import type { ValueShape } from "./fields.ts";
+import type { ParameterType } from "./filter-functions.ts";
 import type { StaticType } from "./filter-plan.ts";
 import type { FormulaError } from "./formulas.ts";
 import type { PlainReason } from "./plain-diagnostic.ts";
@@ -33,6 +34,23 @@ export interface Callee {
   readonly name: string;
   readonly receiver?: Receiver;
 }
+export type ArgumentProblem =
+  | {
+      readonly kind: "type";
+      readonly found: StaticType;
+      readonly takes: readonly ParameterType[];
+    }
+  | {
+      readonly kind: "value";
+      readonly found: string;
+      readonly values: readonly string[];
+    }
+  | {
+      readonly kind: "length";
+      readonly found: number;
+      readonly limit: number;
+      readonly folded: boolean;
+    };
 export type Fault =
   | {
       readonly kind: "group";
@@ -68,8 +86,7 @@ export type Fault =
       readonly callee: Callee;
       readonly at: Span;
       readonly index: number;
-      readonly found: string;
-      readonly expected: string;
+      readonly problem: ArgumentProblem;
     }
   | { readonly kind: "unreadable"; readonly name: string; readonly at: Span }
   | {
@@ -115,3 +132,11 @@ export interface FaultedFormulaRead {
 }
 export type PlainFault = Extract<Fault, { kind: "plain" }>;
 export type ItemQueryFault = Exclude<Fault, { kind: "constant" }>;
+export interface ReportedFault {
+  readonly fault:
+    | Exclude<ItemQueryFault, PlainFault | FaultedFormulaRead>
+    | Pick<PlainFault, "kind" | "reason">
+    | Pick<FaultedFormulaRead, "kind" | "name">;
+  readonly customPrefix: string;
+  readonly inFormula?: string;
+}

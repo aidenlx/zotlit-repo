@@ -2,10 +2,21 @@ import type { AdapterDiagnosticCode } from "#worker/item-query/contract.ts";
 import type { QueryViewResult } from "#worker/item-query/query-view.ts";
 
 import { regex } from "@zotlit/config/regex";
-import type { Diagnostic, ItemQueryErrorCode } from "@zotlit/item-query";
+import type {
+  Diagnostic,
+  ItemQueryErrorCode,
+  ReportedFault,
+} from "@zotlit/item-query";
+import { COMPARISON, REPORTED_FAULT } from "@zotlit/item-query";
+import { comparisonText } from "@zotlit/obsidian-kit/query-fault-text.ts";
 import { readerText } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
 import type { ReaderDiagnosticSource } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+
+import {
+  faultLine,
+  faultText as searchFaultText,
+} from "#core/search-input/fault.ts";
 
 export interface LibraryRead {
   readonly state: "loading" | "ready" | "degraded";
@@ -43,6 +54,8 @@ const FAILURE_MESSAGES = {
   query_view_failure_library_not_found: m.query_view_failure_library_not_found,
   query_view_failure_too_large: m.query_view_failure_too_large,
   query_view_failure_internal: m.query_view_failure_internal,
+  query_fault_memory: m.query_fault_memory,
+  query_fault_time: m.query_fault_time,
 } satisfies Record<string, () => string>;
 
 type FailureMessageKey = keyof typeof FAILURE_MESSAGES;
@@ -93,6 +106,10 @@ export function readerFailure(
     case "query-id-in-use":
     case "query-failed":
       return message("query_view_failure_internal");
+    case "query-memory-limit":
+      return message("query_fault_memory");
+    case "query-time-limit":
+      return message("query_fault_time");
     case "duplicate-library":
     case "invalid-group":
     case "invalid-path":
@@ -119,8 +136,6 @@ export function readerFailure(
     case "formula-cycle":
     case "reads-faulted-formula":
     case "unsupported-regexp":
-    case "query-memory-limit":
-    case "query-time-limit":
     case "vault-filter-nested":
     case "vault-filter-mixed":
       return { kind: "query-text" };
@@ -129,10 +144,7 @@ export function readerFailure(
   }
 }
 
-const SHELL_ARGUMENT = regex("\\b[a-z][\\w-]*='((?:[^']|'\"'\"')*)'", "g");
 const WHOLE_SHELL_ARGUMENT = regex("^[a-z][\\w-]*='((?:[^']|'\"'\"')*)'$");
-const CORRECTION = "Try: ";
-const COMMAND_LINE = /zotlit:|\b[a-z][\w-]*=(?:[<'"a-z])/;
 
 function shellValue(raw: string): string {
   const value = raw.replaceAll(`'"'"'`, "'");
@@ -161,27 +173,15 @@ function correctionForm(text: string): string {
   return shell ? shellValue(shell[1]) : text;
 }
 
-function readerForm(text: string): string | null {
-  if (text.startsWith(CORRECTION))
-    return CORRECTION + correctionForm(text.slice(CORRECTION.length));
-  const unwrapped = text.replaceAll(SHELL_ARGUMENT, (_whole, value: string) =>
-    shellValue(value),
-  );
-  return COMMAND_LINE.test(unwrapped) ? null : unwrapped;
-}
-
-function readerHint(diagnostic: ViewDiagnostic): string {
-  if (
-    diagnostic.code === "unknown-formula" &&
-    diagnostic.found &&
-    diagnostic.expected?.length === 0 &&
-    (diagnostic.suggestions ?? []).length === 0
-  )
+function viewSpecificFaultText({ fault }: ReportedFault): string | undefined {
+  if (fault.kind === "unknown" && fault.role === "formula" && fault.name !== "")
     return m.query_view_failure_formula_undefined({
-      name: diagnostic.found,
+      name: fault.name,
       add: m.query_view_formula_add(),
     });
-  return readerForm(diagnostic.hint) ?? "";
+  if (fault.kind !== "plain" || fault.reason[0] !== "search") return undefined;
+  const [, text, problem] = fault.reason;
+  return searchFaultText(faultLine({ text, problem }));
 }
 
 export function readerSource(
@@ -190,9 +190,13 @@ export function readerSource(
 ): ReaderDiagnosticSource | string {
   const failure = readerFailure(diagnostic.code, library);
   if (failure.kind === "message") return FAILURE_MESSAGES[failure.key]();
+  const { [REPORTED_FAULT]: reported, ...facts } = diagnostic;
+  const text = reported && viewSpecificFaultText(reported);
   return {
-    ...diagnostic,
-    hint: readerHint(diagnostic),
+    ...facts,
+    ...(text === undefined
+      ? reported && { [REPORTED_FAULT]: reported }
+      : { message: text, hint: "" }),
     suggestions: [
       ...new Set((diagnostic.suggestions ?? []).map(correctionForm)),
     ],
@@ -210,23 +214,28 @@ export function readerFailureText(
   return sourceText(readerSource(diagnostic, library));
 }
 
-export interface ViewWarning {
-  readonly code: QueryViewResult["warnings"][number]["code"];
-  readonly message: string;
-  readonly found: string;
-}
-
-export function readerWarningText(warning: ViewWarning): string {
-  switch (warning.code) {
+export function readerWarningText({
+  code,
+  found,
+  location,
+  [COMPARISON]: comparison,
+  message,
+}: Diagnostic<QueryViewResult["warnings"][number]["code"]>): string {
+  switch (code) {
     case "key-outside-target-libraries":
       return m.query_view_warning_outside_library_scope();
     case "unknown-collection":
-      return m.query_view_warning_unknown_collection({ path: warning.found });
-    case "never-true":
-    case "always-true":
+      return m.query_view_warning_unknown_collection({ path: found });
     case "unused-formula":
-      return warning.message;
+      return m.query_fault_unused_formula({ name: found });
+    case "never-true":
+    case "always-true": {
+      const text = comparison ? comparisonText(comparison) : message;
+      return location?.argument === "formulas" && location.path !== undefined
+        ? m.query_fault_in_formula({ name: location.path, text })
+        : text;
+    }
     default:
-      return warning.code satisfies never;
+      return code satisfies never;
   }
 }

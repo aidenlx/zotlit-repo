@@ -7,7 +7,7 @@ import type {
 import type { ViewDiagnostic } from "#obsidian/query-view/reader-failure.ts";
 import type { VaultValue } from "#obsidian/query-view/table-notes.ts";
 
-import { keyFilter, planItemFilter } from "@zotlit/item-query";
+import { keyFilter, planItemFilter, REPORTED_FAULT } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Span } from "@zotlit/template-workbench/core/language/index.ts";
 
@@ -91,6 +91,7 @@ export function planVaultFilter({
               code: filter.code,
               message: filter.message,
               hint: filter.hint,
+              [REPORTED_FAULT]: filter[REPORTED_FAULT],
             },
           };
         }

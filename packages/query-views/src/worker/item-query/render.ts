@@ -2,6 +2,7 @@ import type { ItemQueryLayoutError } from "@zotlit/db/item-query";
 import type {
   Diagnostic as EngineDiagnostic,
   ItemQueryError,
+  ReportedFault,
   FormulaDiagnostics,
   QuerySearch,
   QuerySummary,
@@ -10,7 +11,7 @@ import type {
 } from "@zotlit/item-query";
 import {
   COMPARISON,
-  FORMULA_FAULT,
+  REPORTED_FAULT,
   nameDictionary,
   comparisonMessage,
   shellArgument,
@@ -330,17 +331,15 @@ export const WARNING_CODES = {
   "never-true": "The comparison is never true.",
 } satisfies Record<Warning["code"], string>;
 
-type Fault = ItemQueryError["fault"];
+type Fault = ReportedFault["fault"];
 type EngineFacts = Pick<ItemQueryError, "location"> & {
   dataset: keyof typeof CLI_DATASETS;
   fault:
-    | Exclude<Fault, { kind: "plain" | "unknown" | "reads-faulted-formula" }>
-    | Pick<Extract<Fault, { kind: "plain" }>, "kind" | "reason">
+    | Exclude<Fault, { kind: "unknown" }>
     | (Omit<
         Extract<Fault, { kind: "unknown" }>,
         "customFields" | "formulas"
-      > & { readonly dotted: boolean })
-    | { kind: "reads-faulted-formula"; name: string };
+      > & { readonly dotted: boolean });
 } & Pick<EngineDiagnostic, "excerpt">;
 
 function engineMessage({
@@ -697,7 +696,10 @@ export function formulaReplies(
 ) {
   return nameDictionary(
     Object.entries(faults).map(([name, diagnostic]) => {
-      const { [FORMULA_FAULT]: fault, ...facts } = diagnostic;
+      const {
+        [REPORTED_FAULT]: { fault },
+        ...facts
+      } = diagnostic;
       const message = line("engine", {
         dataset,
         location: { argument: "formulas", path: name },
@@ -748,11 +750,47 @@ export function warningReply(source: Warning) {
   );
 }
 
+function reportedFault(
+  { code, params }: Diagnostic,
+  inFormula?: string,
+): ReportedFault | undefined {
+  const within = inFormula === undefined ? {} : { inFormula };
+  switch (code) {
+    case "in-formula":
+      return reportedFault(params[1], params[0].value);
+    case "engine": {
+      const [{ fault, dataset }] = params;
+      const { customPrefix } = CLI_DATASETS[dataset].dataset;
+      return { fault, customPrefix, ...within };
+    }
+    case "formula-search":
+      return {
+        fault: { kind: "plain", reason: ["match-place", null] },
+        customPrefix: "",
+        inFormula: params[0].value,
+      };
+    default:
+      return undefined;
+  }
+}
+
+function comparisonOf({
+  code,
+  params,
+}: Diagnostic): EngineDiagnostic[typeof COMPARISON] {
+  if (code === "in-formula") return comparisonOf(params[1]);
+  return code === "warning" && "comparison" in params[0]
+    ? params[0].comparison
+    : undefined;
+}
+
 export function serializeReply<C extends string>({
   corrections,
   replica,
   ...facts
 }: Reply<C>): EngineDiagnostic<C> {
+  const fault = reportedFault(facts.message);
+  const comparison = comparisonOf(facts.message);
   const status =
     replica &&
     (replica.state === "refused" ||
@@ -767,6 +805,8 @@ export function serializeReply<C extends string>({
   return {
     ...facts,
     ...(status && { replica: status }),
+    ...(fault && { [REPORTED_FAULT]: fault }),
+    ...(comparison && { [COMPARISON]: comparison }),
     message: render(facts.message),
     hint: render(facts.hint),
     report: facts.report.map(render),

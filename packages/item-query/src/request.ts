@@ -10,14 +10,16 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import type { CitationTerm } from "./citation-conditions.ts";
 import { customFieldError } from "./custom-field-uses.ts";
 import type { QueryDataset } from "./dataset.ts";
-import type { Diagnostic, ExpressionWarning } from "./diagnose.ts";
-import type { ItemQueryErrorCode } from "./error.ts";
+import type {
+  Diagnostic,
+  ExpressionWarning,
+  FaultDiagnostic,
+} from "./diagnose.ts";
 import { isItemQueryError, ItemQueryError } from "./error.ts";
 import type { ItemQueryFault, PlainFault } from "./fault.ts";
 import type { FieldNeeds, QueryItem, SortKey } from "./fields.ts";
 import type { FilterPlan } from "./filter-plan.ts";
 import type {
-  FORMULA_FAULT,
   FormulaFaultPolicy,
   FormulaSourceCheck,
   PlannedColumn,
@@ -100,9 +102,7 @@ export interface ItemQueryRequest {
   readonly onFormulaFault?: FormulaFaultPolicy | undefined;
 }
 
-export type FormulaDiagnostics = NameDictionary<
-  Diagnostic<ItemQueryErrorCode> & { readonly [FORMULA_FAULT]: ItemQueryFault }
->;
+export type FormulaDiagnostics = NameDictionary<FaultDiagnostic>;
 
 export interface QueryContext {
   readonly item?: string | undefined;

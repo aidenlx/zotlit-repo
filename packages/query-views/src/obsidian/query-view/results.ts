@@ -3,7 +3,6 @@ import type { SearchReading } from "#core/search-input/field.ts";
 import type {
   LibraryRead,
   ViewDiagnostic,
-  ViewWarning,
 } from "#obsidian/query-view/reader-failure.ts";
 import type {
   QueryViewOutcome,
@@ -23,11 +22,15 @@ import type { LayoutGroup, LayoutRows } from "./rows.ts";
 
 import {
   readerSource,
+  readerWarningText,
   sourceText,
 } from "#obsidian/query-view/reader-failure.ts";
 import { serializeReply } from "#worker/item-query/render.ts";
 
-export type QueryViewWarning = ViewWarning;
+export interface QueryViewWarning {
+  readonly code: QueryViewResult["warnings"][number]["code"];
+  readonly message: string;
+}
 
 export interface ResultSnapshot {
   rows: readonly QueryViewRow[];
@@ -127,12 +130,11 @@ export function readySnapshot(
       result.warnings.length > 0
         ? [
             ...new Map(
-              result.warnings
-                .map(serializeReply)
-                .map(({ code, message, found }) => [
-                  code === "key-outside-target-libraries" ? code : message,
-                  { code, message, found },
-                ]),
+              result.warnings.map(serializeReply).map((warning) => {
+                const { code } = warning;
+                const message = readerWarningText(warning);
+                return [message, { code, message }];
+              }),
             ).values(),
           ]
         : NO_RESULTS.warnings,

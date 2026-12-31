@@ -78,7 +78,7 @@ describe("formulaIssuesFrom", () => {
       "constructor",
     ]);
     expect(Object.hasOwn(issues, "__proto__")).toBe(true);
-    expect(issues.__proto__?.message).toContain("formula.__proto__");
+    expect(issues.__proto__?.message).toContain("__proto__");
   });
 });
 
@@ -139,11 +139,7 @@ describe("a failed result snapshot", () => {
     truncated: false,
     ranked: false,
     warnings: [
-      {
-        code: "never-true",
-        message: "colorName == 1 is never true.",
-        found: "",
-      },
+      { code: "never-true", message: "colorName == 1 is never true." },
     ],
     search: null,
     citations: null,

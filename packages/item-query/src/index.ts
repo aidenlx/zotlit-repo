@@ -143,6 +143,7 @@ export {
   type QueryFieldUses,
 } from "./query-field-uses.ts";
 export { keyBeforeEach } from "./plain-diagnostic.ts";
+export { FORMS } from "./match-condition.ts";
 export { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
 export { planPath } from "./projection.ts";
 export {
@@ -175,7 +176,6 @@ export {
   FORMULA_NAME,
   FORMULA_SEGMENT,
   formulaReferences,
-  FORMULA_FAULT,
   type FormulaFaultPolicy,
   type FormulaReference,
 } from "./formulas.ts";
@@ -202,6 +202,10 @@ export {
 export {
   COMPARISON,
   comparisonMessage,
+  REPORTED_FAULT,
+  callSignature,
+  validUsageOf,
+  isMisplacedSearchColumn,
   faultMessage,
   diagnoseDecode,
   decodeCorrection,
@@ -211,6 +215,8 @@ export {
   renderDiagnostic,
   type DecodeFault,
   type Diagnostic,
+  type Comparison,
+  type FaultDiagnostic,
   type DiagnosticLocation,
 } from "./diagnose.ts";
 export { checkQuery } from "./request.ts";
@@ -218,6 +224,7 @@ export { nearMatches } from "./near-match.ts";
 export type {
   Fault,
   ItemQueryFault,
+  ReportedFault,
   PlainFault,
   Span,
   Role,

@@ -5,11 +5,13 @@ import type { UnsupportedSearchForm } from "@zotlit/shared/search-string";
 import type { QueryDataset } from "./dataset.ts";
 import type { ItemQueryErrorCode, ItemQueryErrorLocation } from "./error.ts";
 import type {
+  ArgumentProblem,
   Callee,
   Fault,
   ItemQueryFault,
   PlainFault,
   Receiver,
+  ReportedFault,
   Role,
   Span,
   SyntaxFault,
@@ -63,7 +65,7 @@ export interface DiagnosticLocation {
 }
 export const COMPARISON = Symbol("comparison");
 
-interface Comparison {
+export interface Comparison {
   readonly left: string;
   readonly right: string;
   readonly fault: Extract<Fault, { kind: "constant" }>;
@@ -81,7 +83,11 @@ export function comparisonMessage({
   return `${JSON.stringify(left)} is a ${fault.left.type} and ${JSON.stringify(right)} is a ${fault.right.type}: ${fault.operator} between them is ${fault.value ? "always" : "never"} true.${selectsAll ? ` The filter selects every ${noun}.` : ""}`;
 }
 
+export const REPORTED_FAULT = Symbol("reportedFault");
+
 export interface Diagnostic<Code extends string = string> {
+  readonly [REPORTED_FAULT]?: ReportedFault;
+  readonly [COMPARISON]?: Comparison;
   readonly code: Code;
   readonly form?: UnsupportedSearchForm;
   readonly message: string;
@@ -99,12 +105,20 @@ export interface Diagnostic<Code extends string = string> {
   readonly suggestions: readonly string[];
 }
 
+export type FaultDiagnostic = Diagnostic<ItemQueryErrorCode> & {
+  readonly [REPORTED_FAULT]: ReportedFault;
+};
+
 export function diagnose(
   fault: ItemQueryFault,
   text: string,
   context: DiagnosisContext,
-): Diagnostic<ItemQueryErrorCode> {
-  const diagnostic = diagnoseFault(fault, text, context);
+): FaultDiagnostic {
+  const { customPrefix } = context.dataset;
+  const diagnostic = {
+    ...diagnoseFault(fault, text, context),
+    [REPORTED_FAULT]: { fault, customPrefix },
+  };
   if (
     context.argument !== "formulas" ||
     context.path === undefined ||
@@ -114,7 +128,10 @@ export function diagnose(
     fault.kind === "reads-faulted-formula"
   )
     return diagnostic;
-  return inFormula(diagnostic, context.path);
+  return {
+    ...inFormula(diagnostic, context.path),
+    [REPORTED_FAULT]: { fault, customPrefix, inFormula: context.path },
+  };
 }
 
 type MessageFault =
@@ -152,8 +169,10 @@ export function faultMessage(
     }
     case "arity":
       return `${fault.callee.name} takes ${describeCount(definitionOf(fault.callee))}, not ${fault.given}.`;
-    case "argument-type":
-      return `Argument ${fault.index + 1} of ${fault.callee.name} is ${fault.found}; ${fault.callee.name} takes ${fault.expected} there.`;
+    case "argument-type": {
+      const { found, expected } = argumentWords(fault.problem);
+      return `Argument ${fault.index + 1} of ${fault.callee.name} is ${found}; ${fault.callee.name} takes ${expected} there.`;
+    }
     case "operand-type":
       return operandMessage(
         fault.operator,
@@ -180,29 +199,27 @@ function diagnoseFault(
       return diagnoseGroup(fault, text, { dataset, ...faultLocation });
     case "syntax":
       return diagnoseSyntax(fault.fault, text, location);
-    case "arity": {
-      const definition = definitionOf(fault.callee);
+    case "arity":
       return renderDiagnostic(
         {
           code: "wrong-argument-count",
           message: faultMessage(fault, dataset),
-          hint: `Call ${signature(callName(fault.callee), definition)}.`,
+          hint: `Call ${callSignature(fault.callee)}.`,
           location: faultLocation,
         },
         text,
       );
-    }
     case "argument-type": {
-      const definition = definitionOf(fault.callee);
+      const { found, expected } = argumentWords(fault.problem);
       return renderDiagnostic(
         {
           code: "wrong-argument-type",
           message: faultMessage(fault, dataset),
-          hint: `Call ${signature(callName(fault.callee), definition)}.`,
+          hint: `Call ${callSignature(fault.callee)}.`,
           location: faultLocation,
         },
         text,
-        { found: fault.found, expected: [fault.expected] },
+        { found, expected: [expected] },
       );
     }
     case "operand-type": {
@@ -350,6 +367,28 @@ function diagnoseFault(
   }
 }
 
+function argumentWords(problem: ArgumentProblem) {
+  switch (problem.kind) {
+    case "type":
+      return {
+        found: `a ${problem.found}`,
+        expected: problem.takes.map((type) => `a ${type}`).join(" or "),
+      };
+    case "value":
+      return {
+        found: JSON.stringify(problem.found),
+        expected: `one of ${problem.values.map((value) => JSON.stringify(value)).join(", ")}`,
+      };
+    case "length": {
+      const after = problem.folded ? " after fold" : "";
+      return {
+        found: `a text of ${problem.found} UTF-16 code units${after}`,
+        expected: `a text of at most ${problem.limit} UTF-16 code units${after}`,
+      };
+    }
+  }
+}
+
 function definitionOf(
   callee: Callee,
 ): Pick<FunctionDefinition, "parameters" | "optional" | "rest"> {
@@ -365,6 +404,10 @@ function definitionOf(
     if (definition) return definition;
   }
   throw new Error(`No registered definition for ${callee.name}.`);
+}
+
+export function callSignature(callee: Callee): string {
+  return signature(callName(callee), definitionOf(callee));
 }
 
 function callName(callee: Callee): string {
@@ -1213,7 +1256,16 @@ function structuredPaths(path: string, shape: ValueShape): readonly string[] {
 interface RoleGuidance {
   readonly note: string;
   readonly action: string;
+  readonly usage?: string;
 }
+
+export const validUsageOf = (
+  fault: Extract<Fault, { readonly kind: "unknown" }>,
+): string | undefined => crossRoleGuidance(fault, "")?.usage;
+
+export const isMisplacedSearchColumn = (
+  fault: Extract<Fault, { readonly kind: "unknown" }>,
+): boolean => (searchColumnOf(fault) ?? searchColumnBelow(fault)) !== null;
 
 function crossRoleGuidance(
   fault: Extract<Fault, { readonly kind: "unknown" }>,
@@ -1230,6 +1282,7 @@ function crossRoleGuidance(
     if (!global) return undefined;
     const usage = signature(name, global);
     return {
+      usage,
       note: `\`${name}\` is a function.`,
       action: `Call it as \`${usage}\`. For a custom field with the name ${name}, write \`${customPrefix}custom.${name}\`.`,
     };
@@ -1237,6 +1290,7 @@ function crossRoleGuidance(
   if (role === "global" && methodsNamed(name).length > 0) {
     const usage = `value.${name}(...)`;
     return {
+      usage,
       note: `\`${name}\` is a method.`,
       action: `Call it on a value as \`${usage}\`.`,
     };
@@ -1246,12 +1300,14 @@ function crossRoleGuidance(
     if (global) {
       const usage = signature(name, global);
       return {
+        usage,
         note: `\`${name}\` is a global function.`,
         action: `Call it as \`${usage}\`.`,
       };
     }
     if (propertiesNamed(name).length > 0)
       return {
+        usage: `value.${name}`,
         note: `\`${name}\` is a property.`,
         action: `Read it as \`value.${name}\`.`,
       };
@@ -1259,6 +1315,7 @@ function crossRoleGuidance(
   if (role === "property") {
     if (methodsNamed(name).length > 0)
       return {
+        usage: `value.${name}(...)`,
         note: `\`${name}\` is a method.`,
         action: `Call it as \`value.${name}(...)\`.`,
       };

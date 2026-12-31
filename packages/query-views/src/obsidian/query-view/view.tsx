@@ -191,7 +191,6 @@ import { QueryService } from "#obsidian/item-query/service.ts";
 import { contextHint } from "#obsidian/query-view/context-hint.ts";
 import {
   readerSource,
-  readerWarningText,
   sourceText,
 } from "#obsidian/query-view/reader-failure.ts";
 import { ToolbarButton } from "#obsidian/query-view/toolbar-button.tsx";
@@ -1380,7 +1379,7 @@ function Warnings({ view }: { view: QueryView }) {
           className="zt:mx-3 zt:mt-2 zt:mb-0"
           data-query-warning={warning.code}
         >
-          {readerWarningText(warning)}
+          {warning.message}
         </Notice>
       ))}
     </>

@@ -1,6 +1,5 @@
 import { missingCustomField } from "./custom-field-uses.ts";
-import type { Diagnostic } from "./diagnose.ts";
-import type { ItemQueryErrorCode } from "./error.ts";
+import type { FaultDiagnostic } from "./diagnose.ts";
 import { ItemQueryError } from "./error.ts";
 import type { FieldNeeds, QueryItem } from "./fields.ts";
 import { matches } from "./filter-evaluate.ts";
@@ -23,7 +22,7 @@ type PlanItemFilterOptions = Pick<
 export function planItemFilter(
   text: string,
   options: PlanItemFilterOptions = {},
-): ItemFilter | Diagnostic<ItemQueryErrorCode> {
+): ItemFilter | FaultDiagnostic {
   const planned = plan(text, options);
   if ("code" in planned) return planned;
   return {
@@ -51,10 +50,7 @@ function plan(text: string, options: PlanItemFilterOptions = {}) {
 
 export type SeedTest =
   | { readonly kind: "result"; readonly matched: boolean }
-  | {
-      readonly kind: "problem";
-      readonly diagnostic: Diagnostic<ItemQueryErrorCode>;
-    }
+  | { readonly kind: "problem"; readonly diagnostic: FaultDiagnostic }
   | { readonly kind: "unavailable" };
 
 export function testItemSeed(
