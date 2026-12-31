@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { middleOf, readAndroidScreen } from "@zotlit/scripts/android-screen";
+import { fillScreen, putBackWindows, sizeWindow, topLeft, withWindowsFound } from "@zotlit/scripts/ipad-window";
 import { QUERY_ALL_WINDOWS } from "@zotlit/scripts/obsidian-windows";
 
 import { putBuild } from "./builds.mjs";
@@ -13,8 +14,11 @@ import { makeTestVault, removeTestVault, TEST_VAULT } from "./test-vault.mjs";
 const PAGE_SCREEN = "JSON.stringify({ angle: window.orientation, width: innerWidth, height: innerHeight, sides: [screen.width, screen.height].sort((a, b) => a - b), ratio: devicePixelRatio })";
 const SETTLE_MS = 2500;
 const POLL_MS = 300;
-/** The handle of a window of iPadOS, in points from its lower right corner. */
-const HANDLE = [8, 18];
+/** The soft keyboard of iPadOS slides out after the page has its height back. */
+const KEYBOARD_SLIDE_MS = 500;
+/** iPadOS lays the buttons of a window over its top edge. */
+const BELOW_WINDOW_BUTTONS = 64;
+const MARK = { id: "zotlit-test-mark", color: [255, 0, 255], side: 40, top: BELOW_WINDOW_BUTTONS };
 /** One call of `input` on Android takes about this long. */
 const ANDROID_STEP_MS = 40;
 const UINPUT_RANGE = 65535;
@@ -53,7 +57,7 @@ const TO_LETTERS = /^letter keyboard$|^abc$/iu;
  *   await phone.front();                                 the package of the app in front: "md.obsidian"
  *   await phone.shot("a.png");
  *   await phone.turn("landscape");                       or "portrait"
- *   await phone.size(590, 820);                          a window on an iPad, the screen on Android, not on an iPhone; size() fills the screen
+ *   await phone.size(590, 820);                          a window on an iPad, the screen on Android, not on an iPhone; size() fills the screen from each size and place
  *
  * For one of several matches, give nth from 1, or -1 for the last: tap(target, { nth }), at(css, nth).
  * On Android only: type, press, front.
@@ -68,15 +72,31 @@ export async function connect(device) {
   const screen = async () => {
     const { angle, width, height, sides, ratio } = await pageJson(device, PAGE_SCREEN);
     const [across, down] = angle % 180 === 0 ? sides : sides.toReversed();
-    // iPadOS keeps a window in the middle and at the top while its corner is dragged. No page knows its place.
-    return { angle, width, height, across, down, ratio, left: (across - width) / 2, full: width === across && height === down };
+    return { angle, width, height, across, down, ratio, full: width === across && height === down };
   };
+
+  /** No page of iPadOS knows the place of its window, so the page paints a mark and a screenshot shows where it is. */
+  async function findWindow() {
+    const { across, down } = await screen();
+    const [x, y] = await pageJson(device, "(" + paintMark + ")(" + JSON.stringify(MARK) + ")");
+    try {
+      const box = await askIos(device, { do: "find-color", color: MARK.color });
+      if (!box) throw new Error("the place of the window of Obsidian is not known, because its mark is not on the screen: nothing was touched");
+      return [((box[0] + box[2]) / 2) * across - x, ((box[1] + box[3]) / 2) * down - y];
+    } finally {
+      await evaluate("document.getElementById(" + JSON.stringify(MARK.id) + ")?.remove()");
+    }
+  }
+
+  async function touchAtScreenPoints({ across, down, angle }, fingers) {
+    await askIos(device, { do: "touch", fingers: fingers.map((points) => points.map(([ms, x, y]) => [ms, x / across, y / down])), angle });
+  }
 
   async function touch(...fingers) {
     const now = await screen();
     if (!android) {
-      const timelines = fingers.map((points) => points.map(([ms, x, y]) => [ms, (x + now.left) / now.across, y / now.down]));
-      return void (await askIos(device, { do: "touch", fingers: timelines, angle: now.angle }));
+      const [left, top] = await topLeft(ipad, now);
+      return touchAtScreenPoints(now, fingers.map((points) => points.map(([ms, x, y]) => [ms, x + left, y + top])));
     }
     if (fingers.length > 1) {
       const command = "(cat <<'END'\n" + uinputLines(fingers.map((points) => points.map(([ms, x, y]) => [ms, x / now.width, y / now.height])), now.angle) + "\nEND\nsleep " + (fingers.flat().reduce((last, [ms]) => Math.max(last, ms), 0) + UINPUT_READY_MS + UINPUT_END_MS) / 1000 + ") | uinput -";
@@ -127,10 +147,11 @@ export async function connect(device) {
     await adb(device, ["shell", ["input swipe", x, y, x, y, hold].join(" ")]);
   }
 
-  async function drag(from, to, { hold = 60, over = 500, rest = 200 } = {}) {
-    const [a, b] = [await place(from), await place(to)];
-    // A finger that lifts while it moves throws the content, so it rests at the end.
-    await touch([[0, ...a], [hold, ...a], [hold + over, ...b], [hold + over + rest, ...b]]);
+  // A finger that lifts while it moves throws the content, so it rests at the end.
+  const dragLine = (a, b, { hold = 60, over = 500, rest = 200 } = {}) => [[0, ...a], [hold, ...a], [hold + over, ...b], [hold + over + rest, ...b]];
+
+  async function drag(from, to, options) {
+    await touch(dragLine(await place(from), await place(to), options));
   }
 
   /** iPadOS gives the page the dragover and the drop of an injected native drag at their place divided by the pixel ratio, so the finger ends at the target times that ratio. */
@@ -225,23 +246,35 @@ export async function connect(device) {
     await sleep(SETTLE_MS);
   }
 
-  async function dragCorner(width, height) {
-    const now = await screen();
-    // The window stays in the middle, so its corner moves half of the change in width.
-    await drag([now.width - HANDLE[0], now.height - HANDLE[1]], [(now.width + width) / 2 - HANDLE[0], height - HANDLE[1]], { hold: 150, over: 900 });
-    await sleep(SETTLE_MS);
-  }
+  const ipad = {
+    page: screen,
+    windowTopLeft: findWindow,
+    turnTo,
+    async closeKeyboard() {
+      if (!(await keyboard()).open) return;
+      await evaluate("document.activeElement.blur()");
+      await until("!parseFloat(getComputedStyle(document.body).getPropertyValue('--keyboard-height'))", { seconds: 5 });
+      await sleep(KEYBOARD_SLIDE_MS);
+    },
+    async drag(from, to) {
+      await touchAtScreenPoints(await screen(), [dragLine(from, to, { hold: 150, over: 900 })]);
+      await sleep(SETTLE_MS);
+    },
+  };
 
-  async function fillScreen() {
-    const now = await screen();
-    if (!now.full) await dragCorner(now.across, now.down);
-  }
+  const record = join(device.dir, android ? "screen-before.json" : "windows-before.json");
+  const readRecord = () => (existsSync(record) ? JSON.parse(readFileSync(record, "utf8")) : undefined);
 
-  const record = join(device.dir, "screen-before.json");
-  async function recordScreenBefore() {
-    if (existsSync(record)) return;
-    const before = await screen();
-    if (android) [before.auto, before.rotation, before.override] = (await adb(device, ["shell", "settings get system accelerometer_rotation; settings get system user_rotation; wm size | grep Override | sed 's/.*: //'"])).split("\n").map((line) => line.trim());
+  async function recordScreenBefore({ window = false } = {}) {
+    let before = readRecord();
+    if (android) {
+      if (before) return;
+      const [auto, rotation, override] = (await adb(device, ["shell", "settings get system accelerometer_rotation; settings get system user_rotation; wm size | grep Override | sed 's/.*: //'"])).split("\n").map((line) => line.trim());
+      before = { auto, rotation, override };
+    } else {
+      before ??= { angle: (await screen()).angle };
+      if (window) before = await withWindowsFound(ipad, before);
+    }
     writeFileSync(record, JSON.stringify(before));
   }
 
@@ -253,26 +286,19 @@ export async function connect(device) {
   }
 
   async function size(width, height) {
-    await recordScreenBefore();
-    if (android) {
-      const { ratio } = await screen();
-      await adb(device, ["shell", "wm size " + (width === undefined ? "reset" : Math.round(width * ratio) + "x" + Math.round(height * ratio))]);
-      await sleep(SETTLE_MS);
-      return;
-    }
-    await fillScreen();
-    if (width !== undefined) await dragCorner(width, height);
+    if (!android && width === undefined && (await screen()).full) return;
+    await recordScreenBefore({ window: true });
+    if (!android) return width === undefined ? fillScreen(ipad) : sizeWindow(ipad, width, height);
+    const { ratio } = await screen();
+    await adb(device, ["shell", "wm size " + (width === undefined ? "reset" : Math.round(width * ratio) + "x" + Math.round(height * ratio))]);
+    await sleep(SETTLE_MS);
   }
 
   async function putBackScreen() {
-    if (!existsSync(record)) return false;
-    const before = JSON.parse(readFileSync(record, "utf8"));
+    const before = readRecord();
+    if (!before) return false;
     if (android) await adb(device, ["shell", "wm size " + (before.override || "reset") + "; settings put system user_rotation " + before.rotation + "; settings put system accelerometer_rotation " + before.auto]);
-    else {
-      await fillScreen();
-      await turnTo(before.angle);
-      if (!before.full) await dragCorner(before.width, before.height);
-    }
+    else await putBackWindows(ipad, before);
     rmSync(record);
     return true;
   }
@@ -390,6 +416,16 @@ function placeInPage(all, { css, nth }) {
     at: [x + view.screenX, y + view.screenY + (isIosSheet ? innerHeight - view.innerHeight : 0)],
     over: element.contains(top) ? null : (top?.outerHTML.slice(0, 120) ?? "nothing"),
   });
+}
+
+async function paintMark({ id, color, side, top }) {
+  const mark = Object.assign(document.createElement("div"), { id });
+  mark.style.cssText = `position: fixed; z-index: 2147483647; pointer-events: none; background: rgb(${color}); width: ${side}px; height: ${side}px; top: ${top}px; left: calc(50% - ${side / 2}px)`;
+  document.documentElement.append(mark);
+  // The screen shows the mark some frames after the page draws it.
+  for (let frame = 0; frame < 6; frame++) await new Promise((next) => requestAnimationFrame(next));
+  const box = mark.getBoundingClientRect();
+  return JSON.stringify([box.left + side / 2, box.top + side / 2]);
 }
 
 function boxesInPage(all, css) {
