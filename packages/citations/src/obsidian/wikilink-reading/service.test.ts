@@ -60,8 +60,10 @@ const harness = Effect.fnUntraced(function* ({
   citekeys,
   pending,
   presentationFailure,
+  openPopover = Effect.void,
   ...overrides
 }: Partial<Settings> & {
+  openPopover?: Effect.Effect<void>;
   formatted?: Record<string, string>;
   pending?: boolean;
   presentationFailure?: ProfilePresentationFailure;
@@ -160,7 +162,7 @@ const harness = Effect.fnUntraced(function* ({
             show: (request) =>
               Effect.sync(() => {
                 requests.push(request);
-              }),
+              }).pipe(Effect.andThen(openPopover)),
           }),
         ),
       ),
@@ -269,10 +271,10 @@ describe("WikilinkReading hover", () => {
   };
 
   it.effect(
-    "shows the Citation Popover of the work a rendered Citation names",
+    "asks for the Citation Popover of the work a rendered Citation names, also when the open one holds it back",
     () =>
       Effect.gen(function* () {
-        const h = yield* rendering();
+        const h = yield* rendering({ openPopover: Effect.never });
         const root = h.renderSection(`${WANG}#cite:locator=7`);
 
         hover(root);

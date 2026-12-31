@@ -850,6 +850,10 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           view.hoverPopover?.hoverEl.isConnected
             ? entriesOf(view.hoverPopover.hoverEl)
             : null;
+        const uncaught: string[] = [];
+        const collect = (event: ErrorEvent) => uncaught.push(event.message);
+        window.addEventListener("error", collect);
+        cleanup.defer(() => window.removeEventListener("error", collect));
 
         await moveTo(x, from.y + from.height / 2);
         if (!citations[1]!.contains(document.elementFromPoint(x, nextY)))
@@ -866,7 +870,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           () => shown()?.length === 1,
           5_000,
         );
-        return { reached, stopped: shown() };
+        return { reached, stopped: shown(), uncaught };
       },
       undefined,
       { timeoutMs: 60_000 },
@@ -875,6 +879,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     expect(outcome).toEqual({
       reached: ["rougier2014", "ioannidis2005"],
       stopped: ["ioannidis2005"],
+      uncaught: [],
     });
   });
 
