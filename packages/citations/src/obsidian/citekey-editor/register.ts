@@ -1,7 +1,8 @@
 import type { Extension } from "@codemirror/state";
+import { Compartment } from "@codemirror/state";
 import { Effect, Layer, Stream } from "effect";
 
-import { dispatchToMarkdownEditors } from "@zotlit/obsidian-kit/editor-decoration.ts";
+import { trackEditors } from "@zotlit/obsidian-kit/editor-decoration.ts";
 import {
   Workspace,
   workspaceTrigger,
@@ -54,7 +55,8 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
       annotationCitations: false,
       hover: hoverPreferences(citationSettings.defaults),
     };
-    const extensions: Extension[] = [];
+    const citekeys = new Compartment();
+    const extensions: Extension[] = [citekeys.of([])];
     const parser = yield* CitationParse;
     const index = yield* CitationIndex;
     const extension = citekeyEditorExtension({
@@ -99,17 +101,16 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
         bridge.runAndForget(editor.openIndexedKey(indexedKey, pane)),
     });
 
+    const editors = trackEditors();
     const decorateAgain = (path?: string) =>
       Effect.gen(function* () {
         if (!treatment.active && !treatment.annotationCitations) return;
-        const markdownViews = yield* workspace.markdownViews;
-        const editors = dispatchToMarkdownEditors(
-          markdownViews,
+        const reached = editors.dispatch(
           citekeyDecorationsChanged.of(undefined),
           { path },
         );
         yield* Effect.logTrace("Redrawing citation widgets").pipe(
-          Effect.annotateLogs({ editors, path }),
+          Effect.annotateLogs({ editors: reached, path }),
         );
       });
 
@@ -122,9 +123,10 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
           next.navigationEnabled !== previous.navigationEnabled ||
           next.showFormatted !== previous.showFormatted;
         if (activeChanged) {
-          extensions.length = 0;
-          if (next.active) extensions.push(extension);
-          yield* workspace.updateOptions;
+          const loaded = next.active ? extension : [];
+          extensions[0] = citekeys.of(loaded);
+          // The updateOptions of Obsidian skips the editor of an open table cell.
+          editors.dispatch(citekeys.reconfigure(loaded));
           yield* Effect.logInfo(
             next.active ? "Citekey editor enabled" : "Citekey editor disabled",
           );
@@ -151,6 +153,7 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
       display: m.hover_source_citekey(),
       defaultMod: true,
     });
+    host.registerEditorExtension(editors.extension);
     host.registerEditorExtension(annotationLinkHover);
     host.registerEditorExtension(extensions);
     yield* Effect.addFinalizer(() =>

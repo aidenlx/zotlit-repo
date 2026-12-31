@@ -1,10 +1,12 @@
 import type { CitationLookupState } from "#obsidian/citation-index/lookup-service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
+import type { Extension } from "@codemirror/state";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TFile } from "obsidian";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 
+import { openNestedEditor } from "@zotlit/obsidian-kit/__fixtures__/nested-editor.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
@@ -14,6 +16,7 @@ import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import type { NoteIndexChange } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
+import { wikilinkDecorationsChanged } from "./extension.ts";
 import { layerWikilinkEditor } from "./service.ts";
 
 import { settingsFeed } from "#__fixtures__/settings.ts";
@@ -22,19 +25,31 @@ import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
 
+vi.mock("obsidian", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("obsidian")>();
+  const { StateField } = await import("@codemirror/state");
+  return {
+    ...actual,
+    editorInfoField: StateField.define({
+      create: () => null,
+      update: (value) => value,
+    }),
+  };
+});
+
 const openEditor = Effect.fnUntraced(function* (
   overrides: Partial<Settings> = {},
 ) {
   const settings = settingsFeed(overrides);
   const extensions: unknown[][] = [];
+  const registered: Extension[] = [];
   const host = testPluginHost({
     registerEditorExtension: (extension) => {
+      registered.push(extension);
       if (Array.isArray(extension)) extensions.push(extension);
     },
   });
   const workspace = new MemoryWorkspace();
-  workspace.openMarkdownEditor("note.md");
-  workspace.openMarkdownEditor("other.md");
   const notes = testEvent<NoteIndexChange>();
   const text = testEvent<CitationTextEvent>();
   const lookup = testEvent<CitationLookupState>();
@@ -64,6 +79,7 @@ const openEditor = Effect.fnUntraced(function* (
   return {
     settings,
     registered: () => extensions.at(-1)!,
+    openCell: () => openNestedEditor(registered, "note.md"),
     workspace,
     notes,
     text,
@@ -93,16 +109,19 @@ describe("WikilinkEditor registration", () => {
 });
 
 describe("WikilinkEditor redraw", () => {
-  it.effect("redraws every open editor when a Literature Note changes", () =>
+  it.effect("reaches an open table cell when a Literature Note changes", () =>
     Effect.gen(function* () {
       const h = yield* openEditor();
+      const cell = h.openCell();
 
       h.notes.emit({
         type: "changed",
         file: Object.assign(new TFile(), { path: "Doe 2024.md" }),
       });
 
-      expect(h.workspace.dispatched).toEqual(["note.md", "other.md"]);
+      expect(
+        cell.effects.map((effect) => effect.is(wikilinkDecorationsChanged)),
+      ).toEqual([true]);
     }),
   );
 });

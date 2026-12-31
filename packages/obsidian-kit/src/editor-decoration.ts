@@ -1,8 +1,8 @@
 import { syntaxTree, tokenClassNodeProp } from "@codemirror/language";
 import type { EditorState, StateEffect } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import type { MarkdownView } from "obsidian";
-import { editorLivePreviewField } from "obsidian";
+import { ViewPlugin } from "@codemirror/view";
+import { editorInfoField, editorLivePreviewField } from "obsidian";
 
 export interface DocRange {
   from: number;
@@ -21,20 +21,33 @@ export function overlapsSelection(
   return ranges.some((range) => range.from <= to && range.to >= from);
 }
 
-export function dispatchToMarkdownEditors(
-  views: readonly MarkdownView[],
-  effect: StateEffect<unknown>,
-  options: { path?: string } = {},
-): number {
-  let reached = 0;
-  for (const view of views) {
-    if (options.path !== undefined && view.file?.path !== options.path) {
-      continue;
-    }
-    view.editor.cm.dispatch({ effects: effect });
-    reached += 1;
-  }
-  return reached;
+/**
+ * Reaches each open editor that loads `extension`. The editor of an open table
+ * cell is one of them.
+ */
+export function trackEditors() {
+  const views = new Set<EditorView>();
+  return {
+    extension: ViewPlugin.define((view) => {
+      views.add(view);
+      return { destroy: () => views.delete(view) };
+    }),
+    dispatch(
+      effect: StateEffect<unknown>,
+      options: { path?: string } = {},
+    ): number {
+      let reached = 0;
+      for (const view of views) {
+        const info = view.state.field(editorInfoField, false);
+        if (options.path !== undefined && info?.file?.path !== options.path) {
+          continue;
+        }
+        view.dispatch({ effects: effect });
+        reached += 1;
+      }
+      return reached;
+    },
+  };
 }
 
 export interface TokenNode {
