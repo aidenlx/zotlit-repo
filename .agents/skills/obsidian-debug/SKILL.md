@@ -40,12 +40,11 @@ Development Vault.
 4. Build the plugins, then use the live `open` command to prepare this worktree's Development Vault:
 
 ```bash
-pnpm --filter @zotlit/obsidian build:dev
-pnpm exec turbo run build:dev --filter=@zotlit/reader
+pnpm exec turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/reader
 ```
 
-They copy ZotLit and the reader into the vault, and both work on a fresh worktree: ZotLit's bundle
-needs no prerequisite build, and the reader's `build:dev` runs its generators first.
+It copies ZotLit and the reader into the vault. It works on a fresh worktree, because Turborepo runs
+the generators of both bundles first.
 
 The live `open` command installs the Resource Pack, the Reader Pack and the Pandoc Pack disabled, the
 state that they work in. ZotLit starts no feature without the Resource Pack, and ZotLit Reader none

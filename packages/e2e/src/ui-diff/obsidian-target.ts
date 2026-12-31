@@ -30,10 +30,7 @@ export async function requireFixture(): Promise<FixtureIdentity> {
 export const obsidianTarget: Target = {
   dirs: OBSIDIAN_DIRS,
   buildSteps: [
-    "pnpm --filter @zotlit/obsidian build:dev",
-    "pnpm exec turbo run build:dev --filter=@zotlit/reader",
-    "pnpm --filter @zotlit/resources build:dev",
-    "pnpm exec turbo run build:dev --filter=@zotlit/reader-pack",
+    "pnpm exec turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/reader --filter=@zotlit/resources --filter=@zotlit/reader-pack",
   ],
   floor: 50,
   sceneList: () =>
