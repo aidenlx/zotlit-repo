@@ -2,7 +2,6 @@ import type { PopoverPlace, PopoverRect } from "#/core/host.ts";
 
 export const GAP = 8;
 
-/** Keeps what `place` gives between the sides of a pane. */
 export const withinPane =
   (place: PopoverPlace, pane: () => PopoverRect): PopoverPlace =>
   (request) => {

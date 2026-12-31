@@ -295,7 +295,8 @@ that adds a control.
   stands over the bar and is never wider than its pane.
 - `src/core/chrome/panel.tsx` frames both: the name, the visible Close, the free
   height, and the hide before the content goes, which lets the host give the
-  focus back.
+  focus back. A panel closes when its reader moves in the window, as a canvas
+  that pans moves it. It follows its button when only that moves in the reader.
 - A menu is Obsidian's `Menu`, through `ReaderHost.menu`. A dialog is
   Obsidian's `Modal`, which the host opens.
 

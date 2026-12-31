@@ -1,9 +1,8 @@
 export interface MoveWatch extends Disposable {
-  /** Takes the place where the element stands now as the one to watch. */
-  again(): void;
+  watchFromHere(): void;
 }
 
-/** Calls `onMove` once when the element leaves its place in the window. A canvas moves its cards by a transform, which gives no event of its own. */
+/** A canvas moves its cards by a transform, which gives no event of its own. */
 export function watchMove(element: HTMLElement, onMove: () => void): MoveWatch {
   let observer: IntersectionObserver | null = null;
   const watch = (threshold: number) => {
@@ -32,7 +31,7 @@ export function watchMove(element: HTMLElement, onMove: () => void): MoveWatch {
   };
   watch(1);
   return {
-    again: () => watch(1),
+    watchFromHere: () => watch(1),
     [Symbol.dispose]: () => observer?.disconnect(),
   };
 }

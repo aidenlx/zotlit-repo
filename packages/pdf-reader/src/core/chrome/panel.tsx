@@ -134,14 +134,14 @@ export function openPopover(
         return;
       }
       popover.reposition();
-      watch.again();
+      watch.watchFromHere();
     }),
   );
   const sizes = new ownerDocument.defaultView!.ResizeObserver(() => {
     stood = pane.getBoundingClientRect();
     keepInPane();
     popover.reposition();
-    watch.again();
+    watch.watchFromHere();
   });
   sizes.observe(pane);
   lifetime.defer(() => sizes.disconnect());

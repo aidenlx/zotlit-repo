@@ -8,7 +8,7 @@ interface KeepFocusProps {
   readonly children: ComponentChildren;
 }
 
-/** The bar and the rail each draw their own button of a thing. The focus goes along to the same button when one takes the place of the other. */
+/** The bar and the rail each draw their own button of a thing, so a change of edge drops the focus. */
 export class KeepFocus extends Component<KeepFocusProps> {
   override getSnapshotBeforeUpdate(before: KeepFocusProps): string | null {
     const at = this.props.at.current;
