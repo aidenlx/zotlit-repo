@@ -3,7 +3,7 @@ import type {
   QueryFileSort,
 } from "#core/query-view/query-file.ts";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { CITING_PAPER_COUNT } from "@zotlit/item-query";
 import {
@@ -14,6 +14,7 @@ import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { Select } from "@zotlit/obsidian-kit/components/select.tsx";
 import type { SelectOption } from "@zotlit/obsidian-kit/components/select.tsx";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { TOUCH_BOX_NARROW } from "@zotlit/obsidian-kit/touch.ts";
 import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -227,6 +228,7 @@ export function SortEditor({
     (option) => !value.some((sort) => sort.property === option.path),
   );
   const [undirected, setUndirected] = useState<string | null>(null);
+  const focusDirectionOf = useRef<string | null>(null);
   const set = (index: number, sort: QueryFileSort) =>
     onChange(value.map((entry, at) => (at === index ? sort : entry)));
   const add = (property: string, chosen: QueryFileDirection | null) => {
@@ -249,7 +251,10 @@ export function SortEditor({
           <EmptySortRow
             options={options}
             placeholder={presentation.propertyPlaceholder}
-            onChange={add}
+            onChange={(property, direction) => {
+              focusDirectionOf.current = property;
+              add(property, direction);
+            }}
           />
         )}
         {!presentation.empty && (
@@ -281,6 +286,7 @@ export function SortEditor({
                         onChange={(property) => {
                           const free = sort.property === undirected;
                           if (free) setUndirected(property);
+                          focusDirectionOf.current = property;
                           set(
                             index,
                             sortOf(property, free ? null : sort.direction),
@@ -290,6 +296,16 @@ export function SortEditor({
                     }
                     direction={
                       <Dropdown
+                        ref={(select) => {
+                          if (
+                            !select ||
+                            focusDirectionOf.current !== sort.property
+                          )
+                            return;
+                          focusDirectionOf.current = null;
+                          if (!Platform.isMobile)
+                            select.focus({ preventScroll: true });
+                        }}
                         aria-label={option.label}
                         data-sort-direction=""
                         className="zt:shrink-0"

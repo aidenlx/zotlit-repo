@@ -188,6 +188,9 @@ export class PinnedHoverPopover extends HoverPopover {
   }
 
   #holdsFocus(): boolean {
-    return this.contains(this.hoverEl.doc.activeElement);
+    const { activeElement, body } = this.hoverEl.doc;
+    const focusedElementRemoved =
+      this.#options.initialFocus === true && activeElement === body;
+    return this.contains(activeElement) || focusedElementRemoved;
   }
 }

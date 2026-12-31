@@ -50,7 +50,8 @@ import {
   expressionVocabulary,
   useFilterExpressions,
 } from "./expression-vocabulary.ts";
-import type { FilterDrafts, SectionDrafts } from "./filter-drafts.ts";
+import type { SectionDrafts } from "./filter-drafts.ts";
+import { FilterDrafts } from "./filter-drafts.ts";
 import { savedView, shownFile, useQueryViewState } from "./model.ts";
 import { propertyIcon } from "./property-icon.ts";
 import type { LiteratureNotes, VaultPropertyType } from "./table-notes.ts";
@@ -390,7 +391,7 @@ export function FilterPanel({
 }: {
   view: QueryView;
   reading?: boolean;
-  drafts?: FilterDrafts;
+  drafts: FilterDrafts;
 }) {
   const file = useQueryViewState(view, shownFile);
   const saved = useQueryViewState(view, savedView);
@@ -416,6 +417,7 @@ export function FilterPanel({
   if (!file || !saved) return null;
   return (
     <FilterEditor
+      key={saved.name}
       run={view.run}
       dataset={saved.from ?? "annotations"}
       allViewsDataset={allViewsDataset(file)}
@@ -428,7 +430,7 @@ export function FilterPanel({
       vaultType={(name) => literatureNotes.propertyType(name)}
       expressions={expressions}
       searchWords={searchHasWord(saved.search)}
-      drafts={drafts?.of(saved.name)}
+      drafts={drafts.of(saved.name)}
       onChange={(section, next) => view.document.setFilters(section, next)}
     />
   );
@@ -439,6 +441,7 @@ export function FilterButton({ view }: { view: QueryView }) {
   const saved = useQueryViewState(view, savedView);
   const count = useFilterCount(view);
   const [open, setOpen] = useState(false);
+  const [drafts] = useState(() => new FilterDrafts());
   if (!file || !saved) return null;
   return (
     <ToolbarPopover
@@ -451,7 +454,7 @@ export function FilterButton({ view }: { view: QueryView }) {
       onOpen={() => setOpen(true)}
       onClose={() => setOpen(false)}
     >
-      <FilterPanel view={view} reading={open} />
+      <FilterPanel view={view} reading={open} drafts={drafts} />
     </ToolbarPopover>
   );
 }
