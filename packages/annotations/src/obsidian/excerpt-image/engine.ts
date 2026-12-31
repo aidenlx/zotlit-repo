@@ -2,8 +2,6 @@ import type { ReaderConnectionState } from "#obsidian/reader-connection/service.
 
 import type { ExcerptEngine } from "./renderer.ts";
 
-export const NO_READER_ENGINE_ID = "no-reader";
-
 export type MissingReader = Exclude<
   ReaderConnectionState,
   { status: "connected" }
@@ -12,10 +10,6 @@ export type MissingReader = Exclude<
 export type ExcerptEngineChoice =
   | { readonly kind: "engine"; readonly engine: ExcerptEngine }
   | { readonly kind: "unavailable"; readonly reader: MissingReader };
-
-export function readerEngineId(pdfjsBuild: string): string {
-  return `zotlit-reader:${pdfjsBuild}`;
-}
 
 export function excerptEngine(
   state: ReaderConnectionState,
@@ -26,12 +20,8 @@ export function excerptEngine(
   return {
     kind: "engine",
     engine: {
-      id: readerEngineId(api.pdfjsBuild),
+      id: `zotlit-reader:${api.pdfjsBuild}`,
       load: (source, options) => api.loadDocument(source, options),
     },
   };
-}
-
-export function excerptEngineId(choice: ExcerptEngineChoice): string {
-  return choice.kind === "engine" ? choice.engine.id : NO_READER_ENGINE_ID;
 }

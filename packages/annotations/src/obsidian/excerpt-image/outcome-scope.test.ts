@@ -43,6 +43,7 @@ const request: ExcerptRequest = {
   libraryID: 1,
   attachmentKey: "ATTACH01",
   pdfPath: "/paper.pdf",
+  syncedPdfMd5: null,
   zoteroPngPath: "/fallback.png",
 };
 const movedRequest: ExcerptRequest = {
@@ -334,7 +335,7 @@ describe("Excerpt outcome scope", () => {
           ? yield* operation.resolve(nextRequest).pipe(Effect.forkChild)
           : undefined;
         if (next) {
-          const key = yield* service.key(nextRequest);
+          const key = service.key(nextRequest);
           while (true) {
             const record = yield* Queue.take(records);
             if (

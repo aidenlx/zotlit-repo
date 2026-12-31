@@ -54,7 +54,10 @@ import {
   NO_REFERENCED_EXCERPTS,
   referencedExcerpts,
 } from "#obsidian/excerpt-image/references.ts";
-import { annotationRecordOf } from "#obsidian/excerpt-image/request.ts";
+import {
+  annotationRecordOf,
+  syncedPdfMd5Of,
+} from "#obsidian/excerpt-image/request.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
 const logged = withLogCategory("excerpt-prepare");
@@ -149,6 +152,15 @@ function imagesOfNote(
     const attachments = new Map(
       attachmentLists.flat().map((a) => [a.itemID, a]),
     );
+    const syncedPdfMd5s = yield* Effect.forEach(
+      attachments.values(),
+      ({ itemID, indexedKey }) =>
+        Effect.map(
+          syncedPdfMd5Of(reads, indexedKey),
+          (md5) => [itemID, md5] as const,
+        ),
+      { concurrency: "unbounded" },
+    ).pipe(Effect.map((entries) => new Map(entries)));
     const images = yield* ExcerptImageService;
     const operation = yield* images.operation({ outcomes });
     const previous = previousNote
@@ -202,23 +214,19 @@ function imagesOfNote(
           libraryID: a.libraryID,
           attachmentKey: attachment.indexedKey,
           pdfPath: attachmentAbsPath(attachment, deps.paths),
+          syncedPdfMd5: syncedPdfMd5s.get(attachment.itemID) ?? null,
           zoteroPngPath: resolveAnnotCachePath(a, {
             dataDir,
             groupID: a.groupID,
           }),
         };
         yield* Effect.gen(function* () {
-          if (!settings["attachment.import"]) {
-            candidate.result = { kind: "unavailable", reason: "disabled" };
-            return;
-          }
-          const outcome = yield* operation.resolve(request);
           candidate.result = yield* materializeExcerpt({
             gate: deps.gate,
             notePath,
             settings,
             request,
-            outcome,
+            resolve: operation.resolve(request),
           });
         }).pipe(skipLogged("Excerpt resolution failed", a.indexedKey));
         const identities = excerptAssetIdentities(request);
@@ -230,7 +238,7 @@ function imagesOfNote(
         const { path } = candidate.result;
         const linkpath = previous.linkpathByPath.get(path);
         if (linkpath) candidate.previousLink = { linkpath };
-        if (candidate.result.kind !== "saved") return;
+        if (candidate.result.kind === "retained") return;
         for (const previousPath of previous.paths)
           if (
             isOwnedExcerptAssetPath(previousPath, identities) &&
@@ -269,16 +277,14 @@ const materializeCard = Effect.fnUntraced(function* (
   if (request && settings["attachment.import"] && (yield* valid)) {
     const images = yield* ExcerptImageService;
     yield* Effect.gen(function* () {
-      const outcome = yield* images.resolve(request);
-      if (yield* valid)
-        result = yield* materializeExcerpt({
-          gate,
-          notePath,
-          settings,
-          request,
-          outcome,
-          valid,
-        });
+      result = yield* materializeExcerpt({
+        gate,
+        notePath,
+        settings,
+        request,
+        resolve: images.resolve(request),
+        valid,
+      });
     }).pipe(skipLogged("Captured excerpt preparation failed", annotation.key));
   }
   return result;

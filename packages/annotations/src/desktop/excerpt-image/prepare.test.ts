@@ -83,6 +83,7 @@ const REPLICA_SEED = `
 `;
 
 const READ_OPERATIONS = [
+  "AttachmentFile",
   "AttachmentsByKeys",
   "DatabaseIdentity",
   "Libraries",
@@ -370,6 +371,7 @@ it.effect(
           attachmentKey: "RGRPDF24",
           libraryID: 1,
           pdfPath: "/zotero/storage/RGRPDF24/paper.pdf",
+          syncedPdfMd5: null,
           zoteroPngPath: null,
         },
         settings,

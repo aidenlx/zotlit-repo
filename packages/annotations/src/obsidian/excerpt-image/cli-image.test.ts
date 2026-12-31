@@ -38,6 +38,7 @@ const request: ExcerptRequest = {
   attachmentKey: "JKLMNPQR",
   libraryID: 1,
   pdfPath: null,
+  syncedPdfMd5: null,
   zoteroPngPath: "/zotero/cache/ABCDEFGH.png",
 };
 

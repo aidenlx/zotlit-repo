@@ -21,13 +21,9 @@ import { NodeExcerptImageFixture as ExcerptImageService } from "#__fixtures__/ex
 import { sizedWebp } from "#__fixtures__/excerpt-image/webp.ts";
 import {
   fakePdfEngine,
-  fakeReaderApi,
-  fakeReaderEngine,
   headlessDocument,
   layerReaderLoading,
 } from "#__fixtures__/pdf-engine.ts";
-import { readerEngineId } from "#obsidian/excerpt-image/engine.ts";
-import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
 
 const folders: string[] = [];
 
@@ -63,6 +59,7 @@ const request: ExcerptRequest = {
   libraryID: 1,
   attachmentKey: "ATTACH01",
   pdfPath: "",
+  syncedPdfMd5: null,
   zoteroPngPath: null,
 };
 
@@ -182,7 +179,6 @@ async function harness(options: {
   cache?: Map<string, ExcerptEntry>;
   path?: string;
   detachedPage?: () => LoadedCropPage;
-  pdfjsBuild?: string;
 }) {
   const cleanup = new AsyncDisposableStack();
   const folder = await mkdtemp(join(tmpdir(), "zotlit-borrow-crop-"));
@@ -210,14 +206,7 @@ async function harness(options: {
         readers: options.reader?.(pdfPath),
       },
       undefined,
-      options.pdfjsBuild === undefined
-        ? layerReaderLoading(detached.engine)
-        : layerReaderConnection((handlers) => {
-            handlers.onAccept(
-              fakeReaderApi(detached.engine, options.pdfjsBuild),
-            );
-            return () => {};
-          }),
+      layerReaderLoading(detached.engine),
     ),
   );
   return {
@@ -265,15 +254,11 @@ it("selects the reader's document and publishes under the detached identity", as
   expect(detached.detached.load).toHaveBeenCalledTimes(1);
   expect(fromReader.format).toEqual(fromFile.format);
   expect(fromReader.identity).toMatchObject({
-    key: excerptKey(borrowed.request, fakeReaderEngine),
+    key: excerptKey(borrowed.request),
     fingerprint: fromFile.identity.fingerprint,
   });
-  expect([...borrowed.entries.keys()]).toEqual([
-    excerptKey(borrowed.request, fakeReaderEngine),
-  ]);
-  expect([...detached.entries.keys()]).toEqual([
-    excerptKey(detached.request, fakeReaderEngine),
-  ]);
+  expect([...borrowed.entries.keys()]).toEqual([excerptKey(borrowed.request)]);
+  expect([...detached.entries.keys()]).toEqual([excerptKey(detached.request)]);
 });
 
 it("serves a later resolution from the entry reader-backed work published", async () => {
@@ -293,15 +278,11 @@ it("serves a later resolution from the entry reader-backed work published", asyn
 
   expect(fromCache).toMatchObject({ kind: "available", provenance: "cache" });
   expect(later.detached.load).not.toHaveBeenCalled();
-  expect([...shared.keys()]).toEqual([
-    excerptKey(borrowed.request, fakeReaderEngine),
-  ]);
-  expect(shared.get(excerptKey(later.request, fakeReaderEngine))).toMatchObject(
-    {
-      bytes: fromReader.kind === "available" ? fromReader.bytes : undefined,
-      format: fromReader.kind === "available" ? fromReader.format : undefined,
-    },
-  );
+  expect([...shared.keys()]).toEqual([excerptKey(borrowed.request)]);
+  expect(shared.get(excerptKey(later.request))).toMatchObject({
+    bytes: fromReader.kind === "available" ? fromReader.bytes : undefined,
+    format: fromReader.kind === "available" ? fromReader.format : undefined,
+  });
 });
 
 it.each([
@@ -331,9 +312,7 @@ it.each([
     provenance: "rendered",
   });
   expect(f.detached.load).toHaveBeenCalledTimes(1);
-  expect([...f.entries.keys()]).toEqual([
-    excerptKey(f.request, fakeReaderEngine),
-  ]);
+  expect([...f.entries.keys()]).toEqual([excerptKey(f.request)]);
 });
 
 it("renders from the file when a reader open before startup holds bytes the file no longer has", async () => {
@@ -348,9 +327,7 @@ it("renders from the file when a reader open before startup holds bytes the file
   });
   expect(reader.page).not.toHaveBeenCalled();
   expect(f.detached.load).toHaveBeenCalledTimes(1);
-  expect([...f.entries.keys()]).toEqual([
-    excerptKey(f.request, fakeReaderEngine),
-  ]);
+  expect([...f.entries.keys()]).toEqual([excerptKey(f.request)]);
 });
 
 it("generates the requested crop alone, and only once", async () => {
@@ -387,9 +364,7 @@ it("renders from the file when the reader's page fails under the crop", async ()
     provenance: "rendered",
   });
   expect(f.detached.load).toHaveBeenCalledTimes(1);
-  expect([...f.entries.keys()]).toEqual([
-    excerptKey(f.request, fakeReaderEngine),
-  ]);
+  expect([...f.entries.keys()]).toEqual([excerptKey(f.request)]);
 });
 
 it("stops waiting on a borrowed byte read that never settles", async () => {
@@ -458,9 +433,7 @@ it("reads the file when the reader replaces its document while the page is resol
   expect(withdrawn.tasks).toHaveLength(0);
   expect(withdrawn.cleanup).not.toHaveBeenCalled();
   expect(f.detached.load).toHaveBeenCalledTimes(1);
-  expect([...f.entries.keys()]).toEqual([
-    excerptKey(f.request, fakeReaderEngine),
-  ]);
+  expect([...f.entries.keys()]).toEqual([excerptKey(f.request)]);
 });
 
 it("reads the file when the reader replaces its document while the crop draws", async () => {
@@ -485,9 +458,7 @@ it("reads the file when the reader replaces its document while the crop draws", 
   });
   expect(held.readerTask.cancel).not.toHaveBeenCalled();
   expect(f.detached.load).toHaveBeenCalledTimes(1);
-  expect([...f.entries.keys()]).toEqual([
-    excerptKey(f.request, fakeReaderEngine),
-  ]);
+  expect([...f.entries.keys()]).toEqual([excerptKey(f.request)]);
 });
 
 it("cancels a borrowed crop when its caller aborts, and publishes nothing", async () => {
@@ -592,24 +563,4 @@ it("admits borrowed crops through the shared queue, one at a time", async () => 
   expect(await queued).toMatchObject({ kind: "available" });
   expect(renders).toEqual(["first", "second"]);
   expect(f.detached.load).not.toHaveBeenCalled();
-});
-
-it("draws through the Reader whatever its pdf.js build, and files the crop under that build", async () => {
-  const reader = readerDocument({ bytes: PDF_BYTES });
-  await using f = await harness({
-    reader: holdingReader(reader),
-    pdfjsBuild: "other-build",
-  });
-
-  const outcome = await f.service.resolve(f.request);
-
-  expect(outcome).toMatchObject({
-    kind: "available",
-    provenance: "rendered",
-    identity: { key: excerptKey(f.request, readerEngineId("other-build")) },
-  });
-  expect(reader.answered.tasks).toHaveLength(1);
-  expect([...f.entries.keys()]).toEqual([
-    excerptKey(f.request, readerEngineId("other-build")),
-  ]);
 });

@@ -47,6 +47,7 @@ const readsOf = (serverID: string) =>
           attachments: [attachment],
         }),
       ),
+    AttachmentFile: () => Effect.succeed(null),
   });
 const reads = readsOf(SERVER_ID);
 

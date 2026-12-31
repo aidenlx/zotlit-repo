@@ -33,7 +33,6 @@ import { sizedWebp } from "#__fixtures__/excerpt-image/webp.ts";
 import {
   fakePdfEngine,
   fakeReaderApi,
-  fakeReaderEngine,
   headlessDocument,
   layerReaderLoading,
   switchableReader,
@@ -79,6 +78,7 @@ function request(color: string, key = "INK1"): ExcerptRequest {
     attachmentKey: "PDF1",
     libraryID: 1,
     pdfPath: "/paper.pdf",
+    syncedPdfMd5: null,
     zoteroPngPath: null,
   };
 }
@@ -324,7 +324,7 @@ function resident(): Resident {
   };
 }
 
-function readerOffDisplay() {
+function readerOffDisplay(read?: () => Promise<Uint8Array>) {
   const gate = renderGate();
   const reader = switchableReader(
     fakeReaderApi(
@@ -336,7 +336,11 @@ function readerOffDisplay() {
   const stack = new AsyncDisposableStack();
   const service = stack.use(
     new ExcerptImageService(
-      { stamp: async () => ({ size: 100, mtimeMs: 1 }), render: gate.render },
+      {
+        stamp: async () => ({ size: 100, mtimeMs: 1 }),
+        render: gate.render,
+        read,
+      },
       undefined,
       reader.layer,
     ),
@@ -408,6 +412,40 @@ describe("Excerpt Image live display", () => {
     const shown = await live.drawn(card, 7);
     expect(shown).toMatchObject({ missingReader: null });
     expect(shown.image?.bytes).toEqual(new Uint8Array([7]));
+  });
+
+  it("draws the excerpt in place of the picture of Zotero once the Reader turns on", async () => {
+    await using live = readerOffDisplay(async () => redPng);
+    const card = live.card();
+    card.demand({ ...request("#ff0000"), zoteroPngPath: "/zotero/INK1.png" });
+    const byZotero = await settledDisplay(card, painted);
+    expect(byZotero.image?.bytes).toEqual(redPng);
+
+    live.reader.turnOn();
+    const render = await live.gate.started(0);
+    render.answer.resolve(image(7));
+
+    const drawn = await settledDisplay(
+      card,
+      (shown) => painted(shown) && shown.image?.bytes.length === 1,
+    );
+    expect(drawn.image?.bytes).toEqual(new Uint8Array([7]));
+  });
+
+  it("draws the excerpt when the Reader turns on while the card still reads the picture of Zotero", async () => {
+    const reading = Promise.withResolvers<void>();
+    await using live = readerOffDisplay(() => {
+      reading.resolve();
+      return new Promise<never>(() => {});
+    });
+    const card = live.card();
+    card.demand({ ...request("#ff0000"), zoteroPngPath: "/zotero/INK1.png" });
+    await reading.promise;
+
+    live.reader.turnOn();
+
+    const drawn = await live.drawn(card, 9);
+    expect(drawn.image?.bytes).toEqual(new Uint8Array([9]));
   });
 
   it("gives a cleared card no Reader prompt, and draws it once the Reader turns on", async () => {
@@ -806,6 +844,7 @@ describe("Excerpt Image live display", () => {
     const pixels = {
       ...request("#ff0000"),
       pdfPath: null,
+      syncedPdfMd5: null,
       zoteroPngPath: "/zotero/INK1.png",
     };
     card.demand(pixels);
@@ -877,9 +916,9 @@ describe("Excerpt Image live display", () => {
     await live.started(1);
     live.finish(1, 2);
     await live.resolved(1);
-    expect(
-      live.entries.get(excerptKey(saved, fakeReaderEngine))?.bytes,
-    ).toEqual(new Uint8Array([2]));
+    expect(live.entries.get(excerptKey(saved))?.bytes).toEqual(
+      new Uint8Array([2]),
+    );
     expect(live.references.get(stored(saved))?.fingerprint).toBe(
       excerptFingerprint(saved.annotation),
     );
@@ -912,15 +951,13 @@ describe("Excerpt Image live display", () => {
 
     live.finish(2, 3);
     await live.resolved(2);
-    expect(
-      live.entries.get(excerptKey(newest, fakeReaderEngine))?.bytes,
-    ).toEqual(new Uint8Array([3]));
+    expect(live.entries.get(excerptKey(newest))?.bytes).toEqual(
+      new Uint8Array([3]),
+    );
     expect(live.references.get(stored(newest))?.fingerprint).toBe(
       excerptFingerprint(newest.annotation),
     );
-    expect(
-      live.entries.has(excerptKey(request("#00ff00"), fakeReaderEngine)),
-    ).toBe(false);
+    expect(live.entries.has(excerptKey(request("#00ff00")))).toBe(false);
   });
 
   it("holds the renderer for the live read alone, and releases it when the read settles", async () => {

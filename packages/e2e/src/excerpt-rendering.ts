@@ -143,6 +143,7 @@ async function resolveDigest(
               attachmentKey: "EXCERPT1",
               libraryID: 1,
               pdfPath,
+              syncedPdfMd5: null,
               zoteroPngPath: null,
             }))(
               entry,
@@ -319,6 +320,7 @@ async function startRenderProbe(
           attachmentKey: "EXCERPT1",
           libraryID: 1,
           pdfPath,
+          syncedPdfMd5: null,
           zoteroPngPath: null,
         }))(
           entry,
@@ -326,7 +328,7 @@ async function startRenderProbe(
           (app.vault.adapter as FileSystemAdapter).getFullPath(relative),
         );
       })();
-      request.sourceScope += `:probe:${phase}:${performance.now()}`;
+      request.syncedPdfMd5 = `probe:${phase}:${performance.now()}`;
       const state: ExcerptProbeState = {
         settled: false,
         outcome: null,
@@ -621,6 +623,7 @@ export async function verifyExcerptRendering(
                 attachmentKey: "EXCERPT1",
                 libraryID: 1,
                 pdfPath,
+                syncedPdfMd5: null,
                 zoteroPngPath: null,
               }))(entry, index, pdfPath);
             const summarize = async (
@@ -1171,6 +1174,7 @@ export async function verifyZoteroExcerptParity(
           attachmentKey: "RGRPDF24",
           libraryID: 1,
           pdfPath,
+          syncedPdfMd5: null,
           zoteroPngPath: fallback,
         };
         const outcome = await services.bridge.runPromise(

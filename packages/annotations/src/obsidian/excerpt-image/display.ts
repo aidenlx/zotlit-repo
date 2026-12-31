@@ -132,7 +132,7 @@ export const layerExcerptDisplays = Layer.effect(
       return {
         missingReader,
         image: held.value,
-        current: held.value.identity.key === (yield* images.key(card.demand)),
+        current: held.value.identity.key === images.key(card.demand),
         status:
           held.status === "revalidating"
             ? "reading"
@@ -214,7 +214,7 @@ export const layerExcerptDisplays = Layer.effect(
         { ...state, read: null },
       ]);
       const request = previous.latest;
-      const excerpt = yield* images.key(request);
+      const excerpt = images.key(request);
       yield* queries.invalidate(slot.key);
       if (previous.read) yield* Fiber.interrupt(previous.read.fiber);
 
@@ -244,7 +244,7 @@ export const layerExcerptDisplays = Layer.effect(
     });
     const read = Effect.fnUntraced(function* (slot: Slot) {
       const state = yield* Ref.get(slot.state);
-      const wanted = yield* images.key(state.latest);
+      const wanted = images.key(state.latest);
       const running = state.read?.excerpt ?? null;
       if (running === wanted) return;
       if (
@@ -253,6 +253,14 @@ export const layerExcerptDisplays = Layer.effect(
       )
         return;
       yield* start(slot);
+    });
+    const holdsReaderImage = Effect.fnUntraced(function* (slot: Slot) {
+      const held = (yield* peek(slot))?.value;
+      const { latest } = yield* Ref.get(slot.state);
+      return (
+        held?.identity.key === images.key(latest) &&
+        held.provenance !== "zotero"
+      );
     });
     const advance = (slot: Slot, request: ExcerptRequest) =>
       Ref.update(slot.state, (state) =>
@@ -310,8 +318,7 @@ export const layerExcerptDisplays = Layer.effect(
       if (previous) yield* Fiber.interrupt(previous);
       const work: Effect.Effect<void> = Effect.gen(function* () {
         const stored = yield* images.stored(request);
-        if (!stored || stored.identity.key === (yield* images.key(request)))
-          return;
+        if (!stored || stored.identity.key === images.key(request)) return;
         yield* images.resolve(request);
       }).pipe(
         Effect.catch((error) =>
@@ -368,7 +375,8 @@ export const layerExcerptDisplays = Layer.effect(
       Effect.gen(function* () {
         yield* Ref.set(reader, status);
         for (const slot of (yield* Ref.get(slots)).values()) {
-          if (status === "connected") yield* read(slot);
+          if (status === "connected" && !(yield* holdsReaderImage(slot)))
+            yield* start(slot);
           yield* notify(slot);
         }
         for (const card of yield* Ref.getAndSet(detached, new Set())) {

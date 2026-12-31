@@ -24,10 +24,11 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type {} from "@zotlit/plugin-services/core/attachment-import/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 
-import { excerptAssetKey } from "./key.ts";
+import { excerptKey } from "./key.ts";
 import { usableExcerptPng } from "./png.ts";
 
 import {
+  EXCERPT_IMAGE_EXTENSIONS,
   detectExcerptImageFormat,
   isExcerptImage,
   isExcerptPayload,
@@ -191,21 +192,40 @@ export function excerptAssetIdentities(
   ];
 }
 
-export const materializeExcerpt = Effect.fnUntraced(function* (options: {
+const zoteroStandInDigest = (key: string, bytes: Uint8Array) =>
+  createHash("sha256").update(key).update(bytes).digest("hex");
+
+export const materializeExcerpt = Effect.fnUntraced(function* <E>(options: {
   gate: PublicationGate;
   notePath: string;
   settings: Readonly<Settings>;
   request: ExcerptRequest;
-  outcome: ExcerptOutcome;
+  resolve: Effect.Effect<ExcerptOutcome, E>;
   valid?: Effect.Effect<boolean>;
 }): Effect.fn.Return<
   MaterializedExcerpt,
-  never,
+  E,
   FileSystem.FileSystem | Vault | VaultDisk
 > {
-  const { request, outcome, settings } = options;
+  const { request, settings } = options;
   if (!settings["attachment.import"])
     return { kind: "unavailable", reason: "disabled" };
+  const vault = yield* Vault;
+  const folder = yield* attachmentFolderPath(
+    settings["attachment.folder-path"],
+    options.notePath,
+  );
+  const pathOf = (digest: string, extension: string) =>
+    joinFolderPath(
+      folder,
+      `zotlit-excerpt-${excerptAssetIdentity(request.attachmentKey, request.annotation.key)}-${digest}.${extension}`,
+    );
+  const key = excerptKey(request);
+  for (const extension of EXCERPT_IMAGE_EXTENSIONS) {
+    const path = pathOf(key, extension);
+    if (yield* vault.getFileByPath(path)) return { kind: "reused", path };
+  }
+  const outcome = yield* options.resolve;
   if (outcome.kind === "unavailable")
     return { kind: "unavailable", reason: "source" };
   if (!isExcerptImage(outcome)) {
@@ -239,7 +259,6 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
         message: "Excerpt insertion target is no longer current",
       });
   });
-  const vault = yield* Vault;
   const disk = yield* VaultDisk;
   const fs = yield* FileSystem.FileSystem;
   const cleanupFailed = (message: string) =>
@@ -250,22 +269,11 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
     );
   const publish = Effect.gen(function* () {
     yield* assertCurrent;
-    const folder = yield* attachmentFolderPath(
-      settings["attachment.folder-path"],
-      options.notePath,
-    );
-    const digest = createHash("sha256")
-      .update(excerptAssetKey(request))
-      .update(outcome.bytes)
-      .digest("hex");
-    const identity = excerptAssetIdentity(
-      request.attachmentKey,
-      request.annotation.key,
-    );
-    const path = joinFolderPath(
-      folder,
-      `zotlit-excerpt-${identity}-${digest}.${outcome.format.extension}`,
-    );
+    const digest =
+      outcome.provenance === "zotero"
+        ? zoteroStandInDigest(key, outcome.bytes)
+        : key;
+    const path = pathOf(digest, outcome.format.extension);
     const destination = yield* disk.fullPath(path);
     const claim = (temporary: string) =>
       Effect.acquireRelease(
@@ -311,11 +319,6 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
         );
         yield* assertCurrent;
         yield* claim(temporary).pipe(Scope.provide(publication));
-        const actual = yield* fs.readFile(destination);
-        if (!Buffer.from(actual).equals(outcome.bytes))
-          return yield* ExcerptAssetRefused.make({
-            message: "Excerpt destination does not match its content identity",
-          });
         yield* assertCurrent;
       }).pipe(Effect.scoped);
       yield* assertCurrent;

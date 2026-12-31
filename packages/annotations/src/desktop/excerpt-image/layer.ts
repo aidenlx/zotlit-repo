@@ -44,10 +44,7 @@ import {
   excerptAnnotationRecord,
   excerptFingerprint,
 } from "#obsidian/excerpt-image/contract.ts";
-import {
-  excerptEngine,
-  excerptEngineId,
-} from "#obsidian/excerpt-image/engine.ts";
+import { excerptEngine } from "#obsidian/excerpt-image/engine.ts";
 import { ExcerptRenderer } from "#obsidian/excerpt-image/renderer.ts";
 import {
   ExcerptImageService,
@@ -471,10 +468,11 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
         yield* clearing.withPermit(Effect.void);
         if (isScopeClosed(scope)) return yield* Effect.interrupt;
         const chosen = yield* engine;
-        const key = excerptKey(snapshot, excerptEngineId(chosen));
+        const key = excerptKey(snapshot);
         const pendingKey = JSON.stringify([
           currentGeneration,
           key,
+          chosen.kind,
           snapshot.pdfPath,
           snapshot.zoteroPngPath,
         ]);
@@ -547,10 +545,7 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
           ),
         ),
         operation,
-        key: Effect.fn("ExcerptImageService.key")(function* (request) {
-          const chosen = yield* engine;
-          return excerptKey(request, excerptEngineId(chosen));
-        }),
+        key: excerptKey,
         stored: Effect.fn("ExcerptImageService.stored")(function* (request) {
           yield* clearing.withPermit(Effect.void);
           const store = request.sourceScope ? cache : undefined;
