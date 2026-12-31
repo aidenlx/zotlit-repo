@@ -35,15 +35,16 @@ The device takes one inspector session at a time, so calls inside one hold queue
 
 ## When the device goes silent
 
-A silent inspector has three causes, and the first is the common one after heavy work. Run the ping above, then follow the first row that matches:
+Run the ping above, then follow the first row that matches:
 
 | Ping result | Cause | Next |
 | --- | --- | --- |
 | Answers, `timeOrigin` later than your run's | iOS replaced the WebView process: the page reloaded with no message, and plugin state in memory is gone | Record "page reloaded" as the result of that step; read [Memory](#memory) for the reason |
 | Answers, same `timeOrigin` | Your expression is still running | Wait, or read its progress from the vault |
-| No answer, twice, 60 s apart | The phone is locked or Obsidian is in the background | Ask the owner to unlock and bring Obsidian forward; continue other work meanwhile |
+| `app` is undefined, or a state with `"vault":null` | Obsidian still opens the vault, or stays on its start page because the vault did not finish opening the last time. A process that ends while a vault opens causes the second one, and a new start alone does not leave that page | Run `relaunch.mjs`, which opens the vault again |
+| No answer, twice, 60 s apart | The process was replaced, Obsidian is in the background, or the phone is locked; the ping cannot tell which | Run `relaunch.mjs`. When the phone is locked, iOS refuses the start and the script prints `Device is password protected`: only then ask the owner to unlock it, and continue other work meanwhile |
 
-An evaluation in flight when the process is replaced never returns, so it looks like a locked phone. Ping before you ask a person.
+An evaluation in flight when the process is replaced never returns, so it looks like a locked phone.
 
 usbmuxd can drop the iPhone while its USB device stays on the Mac, and it attaches the phone again only when the USB device appears anew. The cause is unknown. In each of the five drops of 2026-12-10 and 2026-12-11, adb lost the Pixel in the same window. In that state, `/Applications/Xcode.app/Contents/Developer/usr/bin/devicectl list devices` still shows the iPhone as connected, but pymobiledevice3 has no route.
 

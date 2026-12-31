@@ -14,7 +14,10 @@ Run it inside pnpm device-slot run --device pixel|iphone|ipad.
   Android: am force-stop, then am start -W.
   iPhone:  ios-phone.py, which ends a running Obsidian first.
 
-The phone must be unlocked. It waits up to 90 s for the new page.`,
+The phone must be unlocked: iOS refuses to start an app on a locked phone, and
+the script prints that answer. It waits up to 90 s for the new page. When
+Obsidian stays on its start page because the vault did not finish opening, it
+opens that vault again.`,
   exits: {
     0: "a new page answers",
     1: "a step failed (the message says what to do)",

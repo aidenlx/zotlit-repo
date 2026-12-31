@@ -12,6 +12,7 @@ import { REMOVE_SECONDS, removeTestVault, TEST_VAULT } from "./test-vault.mjs";
 
 const WIFI_SECONDS = 20;
 const RECHECK_SECONDS = 2;
+const START_SECONDS = 50;
 
 const { positionals } = cli({
   usage: "handover.mjs begin|end",
@@ -22,6 +23,9 @@ admission, end after the command of the hold has ended and before the phone is
 free. Do not run it by hand.
 
 Each line that it prints says what the hold found or left, and what it repaired.
+begin and end first wait up to ${START_SECONDS} s for a vault that still opens. When
+Obsidian stays on its start page because the vault did not finish opening, they
+open that vault again.
 
   begin  When the hold before it ended with no time for its end, it does that
          end first, but leaves the tabs as they are: the owner can have
@@ -40,9 +44,9 @@ Each line that it prints says what the hold found or left, and what it repaired.
          network of begin is open, it connects that network again. It puts
          back each build of a put that is not kept, and opens the tabs of
          begin again, so a tab that the hold opened does not come back at the
-         next start of Obsidian. When the page answered at begin and does not
-         answer now, it starts Obsidian again, as relaunch.mjs does, and then
-         does that. It names each secret of begin that is gone, but not a
+         next start of Obsidian. When the page showed a vault at begin and
+         shows none now, it starts Obsidian again, as relaunch.mjs does, and
+         then does that. It names each secret of begin that is gone, but not a
          secret of a test (${TEST_SECRET_PREFIX}…), or the two vaults when another
          vault is open now. Before it names them, it removes the vault
          ${TEST_VAULT}, also one that an earlier hold left. When that vault is
@@ -57,13 +61,12 @@ Each line that it prints says what the hold found or left, and what it repaired.
 
 /** A ping before the put-back, so that a page that does not answer costs this and not the time of a put-back. */
 const PING_SECONDS = 10;
-const START_SECONDS = 50;
 /** The start command of Obsidian, the last ping of the wait for its page, and the adb calls, which have no limit of their own. */
 const SLACK_SECONDS = 60;
 /** On an iPad, two drags of the corner of its window and one turn, with reads of the page before each. */
 const SCREEN_SECONDS = 40;
-/** The longest begin or end: the screen, a ping that the page does not answer, a new start of Obsidian, the wait for its page, the put-back, and the removal of the test vault with a put-back in the home vault. The repair of the network runs beside them. The Device Slot ends a handover that a blocking call holds 50 s after it. */
-const LIMIT_SECONDS = PING_SECONDS + START_SECONDS + 2 * SWAP_SECONDS + SLACK_SECONDS + SCREEN_SECONDS + REMOVE_SECONDS;
+/** The longest begin or end: the screen, a ping, the wait for a vault that still opens, a new start of Obsidian, the wait for its page, the put-back, and the removal of the test vault with a put-back in the home vault. The repair of the network runs beside them. The Device Slot ends a handover that a blocking call holds 50 s after it. */
+const LIMIT_SECONDS = PING_SECONDS + 2 * START_SECONDS + 2 * SWAP_SECONDS + SLACK_SECONDS + SCREEN_SECONDS + REMOVE_SECONDS;
 
 const say = (line) => console.error(`Device Slot: ${line}.`);
 const [phase] = positionals;
@@ -196,7 +199,9 @@ function reportLostSecrets(before = [], now) {
 }
 
 async function putBack(tabs, vault) {
-  const silent = await ping(device, PING_SECONDS).then(() => undefined, (error) => error);
+  const silent = await ping(device, PING_SECONDS)
+    .then((state) => state.vault === null && waitForPage(device, () => true, START_SECONDS))
+    .then(() => undefined, (error) => error);
   if (silent) return { error: silent, silent: true };
   return pageJson(device, settlePage(tabs, vault), SWAP_SECONDS).catch((error) => ({ error }));
 }
@@ -209,15 +214,15 @@ async function settle(start, tabs) {
     return answer;
   }
   if (!start?.tabs) {
-    say("the page does not answer, and it did not answer at the start of the hold either; the builds and the tabs stay as they are");
+    say("the page shows no vault, and it showed none at the start of the hold either; the builds and the tabs stay as they are");
     return answer;
   }
-  say(`the page answered at the start of the hold and does not answer now (${answer.error.message.split(". Unlock")[0]}); starting Obsidian again`);
+  say(`the page showed a vault at the start of the hold and shows none now (${answer.error.message}); starting Obsidian again`);
   const again = await startObsidianAgain(device)
     .then(() => waitForPage(device, (state) => state.visibility === "visible", START_SECONDS))
     .then(() => pageJson(device, settlePage(tabs, start.vault), SWAP_SECONDS))
     .catch((error) => ({ error }));
-  if (again.error) say(`NOT REPAIRED: Obsidian gave no page after a new start (${again.error.message}). The builds and the tabs stay as the hold left them, and the next hold tries again to put back the builds. Unlock the phone and bring Obsidian to the front, or run relaunch.mjs in a hold`);
+  if (again.error) say(`NOT REPAIRED: Obsidian gave no page after a new start (${again.error.message}). The builds and the tabs stay as the hold left them, and the next hold tries again to put back the builds. relaunch.mjs in a hold starts Obsidian again`);
   else say("Obsidian answers again after a new start");
   return again;
 }
@@ -240,7 +245,7 @@ if (phase === "end") {
     const wifi = await repairNetwork(false);
     if (wifi === false) say("the Wi-Fi is not connected, so the phone may have no network");
     answer = await putBack(null);
-    if (answer.error) say(`the page does not answer (${answer.error.message.split(". Unlock")[0]}): Obsidian is not running, the phone is locked, or the page hangs. relaunch.mjs starts Obsidian again`);
+    if (answer.error) say(`the page shows no vault (${answer.error.message}). relaunch.mjs starts Obsidian again`);
     else report(answer);
   }
   if (!answer.error) await recordKeptBuilds(device.dir, { vault: answer.vault, builds: keptBuilds(answer), readAt: new Date().toISOString() });

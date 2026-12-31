@@ -138,13 +138,19 @@ export async function evaluate(device, expression, seconds = 120) {
 
 export async function pageJson(device, code, seconds = 60) {
   const { code: exit, stdout } = await evaluate(device, code, seconds);
-  const answer = stdout.trim().split("\n").at(-1) ?? "";
-  if (exit !== 0 || answer.startsWith("ERROR")) throw new Error("the page did not answer (" + (answer || "exit " + exit) + "). Unlock the phone and bring Obsidian to the front, then run again");
-  return JSON.parse(answer);
+  const lines = stdout.trim().split("\n");
+  if (exit !== 0 || lines[0].startsWith("ERROR")) throw new Error("the page gave no value (" + (lines[0] || "exit " + exit) + ")");
+  return JSON.parse(lines.at(-1));
 }
 
-/** A reload before `started` makes Obsidian open the vault chooser at its next start. */
-const PING = `JSON.stringify({ vault: app.vault.getName(), id: app.appId, started: app.workspace?.layoutReady === true && !JSON.parse(localStorage.getItem(app.appId + "-last-startup"))?.isOpening, visibility: document.visibilityState, timeOrigin: performance.timeOrigin })`;
+/**
+ * Obsidian sets isOpening while it opens a vault. A page that ends before `started` leaves it, and then each
+ * later page stays on the start page, with no `app`, until a person opens the vault. That vault is `unfinished`.
+ */
+const PING = `JSON.stringify({ ...(globalThis.app?.vault
+  ? { vault: app.vault.getName(), id: app.appId, started: app.workspace?.layoutReady === true && !JSON.parse(localStorage.getItem(app.appId + "-last-startup"))?.isOpening }
+  : { vault: null, unfinished: document.querySelector(".mobile-onboarding-vault-hint.mod-warning") && localStorage.getItem("mobile-selected-vault") }),
+  visibility: document.visibilityState, timeOrigin: performance.timeOrigin })`;
 
 export function ping(device, seconds = 40) {
   return pageJson(device, PING, seconds);
@@ -167,6 +173,10 @@ export async function startObsidianAgain(device) {
   }
 }
 
+function openUnfinishedVault(device, id) {
+  return pageJson(device, `(() => { const key = ${JSON.stringify(id + "-last-startup")}; localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), isOpening: false })); setTimeout(() => location.reload(), 500); return "true"; })()`);
+}
+
 /** Resolves with the state of the new page. */
 export async function relaunch(device) {
   const before = await ping(device, 20).catch(() => null);
@@ -184,8 +194,12 @@ export async function waitForPage(device, check, seconds) {
   while (Date.now() < deadline) {
     try {
       const state = await ping(device, 20);
-      if (check(state)) return state;
+      if (state.vault !== null && check(state)) return state;
       last = JSON.stringify(state);
+      if (state.unfinished) {
+        console.error("Obsidian shows its start page, because the vault " + state.unfinished + " did not finish opening; opening it again.");
+        await openUnfinishedVault(device, state.unfinished);
+      }
     } catch (error) {
       last = error.message;
     }

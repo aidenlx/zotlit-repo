@@ -59,7 +59,7 @@ def starter(source: str) -> str:
     return (
         "(async (__own) => { try { const v = await (" + source + ");"
         " __own.value = typeof v === 'string' ? v : JSON.stringify(v); }"
-        " catch (e) { __own.error = String(e && e.stack || e); } __own.done = true; })(globalThis.__probe = {done:false}); 'started'"
+        " catch (e) { __own.error = String(e) + (e && e.stack ? '\\n' + e.stack : ''); } __own.done = true; })(globalThis.__probe = {done:false}); 'started'"
     )
 
 
@@ -98,7 +98,7 @@ async def attach(inspector):
         return session
     if pages:
         raise LookupError(f"NO PAGE: Obsidian shows {len(pages)} pages, and each was opened by another page: " + ", ".join(entry.page.web_url for entry in pages))
-    raise LookupError("NO PAGE: Obsidian is not open on the device")
+    raise LookupError("NO PAGE: the inspector lists no page of Obsidian")
 
 
 async def settle(session, source: str, timeout: float) -> tuple[int, str]:

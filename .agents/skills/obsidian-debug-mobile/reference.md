@@ -93,7 +93,7 @@ Read in the code of Obsidian 1.15.1 (`refs/obsidian-app-1.15.1/app.js`, line num
 | Tell "not connected", "on the cable but dropped by usbmuxd" (with the time of the drop) and "reachable" apart | `linkProblem` and `readDropTimes` in `device-slot.ts`; `device-slot.test.ts` |
 | Restart adb only when it lost an Android device | `repairAdb`: a restart re-enumerates each Android device, so it leaves adb running when adb lists them all |
 | Bring Obsidian back with no restart | `background.mjs`: it launches with the job `launch` of `ios-phone.py`, which leaves a running app as it is, or the launcher intent, and exits 3 when the pid or the page's `timeOrigin` changed |
-| Start Obsidian again only on purpose | `startObsidianAgain` in `phone.mjs`, the only code that sends `ios-phone.py` a `launch` with `kill`, or `force-stop`; `relaunch.mjs` calls it, and `handover.mjs` at the end of a hold whose page answered at its start and does not answer now |
+| Start Obsidian again only on purpose | `startObsidianAgain` in `phone.mjs`, the only code that sends `ios-phone.py` a `launch` with `kill`, or `force-stop`; `relaunch.mjs` calls it, and `handover.mjs` at the end of a hold whose page showed a vault at its start and shows none now |
 | Serve files on a route that the phone reaches, and stop the server | `serve.mjs`: `adb reverse` to `127.0.0.1` on Android, the LAN address on the iPhone, both removed at the end |
 | Reach the held iPhone, not the first one that usbmuxd lists | A hold of an iPhone sets `PYMOBILEDEVICE3_UDID`, so a `pymobiledevice3` call with no `--udid` in the command reaches it; the scripts also pass `--udid` |
 | Run pymobiledevice3 through mise and uv | The scripts. Prose only for a manual `pmd` call in ios.md |
