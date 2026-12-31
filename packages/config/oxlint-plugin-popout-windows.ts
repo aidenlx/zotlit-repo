@@ -1,13 +1,12 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 import type { AstNode } from "./oxlint-ast.ts";
-import { definitionOf, WINDOW_OBJECTS } from "./oxlint-ast.ts";
+import { definitionOf, WINDOW_OBJECTS, zoneOfFile } from "./oxlint-ast.ts";
 import { writingOf } from "./oxlint-package-writing.ts";
-import type { FileZone, PackageZones } from "./runtime-zones.ts";
-import { packageZones, ZONES, zoneOfPath } from "./runtime-zones.ts";
+import { ZONES } from "./runtime-zones.ts";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 type Context = Parameters<NonNullable<Rule["create"]>>[0];
@@ -408,37 +407,6 @@ function obsidianGlobalNames(): ReadonlySet<string> {
 }
 
 let obsidianGlobals: ReadonlySet<string> | undefined;
-const packages = new Map<string, (PackageZones & { dir: string }) | null>();
-
-function packageOf(dir: string): (PackageZones & { dir: string }) | null {
-  const known = packages.get(dir);
-  if (known !== undefined) return known;
-  const manifest = join(dir, "package.json");
-  const up = dirname(dir);
-  const found = existsSync(manifest)
-    ? {
-        dir,
-        ...packageZones(
-          JSON.parse(readFileSync(manifest, "utf8")) as Parameters<
-            typeof packageZones
-          >[0],
-        ),
-      }
-    : up === dir
-      ? null
-      : packageOf(up);
-  packages.set(dir, found);
-  return found;
-}
-
-function zoneOfFile(file: string): FileZone | "none" | undefined {
-  if (file.includes(`${sep}node_modules${sep}`)) return undefined;
-  const pkg = packageOf(dirname(file));
-  return pkg
-    ? zoneOfPath(pkg, relative(pkg.dir, file).split(sep).join("/"))
-    : undefined;
-}
-
 /** Whether the code at `node` runs while its module loads: no function holds it, unless the function is called where it is written. */
 function runsAtLoad(node: Node): boolean {
   for (let at = node; at.parent; at = at.parent) {
