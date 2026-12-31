@@ -1785,7 +1785,7 @@ export const noMutationObserver: Rule = {
     },
     messages: {
       mutationObserver:
-        "Await the completion signal of the code under test (a model, a store or a service) instead of a DOM change: a test that watches the DOM structure tests the markup of the view, not our behavior (policies/ui-testing.md, policies/test-timing.md). Only DOM that third-party code changes (Obsidian, CodeMirror, PDF.js) may be watched: give the file its number of observers in HELD_REPORTS of packages/config/oxlint-test-rules.ts, where only the numbers of this rule may go up.",
+        "Await the completion signal of the code under test (a model, a store or a service) instead of a DOM change: a test that watches the DOM structure tests the markup of the view, not our behavior (policies/ui-testing.md, policies/test-timing.md). Only DOM that third-party code changes (Obsidian, CodeMirror, PDF.js) may be watched: give the file its number of observers in HELD_REPORTS of packages/config/oxlint-test-rules.ts, where the number of this rule may go up.",
     },
     schema: [],
   },
@@ -2333,7 +2333,7 @@ export function withHeldReports(rule: Rule): Rule {
       messages: {
         ...rule.meta?.messages,
         raised:
-          "This file has {{now}} reports of this rule and may keep {{held}}. Fix the ones that your change adds; HELD_REPORTS in packages/config/oxlint-test-rules.ts only goes down.",
+          "This file has {{now}} reports of this rule and may keep {{held}}. Fix the ones that your change adds; a number in HELD_REPORTS of packages/config/oxlint-test-rules.ts only goes down, unless the message of the rule says that it may go up.",
         lowered:
           "This file has {{now}} reports of this rule. Lower its number, {{held}}, in HELD_REPORTS of packages/config/oxlint-test-rules.ts, or take the file out at 0.",
       },
