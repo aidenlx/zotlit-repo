@@ -67,7 +67,6 @@ const obsidianObjectRules = [
   "zotlit-menu/raised-menu-sections",
   "zotlit-menu/sync-construction",
   "zotlit-private/guarded-member",
-  "zotlit-runtime/no-app-kind-branch",
 ];
 const readerRegistryPath = {
   ...registryProviderPath,

@@ -1,11 +1,17 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
+import { HOST_READS, INERT_SERVICES } from "./host-reads.ts";
+import { writingOf } from "./oxlint-package-writing.ts";
 import {
   noAppKindBranch,
   noDynamicModule,
   noFileUrlPathname,
   noFreshRootUnmount,
+  noInertService,
   noNodeBuiltin,
 } from "./oxlint-plugin-runtime.ts";
 
@@ -67,24 +73,233 @@ tester.run("no-node-builtin", noNodeBuiltin, {
   ],
 });
 
-const appKind = (name: string) => ({ messageId: "appKind", data: { name } });
+const inRepo = (path: string) => join(import.meta.dirname, "../..", path);
+const PAST = "2000-01-01";
+const FUTURE = "9999-12-31";
+const why = "the reason";
+
+const SHARED = "packages/account/src/obsidian/callback-link.ts";
+const DESKTOP = "packages/template-workbench/src/desktop/view/register.ts";
+const MOBILE = "apps/obsidian/src/mobile/open-attachment.ts";
+
+const { insteadOfHostRead } = writingOf({});
+const kind = (name: string, allowed = 0) => ({
+  messageId: "appKind",
+  data: { name, allowed, insteadOfHostRead },
+});
+const constant = (name: string, zone: string) => ({
+  messageId: "constant",
+  data: { name, zone },
+});
+const keep = (reads: Record<string, number>, until?: string) => ({
+  filename: inRepo(SHARED),
+  options: [
+    { reads: [{ file: SHARED, reads, why, ...(until ? { until } : {}) }] },
+  ],
+});
 
 tester.run("no-app-kind-branch", noAppKindBranch, {
   valid: [
-    { code: "if (Platform.isMacOS) inset();" },
-    { code: "const narrow = Platform.isMobile;" },
-    { code: "const kind = other.isDesktopApp;" },
+    { code: "if (Platform.isMacOS) inset();", filename: inRepo(SHARED) },
+    {
+      code: "const focus = Platform.hasPhysicalKeyboard && useIsPhone();",
+      filename: inRepo(SHARED),
+    },
+    {
+      code: "interface Facts { readonly isMobile: boolean }",
+      filename: inRepo(SHARED),
+    },
+    {
+      code: "const close = platform.isAndroidApp ? back : done;",
+      filename: inRepo(MOBILE),
+    },
+    {
+      code: "if (Platform.isPhone) a(); if (Platform.isPhone) b();",
+      ...keep({ isPhone: 2 }),
+    },
+    { code: "if (Platform.isMobile) a();", ...keep({ isMobile: 1 }, FUTURE) },
   ],
   invalid: [
+    ...[
+      ["if (Platform.isDesktopApp) startDesktop();", "isDesktopApp"],
+      ["const mobile = Platform.isMobileApp;", "isMobileApp"],
+      ["const host = { desktop: env.platform.isDesktopApp };", "isDesktopApp"],
+      ["const wide = platform.isDesktop;", "isDesktop"],
+      ["const { isTablet } = Platform;", "isTablet"],
+      ["const open = ({ isIosApp: ios }) => ios;", "isIosApp"],
+      ['const android = Platform["isAndroidApp"];', "isAndroidApp"],
+    ].map(([code, name]) => ({
+      code: code!,
+      filename: inRepo(SHARED),
+      errors: [kind(name!)],
+    })),
     {
-      code: "if (Platform.isDesktopApp) startDesktop();",
-      errors: [appKind("isDesktopApp")],
+      code: 'const host = Platform.isIosApp ? "ios" : Platform.isAndroidApp ? "android" : Platform.isMobile ? "mobile" : "desktop";',
+      filename: inRepo(SHARED),
+      errors: [kind("isIosApp"), kind("isAndroidApp"), kind("isMobile")],
     },
     {
-      code: "const mobile = Platform.isMobileApp;",
-      errors: [appKind("isMobileApp")],
+      code: "if (!Platform.isDesktopApp) return () => {};",
+      filename: inRepo(DESKTOP),
+      errors: [constant("isDesktopApp", "desktop")],
+    },
+    {
+      code: "if (Platform.isPhone) a(); const { isDesktopApp } = Platform;",
+      filename: inRepo(DESKTOP),
+      errors: [
+        constant("isPhone", "desktop"),
+        constant("isDesktopApp", "desktop"),
+      ],
+    },
+    {
+      code: "if (Platform.isMobile || Platform.isPhone) a();",
+      filename: inRepo(MOBILE),
+      errors: [constant("isMobile", "mobile")],
+    },
+    {
+      code: "if (Platform.isPhone) a(); if (Platform.isPhone) b();",
+      ...keep({ isPhone: 1 }),
+      errors: [kind("isPhone", 1), kind("isPhone", 1)],
+    },
+    {
+      code: "if (Platform.isDesktopApp) a();",
+      ...keep({ isMobile: 1 }),
+      errors: [
+        {
+          messageId: "lowered",
+          data: { subject: "`isMobile`", allowed: 1, found: 0 },
+        },
+        kind("isDesktopApp"),
+      ],
+    },
+    {
+      code: "if (Platform.isMobile) a();",
+      ...keep({ isMobile: 1 }, PAST),
+      errors: [
+        {
+          messageId: "expired",
+          data: { subject: "`isMobile`", until: PAST, why },
+        },
+      ],
     },
   ],
+});
+
+const STAND_INS = "apps/obsidian/src/mobile/stand-ins.ts";
+const inert = (member: string, service = "LocalServer") => ({
+  messageId: "inert",
+  data: { service, member },
+});
+const serves = (members: string, before = "") => ({
+  code: `import { Effect, Option, Stream } from "effect";\n${before}\nLocalServer.of({ ${members} });`,
+  filename: inRepo(STAND_INS),
+});
+const fill = (members: number, until = FUTURE) => ({
+  options: [
+    {
+      services: [
+        { file: STAND_INS, service: "LocalServer", members, why, until },
+      ],
+    },
+  ],
+});
+
+tester.run("no-inert-service", noInertService, {
+  valid: [
+    serves("insert: Option.none(), other: Effect.succeed(Option.none())"),
+    serves("follow: Effect.fn('x')((url) => Effect.succeed(url))"),
+    serves("current: source.current, changes: Stream.fromQueue(queue)"),
+    serves(
+      "open: Effect.fn('x')(function* (file) { yield* workspace.open(file); })",
+    ),
+    serves("port: Effect.succeed(readPort())"),
+    serves("current: Effect.succeed(state)", "let state = null;"),
+    serves("read: () => shape", "const shape = { again: () => shape };"),
+    serves("held: held(port)", "const held = () => Effect.succeed(port());"),
+    { ...serves("a: null, b: false"), ...fill(2) },
+    {
+      ...serves("a: null"),
+      filename: inRepo("packages/account/src/obsidian/feature.ts"),
+    },
+    {
+      ...serves("a: null"),
+      filename: inRepo("apps/obsidian/src/mobile/__fixtures__/keep-stand.ts"),
+    },
+  ],
+  invalid: [
+    ...[
+      "[]",
+      "undefined",
+      "() => {}",
+      "Stream.empty",
+      "Stream.make([])",
+      "Effect.sync(() => -1)",
+      "Effect.succeed([])",
+      'Effect.succeed({ kind: "unavailable" } as const)',
+      "Effect.succeed(new Set<string>())",
+      'Effect.fail(new Unavailable({ why: "desktop only" }))',
+      "Effect.fn('x')(() => Effect.void)",
+      "Effect.fn('x')(() => { return Effect.succeed(null); })",
+      "Effect.fn('x')(() => Effect.succeed({ resolve: () => null }))",
+    ].map((value) => ({
+      ...serves(`member: ${value}`),
+      errors: [inert("member")],
+    })),
+    {
+      ...serves(
+        "current: Effect.succeed(prefSnapshot), changes: held(prefSnapshot)",
+        'const prefSnapshot = { prefs: new Map(), dataDir: "" }; const held = (value) => Stream.concat(Stream.succeed(value), Stream.never);',
+      ),
+      errors: [inert("current"), inert("changes")],
+    },
+    {
+      ...serves(
+        "wait: Effect.succeed(none.value), prepare: (path) => Effect.succeed({ path })",
+        "const none = { value: [] };",
+      ),
+      errors: [inert("wait")],
+    },
+    {
+      code: 'import { Layer } from "effect"; Layer.succeed(Prompt, { ask: () => null });',
+      filename: inRepo("packages/library-view/src/desktop/feature.ts"),
+      errors: [inert("ask", "Prompt")],
+    },
+    {
+      ...serves("a: null, b: false"),
+      ...fill(1),
+      errors: [inert("a"), inert("b")],
+    },
+    {
+      ...serves("a: null"),
+      ...fill(2),
+      errors: [
+        {
+          messageId: "lowered",
+          data: { subject: "`LocalServer`", allowed: 2, found: 1 },
+        },
+      ],
+    },
+    {
+      ...serves("a: null"),
+      ...fill(1, PAST),
+      errors: [
+        {
+          messageId: "expired",
+          data: { subject: "`LocalServer`", until: PAST, why },
+        },
+      ],
+    },
+  ],
+});
+
+it("allows host reads and inert services only in files that exist", () => {
+  assert.deepEqual(
+    [...HOST_READS, ...INERT_SERVICES]
+      .map(({ file }) => file)
+      .filter((file) => !existsSync(inRepo(file))),
+    [],
+    "Take the file out of packages/config/host-reads.ts.",
+  );
 });
 
 const pathname = { messageId: "pathname" };

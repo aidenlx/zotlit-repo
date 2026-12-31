@@ -42,11 +42,6 @@ export default defineConfig({
     },
     // The desktop body, which loads on desktop only.
     nodeAllowed(["src/zt-body.ts"]),
-    {
-      // The entry picks the desktop or the Mobile body.
-      files: ["src/zt-main.ts"],
-      rules: { "zotlit-runtime/no-app-kind-branch": "off" },
-    },
     ...pluginCodeOverrides(),
     {
       files: ["src/{obsidian,mobile}/**"],

@@ -1,7 +1,10 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, matchesGlob, resolve, sep } from "node:path";
+import { dirname, join, matchesGlob, relative, resolve, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
+
+import type { FileZone, PackageZones } from "./runtime-zones.ts";
+import { packageZones, zoneOfPath } from "./runtime-zones.ts";
 
 export type Rule = Parameters<RuleTester["run"]>[1];
 export type Context = Parameters<NonNullable<Rule["create"]>>[0];
@@ -36,6 +39,37 @@ export function matchesWorkspaceGlob(
     ? slashed.slice(workspaceRoot.length)
     : slashed;
   return globs.some((glob) => matchesGlob(inWorkspace, glob));
+}
+
+const packages = new Map<string, (PackageZones & { dir: string }) | null>();
+
+function packageOf(dir: string): (PackageZones & { dir: string }) | null {
+  const known = packages.get(dir);
+  if (known !== undefined) return known;
+  const manifest = join(dir, "package.json");
+  const up = dirname(dir);
+  const found = existsSync(manifest)
+    ? {
+        dir,
+        ...packageZones(
+          JSON.parse(readFileSync(manifest, "utf8")) as Parameters<
+            typeof packageZones
+          >[0],
+        ),
+      }
+    : up === dir
+      ? null
+      : packageOf(up);
+  packages.set(dir, found);
+  return found;
+}
+
+export function zoneOfFile(file: string): FileZone | "none" | undefined {
+  if (file.includes(`${sep}node_modules${sep}`)) return undefined;
+  const pkg = packageOf(dirname(file));
+  return pkg
+    ? zoneOfPath(pkg, relative(pkg.dir, file).split(sep).join("/"))
+    : undefined;
 }
 
 const TEST_FILE = /\.test(?=\.[cm]?tsx?$)/u;

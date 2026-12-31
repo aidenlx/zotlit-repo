@@ -19,7 +19,7 @@
     "packages/template-workbench/src/desktop/view/preview/placement-corpus.test.ts": 1,
     "packages/template-workbench/src/desktop/view/preview/render.fidelity.test.ts": 4,
     "packages/template-workbench/src/desktop/view/preview/render.test.ts": 31,
-    "packages/template-workbench/src/desktop/view/register.test.ts": 32,
+    "packages/template-workbench/src/desktop/view/register.test.ts": 31,
     "packages/template-workbench/src/obsidian/editor/host.test.ts": 3,
     "packages/template-workbench/src/obsidian/view/embed-placeholder.test.ts": 4,
     "packages/template-workbench/src/obsidian/view/new-partial.test.ts": 7,

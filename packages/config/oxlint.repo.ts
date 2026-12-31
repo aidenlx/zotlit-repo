@@ -5,6 +5,7 @@ import { parseSync, Visitor } from "oxc-parser";
 import type { OxlintOverride } from "oxlint";
 import { defineConfig } from "oxlint";
 
+import { HOST_READS, INERT_SERVICES } from "./host-reads.ts";
 import { resolveSource } from "./oxlint-ast.ts";
 import baseConfig, {
   envDeclaredOverride,
@@ -199,6 +200,16 @@ const repoLayer = defineConfig({
         "no-useless-assignment": "error",
         "preserve-caught-error": "error",
         "typescript/restrict-plus-operands": "error",
+      },
+    },
+    {
+      ...shippedCode,
+      rules: {
+        "zotlit-runtime/no-app-kind-branch": ["error", { reads: HOST_READS }],
+        "zotlit-runtime/no-inert-service": [
+          "error",
+          { services: INERT_SERVICES },
+        ],
       },
     },
     {

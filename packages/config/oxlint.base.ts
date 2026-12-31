@@ -110,9 +110,7 @@ export function nodeAllowed(files: string[]): OxlintOverride {
     files,
     rules: {
       "no-restricted-globals": ["error", dateGlobals],
-      // These files run only where Node exists, so never on Obsidian Mobile.
       "zotlit-runtime/no-node-builtin": "off",
-      "zotlit-runtime/no-app-kind-branch": "off",
     },
   };
 }
@@ -611,7 +609,6 @@ const baseConfig = defineConfig({
     ],
     "no-restricted-globals": ["error", nodeFreeGlobals],
     "zotlit-runtime/no-node-builtin": ["error", { message: nodeImportFix }],
-    "zotlit-runtime/no-app-kind-branch": "error",
     "zotlit-runtime/no-file-url-pathname": "error",
     "zotlit-runtime/no-fresh-root-unmount": "error",
     "zotlit-runtime/no-dynamic-module": [

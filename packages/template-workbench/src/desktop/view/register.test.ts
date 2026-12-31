@@ -26,11 +26,7 @@ import {
 import { defaults } from "@zotlit/notes/__fixtures__/settings.ts";
 import type { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import {
-  Menu,
-  resetMockPlatform,
-  setMockPlatform,
-} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { RunningVersion } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
@@ -117,7 +113,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
-  resetMockPlatform();
 });
 
 function appContext(
@@ -642,7 +637,6 @@ Annotation`);
   });
 
   it("offers one open on a Profile, from the command and the file menu", () => {
-    setMockPlatform({ isDesktopApp: true });
     const { deps, plugin, commands, fileMenu } = setup();
 
     register(plugin, deps);
@@ -661,7 +655,6 @@ Annotation`);
   ])(
     "opens the %s from the command with no Profile flow",
     async (_kind, path, basename) => {
-      setMockPlatform({ isDesktopApp: true });
       const { file, deps, plugin, commands, setViewState, viewStateSet } =
         setup();
       file.path = path;
@@ -683,7 +676,6 @@ Annotation`);
     },
   );
   it("opens a Profile from its file menu in the Workbench, with no Customize flow", async () => {
-    setMockPlatform({ isDesktopApp: true });
     const {
       file,
       deps,
@@ -712,7 +704,6 @@ Annotation`);
     expect(openPopoutLeaf).toHaveBeenCalledOnce();
   });
   it("reveals the active editor's Workbench window from Open template workbench", async () => {
-    setMockPlatform({ isDesktopApp: true });
     const {
       app,
       file,
@@ -747,7 +738,6 @@ Annotation`);
     expect(openPopoutLeaf).not.toHaveBeenCalled();
   });
   it("opens the built-in Default draft's own window from Open template workbench", async () => {
-    setMockPlatform({ isDesktopApp: true });
     const { app, leaf, deps, plugin, commands, openPopoutLeaf, setActiveLeaf } =
       setup();
     register(plugin, deps);
@@ -776,7 +766,6 @@ Annotation`);
   it.each(["command"])(
     "opens a Markdown view's Profile from the %s in a Workbench window, leaving the Markdown view in place",
     async (surface) => {
-      setMockPlatform({ isDesktopApp: true });
       const {
         app,
         file,
@@ -836,7 +825,6 @@ Annotation`);
     },
   );
   it("switches a Markdown view back to the Workbench in the Workbench window it stands in", async () => {
-    setMockPlatform({ isDesktopApp: true });
     const {
       app,
       file,
@@ -871,7 +859,6 @@ Annotation`);
   it.each(["command"])(
     "opens the current Literature Note's resolved Default from the %s with that paper and note",
     async (surface) => {
-      setMockPlatform({ isDesktopApp: true });
       const {
         app,
         file,
@@ -939,7 +926,6 @@ Annotation`);
     },
   );
   it("explains a Literature Note stamped with a Profile the vault no longer holds", async () => {
-    setMockPlatform({ isDesktopApp: true });
     const { app, file, deps, plugin, commands, setViewState } = setup();
     file.path = "Literature/Figures.md";
     file.basename = "Figures";
@@ -1015,12 +1001,5 @@ Annotation`);
       state: { file: file.path, tab: "match", advanced: false },
       active: true,
     });
-  });
-
-  it("keeps registration desktop-only", () => {
-    setMockPlatform({ isDesktopApp: false });
-    const { plugin, deps, registerView } = setup();
-    register(plugin, deps);
-    expect(registerView).not.toHaveBeenCalled();
   });
 });
