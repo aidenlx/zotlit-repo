@@ -3277,7 +3277,7 @@
   "workbench_property_unset": "未设置",
   "workbench_property_empty": "空值",
   "workbench_result_managed_toggle": "仅更新的部分",
-  "workbench_result_managed_none": "此配置方案没有托管块，因此更新只会更改属性。",
+  "workbench_result_managed_none": "配置方案或笔记中没有托管块，因此更新只会更改属性。",
   "workbench_preview_problem": "预览需要处理",
   "workbench_preview_stale": "正在显示上一次的预览。解决下方的问题即可更新。",
   "workbench_problems_heading": "问题",
