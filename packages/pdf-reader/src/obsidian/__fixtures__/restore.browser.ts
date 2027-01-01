@@ -260,7 +260,7 @@ async function resolverTrial({
   const firstShot = await restore("late");
   const restoredWaiting = firstShot();
   const asked: string[] = [];
-  const firstAnswer = waiter.step("answered");
+  const firstDrawn = waiter.step("drawn");
   api.addSourceResolver({
     owner: "late",
     resolve: async (key) => {
@@ -268,9 +268,7 @@ async function resolverTrial({
       return { ...cloudSource(), owner: "late" };
     },
   });
-  await firstAnswer;
-  for (let tries = 0; tries < 250 && firstShot().status !== null; tries++)
-    await new Promise((resolve) => setTimeout(resolve, 20));
+  await firstDrawn;
   const restoredFirst = {
     waiting: restoredWaiting,
     after: firstShot(),

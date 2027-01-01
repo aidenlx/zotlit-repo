@@ -1,5 +1,6 @@
 import type { LowerEdge, Observable } from "#/core/index.ts";
 
+import { TOUCH_ECHO_MS } from "#/core/shell/input-kind.ts";
 import { cell } from "#test/contributions.ts";
 import { testHost } from "#test/host.ts";
 import {
@@ -7,8 +8,9 @@ import {
   frame,
   installStyles,
   mountFixture,
+  nextEvent,
+  observeFor,
   testEngine,
-  until,
   within,
 } from "#test/reader.ts";
 
@@ -27,6 +29,7 @@ export interface SurroundingsReport {
   readonly input: {
     readonly finger: string | undefined;
     readonly mouseAtOnce: string | undefined;
+    readonly mouseLater: string | undefined;
   };
   readonly rootSaysTouch: {
     readonly desktop: boolean;
@@ -105,21 +108,29 @@ export async function run(): Promise<SurroundingsReport> {
     return root.dataset.zprInput;
   };
   const mouseAtOnce = moveMouse();
-  await until("the mouse", () => moveMouse() === "mouse");
+  await observeFor(
+    TOUCH_ECHO_MS + 50,
+    "a mouse event this soon after a touch is its echo",
+  );
+  const mouseLater = moveMouse();
 
   const landed = (): Landed => ({
     marked: root.querySelector("[data-zpr-highlight]") !== null,
     said: root.querySelector('[data-zpr-part="passage-bar"]') !== null,
   });
   desktop.element.style.display = "none";
-  await until("behind another tab", () => root.clientWidth === 0);
   await frame();
   await frame();
   await within("navigated", desktop.reader.navigate(MOVED_PASSAGE));
   await within("settled", desktop.reader.settled());
   const behindAnotherTab = landed();
+  const atPassage = nextEvent(
+    desktop.reader,
+    "page-change",
+    ({ pageIndex }) => pageIndex === 0,
+  );
   desktop.element.style.display = "";
-  await until("in front", () => landed().said);
+  await within("in front at the passage", atPassage);
   await within("settled in front", desktop.reader.settled());
   const inFront = landed();
 
@@ -135,7 +146,7 @@ export async function run(): Promise<SurroundingsReport> {
     phone: await onPhone("inset: 0 auto 0 0; width: 390px;"),
     onItsSide: await onPhone("inset: auto 0 0; height: 300px;"),
     embed: await seenIn(embed)("inset: 0;"),
-    input: { finger, mouseAtOnce },
+    input: { finger, mouseAtOnce, mouseLater },
     rootSaysTouch: { desktop: hasTouch(desktop), phone: hasTouch(phone) },
     link: { behindAnotherTab, inFront },
   };

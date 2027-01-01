@@ -16,6 +16,7 @@ import {
   nextEvent,
   onRender,
   pause,
+  stateWhere,
   testEngine,
   until,
   within,
@@ -94,18 +95,6 @@ function reloadingSource(
     watch: (onChange) => source.watch!(onChange),
     change: () => source.change(),
   };
-}
-
-function resized(element: HTMLElement): Promise<void> {
-  const width = element.clientWidth;
-  const { promise, resolve } = Promise.withResolvers<void>();
-  const observer = new ResizeObserver(() => {
-    if (element.clientWidth === width) return;
-    observer.disconnect();
-    resolve();
-  });
-  observer.observe(element);
-  return promise;
 }
 
 function pdfPoint(
@@ -342,9 +331,10 @@ async function thumbnailStopped(
   using mounted = mountFixture(engine, { source });
   const { reader } = mounted;
   await within("ready", reader.whenReady());
-  const fitted = resized(reader.container);
-  reader.set({ sidebar: { open: true, panel: "outline" } });
   await within("settled", reader.settled());
+  const wide = reader.state.get().scale;
+  const fitted = stateWhere(reader, ({ scale }) => scale < wide);
+  reader.set({ sidebar: { open: true, panel: "outline" } });
   await within("the fit to the open sidebar", fitted);
   await within("settled after the fit", reader.settled());
   await within(

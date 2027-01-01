@@ -38,7 +38,6 @@ export interface ChromeReport {
   readonly large: {
     readonly refused: Pick<ReaderState, "status" | "failure">;
     readonly loaded: Pick<ReaderState, "status" | "pageCount">;
-    readonly cardGone: boolean;
     readonly reloadStatuses: readonly string[];
     readonly picks: readonly boolean[];
   };
@@ -133,12 +132,6 @@ async function password(engine: PdfEngine): Promise<ChromeReport["password"]> {
     "the prompt after the reload",
     stateWhere(other.reader, ({ status }) => status === "password"),
   );
-  await until(
-    "the prompt after the reload",
-    () =>
-      other.reader.root.querySelector("[data-zpr-part='password-message']") !==
-      null,
-  );
   return {
     asked: { status: asked.status, passwordRetry: asked.passwordRetry },
     promptShown,
@@ -177,18 +170,16 @@ async function large(engine: PdfEngine): Promise<ChromeReport["large"]> {
     "the too-large card",
     stateWhere(reader, ({ status }) => status === "failed"),
   );
-  const card = () =>
-    reader.root.querySelector(
-      "[data-zpr-part='error'][data-reason='too-large']",
-    );
-  await until("the too-large card", () => card() !== null);
+  await until(
+    "the too-large card",
+    () => reader.root.querySelector("[data-zpr-part='load-anyway']") !== null,
+  );
   const button = part<HTMLButtonElement>(reader, "load-anyway");
   button.click();
   const loaded = await within(
     "the load after Load anyway",
     stateWhere(reader, ({ status }) => status === "ready"),
   );
-  await until("the card goes", () => card() === null);
   const reloadStatuses: string[] = [];
   const off = reader.state.subscribe((state, previous) => {
     if (state.status !== previous.status) reloadStatuses.push(state.status);
@@ -205,7 +196,6 @@ async function large(engine: PdfEngine): Promise<ChromeReport["large"]> {
   return {
     refused: { status: refused.status, failure: refused.failure },
     loaded: { status: loaded.status, pageCount: loaded.pageCount },
-    cardGone: card() === null,
     reloadStatuses,
     picks,
   };

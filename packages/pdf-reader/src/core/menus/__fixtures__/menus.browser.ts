@@ -186,10 +186,6 @@ async function chromeMenus(
   const stalePosition = "selection=0,0,0,3";
   await reader.navigate(subpath.replace(/selection=.*/u, stalePosition));
   await within("settled", reader.settled());
-  await until(
-    "a mark",
-    () => reader.root.querySelector("[data-zpr-highlight]") !== null,
-  );
   const relanded = [
     ...new Set(
       Array.from(reader.root.querySelectorAll("[data-zpr-highlight]"), (mark) =>
@@ -432,10 +428,9 @@ async function quoted(engine: PdfEngine): Promise<MenusReport["quoted"]> {
   const link = text.copied["copy-as-quote"] ?? "";
   await reader.navigate(link.slice(link.indexOf("#"), link.indexOf("|")));
   await within("settled", reader.settled());
-  const quotedMark = () =>
-    reader.root.querySelector("[data-zpr-highlight='term']");
-  await until("the quoted words", () => quotedMark() !== null);
-  const box = quotedMark()!.getBoundingClientRect();
+  const box = reader.root
+    .querySelector("[data-zpr-highlight='term']")!
+    .getBoundingClientRect();
   selection.setBaseAndExtent(span.firstChild!, 4, span.firstChild!, 15);
   const chosen = selection.getRangeAt(0).getBoundingClientRect();
   selection.removeAllRanges();
@@ -477,12 +472,6 @@ async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
     { title: "Results", pageIndex: 5, top: 700, items: [] },
   ]);
   await until("the offered outline", () => rows().length === 3);
-  const pagesShown = () =>
-    rows().map((row) => row.lastElementChild!.textContent ?? "");
-  await until("the page numbers", () =>
-    pagesShown().every((page) => page !== ""),
-  );
-  const pages = pagesShown();
   rows()[1]!.querySelector<HTMLElement>("button")!.click();
   await until("page 4", () => reader.state.get().pageIndex === 3);
   await within("settled at the section", reader.settled());
@@ -490,6 +479,7 @@ async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
   const fromTop = topEdge(reader, 3) - 300;
   await openMenu(host, rows()[1]!, center(rows()[1]!));
   const link = await chooseAll(host);
+  const pages = rows().map((row) => row.lastElementChild!.textContent ?? "");
 
   const reloaded = nextEvent(reader, "ready");
   source.change();
