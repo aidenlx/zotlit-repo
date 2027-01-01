@@ -28,6 +28,31 @@ export const UPSTREAM_PACKAGES: Readonly<Record<string, UpstreamPackage>> = {
     entries: [],
     upstreamPathByPackedFile: {},
   },
+  "jsquash-webp": {
+    description: "The lossless WebP encoder for excerpt images on iOS",
+    upstreamByFolder: {
+      jsquash: {
+        repository: "jamsinclair/jSquash",
+        commit: "733991edf75b54f0796f5d0d0f621fe66b8f903f",
+        paths: [
+          "LICENSE",
+          "packages/webp/codec/LICENSE.codec.md",
+          "packages/webp/codec/enc/webp_enc_simd.js",
+          "packages/webp/codec/enc/webp_enc_simd.wasm",
+          "packages/webp/meta.ts",
+        ],
+      },
+    },
+    dataFolders: [],
+    pathByImportPrefix: {},
+    entries: ["encoder"],
+    upstreamPathByPackedFile: {
+      LICENSE: "jsquash/LICENSE",
+      "LICENSE.codec.md": "jsquash/packages/webp/codec/LICENSE.codec.md",
+      "webp_enc_simd.wasm":
+        "jsquash/packages/webp/codec/enc/webp_enc_simd.wasm",
+    },
+  },
   "opencc-data": {
     description:
       "The dictionaries of OpenCC that ZotLit makes its table of Chinese variants from",

@@ -1,0 +1,11 @@
+@zotlit/jsquash-webp bundles the SIMD WebP encoder and its default options
+from jSquash (https://github.com/jamsinclair/jSquash). package.json identifies
+the commit. encoder.js selects lossless encoding. webp_enc_simd.wasm ships
+unchanged.
+
+  jSquash and Squoosh
+    Apache License, Version 2.0: LICENSE
+
+  libwebp
+    Copyright (c) 2010, Google Inc. All rights reserved.
+    BSD 3-Clause License: LICENSE.codec.md
