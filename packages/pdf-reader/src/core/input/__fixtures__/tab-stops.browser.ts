@@ -30,7 +30,6 @@ export interface TabStopsReport {
   readonly pageDown: {
     readonly start: Focus;
     readonly end: Focus;
-    readonly lastPressMoved: boolean;
     readonly tab: Stop;
   };
   readonly zoomedOnLink: readonly string[];
@@ -104,12 +103,15 @@ export async function run({
 
   const links = (pageIndex: number) =>
     reader.pageAt(pageIndex)!.div.querySelectorAll("a[href]").length;
-  const read = async (pageIndex: number, count: number) => {
-    await reader.navigate({ pageIndex });
+  const drawn = async (pageIndex: number, count: number) => {
     await within("drawn", reader.whenRendered(pageIndex));
     await within("settled", reader.settled());
     await until("the links of the page", () => links(pageIndex) === count);
     await observeFor(200, "pdf.js updates again 100 ms after a scroll");
+  };
+  const read = async (pageIndex: number, count: number) => {
+    await reader.navigate({ pageIndex });
+    await drawn(pageIndex, count);
     reader.focus();
   };
   const press = async (times: number, back = false): Promise<Stop[]> => {
@@ -129,6 +131,15 @@ export async function run({
   };
 
   const scroller = part(reader, "scroller");
+  const scrollEnd = (): Promise<void> => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    scroller.addEventListener(
+      "scrollend",
+      () => requestAnimationFrame(() => resolve()),
+      { once: true },
+    );
+    return promise;
+  };
   const focus = (): Focus => ({
     at: stopOf(reader),
     pageIndex: placeOf(reader).pageIndex,
@@ -141,19 +152,13 @@ export async function run({
   await read(0, 1);
   await press(1);
   const start = focus();
-  let before = 0;
   while (placeOf(reader).pageIndex < READ) {
-    before = scroller.scrollTop;
+    const ended = scrollEnd();
     await pressKey("PageDown");
-    await observeFor(250, "the scroll of a Page Down");
-    if (scroller.scrollTop === before) break;
+    await within("the scroll of a Page Down", ended);
   }
-  const pageDown = {
-    start,
-    end: focus(),
-    lastPressMoved: scroller.scrollTop > before,
-    tab: (await press(1))[0]!,
-  };
+  await drawn(READ, 2);
+  const pageDown = { start, end: focus(), tab: (await press(1))[0]! };
 
   await read(0, 1);
   await press(1);
