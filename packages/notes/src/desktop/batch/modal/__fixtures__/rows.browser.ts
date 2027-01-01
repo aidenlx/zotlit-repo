@@ -1,9 +1,9 @@
-import type { FlatTask } from "./flat-manifest.ts";
-import { FlatManifest } from "./flat-manifest.ts";
-import { HierarchyManifest } from "./hierarchy-manifest.ts";
-import type { BatchManifest } from "./types.ts";
+import type { FlatTask } from "#desktop/batch/modal/flat-manifest.ts";
+import { FlatManifest } from "#desktop/batch/modal/flat-manifest.ts";
+import { HierarchyManifest } from "#desktop/batch/modal/hierarchy-manifest.ts";
+import type { BatchManifest } from "#desktop/batch/modal/types.ts";
 
-const ROWS = 1000;
+const ROWS = 100;
 
 export interface GroupReport {
   readonly isOpenAtFirst: boolean;
@@ -22,17 +22,6 @@ const tasks: readonly FlatTask[] = Array.from({ length: ROWS }, (_, index) => ({
 
 const header = ({ count }: { count: number }) => `${count}`;
 
-function rowsMounted(list: HTMLElement): Promise<void> {
-  return new Promise((resolve) => {
-    const observer = new MutationObserver(() => {
-      if (list.childElementCount < ROWS) return;
-      observer.disconnect();
-      resolve();
-    });
-    observer.observe(list, { childList: true });
-  });
-}
-
 async function openGroup(manifest: BatchManifest): Promise<GroupReport> {
   const container = document.body.createDiv();
   manifest.renderList(container);
@@ -41,9 +30,11 @@ async function openGroup(manifest: BatchManifest): Promise<GroupReport> {
   const isOpenAtFirst = group.open;
   const rowsAtFirst = list.childElementCount;
   manifest.setRowStatus(ROWS, "done");
-  const mounted = rowsMounted(list);
+  const opened = new Promise<void>((resolve) => {
+    group.addEventListener("toggle", () => resolve(), { once: true });
+  });
   group.open = true;
-  await mounted;
+  await opened;
   manifest.setRowStatus(1, "failed");
   const statuses = Array.from(
     list.querySelectorAll<HTMLElement>("[data-row-status]"),

@@ -3,10 +3,13 @@ import { join, resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { buildConstants } from "@zotlit/config/vitest";
-import { runInElectron, testElectron } from "@zotlit/electron-renderer";
+import { runInElectron } from "@zotlit/electron-renderer";
 import { getPackageRoot } from "@zotlit/scripts/package-roots";
 
-import type { NoteInput, NoteReport } from "./note-document.browser-test.ts";
+import type {
+  NoteInput,
+  NoteReport,
+} from "./__fixtures__/note-document.browser.ts";
 
 const ITEMS = "http://zotero.org/users/local/XmplLib8/items";
 const GROUP_ITEMS = "http://zotero.org/groups/9/items";
@@ -127,12 +130,15 @@ const INPUTS = {
   },
 } satisfies Record<string, NoteInput>;
 
-describe.skipIf(!testElectron)("the HTML document of a Zotero note", () => {
+describe("the HTML document of a Zotero note", () => {
   let notes: Record<keyof typeof INPUTS, NoteReport>;
 
   beforeAll(async () => {
     notes = (await runInElectron({
-      entry: resolve(import.meta.dirname, "note-document.browser-test.ts"),
+      entry: resolve(
+        import.meta.dirname,
+        "__fixtures__/note-document.browser.ts",
+      ),
       name: "noteDocumentTrial",
       marker: "NOTE_DOCUMENT_RESULT",
       define: { ...buildConstants, __NOTE_INPUTS__: JSON.stringify(INPUTS) },
@@ -225,7 +231,7 @@ describe.skipIf(!testElectron)("the HTML document of a Zotero note", () => {
 
   it("converts the images, citations and formulas of a real note", () => {
     const { markdown } = notes.exampleFile;
-    expect(markdown).toContain("![[XMPLATC5-img.png]]");
+    expect(markdown).toContain("![[XMPLATC5]]");
     expect(markdown).not.toContain("<img");
     expect(markdown).toContain("[@Kang2013; @Hensher2011]");
     expect(markdown).not.toContain("data-citation");
@@ -240,9 +246,9 @@ describe.skipIf(!testElectron)("the HTML document of a Zotero note", () => {
     expect(markdown).toContain("annotation=XMPLANNA&page=62)");
     expect(markdown).toContain('<u class="zotlit-ul" data-color="yellow"');
     expect(markdown).toContain("annotation=XMPLANNC&page=62)");
-    expect(markdown).toContain("![[XMPLATC2-img.png]]");
+    expect(markdown).toContain("![[XMPLATC2]]");
     expect(markdown).not.toContain("<img");
-    expect(markdown).toContain("[@Hensher2011, p. 62]");
+    expect(markdown).toContain("[@Hensher2011, 62]");
     expect(markdown).not.toContain("data-citation");
   });
 

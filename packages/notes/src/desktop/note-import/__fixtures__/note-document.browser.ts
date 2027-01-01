@@ -2,12 +2,12 @@ import TurndownService from "turndown";
 
 import type { Attachment } from "@zotlit/db";
 
-import type { NoteReferences } from "./note-parser.ts";
+import type { NoteReferences } from "#desktop/note-import/note-parser.ts";
 import {
   noteAnnotationKeys,
   noteReferences,
   parseNote,
-} from "./note-parser.ts";
+} from "#desktop/note-import/note-parser.ts";
 
 import { parseNoteSchema } from "#core/note-import/note-marks.ts";
 
@@ -56,22 +56,11 @@ function report({
     renderCite: (items) =>
       `[${items
         .map(({ citationKey, locator }) =>
-          locator ? `@${citationKey}, p. ${locator}` : `@${citationKey}`,
+          locator ? `@${citationKey}, ${locator}` : `@${citationKey}`,
         )
         .join("; ")}]`,
-    pathContext: { dataDir: "/data", baseAttachmentPath: null },
-    attachmentImport: {
-      decide: (path, origin) => ({
-        approved: false,
-        path,
-        origin,
-        reason: "no-trusted-root",
-      }),
-      resolveLink:
-        ({ vaultName }) =>
-        () =>
-          `[[${vaultName}]]`,
-    },
+    embeddedImage: ({key}) => `[[${key}]]`,
+    unknownImage: () => {},
     renderAnnotationParagraph:
       calloutByAnnotationKey &&
       ((keys) => {

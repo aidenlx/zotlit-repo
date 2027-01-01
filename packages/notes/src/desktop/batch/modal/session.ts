@@ -45,7 +45,9 @@ export class BatchSession {
     return !this.#isChoosing && !this.#isDismissed;
   }
 
-  classify(progress: Omit<BatchClassifyControls, "signal">): Promise<BatchManifest> {
+  classify(
+    progress: Omit<BatchClassifyControls, "signal">,
+  ): Promise<BatchManifest> {
     return this.#options.onClassify({
       ...progress,
       signal: this.#classifyAbort.signal,

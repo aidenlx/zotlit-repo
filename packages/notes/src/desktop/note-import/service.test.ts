@@ -770,8 +770,11 @@ describe("NoteImporter", () => {
         const { app, create } = makeApp();
         const attachmentImport = yield* makeBlockingAttachmentImport();
         const service = yield* makeService(app, { attachmentImport });
-        const images =
-          childNote(image("MGNE2345"), image("GNNE2345"), image("MGTW2345"));
+        const images = childNote(
+          image("MGNE2345"),
+          image("GNNE2345"),
+          image("MGTW2345"),
+        );
 
         const error = yield* Effect.flip(
           service.importNote(makeNote({ note: images }), {

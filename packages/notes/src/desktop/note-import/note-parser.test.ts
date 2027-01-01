@@ -8,7 +8,6 @@ import {
 } from "@zotlit/db";
 import type { Attachment, Item } from "@zotlit/db";
 import { makeItem } from "@zotlit/db/item-fixture";
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { TemplateEngine } from "@zotlit/templates";
 import defaultCitation from "@zotlit/templates/defaults/citation.liquid?raw";
 import { TemplateFacade } from "@zotlit/templates/facade";
@@ -78,10 +77,6 @@ const deps: NoteDeps = {
   embeddedImage,
   unknownImage,
 };
-
-function storageAttachment(key: string, filename = "img.png") {
-  return { key, path: `storage:${filename}`, linkMode: 4 };
-}
 
 beforeEach(() => {
   vi.resetAllMocks();

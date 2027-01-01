@@ -82,7 +82,10 @@ export class ProfileImportSession {
       return;
     }
     this.#state = { kind: "checking" };
-    this.missingStyle = missingImportStyle(plan.profile.bindings["citation.references-style"], styles);
+    this.missingStyle = missingImportStyle(
+      plan.profile.bindings["citation.references-style"],
+      styles,
+    );
     if (this.missingStyle) this.#options.citationStyle = null;
   }
 

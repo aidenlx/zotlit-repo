@@ -1,13 +1,26 @@
 import { describe, expect, it } from "vitest";
 
 import type { Attachment, NoteSource } from "@zotlit/db";
-import { buildNoteContextFromSource, USER_LIBRARY_ID } from "@zotlit/db";
+import {
+  buildNoteContextFromSource,
+  citekeysToCiteTemplateData,
+  USER_LIBRARY_ID,
+} from "@zotlit/db";
+import { makeItem } from "@zotlit/db/item-fixture";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { inlineCitation } from "@zotlit/templates";
+import defaultCitation from "@zotlit/templates/defaults/citation.liquid?raw";
 import { TemplateFacade } from "@zotlit/templates/facade";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 
-import { buildAnnotationResolvers } from "./annotation-render.ts";
+import {
+  buildAnnotationResolvers,
+  renderAnnotationSources,
+} from "./annotation-render.ts";
 import type { PrintedZoteroFiles } from "./zotero-files.ts";
 import { printedZoteroFiles } from "./zotero-files.ts";
 
+import { annotationSources } from "#__fixtures__/note-import/annotation-sources.ts";
 import { DEFAULT_TEMPLATES } from "#core/template/defaults.ts";
 
 function makeAttachment(overrides: Partial<Attachment> = {}): Attachment {
@@ -168,20 +181,6 @@ describe("the built-in note template", () => {
     expect(phone.refused()).toBeUndefined();
   });
 });
-
-
-
-import { citekeysToCiteTemplateData } from "@zotlit/db";
-import { makeItem } from "@zotlit/db/item-fixture";
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { inlineCitation } from "@zotlit/templates";
-import defaultCitation from "@zotlit/templates/defaults/citation.liquid?raw";
-
-import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
-
-import { renderAnnotationSources } from "./annotation-render.ts";
-
-import { annotationSources } from "#__fixtures__/note-import/annotation-sources.ts";
 
 type RenderDeps = Parameters<typeof renderAnnotationSources>[1];
 

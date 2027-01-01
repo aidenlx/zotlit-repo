@@ -2,6 +2,7 @@ import { chmod, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import {
   PROTOCOL_VERSION,
   PROTOCOL_VERSION_HEADER,
@@ -948,6 +949,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   });
 
   it("shares a Profile, imports the shared copy from the Profile picker, and replaces it with a later one", async () => {
+    if (!run.booksNotePath) {
+      const created = await createFixtureNote(
+        run.vaultId,
+        booksProfileTargetItem.itemID,
+        booksProfile.id as ProfileId,
+      );
+      if (created.outcome !== "created")
+        throw new Error("The Books Profile note was not created");
+      run.booksNotePath = created.path;
+    }
     const shared = { id: "Sh4Rd2QpX9Mn", label: "Shared books" };
     const importedPath = "templates/zotlit-profile.shared-books.md";
     const imported = () =>

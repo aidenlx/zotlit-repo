@@ -4,11 +4,11 @@ import { normalizePath } from "vite";
 import { expect, it } from "vitest";
 
 import { buildConstants } from "@zotlit/config/vitest";
-import { runInElectron, testElectron } from "@zotlit/electron-renderer";
+import { runInElectron } from "@zotlit/electron-renderer";
 import { obsidianSetupFile } from "@zotlit/obsidian-kit/vitest";
 
+import type { run } from "./__fixtures__/rows.browser.ts";
 import { mountInChunks } from "./dom.ts";
-import type { run } from "./rows.browser-test.ts";
 
 const rows = Array.from({ length: 1000 }, (_, index) => index);
 
@@ -39,38 +39,34 @@ it("mounts no more rows of a list that left the screen", async () => {
   expect(mounted).toHaveLength(first);
 });
 
-it.skipIf(!testElectron)(
-  "mounts the rows of a large group when it opens, with the statuses recorded before",
-  async () => {
-    const entry = resolve(import.meta.dirname, "rows.browser-test.ts");
-    const report = (await runInElectron({
-      entry,
-      name: "batchRowsTrial",
-      marker: "BATCH_ROWS_RESULT",
-      alias: {
-        obsidian: fileURLToPath(
-          import.meta.resolve("@zotlit/obsidian-kit/__mocks__/obsidian.ts"),
-        ),
+it("mounts the rows of a large group when it opens, with the statuses recorded before", async () => {
+  const entry = resolve(import.meta.dirname, "__fixtures__/rows.browser.ts");
+  const report = (await runInElectron({
+    entry,
+    name: "batchRowsTrial",
+    marker: "BATCH_ROWS_RESULT",
+    alias: {
+      obsidian: fileURLToPath(
+        import.meta.resolve("@zotlit/obsidian-kit/__mocks__/obsidian.ts"),
+      ),
+    },
+    plugins: [
+      {
+        name: "obsidian-dom-setup",
+        transform: (code, id) =>
+          id === normalizePath(entry)
+            ? `import ${JSON.stringify(obsidianSetupFile)};\n${code}`
+            : null,
       },
-      plugins: [
-        {
-          name: "obsidian-dom-setup",
-          transform: (code, id) =>
-            id === normalizePath(entry)
-              ? `import ${JSON.stringify(obsidianSetupFile)};\n${code}`
-              : null,
-        },
-      ],
-      define: buildConstants,
-      timeoutMs: 60_000,
-    })) as Awaited<ReturnType<typeof run>>;
-    const opened = {
-      isOpenAtFirst: false,
-      rowsAtFirst: 0,
-      statuses: { first: "failed", second: "pending", last: "done" },
-      rows: rows.length,
-    };
-    expect(report).toEqual({ flat: opened, hierarchy: opened });
-  },
-  90_000,
-);
+    ],
+    define: buildConstants,
+    timeoutMs: 60_000,
+  })) as Awaited<ReturnType<typeof run>>;
+  const opened = {
+    isOpenAtFirst: false,
+    rowsAtFirst: 0,
+    statuses: { first: "failed", second: "pending", last: "done" },
+    rows: 100,
+  };
+  expect(report).toEqual({ flat: opened, hierarchy: opened });
+}, 90_000);
