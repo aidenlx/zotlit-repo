@@ -241,6 +241,7 @@ async function pinch(engine: PdfEngine): Promise<ViewerReport["pinch"]> {
     );
     target.dispatchEvent(
       new TouchEvent(type, {
+        bubbles: true,
         touches,
         changedTouches: touches,
         cancelable: true,
@@ -249,7 +250,12 @@ async function pinch(engine: PdfEngine): Promise<ViewerReport["pinch"]> {
   };
   const start = reader.state.get().scale;
   target.dispatchEvent(
-    new WheelEvent("wheel", { cancelable: true, ctrlKey: true, deltaY: -60 }),
+    new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      deltaY: -60,
+    }),
   );
   const wheel = reader.state.get().scale;
   touch("touchstart", 250, 350);
