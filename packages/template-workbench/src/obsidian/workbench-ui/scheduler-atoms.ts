@@ -37,6 +37,7 @@ export interface RenderSchedulerInput {
   readonly mode: PreviewMode;
   readonly live: boolean;
   readonly snapshot: ItemSnapshot | null;
+  readonly literatureNotePath?: string;
   readonly annotation?: AnnotationExample | null;
   readonly citation?: CitationPreviewSelection | null;
   readonly partial?: PartialPreviewSelection | null;
@@ -184,6 +185,7 @@ const RENDER_FIELDS = [
   "document",
   "mode",
   "snapshot",
+  "literatureNotePath",
   "annotation",
   "citation",
   "partial",

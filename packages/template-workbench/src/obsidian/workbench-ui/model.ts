@@ -122,6 +122,7 @@ export interface WorkbenchChoices {
 
 export interface WorkbenchItemData {
   readonly snapshot: ItemSnapshot | null;
+  readonly literatureNotePath?: string;
   readonly document?: string | undefined;
   readonly hold?: boolean | "invalid" | undefined;
 }

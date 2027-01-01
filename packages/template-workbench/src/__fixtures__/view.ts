@@ -25,6 +25,7 @@ import type { ItemLookupHandle } from "@zotlit/plugin-services/obsidian/item-loo
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import type { SearchOptions } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
+import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type {
   WorkbenchHost,
@@ -173,6 +174,7 @@ export function makeWorkbenchHost<Unread = never>(
     metadata?: Stream.Stream<MetadataEvent>;
     unread?: Layer.Layer<Unread>;
     workspace?: Partial<Workspace["Service"]>;
+    noteIndex?: Partial<NoteIndex["Service"]>;
   } = {},
 ) {
   const deps = stubService<WorkbenchHostDeps>("WorkbenchHostDeps", {
@@ -357,6 +359,10 @@ export function makeWorkbenchHost<Unread = never>(
           >("ZoteroPrefSnapshot", { dataDir: deps.zoteroPref.dataDir }),
         ),
       }),
+    ),
+    Context.add(
+      NoteIndex,
+      stubService<NoteIndex["Service"]>("NoteIndex", options.noteIndex ?? {}),
     ),
     Context.add(
       ItemMatchQuery,

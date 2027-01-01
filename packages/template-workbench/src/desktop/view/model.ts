@@ -34,6 +34,7 @@ import type {
 } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { noteSourceAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 import {
   zoteroRevisionAtom,
   zoteroStateAtom,
@@ -199,9 +200,14 @@ export function makeTemplateWorkbenchModel() {
     const named = AsyncResult.isSuccess(result) ? result.value?.title : null;
     return named ?? get(item)?.title ?? null;
   });
+  const literatureNotePath = Atom.make((get) => {
+    const id = get(itemId);
+    return id && !id.startsWith("sample:") ? get(noteSourceAtom(id)) : "";
+  });
   const itemData = ({ document: atoms }: WorkbenchItemDataInput) =>
     Atom.make((get): WorkbenchItemData => ({
       snapshot: get(read).snapshot,
+      literatureNotePath: get(literatureNotePath),
       document: get(document).path ?? undefined,
       hold: !get(atoms.parsed) && "invalid",
     }));

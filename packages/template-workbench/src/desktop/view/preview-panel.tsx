@@ -19,6 +19,7 @@ import {
   isPartialContext,
 } from "#core/render/index.ts";
 import { PreviewMarkdown } from "#desktop/view/preview/markdown.tsx";
+import { previewedMode } from "#desktop/view/preview/presentation.ts";
 import {
   citationVariantLabel,
   partialContextLabel,
@@ -26,6 +27,7 @@ import {
   previewFilename,
   ResultBody,
   setPreview,
+  shownRender,
 } from "#obsidian/workbench-ui/index.tsx";
 import {
   paneCover,
@@ -160,20 +162,6 @@ export function PreviewPanel({
         : mode === "annotation"
           ? m.workbench_annotation_example()
           : m.workbench_result_heading();
-  const caption = [
-    ...(mode === "partial" ? [partialContextLabel(partialContext)] : []),
-    ...(citationSet ? [citationVariantLabel(variant)] : []),
-    ...(mode === "note"
-      ? [
-          preview.showManaged
-            ? m.workbench_result_managed_toggle()
-            : preview.mode === "update"
-              ? m.workbench_preview_existing_note()
-              : m.workbench_preview_new_note(),
-        ]
-      : []),
-    ...(!preview.live ? [m.workbench_preview_on_demand()] : []),
-  ].join(m.workbench_selection_separator());
   const reading = {
     result,
     annotationResult: result,
@@ -182,6 +170,20 @@ export function PreviewPanel({
     staleReason,
     showManaged: preview.showManaged,
   };
+  const caption = [
+    ...(mode === "partial" ? [partialContextLabel(partialContext)] : []),
+    ...(citationSet ? [citationVariantLabel(variant)] : []),
+    ...(mode === "note"
+      ? [
+          preview.showManaged
+            ? m.workbench_result_managed_toggle()
+            : previewedMode(preview.mode, shownRender(reading)) === "update"
+              ? m.workbench_preview_existing_note()
+              : m.workbench_preview_new_note(),
+        ]
+      : []),
+    ...(!preview.live ? [m.workbench_preview_on_demand()] : []),
+  ].join(m.workbench_selection_separator());
   const filename = previewFilename(reading);
   return (
     <div
