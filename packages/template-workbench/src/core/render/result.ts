@@ -164,7 +164,9 @@ export function blockingDiagnostics({
 }: TemplateRenderResult): readonly RenderDiagnostic[] {
   return diagnostics.filter(
     ({ part }) =>
-      creationBody === null || part === undefined || part === "render",
+      part === undefined ||
+      part === "render" ||
+      (creationBody === null && part === "annotation"),
   );
 }
 

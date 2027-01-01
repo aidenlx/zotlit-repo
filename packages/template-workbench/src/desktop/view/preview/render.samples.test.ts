@@ -83,13 +83,19 @@ describe("a Profile over the Sample Items", () => {
     },
   );
 
-  it("blocks the examples of a note that a fault of the annotation section stopped", async () => {
+  it("blocks the examples of a failed note by the fault of its annotation section, not by that of its name", async () => {
     const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
       "{{ zt.imgLink | embed }}{{ zt.text }}",
       '{% render "absent" %}',
+    ).replace(
+      "{{ zt.citationKey",
+      '{{ "bad" | pandoc_cite }}{{ zt.citationKey',
     );
     const result = await render(source, SAMPLE_ITEMS[1]!);
-    expect(result.properties).toEqual([]);
+    expect(result.diagnostics.map(({ code }) => code)).toEqual([
+      "render-error",
+      "missing-partial",
+    ]);
     expect(blockingDiagnostics(result)).toMatchObject([
       { code: "missing-partial" },
     ]);
