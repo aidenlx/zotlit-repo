@@ -19,6 +19,8 @@ import { fixturePdf } from "#test/fixtures.ts";
 import { testHost } from "#test/host.ts";
 import { TEST_PDFJS_DATA } from "#test/pdfjs-data.ts";
 
+export type { PressTab } from "@zotlit/electron-renderer";
+
 const readerCss = Object.values(
   import.meta.glob<string>("../src/generated/styles.css", {
     eager: true,
