@@ -14,15 +14,17 @@ import { MemoryWorkspace } from "#__fixtures__/obsidian-workspace.ts";
 import { parseFrontMatter } from "#live-text.ts";
 import type { MetadataCacheSource } from "#obsidian-metadata-cache.ts";
 import { heldInAnyCase } from "#__fixtures__/obsidian-vault.ts";
-import type { VaultSource } from "#obsidian-vault.ts";
+import type { LinkFormat, VaultSource } from "#obsidian-vault.ts";
 
 type VaultEvent = "create" | "modify" | "rename" | "delete";
 type VaultCallback = (...args: unknown[]) => void;
 
 export class MockVault implements VaultSource {
   getConfig(key: "attachmentFolderPath"): string;
+  getConfig(key: "newLinkFormat"): LinkFormat;
   getConfig(key: string): boolean;
   getConfig(key: string): string | boolean {
+    if (key === "newLinkFormat") return "absolute";
     return key === "attachmentFolderPath" ? "/" : false;
   }
   readonly root = makeFolder("", null, this);

@@ -239,12 +239,13 @@ describe("AttachmentImport", () => {
   );
 
   it.effect(
-    "imports a storage file, an annotation cache image, and a base-directory linked file",
+    "imports a storage file, an annotation cache image, and a base-directory linked file, and links by the name alone",
     () =>
       Effect.gen(function* () {
-        const { service } = yield* makeService({
+        const { service, vault } = yield* makeService({
           baseAttachmentPath: baseDir,
         });
+        vault.newLinkFormat = "shortest";
         const batch = yield* service.prepare("Notes/A.md");
         const stored = yield* makeFile(storageDir, "IMG12345/image.png");
         const cached = yield* makeFile(cacheDir, "library/ANNOT.png");
@@ -255,7 +256,7 @@ describe("AttachmentImport", () => {
             source: batch.decide(stored, "storage"),
             vaultName: "IMG-image.png",
           })(),
-        ).toBe("[[Attachments/IMG-image.png]]");
+        ).toBe("[[IMG-image.png]]");
         batch.resolveLink({
           source: batch.decide(cached, "annotation-cache"),
           vaultName: "ANNOT.png",
