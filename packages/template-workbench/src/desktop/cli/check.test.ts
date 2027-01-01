@@ -1515,6 +1515,49 @@ My conclusion.
       }),
   );
 
+  it.effect.each(["update", "create"] as const)(
+    "reports what the real %s does when only the file name cannot render",
+    (mode) =>
+      Effect.gen(function* () {
+        templateData.mockImplementation(readTemplateData);
+        noteContext.mockImplementation(readNoteContext);
+        const real = yield* Effect.acquireDisposable(
+          Effect.promise(() => twoAnnotations()),
+        );
+        const source = reversingSource().replace(
+          "<%= zt.title %>",
+          '<% throw new Error("Cannot render file name") %>',
+        );
+        const f = yield* scopedFixture(source, {}, real.client);
+        yield* f.template.setJavascriptTemplatesEnabled(true);
+        const result = yield* f.check({
+          key: "MAIN2345",
+          output: "all",
+          ...(mode === "update"
+            ? { mode, existing: STAMPED_NOTE }
+            : { profile: "Paper" }),
+        });
+        expect(result).toMatchObject({
+          ok: false,
+          checks: { filename: { status: "failed" } },
+        });
+        if (mode === "create") {
+          yield* Effect.promise(() =>
+            expect(realCreate(real, source)).rejects.toThrow(
+              "Cannot render file name",
+            ),
+          );
+          return;
+        }
+        const content = yield* Effect.promise(() =>
+          realUpdate(real, source, STAMPED_NOTE),
+        );
+        expect(content).not.toBe(STAMPED_NOTE);
+        expect(result.outputs.body).toBe(splitNote(content).body);
+        expect(result).toMatchObject({ operation: { outcome: "previewed" } });
+      }),
+  );
+
   it.effect.each(PARTS_THAT_AN_UPDATE_SKIPS)(
     "passes the note that an update writes when $part cannot render and the note $note",
     ({ existing: stamped, source }) =>

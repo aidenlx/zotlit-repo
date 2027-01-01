@@ -965,6 +965,9 @@ name> zotlit:template-check profile=Books mode=update output=all key=<key>`.
    `BBBB2222`.
 2. Move the line under `{% managed %}`. Run the command with `AAAAAAAA`, then
    with `BBBB2222`.
+3. Remove the line from the body. In the Books Profile, replace the `filename`
+   line with `filename: '{{ "x" | pandoc_cite }}'`. Save the Profile and run
+   the command with `BBBB2222` again.
 
 The steps change `templates/zotlit-profile.books.md`. Run `pnpm fixture`
 afterwards to get the Books Profile back.
@@ -977,6 +980,9 @@ Expected:
   `null` and `outputs.body` is the text of the note. The answer for `BBBB2222`
   has `"ok": false`. `checks.body` and `checks.managed` hold the problem, and
   there is no `outputs.body`.
+- In step 3, the answer has `"ok": false` and `checks.filename.status` is
+  `failed`. An update keeps the existing file name, so `operation.outcome` is
+  `previewed` and `outputs.body` shows the note with the new managed block.
 
 ## A problem reaches the editor
 

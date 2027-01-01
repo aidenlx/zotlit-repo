@@ -159,8 +159,8 @@ export const CHECK_GUIDE = `TEMPLATE CHECK
   previews a proposed change. Baseline path, revision, stamp, and selected Profile
   identify the inputs. Body and frontmatter outputs show the final update fold.
   Static bodies remain unchanged. Failed fields or invalid blocks refuse the operation.
-  When only annotations fail, ok is false, but operation.outcome of an update is previewed,
-  because an update writes the note without the text of an annotation on its own.
+  An update uses neither the file name template nor the standalone annotation text.
+  If only those checks fail, together or separately, ok is false and operation.outcome is previewed.
   No check writes notes, changes Profiles, or imports attachments.
   Omit key for structural validation; rendering is explicitly not checked.
   Every response includes every component status. output changes disclosure only.
@@ -454,7 +454,8 @@ function writesUpdate(answer: {
   const { ok, diagnostic, checks } = answer;
   if (ok || diagnostic || !checks) return ok === true;
   return Object.entries(checks).every(
-    ([name, { status }]) => name === "annotations" || status === "passed",
+    ([name, { status }]) =>
+      name === "annotations" || name === "filename" || status === "passed",
   );
 }
 
