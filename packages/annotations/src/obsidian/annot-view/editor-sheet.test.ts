@@ -1,17 +1,45 @@
 import { history, undo } from "@codemirror/commands";
 import { EditorState } from "@codemirror/state";
+import { resolve } from "node:path";
+import type { Plugin } from "vite";
 import { expect, it } from "vitest";
 
-import { savesOnLeave } from "./editor-sheet.ts";
+import { runInElectron } from "@zotlit/electron-renderer";
+import { obsidianSetup, obsidianStandIn } from "@zotlit/pdf-reader/test/vite";
+
+import type { SavesOnLeave } from "./__fixtures__/editor-sheet.browser.ts";
 import { externalTextChange } from "./field-editor.ts";
 
 import { stateEditor } from "#__fixtures__/annot-view/editor.ts";
 
-it("saves on leaving only while the save is automatic and the editor writes", () => {
-  expect(savesOnLeave({ manual: true, readOnly: false })).toBe(false);
-  expect(savesOnLeave({ manual: false, readOnly: true })).toBe(false);
-  expect(savesOnLeave({ manual: false })).toBe(true);
-});
+/** `tokenClassNodeProp` stands only in the `@codemirror/language` that Obsidian ships. */
+const withoutObsidianExports: Plugin = {
+  name: "without-obsidian-exports",
+  config: () => ({
+    build: { rolldownOptions: { shimMissingExports: true } },
+  }),
+};
+
+it("saves on leaving only while the save is automatic and the editor writes", async () => {
+  const entry = resolve(
+    import.meta.dirname,
+    "__fixtures__/editor-sheet.browser.ts",
+  );
+  const report = await runInElectron({
+    entry,
+    name: "editorSheetTrial",
+    marker: "EDITOR_SHEET_RESULT",
+    plugins: [obsidianSetup(entry), withoutObsidianExports],
+    alias: obsidianStandIn,
+    focused: true,
+  });
+
+  expect(report).toEqual({
+    failed: 0,
+    readOnly: 0,
+    automatic: 1,
+  } satisfies SavesOnLeave);
+}, 60_000);
 
 it("keeps the place of the selection when the text changes from outside, up to its new end", () => {
   const editor = stateEditor({

@@ -559,17 +559,18 @@ it("reads the page labels of a view in a window without idle callbacks", async (
 it("reads the text structure again and lends the new document once the view reopened its document", async () => {
   const painted = paintedPage();
   const { app } = workspace([{ view: painted.view }]);
-  await using service = await PdfAnnotationEditor({
+  const deps = {
     app,
     attachments: attachmentReads(RESOLVED),
     annotations: annotationReads(),
     capabilityGestures: capabilityGestures(),
     ...(await standingDeps()),
-  });
+  };
+  await using service = await PdfAnnotationEditor({ ...deps, os: "darwin" });
   await service.bindings[0]!.refreshed;
   await painted.dragAcrossGlyph();
   const lent = () =>
-    service.borrowDocument("/vault/attachments/rougier-2014.pdf")?.document;
+    service.borrowDocument("/vault/Attachments/Rougier-2014.pdf")?.document;
   expect(lent()).toBe(painted.reader.document!.proxy);
   const readsOfOld = painted.page.pdfPage.getTextContent.mock.calls.length;
 
@@ -582,6 +583,14 @@ it("reads the text structure again and lends the new document once the view reop
   expect(reopened.pdfPage.getTextContent).toHaveBeenCalledOnce();
   expect(painted.page.pdfPage.getTextContent).toHaveBeenCalledTimes(readsOfOld);
   expect(lent()).toBe(replacement.document.proxy);
+
+  await using exact = await PdfAnnotationEditor({ ...deps, os: "linux" });
+  expect(
+    exact.borrowDocument("/vault/attachments/rougier-2014.pdf")?.document,
+  ).toBe(painted.reader.document!.proxy);
+  expect(
+    exact.borrowDocument("/vault/Attachments/Rougier-2014.pdf"),
+  ).toBeNull();
   painted.cleanup();
 });
 

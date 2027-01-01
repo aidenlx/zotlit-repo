@@ -125,12 +125,6 @@ export type EditorSheetStatus = ReturnType<typeof fieldEditorControls> & {
   readOnly?: boolean;
 };
 
-export const savesOnLeave = ({
-  manual,
-  readOnly = false,
-}: Pick<EditorSheetStatus, "manual" | "readOnly">): boolean =>
-  !manual && !readOnly;
-
 export interface EditorSheetProps {
   app: App;
   surface: EditorSurface;
@@ -219,7 +213,7 @@ export function renderEditorSheet(
     onSubmit,
     onBlur: (next) => {
       if (disposed || within.contains(next)) return;
-      if (savesOnLeave(current)) onLeave?.(next);
+      if (!current.manual && !current.readOnly) onLeave?.(next);
     },
   });
   const update = (next: EditorSheetStatus): void => {

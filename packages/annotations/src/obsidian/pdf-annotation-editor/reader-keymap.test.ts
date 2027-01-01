@@ -18,9 +18,11 @@ const UNDO = {
 const REDO = { ...UNDO, key: "y" };
 const ON_PAGES = { inText: false, isMacOS: false };
 
-it("steps once for a held key, and keeps each repeat from what is behind it", () => {
-  expect(historyStepOf(UNDO, ON_PAGES)).toBe("undo");
-  expect(historyStepOf({ ...UNDO, repeat: true }, ON_PAGES)).toBe("held");
+it("holds each repeat of the undo key of macOS", () => {
+  const repeated = { ...UNDO, ctrlKey: false, metaKey: true, repeat: true };
+  expect(historyStepOf(repeated, { inText: false, isMacOS: true })).toBe(
+    "held",
+  );
 });
 
 it("leaves the history keys to the text that holds the focus", () => {

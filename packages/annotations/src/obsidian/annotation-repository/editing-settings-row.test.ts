@@ -1,10 +1,14 @@
 import { expect, it } from "@effect/vitest";
 import { Context, Deferred, Effect, Queue, Stream } from "effect";
+import { resolve } from "node:path";
 
+import { runInElectron } from "@zotlit/electron-renderer";
+import { obsidianSetup, obsidianStandIn } from "@zotlit/pdf-reader/test/vite";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
+import type { EditingRowPresses } from "./__fixtures__/editing-settings-row.browser.ts";
 import type { EditingRowView } from "./editing-settings-row.ts";
 import { followEditing } from "./editing-settings-row.ts";
 import { CapabilityNotices } from "./notices.ts";
@@ -139,3 +143,23 @@ it.effect("keeps the check running when it is pressed again", () =>
     expect(size).toBe(0);
   }),
 );
+
+it("starts the work of each button of the row", async () => {
+  const entry = resolve(
+    import.meta.dirname,
+    "__fixtures__/editing-settings-row.browser.ts",
+  );
+  const report = await runInElectron({
+    entry,
+    name: "editingRowTrial",
+    marker: "EDITING_ROW_RESULT",
+    plugins: [obsidianSetup(entry)],
+    alias: obsidianStandIn,
+  });
+
+  expect(report).toEqual({
+    check: ["check"],
+    enable: ["enable"],
+    forget: ["forget"],
+  } satisfies EditingRowPresses);
+}, 60_000);

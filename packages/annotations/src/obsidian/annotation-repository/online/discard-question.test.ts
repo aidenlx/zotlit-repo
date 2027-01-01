@@ -1,7 +1,12 @@
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
+import { resolve } from "node:path";
 import { expect } from "vitest";
 
+import { runInElectron } from "@zotlit/electron-renderer";
+import { obsidianSetup, obsidianStandIn } from "@zotlit/pdf-reader/test/vite";
+
+import type { DiscardAnswers } from "./__fixtures__/discard-question.browser.ts";
 import type {
   DiscardConfirmation,
   DiscardQuestion,
@@ -88,3 +93,23 @@ it.effect("lists each change of the Zotero that is given up", () =>
     ]);
   }),
 );
+
+it("gives back the button that the user presses in the dialog", async () => {
+  const entry = resolve(
+    import.meta.dirname,
+    "__fixtures__/discard-question.browser.ts",
+  );
+  const report = await runInElectron({
+    entry,
+    name: "discardQuestionTrial",
+    marker: "DISCARD_QUESTION_RESULT",
+    plugins: [obsidianSetup(entry)],
+    alias: obsidianStandIn,
+  });
+
+  expect(report).toEqual({
+    discard: "discard",
+    connect: "connect",
+    cancel: "keep",
+  } satisfies DiscardAnswers);
+}, 60_000);
