@@ -10,6 +10,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import {
@@ -192,6 +193,8 @@ export type HoldOutcome =
 export interface HoldEnd {
   at: string;
   outcome: HoldOutcome;
+  /** The holder was gone, so `at` is the last time that it was alive, to about one poll of its Lease. */
+  estimated?: true;
 }
 
 export interface SlotOwner extends Omit<QueueTicket, "seq" | "atMemoryGate"> {
@@ -1464,11 +1467,14 @@ async function takeOverSlot(
       ? current?.token === token
       : !current && (await age(path, host)) > ORPHAN_MS;
     if (!unchanged) return;
-    if (current)
-      onFree?.(current, {
-        at: isoOf(host.now()),
+    if (current && onFree) {
+      const { mtimeMs } = await stat(ownerPath(dir, index));
+      onFree(current, {
+        at: isoOf(Math.round(mtimeMs)),
         outcome: { kind: "holder-gone" },
+        estimated: true,
       });
+    }
     await rm(path, { recursive: true, force: true });
   } finally {
     await rm(lock, { recursive: true, force: true });
@@ -1506,7 +1512,7 @@ interface LeaseWatch {
 }
 
 function watchLease(
-  { dir, host, pollMs, log, slotName, onEnd }: LeaseWatch,
+  { dir, host, pollMs, log, slotName, onEnd, onFree }: LeaseWatch,
   owner: SlotOwner,
   { reused }: { reused: boolean },
 ): () => void {
@@ -1514,6 +1520,10 @@ function watchLease(
   const stop = host.every(pollMs, async () => {
     const current = readOwnerSync(dir, owner.slots[0]!);
     if (current?.token !== owner.token) return stop();
+    if (onFree && !reused) {
+      const seconds = host.now() / 1000;
+      utimesSync(ownerPath(dir, owner.slots[0]!), seconds, seconds);
+    }
     if (current.manual && reused) return;
     const { notice, leaseEndsAt } = current;
     if (notice && leaseEndsAt && announced !== notice.endsAt) {

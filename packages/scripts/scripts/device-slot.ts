@@ -87,7 +87,7 @@ Its columns: wait is from the first queue to the admission, prep from the admiss
   evicted       pnpm device-slot evict ended it, or a waiting run ended it after its Lease.
   released      code that holds the device with no command gave it back.
   unreachable   the link of the device was down, and the run went on to the next device or ended with ${EXIT_DEVICE_UNREACHABLE}.
-  holder-gone   the process of the holder was gone, and the next run freed the device.
+  holder-gone   the process of the holder was gone before it could free the device. A "~" before the time of the end: it is the last time that the holder was alive, to about 2 s. The idle time until the next run is not in the hold.
   left: …       the run got no device: its deadline came, or it exited with this code while it waited.
 
 Environment:

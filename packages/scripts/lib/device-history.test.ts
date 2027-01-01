@@ -258,6 +258,13 @@ describe("the report of the history", () => {
           released: -20.9,
         }),
         left(["iPad 10", "iPhone SE"], { queued: -30, leftAt: -10 }),
+        held({
+          queued: -9,
+          admitted: -9,
+          released: -8,
+          estimatedRelease: true,
+          outcome: { kind: "holder-gone" },
+        }),
       ]),
       "Asia/Shanghai",
     );
@@ -284,5 +291,6 @@ describe("the report of the history", () => {
       "left: deadline",
       "check.mjs",
     ]);
+    expect(shown).toMatch(/~01-02 19:52:00 .* holder-gone /);
   });
 });

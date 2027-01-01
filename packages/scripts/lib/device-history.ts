@@ -35,6 +35,7 @@ export interface HoldLine extends QueuedRun {
   readyAt?: string;
   endedAt?: string;
   releasedAt: string;
+  estimatedRelease?: true;
   outcome: HoldOutcome;
 }
 
@@ -109,6 +110,7 @@ export function recordHold(
     readyAt,
     endedAt: ended?.at,
     releasedAt: freed.at,
+    estimatedRelease: freed.estimated,
     outcome: ended?.outcome ?? freed.outcome,
   });
 }
@@ -263,7 +265,7 @@ export function describeHistory(
     const of = devicesOf(line).join(" or ");
     const { wish, session } = line;
     return [
-      clock(iso(endOf(line))).slice("yyyy-".length),
+      `${hold?.estimatedRelease ? "~" : ""}${clock(iso(endOf(line))).slice("yyyy-".length)}`,
       wish.kind === "class" ? `${of} (--device ${wish.platform})` : of,
       `${basename(line.worktree)}${session ? ` ${session.slice(0, 8)}` : ""}`,
       span(waitOf(line)),

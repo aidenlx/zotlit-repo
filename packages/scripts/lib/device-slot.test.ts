@@ -9,7 +9,9 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -1623,20 +1625,48 @@ esac
     },
   );
 
-  it("keeps the line of a hold whose holder was killed when the next run takes the device", async () => {
+  it("ends the line of a killed holder when it was last alive, not when the next run takes the device", async () => {
     const { dir, env } = await macWithEmulator();
-    const killed = await start(run("--", "sleep", "30"), env);
+    const path = join(dir, "emulator-5999/slot-0/owner.json");
+    const epoch = (at: string) => Temporal.Instant.from(at).epochMilliseconds;
+    const killed = await start(run("--", "sleep", "5"), env);
     await expect
-      .poll(async () => (await owner(dir)).readyAt, { timeout: 20_000 })
-      .toBeDefined();
+      .poll(
+        async () => {
+          const { readyAt } = await owner(dir);
+          return readyAt && (await stat(path)).mtimeMs - epoch(readyAt);
+        },
+        { timeout: 20_000 },
+      )
+      .toBeGreaterThan(1000);
     killed.child.kill("SIGKILL");
     await killed.code();
+
+    const hourAgo = (at: string) =>
+      Temporal.Instant.from(at).subtract({ hours: 1 }).toString();
+    const gone = (await owner(dir)) as SlotOwner;
+    const lastAlive = (await stat(path)).mtimeMs - 3600_000;
+    await writeFile(
+      path,
+      JSON.stringify({
+        ...gone,
+        run: { ...gone.run, queuedAt: hourAgo(gone.run!.queuedAt) },
+        admittedAt: hourAgo(gone.admittedAt),
+        readyAt: hourAgo(gone.readyAt!),
+      }),
+    );
+    await utimes(path, lastAlive / 1000, lastAlive / 1000);
+
     const next = await start(run("--", "true"), env);
     expect(await next.code()).toBe(0);
-    expect((await readHistory(dir)).map(({ outcome }) => outcome)).toEqual([
-      { kind: "holder-gone" },
-      { kind: "exit", code: 0 },
-    ]);
+    const [line, after] = (await readHistory(dir)) as HoldLine[];
+    expect(line).toMatchObject({
+      outcome: { kind: "holder-gone" },
+      estimatedRelease: true,
+    });
+    expect(Math.abs(epoch(line!.releasedAt) - lastAlive)).toBeLessThan(2);
+    expect(after).toMatchObject({ outcome: { kind: "exit", code: 0 } });
+    expect(after!.estimatedRelease).toBeUndefined();
   });
 
   it("keeps the command's own exit code, and prints the history of a class of devices", async () => {
@@ -2387,7 +2417,7 @@ esac
     const path = join(dir, "emulator-5999/slot-0/owner.json");
     await expect
       .poll(() => readFile(path, "utf8").catch(() => ""), { timeout: 10_000 })
-      .toContain('"capEndsAt"');
+      .toContain('"readyAt"');
     const owner = JSON.parse(await readFile(path, "utf8")) as SlotOwner;
     expect(
       Temporal.Instant.from(owner.capEndsAt!).epochMilliseconds -
