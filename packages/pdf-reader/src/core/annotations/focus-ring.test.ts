@@ -17,12 +17,12 @@ it("paints a ring on all four sides of each link, highlight and underline that T
     timeoutMs: 60_000,
   })) as FocusRingReport;
 
-  const sides = "top right bottom left";
+  const accentSides = ["top", "right", "bottom", "left"];
   expect(report).toEqual([
-    { kind: "linkAnnotation", sides },
-    { kind: "linkAnnotation", sides },
-    { kind: "highlightAnnotation", sides },
-    { kind: "highlightAnnotation", sides },
-    { kind: "underlineAnnotation", sides },
+    { kind: "linkAnnotation", accentSides },
+    { kind: "linkAnnotation", accentSides },
+    { kind: "highlightAnnotation", accentSides },
+    { kind: "highlightAnnotation", accentSides },
+    { kind: "underlineAnnotation", accentSides },
   ]);
 }, 90_000);

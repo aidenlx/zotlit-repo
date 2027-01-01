@@ -74,8 +74,7 @@ export async function runElectronProcess(options: {
 /** Presses Tab as a person does, which a script in the page cannot: a Tab event that a script sends does not move the focus. */
 export type PressTab = (options?: { readonly back?: boolean }) => Promise<void>;
 
-/** What the page paints, in CSS pixels, as the address of a PNG picture. */
-export type PaintedPage = () => Promise<string>;
+export type PaintedPage = () => Promise<`data:image/png;base64,${string}`>;
 
 export async function runInElectron(options: {
   entry: string;

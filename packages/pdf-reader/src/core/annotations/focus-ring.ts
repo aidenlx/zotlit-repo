@@ -1,8 +1,4 @@
-/**
- * Keeps one ring beside the annotation that has the focus. pdf.js clips an
- * annotation to its quads, and the clip cuts off an outline of the annotation
- * and of everything in it.
- */
+/** pdf.js clips an annotation to its quads, and the clip cuts off an outline of the annotation and of everything in it. */
 export function bindFocusRing(options: {
   readonly scroller: HTMLElement;
   readonly signal: AbortSignal;

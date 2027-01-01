@@ -9,10 +9,11 @@ import {
   within,
 } from "#test/reader.ts";
 
-/** For each annotation that Tab reaches, the sides of its rectangle where the accent color is painted. */
+type Side = "top" | "right" | "bottom" | "left";
+
 export type FocusRingReport = readonly {
   readonly kind: string;
-  readonly sides: string;
+  readonly accentSides: readonly Side[];
 }[];
 
 const annotation = (kind: string, rect: string, quads: string) =>
@@ -51,11 +52,11 @@ function addObsidianFocusRule(): void {
   document.head.append(style);
 }
 
-async function paintedSides(
+async function accentSides(
   paintedPage: PaintedPage,
   box: DOMRect,
   color: string,
-): Promise<string> {
+): Promise<readonly Side[]> {
   const image = new Image();
   image.src = await paintedPage();
   await image.decode();
@@ -76,15 +77,12 @@ async function paintedSides(
     [-2, -1.5, -1, -0.5, 0.5, 1, 1.5].map((by) => edge + by);
   const x = box.left + box.width / 2;
   const y = box.top + box.height / 2;
-  const painted = {
-    top: near(box.top).some((at) => isAccent(x, at)),
-    right: near(box.right).some((at) => isAccent(at, y)),
-    bottom: near(box.bottom).some((at) => isAccent(x, at)),
-    left: near(box.left).some((at) => isAccent(at, y)),
-  };
-  return Object.entries(painted)
-    .flatMap(([side, has]) => (has ? [side] : []))
-    .join(" ");
+  const sides: readonly Side[] = ["top", "right", "bottom", "left"];
+  return sides.filter((side) =>
+    near(box[side]).some((at) =>
+      side === "top" || side === "bottom" ? isAccent(x, at) : isAccent(at, y),
+    ),
+  );
 }
 
 export async function run(
@@ -105,7 +103,7 @@ export async function run(
     () => page.querySelectorAll(".annotationLayer > section").length >= 5,
   );
   reader.focus();
-  const rings: { kind: string; sides: string }[] = [];
+  const rings: FocusRingReport[number][] = [];
   for (let count = 0; count < 7; count++) {
     await pressTab();
     const section = document.activeElement!.closest(
@@ -114,7 +112,7 @@ export async function run(
     if (!section) continue;
     rings.push({
       kind: section.classList[0]!,
-      sides: await paintedSides(
+      accentSides: await accentSides(
         paintedPage,
         section.getBoundingClientRect(),
         getComputedStyle(reader.root).getPropertyValue("--zpr-accent"),
