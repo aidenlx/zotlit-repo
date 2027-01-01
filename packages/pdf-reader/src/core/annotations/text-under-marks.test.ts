@@ -26,6 +26,10 @@ it("selects the text under a highlight and an underline of the PDF with a drag t
     cardAfterClick,
     linksClicked: 0,
   });
+  expect(report.scaled).toEqual([
+    { scale: 0.5, card: true, annotationMenu: true },
+    { scale: 1.5, card: true, annotationMenu: true },
+  ]);
   expect(report.lines).toEqual([
     line("A sentence with no mark", false),
     line("A highlight with a comment", true),

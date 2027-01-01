@@ -130,6 +130,7 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
       card: false,
     },
     dragged: "highlighted sentence",
+    adjusted: "sentence",
     tapped: null,
     cardAfterTap: true,
     cardStaysAfterSecondTap: true,

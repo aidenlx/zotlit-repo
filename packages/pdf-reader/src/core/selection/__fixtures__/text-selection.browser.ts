@@ -106,6 +106,7 @@ export interface TextSelectionReport {
       readonly card: boolean;
     };
     readonly dragged: string | null;
+    readonly adjusted: string | null;
     readonly tapped: string | null;
     readonly cardAfterTap: boolean;
     readonly cardStaysAfterSecondTap: boolean;
@@ -897,6 +898,8 @@ async function onHighlight(): Promise<TextSelectionReport["onHighlight"]> {
   const card = () =>
     reader.root.querySelector("[data-zpr-part='annotation-popup']") !== null;
 
+  fixture.element.style.transformOrigin = "top left";
+  fixture.element.style.transform = "scale(0.6)";
   await (await hand.press(center("sentence"))).lift();
   await observeFor(100, "the lift of a long press opens no card");
   const held = hand.text;
@@ -918,6 +921,8 @@ async function onHighlight(): Promise<TextSelectionReport["onHighlight"]> {
   await drag.move(center("sentence"));
   const dragged = await drag.lift();
 
+  const sentence = boxOf(reader, pageIndex, "sentence");
+  const adjusted = await hand.moveEnd("start", [[sentence.left + 1, middle(sentence)[1]]]);
   const [x, y] = center("sentence");
   hand.tap([x, y], 1000);
   await until("the card of the highlight", card);
@@ -929,6 +934,7 @@ async function onHighlight(): Promise<TextSelectionReport["onHighlight"]> {
     cardAfterHold,
     heldAgain,
     dragged,
+    adjusted,
     tapped: hand.text,
     cardAfterTap: card(),
     cardStaysAfterSecondTap: popup.isConnected,
