@@ -27,6 +27,7 @@ import {
   hideNavbar,
   holdFocusAndKeys,
   keepFocusAboveKeyboard,
+  liftSidebar,
   watchSidebars,
 } from "#sheet-host.ts";
 import { cn, tooltipAttrs } from "#utils.ts";
@@ -145,9 +146,10 @@ function SheetHold({
     [app, sheet, leave],
   );
   useLayoutEffect(
-    () => watchSidebars(app, () => close.current()),
-    [app, close],
+    () => watchSidebars(app, sheet.current!.doc, () => close.current()),
+    [app, sheet, close],
   );
+  useLayoutEffect(() => liftSidebar(sheet.current!.doc), [sheet]);
   useLayoutEffect(() => (modal ? undefined : hideNavbar(app)), [app, modal]);
   return null;
 }
