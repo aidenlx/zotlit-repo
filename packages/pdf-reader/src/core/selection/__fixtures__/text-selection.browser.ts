@@ -97,6 +97,19 @@ export interface TextSelectionReport {
     readonly barAfter: boolean;
   };
   readonly native: string;
+  readonly onHighlight: {
+    readonly held: string | null;
+    readonly cardAfterHold: boolean;
+    readonly heldAgain: {
+      readonly selected: string | null;
+      readonly menu: readonly string[];
+      readonly card: boolean;
+    };
+    readonly dragged: string | null;
+    readonly tapped: string | null;
+    readonly cardAfterTap: boolean;
+    readonly cardStaysAfterSecondTap: boolean;
+  };
   readonly fileReplacedBehindAnotherTab: {
     readonly chosen: string | null;
     readonly left: string | null;
@@ -115,19 +128,39 @@ let nextPointer = 1;
 function pointer(
   type: string,
   [clientX, clientY]: Point,
-  { id, by = "touch" }: { readonly id: number; readonly by?: string },
+  {
+    id,
+    by = "touch",
+    timeStamp,
+  }: {
+    readonly id: number;
+    readonly by?: string;
+    readonly timeStamp?: number;
+  },
 ): void {
   const target =
     document.elementFromPoint(clientX, clientY) ?? document.documentElement;
-  target.dispatchEvent(
-    new PointerEvent(type, {
+  const event = new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX,
+    clientY,
+    button: 0,
+    pointerId: id,
+    pointerType: by,
+  });
+  if (timeStamp !== undefined)
+    Object.defineProperty(event, "timeStamp", { value: timeStamp });
+  target.dispatchEvent(event);
+}
+
+function contextMenu([clientX, clientY]: Point): void {
+  document.elementFromPoint(clientX, clientY)!.dispatchEvent(
+    new MouseEvent("contextmenu", {
       bubbles: true,
       cancelable: true,
       clientX,
       clientY,
-      button: 0,
-      pointerId: id,
-      pointerType: by,
     }),
   );
 }
@@ -160,9 +193,9 @@ class Hand {
       : selected.pages.map(({ pageIndex }) => pageIndex);
   }
 
-  tap(at: Point): void {
+  tap(at: Point, timeStamp?: number): void {
     const id = nextPointer++;
-    pointer("pointerdown", at, { id });
+    pointer("pointerdown", at, { id, timeStamp });
     this.clickAllowed = liftAllowsClick(at, id);
   }
 
@@ -791,15 +824,6 @@ async function menus(): Promise<TextSelectionReport["menus"]> {
   using _ = own.fixture;
   const { host, hand } = own;
   const at = middle(boxOf(own.reader, 0, "resume"));
-  const contextMenu = ([clientX, clientY]: Point) =>
-    document.elementFromPoint(clientX, clientY)!.dispatchEvent(
-      new MouseEvent("contextmenu", {
-        bubbles: true,
-        cancelable: true,
-        clientX,
-        clientY,
-      }),
-    );
   const press = await hand.press(at);
   contextMenu(at);
   await press.lift();
@@ -860,6 +884,57 @@ async function menus(): Promise<TextSelectionReport["menus"]> {
   };
 }
 
+async function onHighlight(): Promise<TextSelectionReport["onHighlight"]> {
+  const { fixture, reader, host, hand } = await mounted(
+    "pdf-reader/chrome.pdf",
+  );
+  using _ = fixture;
+  const pageIndex = 1;
+  await reader.navigate({ pageIndex });
+  await within("page 2", reader.whenRendered(pageIndex));
+  await within("settled", reader.settled());
+  const center = (text: string) => middle(boxOf(reader, pageIndex, text));
+  const card = () =>
+    reader.root.querySelector("[data-zpr-part='annotation-popup']") !== null;
+
+  await (await hand.press(center("sentence"))).lift();
+  await observeFor(100, "the lift of a long press opens no card");
+  const held = hand.text;
+  const cardAfterHold = card();
+
+  const id = nextPointer++;
+  pointer("pointerdown", center("sentence"), { id });
+  contextMenu(center("sentence"));
+  await until("the menu of the selected word", () => host.menus.length > 0);
+  pointer("pointerup", center("sentence"), { id });
+  await observeFor(300, "the lift after the menu opens no card");
+  const heldAgain = {
+    selected: hand.text,
+    menu: host.menus.at(-1)!.map((item) => item.id),
+    card: card(),
+  };
+
+  const drag = await hand.press(center("highlighted"));
+  await drag.move(center("sentence"));
+  const dragged = await drag.lift();
+
+  const [x, y] = center("sentence");
+  hand.tap([x, y], 1000);
+  await until("the card of the highlight", card);
+  const popup = reader.root.querySelector("[data-zpr-part='annotation-popup']")!;
+  hand.tap([x + 10, y], 1200);
+  await observeFor(300, "the second tap leaves the card as it is");
+  return {
+    held,
+    cardAfterHold,
+    heldAgain,
+    dragged,
+    tapped: hand.text,
+    cardAfterTap: card(),
+    cardStaysAfterSecondTap: popup.isConnected,
+  };
+}
+
 async function fileReplacedBehindAnotherTab(): Promise<
   TextSelectionReport["fileReplacedBehindAnotherTab"]
 > {
@@ -912,6 +987,7 @@ export async function run(): Promise<TextSelectionReport> {
       fromEdge: await fromEdge(),
       systemEdge: await besideSystemEdge(),
       menus: await menus(),
+      onHighlight: await onHighlight(),
       fileReplacedBehindAnotherTab: await fileReplacedBehindAnotherTab(),
     };
   } finally {

@@ -71,13 +71,19 @@ export async function runElectronProcess(options: {
   }
 }
 
-/** What a script in the page cannot do: a key or a click that a script sends does not move the focus, and a script does not see what is painted. */
+/** What a script in the page cannot do: a key or a click that a script sends does not move the focus, a drag that it sends does not select text, and a script does not see what is painted. */
 export interface TestWindow {
   readonly pressKey: (
     key: "Tab" | "PageDown" | "Enter" | "Space",
     options?: { readonly shift?: boolean },
   ) => Promise<void>;
   readonly click: (x: number, y: number) => Promise<void>;
+  readonly sendMouse: (event: {
+    readonly type: "mousePressed" | "mouseMoved" | "mouseReleased";
+    readonly x: number;
+    readonly y: number;
+    readonly clickCount?: number;
+  }) => Promise<void>;
   readonly paintedPage: () => Promise<`data:image/png;base64,${string}`>;
 }
 
@@ -132,6 +138,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("testWindow", {
   pressKey: (key, options) => ipcRenderer.invoke("press-key", key, options),
   click: (x, y) => ipcRenderer.invoke("click", x, y),
+  sendMouse: (event) => ipcRenderer.invoke("send-mouse", event),
   paintedPage: () => ipcRenderer.invoke("painted-page"),
 });
 `,
@@ -196,6 +203,10 @@ app.whenReady().then(async () => {
     const at = { x, y, button: "left", clickCount: 1 };
     await page.sendCommand("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
     await page.sendCommand("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
+  });
+  ipcMain.handle("send-mouse", async (_event, { type, x, y, clickCount = 1 }) => {
+    const page = await attached();
+    await page.sendCommand("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: type === "mouseMoved" ? 0 : clickCount });
   });
   try {
     await window.loadFile(${JSON.stringify(resolve(folder, "index.html"))});

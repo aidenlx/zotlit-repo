@@ -30,6 +30,7 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
     fromEdge,
     systemEdge,
     menus,
+    onHighlight,
     fileReplacedBehindAnotherTab,
     ...gestures
   } = report;
@@ -113,6 +114,25 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
     selectedOnAnnotation: null,
     barWithOtherControls: false,
     barAfter: true,
+  });
+  expect(onHighlight).toEqual({
+    held: "sentence",
+    cardAfterHold: false,
+    heldAgain: {
+      selected: "sentence",
+      menu: [
+        "copy",
+        "copy-as-quote",
+        "copy-selection-link",
+        "copy-annotation",
+        "copy-annotation-link",
+      ],
+      card: false,
+    },
+    dragged: "highlighted sentence",
+    tapped: null,
+    cardAfterTap: true,
+    cardStaysAfterSecondTap: true,
   });
   expect(fileReplacedBehindAnotherTab).toEqual({
     chosen: "resume",

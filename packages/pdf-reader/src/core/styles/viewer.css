@@ -148,8 +148,20 @@
   filter: invert(100%) hue-rotate(180deg);
 }
 
-.zpr-root .annotationLayer > section.hasPopup:not(.textAnnotation) {
+.zpr-root
+  .annotationLayer
+  > :is(
+    .highlightAnnotation,
+    .underlineAnnotation,
+    .squigglyAnnotation,
+    .strikeoutAnnotation,
+    .linkAnnotation
+  ) {
   pointer-events: none;
+}
+
+.zpr-root .annotationLayer > .linkAnnotation > a {
+  pointer-events: auto;
 }
 
 .zpr-root

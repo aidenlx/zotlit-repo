@@ -19,6 +19,17 @@ export interface PdfAnnotation {
   readonly creationDate?: string | null;
 }
 
+export const TEXT_MARKUP: ReadonlySet<string> = new Set([
+  "Highlight",
+  "Underline",
+  "Squiggly",
+  "StrikeOut",
+]);
+
+export function isTextMarkup({ subtype }: PdfAnnotation): boolean {
+  return TEXT_MARKUP.has(subtype);
+}
+
 const SPACE_GAP = 0.15;
 
 type Box = readonly [number, number, number, number];
@@ -66,8 +77,28 @@ export function pagePoint(
   return [x, y];
 }
 
+function annotationAt(
+  annotations: readonly PdfAnnotation[],
+  point: readonly [number, number],
+): PdfAnnotation | null {
+  const pressed = annotations
+    .filter(({ subtype }) => subtype !== "Popup")
+    .toReversed()
+    .filter(({ quadPoints, rect }) =>
+      (quadPoints ? quadBoxes(quadPoints) : [rectBox(rect)]).some((box) =>
+        within(box, ...point),
+      ),
+    );
+  return pressed.find(isTextMarkup) ?? pressed[0] ?? null;
+}
+
+interface PageList {
+  loaded: readonly PdfAnnotation[];
+  readonly loading: Promise<readonly PdfAnnotation[]>;
+}
+
 export class PageAnnotations {
-  #cache = new Map<number, Promise<readonly PdfAnnotation[]>>();
+  #cache = new Map<number, PageList>();
 
   clear(): void {
     this.#cache = new Map();
@@ -78,36 +109,34 @@ export class PageAnnotations {
     if (!page) return [];
     let cached = this.#cache.get(view.id - 1);
     if (!cached) {
-      cached = page
-        .getAnnotations()
-        .then((list: readonly PdfAnnotation[]) => list)
-        .catch(() => []);
+      const list: PageList = {
+        loaded: [],
+        loading: page
+          .getAnnotations()
+          .then((annotations: readonly PdfAnnotation[]) => {
+            list.loaded = annotations;
+            return annotations;
+          })
+          .catch(() => []),
+      };
+      cached = list;
       this.#cache.set(view.id - 1, cached);
     }
-    return cached;
+    return cached.loading;
   }
 
   async at(
     view: PageView,
     point: readonly [number, number],
   ): Promise<PdfAnnotation | null> {
-    const annotations = (await this.of(view)).filter(
-      (annotation) => annotation.subtype !== "Popup",
-    );
-    const [x, y] = point;
-    for (const annotation of annotations.toReversed()) {
-      if (
-        annotation.quadPoints &&
-        quadBoxes(annotation.quadPoints).some((box) => within(box, x, y))
-      ) {
-        return annotation;
-      }
-    }
-    return (
-      annotations
-        .toReversed()
-        .find((annotation) => within(rectBox(annotation.rect), x, y)) ?? null
-    );
+    return annotationAt(await this.of(view), point);
+  }
+
+  /** Knows the marks of a page only after `of` has loaded them. */
+  isTextMarkAt(view: PageView, point: readonly [number, number]): boolean {
+    const { loaded } = this.#cache.get(view.id - 1) ?? { loaded: [] };
+    const annotation = annotationAt(loaded, point);
+    return annotation !== null && isTextMarkup(annotation);
   }
 }
 
