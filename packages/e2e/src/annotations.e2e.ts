@@ -1056,6 +1056,22 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const before = section.querySelectorAll<HTMLElement>(
           "[data-condition-row]",
         ).length;
+        const focusMoves: string[] = [];
+        const recordFocus = new AbortController();
+        cleanup.defer(() => recordFocus.abort());
+        const focusTarget = (target: EventTarget | null) => {
+          if (target === window) return "window";
+          if (!(target instanceof HTMLElement)) return "other";
+          if (target.matches(".cm-content")) return "field";
+          const where = modal()?.contains(target) ? "dialog" : "outside";
+          return `${where} ${target.tagName.toLowerCase()}.${[...target.classList].slice(0, 2).join(".")}`;
+        };
+        for (const move of ["focus", "blur"])
+          window.addEventListener(
+            move,
+            ({ target }) => focusMoves.push(`${move} ${focusTarget(target)}`),
+            { capture: true, signal: recordFocus.signal },
+          );
         press(
           [...section.querySelectorAll<HTMLButtonElement>("button")].find(
             (button) => button.textContent.trim() === addConditionLabel,
@@ -1069,6 +1085,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               before
             ],
         );
+        focusMoves.push("row added");
         cleanup.defer(() => {
           const rows = modal()?.querySelectorAll<HTMLElement>(
             '[data-filter-section="view"] [data-condition-row]',
@@ -1101,24 +1118,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           () => document.activeElement === content && document.hasFocus(),
           5000,
         );
+        focusMoves.push("field focused");
         const type = (text: string) => {
           editor.dispatch({
             selection: { anchor: 0, head: editor.state.doc.length },
           });
           page.input.insertText(document, text);
         };
-        const focusMoves: string[] = [];
-        const recordFocus = new AbortController();
-        cleanup.defer(() => recordFocus.abort());
-        for (const move of ["focus", "blur"])
-          window.addEventListener(
-            move,
-            ({ target }) =>
-              focusMoves.push(
-                `${move} ${target === window ? "window" : target === content ? "field" : "other"}`,
-              ),
-            { capture: true, signal: recordFocus.signal },
-          );
         type("te");
         const listOpen = () =>
           document.querySelector<HTMLElement>(".cm-tooltip-autocomplete");
