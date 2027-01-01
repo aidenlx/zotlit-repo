@@ -171,8 +171,8 @@
       "basis": "Mean share of the citations in 28 public repositories of Pandoc Markdown, 4,294 citations: several works"
     },
     "cite-plain": {
-      "weight": 63.4,
-      "basis": "Mean share of the citations in 28 public repositories of Pandoc Markdown, 4,294 citations: the rest"
+      "weight": 63.3,
+      "basis": "100 less the mean shares of several works, a locator, text before the work, author left out and narrative in 28 public repositories of Pandoc Markdown. The shares can overlap"
     },
     "cite-prefix": {
       "weight": 1.9,
