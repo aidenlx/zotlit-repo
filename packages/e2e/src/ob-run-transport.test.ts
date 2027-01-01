@@ -180,3 +180,15 @@ it("names the wait of page.waitFor when the page does not answer in time", async
   await vi.advanceTimersByTimeAsync(15_000);
   await rejected;
 });
+
+it("keeps the unreachable error when the ask for the open wait gets no reply", async () => {
+  vi.useFakeTimers();
+  const replies = [new Promise<string>(() => {}), Promise.resolve("")];
+  socketBoundary.answer = () => replies.shift()!;
+  const rejected = expect(obRun("vault", () => true)).rejects.toMatchObject({
+    name: "ObsidianUnreachableError",
+    message: expect.not.stringContaining("page.waitFor") as string,
+  });
+  await vi.advanceTimersByTimeAsync(15_000);
+  await rejected;
+});
