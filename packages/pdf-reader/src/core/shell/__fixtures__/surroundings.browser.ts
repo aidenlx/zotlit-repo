@@ -39,6 +39,9 @@ export interface SurroundingsReport {
   readonly paneJustEndsAboveKeyboard: Seen;
   readonly withKeyboardButton: Seen;
   readonly embed: Seen;
+  readonly scrollbar: number;
+  readonly canvas: number;
+  readonly clipped: number;
   readonly input: {
     readonly finger: string | undefined;
     readonly mouseAtOnce: string | undefined;
@@ -70,7 +73,7 @@ export async function run(): Promise<SurroundingsReport> {
   const lowerEdge: Observable<LowerEdge> = edge;
   const mount = (options: {
     readonly phone?: boolean;
-    readonly kind?: "embed";
+    readonly kind?: "embed" | "canvas";
   }) =>
     mountFixture(engine, {
       source: options.phone
@@ -198,6 +201,21 @@ export async function run(): Promise<SurroundingsReport> {
     ),
   };
   edge.set({ covered: 30, keyboard: 0 });
+  const inEmbed = seenIn(embed);
+  const full = await inEmbed("inset: 0;");
+  const style = document.createElement("style");
+  style.textContent = '[data-zpr-part="scroller"]::-webkit-scrollbar { width: 20px; }';
+  embed.element.append(style);
+  embed.reader.container.style.overflowY = "scroll";
+  const box = "left: 10px; top: 0; width: 400px; height: 400px;";
+  await inEmbed(box);
+  const scrollbar = embed.reader.paperInView().right;
+  using card = mount({ kind: "canvas" });
+  card.reader.container.style.overflowY = "scroll";
+  await seenIn(card)(`${box  }transform-origin: top left; transform: scale(0.5);`);
+  const canvas = card.reader.paperInView().right;
+  await inEmbed("inset: 0 0 -100px;");
+  const clipped = embed.reader.paperInView().bottom;
   return {
     wide,
     narrow,
@@ -209,7 +227,10 @@ export async function run(): Promise<SurroundingsReport> {
     match,
     paneJustEndsAboveKeyboard,
     withKeyboardButton,
-    embed: await seenIn(embed)("inset: 0;"),
+    embed: full,
+    scrollbar,
+    canvas,
+    clipped: innerHeight - clipped,
     input: { finger, mouseAtOnce, mouseLater },
     rootSaysTouch: { desktop: hasTouch(desktop), phone: hasTouch(phone) },
     link: { behindAnotherTab, inFront },

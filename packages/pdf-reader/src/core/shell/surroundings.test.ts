@@ -48,3 +48,15 @@ it("follows the size and the place of the pane, what covers its lower end, the p
     },
   });
 });
+
+it("ends the paper before the 20px vertical scrollbar of a 400px embed at x=10", () => {
+  expect(report.scrollbar).toBe(390);
+});
+
+it("measures the same paper in window coordinates on a half-scale Canvas", () => {
+  expect(report.canvas).toBe(200);
+});
+
+it("cuts an overhanging embed at the 30px strip covering the window bottom", () => {
+  expect(report.clipped).toBe(30);
+});
