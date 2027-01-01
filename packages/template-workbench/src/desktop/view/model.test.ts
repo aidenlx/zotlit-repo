@@ -2,8 +2,9 @@ import type { WorkbenchHostDeps } from "#__fixtures__/view.ts";
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Queue, Stream, SubscriptionRef } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import type * as Atom from "effect/reactivity/Atom";
+import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { TestClock } from "effect/testing";
 import type { App } from "obsidian";
 import { TFile } from "obsidian";
 import { vi } from "vitest";
@@ -18,6 +19,11 @@ import {
 } from "@zotlit/notes/obsidian/template/atoms.ts";
 import type { MetadataEvent } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { noteSourceAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
+import type {
+  NoteIndex,
+  NoteIndexChange,
+} from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 
@@ -29,10 +35,14 @@ import {
   savedWorkbench,
 } from "./model.ts";
 
+import { whenAtom } from "#__fixtures__/atoms.ts";
 import { makeWorkbenchHost } from "#__fixtures__/view.ts";
-import { SAMPLE_ITEMS } from "#core/render/index.ts";
+import { WorkbenchDocumentController } from "#core/document/index.ts";
+import { DEFAULT_PROFILE_SOURCE, SAMPLE_ITEMS } from "#core/render/index.ts";
+import { fakeHost } from "#obsidian/workbench-ui/__fixtures__/test-host.tsx";
 import {
   chooseItem,
+  createWorkbenchEditor,
   INITIAL_CHOICES,
   INITIAL_VIEW,
   setAdvanced,
@@ -70,6 +80,7 @@ const SNAPSHOT: ItemSnapshot = SAMPLE_ITEMS[0]!;
 
 const itemHost = Effect.fn(function* (
   answer: "held" | "paper" | "child" | "missing" = "held",
+  noteIndex?: Partial<NoteIndex["Service"]>,
 ) {
   const started = yield* Queue.unbounded<string>();
   const interrupted = new Map<string, Deferred.Deferred<void>>();
@@ -137,7 +148,7 @@ const itemHost = Effect.fn(function* (
         ),
     },
   );
-  const host = makeWorkbenchHost({ zoteroReads });
+  const host = makeWorkbenchHost({ zoteroReads }, noteIndex && { noteIndex });
   const model = makeTemplateWorkbenchModel();
   const choose = (id: string) =>
     host.registry.update(model.view, chooseItem({ id, title: id }));
@@ -198,6 +209,55 @@ it.effect("reads the chosen Item once for every surface that shows it", () =>
     expect(items).toEqual([FIRST]);
     expect(host.snapshots).toEqual([FIRST]);
   }),
+);
+
+it.effect(
+  "renders the preview again when the chosen Item gets a Literature Note",
+  () =>
+    Effect.gen(function* () {
+      const notes: TFile[] = [];
+      const changes = yield* Queue.unbounded<NoteIndexChange>();
+      const { registry, model, ...host } = yield* itemHost("paper", {
+        changes: Stream.fromQueue(changes),
+        getNotesByItemKey: () => Effect.succeed(notes),
+      });
+      using _held = host.hold();
+      const preview = fakeHost();
+      const runtime = Atom.runtime(TestClock.layer());
+      using editor = createWorkbenchEditor({
+        host: preview,
+        controller: new WorkbenchDocumentController(DEFAULT_PROFILE_SOURCE),
+        registry,
+        runtime,
+        view: model.view,
+        itemData: model.itemData,
+      });
+      const { itemData, scheduler } = editor.model;
+      const clock = AsyncResult.getOrThrow(registry.get(runtime));
+      const quietTime = TestClock.adjust(300).pipe(
+        Effect.provideContext(clock),
+      );
+      host.choose(FIRST);
+      yield* host.settled;
+      yield* quietTime;
+      const first = yield* Queue.take(preview.started);
+      first.answer({ creationBody: "New note" });
+      yield* Effect.promise(() =>
+        whenAtom(registry, scheduler.state, ({ result }) => result !== null),
+      );
+
+      const file = Object.assign(new TFile(), { path: "notes/paper.md" });
+      notes.push(file);
+      yield* Queue.offer(changes, { type: "changed", file });
+      yield* Effect.promise(() =>
+        whenAtom(registry, noteSourceAtom(FIRST), (path) => path === file.path),
+      );
+      yield* quietTime;
+      expect(registry.get(itemData)).toMatchObject({
+        literatureNotePath: file.path,
+      });
+      expect(preview.renders).toHaveLength(2);
+    }),
 );
 
 it.effect("names no Shared Partial while the template folder is loading", () =>
