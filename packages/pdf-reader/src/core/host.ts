@@ -70,7 +70,7 @@ export interface LowerEdge {
   readonly keyboard: number;
 }
 
-/** `outside` is a press on the dimmed part, `drag` a pull down to the lower edge, and `sidebar` a sidebar of the host that opens and would lie under the sheet. */
+/** `outside` is a press on the dimmed part, `drag` a pull down to the lower edge, and `sidebar` a sidebar of the host that opens and would lie under the sheet, or the sidebar of the sheet that closes. */
 export type SheetCloseReason =
   | "escape"
   | "back"
