@@ -1,5 +1,5 @@
 import type { PdfReader } from "#/core/index.ts";
-import type { PressTab } from "#test/reader.ts";
+import type { TestWindow } from "#test/reader.ts";
 
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
@@ -20,7 +20,24 @@ interface Stop {
   readonly moved: number;
 }
 
+interface Focus {
+  readonly at: string;
+  readonly pageIndex: number;
+}
+
 export interface TabStopsReport {
+  readonly pageDown: {
+    readonly start: Focus;
+    readonly end: Focus;
+    readonly lastPressMoved: boolean;
+    readonly tab: Stop;
+  };
+  readonly zoomedOnLink: readonly string[];
+  readonly clickedText: {
+    readonly zoomed: Focus;
+    readonly pageLeft: Focus;
+    readonly tab: Stop;
+  };
   readonly textLayersAtPage20: readonly number[];
   readonly forward: readonly Stop[];
   readonly back: readonly Stop[];
@@ -30,6 +47,11 @@ export interface TabStopsReport {
     readonly pxAboveBar: number;
   };
   readonly secondPage: readonly Stop[];
+  readonly linkAtBar: {
+    readonly above: Stop;
+    readonly cut: Stop;
+    readonly covered: Stop;
+  };
 }
 
 const PAGES = 30;
@@ -42,9 +64,13 @@ function link(name: string, top: number): string {
 function stopOf(reader: PdfReader): string {
   const focused = reader.root.ownerDocument.activeElement as HTMLElement;
   const page = focused.closest<HTMLElement>(".page")?.dataset.pageNumber;
-  if (!page) return focused.dataset.zprPart ?? focused.tagName;
+  if (!page)
+    return (
+      focused.dataset.zprPart ??
+      (focused.matches(".pdfViewer") ? "pages" : focused.tagName)
+    );
   const name = focused.getAttribute("href") ?? focused.className;
-  return `page ${page}: ${name}`;
+  return `page ${page}: ${name.split(" ")[0]}`;
 }
 
 function ringOf(reader: PdfReader): string {
@@ -61,7 +87,10 @@ function addObsidianFocusRule(): void {
   document.head.append(style);
 }
 
-export async function run(pressTab: PressTab): Promise<TabStopsReport> {
+export async function run({
+  pressKey,
+  click,
+}: TestWindow): Promise<TabStopsReport> {
   installStyles();
   addObsidianFocusRule();
   using engine = testEngine();
@@ -69,10 +98,10 @@ export async function run(pressTab: PressTab): Promise<TabStopsReport> {
     source: bytesSource(
       "links.pdf",
       pagesPdf(PAGES, {
-        0: link("first", 740),
-        1: link("second", 740),
-        [READ]: `${link("in-view", 740)} ${link("below", 60)}`,
-        [READ + 1]: link("next", 740),
+        0: link("first", 700),
+        1: `${link("second", 700)} ${link("second-below", 60)}`,
+        [READ]: `${link("in-view", 700)} ${link("below", 60)}`,
+        [READ + 1]: link("next", 700),
       }),
     ),
   });
@@ -93,7 +122,7 @@ export async function run(pressTab: PressTab): Promise<TabStopsReport> {
     const start = placeOf(reader);
     const stops: Stop[] = [];
     for (let count = 0; count < times; count++) {
-      await pressTab({ back });
+      await pressKey("Tab", { shift: back });
       await observeFor(200, "a Tab that leaves the place scrolls the pages");
       const { pageIndex, top } = placeOf(reader);
       stops.push({
@@ -105,26 +134,106 @@ export async function run(pressTab: PressTab): Promise<TabStopsReport> {
     return stops;
   };
 
-  await until("the links of page 1", () => links(0) === 1);
+  const scroller = part(reader, "scroller");
+  const focus = (): Focus => ({
+    at: stopOf(reader),
+    pageIndex: placeOf(reader).pageIndex,
+  });
+  const zoomTo = async (zoom: number) => {
+    reader.set({ zoom });
+    await observeFor(600, "pdf.js draws the page again after a zoom");
+  };
+
+  await read(0, 1);
+  await press(1);
+  const start = focus();
+  let before = 0;
+  while (placeOf(reader).pageIndex < READ) {
+    before = scroller.scrollTop;
+    await pressKey("PageDown");
+    await observeFor(250, "the scroll of a Page Down");
+    if (scroller.scrollTop === before) break;
+  }
+  const pageDown = {
+    start,
+    end: focus(),
+    lastPressMoved: scroller.scrollTop > before,
+    tab: (await press(1))[0]!,
+  };
+
+  await read(0, 1);
+  await press(1);
+  const zoomedOnLink: string[] = [];
+  for (const zoom of [1.5, 0.8, 1]) {
+    await zoomTo(zoom);
+    zoomedOnLink.push(stopOf(reader));
+  }
+
+  const text = reader
+    .pageAt(0)!
+    .div.querySelector(".textLayer span")!
+    .getBoundingClientRect();
+  await click(text.left + 5, text.top + 5);
+  await zoomTo(1.2);
+  await zoomTo(1);
+  const zoomed = focus();
+  for (let pageIndex = 1; pageIndex <= READ; pageIndex++) {
+    await reader.navigate({ pageIndex });
+    await within("drawn", reader.whenRendered(pageIndex));
+  }
+  await until("the links of page 20", () => links(READ) === 2);
+  await observeFor(200, "pdf.js updates again 100 ms after a scroll");
+  const clickedText = {
+    zoomed,
+    pageLeft: focus(),
+    tab: (await press(1))[0]!,
+  };
+
+  await read(0, 1);
   await read(READ, 2);
+  const opened = ringOf(reader);
   const textLayersAtPage20 = Array.from(
     reader.root.querySelectorAll<HTMLElement>(".page:has(.textLayer)"),
     ({ dataset }) => Number(dataset.pageNumber),
   );
-  const opened = ringOf(reader);
   const forward = await press(2);
   const back = await press(2, true);
   const tabbed = ringOf(reader);
-  await read(1, 1);
+  await read(1, 2);
   const secondPage = await press(2);
+
   addStyle(element, "width: 330px;");
   await until(
     "the lower bar",
     () => reader.root.querySelector('[data-zpr-part="bar"]') !== null,
   );
+  const barTop = part(reader, "bar").getBoundingClientRect().top;
   const pxAboveBar =
-    part(reader, "bar").getBoundingClientRect().top -
-    part(reader, "page-ring").getBoundingClientRect().bottom;
-  const ring = { opened, tabbed, pxAboveBar };
-  return { textLayersAtPage20, forward, back, ring, secondPage };
+    barTop - part(reader, "page-ring").getBoundingClientRect().bottom;
+  await read(1, 2);
+  const below = reader.pageAt(1)!.div.querySelectorAll("a[href]")[1]!;
+  const tabWithLinkAt = async (pxFromBar: number): Promise<Stop> => {
+    scroller.scrollTop +=
+      below.getBoundingClientRect().bottom - barTop - pxFromBar;
+    await observeFor(200, "pdf.js updates again 100 ms after a scroll");
+    reader.focus();
+    return (await press(1))[0]!;
+  };
+  const { height } = below.getBoundingClientRect();
+  const linkAtBar = {
+    above: await tabWithLinkAt(-5),
+    cut: await tabWithLinkAt(height / 2),
+    covered: await tabWithLinkAt(height + 5),
+  };
+  return {
+    pageDown,
+    zoomedOnLink,
+    clickedText,
+    textLayersAtPage20,
+    forward,
+    back,
+    ring: { opened, tabbed, pxAboveBar },
+    secondPage,
+    linkAtBar,
+  };
 }

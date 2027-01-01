@@ -45,7 +45,8 @@ import { Emitter } from "#/core/extensions/events.ts";
 import { Fence } from "#/core/extensions/fence.ts";
 import { ExtensionHost } from "#/core/extensions/host.ts";
 import { FindSession } from "#/core/find/find.ts";
-import { bindTabStops } from "#/core/input/tab-stops.ts";
+import { bindPageFocus } from "#/core/input/page-focus.ts";
+import { bindTabStops, dropTabStop } from "#/core/input/tab-stops.ts";
 import { bindZoomInput } from "#/core/input/zoom.ts";
 import { logNow } from "#/core/internal/log.ts";
 import { forkIn, joinIn, reportFailure } from "#/core/internal/scheduler.ts";
@@ -332,9 +333,10 @@ class Reader<H> {
         );
       pages.painted(event);
     });
-    viewer.on<PageEvent>("textlayerrendered", (event) =>
-      pages.textPainted(event),
-    );
+    viewer.on<PageEvent>("textlayerrendered", (event) => {
+      dropTabStop(pages.view(event.pageNumber - 1)?.textLayer?.div);
+      pages.textPainted(event);
+    });
     viewer.on<ScaleEvent>("scalechanging", (event) => {
       this.#atoms.update((state) =>
         scaled(state, event.scale, zoomOf(event.presetValue, event.scale)),
@@ -413,9 +415,10 @@ class Reader<H> {
   }
 
   #bindInput(): void {
-    const { scroller } = this.#chrome;
+    const { scroller, viewer } = this.#chrome;
     const { signal } = this.#viewer;
     bindTabStops({ root: this.#root, scroller, signal });
+    bindPageFocus({ viewer, signal });
     bindZoomInput({
       container: scroller,
       signal,

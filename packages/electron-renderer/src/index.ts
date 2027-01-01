@@ -71,13 +71,15 @@ export async function runElectronProcess(options: {
   }
 }
 
-/** Presses Tab as a person does, which a script in the page cannot: a Tab event that a script sends does not move the focus. */
-export type PressTab = (options?: { readonly back?: boolean }) => Promise<void>;
-
-/** Presses a key with its default action, such as the scroll of Space or the click of Enter on a link. */
-export type PressKey = (key: "Enter" | "Space") => Promise<void>;
-
-export type PaintedPage = () => Promise<`data:image/png;base64,${string}`>;
+/** What a script in the page cannot do: a key or a click that a script sends does not move the focus, and a script does not see what is painted. */
+export interface TestWindow {
+  readonly pressKey: (
+    key: "Tab" | "PageDown",
+    options?: { readonly shift?: boolean },
+  ) => Promise<void>;
+  readonly click: (x: number, y: number) => Promise<void>;
+  readonly paintedPage: () => Promise<`data:image/png;base64,${string}`>;
+}
 
 export async function runInElectron(options: {
   entry: string;
@@ -127,9 +129,11 @@ export async function runInElectron(options: {
     preload,
     `
 const { contextBridge, ipcRenderer } = require("electron");
-contextBridge.exposeInMainWorld("pressTab", (options) => ipcRenderer.invoke("press-tab", options));
-contextBridge.exposeInMainWorld("pressKey", (key) => ipcRenderer.invoke("press-key", key));
-contextBridge.exposeInMainWorld("paintedPage", () => ipcRenderer.invoke("painted-page"));
+contextBridge.exposeInMainWorld("testWindow", {
+  pressKey: (key, options) => ipcRenderer.invoke("press-key", key, options),
+  click: (x, y) => ipcRenderer.invoke("click", x, y),
+  paintedPage: () => ipcRenderer.invoke("painted-page"),
+});
 `,
   );
   const offScreen = options.minimized && process.platform !== "win32";
@@ -166,32 +170,31 @@ app.whenReady().then(async () => {
     return page;
   };
   ipcMain.handle("painted-page", async () => {
-    // A hidden window gives no frame under Xvfb or on Windows, and the picture waits for one.
-    if (process.platform !== "darwin") window.showInactive();
+    // A hidden window gives no frame under Xvfb, and the picture waits for one.
+    if (process.platform === "linux") window.showInactive();
     const page = await attached();
     const { cssLayoutViewport } = await page.sendCommand("Page.getLayoutMetrics");
     const { clientWidth: width, clientHeight: height } = cssLayoutViewport;
     const { data } = await page.sendCommand("Page.captureScreenshot", { clip: { x: 0, y: 0, width, height, scale: 1 } });
     return "data:image/png;base64," + data;
   });
-  ipcMain.handle("press-tab", async (_event, { back = false } = {}) => {
+  ipcMain.handle("press-key", async (_event, name, { shift = false } = {}) => {
     const page = await attached();
-    const key = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: back ? 8 : 0 };
+    const windowsVirtualKeyCode = { Tab: 9, PageDown: 34 }[name];
+    const key = { key: name, code: name, windowsVirtualKeyCode, modifiers: shift ? 8 : 0 };
     await page.sendCommand("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
     await page.sendCommand("Input.dispatchKeyEvent", { type: "keyUp", ...key });
   });
-  ipcMain.handle("press-key", async (_event, name) => {
+  ipcMain.handle("click", async (_event, x, y) => {
     const page = await attached();
-    const enter = { key: "Enter", windowsVirtualKeyCode: 13, text: "\\r" };
-    const space = { key: " ", windowsVirtualKeyCode: 32, text: " " };
-    const key = { code: name, ...(name === "Enter" ? enter : space) };
-    await page.sendCommand("Input.dispatchKeyEvent", { type: "keyDown", ...key });
-    await page.sendCommand("Input.dispatchKeyEvent", { type: "keyUp", ...key, text: undefined });
+    const at = { x, y, button: "left", clickCount: 1 };
+    await page.sendCommand("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
+    await page.sendCommand("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
   });
   try {
     await window.loadFile(${JSON.stringify(resolve(folder, "index.html"))});
     ${minimize}
-    const result = await window.webContents.executeJavaScript(${JSON.stringify(`${chunk.code}\n${options.name}.run(window.pressTab, window.paintedPage, window.pressKey)`)});
+    const result = await window.webContents.executeJavaScript(${JSON.stringify(`${chunk.code}\n${options.name}.run(window.testWindow)`)});
     process.stdout.write(${JSON.stringify(`${options.marker}=`)} + JSON.stringify(result) + "\\n");
     app.exit(0);
   } catch (error) { console.error(error); app.exit(1); }

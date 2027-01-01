@@ -1,4 +1,4 @@
-import type { PaintedPage, PressTab } from "#test/reader.ts";
+import type { TestWindow } from "#test/reader.ts";
 
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
@@ -53,7 +53,7 @@ function addObsidianFocusRule(): void {
 }
 
 async function accentSides(
-  paintedPage: PaintedPage,
+  paintedPage: TestWindow["paintedPage"],
   box: DOMRect,
   color: string,
 ): Promise<readonly Side[]> {
@@ -85,10 +85,10 @@ async function accentSides(
   );
 }
 
-export async function run(
-  pressTab: PressTab,
-  paintedPage: PaintedPage,
-): Promise<FocusRingReport> {
+export async function run({
+  pressKey,
+  paintedPage,
+}: TestWindow): Promise<FocusRingReport> {
   installStyles();
   addObsidianFocusRule();
   using engine = testEngine();
@@ -105,7 +105,7 @@ export async function run(
   reader.focus();
   const rings: FocusRingReport[number][] = [];
   for (let count = 0; count < 7; count++) {
-    await pressTab();
+    await pressKey("Tab");
     const section = document.activeElement!.closest(
       ".annotationLayer > section",
     );
