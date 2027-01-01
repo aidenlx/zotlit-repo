@@ -71,3 +71,25 @@ export function excerptImageOwnership(options: {
   const owned = image && url ? { identity, image, url } : null;
   return { owned, release: held ? [held.url] : [] };
 }
+
+export type ExcerptPictureView =
+  | { kind: "reading" }
+  | {
+      kind: "unavailable";
+      missingReader: ExcerptImageDisplay["missingReader"];
+    }
+  | { kind: "image"; owned: ExcerptImageOwnership };
+
+export function excerptPictureView(options: {
+  owned: ExcerptImageOwnership | null;
+  display: ExcerptImageDisplay;
+  undecodable: ExcerptImage | null;
+}): ExcerptPictureView {
+  const { owned, display, undecodable } = options;
+  if (display.image === null && display.status !== "reading")
+    return { kind: "unavailable", missingReader: display.missingReader };
+  if (owned === null) return { kind: "reading" };
+  if (undecodable === owned.image)
+    return { kind: "unavailable", missingReader: null };
+  return { kind: "image", owned };
+}
