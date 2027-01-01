@@ -38,7 +38,7 @@ it("keeps one popup at the mark through a covered tab, a mark that leaves the vi
 
   expect(report).toEqual({
     looksAtIdleScroll: 0,
-    drawnForTheOtherTab: { covered: 0, back: 1 },
+    drawnForTheOtherTab: { covered: 0, back: 1, movedBy: 90 },
     opensOverTheOtherTab: false,
     leftTheView: {
       told: [{ wasOpen: true }, { wasOpen: false }],

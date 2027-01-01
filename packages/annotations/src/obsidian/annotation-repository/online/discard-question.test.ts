@@ -43,7 +43,7 @@ function answering(press: "discard" | "connect" | "cancel") {
 }
 
 it.effect(
-  "discards for the discard button alone, connects for the button to connect, and keeps the work for a cancel",
+  "discards for the discard button alone, connects for the button to connect, which closes the question, and keeps the work for a cancel",
   () =>
     Effect.gen(function* () {
       const answers = yield* Effect.forEach(
@@ -53,6 +53,12 @@ it.effect(
       );
 
       expect(answers).toEqual(["discard", "connect", "keep"]);
+
+      const { ask, shown } = answering("connect");
+      yield* ask(ONE_ANNOTATION);
+      expect(shown[0]!.beside).toContainEqual(
+        expect.objectContaining({ label: CONNECT, closes: true }),
+      );
     }),
 );
 

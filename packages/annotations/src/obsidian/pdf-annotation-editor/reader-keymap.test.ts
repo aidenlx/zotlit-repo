@@ -48,10 +48,12 @@ it("steps from the pages and the cards, and leaves the key to text that is writt
   });
 
   const stepped = { steps: 1, taken: true };
+  const held = { steps: 0, taken: true };
   const left = { steps: 0, taken: false };
   expect(report).toEqual({
     reader: {
       surface: stepped,
+      held,
       textarea: left,
       editor: left,
       body: stepped,
@@ -59,6 +61,7 @@ it("steps from the pages and the cards, and leaves the key to text that is writt
     },
     cards: {
       surface: stepped,
+      held,
       textarea: left,
       editor: left,
       body: stepped,

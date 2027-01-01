@@ -20,10 +20,12 @@ export interface TextDraftReport {
     readonly left: number;
     readonly removed: number;
   };
-  readonly finishedBy: {
-    readonly composing: number;
-    readonly escape: number;
-  };
+  readonly escape: Readonly<
+    Record<
+      "composing" | "plain",
+      { readonly finished: number; readonly taken: boolean }
+    >
+  >;
 }
 
 const DRAFT: TextDraft = {
@@ -74,15 +76,16 @@ export function run(): TextDraftReport {
   const before = app.scopes.length;
   area.focus();
   const focused = app.scopes.length;
-  const escape = (init: KeyboardEventInit) => {
+  const press = (init: KeyboardEventInit) => {
     const count = finished;
-    dispatchKey(app.scopes[0]!, { key: "Escape", ...init }, area);
-    return finished - count;
+    const { defaultPrevented } = dispatchKey(
+      app.scopes.at(-1) ?? app.scope,
+      { key: "Escape", ...init },
+      area,
+    );
+    return { finished: finished - count, taken: defaultPrevented };
   };
-  const finishedBy = {
-    composing: escape({ isComposing: true }),
-    escape: escape({}),
-  };
+  const escape = { composing: press({ isComposing: true }), plain: press({}) };
   area.blur();
   const left = app.scopes.length;
   const second = open();
@@ -96,6 +99,6 @@ export function run(): TextDraftReport {
       scale: css("scale"),
     },
     scopes: { before, focused, left, removed: app.scopes.length },
-    finishedBy,
+    escape,
   };
 }

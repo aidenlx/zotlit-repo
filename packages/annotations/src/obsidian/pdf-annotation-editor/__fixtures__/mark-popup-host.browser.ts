@@ -27,6 +27,7 @@ export interface MarkPopupHostReport {
   readonly drawnForTheOtherTab: {
     readonly covered: number;
     readonly back: number;
+    readonly movedBy: number;
   };
   readonly opensOverTheOtherTab: boolean;
   readonly leftTheView: {
@@ -47,6 +48,7 @@ const PAGES_TOP = 50;
 const KEYBOARD = 263;
 const BAR = 45;
 const MARK_HEIGHT = 12;
+const OTHER_ANCHOR = 90;
 
 const WORD: AnnotationRecord = {
   key: "WORD2222",
@@ -129,14 +131,14 @@ function openReader(markAt: number) {
     const { top, bottom } = mark.getBoundingClientRect();
     return { top, bottom };
   };
-  const variant = {
-    anchor: () => (inView ? { x: 220, y: text().bottom } : null),
+  const variant = (x: number) => ({
+    anchor: () => (inView ? { x, y: text().bottom } : null),
     text,
     render: () => {
       drawn++;
       return createElement("input");
     },
-  };
+  });
   const host = new MarkPopupHost({
     parent,
     doc: () => document,
@@ -155,8 +157,8 @@ function openReader(markAt: number) {
       return shown.now;
     },
     variants: {
-      selected: variant,
-      create: { ...variant, unanchored: (popup) => told.push(popup) },
+      selected: variant(220 + OTHER_ANCHOR),
+      create: { ...variant(220), unanchored: (popup) => told.push(popup) },
     },
   });
   return {
@@ -190,6 +192,9 @@ function idleScroll() {
 function underAnotherTab() {
   using reader = openReader(200);
   reader.go(capture("NEWMARK2"));
+  reader.host.sync();
+  const x = () => reader.popup()?.staticPos?.x ?? Number.NaN;
+  const from = x();
   reader.shown.now = false;
   const before = reader.drawn();
   reader.go(selectMark(WORD.key));
@@ -197,7 +202,11 @@ function underAnotherTab() {
   reader.shown.now = true;
   reader.host.sync();
   reader.host.sync();
-  return { covered, back: reader.drawn() - before - covered };
+  return {
+    covered,
+    back: reader.drawn() - before - covered,
+    movedBy: x() - from,
+  };
 }
 
 function opensOverAnotherTab() {

@@ -6,13 +6,13 @@ import { dispatchKey } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { mountCardHistoryKeys } from "#obsidian/annot-view/history.ts";
 import { mountReaderKeymap } from "#obsidian/pdf-annotation-editor/reader-keymap.ts";
 
-type Target = "surface" | "textarea" | "editor" | "body" | "outside";
+type Press = "surface" | "held" | "textarea" | "editor" | "body" | "outside";
 
 export type HistoryKeysReport = Readonly<
   Record<
     "reader" | "cards",
     Readonly<
-      Record<Target, { readonly steps: number; readonly taken: boolean }>
+      Record<Press, { readonly steps: number; readonly taken: boolean }>
     >
   >
 >;
@@ -46,13 +46,14 @@ export function run(): HistoryKeysReport {
   mountCardHistoryKeys(cards, step, { isMacOS: false });
 
   const pressIn = (scope: Scope) => {
-    const press = (target: HTMLElement) => {
+    const press = (target: HTMLElement, repeat = false) => {
       const before = steps;
-      const event = dispatchKey(scope, { key: "z", ctrlKey: true }, target);
+      const event = dispatchKey(scope, { key: "z", ctrlKey: true, repeat }, target);
       return { steps: steps - before, taken: event.defaultPrevented };
     };
     return {
       surface: press(targets.surface),
+      held: press(targets.surface, true),
       textarea: press(targets.textarea),
       editor: press(targets.editor),
       body: press(targets.body),

@@ -56,6 +56,9 @@ it("gives the draft its box and the Escape key while it holds the focus, and giv
   expect(report).toEqual({
     box: { width: 100, height: 40, "font-size": 10, scale: 6 },
     scopes: { before: 0, focused: 1, left: 0, removed: 0 },
-    finishedBy: { composing: 0, escape: 1 },
+    escape: {
+      composing: { finished: 0, taken: false },
+      plain: { finished: 1, taken: true },
+    },
   } satisfies TextDraftReport);
 }, 60_000);
