@@ -634,7 +634,11 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                   .closest(".zt-pdf-mark-popup")!
                   .getBoundingClientRect();
                 const pages = pageHelpers.pageContainer(view);
-                const pagesBox = pages.getBoundingClientRect();
+                const { top, bottom } = pages.getBoundingClientRect();
+                const underBar = Number.parseFloat(
+                  getComputedStyle(pages).paddingBottom,
+                );
+                const paper = { top, bottom: bottom - underBar };
                 const { scrollTop } = pages;
                 const markBox = mark?.getBoundingClientRect() ?? null;
                 const placed =
@@ -643,14 +647,14 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                   (marked === "any" ||
                     (scrollTop > 0 &&
                       markBox !== null &&
-                      inside(markBox, pagesBox)));
+                      inside(markBox, paper)));
                 return (
                   placed ||
                   JSON.stringify({
                     fieldBox,
                     popupBox,
                     markBox,
-                    pagesBox,
+                    paper,
                     scrollTop,
                   })
                 );
