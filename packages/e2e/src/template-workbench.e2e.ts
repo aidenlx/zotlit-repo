@@ -2679,19 +2679,24 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               `the Preview with ${insert}`,
               () => {
                 const { result, busy, staleReason } = rendered();
-                const shown = page
-                  .previewPanel(view)!
-                  .querySelector<HTMLElement>("[data-zotlit-preview-result]");
                 return (
                   !busy &&
                   staleReason === null &&
                   result?.sourceRevision !== before &&
-                  shown?.dataset.zotlitPreviewResult ===
-                    result?.sourceRevision &&
                   result
                 );
               },
               10000,
+            );
+          };
+          const editAndDraw = async (find: string, insert: string) => {
+            const { sourceRevision } = await edit(find, insert);
+            await until(`the view of the Preview with ${insert}`, () =>
+              page
+                .previewPanel(view)!
+                .querySelector(
+                  `[data-zotlit-preview-result="${sourceRevision}"]`,
+                ),
             );
           };
           const goToSelectedProblem = async (call: string) => {
@@ -2708,7 +2713,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           };
 
           const failingCall = '{% render "venue-line" %}';
-          await edit(call, failingCall);
+          await editAndDraw(call, failingCall);
           page.press(
             el.querySelector<HTMLElement>('[data-part="problems-next"]'),
             "Next problem",
@@ -2716,7 +2721,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await until("the problem of the failing partial", () =>
             el.querySelector('[data-part="problems-open"]'),
           );
-          await edit(
+          await editAndDraw(
             "# Book profile",
             "Read before the seminar.\n\n# Book profile",
           );
@@ -2728,7 +2733,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
           const missingCall = '{% render "absent" %}';
           await openTab(labels.annotation);
-          await edit("{{ zt.text }}", missingCall);
+          await editAndDraw("{{ zt.text }}", missingCall);
           await openTab(labels.properties);
           const propertiesOfFailedNote = pane()!.querySelector<HTMLElement>(
             '[data-part="actions"] [data-part="empty"]',
