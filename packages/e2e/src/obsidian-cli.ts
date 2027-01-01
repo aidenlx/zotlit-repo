@@ -1,6 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
 
-import { createObsidianCall } from "@zotlit/scripts/obsidian-cli";
+import {
+  createObsidianCall,
+  isObsidianUnreachable,
+} from "@zotlit/scripts/obsidian-cli";
 
 import type { ObsidianContext, JsonCompatible } from "./page-context.ts";
 import { createPageHelpers } from "./page-helpers.ts";
@@ -8,6 +11,7 @@ import { createPageInput } from "./page-input.ts";
 import { createReaderHandle } from "./reader-handle.ts";
 
 const CLI_TIMEOUT_MS = 15_000;
+const PENDING_WAIT_PROBE_MS = 2_000;
 
 const boundedCall = createObsidianCall({ timeoutMs: CLI_TIMEOUT_MS });
 
@@ -137,16 +141,40 @@ export async function obRun<A = undefined, R = void>(
   options: { timeoutMs?: number } = {},
 ): Promise<Awaited<R>> {
   const code = `(async()=>{const page=globalThis.__zotlitPageHelpers;if(!page)return '__zotlitHelpersMissing__';const result=await (${callback.toString()})({app,require,zotlit:{get services(){return app.plugins.plugins.zotlit.services;}},reader:{get services(){return app.plugins.plugins["zotlit-reader"].services;},get api(){return app.plugins.plugins["zotlit-reader"].api;}},page},${JSON.stringify(args) ?? "undefined"});return JSON.stringify({value:result});})()`;
-  let reply = await obEval(vaultId, code, options.timeoutMs);
+  const evaluate = () =>
+    obEval(vaultId, code, options.timeoutMs).catch(async (error: unknown) => {
+      throw await namePendingWait(vaultId, error);
+    });
+  let reply = await evaluate();
   if (reply === "__zotlitHelpersMissing__") {
     await obEval(
       vaultId,
       `globalThis.__zotlitPageHelpers=(${createPageHelpers.toString()})(app,${createReaderHandle.toString()},${createPageInput.toString()});true`,
       options.timeoutMs,
     );
-    reply = await obEval(vaultId, code, options.timeoutMs);
+    reply = await evaluate();
   }
   return (JSON.parse(reply) as { value: Awaited<R> }).value;
+}
+
+async function namePendingWait(
+  vaultId: string,
+  error: unknown,
+): Promise<unknown> {
+  if (!isObsidianUnreachable(error)) return error;
+  const reply = await obEval(
+    vaultId,
+    "JSON.stringify(globalThis.__zotlitPageHelpers?.pendingWait() ?? null)",
+    PENDING_WAIT_PROBE_MS,
+  ).catch(() => "null");
+  const wait = JSON.parse(reply) as {
+    wait: string;
+    checks: number;
+    ms: number;
+  } | null;
+  if (wait)
+    error.message += `\n\nThe page was in page.waitFor: ${wait.wait}, after ${wait.checks} checks in ${wait.ms} ms.`;
+  return error;
 }
 
 // oxlint-disable-next-line max-params -- The approved callback API keeps options fourth.
