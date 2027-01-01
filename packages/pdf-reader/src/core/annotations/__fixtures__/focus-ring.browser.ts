@@ -2,6 +2,7 @@ import type { TestWindow } from "#test/reader.ts";
 
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
+  addObsidianFocusRule,
   installStyles,
   mountFixture,
   testEngine,
@@ -45,12 +46,6 @@ const ANNOTATIONS = [
     "200 520 300 520 200 502 300 502 72 498 160 498 72 480 160 480",
   ),
 ].join(" ");
-
-function addObsidianFocusRule(): void {
-  const style = document.createElement("style");
-  style.textContent = ":focus { outline: none; }";
-  document.head.append(style);
-}
 
 async function accentSides(
   paintedPage: TestWindow["paintedPage"],

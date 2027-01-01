@@ -35,6 +35,13 @@ export function installStyles(): void {
   document.head.append(style);
 }
 
+/** Obsidian takes the outline of each focused element, and its styles have no layer. */
+export function addObsidianFocusRule(): void {
+  const style = document.createElement("style");
+  style.textContent = ":focus { outline: none; }";
+  document.head.append(style);
+}
+
 export function addStyle(element: HTMLElement, declarations: string): void {
   element.style.cssText += declarations;
 }

@@ -1,28 +1,23 @@
-interface Held {
+interface FocusInLayer {
   readonly element: HTMLElement;
   readonly layer: HTMLElement;
 }
 
-function stands({ layer }: Held): boolean {
+function isShown(layer: HTMLElement): boolean {
   return layer.isConnected && layer.hidden === false;
 }
 
-/**
- * pdf.js removes the layers of a page that was left long ago, and hides them
- * until it has drawn the page again. The browser then drops the focus to the
- * body, where no key reaches the reader, so the focus waits on the pages.
- */
-export function bindPageFocus(options: {
+export function keepFocusWhenLayerGoes(options: {
   readonly viewer: HTMLElement;
   readonly signal: AbortSignal;
 }): void {
   const { viewer, signal } = options;
-  let held: Held | null = null;
+  let held: FocusInLayer | null = null;
   const observer = new MutationObserver(() => {
     if (!held) return;
     const { element, layer } = held;
     const { activeElement, body } = viewer.ownerDocument;
-    if (stands(held)) {
+    if (isShown(layer)) {
       if (activeElement === viewer) element.focus({ preventScroll: true });
       return;
     }
@@ -38,7 +33,7 @@ export function bindPageFocus(options: {
     "focusin",
     ({ target }) => {
       const element = target as HTMLElement;
-      if (element === viewer && held && !stands(held)) return;
+      if (element === viewer && held && !isShown(held.layer)) return;
       release();
       const layer = element.closest<HTMLElement>(".page > *");
       if (!layer) return;

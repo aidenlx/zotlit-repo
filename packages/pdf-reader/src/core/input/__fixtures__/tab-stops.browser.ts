@@ -3,6 +3,7 @@ import type { TestWindow } from "#test/reader.ts";
 
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
+  addObsidianFocusRule,
   addStyle,
   installStyles,
   mountFixture,
@@ -78,13 +79,6 @@ function ringOf(reader: PdfReader): string {
     part(reader, "page-ring"),
   );
   return outlineStyle === "none" ? "none" : `${outlineWidth} ${outlineStyle}`;
-}
-
-/** Obsidian takes the outline of each focused element, and its styles have no layer. */
-function addObsidianFocusRule(): void {
-  const style = document.createElement("style");
-  style.textContent = ":focus { outline: none; }";
-  document.head.append(style);
 }
 
 export async function run({
