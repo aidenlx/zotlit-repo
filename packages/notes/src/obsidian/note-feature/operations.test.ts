@@ -3399,6 +3399,19 @@ describe("updateNote", () => {
       path: "Imported/2024/Child.md",
       expected: "imports/2024/Child.md",
     },
+    {
+      name: "a note with its subfolders when the vault holds its Profile's folder in another letter case",
+      stamp: undefined,
+      path: "literature/2024/smith2024.md",
+      expected: "books/2024/smith2024.md",
+    },
+    {
+      name: "an Imported Note with its subfolders when the vault holds the Imported note folder in another letter case",
+      stamp: "Bk3Qn7XvT2Lp",
+      noteKey: "NTE23456",
+      path: "imported/2024/Child.md",
+      expected: "imports/2024/Child.md",
+    },
   ])("moves $name", ({ stamp, noteKey, path, expected }) =>
     Effect.gen(function* () {
       const target = "Rz9Wm4YfH6Kd" as ProfileId;

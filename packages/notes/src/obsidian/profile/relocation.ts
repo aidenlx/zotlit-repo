@@ -23,11 +23,19 @@ export function relocatedNotePath(
   const remainder =
     sourceFolder === "/"
       ? file.path
-      : sourceFolder && file.path.startsWith(`${sourceFolder}/`)
+      : sourceFolder && isUnderFolder(file.path, sourceFolder)
         ? file.path.slice(sourceFolder.length + 1)
         : file.name;
   return joinFolderPath(
     normalizeFolderPath(options.to.bindings[key]),
     remainder,
+  );
+}
+
+function isUnderFolder(path: string, folder: string): boolean {
+  const prefix = `${folder}/`;
+  return (
+    // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a path compares as the file system does, which ignores letter case and keeps accents
+    path.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase()
   );
 }
