@@ -12,6 +12,7 @@ import type { App } from "obsidian";
 import { SuggestModal, TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
+import { layerNoExcerpts } from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import {
   CitekeyEditor,
@@ -138,6 +139,7 @@ const openEditor = Effect.fnUntraced(function* ({
       ),
       Layer.provide(
         Layer.mergeAll(
+          layerNoExcerpts,
           Layer.mock(Profile, {}),
           Layer.mock(Template, {}),
           Layer.mock(HostFiles, {}),

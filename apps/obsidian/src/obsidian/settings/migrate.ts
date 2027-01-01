@@ -305,6 +305,17 @@ export function migrateV10ToV11(raw: unknown): Record<string, unknown> {
     : rest;
 }
 
+export function migrateV11ToV12(raw: unknown): Record<string, unknown> {
+  if (!isPlainObject(raw)) return {};
+  const { "attachment.import": importAttachments, ...rest } = raw;
+  return typeof importAttachments === "boolean"
+    ? {
+        ...rest,
+        "attachment.zotero-images": importAttachments ? "copy" : "link",
+      }
+    : rest;
+}
+
 export const settingsMigrations = {
   migrateLegacy: (raw: unknown) => ({
     ...migrateLegacyV0(raw),
@@ -320,4 +331,5 @@ export const settingsMigrations = {
   migrateV8: migrateV8ToV9,
   migrateV9: migrateV9ToV10,
   migrateV10: migrateV10ToV11,
+  migrateV11: migrateV11ToV12,
 };

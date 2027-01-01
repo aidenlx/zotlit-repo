@@ -6,9 +6,6 @@ import { citekeysToCiteTemplateData } from "@zotlit/db";
 import type { CiteRef } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import {
   objectContaining,
   stringContaining,
@@ -99,14 +96,6 @@ const render = Effect.fn(function* (
             try: () => template(refs, variant),
             catch: templateFailure,
           }),
-      }),
-      Layer.mock(ZoteroPref, {
-        current: Effect.succeed(
-          stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
-            dataDir: "/zotero",
-            baseAttachmentPath: null,
-          }),
-        ),
       }),
     ]),
   );

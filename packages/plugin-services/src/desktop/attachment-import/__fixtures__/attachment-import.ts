@@ -1,9 +1,15 @@
+import type { ZoteroFileProblem } from "#core/zotero-files/refusal.ts";
 import type { ZoteroPrefSnapshot } from "#core/zotero-pref/service.ts";
+import type {
+  AttachmentFlushError,
+  AttachmentImportBatch,
+  NoteImageSource,
+} from "#obsidian/attachment-import/tag.ts";
 import type { Settings } from "#obsidian/settings/service.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import type { FileSystem } from "effect";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { refusedClone } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import type { CloneMethod } from "@zotlit/obsidian-desktop/clone-file.ts";
@@ -23,6 +29,34 @@ import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { NativeAddon } from "#desktop/native-addon/service.ts";
 import { AttachmentImport } from "#obsidian/attachment-import/tag.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
+import { UNRECORDED_ZOTERO_FILE } from "#obsidian/zotero-files/file-record.ts";
+
+export function noteImage(
+  path: string | null,
+  options: Partial<
+    Pick<NoteImageSource, "origin" | "vaultName" | "record">
+  > = {},
+): NoteImageSource {
+  const { vaultName = path === null ? "image.png" : basename(path) } = options;
+  return {
+    subject: { kind: "file", key: "IMG12345", name: vaultName },
+    path,
+    origin: "storage",
+    record: UNRECORDED_ZOTERO_FILE,
+    ...options,
+    vaultName,
+  };
+}
+
+export const refusedProblems = (
+  batch: AttachmentImportBatch,
+): Effect.Effect<readonly ZoteroFileProblem[], AttachmentFlushError> =>
+  batch.commit().pipe(
+    Effect.as([]),
+    Effect.catchTag("ZoteroFilesRefused", ({ refusals }) =>
+      Effect.succeed(refusals.map(({ problem }) => problem)),
+    ),
+  );
 
 export interface ZoteroLocation {
   readonly dataDir: string;
@@ -49,7 +83,7 @@ export function layerAttachmentImportOver(options: {
   readonly defaults: Readonly<Settings>;
   readonly settings: Pick<
     Settings,
-    "attachment.import" | "attachment.folder-path"
+    "attachment.zotero-images" | "attachment.folder-path"
   >;
   readonly pref: Pick<ZoteroPref["Service"], "current" | "changes">;
   readonly host: HostSources;
@@ -81,7 +115,7 @@ export function layerAttachmentImportOver(options: {
 
 export interface AttachmentImportFixtureOptions extends ZoteroLocation {
   readonly defaults: Readonly<Settings>;
-  readonly importEnabled?: boolean;
+  readonly images?: Settings["attachment.zotero-images"];
   readonly folderPath?: string | null;
   readonly basePath?: string;
   readonly storage?: MemoryDeviceStorage;
@@ -100,7 +134,7 @@ export const attachmentImportFixture = Effect.fn("attachmentImportFixture")(
       layerAttachmentImportOver({
         defaults: options.defaults,
         settings: {
-          "attachment.import": options.importEnabled ?? true,
+          "attachment.zotero-images": options.images ?? "copy",
           "attachment.folder-path":
             options.folderPath === undefined
               ? "Attachments"

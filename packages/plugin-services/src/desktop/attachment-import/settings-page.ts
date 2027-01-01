@@ -15,10 +15,17 @@ export function attachmentPageItems(
 ): SettingDefinitionItem<SettingsKey>[] {
   return [
     {
-      id: "settings_attachment_import",
-      name: m.settings_attachment_import_name(),
-      desc: m.settings_attachment_import_desc(),
-      control: { type: "toggle", key: "attachment.import" },
+      id: "settings_attachment_images",
+      name: m.settings_attachment_images_name(),
+      desc: m.settings_attachment_images_desc(),
+      control: {
+        type: "dropdown",
+        key: "attachment.zotero-images",
+        options: {
+          copy: m.settings_attachment_images_copy(),
+          link: m.settings_attachment_images_link(),
+        },
+      },
     },
     {
       id: "settings_attachment_folder",
@@ -26,8 +33,8 @@ export function attachmentPageItems(
       desc: m.settings_attachment_folder_desc(),
       visible: () =>
         ctx.tab.sync(PluginSettings.use((settings) => settings.current))[
-          "attachment.import"
-        ],
+          "attachment.zotero-images"
+        ] === "copy",
       control: {
         type: "folder",
         key: "attachment.folder-path",

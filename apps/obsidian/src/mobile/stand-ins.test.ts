@@ -7,7 +7,7 @@ import {
   renderUntilNoDrafts,
 } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import type { ExcerptPreparationReads } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
-import type { Annotation } from "@zotlit/db";
+import type { Annotation, Attachment } from "@zotlit/db";
 import { emptyStates } from "@zotlit/library-view/obsidian/library/empty-state.ts";
 import { LibraryViewHost } from "@zotlit/library-view/obsidian/library/host-port.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -22,7 +22,6 @@ import {
 } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import { syncActionOf } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
-import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { KeepOnDevice } from "./keep-on-device.ts";
 import { MobileOpens } from "./open-attachment.ts";
@@ -198,43 +197,67 @@ it.effect(
   },
 );
 
-it.effect(
-  "names the image of an image annotation as unavailable in a new note, with its link to Zotero",
-  () =>
-    Effect.gen(function* () {
-      const excerpts = yield* (yield* ExcerptPreparation).forNote({
-        reads: stubService<ExcerptPreparationReads>("reads", {}),
-        notePath: "Papers/Lovelace.md",
-        settings: stubService<Settings>("Settings", {}),
-      });
-      const link = excerpts.annotationImageLink(
-        stubService<Annotation>("Annotation", {
-          type: 3,
-          key: "FDRFQ7C2",
-          indexedKey: "FDRFQ7C2",
-          parentKey: "RGRPDF24",
-          groupID: null,
-          pageLabel: "3",
-        }),
-      );
-      const text = yield* renderUntilNoDrafts(
-        excerpts,
-        Effect.sync(() => link?.()),
-      );
-      expect(text).toContain(
-        annotationOpenUri({
-          attachmentKey: "RGRPDF24",
-          annotationKey: "FDRFQ7C2",
-          groupID: null,
-          pageLabel: "3",
-        }),
-      );
-      expect(excerpts.summary()).toMatchObject({ unavailable: 1 });
-    }).pipe(
-      Effect.provide(
-        layerOf<ExcerptPreparation, never>(ExcerptPreparation).pipe(
-          Layer.provide(layerHost()),
-        ),
+const PDF = stubService<Attachment>("Attachment", {
+  itemID: 2,
+  key: "RGRPDF24",
+  indexedKey: "RGRPDF24",
+  libraryID: 1,
+  groupID: null,
+  contentType: "application/pdf",
+});
+
+const IMAGE_ANNOTATION = stubService<Annotation>("Annotation", {
+  type: 3,
+  key: "FDRFQ7C2",
+  indexedKey: "FDRFQ7C2",
+  parentKey: PDF.key,
+  parentItemID: PDF.itemID,
+  libraryID: PDF.libraryID,
+  groupID: null,
+  color: "#ffd400",
+  text: null,
+  comment: null,
+  authorName: null,
+  tags: [],
+  sortIndex: "00002|000000|00000",
+  pageLabel: "3",
+  position: { pageIndex: 2, rects: [[0, 0, 10, 10]] },
+  version: 1,
+});
+
+it.effect("refuses a new note whose template prints an image", () =>
+  Effect.gen(function* () {
+    const excerpts = yield* (yield* ExcerptPreparation).forNote({
+      reads: stubService<ExcerptPreparationReads>("reads", {
+        AttachmentsByKeys: (() =>
+          Effect.succeed([
+            PDF,
+          ])) as ExcerptPreparationReads["AttachmentsByKeys"],
+        AttachmentFile: (() =>
+          Effect.succeed(null)) as ExcerptPreparationReads["AttachmentFile"],
+      }),
+      notePath: "Papers/Lovelace.md",
+      settings: stubService<Settings>("Settings", {
+        "attachment.zotero-images": "copy",
+        "attachment.folder-path": "Images",
+      }),
+    });
+    const link = excerpts.annotationImageLink(IMAGE_ANNOTATION);
+    yield* renderUntilNoDrafts(
+      excerpts,
+      Effect.sync(() => link?.()),
+    );
+    expect(excerpts.refusals()).toEqual([
+      {
+        subject: { kind: "annotation", key: "FDRFQ7C2", pageLabel: "3" },
+        problem: { reason: "no-local-files" },
+      },
+    ]);
+  }).pipe(
+    Effect.provide(
+      layerOf<ExcerptPreparation, never>(ExcerptPreparation).pipe(
+        Layer.provide(layerHost()),
       ),
     ),
+  ),
 );

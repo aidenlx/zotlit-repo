@@ -26,8 +26,6 @@ import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-r
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
 
-import type { AnnotationInsert } from "./insert-annotation.ts";
-
 import { annotationAction } from "#__fixtures__/note-feature/annotation-actions.ts";
 import {
   templateFailure,
@@ -48,19 +46,18 @@ const card: AnnotationRecord = {
   lock: null,
   position: { kind: "pdf-rects", pageIndex: 0, rects: [[1, 2, 3, 4]] },
 };
-type Result = AnnotationInsert;
 
 function insertRunner() {
   const resource = openScope();
   const run = Effect.runSync(
     FiberSet.makeRuntime<never>().pipe(Scope.provide(resource.scope)),
   );
-  const pending: ReturnType<typeof Promise.withResolvers<Result>>[] = [];
+  const pending: ReturnType<typeof Promise.withResolvers<string>>[] = [];
   const interrupted: boolean[] = [];
   const execute = vi.fn((input: AnnotationInsertRequest) =>
     Effect.suspend(() => {
       const index = pending.length;
-      const request = Promise.withResolvers<Result>();
+      const request = Promise.withResolvers<string>();
       pending.push(request);
       interrupted.push(false);
       void request.promise.catch(() => {});
@@ -182,11 +179,6 @@ function fixture() {
     },
   };
 }
-const result = (text: string): Result => ({
-  text,
-  summary: { zotero: 0, unchecked: 0, unavailable: 0 },
-});
-
 it.effect(
   "inserts at the note's selection after the annotation sidebar takes focus",
   () =>
@@ -195,11 +187,8 @@ it.effect(
       f.workspace.activeEditor = null;
       const operation = f.insert(card);
       expect(f.prepare).toHaveBeenCalledOnce();
-      f.pending[0]!.resolve(result("EXCERPT"));
-      expect(await outcomeOf(operation)).toEqual({
-        kind: "inserted",
-        summary: { zotero: 0, unchecked: 0, unavailable: 0 },
-      });
+      f.pending[0]!.resolve("EXCERPT");
+      expect(await outcomeOf(operation)).toEqual({ kind: "inserted" });
       expect(f.cm.state.doc.toString()).toBe("one EXCERPT ");
     }),
 );
@@ -303,9 +292,9 @@ it.effect("supersedes the pending action and inserts once with one undo", () =>
     expect(await outcomeOf(first)).toBe("interrupted");
     expect(f.interrupted[0]).toBe(true);
     f.cm.dispatch({ changes: { from: 0, insert: "user " } });
-    f.pending[1]!.resolve(result("EXCERPT"));
+    f.pending[1]!.resolve("EXCERPT");
     expect(await outcomeOf(second)).toMatchObject({ kind: "inserted" });
-    f.pending[0]!.resolve(result("STALE"));
+    f.pending[0]!.resolve("STALE");
     expect(f.cm.state.doc.toString()).toBe("user one EXCERPT ");
     undo(f.cm);
     expect(f.cm.state.doc.toString()).toBe("user one two");
@@ -326,7 +315,7 @@ it.effect("cancels the action after a target switch", () =>
     );
     f.changed();
     f.workspace.activeEditor = f.info;
-    f.pending[0]!.resolve(result("late"));
+    f.pending[0]!.resolve("late");
     expect(await outcomeOf(operation)).toEqual("interrupted");
     expect(f.notify).not.toHaveBeenCalled();
     expect(f.cm.state.doc.toString()).toBe("one two");
@@ -470,7 +459,7 @@ it.effect(
       expect(f.prepare).toHaveBeenCalledOnce();
       f.cm.dispatch({ changes: { from: 0, insert: "user " } });
       f.cm.dispatch({ selection: { anchor: f.cm.state.doc.length } });
-      f.pending[0]!.resolve(result("EXCERPT"));
+      f.pending[0]!.resolve("EXCERPT");
       await f.settled(0);
       expect(f.cm.state.doc.toString()).toBe("user one EXCERPT two");
       expect(undo(f.cm)).toBe(true);
@@ -489,7 +478,7 @@ it.effect(
       const drag = f.start();
       f.drop(drag.dataTransfer);
       expect(f.prepare).toHaveBeenCalledOnce();
-      f.pending[0]!.resolve(result("EXCERPT"));
+      f.pending[0]!.resolve("EXCERPT");
       await f.settled(0);
       expect(f.cm.state.doc.toString()).toBe("one EXCERPT two");
     }),
@@ -520,7 +509,7 @@ it.effect("cancels a pending tagged drop after an edit overlaps it", () =>
     f.cm.dispatch({ changes: { from: 4, insert: "user" } });
     await f.settled(0);
     expect(f.interrupted[0]).toBe(true);
-    f.pending[0]!.resolve(result("LATE"));
+    f.pending[0]!.resolve("LATE");
     await f.cleaned;
     expect(f.listenerCount()).toBe(0);
     expect(f.cm.state.doc.toString()).not.toContain("LATE");

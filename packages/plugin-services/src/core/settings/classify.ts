@@ -14,6 +14,7 @@ export type DiskClassification =
   | { kind: "v9"; raw: Record<string, unknown> }
   | { kind: "v10"; raw: Record<string, unknown> }
   | { kind: "v11"; raw: Record<string, unknown> }
+  | { kind: "v12"; raw: Record<string, unknown> }
   | { kind: "future"; version: number }
   | { kind: "malformed"; reason: string };
 
@@ -39,6 +40,7 @@ export function hydrationOriginOf(
     case "v9":
     case "v10":
     case "v11":
+    case "v12":
     case "future":
       return "current";
   }
@@ -70,7 +72,8 @@ export function classifyDiskData(raw: unknown): DiskClassification {
   if (version === 9) return { kind: "v9", raw };
   if (version === 10) return { kind: "v10", raw };
   if (version === 11) return { kind: "v11", raw };
-  if (version > 11) return { kind: "future", version };
+  if (version === 12) return { kind: "v12", raw };
+  if (version > 12) return { kind: "future", version };
   return {
     kind: "malformed",
     reason: `__VERSION__ is not a positive integer (got ${version})`,

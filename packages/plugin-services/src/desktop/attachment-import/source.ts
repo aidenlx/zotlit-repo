@@ -1,5 +1,4 @@
 import type {
-  AttachmentSource,
   CanonicalRoot,
   CanonicalRoots,
   SourceOrigin,
@@ -7,7 +6,7 @@ import type {
 import type { PlatformError, Scope } from "effect";
 import { Effect, FileSystem } from "effect";
 import { realpath } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { isCaseInsensitivePlatform } from "@zotlit/db/path";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -27,7 +26,6 @@ const nativeRealPath = (
 
 export const NO_ROOTS: CanonicalRoots = Object.freeze({
   storage: null,
-  annotationCache: null,
   base: null,
   approved: Object.freeze([]),
   caseInsensitive: false,
@@ -43,14 +41,11 @@ export const buildCanonicalRoots = Effect.fnUntraced(function* (
   sources: RootSources,
   platform: OperatingSystem,
 ) {
-  const [storage, annotationCache, base, approved] = yield* Effect.all(
+  const [storage, base, approved] = yield* Effect.all(
     [
       sources.dataDir === null
         ? Effect.succeed(null)
         : trustedRoot(join(sources.dataDir, "storage")),
-      sources.dataDir === null
-        ? Effect.succeed(null)
-        : trustedRoot(join(sources.dataDir, "cache")),
       sources.baseAttachmentPath === null
         ? Effect.succeed(null)
         : trustedRoot(sources.baseAttachmentPath),
@@ -66,7 +61,6 @@ export const buildCanonicalRoots = Effect.fnUntraced(function* (
   );
   const roots: CanonicalRoots = {
     storage,
-    annotationCache,
     base,
     approved: approved.filter((root) => root !== null),
     caseInsensitive: isCaseInsensitivePlatform(platform),
@@ -74,24 +68,30 @@ export const buildCanonicalRoots = Effect.fnUntraced(function* (
   return roots;
 });
 
-export function decideSource(
+export function trustedRootOf(
   path: string,
   origin: SourceOrigin,
   roots: CanonicalRoots,
-): AttachmentSource {
-  const trusted = rootsForOrigin(origin, roots);
-  for (const root of trusted) {
-    if (isInside(root.declared, path, roots.caseInsensitive)) {
-      return approve(path, origin, root.canonical);
-    }
-  }
-  return {
-    approved: false,
-    path,
-    origin,
-    reason: trusted.length === 0 ? "no-trusted-root" : "outside-trusted-root",
-  };
+): string | undefined {
+  return rootsForOrigin(origin, roots).find((root) =>
+    isInside(root.declared, path, roots.caseInsensitive),
+  )?.canonical;
 }
+
+export const trustedRootOnDisk = Effect.fnUntraced(function* (
+  path: string,
+  origin: SourceOrigin,
+  roots: CanonicalRoots,
+) {
+  const folder = yield* canonicalize(dirname(path)).pipe(
+    Effect.orElseSucceed(() => null),
+  );
+  const onDisk =
+    folder === null
+      ? undefined
+      : trustedRootOf(join(folder, basename(path)), origin, roots);
+  return onDisk ?? trustedRootOf(path, origin, roots);
+});
 
 export type SourceRefusal = "not-a-regular-file" | "escaped-root";
 
@@ -152,7 +152,6 @@ const ESCAPED: ConfirmedSource = { status: "refused", reason: "escaped-root" };
 function readsFromDescriptor(origin: SourceOrigin): boolean {
   switch (origin) {
     case "storage":
-    case "annotation-cache":
       return false;
     case "linked-base":
     case "linked-absolute":
@@ -184,21 +183,11 @@ function rootsForOrigin(
   switch (origin) {
     case "storage":
       return roots.storage ? [roots.storage] : [];
-    case "annotation-cache":
-      return roots.annotationCache ? [roots.annotationCache] : [];
     case "linked-base":
       return roots.base ? [roots.base] : [];
     case "linked-absolute":
       return roots.approved;
   }
-}
-
-function approve(
-  path: string,
-  origin: SourceOrigin,
-  root: string,
-): AttachmentSource {
-  return { approved: true, path, origin, root } as AttachmentSource;
 }
 
 const trustedRoot = (declared: string) =>

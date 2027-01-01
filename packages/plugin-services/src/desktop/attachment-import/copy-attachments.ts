@@ -1,4 +1,3 @@
-import type { AttachmentCopyResult } from "#obsidian/attachment-import/tag.ts";
 import type { PlatformError } from "effect";
 import { Effect, FileSystem, Option, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -36,30 +35,17 @@ export class DestinationSymlinkError extends Schema.TaggedError<
   }
 }
 
+export type AttachmentCopyOutcome = "copied" | "unchanged" | "missing";
+
 export type AttachmentCopyFailure =
   | PlatformError.PlatformError
   | DestinationSymlinkError;
 
-export const copyAttachments = Effect.fnUntraced(function* (
-  items: readonly AttachmentCopyItem[],
-  clone: CloneMethod,
-): Effect.fn.Return<
-  AttachmentCopyResult,
-  AttachmentCopyFailure,
-  FileSystem.FileSystem
-> {
-  const result: AttachmentCopyResult = { copied: 0, skipped: 0, missing: 0 };
-  for (const item of items) {
-    result[yield* copyAttachment(item, clone)] += 1;
-  }
-  return result;
-});
-
-const copyAttachment = (
+export const copyAttachment = (
   { source, dest }: AttachmentCopyItem,
   clone: CloneMethod,
 ): Effect.Effect<
-  keyof AttachmentCopyResult,
+  AttachmentCopyOutcome,
   AttachmentCopyFailure,
   FileSystem.FileSystem
 > =>
@@ -69,7 +55,7 @@ const copyAttachment = (
       source.kind === "handle"
         ? yield* source.handle.stat
         : yield* fs.stat(source.path);
-    if (yield* destMatches(sourceInfo, dest)) return "skipped" as const;
+    if (yield* destMatches(sourceInfo, dest)) return "unchanged" as const;
     yield* writeCopy(dest, { source, sourceInfo, clone });
     return "copied" as const;
   }).pipe(

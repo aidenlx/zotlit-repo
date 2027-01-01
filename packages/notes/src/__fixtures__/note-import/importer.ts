@@ -1,4 +1,6 @@
+import { noExcerpts } from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
 import { effectImageResolver } from "@zotlit/annotations/__fixtures__/excerpt-image/service.ts";
+import { layerReaderRefusingLoads } from "@zotlit/annotations/__fixtures__/pdf-engine.ts";
 import type { ExcerptImageFixture } from "@zotlit/annotations/__fixtures__/excerpt-image/service.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Context, Effect, Layer, Stream } from "effect";
@@ -35,7 +37,7 @@ import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 export interface RealAttachmentImport {
   readonly settings: Pick<
     Settings,
-    "attachment.import" | "attachment.folder-path"
+    "attachment.zotero-images" | "attachment.folder-path"
   >;
   readonly fileManager: FileManagerSource;
   readonly basePath: string;
@@ -117,7 +119,7 @@ export function layerNoteImporterOver(
               fakes.template.renderProfileAnnotation(data, options),
             ),
         }),
-        Layer.mock(ZoteroPref, { current }),
+        Layer.mock(ZoteroPref, { current, get: () => Effect.undefined }),
       ),
     ),
   );
@@ -136,16 +138,7 @@ function layerExcerptPreparationOver(
   if (excerpts === undefined || typeof excerpts === "function")
     return Layer.mock(ExcerptPreparation, {
       forNote: (options) =>
-        Effect.sync(() =>
-          excerpts
-            ? excerpts(options)
-            : {
-                annotationImageLink: () => null,
-                hasDraft: () => false,
-                prepare: Effect.void,
-                summary: () => ({ zotero: 0, unchecked: 0, unavailable: 0 }),
-              },
-        ),
+        Effect.sync(() => (excerpts ? excerpts(options) : noExcerpts())),
     });
   return layerExcerptPreparation.pipe(
     Layer.provide(
@@ -158,7 +151,8 @@ function layerExcerptPreparationOver(
         }),
         layerVaultDiskOver(fakes.vault),
         NodeFileSystem.layer,
-        Layer.mock(ZoteroPref, { current }),
+        layerReaderRefusingLoads,
+        Layer.mock(ZoteroPref, { current, get: () => Effect.undefined }),
         Layer.succeed(
           ExcerptImageService,
           stubService<ExcerptImageService["Service"]>("ExcerptImages", {

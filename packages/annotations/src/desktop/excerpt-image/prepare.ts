@@ -1,5 +1,6 @@
 import type {
   ExcerptMarkdownLink,
+  ExcerptSource,
   MaterializedExcerpt,
   NoteExcerpt,
 } from "#obsidian/excerpt-image/note-excerpts.ts";
@@ -9,14 +10,10 @@ import type {
   PreparedExcerpts,
 } from "#obsidian/excerpt-image/preparation.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/service.ts";
-import type { FileSystem } from "effect";
-import { Effect, Layer } from "effect";
-import { dirname } from "node:path";
+import { Effect, FileSystem, Layer } from "effect";
+import { basename, dirname } from "node:path";
 
-import {
-  annotationHasCacheImage,
-  parseAnnotationPosition,
-} from "@zotlit/db/domain";
+import type { Annotation } from "@zotlit/db";
 import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import type { AttachmentPathContext } from "@zotlit/db/path";
 import type { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
@@ -28,55 +25,92 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type {} from "@zotlit/plugin-services/core/attachment-import/settings.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { fileUrlLink } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
+import type { ZoteroFileRecord } from "@zotlit/plugin-services/obsidian/zotero-files/file-record.ts";
+import {
+  fileProblem,
+  UNRECORDED_ZOTERO_FILE,
+  zoteroFileRecords,
+} from "@zotlit/plugin-services/obsidian/zotero-files/file-record.ts";
 
-import type { PublicationGate } from "./materialize.ts";
+import type { MaterializeOptions, PublicationGate } from "./materialize.ts";
 import {
   excerptAssetIdentities,
   makePublicationGate,
   materializeExcerpt,
-  retainExcerpt,
 } from "./materialize.ts";
 import { replaceExcerpts } from "./replace.ts";
 
 import {
-  excerptAssetIdentity,
   excerptAssetIdentityOf,
   isOwnedExcerptAssetPath,
 } from "#obsidian/excerpt-image/contract.ts";
 import {
   cardExcerpt,
+  cardExcerptWithoutFiles,
   excerptMarkdownLink,
+  excerptSources,
+  excerptWithoutFiles,
   noteExcerpts,
+  refusedExcerpt,
+  settleExcerpt,
 } from "#obsidian/excerpt-image/note-excerpts.ts";
 import { ExcerptPreparation } from "#obsidian/excerpt-image/preparation.ts";
-import {
-  NO_REFERENCED_EXCERPTS,
-  referencedExcerpts,
-} from "#obsidian/excerpt-image/references.ts";
-import {
-  annotationRecordOf,
-  syncedPdfMd5Of,
-} from "#obsidian/excerpt-image/request.ts";
+import { previousExcerpts } from "#obsidian/excerpt-image/references.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
+import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 
 const logged = withLogCategory("excerpt-prepare");
 
-const skipLogged = (message: string, annotationKey: string) =>
+const refuseLogged = (message: string, annotationKey: string) =>
   recover(
     (cause) =>
       Effect.logDebug(message).pipe(
         Effect.annotateLogs({ annotationKey, cause }),
         logged,
       ),
-    Effect.void,
+    Effect.succeed(refusedExcerpt("not-drawn")),
   );
+
+const isPresent = (path: string | null) =>
+  path === null
+    ? Effect.succeed(false)
+    : FileSystem.FileSystem.use((fs) => fs.exists(path)).pipe(
+        Effect.orElseSucceed(() => false),
+      );
+
+const linkExcerpt = Effect.fnUntraced(function* (pngPath: string | null) {
+  if (pngPath === null || !(yield* isPresent(pngPath)))
+    return refusedExcerpt("no-zotero-image");
+  const linked: MaterializedExcerpt = {
+    kind: "linked",
+    link: fileUrlLink(pngPath, basename(pngPath)),
+  };
+  return linked;
+});
+
+const drawExcerpt = Effect.fnUntraced(function* <E>({
+  record,
+  ...options
+}: Omit<MaterializeOptions<E>, "problem"> & { record: ZoteroFileRecord }) {
+  const { request } = options;
+  const present = yield* isPresent(request.pdfPath);
+  const problem = fileProblem(record, present);
+  const syncedPdfMd5IsStale = record.downloadPending;
+  if (problem && syncedPdfMd5IsStale)
+    return { kind: "refused", problem } satisfies MaterializedExcerpt;
+  return yield* materializeExcerpt({ ...options, problem });
+});
+
+const ONLY_DRAWN = { zoteroPngPath: null };
 
 export type ExcerptPreparationServices =
   | ExcerptImageService
   | FileManager
   | FileSystem.FileSystem
   | MetadataCache
+  | ReaderConnection
   | Vault
   | VaultDisk
   | Workspace
@@ -103,11 +137,10 @@ export const layerExcerptPreparation = Layer.effect(
       forCard: Effect.fn("ExcerptPreparation.forCard")((options) =>
         Effect.sync(() =>
           cardExcerpt(markdownLinkFrom(options.notePath), {
+            annotation: options.annotation,
             materialize: materializeCard(gate, options).pipe(
               Effect.provideContext(context),
             ),
-            sourceLink: options.sourceLink,
-            image: annotationHasCacheImage(options.annotation.type),
           }),
         ),
       ),
@@ -121,124 +154,75 @@ function imagesOfNote(
     markdownLink: ExcerptMarkdownLink;
     paths: AttachmentPathContext;
   },
-  { reads, notePath, settings, previousNote, outcomes }: NoteExcerptOptions,
+  options: NoteExcerptOptions,
   provide: <A, E>(
     effect: Effect.Effect<A, E, ExcerptPreparationServices>,
   ) => Effect.Effect<A, E>,
 ): PreparedExcerpts {
+  const { reads, settings, outcomes } = options;
+  const newPathByOldPath = new Map<string, string>();
   const prepareImages = Effect.fnUntraced(function* (
     candidates: readonly NoteExcerpt[],
   ) {
-    const keysByLibrary = Map.groupBy(
-      candidates,
-      ({ annotation }) => annotation.libraryID,
-    );
-    const [database, libraries, attachmentLists] = yield* Effect.all(
+    const [database, libraries, sources] = yield* Effect.all(
       [
         reads.DatabaseIdentity({}),
         reads.Libraries({}),
-        Effect.forEach(
-          keysByLibrary,
-          ([libraryID, group]) =>
-            reads.AttachmentsByKeys({
-              libraryID,
-              keys: group.map(({ annotation }) => annotation.parentKey),
-            }),
-          { concurrency: "unbounded" },
-        ),
+        excerptSources(reads, candidates),
       ],
       { concurrency: "unbounded" },
     );
-    const attachments = new Map(
-      attachmentLists.flat().map((a) => [a.itemID, a]),
-    );
-    const syncedPdfMd5s = yield* Effect.forEach(
-      attachments.values(),
-      ({ itemID, indexedKey }) =>
-        Effect.map(
-          syncedPdfMd5Of(reads, indexedKey),
-          (md5) => [itemID, md5] as const,
-        ),
-      { concurrency: "unbounded" },
-    ).pipe(Effect.map((entries) => new Map(entries)));
+    const { dataDir } = deps.paths;
+    const copies = settings["attachment.zotero-images"] === "copy";
+    const records =
+      dataDir !== null && copies
+        ? yield* zoteroFileRecords(
+            reads,
+            new Set(sources.values().map(({ attachment }) => attachment)),
+          )
+        : new Map<string, ZoteroFileRecord>();
     const images = yield* ExcerptImageService;
     const operation = yield* images.operation({ outcomes });
-    const previous = previousNote
-      ? yield* referencedExcerpts(previousNote)
-      : NO_REFERENCED_EXCERPTS;
-    const newPathByOldPath = new Map<string, string>();
-    const dataDir = deps.paths.dataDir;
-    if (dataDir === null)
-      yield* Effect.logDebug(
-        "No new excerpt images: the online library has no files on this computer",
-      );
-    for (const candidate of candidates) {
-      const a = candidate.annotation;
-      yield* Effect.gen(function* () {
-        const attachment = attachments.get(a.parentItemID);
-        if (!attachment) return;
-        const retain = (
-          identities: readonly string[],
-          zoteroPngPath: string | null,
-        ) =>
-          retainExcerpt({
-            annotationKey: a.indexedKey,
-            identities,
-            zoteroPngPath,
-            previous,
-          });
-        if (dataDir === null) {
-          const image = yield* retain(
-            [excerptAssetIdentity(attachment.indexedKey, a.indexedKey)],
-            null,
-          );
-          const linkpath = image && previous.linkpathByPath.get(image.path);
-          if (linkpath) candidate.result = { kind: "kept", linkpath };
-          return;
-        }
-        const position = parseAnnotationPosition(
-          a.position,
-          attachment.contentType ?? "application/pdf",
+    const previous = yield* previousExcerpts(options.previousNote);
+    const reader = yield* (yield* ReaderConnection).current;
+    const place = { ...options, previous };
+    const give = Effect.fnUntraced(function* (
+      a: Annotation,
+      { attachment, ...inputs }: ExcerptSource,
+    ) {
+      if (dataDir === null) return yield* excerptWithoutFiles(inputs, place);
+      if (!copies)
+        return yield* linkExcerpt(
+          resolveAnnotCachePath(a, { dataDir, groupID: a.groupID }),
         );
-        const request: ExcerptRequest = {
-          annotation: annotationRecordOf(a, attachment, position),
-          source: {
-            kind: "zotero-db",
-            database,
-            libraryID: a.libraryID,
-            libraryRevision:
-              libraries.find((l) => l.libraryID === a.libraryID)
-                ?.clientVersion ?? null,
-          },
-          sourceScope: dataDir,
+      const request: ExcerptRequest = {
+        ...inputs,
+        source: {
+          kind: "zotero-db",
+          database,
           libraryID: a.libraryID,
-          attachmentKey: attachment.indexedKey,
-          pdfPath: attachmentAbsPath(attachment, deps.paths),
-          syncedPdfMd5: syncedPdfMd5s.get(attachment.itemID) ?? null,
-          zoteroPngPath: resolveAnnotCachePath(a, {
-            dataDir,
-            groupID: a.groupID,
-          }),
-        };
-        yield* Effect.gen(function* () {
-          candidate.result = yield* materializeExcerpt({
-            gate: deps.gate,
-            notePath,
-            settings,
-            request,
-            resolve: operation.resolve(request),
-          });
-        }).pipe(skipLogged("Excerpt resolution failed", a.indexedKey));
+          libraryRevision:
+            libraries.find((l) => l.libraryID === a.libraryID)?.clientVersion ??
+            null,
+        },
+        sourceScope: dataDir,
+        libraryID: a.libraryID,
+        pdfPath: attachmentAbsPath(attachment, deps.paths),
+        ...ONLY_DRAWN,
+      };
+      const result = yield* drawExcerpt({
+        ...place,
+        gate: deps.gate,
+        request,
+        record: records.get(attachment.indexedKey) ?? UNRECORDED_ZOTERO_FILE,
+        resolve: operation.resolve(request),
+        preview: options.preview
+          ? { readerConnected: reader.status === "connected" }
+          : undefined,
+      });
+      if (result.kind === "saved" || result.kind === "reused") {
+        const { path } = result;
         const identities = excerptAssetIdentities(request);
-        if (candidate.result.kind === "unavailable")
-          candidate.result =
-            (yield* retain(identities, request.zoteroPngPath)) ??
-            candidate.result;
-        if (!("path" in candidate.result)) return;
-        const { path } = candidate.result;
-        const linkpath = previous.linkpathByPath.get(path);
-        if (linkpath) candidate.previousLink = { linkpath };
-        if (candidate.result.kind === "retained") return;
         for (const previousPath of previous.paths)
           if (
             isOwnedExcerptAssetPath(previousPath, identities) &&
@@ -247,45 +231,55 @@ function imagesOfNote(
             dirname(previousPath) === dirname(path)
           )
             newPathByOldPath.set(previousPath, path);
-      }).pipe(skipLogged("Excerpt preparation failed", a.indexedKey));
+      }
+      return result;
+    });
+    for (const candidate of candidates) {
+      const key = candidate.annotation.indexedKey;
+      const source = sources.get(key);
+      const result = source
+        ? yield* give(candidate.annotation, source).pipe(
+            refuseLogged("Excerpt preparation failed", key),
+          )
+        : refusedExcerpt("missing");
+      settleExcerpt(candidate, result, previous);
     }
-    if (newPathByOldPath.size > 0)
-      yield* replaceExcerpts(newPathByOldPath).pipe(
-        recover(
-          (cause) =>
-            Effect.logWarning("Older excerpt images stay in the vault").pipe(
-              Effect.annotateLogs({ cause }),
-              logged,
-            ),
-          Effect.void,
-        ),
-      );
   }, Effect.scoped);
-  return noteExcerpts(deps.markdownLink, (images) =>
-    provide(prepareImages(images)),
-  );
+  return {
+    ...noteExcerpts(deps.markdownLink, options, (images) =>
+      provide(prepareImages(images)),
+    ),
+    replaceOldImages: Effect.suspend(() =>
+      newPathByOldPath.size > 0
+        ? provide(replaceExcerpts(newPathByOldPath))
+        : Effect.void,
+    ).pipe(
+      recover(
+        (cause) =>
+          Effect.logWarning("Older excerpt images stay in the vault").pipe(
+            Effect.annotateLogs({ cause }),
+            logged,
+          ),
+        Effect.void,
+      ),
+    ),
+  };
 }
 
-const materializeCard = Effect.fnUntraced(function* (
-  gate: PublicationGate,
-  { annotation, request, settings, notePath, valid }: CardExcerptOptions,
-) {
-  let result: MaterializedExcerpt = {
-    kind: "unavailable",
-    reason: settings["attachment.import"] ? "source" : "disabled",
-  };
-  if (request && settings["attachment.import"] && (yield* valid)) {
+const materializeCard = (gate: PublicationGate, options: CardExcerptOptions) =>
+  Effect.gen(function* () {
+    const { request, settings } = options;
+    if (!request) return yield* cardExcerptWithoutFiles(options);
+    if (settings["attachment.zotero-images"] === "link")
+      return yield* linkExcerpt(request.zoteroPngPath);
+    const drawn = { ...request, ...ONLY_DRAWN };
     const images = yield* ExcerptImageService;
-    yield* Effect.gen(function* () {
-      result = yield* materializeExcerpt({
-        gate,
-        notePath,
-        settings,
-        request,
-        resolve: images.resolve(request),
-        valid,
-      });
-    }).pipe(skipLogged("Captured excerpt preparation failed", annotation.key));
-  }
-  return result;
-});
+    return yield* drawExcerpt({
+      ...options,
+      gate,
+      request: drawn,
+      resolve: images.resolve(drawn),
+    });
+  }).pipe(
+    refuseLogged("Captured excerpt preparation failed", options.annotation.key),
+  );

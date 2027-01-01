@@ -11,9 +11,8 @@ import type { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/serv
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { renderAnnotationCitation } from "./annotation-citation.ts";
-
 import { plainTemplateError } from "#core/template/errors.ts";
+import { renderAnnotationCitation } from "#obsidian/note-feature/annotation-citation.ts";
 
 export type NoteCitationServices =
   | ExcerptPreparation

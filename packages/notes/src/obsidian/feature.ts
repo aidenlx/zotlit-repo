@@ -10,7 +10,6 @@ import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { bindItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -72,7 +71,6 @@ export const notes = defineFeature({
       {
         provides: [NoteFeature],
         requires: [
-          AttachmentImport,
           ExcerptPreparation,
           ItemMatchQuery,
           NoteIndex,

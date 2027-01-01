@@ -11,8 +11,6 @@ import {
 } from "effect";
 import type { TFile } from "obsidian";
 
-import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
-import { collectExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import type { Item } from "@zotlit/db";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
@@ -88,7 +86,6 @@ export class NoteFeature extends Context.Service<
   NoteFeature,
   {
     readonly changes: Stream.Stream<NoteFeatureEvent>;
-    reportExcerptImages(summary: ExcerptSummary): Effect.Effect<void>;
     createNote(
       item: Item,
       options?: CreateNoteOptions,
@@ -167,14 +164,6 @@ export const layerNoteFeature = Layer.effect(
       provide(createAtGate(item, options));
     return NoteFeature.of({
       changes: Stream.fromPubSub(events),
-      reportExcerptImages: Effect.fn("NoteFeature.reportExcerptImages")(
-        function* (summary) {
-          yield* PubSub.publish(events, {
-            _tag: "excerpt-images-reported",
-            payload: summary,
-          });
-        },
-      ),
       createNote: Effect.fn("NoteFeature.createNote")((item, options = {}) =>
         create(item, options),
       ),
@@ -240,19 +229,6 @@ export const eventPayloads = <K extends keyof NoteFeaturePayloads>(
     ),
     Stream.map((change) => change.payload),
   );
-
-export const collectExcerptReports = Effect.gen(function* () {
-  const feature = yield* NoteFeature;
-  const collector = yield* Effect.acquireRelease(
-    Effect.sync(() => collectExcerptSummary()),
-    (reports) =>
-      Effect.suspend(() => {
-        const total = reports.total();
-        return total ? feature.reportExcerptImages(total) : Effect.void;
-      }),
-  );
-  return { add: collector.add };
-});
 
 export const makeCreateGate = Effect.fnUntraced(function* (
   write: (

@@ -1,9 +1,8 @@
-import type { ExcerptImageFixture } from "#__fixtures__/excerpt-image/service.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import type { CardExcerptOptions } from "#obsidian/excerpt-image/preparation.ts";
+import type { ExcerptOutcome } from "#obsidian/excerpt-image/service.ts";
 import { it } from "@effect/vitest";
 import { Cause, Context, Effect, Exit, Fiber, Layer } from "effect";
-import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { TAbstractFile } from "obsidian";
@@ -19,10 +18,12 @@ import { obsidianLinks } from "@zotlit/obsidian-kit/__fixtures__/obsidian-links.
 import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import type { ZoteroFileProblem } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import type { LibrarySourceKind } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+import { UNRECORDED_ZOTERO_FILE } from "@zotlit/plugin-services/obsidian/zotero-files/file-record.ts";
 import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
@@ -35,7 +36,18 @@ import { layerExcerptPreparation } from "./prepare.ts";
 
 import { availableOutcome } from "#__fixtures__/excerpt-image/outcome.ts";
 import { bluePng, redPng } from "#__fixtures__/excerpt-image/png.ts";
-import { effectImageResolver } from "#__fixtures__/excerpt-image/service.ts";
+import {
+  effectImageResolver,
+  ExcerptImageFixture,
+} from "#__fixtures__/excerpt-image/service.ts";
+import { layerZoteroDisk } from "#__fixtures__/excerpt-image/zotero-disk.ts";
+import { imageNameOfZotLit22 } from "#__fixtures__/excerpt-image/zotlit-2-2.ts";
+import {
+  fakePdfEngine,
+  fakeReaderApi,
+  layerReaderRefusingLoads,
+  switchableReader,
+} from "#__fixtures__/pdf-engine.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { PNG_FORMAT } from "#core/excerpt-image/format.ts";
 import {
@@ -85,12 +97,26 @@ const REPLICA_SEED = `
 
 const READ_OPERATIONS = [
   "AttachmentFile",
+  "AttachmentSyncStates",
   "AttachmentsByKeys",
   "DatabaseIdentity",
   "Libraries",
 ] as const;
 
-const settings = { ...defaults, "attachment.import": true };
+const PDF = "/zotero/storage/RGRPDF24/paper.pdf";
+const ZOTERO_IMAGE = "/zotero/cache/library/FDRFQ7C2.png";
+
+interface Computer {
+  source: LibrarySourceKind;
+  zoteroFiles: readonly string[];
+  reader: typeof layerReaderRefusingLoads;
+}
+const COMPUTER: Computer = {
+  source: "file",
+  zoteroFiles: [PDF],
+  reader: layerReaderRefusingLoads,
+};
+const PHONE: Computer = { ...COMPUTER, source: "web-api", zoteroFiles: [] };
 
 type Images = Partial<Pick<ExcerptImageFixture, "operation" | "resolve">>;
 
@@ -108,8 +134,12 @@ const seededFrom = Effect.fnUntraced(function* (
     Effect.sync(() => inProcessReadsService(sharedClientOpener(client))),
   );
   const { reads } = yield* Effect.promise(() => service.ready);
-  const [annotation] = getAnnotationsByKey(client, ["FDRFQ7C2"], libraryID);
-  return { reads, annotation: annotation! };
+  const annotations = getAnnotationsByKey(
+    client,
+    ["FDRFQ7C2", "FDRFQ7C3"],
+    libraryID,
+  );
+  return { reads, annotations, annotation: annotations[0]! };
 });
 const seeded = seededFrom(SEED, 1);
 const seededReplica = seededFrom(REPLICA_SEED, 3);
@@ -129,7 +159,7 @@ const linksBetweenFiles = (vault: MemoryVault) =>
 const preparationOver = (
   vault: MemoryVault,
   images: Images,
-  active: LibrarySourceKind = "file",
+  { source, zoteroFiles, reader }: Computer = COMPUTER,
 ) =>
   Effect.map(
     Layer.build(
@@ -157,14 +187,16 @@ const preparationOver = (
               }),
             }),
             layerVaultDiskOver(vault),
-            NodeFileSystem.layer,
+            layerZoteroDisk(zoteroFiles),
+            reader,
             Layer.succeed(
               LibrarySource,
               stubService<LibrarySource["Service"]>("LibrarySource", {
-                active,
+                active: source,
               }),
             ),
             Layer.mock(ZoteroPref, {
+              get: () => Effect.undefined,
               current: Effect.succeed(
                 stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
                   dataDir: "/zotero",
@@ -244,7 +276,7 @@ it.effect("reads every database input before it reads the previous note", () =>
     const prepared = yield* preparation.forNote({
       reads: logged,
       notePath: "Note.md",
-      settings,
+      settings: defaults,
       previousNote,
     });
     prepared.annotationImageLink(annotation)!();
@@ -293,7 +325,7 @@ it.effect(
       const prepared = yield* preparation.forNote({
         reads,
         notePath: "Note.md",
-        settings,
+        settings: defaults,
         previousNote,
       });
       prepared.annotationImageLink(annotation)!();
@@ -323,7 +355,7 @@ it.effect(
       const prepared = yield* preparation.forNote({
         reads,
         notePath: "Note.md",
-        settings,
+        settings: defaults,
       });
       prepared.annotationImageLink(annotation)!();
       const write = yield* prepared.prepare.pipe(
@@ -337,6 +369,44 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+const CARD: CardExcerptOptions["annotation"] = {
+  key: "FDRFQ7C2",
+  parentKey: "RGRPDF24",
+  type: "image",
+  color: null,
+  text: null,
+  comment: null,
+  pageLabel: "1",
+  sortIndex: "00000|000000|00000",
+  tags: [],
+  version: 1,
+  lock: null,
+  position: { kind: "pdf-rects", pageIndex: 0, rects: [[0, 0, 10, 10]] },
+};
+const CARD_INSERT: CardExcerptOptions = {
+  annotation: CARD,
+  request: {
+    annotation: CARD,
+    source: {
+      kind: "zotero-db",
+      database: { userID: 1, localUserKey: "LOCAL", serverID: "S" },
+      libraryID: 1,
+      libraryRevision: 1,
+    },
+    sourceScope: "/zotero",
+    attachmentKey: "RGRPDF24",
+    libraryID: 1,
+    pdfPath: PDF,
+    syncedPdfMd5: null,
+    zoteroPngPath: "/zotero/cache/library/FDRFQ7C2.png",
+  },
+  settings: defaults,
+  notePath: "Note.md",
+  syncedPdfMd5: null,
+  record: UNRECORDED_ZOTERO_FILE,
+  valid: Effect.succeed(true),
+};
+
 it.effect(
   "aborts the resolution in progress when the card insert is interrupted",
   () =>
@@ -345,43 +415,9 @@ it.effect(
       const preparation = yield* preparationOver(new MemoryVault(), {
         resolve: pending.resolve,
       });
-      const annotation: ExcerptRequest["annotation"] = {
-        key: "FDRFQ7C2",
-        parentKey: "RGRPDF24",
-        type: "image",
-        color: null,
-        text: null,
-        comment: null,
-        pageLabel: "1",
-        sortIndex: "00000|000000|00000",
-        tags: [],
-        version: 1,
-        lock: null,
-        position: { kind: "pdf-rects", pageIndex: 0, rects: [[0, 0, 10, 10]] },
-      };
-      const card = yield* preparation.forCard({
-        annotation,
-        request: {
-          annotation,
-          source: {
-            kind: "zotero-db",
-            database: { userID: 1, localUserKey: "LOCAL", serverID: "S" },
-            libraryID: 1,
-            libraryRevision: 1,
-          },
-          sourceScope: "/zotero",
-          attachmentKey: "RGRPDF24",
-          libraryID: 1,
-          pdfPath: "/zotero/storage/RGRPDF24/paper.pdf",
-          syncedPdfMd5: null,
-          zoteroPngPath: null,
-        },
-        settings,
-        notePath: "Note.md",
-        sourceLink: "[Zotero](zotero://open)",
-        valid: Effect.succeed(true),
-      });
-      const insert = yield* card.prepare.pipe(
+      const prepared = yield* preparation.forCard(CARD_INSERT);
+      prepared.helper!();
+      const insert = yield* prepared.prepare.pipe(
         Effect.forkChild({ startImmediately: true }),
       );
       const signal = yield* Effect.promise(() => pending.started);
@@ -389,6 +425,25 @@ it.effect(
       yield* Fiber.interrupt(insert);
 
       expect(signal?.aborted).toBe(true);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "asks for a drawn image of the card, and not for the one that Zotero has in its cache",
+  () =>
+    Effect.gen(function* () {
+      const asked: (string | null)[] = [];
+      const preparation = yield* preparationOver(new MemoryVault(), {
+        resolve: async (request: ExcerptRequest) => {
+          asked.push(request.zoteroPngPath);
+          return { kind: "unavailable" as const };
+        },
+      });
+      const prepared = yield* preparation.forCard(CARD_INSERT);
+      prepared.helper!();
+      yield* prepared.prepare;
+
+      expect(asked).toEqual([null]);
     }).pipe(Effect.scoped),
 );
 
@@ -409,7 +464,7 @@ it.effect(
       const prepared = yield* preparation.forNote({
         reads,
         notePath: "Note.md",
-        settings,
+        settings: defaults,
       });
       prepared.annotationImageLink(annotation)!();
 
@@ -449,68 +504,60 @@ const vaultOnDisk = Effect.gen(function* () {
 const updateNote = Effect.fnUntraced(function* (options: {
   vault: MemoryVault;
   text: string;
-  source: LibrarySourceKind;
+  computer?: Partial<Computer>;
+  settings?: typeof defaults;
   seed?: string;
   drawn?: { count: number };
   bytes?: Uint8Array;
+  outcome?: ExcerptOutcome;
+  images?: Images;
+  preview?: boolean;
 }) {
-  const { vault, text, source, drawn, bytes = redPng } = options;
+  const { vault, text, settings = defaults, preview, drawn } = options;
+  const computer = { ...COMPUTER, ...options.computer };
   const previousNote = vault.add("Note.md", text);
-  const { reads, annotation } = yield* source === "file"
+  const { reads, annotations } = yield* computer.source === "file"
     ? seededFrom(options.seed ?? SEED, 1)
     : seededReplica;
   const preparation = yield* preparationOver(
     vault,
-    {
+    options.images ?? {
       operation: () => ({
         resolve: async () => {
           if (drawn) drawn.count++;
-          return availableOutcome({
-            bytes,
-            format: PNG_FORMAT,
-            provenance: "rendered",
-            freshness: "checked",
-          });
+          return (
+            options.outcome ??
+            availableOutcome({
+              bytes: options.bytes ?? redPng,
+              format: PNG_FORMAT,
+              provenance: "rendered",
+              freshness: "checked",
+            })
+          );
         },
         [Symbol.asyncDispose]: async () => {},
       }),
     },
-    source,
+    computer,
   );
   const prepared = yield* preparation.forNote({
     reads,
     notePath: "Note.md",
     settings,
+    preview,
     previousNote,
   });
-  const link = prepared.annotationImageLink(annotation)!;
   const updated = yield* renderUntilNoDrafts(
     prepared,
-    Effect.sync(() => `!${link()}`),
+    Effect.sync(() =>
+      annotations
+        .map((annotation) => `!${prepared.annotationImageLink(annotation)!()}`)
+        .join("\n"),
+    ),
   );
-  return { text: updated, summary: prepared.summary() };
+  if (!preview) yield* prepared.replaceOldImages;
+  return { text: updated, refusals: prepared.refusals() };
 });
-
-it.effect(
-  "keeps the picture that Zotero on this computer made when the online library updates the note, and reports no image",
-  () =>
-    Effect.gen(function* () {
-      const { vault } = yield* vaultOnDisk;
-      const { text: made } = yield* updateNote({
-        vault,
-        text: "",
-        source: "file",
-      });
-      expect(made).toContain("zotlit-excerpt-");
-
-      const kept = yield* updateNote({ vault, text: made, source: "web-api" });
-
-      expect(kept).toEqual({
-        text: made,
-        summary: { zotero: 0, unchecked: 0, unavailable: 0 },
-      });
-    }).pipe(Effect.scoped),
-);
 
 it.effect(
   "gives a picture the same name on two computers that draw other bytes",
@@ -519,7 +566,7 @@ it.effect(
       const names: string[][] = [];
       for (const bytes of [redPng, bluePng]) {
         const { vault } = yield* vaultOnDisk;
-        yield* updateNote({ vault, text: "", source: "file", bytes });
+        yield* updateNote({ vault, text: "", bytes });
         names.push(pictures(vault));
       }
 
@@ -537,7 +584,6 @@ it.effect(
       const made = yield* updateNote({
         vault,
         text: "",
-        source: "file",
         drawn,
       });
       const [picture] = pictures(vault);
@@ -546,7 +592,6 @@ it.effect(
       const updated = yield* updateNote({
         vault,
         text: made.text,
-        source: "file",
         drawn,
       });
 
@@ -574,7 +619,6 @@ it.effect.each([
     const { text } = yield* updateNote({
       vault,
       text: "",
-      source: "file",
       seed: syncedSeed(PDF_MD5),
       drawn,
     });
@@ -583,7 +627,6 @@ it.effect.each([
     const updated = yield* updateNote({
       vault,
       text,
-      source: "file",
       seed,
       drawn,
     });
@@ -594,23 +637,16 @@ it.effect.each([
   }).pipe(Effect.scoped),
 );
 
-const ZOTLIT_2_2_IDENTITY = createHash("sha256")
-  .update(
-    JSON.stringify([
-      "/zotero",
-      ["zotero", "SERVER000001"],
-      1,
-      "RGRPDF24",
-      "FDRFQ7C2",
-    ]),
-  )
-  .digest("hex");
-
 const pictureOfZotLit22 = Effect.fnUntraced(function* (
   { root, vault }: { root: string; vault: MemoryVault },
   folder: string,
 ) {
-  const path = `${folder}zotlit-excerpt-${ZOTLIT_2_2_IDENTITY}-${"a".repeat(64)}.png`;
+  const name = imageNameOfZotLit22({
+    dataDir: "/zotero",
+    attachmentKey: "RGRPDF24",
+    annotationKey: "FDRFQ7C2",
+  });
+  const path = `${folder}${name}`;
   yield* Effect.promise(async () => {
     await mkdir(join(root, folder), { recursive: true });
     await writeFile(join(root, path), redPng);
@@ -631,7 +667,7 @@ it.effect(
       const old = yield* pictureOfZotLit22(disk, "");
       vault.add("Other.md", `![[${old}|300]]\n`);
 
-      yield* updateNote({ vault, text: `![[${old}]]`, source: "file" });
+      yield* updateNote({ vault, text: `![[${old}]]` });
 
       const [picture, ...copies] = pictures(vault);
       expect(copies).toEqual([]);
@@ -649,25 +685,10 @@ it.effect(
       const old = yield* pictureOfZotLit22(disk, "Old/");
       vault.add("Other.md", `![[${old}]]\n`);
 
-      yield* updateNote({ vault, text: `![[${old}]]`, source: "file" });
+      yield* updateNote({ vault, text: `![[${old}]]` });
 
       expect(pictures(vault)).toContain(old);
       expect(vault.contents.get("Other.md")).toBe(`![[${old}]]\n`);
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "keeps the picture that ZotLit 2.2 made beside the link to its annotation when the online library updates the note",
-  () =>
-    Effect.gen(function* () {
-      const disk = yield* vaultOnDisk;
-      const { vault } = disk;
-      const path = yield* pictureOfZotLit22(disk, "");
-      const text = `> [!note] Page [1](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=1)\n>\n> ![[${path}]]\n`;
-
-      const kept = yield* updateNote({ vault, text, source: "web-api" });
-
-      expect(kept.text).toContain(path);
     }).pipe(Effect.scoped),
 );
 
@@ -679,7 +700,7 @@ it.effect(
       vault.attachmentFolderPath = "assets";
       vault.newLinkFormat = "shortest";
 
-      const { text } = yield* updateNote({ vault, text: "", source: "file" });
+      const { text } = yield* updateNote({ vault, text: "" });
 
       const [picture] = pictures(vault);
       expect(picture).toMatch(/^assets\//);
@@ -687,19 +708,200 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+const DEVICE_OF = { file: COMPUTER, "web-api": PHONE };
+
 it.effect.each<LibrarySourceKind>(["file", "web-api"])(
   "keeps the link by name that the note has for its picture when the library of kind %s updates the note",
-  (source) =>
+  (kind) =>
     Effect.gen(function* () {
       const { vault } = yield* vaultOnDisk;
       vault.attachmentFolderPath = "assets";
-      yield* updateNote({ vault, text: "", source: "file" });
+      yield* updateNote({ vault, text: "" });
       const [picture] = pictures(vault);
       const text = `![[${basename(picture!)}]]`;
       expect(text).not.toContain(picture);
 
-      const updated = yield* updateNote({ vault, text, source });
+      const updated = yield* updateNote({
+        vault,
+        text,
+        computer: DEVICE_OF[kind],
+      });
 
       expect(updated.text).toBe(text);
+    }).pipe(Effect.scoped),
+);
+
+it.effect.each<LibrarySourceKind>(["file", "web-api"])(
+  "uses the picture that the note links to outside the attachment folder when the library of kind %s updates the note",
+  (kind) =>
+    Effect.gen(function* () {
+      const { vault } = yield* vaultOnDisk;
+      vault.attachmentFolderPath = "assets";
+      const drawn = { count: 0 };
+      const made = yield* updateNote({ vault, text: "", drawn });
+      const before = pictures(vault);
+      vault.attachmentFolderPath = "elsewhere";
+
+      const updated = yield* updateNote({
+        vault,
+        text: made.text,
+        computer: DEVICE_OF[kind],
+        drawn,
+      });
+
+      expect(updated).toEqual(made);
+      expect(drawn.count).toBe(1);
+      expect(pictures(vault)).toEqual(before);
+    }).pipe(Effect.scoped),
+);
+
+const refusedFor = (reason: ZoteroFileProblem["reason"]) => [
+  {
+    subject: { kind: "annotation", key: "FDRFQ7C2", pageLabel: "1" },
+    problem: { reason },
+  },
+];
+
+const TO_DOWNLOAD = "update itemAttachments set syncState = 1;";
+
+it.effect.each<{
+  state: string;
+  reason: ZoteroFileProblem["reason"];
+  seed?: string;
+  zoteroFiles?: string[];
+  outcome?: ExcerptOutcome;
+}>([
+  {
+    state: "Zotero did not download the PDF",
+    reason: "not-downloaded",
+    seed: SEED + TO_DOWNLOAD,
+    zoteroFiles: [],
+  },
+  { state: "the PDF is gone", reason: "missing", zoteroFiles: [] },
+  {
+    state: "Zotero has a newer PDF to download",
+    reason: "outdated",
+    seed: SEED + TO_DOWNLOAD,
+  },
+  {
+    state: "ZotLit Reader is not installed",
+    reason: "reader-unavailable",
+    outcome: { kind: "unavailable", reader: { status: "absent" } },
+  },
+  {
+    state: "ZotLit Reader cannot draw the page",
+    reason: "not-drawn",
+    outcome: { kind: "unavailable" },
+  },
+])(
+  "refuses a new picture when $state, also while Zotero has its own",
+  ({ reason, zoteroFiles = [PDF], ...options }) =>
+    Effect.gen(function* () {
+      const { vault } = yield* vaultOnDisk;
+
+      const { refusals } = yield* updateNote({
+        vault,
+        text: "",
+        computer: { zoteroFiles: [...zoteroFiles, ZOTERO_IMAGE] },
+        ...options,
+      });
+
+      expect(refusals).toEqual(refusedFor(reason));
+      expect(pictures(vault)).toEqual([]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "refuses the picture of the vault while Zotero has a newer PDF to download",
+  () =>
+    Effect.gen(function* () {
+      const { vault } = yield* vaultOnDisk;
+      const { text } = yield* updateNote({ vault, text: "" });
+
+      const { refusals } = yield* updateNote({
+        vault,
+        text,
+        seed: SEED + TO_DOWNLOAD,
+      });
+
+      expect(refusals).toEqual(refusedFor("outdated"));
+    }).pipe(Effect.scoped),
+);
+
+const LINK = { ...defaults, "attachment.zotero-images": "link" } as const;
+
+it.effect(
+  "links the image of a card only when Zotero has saved it, and else names the annotation",
+  () =>
+    Effect.gen(function* () {
+      const insert = Effect.fnUntraced(function* (computer: Computer) {
+        const preparation = yield* preparationOver(
+          new MemoryVault(),
+          {},
+          computer,
+        );
+        const card = yield* preparation.forCard({
+          ...CARD_INSERT,
+          settings: LINK,
+        });
+        card.helper!();
+        yield* card.prepare;
+        return { text: card.helper!(), refusals: card.refusals() };
+      });
+
+      const linked = yield* insert({
+        ...COMPUTER,
+        zoteroFiles: [PDF, ZOTERO_IMAGE],
+      });
+      expect(linked).toEqual({
+        text: `[FDRFQ7C2.png](file://${ZOTERO_IMAGE})`,
+        refusals: [],
+      });
+      const refused = yield* insert(COMPUTER);
+      expect(refused.refusals).toEqual(refusedFor("no-zotero-image"));
+    }).pipe(Effect.scoped),
+);
+
+const neverDrawn = () => Promise.reject(new Error("ZotLit Reader is off"));
+const PDF_STAMP = { size: 1, mtimeMs: 1 };
+
+it.effect.each([
+  { cache: "does not have", cached: undefined, refusals: 1 },
+  {
+    cache: "has",
+    cached: { bytes: redPng, format: PNG_FORMAT, pdf: PDF_STAMP },
+    refusals: 0,
+  },
+])(
+  "previews the refusals of the write while ZotLit Reader is off and the cache $cache the image",
+  ({ cached, refusals }) =>
+    Effect.gen(function* () {
+      const reader = switchableReader(
+        fakeReaderApi(fakePdfEngine(neverDrawn)),
+      ).layer;
+      const images = yield* Effect.acquireDisposable(
+        Effect.sync(
+          () =>
+            new ExcerptImageFixture(
+              {
+                render: neverDrawn,
+                stamp: async () => PDF_STAMP,
+                cache: { get: async () => cached, put: () => Effect.void },
+              },
+              undefined,
+              reader,
+            ),
+        ),
+      );
+      const { vault } = yield* vaultOnDisk;
+      const note = { vault, text: "", images, computer: { reader } };
+
+      const preview = yield* updateNote({ ...note, preview: true });
+
+      expect(preview.refusals).toEqual(
+        refusedFor("reader-unavailable").slice(0, refusals),
+      );
+      const written = yield* updateNote(note);
+      expect(written.refusals).toEqual(preview.refusals);
     }).pipe(Effect.scoped),
 );

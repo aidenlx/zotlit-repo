@@ -3,13 +3,13 @@ import type {
   AnnotationSource,
   WriteReadError,
 } from "#obsidian/annotation-repository/service.ts";
-import type { ExcerptSummary } from "#obsidian/excerpt-image/contract.ts";
 import type { Effect, Option } from "effect";
 import { Context } from "effect";
 
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import type { UnknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import type { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 
 import type { Placement } from "./async-insert.ts";
 
@@ -47,7 +47,8 @@ export type AnnotationInsertOutcome =
   | { kind: "unavailable" }
   | { kind: "source-unavailable" }
   | { kind: "fallback"; landed: boolean }
-  | { kind: "inserted"; summary: ExcerptSummary }
+  | { kind: "inserted" }
+  | { kind: "refused"; error: ZoteroFilesRefused }
   | { kind: "profile-error"; error: ProfileAnnotationProblem; landed: boolean }
   | { kind: "failed"; notice?: NoticeMessage | undefined }
   | { kind: "cancelled" };

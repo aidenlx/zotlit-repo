@@ -6,6 +6,7 @@ import type {
 } from "obsidian";
 import { Menu } from "obsidian";
 
+import type { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { openProfileDeletion } from "@zotlit/notes/desktop/profile/delete-profile-modal.ts";
 import type { ProfileDeletionConsent } from "@zotlit/notes/desktop/profile/delete-profile-modal.ts";
 import { profileDialogHost } from "@zotlit/notes/desktop/profile/dialogs.ts";
@@ -539,6 +540,7 @@ function deletePartial(
 declare module "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts" {
   interface SettingTabServiceRegistry {
     Customize: Customize;
+    ExcerptPreparation: ExcerptPreparation;
     LibraryScope: LibraryScope;
     NoteFeature: NoteFeature;
     NoteIndex: NoteIndex;

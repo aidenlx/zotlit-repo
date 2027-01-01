@@ -29,7 +29,6 @@ import type { LiteratureNoteProfile } from "#obsidian/profile/service.ts";
 import { Effect, Option, Predicate, Schema } from "effect";
 import type { TFile } from "obsidian";
 
-import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import type { ItemRef } from "@zotlit/db";
 import { Notifier, withProgress } from "@zotlit/obsidian-kit/notifier.ts";
@@ -77,10 +76,7 @@ import {
   describeSelectionProblem,
   describeSelectionSource,
 } from "#obsidian/note-feature/selection-copy.ts";
-import {
-  collectExcerptReports,
-  NoteFeature,
-} from "#obsidian/note-feature/service.ts";
+import { NoteFeature } from "#obsidian/note-feature/service.ts";
 import {
   createNoteNotice,
   duplicateLiteratureNoteWarning,
@@ -138,7 +134,6 @@ interface NotFoundEntry {
 }
 
 interface RunContext {
-  reportExcerpts: (summary: ExcerptSummary) => void;
   reads: ZoteroReadsApi;
   settings: Readonly<Settings>;
   outcomes: ExcerptOutcomeScope;
@@ -735,14 +730,12 @@ const executeBatchActions = Effect.fnUntraced(function* (
   const failures: { itemID: number; error: unknown }[] = [];
   const result = yield* Effect.scoped(
     Effect.gen(function* () {
-      const excerptReports = yield* collectExcerptReports;
       const settings = yield* (yield* PluginSettings).current;
       const outcomes = yield* Effect.acquireDisposable(
         Effect.sync(() => new ExcerptOutcomeScope()),
       );
       const reads = yield* zoteroReads.snapshot;
       const run: RunContext = {
-        reportExcerpts: excerptReports.add,
         reads,
         settings,
         scope,
@@ -809,7 +802,6 @@ const runAction = Effect.fnUntraced(function* (
 
   if (action.kind === "update") {
     const updated = yield* run.noteFeature.writeNoteUpdate(action.file, {
-      reportExcerpts: run.reportExcerpts,
       reads: run.reads,
       item,
       settings: run.settings,
@@ -835,14 +827,12 @@ const runAction = Effect.fnUntraced(function* (
         diagnostic: unknownProfileDiagnostic(prepared.selector),
       });
     const createResult = yield* prepared.create({
-      reportExcerpts: run.reportExcerpts,
       outcomes: run.outcomes,
       reads: run.reads,
     });
     return yield* batchCreateOutcome(createResult);
   }
   const note = yield* run.noteFeature.createNote(item, {
-    reportExcerpts: run.reportExcerpts,
     profile: action.selection?.selector ?? run.profile,
     outcomes: run.outcomes,
     reads: run.reads,

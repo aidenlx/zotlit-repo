@@ -7,7 +7,6 @@ import { Context, Effect, Layer, Schema, Semaphore } from "effect";
 import type { TFile } from "obsidian";
 import { normalizePath, stringifyYaml } from "obsidian";
 
-import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import { outcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import type { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import {
@@ -25,6 +24,9 @@ import type {
   Item,
   Note,
 } from "@zotlit/db";
+import { attachmentToTemplateData } from "@zotlit/db";
+import { attachmentAbsPath, parseAttachmentPath } from "@zotlit/db/path";
+import type { AttachmentPathContext } from "@zotlit/db/path";
 import { processLiveText } from "@zotlit/obsidian-kit/effect-live-text.ts";
 import {
   joinFolderPath,
@@ -47,14 +49,24 @@ import type {
   VaultFolderBlockedError,
 } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type {
+  ZoteroFileRefusal,
+  ZoteroFilesRefused,
+} from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import type {
   AttachmentFlushError,
   AttachmentImportBatch,
+  NoteImageSource,
 } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import type { ZoteroFileRecord } from "@zotlit/plugin-services/obsidian/zotero-files/file-record.ts";
+import {
+  UNRECORDED_ZOTERO_FILE,
+  zoteroFileRecords,
+} from "@zotlit/plugin-services/obsidian/zotero-files/file-record.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   MAX_SEGMENT_BYTES,
@@ -77,6 +89,7 @@ import { Profile } from "#obsidian/profile/service.ts";
 import { renderAnnotationSources } from "#obsidian/template/annotation-render.ts";
 import { Template } from "#obsidian/template/service.ts";
 import { syncTemplate } from "#obsidian/template/sync-template.ts";
+import { printedZoteroFiles } from "#obsidian/template/zotero-files.ts";
 
 const WRITE_CONCURRENCY = 16;
 
@@ -94,7 +107,6 @@ interface RunContext {
   settings: ProfileBindingSettings;
   attachmentFolderCache: Map<string, string>;
   profile: ResolvedProfile;
-  reportExcerpts?: (summary: ExcerptSummary) => void;
   outcomes: ExcerptOutcomeScope;
 }
 
@@ -103,7 +115,6 @@ export interface ImportNoteOptions {
   settings: ProfileBindingSettings;
   attachmentFolderCache?: Map<string, string>;
   targetFile?: TFile;
-  reportExcerpts?: (summary: ExcerptSummary) => void;
   outcomes?: ExcerptOutcomeScope;
 }
 
@@ -118,6 +129,7 @@ export type NoteImportError =
   | VaultFolderBlockedError
   | ExcerptPrepareError
   | AttachmentFlushError
+  | ZoteroFilesRefused
   | NoteImportParseError
   | Effect.Error<ReturnType<typeof readDisplayRef>>
   | ProfileOperationError
@@ -242,7 +254,6 @@ const writeScoped = (
           attachmentFolderCache:
             options.attachmentFolderCache ?? new Map<string, string>(),
           profile,
-          reportExcerpts: options.reportExcerpts,
           outcomes: yield* outcomeScope(options.outcomes),
         },
       });
@@ -366,14 +377,13 @@ const writeNote = Effect.fnUntraced(function* (
   const path = mode.action === "create" ? mode.path : mode.file.path;
 
   let body = "";
-  let attachmentBatch: AttachmentImportBatch | undefined;
-  let excerpts: PreparedExcerpts | undefined;
+  let commitImages: ReturnType<AttachmentImportBatch["commit"]> = Effect.void;
+  let replaceOldImages: PreparedExcerpts["replaceOldImages"] = Effect.void;
   if (note.note) {
     const html = note.note;
     const batch = yield* (yield* AttachmentImport).prepare(path, {
       folderCache: run.attachmentFolderCache,
     });
-    attachmentBatch = batch;
     const templateMode = getProfileBinding(
       run.settings,
       "note.import-annotations-as-template",
@@ -382,30 +392,27 @@ const writeNote = Effect.fnUntraced(function* (
       html,
       annotations: templateMode,
     });
+    const paths = yield* libraryFilePaths;
+    const prepared = yield* (yield* ExcerptPreparation).forNote({
+      reads: run.reads,
+      notePath: path,
+      settings: run.profile.settings,
+      previousNote: mode.action === "overwrite" ? mode.file : undefined,
+      outcomes: run.outcomes,
+    });
+    ({ replaceOldImages } = prepared);
+    const files = printedZoteroFiles(paths, prepared);
     const sources = inputs.annotations;
-    if (sources !== undefined && sources.annotations.length > 0)
-      excerpts = yield* (yield* ExcerptPreparation).forNote({
-        reads: run.reads,
-        notePath: path,
-        settings: run.profile.settings,
-        previousNote: mode.action === "overwrite" ? mode.file : undefined,
-        outcomes: run.outcomes,
-      });
     const { templates } = ctx;
-    const { dataDir, baseAttachmentPath } = yield* libraryFilePaths;
-    const zoteroPref = { dataDir, baseAttachmentPath };
-    const annotationImageLink = excerpts?.annotationImageLink;
     const callouts =
       sources &&
       (yield* renderUntilNoDrafts(
-        excerpts,
+        prepared,
         Effect.try({
           try: () =>
             renderAnnotationSources(sources, {
               template: templates,
-              zoteroPref,
-              attachmentImport: batch,
-              annotationImageLink,
+              files,
               renderAnnotation: (data) =>
                 templates.renderProfileAnnotation(data, {
                   profile: run.profile,
@@ -414,6 +421,7 @@ const writeNote = Effect.fnUntraced(function* (
           catch: (cause) => NoteImportParseError.make({ cause }),
         }),
       ));
+    const unknownImages = new Set<string>();
     body = yield* Effect.try({
       try: () =>
         parseNote(TurndownService, html, {
@@ -421,17 +429,32 @@ const writeNote = Effect.fnUntraced(function* (
           groupID: note.groupID,
           attachments: inputs.attachments,
           renderCite: (items) => templates.renderCitation(items, "main"),
-          pathContext: zoteroPref,
           useColoredHighlightSyntax: getProfileBinding(
             run.settings,
             "note.import-colored-highlights",
           ),
           highlightMappings: run.settings["note.import-highlight-mappings"],
-          attachmentImport: batch,
+          embeddedImage: (attachment) =>
+            batch.link(
+              noteImageSource(attachment, {
+                paths,
+                record: inputs.records.get(attachment.indexedKey),
+              }),
+            )(),
+          unknownImage: (key) => unknownImages.add(key),
           renderAnnotationParagraph: callouts && (() => callouts),
         }),
       catch: (cause) => NoteImportParseError.make({ cause }),
     });
+    commitImages = Effect.suspend(() =>
+      batch.commit([
+        ...(files.refused()?.refusals ?? []),
+        ...Array.from(unknownImages, (key): ZoteroFileRefusal => ({
+          subject: { kind: "file", key, name: key },
+          problem: { reason: "missing" },
+        })),
+      ]),
+    );
   }
 
   const frontmatter: Record<string, unknown> = {
@@ -446,22 +469,21 @@ const writeNote = Effect.fnUntraced(function* (
     frontmatter[FIELD_LITERATURE_NOTE_PROFILE] = run.profile.stamp;
   const content = `---\n${stringifyYaml(frontmatter)}---\n${body}`;
 
+  const vault = yield* Vault;
+  const alreadyExists = Effect.logWarning(
+    "Imported note already exists; skipped",
+  ).pipe(Effect.annotateLogs({ path }), logged, Effect.as("skipped" as const));
   return yield* Effect.uninterruptible(
     Effect.gen(function* () {
+      if (mode.action === "create" && (yield* vault.getFileByPath(path)))
+        return yield* alreadyExists;
+      yield* commitImages;
       let outcome: WriteOutcome;
       if (mode.action === "create") {
-        const created = yield* (yield* Vault).create(mode.path, content).pipe(
-          Effect.as(true),
-          Effect.catchTag("FileExists", () => Effect.succeed(false)),
+        outcome = yield* vault.create(mode.path, content).pipe(
+          Effect.as("created" as const),
+          Effect.catchTag("FileExists", () => alreadyExists),
         );
-        if (!created) {
-          yield* Effect.logWarning(
-            "Imported note already exists; skipped",
-          ).pipe(Effect.annotateLogs({ path }), logged);
-          const skipped: WriteOutcome = "skipped";
-          return skipped;
-        }
-        outcome = "created";
       } else {
         yield* processLiveText(mode.file, () => content).pipe(
           Effect.catchTag("LiveTextRewriteFailed", (error) =>
@@ -471,22 +493,10 @@ const writeNote = Effect.fnUntraced(function* (
             ),
           ),
         );
+        yield* replaceOldImages;
         outcome = "overwritten";
       }
 
-      if (excerpts) run.reportExcerpts?.(excerpts.summary());
-      if (attachmentBatch) {
-        const copied = yield* attachmentBatch.flush;
-        yield* Effect.logDebug("Imported note attachments").pipe(
-          Effect.annotateLogs({
-            path,
-            copied: copied.copied,
-            skipped: copied.skipped,
-            missing: copied.missing,
-          }),
-          logged,
-        );
-      }
       return outcome;
     }),
   );
@@ -503,9 +513,33 @@ const parentLiteratureNote = Effect.fnUntraced(function* (
   return notes[0];
 });
 
+function noteImageSource(
+  attachment: Attachment,
+  {
+    paths,
+    record = UNRECORDED_ZOTERO_FILE,
+  }: { paths: AttachmentPathContext; record: ZoteroFileRecord | undefined },
+): NoteImageSource {
+  const { kind: origin } = parseAttachmentPath(
+    attachment.path,
+    attachment.linkMode,
+    attachment.key,
+  );
+  const known = origin !== "linked-url" && origin !== "unknown";
+  const name = attachmentToTemplateData(attachment).filename ?? attachment.key;
+  return {
+    subject: { kind: "file", key: attachment.indexedKey, name },
+    path: known ? attachmentAbsPath(attachment, paths) : null,
+    origin: known ? origin : "storage",
+    vaultName: `${attachment.key}-${name}`,
+    record,
+  };
+}
+
 interface ParseInputs {
   citedItems: ReadonlyMap<string, Item>;
   attachments: ReadonlyMap<string, Attachment>;
+  records: ReadonlyMap<string, ZoteroFileRecord>;
   annotations?: AnnotationSources;
 }
 
@@ -550,6 +584,7 @@ const readParseInputs = Effect.fnUntraced(function* (
   );
   const inputs: ParseInputs = {
     citedItems,
+    records: yield* zoteroFileRecords(reads, attachments),
     attachments: new Map(attachments.map((a) => [a.key, a])),
     ...(annotations && { annotations }),
   };

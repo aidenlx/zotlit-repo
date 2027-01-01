@@ -59,10 +59,7 @@ import {
   executeBatchRun,
   modalRunner,
 } from "#obsidian/batch/batch-run.ts";
-import {
-  collectExcerptReports,
-  NoteFeature,
-} from "#obsidian/note-feature/service.ts";
+import { NoteFeature } from "#obsidian/note-feature/service.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 
 const logged = withLogCategory("batch-import");
@@ -739,11 +736,9 @@ const importOne = Effect.fnUntraced(function* (
         const skipped: WriteOutcome = "skipped";
         return skipped;
       }
-      const excerpts = yield* collectExcerptReports;
       return yield* importer.importNote(note, {
         reads,
         settings,
-        reportExcerpts: excerpts.add,
         ...(targetFile ? { targetFile } : {}),
       });
     }),
@@ -768,7 +763,6 @@ const executeImportRun = Effect.fnUntraced(function* (
   const failures: { noteKey: string; error: unknown }[] = [];
   const result = yield* Effect.scoped(
     Effect.gen(function* () {
-      const excerpts = yield* collectExcerptReports;
       const outcomes = yield* Effect.acquireDisposable(
         Effect.sync(() => new ExcerptOutcomeScope()),
       );
@@ -798,7 +792,6 @@ const executeImportRun = Effect.fnUntraced(function* (
               reads,
               settings,
               attachmentFolderCache,
-              reportExcerpts: excerpts.add,
               outcomes,
               ...(task.kind === "overwrite" ? { targetFile: task.file } : {}),
             };
@@ -916,12 +909,10 @@ export const reimportNoteByKey = Effect.fn("reimportNoteByKey")(function* (
       }
 
       const settings = yield* (yield* PluginSettings).current;
-      const excerpts = yield* collectExcerptReports;
       const writeOutcome = yield* importer.importNote(note, {
         reads,
         settings,
         targetFile,
-        reportExcerpts: excerpts.add,
       });
       const written: ReimportResult = { outcome: writeOutcome };
       return written;

@@ -131,5 +131,5 @@ A **Template Contract** member that is a function the template calls to produce 
 _Avoid_: link maker (names one family, not the concept), resolver (that is the code supplying the value, not the contract member)
 
 **Inert Placeholder**:
-The stand-in a side-effect-free surface substitutes for a **Template Helper** whose live implementation would queue a write or an import. Only helpers the contract marks inert-capable can go inert; the placeholder names the reason the operation was withheld. A helper documented to always return an empty value is a stub — part of the contract, not an Inert Placeholder.
+The stand-in that serialized template data gives for a **Template Helper** whose value this device cannot give. Only helpers the contract marks inert-capable can go inert; the placeholder names the reason, which is the reason that a note printing the helper is refused. A helper documented to always return an empty value is a stub — part of the contract, not an Inert Placeholder.
 _Avoid_: stub (a documented constant result)

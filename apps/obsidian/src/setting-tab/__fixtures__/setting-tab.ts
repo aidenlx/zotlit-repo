@@ -4,6 +4,7 @@ import { vi } from "vitest";
 import { Account } from "@zotlit/account/core/account.ts";
 import { AccountState } from "@zotlit/account/core/state.ts";
 import { SignInSurface } from "@zotlit/account/obsidian/sign-in-surface.ts";
+import { layerNoExcerpts } from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
 import { CapabilityNotices } from "@zotlit/annotations/obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
@@ -29,6 +30,7 @@ import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -135,6 +137,7 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(SearchTokenizer)({}),
   Layer.mock(ProxySetting)({}),
   Layer.mock(AttachmentImport)({}),
+  layerNoExcerpts,
   Layer.mock(Customize)({}),
   Layer.mock(TemplateWorkbenchLauncher)({}),
   Layer.succeed(
@@ -152,6 +155,7 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(VaultDisk)({ basePath: "/vault" }),
   Layer.mock(Workspace)({}),
   Layer.mock(FileManager)({}),
+  Layer.mock(MetadataCache)({}),
   Layer.mock(HostFiles)({}),
   Layer.succeed(
     PluginHost,

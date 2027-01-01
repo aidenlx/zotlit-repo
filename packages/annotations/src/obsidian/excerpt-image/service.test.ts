@@ -20,6 +20,7 @@ import { capturedLogQueue } from "@zotlit/plugin-kernel/__fixtures__/log-capture
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ConnectHandlers } from "@zotlit/reader-api";
 
+import { excerptKey } from "./key.ts";
 import type {
   ExcerptEntry,
   ExcerptIdentity,
@@ -37,7 +38,6 @@ import {
 } from "#__fixtures__/pdf-engine.ts";
 import { ExcerptCacheWriteError } from "#core/excerpt-image/error.ts";
 import { PNG_FORMAT } from "#core/excerpt-image/format.ts";
-import { excerptKey } from "#desktop/excerpt-image/key.ts";
 import {
   layerExcerptImage,
   MAX_FALLBACK_BYTES,

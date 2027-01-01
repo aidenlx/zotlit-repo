@@ -3,15 +3,15 @@ import type { LiteratureNoteProfile } from "#obsidian/profile/service.ts";
 import type { ResolvedLiteratureNoteTemplate } from "#obsidian/template/service.ts";
 import type { TFile } from "obsidian";
 
-import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import type { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
-import type { Item, NoteTemplateContext } from "@zotlit/db";
+import type { Item } from "@zotlit/db";
 import type {
   ProfileId,
   ProfileSelector,
   UnknownProfileDiagnostic,
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
+import type { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import type { UpdateScope } from "@zotlit/protocol";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -158,7 +158,7 @@ export interface ProfilePreview {
 
 export interface PreparedCreationProfile extends ProfilePreview {
   create: (
-    options?: Pick<CreateNoteOptions, "reportExcerpts" | "outcomes" | "reads">,
+    options?: Pick<CreateNoteOptions, "outcomes" | "reads">,
   ) => Promise<CreateNoteResult>;
 }
 
@@ -166,12 +166,13 @@ export interface ProfileNotePreview {
   path: string;
   body: string;
   properties: Record<string, unknown>;
+  refused?: ZoteroFilesRefused;
   create: () => Promise<CreateNoteResult>;
 }
 export interface ProfileNotePreviewOptions {
   profile: ResolvedProfile;
   document: ResolvedLiteratureNoteTemplate;
-  note: NoteTemplateContext;
+  indexedKey: string;
   filename: object;
 }
 
@@ -185,7 +186,6 @@ export interface PreparedProfileSwitch {
 export type { UpdateScope };
 
 export interface CreateNoteOptions {
-  reportExcerpts?: (summary: ExcerptSummary) => void;
   outcomes?: ExcerptOutcomeScope;
   reads?: ZoteroReadsApi;
   username?: string | null;
@@ -197,7 +197,6 @@ interface CreateNoteInternalOptions extends CreateNoteOptions {
 }
 
 export interface WriteNoteUpdateOptions {
-  reportExcerpts?: (summary: ExcerptSummary) => void;
   reads: ZoteroReadsApi;
   item: Item;
   settings: Readonly<Settings>;
@@ -208,7 +207,6 @@ export interface WriteNoteUpdateOptions {
 }
 
 export interface NoteFeaturePayloads {
-  "excerpt-images-reported": ExcerptSummary;
   "frontmatter-eval-failed": { itemKey: string; fields: string[] };
 }
 

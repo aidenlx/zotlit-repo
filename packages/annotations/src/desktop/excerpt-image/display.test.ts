@@ -21,8 +21,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__/query-client.ts";
 
-import { excerptKey } from "./key.ts";
-
 import { fakeCanvas } from "#__fixtures__/excerpt-image/canvas.ts";
 import { settledDisplay } from "#__fixtures__/excerpt-image/display-state.ts";
 import { ExcerptDisplayFixture } from "#__fixtures__/excerpt-image/display.ts";
@@ -40,6 +38,7 @@ import {
 } from "#__fixtures__/pdf-engine.ts";
 import { PNG_FORMAT, WEBP_FORMAT } from "#core/excerpt-image/format.ts";
 import { EXCERPT_DISPLAY } from "#obsidian/excerpt-image/display.ts";
+import { excerptKey } from "#obsidian/excerpt-image/key.ts";
 import {
   excerptAnnotationRecord,
   excerptFingerprint,

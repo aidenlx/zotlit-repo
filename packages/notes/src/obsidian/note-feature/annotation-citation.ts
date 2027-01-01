@@ -23,7 +23,7 @@ import {
 } from "#core/template/errors.ts";
 import { Template } from "#obsidian/template/service.ts";
 
-export const fileFreeResolvers: AnnotationResolvers = {
+const fileFreeResolvers: AnnotationResolvers = {
   filePath: () => null,
   fileLink: () => () => null,
   authorsShort: creatorSummary,
@@ -45,9 +45,9 @@ export function annotationCiteRefs(
   ];
 }
 
-export const renderAnnotationCitationWith = Effect.fn(
+export const renderAnnotationCitation = Effect.fn(
   "NoteFeature.renderAnnotationCitation",
-)(function* (annotationKey: string, resolvers: AnnotationResolvers) {
+)(function* (annotationKey: string) {
   const sources = yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
@@ -62,7 +62,7 @@ export const renderAnnotationCitationWith = Effect.fn(
     }),
   );
   const [data] = sources
-    ? buildAnnotationsTemplateData(sources, resolvers).values()
+    ? buildAnnotationsTemplateData(sources, fileFreeResolvers).values()
     : [];
   if (!data) return { kind: "not-in-database" } satisfies AnnotationCitation;
   const refs = annotationCiteRefs(data.parentItem, data.pageLabel);

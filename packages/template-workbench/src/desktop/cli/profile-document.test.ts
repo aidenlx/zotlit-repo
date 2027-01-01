@@ -7,6 +7,8 @@ import {
   TemplateOperationError,
 } from "@zotlit/notes/core/template/errors.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
+import { refusalOf } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
+import type { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import { LiteratureNoteTemplateError } from "@zotlit/templates/facade";
 
 import {
@@ -44,6 +46,7 @@ function makeHandlers(options?: {
     create: string;
     update: string | null;
   };
+  refused?: ZoteroFilesRefused;
 }) {
   const readProfiles = vi.fn<
     () => Effect.Success<
@@ -99,7 +102,13 @@ function makeHandlers(options?: {
     getIdentity: Effect.succeed(IDENTITY),
     loadCitation: () => Effect.succeed({ kind: "not-found" } as const),
     loadData: () =>
-      Effect.succeed({ kind: "data", data: { title: "Paper" } } as const),
+      Effect.succeed({
+        kind: "data",
+        data: { title: "Paper" },
+        ...(options?.refused
+          ? { files: { refused: () => options.refused } }
+          : {}),
+      } as const),
     templates: {
       javascriptTemplatesEnabled: Effect.succeed(false),
       compileErrors: Effect.succeed(new Map()),
@@ -186,6 +195,32 @@ describe("Template Workbench Profile documents", () => {
       expect(output.profiles).toEqual([]);
       expect(output.profileDiagnostics).toEqual(diagnostics);
     }),
+  );
+
+  it.effect(
+    "answers a note that this device would not write with the reason",
+    () =>
+      Effect.gen(function* () {
+        const refused = refusalOf([
+          {
+            subject: { kind: "annotation", key: "ANNA2345", pageLabel: "2" },
+            problem: { reason: "missing" },
+          },
+        ])!;
+        const { handlers } = makeHandlers({ refused });
+
+        const output = yield* handlers[TEMPLATE_DOCUMENT_RENDER_COMMAND](
+          cliInput({ key: "MAIN2345", document: "default.md" }),
+        );
+
+        expect(JSON.parse(output)).toMatchObject({
+          ok: false,
+          diagnostic: {
+            code: "ZOTERO_FILES_REFUSED",
+            message: refused.message,
+          },
+        });
+      }),
   );
 
   it.effect("refuses a second document selector before it reads the key", () =>

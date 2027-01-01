@@ -177,7 +177,7 @@ async function openLibraryView(
     }),
   });
   const plugin = new PluginStub(app, {
-    __VERSION__: 11,
+    __VERSION__: 12,
     "library.document": serializeLibraryViewDocument({
       ...DEFAULT_LIBRARY_VIEW_DOCUMENT,
       node: { kind: "library", library: { type: "personal" } },

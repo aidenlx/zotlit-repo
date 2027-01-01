@@ -115,12 +115,12 @@
               "signature": "(alias?: string) => string | null",
               "value": "[research-interfaces.pdf](obsidian://zotlit/open-in-reader?attachment-key=CNPDF26A)"
             },
-            "filePath": null,
             "fileLink": {
               "$helper": "fileLink",
               "signature": "(alias?: string, subpath?: string) => string | null",
               "value": null
-            }
+            },
+            "filePath": null
           }
         },
         {
@@ -162,12 +162,12 @@
               "signature": "(alias?: string) => string | null",
               "value": "[research-interfaces.pdf](obsidian://zotlit/open-in-reader?attachment-key=CNPVLT26)"
             },
-            "filePath": null,
             "fileLink": {
               "$helper": "fileLink",
               "signature": "(alias?: string, subpath?: string) => string | null",
               "value": null
-            }
+            },
+            "filePath": null
           }
         }
       ],
@@ -184,12 +184,12 @@
             "signature": "(alias?: string) => string | null",
             "value": "[research-interfaces.pdf](obsidian://zotlit/open-in-reader?attachment-key=CNPDF26A)"
           },
-          "filePath": null,
           "fileLink": {
             "$helper": "fileLink",
             "signature": "(alias?: string, subpath?: string) => string | null",
             "value": null
-          }
+          },
+          "filePath": null
         },
         {
           "key": "CNPVLT26",
@@ -203,12 +203,12 @@
             "signature": "(alias?: string) => string | null",
             "value": "[research-interfaces.pdf](obsidian://zotlit/open-in-reader?attachment-key=CNPVLT26)"
           },
-          "filePath": null,
           "fileLink": {
             "$helper": "fileLink",
             "signature": "(alias?: string, subpath?: string) => string | null",
             "value": null
-          }
+          },
+          "filePath": null
         }
       ],
       "collections": [
@@ -451,12 +451,12 @@
             "signature": "(alias?: string) => string | null",
             "value": "[research-interfaces.pdf](obsidian://zotlit/open-in-reader?attachment-key=CNPDF26A)"
           },
-          "filePath": null,
           "fileLink": {
             "$helper": "fileLink",
             "signature": "(alias?: string, subpath?: string) => string | null",
             "value": null
-          }
+          },
+          "filePath": null
         },
         "citation": null
       },
@@ -578,12 +578,12 @@
             "signature": "(alias?: string) => string | null",
             "value": "[research-interfaces.pdf](obsidian://zotlit/open-in-reader?attachment-key=CNPVLT26)"
           },
-          "filePath": null,
           "fileLink": {
             "$helper": "fileLink",
             "signature": "(alias?: string, subpath?: string) => string | null",
             "value": null
-          }
+          },
+          "filePath": null
         },
         "citation": null
       }
@@ -1028,15 +1028,19 @@
       "reason": "The Attachment has no permitted vault-relative target."
     },
     {
-      "path": "zt.annotations[0].parentAttachment.filePath",
-      "reason": "Attachment paths are not included in Item Snapshots."
-    },
-    {
       "path": "zt.annotations[0].parentAttachment.fileLink",
       "reason": "The Attachment has no permitted vault-relative target."
     },
     {
+      "path": "zt.annotations[0].parentAttachment.filePath",
+      "reason": "Attachment paths are not included in Item Snapshots."
+    },
+    {
       "path": "zt.annotations[1].fileLink",
+      "reason": "The Attachment has no permitted vault-relative target."
+    },
+    {
+      "path": "zt.annotations[1].parentAttachment.fileLink",
       "reason": "The Attachment has no permitted vault-relative target."
     },
     {
@@ -1044,7 +1048,7 @@
       "reason": "Attachment paths are not included in Item Snapshots."
     },
     {
-      "path": "zt.annotations[1].parentAttachment.fileLink",
+      "path": "zt.attachments[0].fileLink",
       "reason": "The Attachment has no permitted vault-relative target."
     },
     {
@@ -1052,7 +1056,7 @@
       "reason": "Attachment paths are not included in Item Snapshots."
     },
     {
-      "path": "zt.attachments[0].fileLink",
+      "path": "zt.attachments[1].fileLink",
       "reason": "The Attachment has no permitted vault-relative target."
     },
     {
@@ -1060,11 +1064,11 @@
       "reason": "Attachment paths are not included in Item Snapshots."
     },
     {
-      "path": "zt.attachments[1].fileLink",
+      "path": "annotations[0].zt.fileLink",
       "reason": "The Attachment has no permitted vault-relative target."
     },
     {
-      "path": "annotations[0].zt.fileLink",
+      "path": "annotations[0].zt.parentAttachment.fileLink",
       "reason": "The Attachment has no permitted vault-relative target."
     },
     {
@@ -1072,20 +1076,16 @@
       "reason": "Attachment paths are not included in Item Snapshots."
     },
     {
-      "path": "annotations[0].zt.parentAttachment.fileLink",
+      "path": "annotations[1].zt.fileLink",
       "reason": "The Attachment has no permitted vault-relative target."
     },
     {
-      "path": "annotations[1].zt.fileLink",
+      "path": "annotations[1].zt.parentAttachment.fileLink",
       "reason": "The Attachment has no permitted vault-relative target."
     },
     {
       "path": "annotations[1].zt.parentAttachment.filePath",
       "reason": "Attachment paths are not included in Item Snapshots."
-    },
-    {
-      "path": "annotations[1].zt.parentAttachment.fileLink",
-      "reason": "The Attachment has no permitted vault-relative target."
     }
   ],
   "seed": {
@@ -1129,5 +1129,5 @@
       ]
     ]
   },
-  "revision": "9a490e5dd0b30c67f408d9604645dc139236fe5e9de6c5444461e488b16f9d86"
+  "revision": "ee403acde943a71b69f1e392a2aa873fec2824376a1cf2f978d04ae596b14a6c"
 }

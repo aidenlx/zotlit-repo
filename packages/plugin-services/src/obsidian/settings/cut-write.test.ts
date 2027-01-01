@@ -12,7 +12,7 @@ import {
 type Session = ReturnType<ReturnType<typeof pluginFolder>["session"]>;
 
 const saved = JSON.stringify(
-  { __VERSION__: 11, "server.hostname": "before" },
+  { __VERSION__: 12, "server.hostname": "before" },
   undefined,
   2,
 );

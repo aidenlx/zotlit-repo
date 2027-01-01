@@ -6,11 +6,11 @@ import { settingsSlice } from "#core/settings/slice.ts";
 export const attachmentSettings = settingsSlice(
   {
     "attachment.folder-path": Schema.NullOr(Schema.String),
-    "attachment.import": Schema.Boolean,
+    "attachment.zotero-images": Schema.Literals(["copy", "link"]),
   },
   {
     "attachment.folder-path": null,
-    "attachment.import": true,
+    "attachment.zotero-images": "copy",
   },
 );
 

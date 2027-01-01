@@ -53,6 +53,8 @@ export const DIAGNOSTIC_HINTS = {
     "Select an Annotation key for the annotation root, or select another root.",
   ANNOTATION_ATTACHMENT_MISSING:
     "Open the Annotation in Zotero and confirm that its parent Attachment exists, then run the command again.",
+  ZOTERO_FILES_REFUSED:
+    "Do what the message says for each file, then run the command again. ZotLit writes no note from this data until then.",
   ETA_OPT_IN_REQUIRED:
     "Use a Liquid Template, or ask the user to enable JavaScript Templates in ZotLit settings.",
   TEMPLATE_COMPILE_ERROR:

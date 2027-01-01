@@ -4,11 +4,13 @@ import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/n
 import type { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 
-import { renderAnnotationCitation } from "./annotation-citation.ts";
 import type { NoteCitationServices } from "./citations-handle.ts";
 import { commitAnnotation } from "./insert-action.ts";
 
-import { inertCitationAnswer } from "#obsidian/note-feature/annotation-citation.ts";
+import {
+  inertCitationAnswer,
+  renderAnnotationCitation,
+} from "#obsidian/note-feature/annotation-citation.ts";
 
 export const layerAnnotationNoteActions: Layer.Layer<
   AnnotationNoteActions,

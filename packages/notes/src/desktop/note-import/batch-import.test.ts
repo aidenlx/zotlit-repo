@@ -18,7 +18,6 @@ import type { Mock } from "vitest";
 import { beforeEach, describe, expect, vi } from "vitest";
 
 import { excerptReuseProbe } from "@zotlit/annotations/__fixtures__/excerpt-image/reuse.ts";
-import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import type { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import { USER_LIBRARY_ID } from "@zotlit/db";
 import type { ChildNote, Library, Note } from "@zotlit/db";
@@ -272,7 +271,6 @@ interface PromiseNoteImporter {
 
 interface ImportDeps {
   noteFeature: {
-    reportExcerptImages: (summary: ExcerptSummary) => void;
     resolveCreationProfile: () => Promise<CreationProfileSelection>;
   };
   view: NoteImportView;
@@ -367,8 +365,6 @@ function layerOver(deps: ImportDeps): Layer.Layer<BatchImportServices> {
         ),
     }),
     Layer.mock(NoteFeature, {
-      reportExcerptImages: (summary) =>
-        Effect.sync(() => deps.noteFeature.reportExcerptImages(summary)),
       resolveCreationProfile: () =>
         Effect.promise(() => deps.noteFeature.resolveCreationProfile()),
     }),
@@ -431,7 +427,6 @@ function makeDeps(
   const deps: ImportDeps = {
     profile: profileReader(),
     noteFeature: {
-      reportExcerptImages: vi.fn(),
       resolveCreationProfile: async () => ({
         selector: "default",
         source: "bound",
@@ -1046,93 +1041,6 @@ describe("single note import (mode=note, 1 id)", () => {
 });
 
 describe("note-mode modal classify + run", () => {
-  it("keeps the single-import collector alive until the write completes", async () => {
-    seedNotes([50]);
-    const { deps } = makeDeps({});
-    const started = Promise.withResolvers<void>();
-    const finish = Promise.withResolvers<void>();
-    deps.noteImport.importNote = async (_note, options) => {
-      started.resolve();
-      await finish.promise;
-      options.reportExcerpts?.({ zotero: 1, unchecked: 0, unavailable: 0 });
-      return "created";
-    };
-    const importing = importOver(deps).runBatchImport("note", [50]);
-    await started.promise;
-    expect(deps.noteFeature.reportExcerptImages).not.toHaveBeenCalled();
-    finish.resolve();
-    await importing;
-    expect(
-      deps.noteFeature.reportExcerptImages,
-    ).toHaveBeenCalledExactlyOnceWith({
-      zotero: 1,
-      unchecked: 0,
-      unavailable: 0,
-    });
-  });
-
-  it("keeps admitted writes and their pooled report alive when the modal requests the stop mid-run", async () => {
-    seedNotes([50, 51]);
-    const { deps } = makeDeps({});
-    const started = Promise.withResolvers<void>();
-    const finish = Promise.withResolvers<void>();
-    deps.noteImport.importNote = async (note, options) => {
-      if (note.itemID === 51) return "created";
-      started.resolve();
-      await finish.promise;
-      options.reportExcerpts?.({ zotero: 1, unchecked: 0, unavailable: 0 });
-      return "created";
-    };
-    await importOver(deps).runBatchImport("note", [50, 51]);
-    const options = openedModals.at(-1)!;
-    await options.onClassify(classifyControls());
-    const stop = Deferred.makeUnsafe<void>();
-    const onItemSettled = vi.fn();
-    const running = options.onRun({ onItemSettled, stop });
-    await started.promise;
-    Deferred.doneUnsafe(stop, Exit.void);
-    expect(onItemSettled).not.toHaveBeenCalled();
-    expect(deps.noteFeature.reportExcerptImages).not.toHaveBeenCalled();
-    finish.resolve();
-    expect(await running).toMatchObject({
-      created: 2,
-      failed: 0,
-      cancelled: false,
-    });
-    expect(onItemSettled).toHaveBeenCalledWith({ id: 50, status: "done" });
-    expect(
-      deps.noteFeature.reportExcerptImages,
-    ).toHaveBeenCalledExactlyOnceWith({
-      zotero: 1,
-      unchecked: 0,
-      unavailable: 0,
-    });
-  });
-
-  it("pools excerpt outcomes across completed notes when another note fails", async () => {
-    seedNotes([50, 51, 52]);
-    const { deps } = makeDeps({});
-    deps.noteImport.importNote = async (note, options) => {
-      if (note.itemID === 52) throw new Error("note write failed");
-      options.reportExcerpts?.(
-        note.itemID === 50
-          ? { zotero: 1, unchecked: 0, unavailable: 1 }
-          : { zotero: 0, unchecked: 1, unavailable: 0, notRefreshed: 1 },
-      );
-      return "created";
-    };
-    await importOver(deps).runBatchImport("note", [50, 51, 52]);
-    await driveLastModal();
-    expect(
-      deps.noteFeature.reportExcerptImages,
-    ).toHaveBeenCalledExactlyOnceWith({
-      zotero: 1,
-      unchecked: 1,
-      unavailable: 1,
-      notRefreshed: 1,
-    });
-  });
-
   it("runs every note of one import batch under one outcome scope, released after the run", async () => {
     seedNotes([50, 51, 52]);
     const { deps, importNote } = makeDeps({});

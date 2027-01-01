@@ -28,7 +28,6 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
 import { forkAfterGraph } from "@zotlit/plugin-kernel/graph-built.ts";
 
-import { excerptKey } from "./key.ts";
 import { usableExcerptPng } from "./png.ts";
 import { reapExcerptTemps } from "./reap-temps.ts";
 
@@ -45,6 +44,7 @@ import {
   excerptFingerprint,
 } from "#obsidian/excerpt-image/contract.ts";
 import { excerptEngine } from "#obsidian/excerpt-image/engine.ts";
+import { excerptKey } from "#obsidian/excerpt-image/key.ts";
 import { ExcerptRenderer } from "#obsidian/excerpt-image/renderer.ts";
 import {
   ExcerptImageService,

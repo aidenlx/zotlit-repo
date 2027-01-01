@@ -1,6 +1,18 @@
 import { getFrontMatterInfo, parseYaml } from "obsidian";
 
+import type { ResolvedProfile } from "@zotlit/notes/obsidian/profile/bindings.ts";
+import { joinNotePath, resolveNoteRelPath } from "@zotlit/templates";
 import { replaceManagedRegion } from "@zotlit/templates/obsidian";
+
+export function plannedNotePath(
+  profile: Pick<ResolvedProfile, "bindings">,
+  noteName: string | null,
+): string | undefined {
+  const relPath = resolveNoteRelPath(noteName);
+  return relPath === null
+    ? undefined
+    : joinNotePath(profile.bindings["note.literature-folder"], relPath);
+}
 
 export function previewBaseline(
   source: string | null,

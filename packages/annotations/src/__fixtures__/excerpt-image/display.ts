@@ -10,7 +10,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { layerReaderRefusingLoads } from "#__fixtures__/pdf-engine.ts";
 import type { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 import { ExcerptDisplays, layerExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
-import { excerptKey } from "#desktop/excerpt-image/key.ts";
+import { excerptKey } from "#obsidian/excerpt-image/key.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import type { AvailableExcerpt, ExcerptOutcome } from "#obsidian/excerpt-image/service.ts";

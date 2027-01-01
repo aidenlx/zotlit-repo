@@ -316,6 +316,14 @@ function diagnosticObject(diagnostic: RenderDiagnostic): string {
     case "property-error":
     case "property-append-conflict":
       return m.workbench_problems_object_property({ key: String(params.key) });
+    case "zotero-files-refused":
+      if (params.name !== undefined)
+        return m.workbench_problems_object_partial({
+          name: String(params.name),
+        });
+      return diagnostic.part === "annotation"
+        ? m.workbench_annotation_label()
+        : m.workbench_tab_note();
     case "citation-style-error":
       return params.styleId === undefined
         ? m.workbench_problems_object_citation()
@@ -351,6 +359,7 @@ function diagnosticSuggestion(
 ): string | undefined {
   switch (diagnostic.code) {
     case "javascript-templates-off":
+    case "zotero-files-refused":
       return undefined;
     case "liquid-syntax-error":
       return diagnostic.params?.tag === "for"

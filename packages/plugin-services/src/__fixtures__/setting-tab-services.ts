@@ -5,6 +5,7 @@ import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
+import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -77,6 +78,7 @@ export const unimplementedPlatformTabServices = Layer.mergeAll(
   Layer.mock(VaultDisk)({ basePath: "/vault" }),
   Layer.mock(Workspace)({ onZotLitMenu: () => Effect.void }),
   Layer.mock(FileManager)({}),
+  Layer.mock(MetadataCache)({}),
   Layer.mock(HostFiles)({}),
   Layer.succeed(
     PluginHost,

@@ -82,12 +82,12 @@
             "signature": "(alias?: string) => string | null",
             "value": "[ioannidis-2005.pdf](obsidian://zotlit/open-in-reader?attachment-key=IANPDF25)"
           },
-          "filePath": null,
           "fileLink": {
             "$helper": "fileLink",
             "signature": "(alias?: string, subpath?: string) => string | null",
             "value": null
-          }
+          },
+          "filePath": null
         }
       ],
       "collections": [
@@ -307,12 +307,12 @@
   "annotationTexts": {},
   "unavailable": [
     {
-      "path": "zt.attachments[0].filePath",
-      "reason": "Attachment paths are not included in Item Snapshots."
-    },
-    {
       "path": "zt.attachments[0].fileLink",
       "reason": "The Attachment has no permitted vault-relative target."
+    },
+    {
+      "path": "zt.attachments[0].filePath",
+      "reason": "Attachment paths are not included in Item Snapshots."
     }
   ],
   "seed": {
@@ -348,5 +348,5 @@
       ]
     ]
   },
-  "revision": "c1d717e969cca002e75402a80bd9f9be559d2a67b42885bf45567684d514df4f"
+  "revision": "3751286e93a6d2f0957526f1c094f7463b263e6175622d080ca5ef3f4b1ecd1a"
 }

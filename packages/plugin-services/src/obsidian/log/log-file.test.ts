@@ -65,7 +65,7 @@ async function logFileLines(
       dir: "zotlit",
     }),
     loadData: async () => ({
-      __VERSION__: 11,
+      __VERSION__: 12,
       "log.level": "trace",
       "log.to-file": true,
     }),
@@ -223,7 +223,7 @@ async function startPlugin(vault: MemoryVault) {
       dir: "zotlit",
     }),
     loadData: async () => ({
-      __VERSION__: 11,
+      __VERSION__: 12,
       "log.level": "info",
       "log.to-file": true,
     }),

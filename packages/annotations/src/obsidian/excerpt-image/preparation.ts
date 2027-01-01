@@ -1,8 +1,5 @@
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
-import type {
-  ExcerptRequest,
-  ExcerptSummary,
-} from "#obsidian/excerpt-image/contract.ts";
+import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import type { ExcerptOutcomeScope } from "#obsidian/excerpt-image/outcome-scope.ts";
 import { Context, Effect } from "effect";
 import type { TFile } from "obsidian";
@@ -10,38 +7,17 @@ import type { TFile } from "obsidian";
 import type { AnnotationResolvers, TemplateLink } from "@zotlit/db";
 import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
+import type { ZoteroFileRefusal } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
+import type { ZoteroFileRecord } from "@zotlit/plugin-services/obsidian/zotero-files/file-record.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
-
-export function collectExcerptSummary(): {
-  add: (summary: ExcerptSummary) => void;
-  total: () => ExcerptSummary | undefined;
-} {
-  const total: ExcerptSummary = { zotero: 0, unchecked: 0, unavailable: 0 };
-  return {
-    add(summary) {
-      total.zotero += summary.zotero;
-      total.unchecked += summary.unchecked;
-      total.unavailable += summary.unavailable;
-      if (summary.notRefreshed !== undefined && summary.notRefreshed !== 0)
-        total.notRefreshed = (total.notRefreshed ?? 0) + summary.notRefreshed;
-    },
-    total: () => nonEmptySummary(total),
-  };
-}
-
-export const nonEmptySummary = (
-  summary: ExcerptSummary,
-): ExcerptSummary | undefined =>
-  summary.zotero !== 0 ||
-  summary.unchecked !== 0 ||
-  summary.unavailable !== 0 ||
-  (summary.notRefreshed !== undefined && summary.notRefreshed !== 0)
-    ? summary
-    : undefined;
 
 export type ExcerptPreparationReads = Pick<
   ZoteroReadsApi,
-  "AttachmentFile" | "AttachmentsByKeys" | "DatabaseIdentity" | "Libraries"
+  | "AttachmentFile"
+  | "AttachmentsByKeys"
+  | "AttachmentSyncStates"
+  | "DatabaseIdentity"
+  | "Libraries"
 >;
 
 export type ExcerptPrepareError =
@@ -53,22 +29,27 @@ export type ExcerptPrepareError =
 export interface ExcerptDrafts<E = never> {
   hasDraft(): boolean;
   readonly prepare: Effect.Effect<void, E>;
+  refusals(): readonly ZoteroFileRefusal[];
 }
 
 export const renderUntilNoDrafts = Effect.fnUntraced(function* <A, E, R, E2>(
-  excerpts: ExcerptDrafts<E2> | undefined,
+  excerpts: Pick<ExcerptDrafts<E2>, "hasDraft" | "prepare">,
   render: Effect.Effect<A, E, R>,
 ) {
   for (;;) {
     const rendered = yield* Effect.result(render);
-    if (!excerpts?.hasDraft()) return yield* Effect.fromResult(rendered);
+    if (!excerpts.hasDraft()) return yield* Effect.fromResult(rendered);
     yield* excerpts.prepare;
   }
 });
 
 export interface PreparedExcerpts extends ExcerptDrafts<ExcerptPrepareError> {
   annotationImageLink: AnnotationResolvers["annotationImageLink"];
-  summary(): ExcerptSummary;
+  /**
+   * Changes other notes and puts files in the trash, so only a write runs it,
+   * after the note has its new text.
+   */
+  readonly replaceOldImages: Effect.Effect<void>;
 }
 
 export interface NoteExcerptOptions {
@@ -77,20 +58,21 @@ export interface NoteExcerptOptions {
   settings: Readonly<Settings>;
   previousNote?: TFile;
   outcomes?: ExcerptOutcomeScope;
+  preview?: boolean;
 }
 
 export interface CardExcerptOptions {
   annotation: AnnotationRecord;
   request: ExcerptRequest | null;
+  syncedPdfMd5: string | null;
+  record: ZoteroFileRecord;
   settings: Readonly<Settings>;
   notePath: string;
-  sourceLink: string;
   valid: Effect.Effect<boolean>;
 }
 
 export interface PreparedCardExcerpt extends ExcerptDrafts {
   helper: TemplateLink | null;
-  summary(): ExcerptSummary;
 }
 
 export class ExcerptPreparation extends Context.Service<
@@ -100,3 +82,9 @@ export class ExcerptPreparation extends Context.Service<
     forCard(options: CardExcerptOptions): Effect.Effect<PreparedCardExcerpt>;
   }
 >()("zotlit/excerpt-image/ExcerptPreparation") {}
+
+declare module "@zotlit/obsidian-kit/view-atoms.ts" {
+  interface ViewServiceRegistry {
+    ExcerptPreparation: ExcerptPreparation;
+  }
+}

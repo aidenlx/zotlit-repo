@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { App, CliData, EventRef } from "obsidian";
 import { describe, expect } from "vitest";
 
+import { layerExcerptsWithoutFiles } from "@zotlit/annotations/obsidian/excerpt-image/note-excerpts.ts";
 import { citekeysToCiteTemplateData } from "@zotlit/db";
 import type { ContractRoot } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
@@ -23,7 +24,6 @@ import type {
 } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import {
-  excerptImageContext,
   readCitationData,
   readTemplateData,
 } from "@zotlit/notes/obsidian/template/data.ts";
@@ -35,6 +35,7 @@ import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts
 import { layerFileManagerFrom } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -176,11 +177,6 @@ describe("registered field discovery", () => {
         { path: "Notes/Two.md", basename: "Two" },
       ];
       fixture.deps.app.vault.getMarkdownFiles = () => notes as never;
-      fixture.deps.app.vault.getConfig = ((key: string) =>
-        key === "attachmentFolderPath"
-          ? "attachments"
-          : false) as typeof fixture.deps.app.vault.getConfig;
-      fixture.deps.app.vault.getAbstractFileByPathInsensitive = () => null;
       fixture.deps.noteIndex.getNotesByItemKey = () =>
         Effect.succeed(notes as never);
 
@@ -886,7 +882,9 @@ describe("zotlit:template-data with the real loader", () => {
             },
             annotations: [
               {
-                imgLink: { $inert: matching(expect.any(String)) },
+                imgLink: {
+                  $inert: matching(expect.stringContaining("page 1")),
+                },
                 parentItem: { $ref: "zt" },
               },
             ],
@@ -936,6 +934,8 @@ async function createFixture(options?: {
       inProcessReadsService(sharedClientOpener(client)),
     );
     await zoteroReads.ready;
+    const emptyVault = new MemoryVault();
+    emptyVault.addFolder("/");
     const app = stubService<App>("App", {
       fileManager: stubService<App["fileManager"]>("FileManager", {
         generateMarkdownLink: () => "",
@@ -946,7 +946,15 @@ async function createFixture(options?: {
       vault: stubService<App["vault"]>("Vault", {
         on: () => stubService<EventRef>("EventRef", {}),
         offref: () => {},
-        getFileByPath: () => null,
+        getFileByPath: (path) => emptyVault.getFileByPath(path),
+        getFolderByPath: (path) => emptyVault.getFolderByPath(path),
+        getAbstractFileByPathInsensitive: (path) =>
+          emptyVault.getAbstractFileByPathInsensitive(path),
+        cachedRead: async () => "",
+        getConfig: ((key: string) =>
+          key === "attachmentFolderPath"
+            ? "attachments"
+            : false) as App["vault"]["getConfig"],
         create: async () => {
           writeCalls.push("vault.create");
           throw new Error("Unread Vault.create");
@@ -965,9 +973,17 @@ async function createFixture(options?: {
     const vault = layerVaultFrom(app.vault);
     const capabilities = Effect.runSync(
       Layer.buildWithScope(
-        Layer.merge(
-          vault,
-          layerFileManagerFrom(app.fileManager).pipe(Layer.provide(vault)),
+        layerExcerptsWithoutFiles.pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              vault,
+              layerFileManagerFrom(app.fileManager).pipe(Layer.provide(vault)),
+              Layer.mock(MetadataCache, {}),
+              Layer.mock(Workspace, {
+                loadedTextView: () => Effect.succeed(null),
+              }),
+            ),
+          ),
         ),
         scope,
       ),
@@ -1028,6 +1044,7 @@ async function createFixture(options?: {
               baseAttachmentPath: null,
             }),
           ),
+          get: () => Effect.undefined,
         }),
       ),
     );
@@ -1156,75 +1173,3 @@ function seed(sqlite: DatabaseSync): void {
         (50, null, '<p>standalone</p>', 'Standalone');
   `);
 }
-
-describe("excerptImageContext", () => {
-  const NOTE_PATH = "Literature/Smith 2024.md";
-  const VAULT_FOLDER = "attachments/zotero";
-  const vault = new MemoryVault();
-  vault.attachmentFolderPath = "./";
-  vault.add(NOTE_PATH).parent = vault.addFolder("Literature");
-  const contextOf = (
-    attachmentImport: boolean,
-    folderPath: string | null,
-    litNotePath: string | null,
-  ) =>
-    excerptImageContext(
-      {
-        "attachment.import": attachmentImport,
-        "attachment.folder-path": folderPath,
-      },
-      litNotePath,
-    ).pipe(Effect.provide(layerVaultFrom(vault)));
-
-  it.effect("links the file itself while attachment import is off", () =>
-    Effect.gen(function* () {
-      const context = yield* contextOf(false, null, NOTE_PATH);
-      expect(context).toEqual({
-        kind: "file-url",
-      });
-    }),
-  );
-
-  it.effect(
-    "names no place with import on, no folder set and no Literature Note",
-    () =>
-      Effect.gen(function* () {
-        const context = yield* contextOf(true, null, null);
-        expect(context).toEqual({
-          kind: "not-imported",
-        });
-      }),
-  );
-
-  it.effect("uses the set folder even without a Literature Note", () =>
-    Effect.gen(function* () {
-      const context = yield* contextOf(true, VAULT_FOLDER, null);
-      expect(context).toEqual({
-        kind: "vault",
-        folderPath: VAULT_FOLDER,
-      });
-    }),
-  );
-
-  it.effect("uses the set folder when a Literature Note exists", () =>
-    Effect.gen(function* () {
-      const context = yield* contextOf(true, VAULT_FOLDER, NOTE_PATH);
-      expect(context).toEqual({
-        kind: "vault",
-        folderPath: VAULT_FOLDER,
-      });
-    }),
-  );
-
-  it.effect(
-    "takes Obsidian's attachment location for the Literature Note",
-    () =>
-      Effect.gen(function* () {
-        const context = yield* contextOf(true, null, NOTE_PATH);
-        expect(context).toEqual({
-          kind: "vault",
-          folderPath: "Literature",
-        });
-      }),
-  );
-});

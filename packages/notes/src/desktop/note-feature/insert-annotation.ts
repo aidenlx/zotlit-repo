@@ -4,7 +4,6 @@ import type {
   AnnotationRecord,
   AnnotationSource,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
-import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import {
   ExcerptPreparation,
   renderUntilNoDrafts,
@@ -20,6 +19,10 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import {
+  UNRECORDED_ZOTERO_FILE,
+  zoteroFileRecords,
+} from "@zotlit/plugin-services/obsidian/zotero-files/file-record.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
@@ -35,6 +38,7 @@ import {
   Template,
 } from "#obsidian/template/service.ts";
 import { syncTemplate } from "#obsidian/template/sync-template.ts";
+import { printedZoteroFiles } from "#obsidian/template/zotero-files.ts";
 
 export interface AnnotationInsertOptions {
   annotation: AnnotationRecord;
@@ -42,11 +46,6 @@ export interface AnnotationInsertOptions {
   sourceScope: string;
   notePath: string;
   valid: () => boolean;
-}
-
-export interface AnnotationInsert {
-  text: string;
-  summary: ExcerptSummary;
 }
 
 export const prepareAnnotationInsert = Effect.fn(
@@ -75,16 +74,23 @@ export const prepareAnnotationInsert = Effect.fn(
     source,
     paths,
   });
-  const unusedImport = () => {
-    throw new Error(
-      "Captured annotation rendering uses prepared excerpt helpers",
-    );
-  };
-  const resolvers = buildAnnotationResolvers({
-    zoteroPref: paths,
-    attachmentImport: { decide: unusedImport, resolveLink: unusedImport },
-    annotationImageLink: () => null,
+  const settings = yield* (yield* PluginSettings).current;
+  const records = yield* zoteroFileRecords(reads, [attachment]);
+  const prepared = yield* (yield* ExcerptPreparation).forCard({
+    annotation: a,
+    request,
+    record: records.get(attachment.indexedKey) ?? UNRECORDED_ZOTERO_FILE,
+    syncedPdfMd5: inputs.syncedPdfMd5,
+    settings,
+    notePath: options.notePath,
+    valid,
   });
+  if (!(yield* valid)) return null;
+  const files = printedZoteroFiles(paths, {
+    annotationImageLink: () => prepared.helper,
+    refusals: () => prepared.refusals(),
+  });
+  const resolvers = buildAnnotationResolvers(files);
   const buildParent = () =>
     buildAnnotationParents(inputs.sources, resolvers).get(attachment.itemID)!;
   const { parentItem } = buildParent();
@@ -107,16 +113,6 @@ export const prepareAnnotationInsert = Effect.fn(
     groupID: key.groupID,
     pageLabel: a.pageLabel,
   });
-  const settings = yield* (yield* PluginSettings).current;
-  const prepared = yield* (yield* ExcerptPreparation).forCard({
-    annotation: a,
-    request,
-    settings,
-    notePath: options.notePath,
-    sourceLink: `[Zotero](${backlink})`,
-    valid,
-  });
-  if (!(yield* valid)) return null;
   const templates = yield* syncTemplate;
   const template = yield* Template;
   const text = yield* renderUntilNoDrafts(
@@ -141,5 +137,7 @@ export const prepareAnnotationInsert = Effect.fn(
     }),
   );
   if (!(yield* valid)) return null;
-  return { text, summary: prepared.summary() } satisfies AnnotationInsert;
+  const refused = files.refused();
+  if (refused) return yield* refused;
+  return text;
 }, Effect.scoped);

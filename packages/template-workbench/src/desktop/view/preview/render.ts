@@ -30,7 +30,10 @@ import type { ProfileOperationError } from "@zotlit/notes/obsidian/profile/servi
 import { bindUnvalidatedDraftProfile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { annotationCitation as renderAnnotationCitation } from "@zotlit/notes/obsidian/template/annotation-render.ts";
-import type { TemplateDataError } from "@zotlit/notes/obsidian/template/data.ts";
+import type {
+  TemplateDataError,
+  TemplateDataLoadResult,
+} from "@zotlit/notes/obsidian/template/data.ts";
 import {
   readNoteContext,
   readTemplateData,
@@ -82,7 +85,10 @@ import {
   sampleItemCitation,
   SAMPLE_ANNOTATIONS,
 } from "#core/render/index.ts";
-import { previewBaseline } from "#obsidian/cli/preview-baseline.ts";
+import {
+  plannedNotePath,
+  previewBaseline,
+} from "#obsidian/cli/preview-baseline.ts";
 export { previewBaseline } from "#obsidian/cli/preview-baseline.ts";
 import type { PreviewCitation } from "#obsidian/view/preview/citations.ts";
 
@@ -246,11 +252,18 @@ const renderPreviewPartial = Effect.fn("NotePreview.renderPreviewPartial")(
           }),
         );
       }
+      const partial = deps.templates.renderPartialSource(
+        request.source,
+        data.data,
+        { name: selection.name },
+      );
       return {
         ...previewResult(emptyRender(identity)),
-        partial: deps.templates.renderPartialSource(request.source, data.data, {
-          name: selection.name,
-        }),
+        partial,
+        diagnostics: refusedFiles(data, "render").map((diagnostic) => ({
+          ...diagnostic,
+          params: { name: selection.name },
+        })),
       };
     }).pipe(
       Effect.catchCause((cause) =>
@@ -281,15 +294,15 @@ const renderRegisteredPartialEffect = Effect.fn(
   return deps.templates.render(selection.name, data.data);
 });
 
+type PartialRootData =
+  | Extract<TemplateDataLoadResult, { kind: "data" }>
+  | { kind: "unavailable"; message: string };
+
 const partialRootData = Effect.fn("NotePreview.partialRootData")(function* (
   deps: RenderEnvironment,
   request: RenderRequest,
   selection: PartialPreviewSelection,
-): Effect.fn.Return<
-  { kind: "data"; data: object } | { kind: "unavailable"; message: string },
-  PreviewDataFailure,
-  ViewServices
-> {
+): Effect.fn.Return<PartialRootData, PreviewDataFailure, ViewServices> {
   const settings = deps.settings;
   const chosen =
     selection.profile === null
@@ -326,11 +339,7 @@ const partialContextData = Effect.fn("NotePreview.partialContextData")(
     deps: RenderEnvironment,
     request: RenderRequest,
     context: PartialContext,
-  ): Effect.fn.Return<
-    { kind: "data"; data: object } | { kind: "unavailable"; message: string },
-    TemplateDataError,
-    ViewServices
-  > {
+  ): Effect.fn.Return<PartialRootData, TemplateDataError, ViewServices> {
     const sample = request.snapshot.provenance.kind === "sample";
     if (context === "citation") return yield* citationRootData(deps, request);
     if (context === "annotation") {
@@ -348,7 +357,7 @@ const partialContextData = Effect.fn("NotePreview.partialContextData")(
         !SAMPLE_ANNOTATIONS.some(({ id }) => id === example.id)
           ? yield* loadTemplateData(deps, key, "annotation")
           : null;
-      if (live?.kind === "data") return { kind: "data", data: live.data };
+      if (live?.kind === "data") return live;
       const restoredData: object = restoreTemplateData(
         example.root,
         example.descriptors,
@@ -380,7 +389,7 @@ const partialContextData = Effect.fn("NotePreview.partialContextData")(
       "note",
     );
     return note.kind === "data"
-      ? { kind: "data", data: note.data }
+      ? note
       : { kind: "unavailable", message: m.workbench_example_missing_item() };
   },
 );
@@ -485,33 +494,19 @@ const renderPreviewProfileEffect = Effect.fn(
     const manifest = document.manifest;
     const profile = bindUnvalidatedDraftProfile(settings, manifest);
     const dataDeps = { ...deps, dataSettings: profile.settings };
+    const updating = request.mode === "update";
     const restoreRoot = (root: "note" | "filename"): object =>
       restoreTemplateData(
         request.snapshot.roots[root],
         request.snapshot.descriptors[root],
       );
-    const [note, filename] = sample
-      ? ([
-          {
-            kind: "data",
-            buildContext: () => restoreRoot("note") as NoteTemplateContext,
-          },
-          { kind: "data", data: restoreRoot("filename") },
-        ] as const)
-      : yield* Effect.all(
-          [
-            readNoteContext(indexedKey).pipe(withSettings(profile.settings)),
-            loadTemplateData(dataDeps, indexedKey, "filename"),
-          ],
-          { concurrency: "unbounded" },
-        );
-    if (note.kind !== "data" || filename.kind !== "data")
-      return yield* PreviewDataUnavailable.make({
-        message: "The selected Zotero item is unavailable.",
-      });
-    const { buildContext } = note;
-    const updating = request.mode === "update";
-    const context = buildContext();
+    const itemUnavailable = PreviewDataUnavailable.make({
+      message: "The selected Zotero item is unavailable.",
+    });
+    const filename = sample
+      ? ({ kind: "data", data: restoreRoot("filename") } as const)
+      : yield* loadTemplateData(dataDeps, indexedKey, "filename");
+    if (filename.kind !== "data") return yield* itemUnavailable;
     const composeDeps = { template: deps.templates };
     const diagnostics: RenderDiagnostic[] = [];
     const filenameResult = yield* Effect.exit(
@@ -527,6 +522,17 @@ const renderPreviewProfileEffect = Effect.fn(
       );
       diagnostics.push(noteNameFailure);
     }
+    const note = sample
+      ? ({
+          kind: "data",
+          buildContext: () => restoreRoot("note") as NoteTemplateContext,
+        } as const)
+      : yield* readNoteContext(indexedKey, {
+          newNotePath: plannedNotePath(profile, noteName),
+        }).pipe(withSettings(profile.settings));
+    if (note.kind !== "data") return yield* itemUnavailable;
+    const { buildContext } = note;
+    const context = buildContext();
     const onConflict: FrontmatterMergeConflictHandler = (key, detail) =>
       diagnostics.push({
         code: "property-append-conflict",
@@ -593,12 +599,14 @@ const renderPreviewProfileEffect = Effect.fn(
         : document.renderForCreate(updating ? buildContext() : context);
     let body =
       original === null ? created() : previewBaseline(original, "", null).body;
-    let managed = updating ? null : document.renderForUpdate(buildContext());
+    let managed: string | null = null;
     if (updating && document.hasManagedBlock)
       body = replaceManagedRegion(body, () => {
         managed = document.renderForUpdate(context)!;
         return managed;
       }).content;
+    const shownRefusals = "files" in note ? refusedFiles(note, "render") : [];
+    if (!updating) managed = document.renderForUpdate(buildContext());
     let annotation: string | null = null;
     let annotationCitation: string | null = null;
     const selectedAnnotation = request.annotation;
@@ -627,6 +635,8 @@ const renderPreviewProfileEffect = Effect.fn(
                 ),
               );
         annotation = document.renderAnnotation(root);
+        if (live?.kind === "data")
+          diagnostics.push(...refusedFiles(live, "annotation"));
         annotationCitation =
           "citation" in root && typeof root.citation === "string"
             ? root.citation
@@ -646,6 +656,7 @@ const renderPreviewProfileEffect = Effect.fn(
         ),
       );
     }
+    diagnostics.push(...shownRefusals);
     const declaredLanguage = frontmatter[FIELD_DOCUMENT_LANGUAGE];
     const locale =
       typeof declaredLanguage === "string" ? declaredLanguage.trim() : "";
@@ -735,6 +746,16 @@ const renderPreviewProfileEffect = Effect.fn(
     ),
   );
 });
+
+function refusedFiles(
+  loaded: Pick<Extract<TemplateDataLoadResult, { kind: "data" }>, "files">,
+  part: RenderDiagnostic["part"],
+): RenderDiagnostic[] {
+  const refused = loaded.files?.refused();
+  return refused
+    ? [{ code: "zotero-files-refused", part, message: refused.message }]
+    : [];
+}
 
 interface FaultCaller extends RenderCallerSource {
   readonly annotationStart?: number;

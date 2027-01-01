@@ -15,7 +15,8 @@ export type RenderDiagnosticCode =
   | "property-error"
   | "property-javascript"
   | "removed-field"
-  | "render-error";
+  | "render-error"
+  | "zotero-files-refused";
 
 export interface RenderEngineLocation {
   readonly template: string;

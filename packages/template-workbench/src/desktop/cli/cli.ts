@@ -465,6 +465,14 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
               ),
             });
           }
+          const refused = result.files?.refused();
+          if (refused) {
+            return envelope(TEMPLATE_DOCUMENT_RENDER_COMMAND, {
+              ok: false,
+              ...echoed,
+              diagnostic: diagnostic("ZOTERO_FILES_REFUSED", refused.message),
+            });
+          }
           return envelope(TEMPLATE_DOCUMENT_RENDER_COMMAND, {
             ok: true,
             ...echoed,

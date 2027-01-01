@@ -28,6 +28,7 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { answerAnnotationImage } from "./cli-image.ts";
+import { excerptKey } from "./key.ts";
 import {
   ExcerptSourceUnavailable,
   excerptRequestForKey,
@@ -39,7 +40,6 @@ import { excerptAnnotationRecord, excerptRequest } from "./service.ts";
 
 import { NodeExcerptImageFixture as ExcerptImageService } from "#__fixtures__/excerpt-image/node-service.ts";
 import { PNG_FORMAT } from "#core/excerpt-image/format.ts";
-import { excerptKey } from "#desktop/excerpt-image/key.ts";
 
 const SERVER_ID = "XmplSrv00Id1";
 const LOCAL_USER_KEY = "XmplKey8";

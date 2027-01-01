@@ -76,6 +76,7 @@ async function openLibrary() {
       migrateV8: (raw) => raw,
       migrateV9: (raw) => raw,
       migrateV10: (raw) => raw,
+      migrateV11: (raw) => raw,
     }),
   );
   await settings.bridge.runPromise(settings.loaded);

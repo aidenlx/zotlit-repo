@@ -83,6 +83,7 @@ const LOADED_NOTE = {
 const contextOf = (note: object) => ({
   kind: "data" as const,
   buildContext: () => note as NoteTemplateContext,
+  files: { refused: () => undefined },
   annotationTexts: {},
 });
 
@@ -186,7 +187,7 @@ async function fixture(
       }),
       Context.make(NoteIndex, noteIndex),
       Context.make(TemplateDataRead, (key, root) => templateData(key, root)),
-      Context.make(NoteContextRead, (key) => noteContext(key)),
+      Context.make(NoteContextRead, (...args) => noteContext(...args)),
       Context.make(
         ZoteroPref,
         stubService<ZoteroPref["Service"]>("ZoteroPref", {
@@ -1404,6 +1405,40 @@ My conclusion.
           "My introduction.\n%%zt-managed%%\nNotes/Paper.md [[Notes/Paper.md]]\n\n%%/zt-managed%%\nMy conclusion.\n",
         );
       }),
+  );
+
+  it.effect("links a new note to itself at the file name of its Profile", () =>
+    Effect.gen(function* () {
+      templateData.mockImplementation(readTemplateData);
+      noteContext.mockImplementation(readNoteContext);
+      const real = yield* Effect.acquireDisposable(
+        Effect.promise(() => twoAnnotations()),
+      );
+      const f = yield* scopedFixture(
+        SOURCE.replace('"{{ zt.title }}"', '"Book {{ zt.key }}"').replace(
+          "%}Managed{%",
+          "%}{{ zt.noteLink }} at {{ zt.notePath }}{%",
+        ),
+        {},
+        real.client,
+      );
+      Object.assign(f.app.fileManager, {
+        generateMarkdownLink: (file: { path: string }) => `[[${file.path}]]`,
+      });
+      const settings = yield* f.settings.current;
+      const folder =
+        settings["note.default-profile"].bindings["note.literature-folder"];
+      const path = `${folder}/Book MAIN2345.md`;
+
+      const result = yield* f.check({
+        profile: "Books",
+        key: "MAIN2345",
+        output: "body",
+      });
+
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(result.outputs.body).toContain(`[[${path}]] at ${path}`);
+    }),
   );
 
   it.effect.each([

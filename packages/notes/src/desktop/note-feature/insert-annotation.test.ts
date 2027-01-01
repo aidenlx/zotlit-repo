@@ -23,6 +23,7 @@ import { describe, expect, vi } from "vitest";
 
 import { availableOutcome } from "@zotlit/annotations/__fixtures__/excerpt-image/outcome.ts";
 import { redPng } from "@zotlit/annotations/__fixtures__/excerpt-image/png.ts";
+import { layerReaderRefusingLoads } from "@zotlit/annotations/__fixtures__/pdf-engine.ts";
 import { PNG_FORMAT } from "@zotlit/annotations/core/excerpt-image/format.ts";
 import { layerExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import { insertOutcomeMessage } from "@zotlit/annotations/obsidian/annot-view/drag-insert.ts";
@@ -35,6 +36,7 @@ import type {
   ExcerptOutcome,
   ExcerptRequest,
 } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
+import { vaultExcerpt } from "@zotlit/annotations/obsidian/excerpt-image/vault-image.ts";
 import type { Annotation } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
@@ -42,7 +44,6 @@ import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.t
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import type { FileManagerSource } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
@@ -99,6 +100,8 @@ const annotationTemplates = {
 const DURABLE_LINK =
   "zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=3";
 
+const PDF_PATH = "/zotero/storage/RGRPDF24/paper.pdf";
+
 const zoteroPrefAt = (dataDir: string) =>
   stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
     dataDir,
@@ -113,6 +116,8 @@ function pausingFileSystem() {
       const fs = yield* FileSystem.FileSystem;
       return FileSystem.FileSystem.of({
         ...fs,
+        exists: (path) =>
+          path === PDF_PATH ? Effect.succeed(true) : fs.exists(path),
         open: (path, options) =>
           Effect.map(fs.open(path, options), (file) => {
             const paused = pause;
@@ -163,7 +168,6 @@ async function openFixture(
   const zoteroReads = inProcessReadsService(sharedClientOpener(client));
   const settings = {
     ...defaults,
-    "attachment.import": mode !== "disabled",
     "attachment.folder-path": "Images",
   };
   const vault = new MemoryVault();
@@ -192,7 +196,7 @@ async function openFixture(
         return availableOutcome({
           bytes: redPng,
           format: PNG_FORMAT,
-          provenance: mode === "fallback" ? "zotero" : "rendered",
+          provenance: "rendered",
           freshness: "checked",
         });
       },
@@ -211,6 +215,7 @@ async function openFixture(
     SubscriptionRef.make(zoteroPrefAt("/zotero")),
   );
   const pref = Layer.mock(ZoteroPref, {
+    get: () => Effect.undefined,
     current: SubscriptionRef.get(zoteroPref),
     changes: SubscriptionRef.changes(zoteroPref),
   });
@@ -221,6 +226,7 @@ async function openFixture(
         layerHost({ vault, fileManager }),
         layerVaultDiskOver(vault),
         fileSystem.layer,
+        layerReaderRefusingLoads,
         pref,
         Layer.succeed(
           ExcerptImageService,
@@ -293,8 +299,17 @@ async function openFixture(
   );
   if (mode === "write-failure")
     await writeFile(join(root, "Images"), "occupied");
+  const imagePath = Effect.map(
+    vaultExcerpt(
+      { annotation: card, attachmentKey: card.parentKey, syncedPdfMd5: null },
+      { settings, notePath: options.notePath },
+    ),
+    ({ plannedPath }) => plannedPath,
+  ).pipe(Effect.provide(layerHost({ vault })));
   return {
     root,
+    vault,
+    imagePath,
     adapter,
     options,
     resolver,
@@ -366,22 +381,21 @@ function renderSource(
 const read = <A>(evaluate: () => Promise<A>) =>
   Effect.promise(() => evaluate());
 
-it.effect.each([["success", 0]] as const)(
+it.effect.each(["success"] as const)(
   "renders the API-ahead card and embeds the saved excerpt (%s)",
-  ([mode, zotero]) =>
+  (mode) =>
     Effect.gen(function* () {
       const f = yield* fixture(mode);
-      const result = yield* f.insert();
+      const text = yield* f.insert();
       const names = yield* read(() => readdir(join(f.root, "Images")));
       expect(names).toHaveLength(1);
-      expect(result?.text).toContain(`![[Images/${names[0]}]]`);
-      expect(result?.text).toContain(`Page [3](${DURABLE_LINK})`);
-      expect(result?.text).not.toContain("file://");
+      expect(text).toContain(`![[Images/${names[0]}]]`);
+      expect(text).toContain(`Page [3](${DURABLE_LINK})`);
+      expect(text).not.toContain("file://");
       const file = yield* read(() =>
         readFile(join(f.root, "Images", names[0]!)),
       );
       expect(file).toEqual(redPng);
-      expect(result?.summary).toEqual({ zotero, unchecked: 0, unavailable: 0 });
       expect(
         f.resolver.resolve.mock.calls.map(([request]) => request.annotation),
       ).toEqual([card]);
@@ -389,24 +403,31 @@ it.effect.each([["success", 0]] as const)(
 );
 
 it.effect.each([
-  ["disabled", "liquid", m.excerpt_image_import_disabled(), []],
-  ["write-failure", "liquid", m.excerpt_image_unavailable(), [card]],
-  ["write-failure", "eta", m.excerpt_image_unavailable(), [card]],
+  ["write-failure", "liquid", "not-saved"],
+  ["write-failure", "eta", "not-saved"],
+  ["unavailable", "liquid", "not-drawn"],
+  ["throw", "liquid", "not-drawn"],
 ] as const)(
-  "renders the API-ahead card and leaves the excerpt unavailable (%s, %s)",
-  ([mode, language, explanation, resolved]) =>
+  "inserts nothing when the image that the text prints cannot be given (%s, %s)",
+  ([mode, language, reason]) =>
     Effect.gen(function* () {
       const f = yield* fixture(mode, "file", language);
-      const result = yield* f.insert();
-      expect(result?.text).toContain(`Page [3](${DURABLE_LINK})`);
-      expect(result?.text.split("\n")).toContain(
-        `> ${explanation} [Zotero](${DURABLE_LINK})`,
-      );
-      expect(result?.text).not.toContain("file://");
-      expect(result?.summary.unavailable).toBe(1);
-      expect(
-        f.resolver.resolve.mock.calls.map(([request]) => request.annotation),
-      ).toEqual(resolved);
+      const commit = vi.fn(() => true);
+
+      const outcome = yield* f.action(commit);
+
+      expect(outcome).toMatchObject({
+        kind: "refused",
+        error: {
+          refusals: [
+            {
+              subject: { kind: "annotation", key: card.key, pageLabel: "3" },
+              problem: { reason },
+            },
+          ],
+        },
+      });
+      expect(commit).not.toHaveBeenCalled();
     }).pipe(Effect.scoped),
 );
 
@@ -424,8 +445,8 @@ it.effect(
         tags.reverse();
         return `${tags.map(({ name }) => name).join(" ")} ${imgLink()}`;
       });
-      const result = yield* f.insert();
-      expect(result?.text).toMatch(/^second first \[\[Images\//);
+      const text = yield* f.insert();
+      expect(text).toMatch(/^second first \[\[Images\//);
     }).pipe(Effect.scoped),
 );
 
@@ -484,9 +505,9 @@ it.effect(
         text: "Captured <i>x<y</i> from the card",
         comment: "A <b>card</b>",
       };
-      const result = yield* f.insert();
-      expect(result?.text).toContain("Captured _x&lt;y_ from the card");
-      expect(result?.text).toContain("A **card**");
+      const text = yield* f.insert();
+      expect(text).toContain("Captured _x&lt;y_ from the card");
+      expect(text).toContain("A **card**");
       expect(f.render).toHaveBeenCalledTimes(1);
       expect(f.resolver.resolve).not.toHaveBeenCalled();
       const readdirResult = yield* read(() => readdir(f.root));
@@ -498,8 +519,8 @@ it.effect("draws no image that the annotation template does not print", () =>
   Effect.gen(function* () {
     const f = yield* fixture("success");
     f.render.mockImplementation(() => "Page only");
-    const result = yield* f.insert();
-    expect(result?.text).toBe("Page only");
+    const text = yield* f.insert();
+    expect(text).toBe("Page only");
     expect(f.resolver.resolve).not.toHaveBeenCalled();
     const readdirResult = yield* read(() => readdir(f.root));
     expect(readdirResult).toEqual([]);
@@ -510,7 +531,7 @@ it.effect(
   "preserves manual and automatic tags in the actual annotation template",
   () =>
     Effect.gen(function* () {
-      const f = yield* fixture("disabled");
+      const f = yield* fixture("success");
       f.options.annotation = {
         ...card,
         tags: ["review", "imported"],
@@ -529,20 +550,22 @@ it.effect(
         f,
         "{% for tag in zt.tags %}{{ tag.name }}={{ tag.type }};{% endfor %}",
       );
-      expect((yield* f.insert())?.text).toBe("review=manual;imported=auto;");
+      const text = yield* f.insert();
+      expect(text).toBe("review=manual;imported=auto;");
     }).pipe(Effect.scoped),
 );
 
 it.effect("gives the template the group ID of a group annotation", () =>
   Effect.gen(function* () {
-    const f = yield* fixture("disabled");
+    const f = yield* fixture("success");
     f.options.annotation = {
       ...card,
       key: "FDRFQ7C2g118",
       parentKey: "RGRPDF24g118",
     };
     renderSource(f, "{{ zt.groupID }}");
-    expect((yield* f.insert())?.text).toBe("118");
+    const text = yield* f.insert();
+    expect(text).toBe("118");
   }).pipe(Effect.scoped),
 );
 
@@ -550,7 +573,7 @@ it.effect(
   "names the field that replaces a removed one, and inserts nothing",
   () =>
     Effect.gen(function* () {
-      const f = yield* fixture("disabled");
+      const f = yield* fixture("success");
       renderSource(f, "{{ zt.libraryID }}");
       const commit = vi.fn(() => true);
       const outcome = yield* f.action(commit);
@@ -621,7 +644,7 @@ it.effect(
   "reads truthful metadata and reports a missing required fact only on access",
   () =>
     Effect.gen(function* () {
-      const f = yield* fixture("disabled");
+      const f = yield* fixture("success");
       f.render.mockImplementation((data) =>
         String(
           (data as { dateModified: Annotation["dateModified"] }).dateModified,
@@ -640,7 +663,8 @@ it.effect(
           isExternal: true,
         },
       };
-      expect((yield* f.insert())?.text).toBe("2026-09-20T01:02:03Z");
+      const text = yield* f.insert();
+      expect(text).toBe("2026-09-20T01:02:03Z");
     }).pipe(Effect.scoped),
 );
 
@@ -648,7 +672,7 @@ it.effect(
   "fails with the Profile store's typed error when it cannot read the note's Profile",
   () =>
     Effect.gen(function* () {
-      const f = yield* fixture("disabled");
+      const f = yield* fixture("success");
       const failure = ProfileOperationError.make({
         message: "The Profile registry is not readable",
         cause: new Error("The Profile registry is not readable"),
@@ -664,7 +688,7 @@ it.effect(
   "commits the rendered annotation and returns the shared insertion outcome",
   () =>
     Effect.gen(function* () {
-      const f = yield* fixture("disabled");
+      const f = yield* fixture("success");
       f.options.annotation = {
         ...card,
         type: "highlight",
@@ -675,10 +699,7 @@ it.effect(
         inserted = text;
         return true;
       });
-      expect(outcome).toEqual({
-        kind: "inserted",
-        summary: { zotero: 0, unchecked: 0, unavailable: 0 },
-      });
+      expect(outcome).toEqual({ kind: "inserted" });
       expect(inserted).toContain("Captured text");
     }).pipe(Effect.scoped),
 );
@@ -704,18 +725,17 @@ it.effect("interrupted insertion commits no text and produces no outcome", () =>
 );
 
 it.effect(
-  "uses the source-link fallback when the captured source cannot render",
+  "inserts nothing for an image annotation when the captured source cannot render",
   () =>
     Effect.gen(function* () {
-      const f = yield* fixture("disabled");
+      const f = yield* fixture("success");
       f.options.sourceScope = "/previous-zotero";
-      let text = "";
-      const action = yield* f.action((insert) => {
-        text = insert;
-        return true;
-      });
-      expect(action).toEqual({ kind: "fallback", landed: true });
-      expect(text).toContain("annotation=FDRFQ7C2");
+      const commit = vi.fn(() => true);
+
+      const outcome = yield* f.action(commit);
+
+      expect(outcome).toEqual({ kind: "source-unavailable" });
+      expect(commit).not.toHaveBeenCalled();
     }).pipe(Effect.scoped),
 );
 
@@ -737,10 +757,7 @@ describe.each(["file", "web-api"] as const)(
             inserted = text;
             return true;
           }, subject);
-          expect(outcome).toEqual({
-            kind: "inserted",
-            summary: { zotero: 0, unchecked: 0, unavailable: 0 },
-          });
+          expect(outcome).toEqual({ kind: "inserted" });
           expect(f.render).toHaveBeenCalledTimes(1);
           expect(inserted).toContain("Highlighted claim about figures");
           expect(inserted).toContain(`Page [3](${DURABLE_LINK})`);
@@ -750,25 +767,31 @@ describe.each(["file", "web-api"] as const)(
   },
 );
 
-it.effect.each(["card"] as const)(
-  "renders an image annotation of the online library with its image not available (%s)",
-  (subject) =>
+it.effect(
+  "inserts an image annotation of the online library only with the image that a computer saved in the vault",
+  () =>
     Effect.gen(function* () {
       const f = yield* fixture("success", "web-api");
-      let inserted = "";
-      const outcome = yield* f.action((text) => {
-        inserted = text;
-        return true;
-      }, subject);
-      expect(outcome).toEqual({
-        kind: "inserted",
-        summary: { zotero: 0, unchecked: 0, unavailable: 1 },
+      const commit = vi.fn(() => true);
+
+      const refused = yield* f.action(commit);
+
+      expect(refused).toMatchObject({
+        kind: "refused",
+        error: { refusals: [{ problem: { reason: "no-local-files" } }] },
       });
-      expect(inserted).toContain(`Page [3](${DURABLE_LINK})`);
-      expect(inserted).toContain(`[Zotero](${DURABLE_LINK})`);
-      expect(inserted).not.toContain("![[");
+      expect(commit).not.toHaveBeenCalled();
       expect(f.resolver.resolve).not.toHaveBeenCalled();
-      const readdirResult = yield* read(() => readdir(f.root));
-      expect(readdirResult).toEqual([]);
+      const files = yield* read(() => readdir(f.root));
+      expect(files).toEqual([]);
+
+      const image = yield* f.imagePath;
+      f.vault.add(image);
+      const inserted = yield* f.action(commit);
+
+      expect(inserted).toEqual({ kind: "inserted" });
+      expect(commit.mock.calls).toEqual([
+        [expect.stringContaining(`![[${image}]]`), undefined],
+      ]);
     }).pipe(Effect.scoped),
 );

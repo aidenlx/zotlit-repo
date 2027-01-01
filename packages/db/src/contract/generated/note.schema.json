@@ -1736,7 +1736,7 @@
               "type": "null"
             }
           ],
-          "description": "Markdown link to the excerpt image, or `null` for annotation types with no cached excerpt image (everything but `image` and `ink`), which resolves empty. Call it to render and pipe it through the `embed` filter (or prefix `!` yourself) for an Obsidian embed. With image import disabled it links the cached image's `file://` URI; with import enabled it links the in-vault copy, formatted per the vault's wikilink preference. Pass `alias` to override the display text (defaults to the image filename). Computed at the app layer."
+          "description": "Markdown link to the excerpt image, or `null` for annotation types with no cached excerpt image (everything but `image` and `ink`), which resolves empty. Call it to render and pipe it through the `embed` filter (or prefix `!` yourself) for an Obsidian embed. It links the image in the vault, formatted per the vault's wikilink preference, or, when the setting \"Zotero images in notes\" links images, the `file://` URI of the image on this computer. A device that cannot give the image does not write a note that prints it. Pass `alias` to override the display text (defaults to the image filename). Computed at the app layer."
         },
         "fileLink": {
           "oneOf": [
@@ -1760,7 +1760,7 @@
               "additionalProperties": false
             }
           ],
-          "description": "Deprecated: use `backlink`. The link holds the file path on the computer that rendered it, so it opens nothing on another computer or after the Zotero storage folder moves. It stays available for the current release line.\n\nMarkdown link to the parent attachment file, anchored to this annotation's `page` and to the annotation itself (`#page=N&zt-annotation=<indexedKey>`), so ZotLit's reader lands on its Annotation Mark and every other reader lands on the page; `null` when the file is unresolvable. Call it to render — pass `alias`/`subpath` to override the display text or the `#`-fragment. Computed at the app layer."
+          "description": "Deprecated: use `backlink`. The link holds the file path on the computer that rendered it, so it opens nothing on another computer or after the Zotero storage folder moves. It stays available for the current release line.\n\nMarkdown link to the parent attachment file, anchored to this annotation's `page` and to the annotation itself (`#page=N&zt-annotation=<indexedKey>`), so ZotLit's reader lands on its Annotation Mark and every other reader lands on the page; `null` for a path that is not valid. A device that cannot tell where the file is does not write a note that uses it. Call it to render — pass `alias`/`subpath` to override the display text or the `#`-fragment. Computed at the app layer."
         },
         "backlink": {
           "type": "string",
@@ -1942,7 +1942,7 @@
         },
         "filePath": {
           "type": ["string", "null"],
-          "description": "Absolute on-disk path to the attachment file; `null` for URL links, an unset base directory, or an unparseable path. Computed at the app layer."
+          "description": "Absolute path to the attachment file on this computer; `null` for URL links and unparseable paths. A device that cannot tell where the file is, such as one without the Zotero data folder, does not write a note that uses it. Computed at the app layer."
         },
         "fileLink": {
           "oneOf": [
@@ -1966,7 +1966,7 @@
               "additionalProperties": false
             }
           ],
-          "description": "Markdown link to the on-disk attachment file. In Liquid it renders on plain access (`{{ a.fileLink }}`); pipe the attachment itself through the `file_link` filter to override the alias or subpath. In Eta call it — `<%= a.fileLink() %>` — passing `alias` to override the display text (defaults to the filename) and `subpath` to append a `#`-fragment. `null` when the file is unresolvable. Computed at the app layer."
+          "description": "Markdown link to the attachment file on this computer. A device that cannot tell where the file is, such as one without the Zotero data folder, does not write a note that uses it. In Liquid it renders on plain access (`{{ a.fileLink }}`); pipe the attachment itself through the `file_link` filter to override the alias or subpath. In Eta call it — `<%= a.fileLink() %>` — passing `alias` to override the display text (defaults to the filename) and `subpath` to append a `#`-fragment. `null` for URL links and unparseable paths. Computed at the app layer."
         },
         "readerLink": {
           "oneOf": [
