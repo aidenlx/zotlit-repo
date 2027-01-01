@@ -1,4 +1,5 @@
-import { Effect, Layer } from "effect";
+import type { AnnotationPopoverShape } from "#obsidian/annotation-popover/service.ts";
+import { Effect, Layer, Option } from "effect";
 
 import { createCommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
@@ -65,25 +66,28 @@ export const layerAnnotationPopover: Layer.Layer<
           }),
       ),
     );
-    return AnnotationPopover.of({
-      show: Effect.fn("AnnotationPopover.show")((request) =>
-        citationPopover.showWork({
-          event: request.event,
-          hoverParent: request.hoverParent,
-          targetEl: request.targetEl,
-          work: {
-            kind: "annotation",
-            annotationKey: formatIndexedKey(
-              request.link.annotationKey,
-              request.link.groupID,
-            ),
-          },
-          open: request.open,
-          lead: (part) => {
-            void core.follow(part, request);
-          },
-        }),
-      ),
-    });
+    return Option.map(
+      citationPopover,
+      ({ showWork }): AnnotationPopoverShape => ({
+        show: Effect.fn("AnnotationPopover.show")((request) =>
+          showWork({
+            event: request.event,
+            hoverParent: request.hoverParent,
+            targetEl: request.targetEl,
+            work: {
+              kind: "annotation",
+              annotationKey: formatIndexedKey(
+                request.link.annotationKey,
+                request.link.groupID,
+              ),
+            },
+            open: request.open,
+            lead: (part) => {
+              void core.follow(part, request);
+            },
+          }),
+        ),
+      }),
+    );
   }).pipe(withLogCategory("annotation-popover")),
 );

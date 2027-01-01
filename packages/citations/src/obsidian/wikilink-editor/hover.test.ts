@@ -3,6 +3,7 @@ import type { EditorStateConfig, Text } from "@codemirror/state";
 import { EditorState, StateEffect, StateField } from "@codemirror/state";
 import type { DecorationSet } from "@codemirror/view";
 import { Decoration, EditorView } from "@codemirror/view";
+import { Option } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
@@ -212,7 +213,7 @@ function harness(
           enabled: () => true,
           citationText: () => held,
           open: (citekey, pane) => opened.push([citekey, pane]),
-          showPopover: (request) => requests.push(request),
+          showPopover: Option.some((request) => requests.push(request)),
           hoverPreferences: () => hover,
           popoverHover: () => hover.action === "popover",
           clickIntercepted: () => !settings["citation.open-as-links"],

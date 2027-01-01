@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { EditorState, Prec } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
+import { Option } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
@@ -126,7 +127,7 @@ function linkHandlers(
   overrides: Partial<AnnotationLinkHoverHandlers> = {},
 ): AnnotationLinkHoverHandlers {
   return {
-    showAnnotation: (request) => shown.push(request),
+    showAnnotation: Option.some((request) => shown.push(request)),
     showCitations: () => false,
     citationText: () => {
       throw new Error("No citation text is read while citations are off");

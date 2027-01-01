@@ -8,7 +8,6 @@ import type {
 import type {
   CitationClickAffordance,
   CitationHover,
-  CitationHoverRequest,
   HoveredWork,
   HoverPreferences,
   NavigationPane,
@@ -69,7 +68,7 @@ export interface WikilinkEditorHandlers {
   enabled: () => boolean;
   citationText: (path: string) => Held<DocumentCitations> | null;
   open: (citekey: string, pane: NavigationPane) => void;
-  showPopover: (request: CitationHoverRequest) => void;
+  showPopover: CitationHover["showPopover"];
   hoverPreferences: () => HoverPreferences;
   popoverHover: () => boolean;
   clickIntercepted: () => boolean;

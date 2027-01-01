@@ -1,5 +1,7 @@
-import { Effect, FileSystem, Layer } from "effect";
+import { Effect, FileSystem, Layer, Option } from "effect";
 
+import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import {
   resolvedChanged,
   ZoteroPref,
@@ -12,6 +14,7 @@ import { CitationStyles } from "#obsidian/pandoc/citation-styles.ts";
 export const layerInstalledCitationStyles = Layer.effect(
   CitationStyles,
   Effect.gen(function* () {
+    const host = yield* PluginHost;
     const pref = yield* ZoteroPref;
     const fileSystem = yield* FileSystem.FileSystem;
     const styles = new InstalledStyleCache();
@@ -23,6 +26,13 @@ export const layerInstalledCitationStyles = Layer.effect(
           .pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
       }),
       changes: resolvedChanged(pref),
+      choose: Option.some(() =>
+        revealSetting(
+          host.app,
+          host.manifest.id,
+          "settings_citation_references_style",
+        ),
+      ),
     });
   }),
 );

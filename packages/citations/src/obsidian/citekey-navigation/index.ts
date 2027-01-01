@@ -6,6 +6,7 @@ export {
   hoverWikilinkCitation,
   isInnerLinkEvent,
   markCitationClick,
+  showCitationPopover,
   type CitationClickAffordance,
   type CitationHover,
   type CitationHoverRequest,
@@ -14,6 +15,7 @@ export {
 export {
   citationHoverIntent,
   CITEKEY_HOVER_SOURCE,
+  hostHoverPreferences,
   hoverPreferences,
   type HoverPreferences,
 } from "./hover.ts";

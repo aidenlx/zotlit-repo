@@ -7,7 +7,7 @@ import type {
   ShownCitation,
 } from "#obsidian/citation-text/present.ts";
 import type {
-  CitationHoverRequest,
+  CitationHover,
   CitationNavigation,
   CitedWork,
   EditorMode,
@@ -81,11 +81,13 @@ import {
   attachClosedCitationGestures,
   citationClickIntent,
   citationHoverIntent,
+  hostHoverPreferences,
   hoverGesture,
   isInnerLinkEvent,
   markCitationClick,
   mouseGesture,
   navigationIntent,
+  showCitationPopover,
   triggerCitekeyHover,
 } from "#obsidian/citekey-navigation/index.ts";
 import "./style.css";
@@ -102,7 +104,7 @@ export interface CitekeyEditorHandlers {
   ) => Promise<NoteScanRecord["citations"]>;
   open: OpenCitekey;
   workspace: Pick<Workspace, "trigger">;
-  showPopover: (request: CitationHoverRequest) => void;
+  showPopover: CitationHover["showPopover"];
   hoverPreferences: () => HoverPreferences;
   hoverNotePath: (
     citekey: string,
@@ -414,7 +416,10 @@ export function citekeyEditorExtension(
         const editorMode = editorModeOf(view);
         const intent = citationHoverIntent(
           hoverGesture(event, { surface: "editor", editorMode }),
-          handlers.hoverPreferences(),
+          hostHoverPreferences(
+            handlers.hoverPreferences(),
+            handlers.showPopover,
+          ),
           [citekey],
         );
         if (intent.kind === "nothing") {
@@ -475,14 +480,7 @@ export function citekeyEditorExtension(
           return;
         }
 
-        if (logLevelEnabled("trace"))
-          Effect.runSyncWith(logServices)(
-            Effect.logTrace("Citekey shows its entry").pipe(
-              Effect.annotateLogs({ citekey, editorMode }),
-              withLogCategory("citekey-editor"),
-            ),
-          );
-        handlers.showPopover({
+        showCitationPopover(handlers.showPopover, {
           event,
           hoverParent: info,
           targetEl,

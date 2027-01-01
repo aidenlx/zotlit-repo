@@ -21,6 +21,7 @@ import {
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { layerAnnotationPopover } from "./annotation-popover/layer.tsx";
+import { layerCitationsCli } from "./citation-index/cli/register.ts";
 import { layerCitationPopover } from "./citation-popover/layer.tsx";
 import {
   citationPresentationFileMenu,
@@ -30,6 +31,7 @@ import { openPandocExportModal } from "./pandoc-export/modal.ts";
 import type { PandocExportServices } from "./pandoc-export/register.ts";
 import { registerPandocExport } from "./pandoc-export/register.ts";
 import { layerInstalledCitationStyles } from "./pandoc/citation-styles-layer.ts";
+import { pandocExportDefinition } from "./pandoc/engine-settings-row.ts";
 import { pandocIntegrationDefinition } from "./pandoc/integration-settings-row.ts";
 import { layerPandocResolve } from "./pandoc/register.ts";
 
@@ -87,9 +89,13 @@ export const citations = extendFeature(obsidianCitations, {
       layerAnnotationPopover,
     ),
   ],
-  registrations: [registration("PandocResolve", layerPandocResolve)],
+  registrations: [
+    registration("CitationsCli", layerCitationsCli),
+    registration("PandocResolve", layerPandocResolve),
+  ],
   settingTab: {
     slots: {
+      [citationsPageSlots.export]: (ctx) => [pandocExportDefinition(ctx)],
       [citationsPageSlots.nativePandoc]: (ctx) => [
         pandocIntegrationDefinition(ctx),
       ],

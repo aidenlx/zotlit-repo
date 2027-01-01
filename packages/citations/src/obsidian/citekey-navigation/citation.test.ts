@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Option } from "effect";
 import { Keymap, Menu } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,7 +47,9 @@ function citation(
     where,
     open: (citekey: string, pane: NavigationPane) =>
       opened.push([citekey, pane]),
-    showPopover: (request: CitationHoverRequest) => requests.push(request),
+    showPopover: Option.some((request: CitationHoverRequest) =>
+      requests.push(request),
+    ),
     hoverPreferences: () => hover,
     hoverNotePath: (citekey: string) =>
       citekey === "doe2024" ? "lit/doe2024.md" : null,

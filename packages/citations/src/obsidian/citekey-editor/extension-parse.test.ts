@@ -1,5 +1,6 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { Option } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import {
@@ -123,7 +124,7 @@ it.each([
             citekeyEditorExtension({
               parse: async (text) => scanNote(text).citations,
               open: () => undefined,
-              showPopover: () => undefined,
+              showPopover: Option.none(),
               hoverPreferences: () => hoverPreferences(defaults),
               hoverNotePath: () => null,
               workspace: { trigger: () => {} },

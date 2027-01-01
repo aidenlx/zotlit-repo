@@ -1,5 +1,5 @@
 import type { ShownCitation } from "#obsidian/citation-text/present.ts";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import type { HoverParent, Workspace } from "obsidian";
 import { Menu } from "obsidian";
 
@@ -17,7 +17,7 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import type { CitationHoverIntent, HoverPreferences } from "./hover.ts";
-import { citationHoverIntent } from "./hover.ts";
+import { citationHoverIntent, hostHoverPreferences } from "./hover.ts";
 import type {
   CitationClickIntent,
   CitedWork,
@@ -63,7 +63,7 @@ export interface CitationHover {
   shown?: ShownCitation;
   where: GestureSurface;
   open: (citekey: string, pane: NavigationPane) => void;
-  showPopover: (request: CitationHoverRequest) => void;
+  showPopover: Option.Option<(request: CitationHoverRequest) => void>;
   hoverPreferences: () => HoverPreferences;
   hoverTarget: () => CitationHoverTarget | null;
 }
@@ -247,22 +247,14 @@ export function hoverWikilinkCitation(
   element: HTMLElement,
   hover: CitationHover,
 ): void {
-  const preferences = hover.hoverPreferences();
+  const preferences = hostHoverPreferences(
+    hover.hoverPreferences(),
+    hover.showPopover,
+  );
   if (preferences.action === "popover") event.stopPropagation();
   const answer = hoverResult(event, element, { hover, preferences });
   if (answer === null || answer.intent.kind !== "popover") return;
-  if (logLevelEnabled("trace"))
-    Effect.runSyncWith(logServices)(
-      Effect.logTrace("Wikilink citation shows its entries").pipe(
-        Effect.annotateLogs({
-          surface: hover.where.surface,
-          works: hover.works.length,
-          path: answer.target.sourcePath,
-        }),
-        withLogCategory("citekey-navigation"),
-      ),
-    );
-  hover.showPopover({
+  showCitationPopover(hover.showPopover, {
     hoverParent: answer.target.hoverParent,
     sourcePath: answer.target.sourcePath,
     event,
@@ -271,6 +263,24 @@ export function hoverWikilinkCitation(
     shown: hover.shown,
     open: hover.open,
   });
+}
+
+export function showCitationPopover(
+  showPopover: CitationHover["showPopover"],
+  request: CitationHoverRequest,
+): void {
+  if (Option.isNone(showPopover)) return;
+  if (logLevelEnabled("trace"))
+    Effect.runSyncWith(logServices)(
+      Effect.logTrace("Citation shows its entries").pipe(
+        Effect.annotateLogs({
+          citekeys: request.works.map(({ citekey }) => citekey),
+          path: request.sourcePath,
+        }),
+        withLogCategory("citekey-navigation"),
+      ),
+    );
+  showPopover.value(request);
 }
 
 function hover(
@@ -282,7 +292,10 @@ function hover(
   const surface = where.surface;
   const answer = hoverResult(event, element, {
     hover: navigation,
-    preferences: navigation.hoverPreferences(),
+    preferences: hostHoverPreferences(
+      navigation.hoverPreferences(),
+      navigation.showPopover,
+    ),
   });
   if (answer === null) return;
   const { intent, target } = answer;
@@ -324,18 +337,7 @@ function hover(
     return;
   }
 
-  if (logLevelEnabled("trace"))
-    Effect.runSyncWith(logServices)(
-      Effect.logTrace("Rendered citation shows its entries").pipe(
-        Effect.annotateLogs({
-          surface,
-          works: intent.citekeys.length,
-          path: target.sourcePath,
-        }),
-        withLogCategory("citekey-navigation"),
-      ),
-    );
-  navigation.showPopover({
+  showCitationPopover(navigation.showPopover, {
     hoverParent: target.hoverParent,
     sourcePath: target.sourcePath,
     event,

@@ -158,7 +158,7 @@ export const otherVersions: readonly OtherVersion[] = [
     contract: "exchange with the Pandoc filter",
   },
   {
-    file: "packages/citations/src/obsidian/citation-index/cli/envelope.ts",
+    file: "packages/citations/src/desktop/citation-index/cli/envelope.ts",
     constant: "CONTRACT_VERSION",
     contract: "CLI envelope",
   },

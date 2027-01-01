@@ -1,8 +1,18 @@
 import type { CitationOccurrence } from "#obsidian/citation-index/scan.ts";
 import type { CitationIndexEvent } from "#obsidian/citation-index/service.ts";
+import type { CitationPopoverShape } from "#obsidian/citation-popover/service.ts";
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
 import { it } from "@effect/vitest";
-import { Context, Deferred, Effect, Exit, Layer, Scope, Stream } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { around } from "monkey-around";
 import type {
@@ -692,11 +702,11 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
     (_indexedKey: string): Effect.Effect<void> => Effect.void,
   );
   const citationPopover = stubService<
-    import("#obsidian/citation-popover/service.ts").CitationPopover["Service"] & {
-      showWork: Mock<CitationPopover["Service"]["showWork"]>;
+    CitationPopoverShape & {
+      showWork: Mock<CitationPopoverShape["showWork"]>;
     }
   >("CitationPopover", {
-    showWork: vi.fn<CitationPopover["Service"]["showWork"]>(() => Effect.void),
+    showWork: vi.fn<CitationPopoverShape["showWork"]>(() => Effect.void),
     hide: vi.fn(() => Effect.void),
   });
   const readsEvents = testEvent<ZoteroReadsEvent>();
@@ -782,7 +792,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
           }),
           Layer.mock(CitekeyEditor, { openCitekey, openIndexedKey }),
           Layer.mock(ShowInLibrary, { show: showInLibrary }),
-          Layer.mock(CitationPopover, citationPopover),
+          Layer.succeed(CitationPopover, Option.some(citationPopover)),
           settings.layer,
         ),
       ),

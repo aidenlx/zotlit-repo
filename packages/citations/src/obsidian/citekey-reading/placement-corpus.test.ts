@@ -2,7 +2,7 @@ import type { PlacementElement } from "#__fixtures__/placement/corpus.ts";
 import type { CitationGroup } from "#core/pandoc/citations.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import type {
   MarkdownPostProcessor,
   MarkdownPostProcessorContext,
@@ -188,7 +188,7 @@ const openNote = Effect.fnUntraced(function* (
             observe: (changed) => citationLookup.observe(changed),
           }),
           Layer.mock(CitekeyEditor, {}),
-          Layer.mock(CitationPopover, {}),
+          Layer.succeed(CitationPopover, Option.none()),
           settingsFeed({}).layer,
         ),
       ),

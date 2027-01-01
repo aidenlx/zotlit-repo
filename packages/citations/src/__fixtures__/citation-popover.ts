@@ -1,4 +1,4 @@
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import type { ManagedRuntime } from "effect";
 import type { TFile } from "obsidian";
 
@@ -36,7 +36,10 @@ import type { ProfileStyleReader } from "#obsidian/pandoc/profile-styles.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
-import type { WorkHoverRequest } from "#obsidian/citation-popover/service.ts";
+import type {
+  CitationPopoverShape,
+  WorkHoverRequest,
+} from "#obsidian/citation-popover/service.ts";
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
 import {
   CitationPopoverFactory,
@@ -105,7 +108,7 @@ export interface CitationPopoverFixtureDeps {
 }
 
 export interface CitationPopoverFixture extends AsyncDisposable {
-  service: CitationPopover["Service"];
+  service: CitationPopoverShape;
   runtime: ManagedRuntime.ManagedRuntime<CitationPopover, never>;
   read(
     request: Pick<CitationHoverRequest, "sourcePath" | "works" | "shown">,
@@ -276,7 +279,7 @@ export function citationPopoverFixture(
     services,
   );
   const runtime = buildRuntime(layer, stack);
-  const service = runtime.runSync(CitationPopover);
+  const service = Option.getOrThrow(runtime.runSync(CitationPopover));
   const owned = stack.move();
   return {
     service,

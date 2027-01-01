@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
 import { it } from "@effect/vitest";
+import { Option } from "effect";
 import type {
   MarkdownPostProcessor,
   MarkdownPostProcessorContext,
@@ -39,7 +40,7 @@ async function harness(
     html?: string;
     citations?: (path: string) => DocumentCitations | null;
     held?: AnnotationLinkReadingDeps["citations"];
-    show?: AnnotationLinkReadingDeps["show"];
+    show?: (request: AnnotationHoverRequest) => void;
     section?: MarkdownSectionInformation | null;
   } = {},
 ) {
@@ -67,7 +68,7 @@ async function harness(
           return postProcessor;
         },
       },
-      show: show ?? ((request) => hovers.push(request)),
+      show: Option.some(show ?? ((request) => hovers.push(request))),
       citations: held,
       openItem: () => {
         throw new Error("Nothing opens a Literature Note here");

@@ -260,24 +260,12 @@ export const mobileStandIns = [
   serviceGroup(
     "CitationPopover",
     { provides: [CitationPopover] },
-    Layer.succeed(
-      CitationPopover,
-      CitationPopover.of({
-        show: Effect.fn("CitationPopover.show")(() => Effect.void),
-        showWork: Effect.fn("CitationPopover.showWork")(() => Effect.void),
-        hide: Effect.fn("CitationPopover.hide")(() => Effect.void),
-      }),
-    ),
+    Layer.succeed(CitationPopover, Option.none()),
   ),
   serviceGroup(
     "AnnotationPopover",
     { provides: [AnnotationPopover] },
-    Layer.succeed(
-      AnnotationPopover,
-      AnnotationPopover.of({
-        show: Effect.fn("AnnotationPopover.show")(() => Effect.void),
-      }),
-    ),
+    Layer.succeed(AnnotationPopover, Option.none()),
   ),
   serviceGroup(
     "Profile",

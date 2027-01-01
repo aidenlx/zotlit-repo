@@ -2061,6 +2061,7 @@
   "settings_citation_hover_action_desc": "What hovering a citation or literature note link shows. Page preview follows the Page preview plugin settings.",
   "settings_citation_hover_action_off": "Off",
   "settings_citation_hover_action_popover": "Citation popover",
+  "settings_citation_hover_action_popover_on_computer": "Citation popover (computer only)",
   "settings_citation_hover_action_page_preview": "Page preview",
   "settings_citation_hover_mod_page_name": "Require modifier key",
   "settings_citation_hover_mod_desc": "Show the popover only while holding Ctrl, or Command on macOS.",

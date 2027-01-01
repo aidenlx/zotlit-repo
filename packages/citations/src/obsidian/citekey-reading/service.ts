@@ -12,7 +12,7 @@ import type {
   ElementCitation,
   ElementInput,
 } from "#worker/citation-index/scan-note.ts";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import type { MarkdownPostProcessorContext } from "obsidian";
 import { MarkdownRenderChild, setTooltip } from "obsidian";
 
@@ -217,8 +217,12 @@ export const layerCitekeyReading = Layer.effectDiscard(
         open: (citekey, pane) => {
           bridge.runAndForget(citekeyEditor.openCitekey(citekey, pane));
         },
-        showPopover: (request) =>
-          bridge.runAndForget(citationPopover.show(request)),
+        showPopover: Option.map(
+          citationPopover,
+          ({ show }) =>
+            (request) =>
+              bridge.runAndForget(show(request)),
+        ),
         hoverPreferences: () => hover,
         hoverNotePath: (citekey) =>
           run(citekeyEditor.hoverNotePath(citekey, lookup)),

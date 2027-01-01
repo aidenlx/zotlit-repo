@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Context, Deferred, Effect, Layer } from "effect";
+import { Context, Deferred, Effect, Layer, Option } from "effect";
 import type {
   App,
   PluginManifest,
@@ -230,7 +230,7 @@ it.effect(
 );
 
 it.effect(
-  "formats with Pandoc's default style and the chosen language when a synced vault names a Zotero style",
+  "formats with Pandoc's default style in the chosen language and offers no choice of a style when a synced vault names a Zotero style",
   () =>
     Effect.gen(function* () {
       const styles = yield* CitationStyles;
@@ -239,6 +239,7 @@ it.effect(
         locale: "zh-CN",
       });
       expect(style).toEqual({ kind: "default", locale: "zh-CN" });
+      expect(styles.choose).toEqual(Option.none());
     }).pipe(Effect.provide(layerOf(CitationStyles).pipe(Layer.provide(base)))),
 );
 

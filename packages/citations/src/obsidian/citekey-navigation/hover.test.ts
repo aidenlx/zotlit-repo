@@ -1,7 +1,12 @@
+import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { CitationHoverGesture, HoverPreferences } from "./hover.ts";
-import { citationHoverIntent, hoverPreferences } from "./hover.ts";
+import {
+  citationHoverIntent,
+  hostHoverPreferences,
+  hoverPreferences,
+} from "./hover.ts";
 
 import { defaults } from "#__fixtures__/settings.ts";
 
@@ -91,4 +96,24 @@ describe("citationHoverIntent under Page preview", () => {
       citationHoverIntent(gesture({ mode: "source" }), preview, ["doe2024"]),
     ).toEqual({ kind: "page-preview", citekey: "doe2024" });
   });
+});
+
+describe("hostHoverPreferences", () => {
+  const showPopover = Option.some(() => undefined);
+
+  it.each([
+    ["popover", showPopover, "popover"],
+    ["popover", Option.none(), "off"],
+    ["page-preview", Option.none(), "page-preview"],
+    ["off", showPopover, "off"],
+  ] as const)(
+    "turns the stored action %s with the host's popover %o into %s",
+    (action, popover, offered) => {
+      const stored = hover({ action });
+      expect(hostHoverPreferences(stored, popover)).toEqual({
+        ...stored,
+        action: offered,
+      });
+    },
+  );
 });
