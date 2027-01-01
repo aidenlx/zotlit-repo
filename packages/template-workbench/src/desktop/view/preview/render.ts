@@ -470,6 +470,12 @@ const renderPreviewProfileEffect = Effect.fn(
     | VaultError,
     ViewServices
   > {
+    const indexedKey = request.snapshot.item.indexedKey;
+    const sample = request.snapshot.provenance.kind === "sample";
+    const existing = sample
+      ? null
+      : ((yield* (yield* NoteIndex).getNotesByItemKey(indexedKey))[0] ?? null);
+    sourcePath = existing?.path ?? "";
     const document = deps.templates.prepareLiteratureNoteTemplateSource(
       request.source,
     );
@@ -477,8 +483,6 @@ const renderPreviewProfileEffect = Effect.fn(
     const manifest = document.manifest;
     const profile = bindUnvalidatedDraftProfile(settings, manifest);
     const dataDeps = { ...deps, dataSettings: profile.settings };
-    const indexedKey = request.snapshot.item.indexedKey;
-    const sample = request.snapshot.provenance.kind === "sample";
     const restoreRoot = (root: "note" | "filename"): object =>
       restoreTemplateData(
         request.snapshot.roots[root],
@@ -562,10 +566,6 @@ const renderPreviewProfileEffect = Effect.fn(
           position: index + 1,
         });
     });
-    const existing = sample
-      ? null
-      : ((yield* (yield* NoteIndex).getNotesByItemKey(indexedKey))[0] ?? null);
-    sourcePath = existing?.path ?? "";
     const file = sourcePath
       ? yield* (yield* Vault).getFileByPath(sourcePath)
       : null;
