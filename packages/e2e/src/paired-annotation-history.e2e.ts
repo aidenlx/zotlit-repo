@@ -535,11 +535,14 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
         it("keeps the marked text and the open tag field above the keyboard of a phone at each of its steps", async () => {
           await selectMark();
-          await obRun(
+          const { roomWithoutMark } = await obRun(
             vaultId!,
             async (
               { page: pageHelpers },
-              { attachmentPath }: { attachmentPath: string },
+              {
+                attachmentPath,
+                historyKey,
+              }: { attachmentPath: string; historyKey: "PUPR5FG5" },
             ) => {
               const view = pageHelpers.pdfView(attachmentPath)!;
               pageHelpers.pageContainer(view).scrollTop = 0;
@@ -556,8 +559,15 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 ),
               );
               field.focus();
+              const mark = view.containerEl.querySelector<SVGGraphicsElement>(
+                `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(historyKey)}]`,
+              )!;
+              return {
+                roomWithoutMark:
+                  Math.floor(mark.getBoundingClientRect().top) - 24,
+              };
             },
-            { attachmentPath },
+            { attachmentPath, historyKey },
           );
           await using restore = new AsyncDisposableStack();
           restore.defer(async () => {
@@ -574,7 +584,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               undefined,
             );
           });
-          const leaveRoom = async (room: number, marked: "shown" | "any") => {
+          const leaveRoom = async (
+            room: number,
+            marked: "scrolled into view" | "any",
+          ) => {
             await obRun(
               vaultId!,
               async (_context, { room }: { room: number }) => {
@@ -600,7 +613,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 }: {
                   attachmentPath: string;
                   historyKey: "PUPR5FG5";
-                  marked: "shown" | "any";
+                  marked: "scrolled into view" | "any";
                   room: number;
                 },
               ) => {
@@ -620,18 +633,26 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 const popupBox = field
                   .closest(".zt-pdf-mark-popup")!
                   .getBoundingClientRect();
-                const pagesBox = pageHelpers
-                  .pageContainer(view)
-                  .getBoundingClientRect();
+                const pages = pageHelpers.pageContainer(view);
+                const pagesBox = pages.getBoundingClientRect();
+                const { scrollTop } = pages;
                 const markBox = mark?.getBoundingClientRect() ?? null;
                 const placed =
                   inside(fieldBox, popupBox) &&
                   inside(popupBox, { top: 0, bottom: room }) &&
                   (marked === "any" ||
-                    (markBox !== null && inside(markBox, pagesBox)));
+                    (scrollTop > 0 &&
+                      markBox !== null &&
+                      inside(markBox, pagesBox)));
                 return (
                   placed ||
-                  JSON.stringify({ fieldBox, popupBox, markBox, pagesBox })
+                  JSON.stringify({
+                    fieldBox,
+                    popupBox,
+                    markBox,
+                    pagesBox,
+                    scrollTop,
+                  })
                 );
               },
               { attachmentPath, historyKey, marked, room },
@@ -642,7 +663,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             );
           };
 
-          await leaveRoom(190, "shown");
+          await leaveRoom(roomWithoutMark, "scrolled into view");
           await leaveRoom(60, "any");
         }, 120000);
 
