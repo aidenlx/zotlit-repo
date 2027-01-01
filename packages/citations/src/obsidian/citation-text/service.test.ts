@@ -810,6 +810,37 @@ describe("CitationText over wikilink Citations", () => {
 
 describe("CitationText staleness", () => {
   it.effect(
+    "refreshes a cached list when the index resolves a citekey to another work",
+    () =>
+      Effect.promise(async () => {
+        const body = "[@alpha]";
+        const citations = [citation("alpha", ALPHA_KEY)];
+        const h = await makeHarness({
+          body,
+          documentCitationSet: {
+            occurrences: literalOccurrences(body),
+            citations,
+            errors: [],
+          },
+        });
+        try {
+          const read = async () => {
+            const text = await h.service.bridge.runPromise(
+              h.service.read(NOTE.path, { includeBibliography: true }),
+            );
+            return text?.bibliography?.entries.map(({ id }) => id);
+          };
+          expect(await read()).toEqual([ALPHA_KEY]);
+          citations[0] = citation("alpha", LIT_KEY);
+          h.indexChanged(NOTE.path);
+          expect(await read()).toEqual([LIT_KEY]);
+        } finally {
+          await h.dispose();
+        }
+      }),
+  );
+
+  it.effect(
     "returns the list even when a concurrent citation refresh falls back to held text",
     () =>
       Effect.promise(async () => {
@@ -1594,7 +1625,10 @@ describe("CitationText over the stored citation record", () => {
         invalidated: Stream.empty,
       } satisfies CitationTextDeps["bibliographyRender"],
     });
-    const read = () => service.bridge.runPromise(service.read(h.draft.path));
+    const read = (includeBibliography = false) =>
+      service.bridge.runPromise(
+        service.read(h.draft.path, { includeBibliography }),
+      );
     const counted = () => ({
       ...requests,
       renders: renders.length,
@@ -1718,6 +1752,21 @@ describe("CitationText over the stored citation record", () => {
           lookups: 0,
         });
         expect(shown?.formatted).toEqual(await freshRender(typed, style));
+      }),
+  );
+
+  it.effect(
+    "shifts citation positions in the cached document with references",
+    () =>
+      Effect.promise(async () => {
+        const body = "See [@doe2024].";
+        await using note = await openNote(body);
+        const position = async () =>
+          (await note.read(true))?.formatted.get("[@doe2024]")?.[0]?.start;
+        expect(await position()).toBe(body.indexOf("["));
+        const edited = `Introduction. ${body}`;
+        await note.edit(edited);
+        expect(await position()).toBe(edited.indexOf("["));
       }),
   );
 

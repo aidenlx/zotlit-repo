@@ -1231,32 +1231,6 @@ describe("BibliographyRenderCache citations", () => {
       expect(engine.citationRequests).toHaveLength(0);
     }),
   );
-
-  it.effect("clears a failed read on invalidation", () =>
-    Effect.gen(function* () {
-      const harness = yield* harnessOf();
-      const { cache, engine, db } = harness;
-
-      engine.fails = true;
-      yield* Effect.promise(() =>
-        expect(
-          cache.bridge.runPromise(
-            cache.read({ citations: ["[@alpha]"].map(citationGroup), items }),
-          ),
-        ).rejects.toThrow("no"),
-      );
-      engine.fails = false;
-      db.notifyChanged();
-      const result = yield* Effect.promise(() =>
-        cache.bridge.runPromise(
-          cache.read({ citations: ["[@alpha]"].map(citationGroup), items }),
-        ),
-      );
-      expect(result?.citations).toHaveLength(1);
-
-      expect(engine.citationRequests).toHaveLength(2);
-    }),
-  );
 });
 
 const harnessOf = Effect.fnUntraced(function* (

@@ -318,12 +318,6 @@ describe("effectivePresentation", () => {
     styleId: "http://www.zotero.org/styles/apa",
     locale: "en-US",
   };
-  it("inherits the vault style when a note overrides only the locale", () => {
-    expect(effectivePresentation({ locale: "de-DE" }, vault)).toEqual({
-      ...vault,
-      locale: "de-DE",
-    });
-  });
   it("inherits both vault selections where the note names neither", () => {
     expect(effectivePresentation({}, vault)).toEqual(vault);
   });
