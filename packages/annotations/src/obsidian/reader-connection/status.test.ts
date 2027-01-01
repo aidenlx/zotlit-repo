@@ -26,8 +26,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function vaultWithBrat({ on }: { readonly on: boolean }) {
-  const running: Record<string, unknown> = on ? { [BRAT]: {} } : {};
+function vaultWithBrat() {
+  const running: Record<string, unknown> = {};
+  const handlers = new Map<string, () => void>();
   const app = stubService<App>("App", {
     plugins: stubService<App["plugins"]>("App.plugins", {
       plugins: running,
@@ -35,8 +36,15 @@ function vaultWithBrat({ on }: { readonly on: boolean }) {
         [BRAT]: stubService<PluginManifest>("PluginManifest", {}),
       },
     }),
+    workspace: stubService<App["workspace"]>("App.workspace", {
+      protocolHandler: { handlers },
+    }),
   });
-  return { app, turnBratOn: () => (running[BRAT] = {}) };
+  return {
+    app,
+    startBrat: () => (running[BRAT] = {}),
+    finishBratStart: () => handlers.set("brat", () => {}),
+  };
 }
 
 const actionOf = (status: ReaderStatus) => readerStatusCopy(status).action!;
@@ -45,28 +53,36 @@ it.effect.each(["install", "update-reader"] as const)(
   "opens ZotLit Reader in BRAT for %s",
   (status) =>
     Effect.gen(function* () {
-      const { app } = vaultWithBrat({ on: true });
+      const { app, startBrat, finishBratStart } = vaultWithBrat();
+      startBrat();
+      finishBratStart();
       yield* runReaderAction(app, actionOf(status));
       expect(open.mock.calls).toEqual([[IN_BRAT]]);
     }),
 );
 
-it.effect(
-  "opens the install steps while BRAT is off, and BRAT from the same button once it is on",
-  () =>
+it.effect.each(["install", "update-reader"] as const)(
+  "opens the install steps for %s until BRAT can receive its link, and BRAT from the same button then",
+  (status) =>
     Effect.gen(function* () {
-      const { app, turnBratOn } = vaultWithBrat({ on: false });
-      const install = actionOf("install");
-      yield* runReaderAction(app, install);
-      turnBratOn();
-      yield* runReaderAction(app, install);
-      expect(open.mock.calls).toEqual([[INSTALL_STEPS], [IN_BRAT]]);
+      const { app, startBrat, finishBratStart } = vaultWithBrat();
+      const action = actionOf(status);
+      yield* runReaderAction(app, action);
+      startBrat();
+      yield* runReaderAction(app, action);
+      finishBratStart();
+      yield* runReaderAction(app, action);
+      expect(open.mock.calls).toEqual([
+        [INSTALL_STEPS],
+        [INSTALL_STEPS],
+        [IN_BRAT],
+      ]);
     }),
 );
 
 it.effect("opens ZotLit in the community plugins to update ZotLit", () =>
   Effect.gen(function* () {
-    const { app } = vaultWithBrat({ on: true });
+    const { app } = vaultWithBrat();
     yield* runReaderAction(app, actionOf("update-zotlit"));
     expect(open.mock.calls).toEqual([["obsidian://show-plugin?id=zotlit"]]);
   }),

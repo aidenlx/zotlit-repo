@@ -74,5 +74,9 @@ declare module "obsidian" {
     getActiveFileView(): FileView | null;
     /** Can give an empty object when no saved workspace is available. */
     readWorkspaceFile?(): Promise<unknown>;
+    /** Obsidian refuses an `obsidian://` link whose action is not in `handlers`. */
+    readonly protocolHandler?: {
+      readonly handlers: Pick<ReadonlyMap<string, unknown>, "has">;
+    };
   }
 }
