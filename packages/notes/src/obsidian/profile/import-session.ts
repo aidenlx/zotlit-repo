@@ -156,6 +156,7 @@ export class ProfileImportSession {
       });
       if (isStale()) return;
       if (plan.kind === "replace") {
+        this.#status = undefined;
         this.#set({ kind: "replace", plan });
         return;
       }
@@ -167,7 +168,7 @@ export class ProfileImportSession {
       );
       if (isStale()) return;
       this.#status = preview.refused
-        ? { tone: "error", message: preview.refused.message }
+        ? { tone: "muted", message: preview.refused.message }
         : undefined;
       this.#set({ kind: "ready", plan, preview });
     } catch (cause) {
