@@ -123,6 +123,7 @@ import { SHORT_PANE, sizeWithoutKeyboard } from "./short-pane.ts";
 import { LibraryViewStorage } from "./storage.ts";
 import { scopeForLibrary } from "./tree-model.ts";
 
+import { detailsChange } from "#core/library/details.ts";
 import { ZOTLIT_MARK_ICON } from "#core/library/icon.ts";
 import { answerRowTap } from "#core/library/row-tap.ts";
 import { DetailsToggle } from "#obsidian/library/details-toggle.tsx";
@@ -1035,11 +1036,12 @@ export class LibraryView extends ItemView {
   }
 
   #setDetails(on: boolean): void {
-    if (this.#detailsSheet) this.#moveDetails(on ? "half" : "closed");
+    const change = detailsChange(this.#detailsSheet ? "sheet" : "beside", on);
+    if (change.in === "sheet") this.#moveDetails(change.detent);
     else {
       this.#saveDocument(
         "The Library View could not keep the item details",
-        (doc) => withCardClosed(doc, !on),
+        (doc) => withCardClosed(doc, change.cardClosed),
       );
       this.#showCard();
     }

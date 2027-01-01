@@ -30,7 +30,10 @@ it.each([
     [true, "row", "select"],
     [false, "pdf-mark", "open-pdf"],
   ]),
-  ...answers("desktop, card beside the list", [[true, "pdf-mark", "select"]]),
+  ...answers("desktop, card beside the list", [
+    [true, "row", "select"],
+    [true, "pdf-mark", "select"],
+  ]),
 ])(
   "on a $layout, with the card closed: $cardClosed, a tap on the $tap answers $answer",
   ({ layout, cardClosed, tap, answer }) => {

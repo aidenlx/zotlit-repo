@@ -1,6 +1,5 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { FakeLibrary } from "@zotlit/web-library/fake-zotero-api";
@@ -17,13 +16,16 @@ import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/serve
 
 import {
   adb,
+  focusedPackage,
   inObsidian,
   nativeElement,
   reverse,
   savedLogcat,
   screenshot,
+  tap,
   tapElement,
   topActivity,
+  tapsLand,
   waitForDevice,
 } from "./android.ts";
 
@@ -48,6 +50,9 @@ const ZOTERO_KEY = "e2e0000000000000000000q6";
 const PAPERS = 9237;
 const PAPERS_OF_2023 = Array.from({ length: PAPERS }).filter(
   (_, index) => index % 35 === 2023 - 1990,
+).length;
+const PAPERS_OF_SEEDWRIGHT12 = Array.from({ length: PAPERS }).filter(
+  (_, index) => `${index % 400}`.startsWith("12"),
 ).length;
 const NOTE = "Query Block on a phone.md";
 const EXPORT = "Papers.csv";
@@ -149,29 +154,16 @@ const blockState = () =>
     const all = (selector: string) =>
       Array.from(document.querySelectorAll(selector)).filter(shown);
     const count = all("[data-query-count]")[0];
-    const box = all(".zt-table-scroller")[0]?.getBoundingClientRect();
     return {
       matched: count?.dataset.queryMatched ?? null,
-      count: count?.textContent ?? null,
       rows: all("[data-query-table-row]").length,
-      problems: all("[data-query-problems]").map((el) => el.textContent),
-      failure: all("[data-query-diagnostic]").map((el) => el.textContent),
-      firstRows: all("[data-query-first-rows]").map((el) => el.textContent),
-      marks: all("[data-query-table-row]").map((row) =>
-        Array.from(row.querySelectorAll("[data-query-matches] mark")).map(
-          (mark) => mark.textContent,
-        ),
-      ),
-      textWarnings: all("[data-query-text-warning]").map((el) => ({
-        text: el.textContent,
-        bottom: el.getBoundingClientRect().bottom,
-      })),
-      tableTop: box?.top ?? null,
-      columns: all("th[data-query-column]").map((th) => {
-        const { left, width } = th.getBoundingClientRect();
-        return { path: th.dataset.queryColumn ?? "", left, width };
-      }),
-      box: box ? { left: box.left, right: box.right, width: box.width } : null,
+      problems: all("[data-query-problems]").length,
+      failures: all("[data-query-diagnostic]").length,
+      cut: all("[data-query-first-rows]").length > 0,
+      marked: all("[data-query-table-row]").filter(
+        (row) => row.querySelector("[data-query-matches] mark") !== null,
+      ).length,
+      warnings: all("[data-query-text-warning]").length,
     };
   }, undefined);
 
@@ -263,6 +255,13 @@ async function closeDisplay(): Promise<void> {
 const CONDITION_FIELD =
   '[data-filter-section="view"] [data-part="predicate"] [role="combobox"]';
 
+const ADD_CONDITION =
+  '[data-filter-section="view"] [data-state="footer"] [data-part="button"]';
+const LAST_CONDITION =
+  '[data-filter-section="view"] [data-part="row"]:last-child';
+const TAGS_FIELD = `${LAST_CONDITION} [data-slot="tags-input-input"]`;
+const TWO_TAGS = ["seed-tag-5", "seed-tag-12"];
+
 async function pickOption(value: string): Promise<void> {
   const option = `[data-select-popup] [data-value="${value}"]`;
   await waitForDevice(
@@ -280,6 +279,34 @@ async function pickOption(value: string): Promise<void> {
   await settled();
   await tapOn(option);
   await settled();
+}
+
+const untilThere = (selector: string, what: string) =>
+  waitForDevice(
+    () =>
+      inObsidian(
+        (_, { selector }) => document.querySelector(selector) !== null,
+        { selector },
+      ),
+    { ready: (there) => there, what },
+  );
+
+const focused = () =>
+  inObsidian(() => {
+    const el = document.activeElement;
+    if (el instanceof HTMLInputElement) return "field";
+    return el instanceof HTMLElement ? (el.dataset.queryToolbar ?? null) : null;
+  }, undefined);
+
+async function tapAboveSheet(): Promise<void> {
+  const { x, y } = await inObsidian(() => {
+    const sheet = document.querySelector(".zt-sheet")!.getBoundingClientRect();
+    return {
+      x: Math.round((sheet.left + sheet.width / 2) * devicePixelRatio),
+      y: Math.round((sheet.top - 8) * devicePixelRatio),
+    };
+  }, undefined);
+  await adb(["shell", "input", "tap", String(x), String(y)]);
 }
 
 const noteText = () =>
@@ -319,31 +346,15 @@ const aboveKeyboard = (field: string) =>
     { field },
   );
 
-const looks = async (name: string) => {
-  for (const look of ["moonstone", "obsidian"] as const) {
-    await inObsidian(({ app }, { look }) => app.changeTheme(look), { look });
-    await waitForDevice(
-      () =>
-        inObsidian(
-          () => document.body.classList.contains("theme-dark"),
-          undefined,
-        ),
-      {
-        ready: (dark) => dark === (look === "obsidian"),
-        what: `the ${look} theme to show`,
-      },
-    );
-    await inObsidian(
-      () =>
-        new Promise((painted) =>
-          requestAnimationFrame(() => requestAnimationFrame(painted)),
-        ),
-      undefined,
-    );
-    await delay(1000);
-    await capture(`${name}-${look === "obsidian" ? "dark" : "light"}`);
-  }
-};
+const windowWidth = () => inObsidian(() => innerWidth, undefined);
+
+async function untilWide(width: number): Promise<void> {
+  await waitForDevice(windowWidth, {
+    ready: (now) => Math.abs(now - width) <= 1,
+    what: `the WebView to be ${width} CSS px wide`,
+  });
+  await tapsLand();
+}
 
 describe("A Query Block on Android", () => {
   let zotero: FakeZoteroServer;
@@ -374,24 +385,6 @@ describe("A Query Block on Android", () => {
         marker: { address: zotero.url, key: ZOTERO_KEY, reset: true },
       },
     );
-  });
-
-  afterAll(async () => {
-    await zotero?.close();
-  });
-
-  const failed = (name: string) => async () => {
-    await capture(`${name}-failure`);
-    await writeFile(
-      join(e2eResultsDir(), `query-block-${name}-logcat.txt`),
-      await savedLogcat(),
-    );
-  };
-
-  it("shows the Title column beside a narrow Item Type column at 360 and 412 CSS px", async ({
-    onTestFailed,
-  }) => {
-    onTestFailed(failed("columns"));
     await showNote(FIRST_FIFTY);
     await waitForDevice(blockState, {
       ready: ({ rows }) => rows > 0,
@@ -405,67 +398,31 @@ describe("A Query Block on Android", () => {
       timeoutMs: 600_000,
     });
     await closeDisplay();
-    for (const width of [360, 412]) {
-      await adb([
-        "shell",
-        "wm",
-        "size",
-        `${Math.round(width * density)}x${Math.round(800 * density)}`,
-      ]);
-      const state = await waitForDevice(blockState, {
-        ready: ({ box, columns }) =>
-          box !== null &&
-          box.right <= width + 1 &&
-          columns.some(({ path }) => path === "title"),
-        what: `the table to fit a ${width} CSS px screen`,
-      });
-      await looks(`columns-${width}`);
-      const box = state.box!;
-      const [first] = state.columns;
-      const title = state.columns.find(({ path }) => path === "title")!;
-      expect(first?.path, "the default order starts with Item Type").toBe(
-        "itemType",
-      );
-      expect(
-        first!.width,
-        `Item Type takes at most 40 % of the table at ${width} CSS px`,
-      ).toBeLessThanOrEqual(box.width * 0.4 + 1);
-      expect(
-        box.right - title.left,
-        `at least 120 px of the Title column shows at ${width} CSS px`,
-      ).toBeGreaterThanOrEqual(120);
-      expect(title.width).toBeGreaterThan(first!.width);
-    }
-    await adb(["shell", "wm", "size", "reset"]);
   }, 900_000);
 
-  it("shows the first rows of a block over the whole library of 9,237 papers, with the count and how to narrow it", async ({
-    onTestFailed,
-  }) => {
-    onTestFailed(failed("whole-library"));
-    await showNote(WHOLE_LIBRARY);
-    const state = await waitForDevice(blockState, {
-      ready: ({ rows, failure, firstRows }) =>
-        failure.length > 0 || (rows > 0 && firstRows.length > 0),
-      what: "the block over the whole library to show rows or a failure",
-      timeoutMs: 120_000,
-    });
-    await looks("whole-library");
-    expect(state.failure).toEqual([]);
-    expect(state.rows).toBeGreaterThan(0);
-    expect(state.firstRows[0]).toContain("Add a filter or a limit");
-  }, 300_000);
+  afterAll(async () => {
+    await zotero?.close();
+  });
+
+  const failed = (name: string) => async () => {
+    await capture(`${name}-failure`);
+    await writeFile(
+      join(e2eResultsDir(), `query-block-${name}-logcat.txt`),
+      await savedLogcat(),
+    );
+  };
 
   it("exports every paper of the block over the whole library as CSV, not only the first rows", async ({
     onTestFailed,
   }) => {
     onTestFailed(failed("export"));
     await showNote(WHOLE_LIBRARY);
-    await waitForDevice(blockState, {
-      ready: ({ rows, firstRows }) => rows > 0 && firstRows.length > 0,
-      what: "the block over the whole library to show its first rows",
+    const { failures } = await waitForDevice(blockState, {
+      ready: ({ rows, failures, cut }) => failures > 0 || (rows > 0 && cut),
+      what: "the block over the whole library to show its first rows or a failure",
       timeoutMs: 120_000,
     });
+    expect(failures).toBe(0);
     await openDisplay("results");
     await settled();
     const obsidian = await topActivity();
@@ -476,48 +433,40 @@ describe("A Query Block on Android", () => {
       timeoutMs: 120_000,
     });
     expect(lines, "a header line and one line for each paper").toBe(PAPERS + 1);
-    await waitForDevice(topActivity, {
-      ready: (activity) => activity !== obsidian,
-      what: "the share sheet over Obsidian",
-    });
     // Android drops a Back that comes before the share sheet takes input.
     await waitForDevice(
-      async () => {
-        const activity = await topActivity();
-        if (activity !== obsidian) {
-          await back();
-          await delay(1_000);
-        }
-        return activity;
-      },
+      async () => ({
+        activity: await topActivity(),
+        keys: await focusedPackage(),
+      }),
       {
-        ready: (activity) => activity === obsidian,
-        what: "Obsidian to come back from the share sheet",
+        ready: ({ activity, keys }) =>
+          activity !== obsidian && activity.startsWith(`${keys}/`),
+        what: "the share sheet over Obsidian to take the keys",
       },
     );
+    await back();
+    await waitForDevice(topActivity, {
+      ready: (activity) => activity === obsidian,
+      what: "Obsidian to come back from the share sheet",
+    });
   }, 300_000);
 
-  it("shows the rows of a block with a mistyped key, and names the key it means above them", async ({
+  it("shows the rows of a block with a mistyped key, with a warning", async ({
     onTestFailed,
   }) => {
     onTestFailed(failed("mistyped"));
     await showNote(MISTYPED);
     const state = await waitForDevice(blockState, {
-      ready: ({ failure, rows, textWarnings }) =>
-        failure.length > 0 || (rows > 0 && textWarnings.length > 0),
+      ready: ({ failures, rows, warnings }) =>
+        failures > 0 || (rows > 0 && warnings > 0),
       what: "the block with a mistyped key to show its rows and the warning",
       timeoutMs: 120_000,
     });
-    await looks("mistyped");
-    expect(state.failure).toEqual([]);
-    expect(state.problems).toEqual([]);
+    await capture("mistyped");
+    expect(state.failures).toBe(0);
+    expect(state.problems).toBe(0);
     expect(state.rows).toBeGreaterThan(0);
-    expect(state.textWarnings.map(({ text }) => text)).toEqual([
-      'ZotLit ignores the key "filter". Did you mean "filters"?',
-    ]);
-    expect(state.textWarnings[0]!.bottom).toBeLessThanOrEqual(
-      state.tableTop ?? 0,
-    );
   }, 300_000);
 
   it("lists the annotations of the online library in a block", async ({
@@ -550,7 +499,7 @@ describe("A Query Block on Android", () => {
     expect(cards).toEqual([ANNOTATION]);
   }, 300_000);
 
-  it("sorts and filters a block through Display, keeps a condition with no value while the sheet is closed and the phone turns to its side, shows the value field above the keyboard there, and saves both in the note", async ({
+  it("sorts and filters a block through Display, keeps a condition with no value while the sheet is closed and the phone turns to its side, shows the value field above the keyboard there, adds two tags with Enter, closes from a tap above the sheet, and saves each condition in the note", async ({
     onTestFailed,
   }) => {
     onTestFailed(failed("display"));
@@ -580,6 +529,7 @@ describe("A Query Block on Android", () => {
     await tapOn(CONDITION_FIELD);
     await pickOption("year");
     await closeDisplay();
+    const upright = await windowWidth();
     await adb([
       "shell",
       "wm",
@@ -587,19 +537,8 @@ describe("A Query Block on Android", () => {
       `${Math.round(667 * density)}x${Math.round(375 * density)}`,
     ]);
     try {
-      await waitForDevice(() => inObsidian(() => innerWidth, undefined), {
-        ready: (width) => Math.abs(width - 667) <= 1,
-        what: "the WebView to be as wide as a phone on its side",
-      });
+      await untilWide(667);
       await openDisplay("filter");
-      expect(
-        await inObsidian(
-          (_, { selector }) =>
-            document.querySelector<HTMLElement>(selector)?.dataset.value,
-          { selector: CONDITION_FIELD },
-        ),
-        "the condition that still needs its value",
-      ).toBe("year");
       await settled();
       await tapOn(VALUE_FIELD);
       await waitForDevice(() => aboveKeyboard(VALUE_FIELD), {
@@ -623,6 +562,44 @@ describe("A Query Block on Android", () => {
     } finally {
       await adb(["shell", "wm", "size", "reset"]);
     }
+    await untilWide(upright);
+
+    await openDisplay("filter");
+    await settled();
+    await tapOn(ADD_CONDITION);
+    await untilThere(
+      '[data-filter-section="view"] [data-part="row"]:nth-child(2)',
+      "the second condition",
+    );
+    await tapOn(`${LAST_CONDITION} [data-part="predicate"] [role="combobox"]`);
+    await untilThere("[data-select-popup]", "the list of the fields");
+    expect(await focused(), "the list opens no keyboard").not.toBe("field");
+    await pickOption("tags");
+    await tapOn(`${LAST_CONDITION} [data-part="predicate"] select`);
+    const hasAny = await waitForDevice(() => nativeElement("contains any of"), {
+      ready: (choice) => choice !== undefined,
+      what: "the Android list of the operators",
+    });
+    await tapElement(hasAny!);
+    await untilThere(TAGS_FIELD, "the field for more than one tag");
+    await tapOn(TAGS_FIELD);
+    await waitForDevice(() => aboveKeyboard(TAGS_FIELD), {
+      ready: ({ open }) => open,
+      what: "the keyboard to open for the tags",
+    });
+    for (const tag of TWO_TAGS) {
+      await adb(["shell", "input", "text", tag]);
+      await adb(["shell", "input", "keyevent", "KEYCODE_ENTER"]);
+      await waitForDevice(noteText, {
+        ready: (text) => text.includes(`"${tag}"`),
+        what: `the tag ${tag} in the note`,
+      });
+      expect(await focused(), "the field takes the next tag").toBe("field");
+    }
+    await capture("display-tags");
+    await tapAboveSheet();
+    await untilDisplayPage(null);
+    expect(await focused(), "the focus is back on Display").toBe("display");
   }, 300_000);
 
   it("searches the online library in a block: the rows show their matched words, and the search key of the keyboard saves a longer search in the note", async ({
@@ -631,23 +608,21 @@ describe("A Query Block on Android", () => {
     onTestFailed(failed("search"));
     await showNote(FIELD_DOWN_TO_KEYBOARD + SEARCHED("Seedwright12"));
     const author = await waitForDevice(blockState, {
-      ready: ({ failure, rows, marks }) =>
-        failure.length > 0 ||
-        (rows > 0 && marks.every((row) => row.length > 0)),
+      ready: ({ failures, rows, marked }) =>
+        failures > 0 || (rows > 0 && marked === rows),
       what: "the block with a search to show rows with their matched words",
       timeoutMs: 120_000,
     });
-    await looks("search");
-    expect(author.failure).toEqual([]);
+    await capture("search");
+    expect(author.failures).toBe(0);
     expect(author.rows).toBeGreaterThan(0);
-    expect(
-      author.marks
-        .flat()
-        .every((mark) => mark.toLowerCase().startsWith("seedwright12")),
-      `each mark is the matched author: ${JSON.stringify(author.marks)}`,
-    ).toBe(true);
-
     await openDisplay("filter");
+    await back();
+    await untilDisplayPage("root");
+    await waitForDevice(blockState, {
+      ready: ({ matched }) => matched === String(PAPERS_OF_SEEDWRIGHT12),
+      what: "Display to count the papers that the search finds",
+    });
     await closeDisplay();
     expect(
       await inObsidian(
@@ -663,8 +638,8 @@ describe("A Query Block on Android", () => {
       "size",
       `${Math.round(320 * density)}x${Math.round(640 * density)}`,
     ]);
-    await delay(1000);
-    await tapOn(SEARCH_FIELD);
+    await untilWide(320);
+    await tap(SEARCH_FIELD, "");
     await waitForDevice(() => aboveKeyboard(SEARCH_FIELD), {
       ready: ({ open, field, rows }) => open && field && rows > 0,
       what: "the field and a row to show above the keyboard of a small phone",

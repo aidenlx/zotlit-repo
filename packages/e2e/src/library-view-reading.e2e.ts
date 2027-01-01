@@ -766,48 +766,54 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       selected: next,
       focused: next,
     });
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ app, require }, { paperKey }) => {
-          const leaf = (
-            app.workspace.getLeavesOfType(
-              "zotlit-library",
-            ) as (WorkspaceLeaf & { view: LibraryView })[]
-          )[0];
-          await app.workspace.revealLeaf(leaf!);
-          app.workspace.setActiveLeaf(leaf!, { focus: true });
-          await leaf!.view.query.settled;
-          const el = leaf!.view.contentEl;
-          const row = (key: string) =>
-            el.querySelector<HTMLElement>(`[data-query-item-row="${key}"]`);
-          const target = row(paperKey);
-          target!.scrollIntoView({ block: "center", behavior: "instant" });
-          const box = target!.getBoundingClientRect();
-          const x = Math.round(box.right - 60),
-            y = Math.round(box.top + box.height / 2);
-          const hit = activeDocument.elementFromPoint(x, y);
-          if (!target!.contains(hit) || hit!.closest<HTMLElement>("a, button"))
-            throw new Error(
-              `No plain part of the row at ${x},${y}: ${hit?.outerHTML.slice(0, 80)}`,
-            );
-          const zoom = require("electron").webFrame.getZoomFactor();
-          const contents = require("@electron/remote").getCurrentWebContents();
-          const at = {
-            x: Math.round(x * zoom),
-            y: Math.round(y * zoom),
-            button: "left" as const,
-          };
-          for (const clickCount of [1, 2]) {
-            contents.sendInputEvent({ type: "mouseDown", ...at, clickCount });
-            contents.sendInputEvent({ type: "mouseUp", ...at, clickCount });
-          }
-          return "double-clicked";
-        },
-        { paperKey: paper.key },
-      ),
-    ).toBe("double-clicked");
-    await pdfOpened(run.vaultId, annotationAttachment.path!);
+    for (const part of [
+      "[data-query-papers-title]",
+      '[data-query-papers-attachment="pdf"]',
+    ]) {
+      expect(
+        await obRun(
+          run.vaultId,
+          async ({ app, require }, { paperKey, part }) => {
+            const leaf = (
+              app.workspace.getLeavesOfType(
+                "zotlit-library",
+              ) as (WorkspaceLeaf & { view: LibraryView })[]
+            )[0];
+            await app.workspace.revealLeaf(leaf!);
+            app.workspace.setActiveLeaf(leaf!, { focus: true });
+            await leaf!.view.query.settled;
+            const el = leaf!.view.contentEl;
+            const row = (key: string) =>
+              el.querySelector<HTMLElement>(`[data-query-item-row="${key}"]`);
+            const target = row(paperKey)!.querySelector(part)!;
+            target.scrollIntoView({ block: "center", behavior: "instant" });
+            const box = target.getBoundingClientRect();
+            const x = Math.round(box.left + box.width / 2),
+              y = Math.round(box.top + box.height / 2);
+            const hit = activeDocument.elementFromPoint(x, y);
+            if (!target.contains(hit))
+              throw new Error(
+                `No ${part} at ${x},${y}: ${hit?.outerHTML.slice(0, 80)}`,
+              );
+            const zoom = require("electron").webFrame.getZoomFactor();
+            const contents =
+              require("@electron/remote").getCurrentWebContents();
+            const at = {
+              x: Math.round(x * zoom),
+              y: Math.round(y * zoom),
+              button: "left" as const,
+            };
+            for (const clickCount of [1, 2]) {
+              contents.sendInputEvent({ type: "mouseDown", ...at, clickCount });
+              contents.sendInputEvent({ type: "mouseUp", ...at, clickCount });
+            }
+            return "double-clicked";
+          },
+          { paperKey: paper.key, part },
+        ),
+      ).toBe("double-clicked");
+      await pdfOpened(run.vaultId, annotationAttachment.path!);
+    }
     const entered = await obRun(
       run.vaultId,
       async ({ app, page }) => {

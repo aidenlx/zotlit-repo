@@ -42,17 +42,12 @@ export const HELD_REPORTS = {
     "packages/query-views/src/desktop/annot-view/view.test.ts": 1,
   },
   "zotlit-tests/no-mutation-observer": {},
-  "zotlit-tests/no-fixed-wait": {
-    "packages/e2e/src/mobile/query-block.mobile.e2e.ts": 2,
-  },
   "zotlit-tests/no-real-clock": {
     "packages/e2e/src/mobile/open-attachment.mobile.e2e.ts": 2,
   },
   "zotlit-tests/no-ui-surface-assertion": {
     "packages/e2e/src/mobile/account.mobile.e2e.ts": 5,
-    "packages/e2e/src/mobile/library-view.mobile.e2e.ts": 8,
     "packages/e2e/src/mobile/open-attachment.mobile.e2e.ts": 15,
-    "packages/e2e/src/mobile/query-block.mobile.e2e.ts": 9,
     "packages/e2e/src/mobile/search-view.mobile.e2e.ts": 5,
   },
 } satisfies Record<string, Record<string, number>>;
@@ -88,11 +83,11 @@ export const testRules = {
       "zotlit-tests/no-source-text",
       "zotlit-tests/no-internal-mock",
       "zotlit-tests/no-test-output",
-      holding("zotlit-tests/no-fixed-wait"),
+      "zotlit-tests/no-fixed-wait",
     ),
     on(
       ["**/*.spec.{ts,tsx}", ...WORKFLOW_JOURNEYS, ...TRIALS],
-      holding("zotlit-tests/no-fixed-wait"),
+      "zotlit-tests/no-fixed-wait",
     ),
     on(TRIALS, holding("zotlit-tests/no-mutation-observer")),
     on(

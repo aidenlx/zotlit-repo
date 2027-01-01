@@ -17,6 +17,10 @@ import {
 import type { ScreenElement } from "@zotlit/scripts/android-screen";
 import { middleOf, readAndroidScreen } from "@zotlit/scripts/android-screen";
 import { QUERY_ALL_WINDOWS } from "@zotlit/scripts/obsidian-windows";
+import {
+  ANDROID_SCREEN_COMMAND,
+  androidScreen,
+} from "@zotlit/scripts/system-zones";
 
 export { adb } from "@zotlit/scripts/android-emulator";
 
@@ -59,6 +63,10 @@ export async function topActivity(): Promise<string> {
     regex("topResumedActivity=.* (\\S+/\\S+) ").exec(await activities())?.[1] ??
     ""
   );
+}
+
+export async function focusedPackage(): Promise<string> {
+  return androidScreen(await adb(["shell", ANDROID_SCREEN_COMMAND])).front;
 }
 
 export async function activityStack(): Promise<{
@@ -385,6 +393,88 @@ export async function tap(selector: string, text: string): Promise<void> {
   });
   await adb(["shell", "input", "tap", String(x), String(y)]);
 }
+
+export const devicePoint = async (x: number, y: number) => {
+  const ratio = await inObsidian(() => devicePixelRatio, undefined);
+  return [
+    String(Math.round(x * ratio)),
+    String(Math.round(y * ratio)),
+  ] as const;
+};
+
+export const tapAt = async (x: number, y: number) => {
+  await adb(["shell", "input", "tap", ...(await devicePoint(x, y))]);
+};
+
+interface TapProbe {
+  zotlitTapProbe: {
+    lifted: readonly [x: number, y: number] | null;
+    listening: AbortController;
+  };
+}
+
+const tapLandsWhereAimed = async () => {
+  const [x, y] = await inObsidian(() => {
+    const probe: TapProbe["zotlitTapProbe"] = {
+      lifted: null,
+      listening: new AbortController(),
+    };
+    const swallow = (event: Event) => {
+      if (event instanceof PointerEvent && event.type === "pointerup")
+        probe.lifted = [event.clientX, event.clientY];
+      event.stopImmediatePropagation();
+      if (event.cancelable) event.preventDefault();
+    };
+    for (const type of [
+      "pointerdown",
+      "pointerup",
+      "touchstart",
+      "touchend",
+      "mousedown",
+      "mouseup",
+      "click",
+    ])
+      addEventListener(type, swallow, {
+        capture: true,
+        passive: false,
+        signal: probe.listening.signal,
+      });
+    Object.assign(window, { zotlitTapProbe: probe });
+    return [Math.round(innerWidth / 2), Math.round(innerHeight / 2)] as const;
+  }, undefined);
+  try {
+    await tapAt(x, y);
+    return await waitForDevice(
+      () =>
+        inObsidian(
+          (_context, { x, y }) => {
+            const { lifted } = (window as typeof window & TapProbe)
+              .zotlitTapProbe;
+            return (
+              lifted !== null && Math.hypot(lifted[0] - x, lifted[1] - y) <= 2
+            );
+          },
+          { x, y },
+        ),
+      {
+        ready: (landed) => landed,
+        what: "the probe tap to reach the page where it is aimed",
+        timeoutMs: 2000,
+      },
+    );
+  } finally {
+    await inObsidian(() => {
+      (window as typeof window & TapProbe).zotlitTapProbe.listening.abort();
+    }, undefined);
+  }
+};
+
+/** Android drops each tap while it animates a new screen size, also after the page has that size. */
+export const tapsLand = () =>
+  waitForDevice(tapLandsWhereAimed, {
+    ready: (landed) => landed,
+    what: "a tap to land where it is aimed after the screen size changed",
+  });
 
 /** Obsidian 1.16 shows a notice over the page, where `elementFromPoint` does not see it and it takes each tap. */
 export const closeNotices = (): Promise<number> =>
