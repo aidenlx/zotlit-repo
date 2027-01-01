@@ -23,7 +23,7 @@ async function rotateTo(
   [width, height]: readonly [number, number],
 ): Promise<void> {
   addStyle(element, `width: ${width}px; height: ${height}px;`);
-  // WebKit on iOS sends this event when it clamps the offset. Chromium clamps it and sends none.
+  // iOS sends the scroll event of a clamp before the resize observer runs, Chromium after.
   reader.container.dispatchEvent(new Event("scroll"));
   await frame();
   await frame();
