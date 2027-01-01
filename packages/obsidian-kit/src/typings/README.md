@@ -16,7 +16,7 @@ The declarations were checked against the source of **Obsidian 1.16.2**, which `
 | `settings.d.ts`      | `app.js:177881–178056`, settings pages and search navigation; `app.js:84334`, definition lookup                              |
 | `editor.d.ts`        | `app.js:121959`, clickable tokens; `app.js:102767, 142167, 142012`, table, callout and embed; `replaceCode` for the pane     |
 | `menus.d.ts`         | `app.js:64925`, notice button callback and container; `showInPage` and `nativeHandle` of `Notice`                            |
-| `suggestions.d.ts`   | `app.js:70341`, selected suggestion; `app.js:116976`, hover placement and resize                                             |
+| `suggestions.d.ts`   | `app.js:70341`, selected suggestion; `app.js:116937, 116976`, hover parent, placement and resize                             |
 | `codemirror-ex.d.ts` | `app.js:19872–19881`, bundled language node properties                                                                       |
 
 Do not copy the host implementation or declare unused parts of its API. Add a used signature to its functional file, inspect its implementation, record the version/source/credit here, and retain runtime guards wherever a private surface can be absent. A declaration does not guarantee availability across host versions. The mock remains a separate implementation.

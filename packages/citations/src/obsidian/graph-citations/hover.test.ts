@@ -1,10 +1,10 @@
 import type { HoverAction } from "#core/citation-index/settings.ts";
 import type { CitationPopoverShape } from "#obsidian/citation-popover/service.ts";
 import { Effect } from "effect";
-import type { HoverPopover } from "obsidian";
 import { PopoverState } from "obsidian";
 import { describe, expect, it } from "vitest";
 
+import { HoverPopover } from "@zotlit/obsidian-kit/hover-popover.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { Settings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
@@ -25,6 +25,31 @@ function hoveredGraph(action: HoverAction) {
   });
   const targets: string[] = [];
   let anchors = 0;
+  const requested: HoverPopover[] = [];
+  const obsidianPopover = (targetEl: HTMLElement | null): HoverPopover => {
+    targets.push(targetEl?.id ?? "no target");
+    return Object.assign(
+      Object.create(HoverPopover.prototype) as HoverPopover,
+      {
+        parent: engine,
+        targetEl,
+        state: PopoverState.Shown,
+        onTarget: true,
+        transition(this: HoverPopover) {
+          this.state = this.onTarget ? PopoverState.Shown : PopoverState.Hiding;
+        },
+        position: () => {},
+        load: () => {},
+        onShow(this: HoverPopover) {
+          engine.hoverPopover = this;
+        },
+        hide: () => {},
+      },
+    );
+  };
+  const show = (targetEl: HTMLElement) => {
+    engine.hoverPopover = obsidianPopover(targetEl);
+  };
   const obsidianUnhover = () => {
     const popover = engine.hoverPopover;
     if (!popover) return;
@@ -41,7 +66,7 @@ function hoveredGraph(action: HoverAction) {
         return;
       }
       engine.lastHoverLink = id;
-      show(null);
+      requested.push(obsidianPopover(null));
     },
     onNodeUnhover: obsidianUnhover,
     setData: () => {},
@@ -62,18 +87,6 @@ function hoveredGraph(action: HoverAction) {
     panX: 0,
     panY: 0,
   });
-  const show = (targetEl: HTMLElement | null) => {
-    targets.push(targetEl?.id ?? "no target");
-    engine.hoverPopover = stubService<HoverPopover>("HoverPopover", {
-      targetEl,
-      state: PopoverState.Shown,
-      onTarget: true,
-      transition() {
-        this.state = this.onTarget ? PopoverState.Shown : PopoverState.Hiding;
-      },
-      hide: () => {},
-    });
-  };
   const pagePreview = (targetEl: HTMLElement) => {
     if (engine.hoverPopover?.targetEl !== targetEl) show(targetEl);
   };
@@ -130,6 +143,9 @@ function hoveredGraph(action: HoverAction) {
         "",
       ),
     leave: () => renderer.onNodeUnhover(),
+    obsidianTimers: () => {
+      for (const popover of requested.splice(0)) popover.show();
+    },
     [Symbol.dispose]: () => wrapped[Symbol.dispose](),
   };
 }
@@ -168,6 +184,31 @@ describe("Graph node hovers", () => {
     graph.enter(PLAIN_NOTE);
 
     expect(graph.targets).toEqual(["no target", "anchor 1", "no target"]);
+  });
+
+  it.each(["popover", "page-preview"] as const)(
+    "keeps the %s of a citation node when the preview of a plain note crossed on the way is due",
+    (action) => {
+      using graph = hoveredGraph(action);
+      graph.enter(NOTE);
+      graph.leave();
+      graph.enter(PLAIN_NOTE);
+      graph.leave();
+      graph.enter(NOTE);
+      graph.obsidianTimers();
+
+      expect(graph.engine.hoverPopover?.targetEl?.id).toBe("anchor 1");
+    },
+  );
+
+  it("shows the page preview of a plain note that the pointer rests on", () => {
+    using graph = hoveredGraph("popover");
+    graph.enter(NOTE);
+    graph.leave();
+    graph.enter(PLAIN_NOTE);
+    graph.obsidianTimers();
+
+    expect(graph.engine.hoverPopover?.targetEl).toBeNull();
   });
 
   it("keeps the popover shown through each poll until the pointer leaves its node", () => {

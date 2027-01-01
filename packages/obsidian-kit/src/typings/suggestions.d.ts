@@ -31,6 +31,7 @@ declare module "obsidian" {
     Hidden = 3,
   }
   interface HoverPopover {
+    parent: HoverParent;
     popover: {
       /** Places the popover against a box, with the gap, height limit and alignment of the last `position()`. */
       reposition(
