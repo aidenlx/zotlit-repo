@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Context, Deferred, Effect, Exit, Fiber } from "effect";
+import { Context, Deferred, Effect, Exit, Fiber, Stream } from "effect";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { CliData } from "obsidian";
@@ -8,14 +8,17 @@ import { beforeEach, describe, expect, vi } from "vitest";
 import { parse } from "yaml";
 
 import { withAnnotationCitation } from "@zotlit/db";
-import type { TemplateAnnotation } from "@zotlit/db";
+import type { NoteTemplateContext, TemplateAnnotation } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { profileServiceFixture } from "@zotlit/notes/__fixtures__/profile/service.ts";
 import { getProfileBinding } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
-import { readTemplateData } from "@zotlit/notes/obsidian/template/data.ts";
+import {
+  readNoteContext,
+  readTemplateData,
+} from "@zotlit/notes/obsidian/template/data.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
@@ -36,7 +39,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { TEMPLATE_CHECK_COMMAND } from "./check.ts";
 import { registerTemplateWorkbench } from "./register.ts";
-import { TemplateDataRead } from "./template-data.ts";
+import { NoteContextRead, TemplateDataRead } from "./template-data.ts";
 
 import {
   fixtureServices,
@@ -45,12 +48,44 @@ import {
 } from "#__fixtures__/cli.ts";
 import { parseJsonObject } from "#__fixtures__/json-object.ts";
 import { matching } from "#__fixtures__/matching.ts";
+import {
+  DATE_ADDED_SETTINGS_FIELDS,
+  FIRST_QUOTE,
+  listChangingSource,
+  realCreate,
+  realUpdate,
+  reversingSource,
+  SECOND_QUOTE,
+  SOURCE_WITHOUT_FRONTMATTER_KEY,
+  splitNote,
+  STAMPED_NOTE,
+  twoAnnotations,
+} from "#__fixtures__/view/preview/real-notes.ts";
 
 const templateData = vi.fn<typeof readTemplateData>();
+const noteContext = vi.fn<typeof readNoteContext>();
 
 const PATH = "templates/zotlit-profile.books.md";
 
 const loadedSettings: Readonly<Settings>[] = [];
+const recordSettings = Effect.map(
+  PluginSettings.use((settings) => settings.current),
+  (current) => {
+    loadedSettings.push(current);
+  },
+);
+
+const LOADED_NOTE = {
+  indexedKey: "ABCD2345",
+  title: "Paper",
+  annotations: [{ indexedKey: "ANNQ2345", comment: "An observation" }],
+};
+const contextOf = (note: object) => ({
+  kind: "data" as const,
+  buildContext: () => note as NoteTemplateContext,
+  annotationTexts: {},
+});
+
 function annotationOf(
   members: Partial<TemplateAnnotation>,
 ): TemplateAnnotation {
@@ -151,6 +186,7 @@ async function fixture(
       }),
       Context.make(NoteIndex, noteIndex),
       Context.make(TemplateDataRead, (key, root) => templateData(key, root)),
+      Context.make(NoteContextRead, (key) => noteContext(key)),
       Context.make(
         ZoteroPref,
         stubService<ZoteroPref["Service"]>("ZoteroPref", {
@@ -731,29 +767,22 @@ describe("plain document checks", () => {
 
 beforeEach(() => {
   loadedSettings.length = 0;
+  noteContext.mockImplementation(() =>
+    Effect.as(recordSettings, contextOf(LOADED_NOTE)),
+  );
   templateData.mockImplementation((_key, root) =>
-    Effect.gen(function* () {
-      const current = yield* PluginSettings.use((settings) => settings.current);
-      loadedSettings.push(current);
-      return {
-        kind: "data" as const,
-        data:
-          root === "filename"
-            ? { title: "Paper", indexedKey: "ABCD2345" }
-            : root === "annotation"
-              ? {
-                  indexedKey: "ANNQ2345",
-                  comment: "An observation",
-                  citation: "(Paper)",
-                }
-              : {
-                  indexedKey: "ABCD2345",
-                  title: "Paper",
-                  annotations: [
-                    { indexedKey: "ANNQ2345", comment: "An observation" },
-                  ],
-                },
-      };
+    Effect.as(recordSettings, {
+      kind: "data" as const,
+      data:
+        root === "filename"
+          ? { title: "Paper", indexedKey: "ABCD2345" }
+          : root === "annotation"
+            ? {
+                indexedKey: "ANNQ2345",
+                comment: "An observation",
+                citation: "(Paper)",
+              }
+            : LOADED_NOTE,
     }),
   );
 });
@@ -1288,6 +1317,7 @@ My conclusion.
       PRAGMA query_only = ON;
     `);
         templateData.mockImplementation(readTemplateData);
+        noteContext.mockImplementation(readNoteContext);
         const f = yield* scopedFixture(
           SOURCE.replace("%}Managed{%", "%}{{ zt.notePath }}{%"),
           {
@@ -1348,6 +1378,7 @@ My conclusion.
       PRAGMA query_only = ON;
     `);
         templateData.mockImplementation(readTemplateData);
+        noteContext.mockImplementation(readNoteContext);
         const f = yield* scopedFixture(
           SOURCE.replace(
             "%}Managed{%",
@@ -1372,6 +1403,110 @@ My conclusion.
         expect(result.outputs.body).toBe(
           "My introduction.\n%%zt-managed%%\nNotes/Paper.md [[Notes/Paper.md]]\n\n%%/zt-managed%%\nMy conclusion.\n",
         );
+      }),
+  );
+
+  it.effect.each([
+    {
+      mode: "update",
+      what: "the managed block reverses a list",
+      source: reversingSource(),
+    },
+    ...["update", "create"].flatMap((mode) => [
+      {
+        mode,
+        what: "a property and the managed block reverse a list",
+        source: reversingSource("zt.annotations.reverse()[0].text"),
+      },
+      ...["reverse", "sort", "pop"].map((call) => ({
+        mode,
+        what: `the managed block calls .${call}() on a property's list`,
+        source: listChangingSource(call),
+      })),
+    ]),
+  ])(
+    "shows the note that the real $mode writes when $what",
+    ({ mode, source }) =>
+      Effect.gen(function* () {
+        templateData.mockImplementation(readTemplateData);
+        noteContext.mockImplementation(readNoteContext);
+        const real = yield* Effect.acquireDisposable(
+          Effect.promise(() => twoAnnotations()),
+        );
+        const f = yield* scopedFixture(source, {}, real.client);
+        yield* f.template.setJavascriptTemplatesEnabled(true);
+        const result = yield* f.check({
+          key: "MAIN2345",
+          output: "all",
+          ...(mode === "update"
+            ? { mode, existing: STAMPED_NOTE }
+            : { profile: "Paper" }),
+        });
+        const content = yield* Effect.promise(async () =>
+          mode === "update"
+            ? realUpdate(real, source, STAMPED_NOTE)
+            : (await realCreate(real, source)).written!.content,
+        );
+        const note = splitNote(content);
+
+        expect(result.ok, JSON.stringify(result)).toBe(true);
+        expect(note.body).toContain(FIRST_QUOTE);
+        expect(note.body).toContain(SECOND_QUOTE);
+        expect(result.outputs.body).toBe(note.body);
+        const written = parse(note.block) as Record<string, unknown>;
+        expect(result.outputs.fold).toEqual(written);
+        expect(parse(result.outputs.frontmatter)).toEqual(written);
+        expect(result.outputs.properties).toEqual([
+          matching(expect.objectContaining({ value: written.title })),
+        ]);
+      }),
+  );
+
+  it.effect.each(["update", "create"])(
+    "shows the date that the real %s writes for a frontmatter field of the settings",
+    (mode) =>
+      Effect.gen(function* () {
+        templateData.mockImplementation(readTemplateData);
+        noteContext.mockImplementation(readNoteContext);
+        const real = yield* Effect.acquireDisposable(
+          Effect.promise(() =>
+            twoAnnotations({ frontmatterFields: DATE_ADDED_SETTINGS_FIELDS }),
+          ),
+        );
+        const f = yield* scopedFixture(
+          SOURCE_WITHOUT_FRONTMATTER_KEY,
+          {},
+          real.client,
+        );
+        yield* f.template.setJavascriptTemplatesEnabled(true);
+        const applied = yield* Stream.runHead(f.template.settingsApplied).pipe(
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* f.settings.update({
+          "note.frontmatter-fields": DATE_ADDED_SETTINGS_FIELDS,
+        });
+        yield* Fiber.join(applied);
+        const result = yield* f.check({
+          key: "MAIN2345",
+          output: "all",
+          ...(mode === "update"
+            ? { mode, existing: STAMPED_NOTE }
+            : { profile: "Paper" }),
+        });
+        const content = yield* Effect.promise(async () =>
+          mode === "update"
+            ? realUpdate(real, SOURCE_WITHOUT_FRONTMATTER_KEY, STAMPED_NOTE)
+            : (await realCreate(real, SOURCE_WITHOUT_FRONTMATTER_KEY)).written!
+                .content,
+        );
+        const note = splitNote(content);
+        const written = parse(note.block) as Record<string, unknown>;
+
+        expect(result.ok, JSON.stringify(result)).toBe(true);
+        expect(written.added).toBe("2024-01-01T00:00:00Z");
+        expect(result.outputs.fold).toEqual(written);
+        expect(parse(result.outputs.frontmatter)).toEqual(written);
+        expect(result.outputs.body).toBe(note.body);
       }),
   );
 
@@ -1853,19 +1988,19 @@ Annotation`;
                   },
                 ),
               };
-            const loaded = yield* load(key, root);
-            if (root !== "note" || loaded.kind !== "data") return loaded;
-            return {
-              kind: "data" as const,
-              data: {
-                ...loaded.data,
-                annotations: [
-                  { indexedKey: "ANNQ2345" },
-                  { indexedKey: "1:ANNO6789" },
-                ],
-              },
-            };
+            return yield* load(key, root);
           }),
+        );
+        noteContext.mockReturnValue(
+          Effect.succeed(
+            contextOf({
+              ...LOADED_NOTE,
+              annotations: [
+                { indexedKey: "ANNQ2345" },
+                { indexedKey: "1:ANNO6789" },
+              ],
+            }),
+          ),
         );
         const failed = yield* f.check({
           profile: "Books",
