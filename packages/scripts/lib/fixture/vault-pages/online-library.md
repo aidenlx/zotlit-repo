@@ -7,6 +7,16 @@ Each case uses the **Library source** group at the top of **Settings → ZotLit 
 
 Run state: the default `configured` Fixture Vault, built with `pnpm fixture`, with Obsidian open on it and ZotLit Resource Pack installed (`obsidian-vault.ts open` builds and installs it). You need a Zotero API key with read access. In a development build (`pnpm exec turbo run build:dev --filter=@zotlit/obsidian`; a release build always uses zotero.org), to use a local fake Zotero API in place of zotero.org, run `app.saveLocalStorage("zotlit-zotero-web-api-url", "<its address>")` in the console before you select the online library; `app.saveLocalStorage("zotlit-zotero-web-api-url", null)` goes back to zotero.org.
 
+## Choose the attachment file source
+
+Open **Settings → ZotLit → Zotero** after loading the online library on this device.
+
+| Action | Expected result |
+| --- | --- |
+| Select each available **Attachment file source** in turn and restart Obsidian. | The choice for My Library stays on this device. WebDAV shows the server and sign-in settings. Other devices keep their own choices. |
+| Select WebDAV for My Library and open a group attachment on the phone. | The group still uses Zotero storage. |
+| On desktop, switch back to Zotero on this computer and reload. | The online attachment source setting disappears. Switch back to the online library and reload to see the saved choice. |
+
 ## Sync the Fixture with the Mobile engine on desktop
 
 If the Fixture already exists, run `pnpm fixture` once to refresh its vault pages before copying a phone vault. Run `pnpm fixture mobile` from the repository root and keep it running.

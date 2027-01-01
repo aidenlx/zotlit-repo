@@ -36,6 +36,7 @@ import {
   serviceGroup,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
 
+import { fileSources } from "./obsidian/file-sync.ts";
 import { onlineLibraryCapabilities } from "./obsidian/online-library.ts";
 import { ZoteroReadsWebWorker } from "./obsidian/zotero-reads/web-worker-client.ts";
 import { layerPdfOutliner } from "./services/pdf-outline/outliner.ts";
@@ -45,7 +46,11 @@ import {
 } from "./services/zotero-reads/library-source.ts";
 import { workerClient } from "./services/zotero-reads/worker-client.ts";
 
-export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
+const online = onlineLibraryCapabilities(
+  fileSources({ fileAddressClient: (client) => client, streaming: true }),
+);
+
+export const desktopCapabilities = extendFeature(online, {
   services: [
     serviceGroup(
       "PdfOutliner",

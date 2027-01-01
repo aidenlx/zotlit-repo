@@ -86,6 +86,8 @@ pnpm fixture change <address> user 7700001 add-item NEWBK222 '{"itemType":"book"
 
 Both commands and the control page use the same HTTP control routes under `/__fixture`; the Web API for the phone is read-only.
 
+For attachment files, follow **Choose the attachment file source** in `online-library.md` on desktop and mobile. Check that the choice survives a restart and that group libraries use Zotero storage.
+
 The [online-library Fixture Vault page](../packages/scripts/lib/fixture/vault-pages/online-library.md) has the exact change commands, fields, pause and key cases, and expected sync results. Use the page for a manual check or a recording with the Fixture's generated library.
 
 ### Reset and stop

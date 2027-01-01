@@ -39,7 +39,7 @@ interface Stored {
 
 function standOf(
   files: readonly Stored[],
-  options: { offline?: boolean } = {},
+  options: { offline?: boolean; streaming?: boolean } = {},
 ) {
   const api = new FakeZoteroApi({ userID: USER_ID, username: "reader" });
   api.addKey(KEY, READ_ALL_ACCESS);
@@ -78,7 +78,11 @@ function standOf(
     return api.handle(new Request(location, { ...init, redirect: "manual" }));
   };
   const http = fakeFetchClient(fetch);
-  const make = makeZoteroStorage({ webApi: http, files: http });
+  const make = makeZoteroStorage({
+    webApi: http,
+    files: http,
+    streaming: options.streaming ?? false,
+  });
   const access = { apiKey: Redacted.make(KEY), baseUrl: api.baseUrl };
   const sent = () =>
     api.requests.map(({ host, method, path, key }) => ({
@@ -196,6 +200,48 @@ it.effect(
         },
         overLimitSent: [ADDRESS, HEAD],
       });
+    }),
+);
+
+it.effect(
+  "streams a desktop PDF above 20 MiB in bounded pieces and withholds the final piece on a wrong hash",
+  () =>
+    Effect.gen(function* () {
+      const bytes = new Uint8Array(WHOLE_FILE_LIMIT + 1);
+      bytes.set(PDF);
+      const stand = standOf([{ key: "LARGE234", bytes }], { streaming: true });
+      const storage = yield* stand.make;
+      const download = Effect.fnUntraced(function* (
+        file: ZoteroStorageAttachment["file"],
+      ) {
+        const answer = yield* storage.locate(
+          stand.access,
+          attachment("LARGE234", { file }),
+        );
+        if (answer.kind !== "file" || answer.source.kind !== "whole")
+          return expect.fail("desktop refused a large file");
+        const pieces: number[] = [];
+        const hash = createHash("md5");
+        const result = yield* Effect.exit(
+          answer.source.download((chunk) =>
+            Effect.sync(() => {
+              pieces.push(chunk.length);
+              hash.update(chunk);
+            }),
+          ),
+        );
+        return { pieces, result, digest: hash.digest("hex") };
+      });
+      const md5 = md5Of(bytes);
+      const ok = yield* download({ md5, size: bytes.length });
+      expect(Exit.isSuccess(ok.result)).toBe(true);
+      expect(ok.digest).toBe(md5);
+      expect(Math.max(...ok.pieces)).toBeLessThanOrEqual(2 * 1024 * 1024);
+      const wrong = yield* download({ md5: md5Of(PDF), size: null });
+      expect(Exit.isFailure(wrong.result)).toBe(true);
+      expect(wrong.pieces.reduce((sum, n) => sum + n, 0)).toBeLessThan(
+        bytes.length,
+      );
     }),
 );
 
