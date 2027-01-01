@@ -933,14 +933,23 @@ in **More options** of the Preview.
 3. Select **Preview as updated note**.
 4. Clear **Automatically refresh preview**, and delete the new note. Open **More
    options** again.
+5. Select **Run** in **More options**.
+6. Check **Automatically refresh preview**, and create the note again as in
+   step 2.
+7. Delete the note again.
 
 Expected:
 
 - In step 1, **Preview as updated note** is turned off, as the item has no note.
 - In step 2, the entry is available, with no **Reload preview data** in between.
 - After step 3, the Preview shows the note with its Properties.
-- In step 4, the entry is turned off again, also while the Preview waits for
-  **Run**.
+- In step 4, the entry is turned off again, before you select **Run**.
+- The line under the heading of the Preview names the note that the Preview
+  shows. It reads "Updated note" after step 3, and also in step 4, as the Preview
+  still shows the deleted note. After step 5 it reads "New note", with the text
+  of a new note.
+- After step 6, it reads "Updated note", with the text of the note. After step 7,
+  it reads "New note", with no **Run** or **Reload preview data**.
 
 ## A problem reaches the editor
 
