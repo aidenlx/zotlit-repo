@@ -5,9 +5,15 @@ import type {
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
 import { Effect } from "effect";
 import { around } from "monkey-around";
-import type { GraphData, MetadataCache, Workspace } from "obsidian";
+import type {
+  GraphData,
+  HoverPopover,
+  MetadataCache,
+  Workspace,
+} from "obsidian";
 import { Keymap } from "obsidian";
 
+import { refusePopovers } from "@zotlit/obsidian-kit/hover-popover.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import {
   withLogCategory,
@@ -76,6 +82,7 @@ export function wrapNodeHover(
       },
     }),
   );
+  stack.use(refusePopovers((popover) => stand.supersedes(popover)));
   stack.use(stand);
   return stack;
 }
@@ -228,7 +235,23 @@ class NodeStand implements Disposable {
   }
 
   release(): void {
+    const { engine } = this.#members;
+    // Obsidian takes the shown popover for the preview of `lastHoverLink`.
+    if (this.#standing && engine.hoverPopover?.targetEl === this.#standing)
+      engine.lastHoverLink = null;
     this.#standing = null;
+  }
+
+  /**
+   * Obsidian requests the preview of a plain node without a target, and shows it
+   * even after the pointer has moved on to a citation node.
+   */
+  supersedes({ parent, targetEl }: HoverPopover): boolean {
+    return (
+      this.#standing !== null &&
+      parent === this.#members.engine &&
+      targetEl === null
+    );
   }
 
   retire(): void {
@@ -249,6 +272,7 @@ class NodeStand implements Disposable {
       const popover = this.#members.engine.hoverPopover;
       if (popover?.targetEl === anchor) popover.hide();
       anchor.remove();
+      if (this.#standing === anchor) this.#standing = null;
       this.#anchors.delete(anchor);
     }
   }
