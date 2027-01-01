@@ -27,14 +27,14 @@ trap 'code=$?
   find . -mindepth 1 -name node_modules -prune -o -type d -print0 | sort -rz | xargs -0r rmdir --ignore-fail-on-non-empty
   tar --create --directory=/source --no-recursion --null --files-from=/tmp/files |
     tar --extract --no-same-owner
-  # Let Turbo cache the dev builds of the apps, as the replaced file explains.
-  echo '{ "extends": ["//"], "tasks": {} }' >packages/dev-vault-build/turbo.json
   # A link and not TURBO_CACHE_DIR: Turbo filters the environment of a journey, and a journey can start turbo.
   mkdir .turbo
   ln -s /turbo-cache .turbo/cache
   git init -q
   # Supply the copied files to Turbo and the bundle freshness check.
   git -c core.compression=0 add -f --pathspec-from-file=/tmp/files --pathspec-file-nul
+  # Let Turbo cache the dev builds of the apps, as the replaced file explains.
+  echo '{ "extends": ["//"], "tasks": {} }' >packages/dev-vault-build/turbo.json
   # The system trash refuses a file on the worktree volume, so the vaults in .scratch live on the container's own file system.
   mkdir /workspace/.scratch
   ln -s /workspace/.scratch .scratch
