@@ -13,11 +13,40 @@ const TITLE_BREAK = regex(
 );
 const FIRST_WORD = /<\/?(?:i|b)>|[^\s\u200b‘’“”"'–—/.,;?!:[\]()<-]+|</gu;
 
+const QUOTE_PAIRS = new Map([
+  ["“", { next: "“", close: "”" }],
+  ["‘", { next: "‘", close: "’" }],
+  [' "', { next: " '", close: '"' }],
+  [" '", { next: ' "', close: "'" }],
+]);
+
+function unmatchedQuote(part: string, start: number): boolean {
+  if (!/["'‘’“”]/.test(part[start - 1] ?? "")) return false;
+  const stack: { next: string; close: string; end: number }[] = [];
+  for (const match of part.matchAll(/ ?["']|[‘’“”]/g)) {
+    const mark = match[0];
+    const end = match.index + mark.length;
+    const pair = QUOTE_PAIRS.get(mark);
+    const top = stack.at(-1);
+    if (pair) {
+      if (top && top.next !== mark) {
+        if (top.end === start) return true;
+        stack.pop();
+      }
+      stack.push({ ...pair, end });
+    } else if (top?.close === mark) {
+      stack.pop();
+    } else if (end === start) return true;
+  }
+  return stack.some((quote) => quote.end === start);
+}
+
 function capitalizeFirst(part: string, locale: string): string {
   for (const match of part.matchAll(FIRST_WORD)) {
     const word = match[0];
     if (word.length > 1 && word.startsWith("<")) continue;
     if (
+      unmatchedQuote(part, match.index) ||
       word !== word.toLocaleLowerCase(locale) ||
       /^[\u0370-\u03ff]$/u.test(word)
     )
@@ -68,7 +97,7 @@ function titleParts(text: string, shortTitle: unknown): string[] {
 function capitalizeTitle(
   parts: string[],
   container: boolean,
-  locale: string,
+  { locale, language }: { locale: string; language: string },
 ): string {
   const singleSubtitle =
     !container && parts.length === 3 && parts[0] !== "" && parts[2] !== "";
@@ -78,14 +107,17 @@ function capitalizeTitle(
       if (index % 2 === 0) {
         return index === 0 && singleSubtitle
           ? part
-          : capitalizeFirst(part, locale);
+          : capitalizeFirst(part, language);
       }
       if (/[-—]/.test(part)) return "—";
       if (singleSubtitle && part.includes(":")) return `${space}: `;
       const mark = /[:?!] /.exec(part);
       return mark ? space + mark[0] : part;
     })
-    .join("");
+    .join("")
+    .replaceAll(/ (?=[:;?!»])/g, "\u202f")
+    .replaceAll("« ", "«\u202f")
+    .replaceAll(/\s\s/g, "\u00a0 ");
 }
 
 export function prepareItems(
@@ -93,11 +125,15 @@ export function prepareItems(
   styleXml: string | undefined,
 ): CslItemData[] {
   const style = styleXml === undefined ? undefined : styleFileOf("", styleXml);
-  const language =
+  const locale =
     /^[a-z]{2,3}(?=-|$)/i.exec(style?.defaultLocale ?? "")?.[0] ?? "en";
   const capitalize = style !== undefined && SUBTITLE_STYLE.test(style.id);
   return items.map((item) => {
     const prepared = { ...item };
+    const language =
+      typeof item.language === "string"
+        ? /^[a-z]{2,3}(?![a-z])/i.exec(item.language)?.[0]
+        : undefined;
     for (const [field, value] of Object.entries(item)) {
       if (field === "id" || typeof value !== "string") continue;
       if (field === "language") {
@@ -111,7 +147,7 @@ export function prepareItems(
         prepared[field] = capitalizeTitle(
           titleParts(text, field === "title" ? item["title-short"] : undefined),
           field === "container-title",
-          language,
+          { locale, language: language ?? locale },
         );
       } else {
         prepared[field] = text;
