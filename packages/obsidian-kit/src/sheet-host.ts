@@ -40,12 +40,23 @@ export function holdFocusAndKeys(
 const sidebarOpen = (workspace: HTMLElement) =>
   workspace.matches(".is-primary-sidedock-open, .is-secondary-sidedock-open");
 
-export function watchSidebars(app: App, onOpen: () => void): () => void {
-  const { containerEl } = app.workspace;
+const isSidebarWindow = ({ body }: Document) =>
+  body.hasClass("is-sidebar-web-view");
+
+export function watchSidebars(
+  { workspace }: App,
+  doc: Document,
+  onPlaceLost: () => void,
+): () => void {
+  const { containerEl } = workspace;
+  // Obsidian closes one sidebar of a phone when it opens the other.
+  const own = isSidebarWindow(doc)
+    ? [workspace.leftSplit, workspace.rightSplit].find((s) => !s.collapsed)
+    : undefined;
   let before = sidebarOpen(containerEl);
   const sidebars = new MutationObserver(() => {
     const now = sidebarOpen(containerEl);
-    if (now && !before) onOpen();
+    if (own ? own.collapsed : now && !before) onPlaceLost();
     before = now;
   });
   sidebars.observe(containerEl, { attributeFilter: ["class"] });
@@ -63,6 +74,14 @@ export function hideNavbar(app: App): () => void {
     returned.disconnect();
     bar.show();
   };
+}
+
+/** Obsidian takes the native bar of a sidebar window away, and gives the window Back and the touches of the whole screen, while its body has a modal container. */
+export function liftSidebar(doc: Document): () => void {
+  if (!isSidebarWindow(doc)) return () => {};
+  const lift = doc.body.createDiv("modal-container");
+  lift.hide();
+  return () => lift.remove();
 }
 
 const scrolls = (el: Element) =>
@@ -113,21 +132,23 @@ export function keepFocusAboveKeyboard(body: HTMLElement): () => void {
   const roomChange = observeResize(body, [body], showField);
   // The tap that moves the focus places the caret and clicks after this event.
   const onFocusMove = () => body.win.requestAnimationFrame(showField);
-  // In the frames after this event, Obsidian scrolls the box too, to a place that it measured before the sheet made room. This callback runs after Obsidian's in each frame.
+  // Obsidian sends the keyboard events to its main window, also for a field in a sidebar, which is another window.
+  const main = window;
+  // In the frames after this event, Obsidian scrolls the box too, to a place that it measured before the sheet made room. This callback runs after Obsidian's in each frame of the main window.
   const onKeyboard = () => {
     const end = performance.now() + OBSIDIAN_KEYBOARD_SCROLL_MS;
     const frame = (time: number) => {
       showField();
-      if (time < end) body.win.requestAnimationFrame(frame);
+      if (time < end) main.requestAnimationFrame(frame);
     };
-    body.win.requestAnimationFrame(frame);
+    main.requestAnimationFrame(frame);
   };
   body.addEventListener("focusin", onFocusMove);
-  body.win.addEventListener("keyboardWillShow", onKeyboard);
+  main.addEventListener("keyboardWillShow", onKeyboard);
   return () => {
     roomChange[Symbol.dispose]();
     body.removeEventListener("focusin", onFocusMove);
-    body.win.removeEventListener("keyboardWillShow", onKeyboard);
+    main.removeEventListener("keyboardWillShow", onKeyboard);
   };
 }
 

@@ -6,7 +6,13 @@ import { pressTop } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { pressBack } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 
 import { obsidianHost } from "#/obsidian/host.ts";
-import { installStyles, observeFor, pause, until } from "#test/reader.ts";
+import {
+  installStyles,
+  observeFor,
+  openWindow,
+  pause,
+  until,
+} from "#test/reader.ts";
 import { TRIAL_PLATFORM } from "#test/trial-host.ts";
 
 export interface SheetReport {
@@ -21,6 +27,9 @@ export interface SheetReport {
   >;
   readonly heldBackPresses: number;
   readonly scrolledByHandTo: number;
+  readonly sidebarModals: Readonly<
+    Record<"open" | "hide" | "back" | "sidebar", number>
+  >;
   readonly left: { readonly menus: number; readonly scopes: number };
 }
 
@@ -37,6 +46,11 @@ const OBSIDIAN_STAND_IN_CSS = `
   .menu.mod-sheet { position: fixed; bottom: 0; left: 0; right: 0; }
   .mod-sheet .menu-grabber { height: 4px; margin: 8px auto; }`;
 
+function giveObsidianHelpers(doc: Document): void {
+  Object.assign(doc, { win: doc.defaultView });
+  doc.body.replaceWith(document.createElement("body"));
+}
+
 export async function run(): Promise<SheetReport> {
   installStyles();
   const style = document.createElement("style");
@@ -46,23 +60,25 @@ export async function run(): Promise<SheetReport> {
   const owner = document.createElement("div");
   owner.tabIndex = 0;
   document.body.append(owner);
-  const host = obsidianHost(
-    Object.assign({} satisfies Partial<ReaderLayer> as ReaderLayer, {
-      app,
-      platform: { ...TRIAL_PLATFORM, isMobile: true, isPhone: true },
-    }),
-    {
-      pdf: { source: { key: "paper", name: "paper.pdf", owner: null } },
-      sourcePath: null,
-      element: owner,
-    },
-  );
+  const hostOf = (element: HTMLElement) =>
+    obsidianHost(
+      Object.assign({} satisfies Partial<ReaderLayer> as ReaderLayer, {
+        app,
+        platform: { ...TRIAL_PLATFORM, isMobile: true, isPhone: true },
+      }),
+      {
+        pdf: { source: { key: "paper", name: "paper.pdf", owner: null } },
+        sourcePath: null,
+        element,
+      },
+    );
+  const host = hostOf(owner);
 
-  const open = (request: Partial<SheetRequest> = {}) => {
-    owner.focus();
+  const open = (request: Partial<SheetRequest> = {}, from = owner) => {
+    from.focus();
     const calls: string[] = [];
-    const handle = host.sheet({
-      owner,
+    const handle = hostOf(from).sheet({
+      owner: from,
       body: document.createElement("div"),
       label: "Contents",
       detents: ["closed", "half", "full"],
@@ -142,6 +158,30 @@ export async function run(): Promise<SheetReport> {
   );
   await close("hide", (handle) => handle.hide());
 
+  using sidebar = openWindow();
+  const sidebarDocument = sidebar.document;
+  giveObsidianHelpers(sidebarDocument);
+  sidebarDocument.body.addClass("is-sidebar-web-view");
+  const view = sidebarDocument.body.createDiv();
+  const drawer = { collapsed: false };
+  Object.assign(app.workspace, {
+    leftSplit: drawer,
+    rightSplit: { collapsed: true },
+  });
+  const modals = () =>
+    sidebarDocument.querySelectorAll("body > .modal-container").length;
+  const modalsAfter = async (name: string, leave: () => void) => {
+    const { calls } = open({}, view);
+    leave();
+    await until(`${name} closes in the sidebar`, () => calls.includes("hidden"));
+    return modals();
+  };
+  const afterBack = await modalsAfter("back", pressBack);
+  const afterSidebar = await modalsAfter("the sidebar", () => {
+    drawer.collapsed = true;
+    document.body.classList.remove("is-primary-sidedock-open");
+  });
+
   const form = document.createElement("div");
   const field = document.createElement("input");
   field.style.marginTop = "150vh";
@@ -156,18 +196,29 @@ export async function run(): Promise<SheetReport> {
     };
     requestAnimationFrame(frame);
   });
-  const typing = open({ body: form, opensAt: "full" });
-  await still();
-  field.focus({ preventScroll: true });
+  drawer.collapsed = false;
+  const typing = open({ body: form, opensAt: "full" }, view);
+  const whileOpen = modals();
   const scroller = form.parentElement!;
+  await Promise.all(
+    scroller.parentElement!.getAnimations().map(({ finished }) => finished),
+  );
+  field.focus({ preventScroll: true });
   const keyboard = `${KEYBOARD_PX}px`;
-  document.documentElement.style.setProperty("--keyboard-height", keyboard);
-  document.body.style.setProperty("--zotlit-sheet-covered-bottom", keyboard);
+  sidebarDocument.documentElement.style.setProperty(
+    "--keyboard-height",
+    keyboard,
+  );
+  sidebarDocument.body.style.setProperty(
+    "--zotlit-sheet-covered-bottom",
+    keyboard,
+  );
   window.dispatchEvent(new Event("keyboardWillShow"));
   await obsidianScrolled.promise;
   await until(
     "the focused field above the keyboard",
-    () => field.getBoundingClientRect().bottom <= innerHeight - KEYBOARD_PX,
+    () =>
+      field.getBoundingClientRect().bottom <= field.win.innerHeight - KEYBOARD_PX,
   );
   scroller.scrollTop = 0;
   await observeFor(100, "the place of the scroll by hand");
@@ -180,8 +231,16 @@ export async function run(): Promise<SheetReport> {
     closes,
     heldBackPresses,
     scrolledByHandTo,
+    sidebarModals: {
+      open: whileOpen,
+      hide: modals(),
+      back: afterBack,
+      sidebar: afterSidebar,
+    },
     left: {
-      menus: document.body.childElementCount - 1,
+      menus:
+        document.body.childElementCount -
+        [owner, sidebarDocument.defaultView!.frameElement].length,
       scopes: app.scopes.length,
     },
   };

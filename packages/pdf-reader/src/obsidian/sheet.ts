@@ -10,6 +10,7 @@ import {
   hideNavbar,
   holdFocusAndKeys,
   keepFocusAboveKeyboard,
+  liftSidebar,
   watchSidebars,
 } from "@zotlit/obsidian-kit/sheet-host.ts";
 import type { Detent } from "@zotlit/ui/sheet-drag.ts";
@@ -78,8 +79,9 @@ export function showSheet(
 
   const releases = [
     holdFocusAndKeys(app, sheet, requestClose),
-    watchSidebars(app, () => requestClose("sidebar")),
+    watchSidebars(app, doc, () => requestClose("sidebar")),
     keepFocusAboveKeyboard(scroller),
+    liftSidebar(doc),
     ...(modal ? [] : [hideNavbar(app)]),
   ];
   strip.addEventListener("pointerdown", (press) => {
