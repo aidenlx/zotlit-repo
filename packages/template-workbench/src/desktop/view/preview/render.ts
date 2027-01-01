@@ -61,7 +61,10 @@ import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.t
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { replaceSuffixMarkers, resolveNoteRelPath } from "@zotlit/templates";
 import type { LiteratureNoteTemplateManifest } from "@zotlit/templates/facade";
-import { parsePlainTemplateDocument } from "@zotlit/templates/facade";
+import {
+  parseLiteratureNoteTemplate,
+  parsePlainTemplateDocument,
+} from "@zotlit/templates/facade";
 import type { FrontmatterMergeConflictHandler } from "@zotlit/templates/frontmatter-merge";
 
 import { restoreTemplateData } from "#core/render/index.ts";
@@ -752,28 +755,34 @@ const renderPreviewProfileEffect = Effect.fn(
   );
 });
 
+interface FaultCaller extends RenderCallerSource {
+  readonly annotationStart?: number;
+}
+
 function renderFault(
   error: unknown,
   part: RenderDiagnostic["part"],
-  caller: RenderCallerSource,
+  caller: FaultCaller,
 ): RenderDiagnostic {
   const evidence = engineEvidence(error, caller);
   const diagnostic = renderFailureDiagnosticWithCallSite(error, caller);
-  const { callSite } = diagnostic;
+  const { callSite, sourceSite = callSite } = diagnostic;
+  const inAnnotationSection =
+    diagnostic.engine?.template === "annotation" ||
+    (sourceSite !== undefined &&
+      caller.annotationStart !== undefined &&
+      sourceSite.from >= caller.annotationStart);
   return {
     ...diagnostic,
     ...(callSite && {
       callIdentity: caller.source.slice(callSite.from, callSite.to),
     }),
     evidence,
-    part: diagnostic.engine?.template === "annotation" ? "annotation" : part,
+    part: inAnnotationSection ? "annotation" : part,
   };
 }
 
-function callerSource(
-  deps: RenderEnvironment,
-  source: string,
-): RenderCallerSource {
+function callerSource(deps: RenderEnvironment, source: string): FaultCaller {
   try {
     const { manifest } =
       deps.templates.prepareLiteratureNoteTemplateSource(source);
@@ -781,6 +790,8 @@ function callerSource(
       source,
       language: manifest.language ?? "liquid",
       profileId: manifest.id,
+      annotationStart:
+        parseLiteratureNoteTemplate(source).annotationSection.start,
     };
   } catch {
     // Plain templates declare their language independently of a Profile.

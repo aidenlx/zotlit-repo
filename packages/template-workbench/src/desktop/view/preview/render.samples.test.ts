@@ -4,6 +4,7 @@ import { matching } from "#__fixtures__/matching.ts";
 import { livePreview } from "#__fixtures__/view/preview/live-render.ts";
 import { WorkbenchDocumentController } from "#core/document/index.ts";
 import {
+  blockingDiagnostics,
   currentSliceSite,
   DEFAULT_PROFILE_SOURCE,
   SAMPLE_ANNOTATIONS,
@@ -66,6 +67,39 @@ describe("a Profile over the Sample Items", () => {
       ]);
     },
   );
+
+  it.each([
+    { code: "missing-partial", call: '{% render "absent" %}' },
+    { code: "removed-field", call: "{{ zt.libraryID }}" },
+  ])(
+    "names the annotation section as the part that failed for a $code",
+    async ({ code, call }) => {
+      const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
+        "{{ zt.imgLink | embed }}{{ zt.text }}",
+        call,
+      );
+      const { diagnostics } = await render(source, SAMPLE_ITEMS[1]!);
+      expect(diagnostics).toMatchObject([{ code, part: "annotation" }]);
+    },
+  );
+
+  it("blocks the examples of a failed note by the fault of its annotation section, not by that of its name", async () => {
+    const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
+      "{{ zt.imgLink | embed }}{{ zt.text }}",
+      '{% render "absent" %}',
+    ).replace(
+      "{{ zt.citationKey",
+      '{{ "bad" | pandoc_cite }}{{ zt.citationKey',
+    );
+    const result = await render(source, SAMPLE_ITEMS[1]!);
+    expect(result.diagnostics.map(({ code }) => code)).toEqual([
+      "render-error",
+      "missing-partial",
+    ]);
+    expect(blockingDiagnostics(result)).toMatchObject([
+      { code: "missing-partial" },
+    ]);
+  });
 
   it("places a removed field at the expression that reads it", async () => {
     const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(

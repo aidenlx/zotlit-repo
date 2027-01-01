@@ -44,6 +44,7 @@ export {
 } from "@zotlit/notes/core/template/render-report.ts";
 export type { WorkbenchReportContext } from "@zotlit/notes/core/template/render-report.ts";
 export {
+  blockingDiagnostics,
   emptyRender,
   failedRender,
   renderFailed,
