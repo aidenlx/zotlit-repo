@@ -53,6 +53,9 @@ const queryFile = (name: string) => `views:
 const limitOf = (text: string | undefined) =>
   LIMIT.exec(text ?? "")?.groups.limit ?? null;
 
+const typeLimit = ({ document }: Pick<QueryView, "document">, limit: number) =>
+  document.editView({ limit }, { typed: true });
+
 const nameAndLimit = (text: string | null | undefined) => [
   NAME.exec(text ?? "")?.groups.name ?? null,
   LIMIT.exec(text ?? "")?.groups.limit ?? null,
@@ -312,7 +315,7 @@ it("shows the first view of the next file when a field of the file before rename
   expect(tab.getState().view).toBe("In B");
 });
 
-it("writes a name that is still being typed when its tab closes, and shows it in the embed of the file only from then on", async () => {
+it("writes a limit that is still being typed when its tab closes, and shows it in the embed of the file only from then on", async () => {
   const { host, openTab, openEmbed } = await openVault({
     "Q.zotquery": queryFile("A"),
     "Note.md": "",
@@ -322,15 +325,15 @@ it("writes a name that is still being typed when its tab closes, and shows it in
   await vi.waitFor(() =>
     expect(nameAndLimit(embed.query.document.text)[0]).toBe("A"),
   );
-  tab.query.document.renameView(0, "Typed");
-  expect(nameAndLimit(host.text("Q.zotquery"))[0]).toBe("A");
-  expect(nameAndLimit(embed.query.document.text)[0]).toBe("A");
+  typeLimit(tab.query, 5);
+  expect(limitOf(host.text("Q.zotquery"))).toBeNull();
+  expect(nameAndLimit(embed.query.document.text)).toEqual(["A", null]);
   await tab.onUnloadFile(tab.file!);
-  expect(nameAndLimit(host.text("Q.zotquery"))[0]).toBe("Typed");
-  expect(nameAndLimit(embed.query.document.text)[0]).toBe("Typed");
+  expect(limitOf(host.text("Q.zotquery"))).toBe("5");
+  expect(nameAndLimit(embed.query.document.text)).toEqual(["A", "5"]);
 });
 
-it("keeps a name that is still being typed in the tab when the embed of the file changes the same file", async () => {
+it("keeps a limit that is still being typed in the tab when the embed of the file changes the same file", async () => {
   const { host, openTab, openEmbed } = await openVault({
     "Q.zotquery": queryFile("A"),
     "Note.md": "",
@@ -340,11 +343,11 @@ it("keeps a name that is still being typed in the tab when the embed of the file
   await vi.waitFor(() =>
     expect(nameAndLimit(embed.query.document.text)[0]).toBe("A"),
   );
-  tab.query.document.renameView(0, "Typed");
-  embed.query.document.editView({ limit: 5 });
+  typeLimit(tab.query, 5);
+  embed.query.document.renameView(0, "B");
   await embed.query.flush();
-  expect(nameAndLimit(host.text("Q.zotquery"))).toEqual(["Typed", "5"]);
-  expect(nameAndLimit(tab.query.document.text)).toEqual(["Typed", "5"]);
+  expect(nameAndLimit(host.text("Q.zotquery"))).toEqual(["B", "5"]);
+  expect(nameAndLimit(tab.query.document.text)).toEqual(["B", "5"]);
 });
 
 it("says that a change is not saved when the vault refuses the write, backs up its text, and writes it at the next save", async () => {
@@ -408,7 +411,7 @@ it("lets Obsidian quit at once when the text of the open tab is saved", async ()
 });
 
 it.each(["tab", "embed"])(
-  "writes a name that still waits in the %s before Obsidian quits",
+  "writes a limit that still waits in the %s before Obsidian quits",
   async (where) => {
     const { host, openTab, openEmbed, quit } = await openVault({
       "Q.zotquery": queryFile("A"),
@@ -418,19 +421,19 @@ it.each(["tab", "embed"])(
         ? (await openTab("Q.zotquery")).tab
         : openEmbed("Q.zotquery");
     await vi.waitFor(() => expect(view.query.document.text).not.toBeNull());
-    view.query.document.renameView(0, "Typed");
+    typeLimit(view.query, 5);
     await Promise.all(quit());
-    expect(nameAndLimit(host.text("Q.zotquery"))[0]).toBe("Typed");
+    expect(limitOf(host.text("Q.zotquery"))).toBe("5");
   },
 );
 
-it("writes a name that still waits in a Query Block to its note before Obsidian quits", async () => {
+it("writes a limit that still waits in a Query Block to its note before Obsidian quits", async () => {
   const { host, openBlock, quit } = await openVault({
     "Note.md": `\`\`\`zotquery\n${queryFile("A")}\`\`\`\n`,
   });
-  openBlock("Note.md").document.renameView(0, "Typed");
+  typeLimit(openBlock("Note.md"), 5);
   await Promise.all(quit());
-  expect(nameAndLimit(host.text("Note.md"))[0]).toBe("Typed");
+  expect(limitOf(host.text("Note.md"))).toBe("5");
 });
 
 it("ends the wait of a quit in a later turn than the quit, also when the text cannot be saved", async () => {
@@ -440,7 +443,7 @@ it("ends the wait of a quit in a later turn than the quit, also when the text ca
   const embed = openEmbed("Q.zotquery");
   await vi.waitFor(() => expect(embed.query.document.text).not.toBeNull());
   host.vault.deleteFile("Q.zotquery");
-  embed.query.document.renameView(0, "Typed");
+  typeLimit(embed.query, 5);
   const nextTurn = yieldToMain().then(() => "next turn");
   const ended = Promise.all(quit()).then(() => "quit");
   expect(await Promise.race([ended, nextTurn])).toBe("next turn");
@@ -506,10 +509,10 @@ it("shares the text of an open file with the embed of a deleted file when the op
   await vi.waitFor(() => expect(embed.query.document.text).not.toBeNull());
   const { tab } = await openTab("B.zotquery");
   host.vault.deleteFile("A.zotquery");
-  embed.query.document.renameView(0, "Typed in A");
+  typeLimit(embed.query, 7);
   host.vault.renameFile("B.zotquery", "A.zotquery");
   await vi.waitFor(() =>
-    expect(nameAndLimit(embed.query.document.text)[0]).toBe("In B"),
+    expect(nameAndLimit(embed.query.document.text)).toEqual(["In B", null]),
   );
   tab.query.document.renameView(0, "Typed in B");
   embed.query.document.editView({ limit: 5 });

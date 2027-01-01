@@ -42,11 +42,15 @@ export interface EditTiming {
   typed?: boolean;
 }
 
+export type ViewId = number;
+
 export class QueryFileDocument {
   readonly #host: DocumentHost;
   readonly #events: DocumentEvents;
   #text: string | null = null;
   #file: QueryFile | null = null;
+  #ids: readonly ViewId[] = [];
+  #nextId: ViewId = 0;
   #wanted: string | null = null;
   #shown = -1;
   #cleared = false;
@@ -66,6 +70,10 @@ export class QueryFileDocument {
 
   get view(): QueryFileView | null {
     return this.#file?.views[this.#shown] ?? null;
+  }
+
+  get viewId(): ViewId | null {
+    return this.view && this.#ids[this.#shown]!;
   }
 
   get wanted(): string | null {
@@ -97,8 +105,29 @@ export class QueryFileDocument {
     const { text } = this.#host.text;
     if (this.#cleared || text === null || text === this.#text) return;
     this.#text = text;
-    this.#file = parseQueryFile(text);
+    const file = parseQueryFile(text);
+    this.#ids = this.#idsOf(file);
+    this.#file = file;
     this.#choose({ fromOutside: true });
+  }
+
+  #idsOf(next: QueryFile): ViewId[] {
+    const views = this.#file?.views ?? [];
+    const gone = new Set(this.#ids);
+    const byName = next.views.map(({ name }) => {
+      const id = this.#ids.find(
+        (id, at) => gone.has(id) && views[at]!.name === name,
+      );
+      if (id !== undefined) gone.delete(id);
+      return id;
+    });
+    return byName.map((id, at) => {
+      if (id !== undefined) return id;
+      const renamed = this.#ids[at];
+      return renamed !== undefined && gone.has(renamed)
+        ? renamed
+        : this.#nextId++;
+    });
   }
 
   selectView(name: string | null): void {
@@ -111,6 +140,7 @@ export class QueryFileDocument {
     this.#cleared = true;
     this.#text = null;
     this.#file = null;
+    this.#ids = [];
   }
 
   get viewName(): string | null {
@@ -199,7 +229,9 @@ export class QueryFileDocument {
     const { file } = this.takeLatest();
     if (!file) return base;
     const edit = edits.addView(file, base, this.view?.from ?? "annotations");
-    this.#commit(edit.file, file.views.length);
+    this.#commit(edit.file, file.views.length, {
+      ids: [...this.#ids, this.#nextId++],
+    });
     return edit.name;
   }
 
@@ -207,7 +239,6 @@ export class QueryFileDocument {
     const { file } = this.takeLatest();
     if (!file) return;
     this.#commit(edits.renameView(file, index, name), this.#shown, {
-      typed: true,
       renamed: true,
     });
   }
@@ -215,7 +246,9 @@ export class QueryFileDocument {
   duplicateView(index: number): void {
     const { file } = this.takeLatest();
     if (!file) return;
-    this.#commit(edits.duplicateView(file, index).file, index + 1);
+    this.#commit(edits.duplicateView(file, index).file, index + 1, {
+      ids: this.#ids.toSpliced(index + 1, 0, this.#nextId++),
+    });
   }
 
   deleteView(index: number): void {
@@ -229,6 +262,7 @@ export class QueryFileDocument {
         : shown > index
           ? shown - 1
           : shown,
+      { ids: this.#ids.toSpliced(index, 1) },
     );
   }
 
@@ -245,6 +279,7 @@ export class QueryFileDocument {
           : from > shown && to <= shown
             ? shown + 1
             : shown,
+      { ids: this.#ids.toSpliced(from, 1).toSpliced(to, 0, this.#ids[from]!) },
     );
   }
 
@@ -273,13 +308,18 @@ export class QueryFileDocument {
   #commit(
     next: QueryFile,
     place: number,
-    { typed, renamed = false }: EditTiming & { renamed?: boolean } = {},
+    {
+      typed,
+      renamed = false,
+      ids = this.#ids,
+    }: EditTiming & { renamed?: boolean; ids?: readonly ViewId[] } = {},
   ): void {
     const text = serializeQueryFile(next);
     const before = this.view?.name ?? null;
     const file = parseQueryFile(text);
     this.#text = text;
     this.#file = file;
+    this.#ids = ids;
     const view = file.views[place];
     if (view) {
       if (placeOf(file, this.#wanted, place) !== place)

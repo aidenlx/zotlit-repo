@@ -12,10 +12,11 @@ const draft = (): FilterDraft => ({
 
 it("gives an unfinished condition back only to the view that it was started in, and one of all views to each view", () => {
   const drafts = new FilterDrafts();
+  const [alpha, beta] = [0, 1];
   const [ofAlpha, ofEveryView] = [draft(), draft()];
-  drafts.of("Alpha").set("view", ofAlpha);
-  drafts.of("Alpha").set("all", ofEveryView);
-  expect(drafts.of("Beta").get("view")).toBeUndefined();
-  expect(drafts.of("Beta").get("all")).toBe(ofEveryView);
-  expect(drafts.of("Alpha").get("view")).toBe(ofAlpha);
+  drafts.of(alpha).set("view", ofAlpha);
+  drafts.of(alpha).set("all", ofEveryView);
+  expect(drafts.of(beta).get("view")).toBeUndefined();
+  expect(drafts.of(beta).get("all")).toBe(ofEveryView);
+  expect(drafts.of(alpha).get("view")).toBe(ofAlpha);
 });

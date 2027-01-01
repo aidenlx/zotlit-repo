@@ -1597,6 +1597,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "    from: annotations",
           '    filters: tags.contains("figure")',
           "    limit: 100",
+          "  - type: annotations",
+          "    name: Others",
+          "    from: annotations",
+          "    limit: 100",
           "",
         ].join("\n"),
       },
@@ -2681,6 +2685,166 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         undefined,
       ),
     ).toBe(1);
+
+    await obRun(
+      run.vaultId,
+      async (
+        { app, page: pageHelpers },
+        { addConditionLabel, removeConditionLabel },
+      ) => {
+        const { press, until, trusted } = pageHelpers;
+        const el = (
+          app.workspace.getMostRecentLeaf()!.view as import("obsidian").ItemView
+        ).contentEl;
+        const input = trusted(el.win);
+        await until("the window takes keys", () => activeWindow === el.win);
+        const popover = await pageHelpers.openToolbarPopover(el, "filter");
+        const section = popover.querySelector<HTMLElement>(
+          '[data-filter-section="view"]',
+        )!;
+        press(
+          [...section.querySelectorAll<HTMLElement>("button")].find(
+            (button) => button.textContent.trim() === addConditionLabel,
+          ),
+          "Add condition",
+        );
+        await input.click(
+          await until(
+            "Remove condition of the second row",
+            () =>
+              section.querySelectorAll<HTMLElement>(
+                `button[aria-label="${removeConditionLabel}"]`,
+              )[1],
+          ),
+        );
+        await input.key("Escape");
+        await until("the Filter popover closes", () => !popover.isConnected);
+        await input.key("Space");
+        await until("Space on the Filter button opens it again", () =>
+          el.doc.querySelector<HTMLElement>('[data-query-popover="filter"]'),
+        );
+      },
+      {
+        addConditionLabel: run.m.workbench_match_add_condition(),
+        removeConditionLabel: run.m.workbench_match_remove_condition(),
+      },
+    );
+
+    const chooseKind = async (kind: string) =>
+      obRun(
+        run.vaultId,
+        async ({ app, page: pageHelpers }, { kind }) => {
+          const el = (
+            app.workspace.getMostRecentLeaf()!
+              .view as import("obsidian").ItemView
+          ).contentEl;
+          const popover = await pageHelpers.openToolbarPopover(el, "filter");
+          await pageHelpers.pick(
+            popover.querySelector<HTMLButtonElement>(
+              '[data-filter-section="view"] [data-condition-row] [role="combobox"]',
+            ),
+            kind,
+            "Condition type",
+          );
+        },
+        { kind },
+      );
+    const switchTo = async (view: string) =>
+      obRun(
+        run.vaultId,
+        async ({ app, page: pageHelpers }, { view }) => {
+          const { contentEl } = app.workspace.getMostRecentLeaf()!
+            .view as import("obsidian").ItemView;
+          await pageHelpers.closeToolbarPopover(contentEl, "filter");
+          await pageHelpers.pickQueryView({ contentEl }, view);
+          await pageHelpers.until(
+            `${view} shows`,
+            () =>
+              contentEl.querySelector<HTMLElement>("[data-query-view-menu]")
+                ?.textContent === view,
+          );
+        },
+        { view },
+      );
+    const typeValue = async (value: string) =>
+      obRun(
+        run.vaultId,
+        async ({ app, page: pageHelpers }, { filterLabel, value }) => {
+          const el = (
+            app.workspace.getMostRecentLeaf()!
+              .view as import("obsidian").ItemView
+          ).contentEl;
+          const popover = await pageHelpers.openToolbarPopover(el, "filter");
+          const field = pageHelpers.labelledInput(
+            popover.querySelector<HTMLElement>('[data-filter-section="view"]'),
+            filterLabel,
+          )!;
+          field.value = value;
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        },
+        { filterLabel: run.m.workbench_filter_value(), value },
+      );
+    const renameShownView = async (from: string, to: string) =>
+      obRun(
+        run.vaultId,
+        async ({ app, page: pageHelpers }, { from, to }) => {
+          const { press, until } = pageHelpers;
+          const { contentEl } = app.workspace.getMostRecentLeaf()!
+            .view as import("obsidian").ItemView;
+          await pageHelpers.closeToolbarPopover(contentEl, "filter");
+          const menu = contentEl.querySelector<HTMLElement>(
+            "[data-query-view-menu]",
+          )!;
+          const inList = <E extends HTMLElement>(selector: string) =>
+            contentEl.doc.querySelector<E>(
+              `[data-query-view-list] ${selector}`,
+            );
+          press(menu, "View menu");
+          press(
+            await until(`Configure ${from}`, () =>
+              inList(`[data-query-view-configure="${from}"]`),
+            ),
+            `Configure ${from}`,
+          );
+          const name = await until("the view name", () =>
+            inList<HTMLInputElement>("[data-query-view-name]"),
+          );
+          name.value = to;
+          name.dispatchEvent(new Event("input", { bubbles: true }));
+          name.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+          );
+          await until(`${to} shows`, () => menu.textContent === to);
+          press(inList("[data-chooser-page-close]"), "Close");
+        },
+        { from, to },
+      );
+    await chooseKind("comment");
+    await switchTo("Others");
+    await chooseKind("text");
+    await switchTo("Figures");
+    await typeValue("unfinished in Figures");
+    await tabWhen((tab) =>
+      tab.text.includes('comment.icontains("unfinished in Figures")'),
+    );
+    await switchTo("Others");
+    await renameShownView("Others", "Renamed");
+    await typeValue("unfinished in Others");
+    const finished = await tabWhen((tab) =>
+      tab.text.includes("unfinished in Others"),
+    );
+    expect(
+      finished.text
+        .split("  - type: ")
+        .slice(1)
+        .map((view) => [
+          /(?<=^ {4}name: ).+$/m.exec(view)?.[0],
+          /(?<=^ {8}- ).+$/m.exec(view)?.[0],
+        ]),
+    ).toEqual([
+      ["Figures", 'comment.icontains("unfinished in Figures")'],
+      ["Renamed", 'text.icontains("unfinished in Others")'],
+    ]);
   }, 180000);
 
   it("shows a Query Block of its note's Item and saves a sort change into the block", async () => {
@@ -2832,38 +2996,25 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       { liveView },
     );
-    for (const [control, value] of [
-      ["data-sort-property", "type"],
-      ["data-sort-direction", "DESC"],
-    ] as const) {
-      await readQueryViewUntil(
-        run.vaultId,
-        async ({ page: pageHelpers }, { hookNames, control }) => {
-          return (
-            (await pageHelpers.revealQueryView(hookNames)).doc.querySelector<
-              HTMLButtonElement | HTMLSelectElement
-            >(`[data-query-popover="sort"] [${control}]`) != null
-          );
-        },
-        { hookNames: liveView, control },
-        { ready: (present) => present, what: `${control} in the Sort popover` },
-      );
-      await obRun(
-        run.vaultId,
-        async ({ page: pageHelpers }, { liveView, control, value }) => {
-          const { pick } = pageHelpers;
-          const el = await pageHelpers.revealQueryView(liveView);
-          await pick(
-            el.doc.querySelector<HTMLButtonElement | HTMLSelectElement>(
-              `[data-query-popover="sort"] [${control}]`,
+    await obRun(
+      run.vaultId,
+      async ({ page: pageHelpers }, { liveView }) => {
+        const { pick, trusted, until } = pageHelpers;
+        const el = await pageHelpers.revealQueryView(liveView);
+        await until("the window takes keys", () => activeWindow === el.win);
+        await pick(
+          await until("the row of the new sort", () =>
+            el.doc.querySelector<HTMLButtonElement>(
+              '[data-query-popover="sort"] [data-sort-property]',
             ),
-            value,
-            `${control}`,
-          );
-        },
-        { liveView, control, value },
-      );
-    }
+          ),
+          "type",
+          "Sort property",
+        );
+        await trusted(el.win).key("Down");
+      },
+      { liveView },
+    );
     const written = original.replace(
       "    limit: 100\n```",
       "    limit: 100\n    sort:\n      - property: type\n        direction: DESC\n```",

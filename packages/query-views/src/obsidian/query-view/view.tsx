@@ -119,7 +119,7 @@ import {
 } from "./model.ts";
 import { PapersLayout } from "./papers-layout.tsx";
 import { PropertiesMenu } from "./properties-menu.tsx";
-import type { ShownChange } from "./query-file-document.ts";
+import type { ShownChange, ViewId } from "./query-file-document.ts";
 import { QueryFileDocument } from "./query-file-document.ts";
 import type { QueryFileText } from "./query-file-text.ts";
 import type { QueryFiles } from "./query-files.ts";
@@ -285,6 +285,7 @@ export interface QueryViewState {
   file: QueryFile | null;
   /** `shownView` gives the view that runs. */
   saved: QueryFileView | null;
+  savedId: ViewId | null;
   typed: TypedSearch | null;
   problems: readonly string[];
   textWarnings: readonly string[];
@@ -888,14 +889,21 @@ export class QueryView extends Component implements HistorySurface {
   }
 
   #choose({ renamed = false, fromOutside = false }: ShownChange = {}): void {
-    const { file, view, wanted, viewName } = this.#document;
+    const { file, view, viewId, wanted, viewName } = this.#document;
     this.registry.set(this.model.wanted, viewName);
     if (!file) return;
     const search = this.unsavedSearch;
     const typed = this.#typedOver(file, view, { renamed });
     const shown = view && (typed?.view ?? view);
     const { problems, textWarnings } = textProblems(file, shown, wanted);
-    this.state.setState({ file, saved: view, typed, problems, textWarnings });
+    this.state.setState({
+      file,
+      saved: view,
+      savedId: viewId,
+      typed,
+      problems,
+      textWarnings,
+    });
     if (fromOutside && search !== null && typed === null)
       noticeLostSearch(search);
     if (

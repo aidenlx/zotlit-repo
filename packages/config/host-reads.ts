@@ -85,6 +85,11 @@ export const HOST_READS: readonly HostRead[] = [
     why: TOUCH,
   },
   {
+    file: "packages/query-views/src/obsidian/query-view/sort-control.tsx",
+    reads: { isMobile: 1 },
+    why: TOUCH,
+  },
+  {
     file: "packages/query-views/src/obsidian/query-view/table-header.tsx",
     reads: { isMobile: 2, isAndroidApp: 1 },
     why: TOUCH,

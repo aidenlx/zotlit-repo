@@ -38,6 +38,7 @@ function open(
     save?: QueryFileStorage["write"];
     canSave?: QueryFileStorage["canWrite"];
     failsForGood?: boolean;
+    text?: QueryFileText;
   } = {},
   wanted: string | null = null,
 ) {
@@ -45,16 +46,19 @@ function open(
   const selected: string[] = [];
   const failed: boolean[] = [];
   let shows = 0;
+  const fileText =
+    host.text ??
+    new QueryFileText({
+      write: (next) => {
+        saved.push(next);
+        return host.save?.(next);
+      },
+      ...(host.canSave && { canWrite: host.canSave }),
+      failsForGood: host.failsForGood ?? false,
+    });
   const document = new QueryFileDocument(
     {
-      text: new QueryFileText({
-        write: (next) => {
-          saved.push(next);
-          return host.save?.(next);
-        },
-        ...(host.canSave && { canWrite: host.canSave }),
-        failsForGood: host.failsForGood ?? false,
-      }),
+      text: fileText,
       onSelectView: (name) => selected.push(name),
     },
     {
@@ -68,6 +72,7 @@ function open(
   if (text !== null) document.setText(text);
   return {
     document,
+    fileText,
     saved,
     selected,
     failed,
@@ -182,6 +187,107 @@ describe("the view on screen", () => {
   });
 });
 
+describe("the id of a view", () => {
+  const idOf = (document: QueryFileDocument, name: string) => {
+    document.selectView(name);
+    return document.viewId;
+  };
+  const idsOf = ({ document, names }: ReturnType<typeof open>) =>
+    Object.fromEntries(names().map((name) => [name, idOf(document, name)]));
+
+  it("stays with the view through a rename, a move, a new view, a copy and a deleted view", () => {
+    const opened = open(FILE);
+    const { document } = opened;
+    const { Yellow, Everything, Blue } = idsOf(opened);
+    expect(new Set([Yellow, Everything, Blue]).size).toBe(3);
+    document.renameView(0, "Gold");
+    document.moveView(0, 2);
+    document.addView("View");
+    document.duplicateView(0);
+    document.deleteView(2);
+    const after = idsOf(opened);
+    expect(after).toMatchObject({ Everything, Gold: Yellow });
+    expect(Object.keys(after)).toHaveLength(4);
+    expect(new Set(Object.values(after)).size).toBe(4);
+  });
+
+  it.each([
+    [
+      "a rename",
+      (document: QueryFileDocument) => document.renameView(0, "Gold"),
+    ],
+    ["a delete", (document: QueryFileDocument) => document.deleteView(0)],
+  ])("is new for a view that takes a name that %s made free", (_, free) => {
+    const opened = open(FILE);
+    const before = Object.values(idsOf(opened));
+    free(opened.document);
+    opened.document.addView("Yellow");
+    expect(before).not.toContain(idOf(opened.document, "Yellow"));
+  });
+
+  it("stays with the name of the view when the text changes outside", () => {
+    const opened = open(FILE);
+    const { Everything, Blue } = idsOf(opened);
+    const peer = open(FILE);
+    peer.document.deleteView(0);
+    peer.document.moveView(1, 0);
+    opened.document.setText(peer.document.text!);
+    expect(idsOf(opened)).toEqual({ Blue, Everything });
+  });
+
+  it("stays with a view that another tab renames, and is new for a view that another tab adds", () => {
+    const opened = open(FILE);
+    const { Yellow, Everything, Blue } = idsOf(opened);
+    const peer = open(FILE);
+    peer.document.renameView(0, "Gold");
+    opened.document.setText(peer.document.text!);
+    expect(idsOf(opened)).toEqual({ Gold: Yellow, Everything, Blue });
+    peer.document.deleteView(0);
+    peer.document.addView("Red");
+    opened.document.setText(peer.document.text!);
+    const after = idsOf(opened);
+    expect(after).toMatchObject({ Everything, Blue });
+    expect([Yellow, Everything, Blue]).not.toContain(after.Red);
+  });
+
+  it.each([
+    [
+      "makes it the default view",
+      (document: QueryFileDocument) => document.moveView(1, 0),
+      ["Gold", "Yellow", "Blue"],
+    ],
+    [
+      "deletes the view before it",
+      (document: QueryFileDocument) => document.deleteView(0),
+      ["Gold", "Blue"],
+    ],
+  ])(
+    "stays with a view that another tab renames right before it %s",
+    (_, edit, left) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const opened = open(FILE);
+      const { Yellow, Everything, Blue } = idsOf(opened);
+      const { document } = open(null, { text: opened.fileText });
+      document.renameView(1, "Gold");
+      edit(document);
+      const ids: Record<string, unknown> = { Gold: Everything, Yellow, Blue };
+      expect(opened.names()).toEqual(left);
+      expect(idsOf(opened)).toEqual(
+        Object.fromEntries(left.map((name) => [name, ids[name]])),
+      );
+    },
+  );
+
+  it("is new for each view of a file opened after the file is cleared", () => {
+    const opened = open(FILE);
+    const before = Object.values(idsOf(opened));
+    opened.document.clear();
+    opened.document.setText(FILE.replace("Yellow", "Gold"));
+    for (const id of Object.values(idsOf(opened)))
+      expect(before).not.toContain(id);
+  });
+});
+
 describe("the view on screen of a file whose views have no name", () => {
   it("follows a moved view and keeps it on screen through later edits", () => {
     const { document, limits } = open(UNNAMED);
@@ -264,14 +370,14 @@ describe("saving an edit", () => {
     expect(saved).toHaveLength(2);
   });
 
-  it("saves a typed view name after the delay, and at once on flush", async () => {
+  it("saves typed text at once on flush, and only once", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { document, saved } = open(FILE);
-    document.renameView(0, "Yellow highlights");
+    document.editView({ limit: 5 }, { typed: true });
     expect(saved).toEqual([]);
     await document.flush();
     expect(saved).toHaveLength(1);
-    expect(saved[0]).toContain("name: Yellow highlights");
+    expect(saved[0]).toContain("    limit: 5\n");
     vi.advanceTimersByTime(SAVE_DELAY_MS);
     expect(saved).toHaveLength(1);
   });
