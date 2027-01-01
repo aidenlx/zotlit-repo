@@ -82,6 +82,7 @@ import { placeLink, quotedLayers, quotedRects } from "#/core/subpath/quoted.ts";
 import { plainPage, readPaper, samePageTheme } from "#/core/theme/theme.ts";
 import { Navigation } from "#/core/viewer/navigation.ts";
 import { PageRegistry } from "#/core/viewer/pages.ts";
+import { keepTabStopsInView } from "#/core/viewer/tab-stops.ts";
 import { createViewer, hasStarted } from "#/core/viewer/viewer.ts";
 
 const CLICK_SLOP = 5;
@@ -314,6 +315,7 @@ class Reader<H> {
       removePageBorders: this.#options.kind !== "view",
       t: (key, vars) => this.#host.t(key, vars),
     });
+    keepTabStopsInView(viewer, this.#chrome.scroller);
     const pages = new PageRegistry(viewer, (page) => this.#rendered(page));
     viewer.on<PageEvent>("pagerender", (event) => pages.started(event));
     viewer.on<PageEvent>("pagerendered", (event) => {

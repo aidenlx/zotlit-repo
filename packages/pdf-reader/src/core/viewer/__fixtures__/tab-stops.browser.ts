@@ -19,8 +19,7 @@ interface Stop {
 }
 
 export interface TabStopsReport {
-  /** The pages whose layers are still in the document while page 20 is read. */
-  readonly drawn: readonly number[];
+  readonly textLayersAtPage20: readonly number[];
   readonly forward: readonly Stop[];
   readonly back: readonly Stop[];
   readonly secondPage: readonly Stop[];
@@ -86,7 +85,7 @@ export async function run(pressTab: PressTab): Promise<TabStopsReport> {
 
   await until("the links of page 1", () => links(0) === 1);
   await read(READ, 2);
-  const drawn = Array.from(
+  const textLayersAtPage20 = Array.from(
     reader.root.querySelectorAll<HTMLElement>(".page:has(.textLayer)"),
     ({ dataset }) => Number(dataset.pageNumber),
   );
@@ -94,5 +93,5 @@ export async function run(pressTab: PressTab): Promise<TabStopsReport> {
   const back = await press(2, true);
   await read(1, 1);
   const secondPage = await press(2);
-  return { drawn, forward, back, secondPage };
+  return { textLayersAtPage20, forward, back, secondPage };
 }

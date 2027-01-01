@@ -32,7 +32,7 @@ export function renderChrome(
         <Frozen>
           <div
             data-zpr-part="scroller"
-            tabIndex={-1}
+            tabIndex={0}
             style={{ position: "absolute" }}
             className="zpr:absolute zpr:inset-0 zpr:overflow-auto zpr:pb-[calc(var(--zpr-lower-room,0px)+var(--zpr-bar-room,0px))] zpr:[scrollbar-gutter:stable] zpr:bg-desk zpr:outline-none"
             ref={(element) => {

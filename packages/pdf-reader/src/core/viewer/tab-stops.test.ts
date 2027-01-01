@@ -20,7 +20,7 @@ it("goes with Tab from the page to its links in view, then to the reader's contr
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   });
 
-  expect(report.drawn).toContain(1);
+  expect(report.textLayersAtPage20).toContain(1);
   const stay = { pageIndex: 19, moved: 0 };
   expect(report.forward).toEqual([
     { at: "page 20: https://example.com/in-view", ...stay },
