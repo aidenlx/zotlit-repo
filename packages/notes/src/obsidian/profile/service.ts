@@ -966,7 +966,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
       held?.document ??
       (!slug ||
       slug === DEFAULT_PROFILE ||
-      (yield* vault.getAbstractFileByPath(join(folder, plain)))
+      (yield* vault.getAbstractFileByPathInsensitive(join(folder, plain)))
         ? `zotlit-profile.${slug || "profile"}-${id}.md`
         : plain);
     const path = held?.path ?? join(folder, document);

@@ -757,6 +757,30 @@ describe("Profile", () => {
       }),
   );
 
+  it.effect.each([
+    "templates/zotlit-profile.books.md",
+    "templates/zotlit-profile.Books.md",
+  ])(
+    "imports under a second name where %s was there before the import",
+    (taken) =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const f = yield* Effect.acquireDisposable(
+          Effect.promise(() =>
+            harness({ [taken]: "User file" }, undefined, context),
+          ),
+        );
+        const plan = yield* f.profileService.prepareImport(document());
+        yield* Effect.all([TestClock.adjust(500), plan.import()], {
+          concurrency: "unbounded",
+        });
+        expect(Object.fromEntries(f.vault.contents)).toMatchObject({
+          [taken]: "User file",
+          [`templates/zotlit-profile.books-${BOOKS}.md`]: document(),
+        });
+      }),
+  );
+
   it.effect(
     "refuses a fresh import when another file took its path while consent was open",
     () =>
