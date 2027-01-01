@@ -202,25 +202,27 @@ describe("itemToCsl: date variables", () => {
     });
   });
 
-  it("preserves year-only date qualifiers as CSL seasons", () => {
-    const issued = (date: string): unknown =>
-      itemToCsl(makeItem({ itemType: "book", date }), USER).issued;
-    expect(issued("1999-00-00 circa 1999")).toEqual({
-      "date-parts": [[1999]],
-      season: "circa",
-    });
-    expect(issued("circa 1999")).toEqual({
-      "date-parts": [[1999]],
-      season: "circa",
-    });
-    expect(issued("1999-00-00 Summer 1999")).toEqual({
-      "date-parts": [[1999]],
-      season: "Summer",
-    });
-    expect(issued("2014-00-00 2014")).toEqual({ "date-parts": [[2014]] });
-    expect(issued("2003-00-01 01 2003")).toEqual({ "date-parts": [[2003]] });
-    expect(issued("2013-01-00 January 2013")).toEqual({
-      "date-parts": [[2013, 1]],
-    });
+  it.each([
+    ["1499-00-00 ca. 1499", { "date-parts": [[1499]], circa: true }],
+    ["circa 1999", { "date-parts": [[1999]], circa: true }],
+    ["1876-00-00 1876-1879", { "date-parts": [[1876], [1879]] }],
+    [
+      "2021-01-01 2021-01-01/2021-02-03~",
+      {
+        "date-parts": [
+          [2021, 1, 1],
+          [2021, 2, 3],
+        ],
+        circa: true,
+      },
+    ],
+    ["2004-06-00 2004-06", { "date-parts": [[2004, 6]] }],
+    ["1999-00-00 Summer 1999", { "date-parts": [[1999]], season: "Summer" }],
+    ["2014-00-00 2014", { "date-parts": [[2014]] }],
+    ["2003-00-01 01 2003", { "date-parts": [[2003]] }],
+    ["2013-01-00 January 2013", { "date-parts": [[2013, 1]] }],
+  ])("maps %j to the CSL issue date", (date, expected) => {
+    const item = makeItem({ itemType: "book", date });
+    expect(itemToCsl(item, USER).issued).toEqual(expected);
   });
 });
