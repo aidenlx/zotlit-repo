@@ -169,6 +169,10 @@
   pointer-events: auto;
 }
 
+.zpr-root .textLayer.selecting ~ .annotationLayer > .linkAnnotation > a {
+  pointer-events: none;
+}
+
 .zpr-root
   .annotationLayer
   :is(.linkAnnotation, .buttonWidgetAnnotation.pushButton):not(.hasBorder)
