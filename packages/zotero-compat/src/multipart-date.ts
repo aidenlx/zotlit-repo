@@ -297,14 +297,21 @@ function parseEdtf(input: string): ParsedEdtf | false {
   return result;
 }
 
+export function parseExtraDate(
+  input: string,
+): ParsedEdtf | { literal: string } | false {
+  const text = input.trim();
+  if (/^["“].+["”]$/.test(text)) return { literal: text.slice(1, -1) };
+  return parseEdtf(text);
+}
+
 export function parseCitationDate(
   input: string,
   multipartPrefix?: string,
 ): (ParsedEdtf & { season?: string }) | { literal: string } | false {
+  const parsed = parseExtraDate(input);
+  if (parsed !== false) return parsed;
   const text = input.trim();
-  if (/^["“].+["”]$/.test(text)) return { literal: text.slice(1, -1) };
-  const edtf = parseEdtf(text);
-  if (edtf !== false) return edtf;
   const value = normalizeDashes(text).replace(CIRCA_PREFIX_RE, "");
   if (hasEraNotation(value) || EDTF_SHAPE_RE.test(value))
     return { literal: input };
