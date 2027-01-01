@@ -299,6 +299,7 @@ function parseEdtf(input: string): ParsedEdtf | false {
 
 export function parseCitationDate(
   input: string,
+  multipartPrefix?: string,
 ): (ParsedEdtf & { season?: string }) | { literal: string } | false {
   const text = input.trim();
   if (/^["“].+["”]$/.test(text)) return { literal: text.slice(1, -1) };
@@ -313,6 +314,12 @@ export function parseCitationDate(
   const year = eraToEDTF(match[2]);
   if (year === false) return false;
   const begin: EdtfDate = { year: Number(year) };
+  if (multipartPrefix && multipartPrefix.slice(5, 7) !== "00") {
+    begin.month = Number(multipartPrefix.slice(5, 7)) - 1;
+    const day = Number(multipartPrefix.slice(8, 10));
+    if (day !== 0) begin.day = day;
+    return { begin };
+  }
   const parts: Part[] = [{ part: match[1] }, { part: match[3] }];
   readMonthAndDay(begin, parts, datePatterns());
   if (begin.month !== undefined) return { begin };

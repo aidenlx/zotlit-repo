@@ -191,8 +191,9 @@ function cslDateParts({ year, month, day }: EdtfDate): CslDateParts {
 }
 
 function toCslDate(raw: string, field: string): CslDate | null {
-  const text = isMultipartDate(raw) ? raw.slice(11) : raw;
-  const parsed = field !== "accessDate" && parseCitationDate(text);
+  const prefix = isMultipartDate(raw) ? raw.slice(0, 10) : undefined;
+  const text = prefix ? raw.slice(11) : raw;
+  const parsed = field !== "accessDate" && parseCitationDate(text, prefix);
   if (parsed !== false) {
     if ("literal" in parsed) return parsed;
     const begin = cslDateParts(parsed.begin);
