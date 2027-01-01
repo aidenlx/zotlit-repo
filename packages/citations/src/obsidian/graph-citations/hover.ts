@@ -272,6 +272,7 @@ class NodeStand implements Disposable {
       const popover = this.#members.engine.hoverPopover;
       if (popover?.targetEl === anchor) popover.hide();
       anchor.remove();
+      if (this.#standing === anchor) this.#standing = null;
       this.#anchors.delete(anchor);
     }
   }
