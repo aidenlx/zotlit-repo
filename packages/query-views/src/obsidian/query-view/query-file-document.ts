@@ -239,7 +239,6 @@ export class QueryFileDocument {
     const { file } = this.takeLatest();
     if (!file) return;
     this.#commit(edits.renameView(file, index, name), this.#shown, {
-      typed: true,
       renamed: true,
     });
   }
