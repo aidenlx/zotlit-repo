@@ -1,5 +1,5 @@
 import { readFile, rename } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { installOption } from "@zotlit/scripts/vault-plugins";
@@ -519,7 +519,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         .map((part) => part.split("]]")[0]!)
         .filter((target) => target.includes("zotlit-excerpt-")),
     );
-    expect(targets).toEqual(new Set(files));
+    expect(targets).toEqual(new Set(files.map((file) => basename(file))));
     const initialImages = new Map<string, Buffer>();
     for (const file of files) {
       const bytes = await readFile(join(path, file));
@@ -567,8 +567,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     const frozenImport = (await obRun(
       id,
-      async ({ app, zotlit }) => {
-        app.vault.setConfig("attachmentFolderPath", "/");
+      async ({ zotlit }) => {
         const result = await zotlit.services.batchImport.runBatchImport(
           "note",
           [13],
@@ -606,13 +605,20 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const frozenMarkdown = await readFile(join(path, importedPath), "utf8");
     expect(frozenMarkdown).toContain("Saved snapshot");
     expect(frozenMarkdown).not.toContain("zotlit-excerpt-");
+    const importedImages = `${dirname(importedPath)}/images`;
     const frozenTargets = frozenMarkdown
       .split("![[")
       .slice(1)
       .map((part) => part.split("]]", 1)[0]!);
-    expect(frozenTargets).toHaveLength(3);
+    expect(frozenTargets).toEqual([
+      "SNAP2345-snapshot.png",
+      "SNAP3456-snapshot.png",
+      "FRZN2345-snapshot.png",
+    ]);
     const frozenBytes = await Promise.all(
-      frozenTargets.map((target) => readFile(join(path, target))),
+      frozenTargets.map((target) =>
+        readFile(join(path, importedImages, target)),
+      ),
     );
 
     const liveImport = (await obRun(
@@ -644,9 +650,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       .split("![[")
       .slice(1)
       .map((part) => part.split("]]", 1)[0]!);
-    expect(liveTargets).toHaveLength(3);
+    const liveExcerpts = liveTargets.slice(0, 2);
+    const sameNames = files.map(
+      (file) => `${importedImages}/${basename(file)}`,
+    );
+    expect(sameNames).toEqual(expect.arrayContaining(liveExcerpts));
+    expect(liveTargets).toEqual([...liveExcerpts, "FRZN2345-snapshot.png"]);
     const liveBytes = await Promise.all(
-      liveTargets.map((target) => readFile(join(path, target))),
+      liveExcerpts.map((target) => readFile(join(path, target))),
     );
     expect(
       liveBytes.some((bytes) =>
