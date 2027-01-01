@@ -1653,7 +1653,8 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
       });
     }
     if (mode === "note") {
-      const result = registry.get(this.workbench.scheduler.state).result;
+      const { result } = registry.get(this.workbench.scheduler.state);
+      const { literatureNotePath } = registry.get(this.workbench.itemData);
       for (const [value, title, icon] of [
         ["create", m.workbench_preview_as_new_note(), "file-plus"],
         ["update", m.workbench_preview_as_updated_note(), "file-pen"],
@@ -1664,7 +1665,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
             .setIcon(icon)
             .setChecked(preview.mode === value && !preview.showManaged)
             .setDisabled(
-              value === "update" && result !== null && !result.sourcePath,
+              value === "update" && result !== null && !literatureNotePath,
             )
             .onClick(() => setSettings({ mode: value, showManaged: false })),
         );
