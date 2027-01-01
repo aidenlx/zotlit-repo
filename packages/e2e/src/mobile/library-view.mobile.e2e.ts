@@ -123,6 +123,11 @@ const libraryView = () =>
         card: visible(document.querySelector("[data-library-card-title]"))
           ? (card?.state.key ?? null)
           : null,
+        tree: Array.from(
+          view?.querySelectorAll(
+            "[data-library-tree], [data-library-tree-toggle]",
+          ) ?? [],
+        ).some(visible),
         typing:
           active instanceof HTMLInputElement && view?.contains(active) === true,
       };
@@ -285,6 +290,7 @@ const treeShown = () =>
 
 const sheet = () =>
   inObsidian(({ app }) => {
+    const { leftSplit, rightSplit } = app.workspace;
     const shown = document.querySelector<HTMLElement>(
       '[role="dialog"][data-detent]',
     );
@@ -293,7 +299,7 @@ const sheet = () =>
       moving: (shown?.getAnimations().length ?? 0) > 0,
       prompt: document.querySelector(".prompt") !== null,
       view: app.workspace.activeLeaf?.view.getViewType() ?? null,
-      sidebar: !app.workspace.leftSplit.collapsed,
+      sidebars: { left: !leftSplit.collapsed, right: !rightSplit.collapsed },
       bar: document.querySelector(".mobile-navbar") !== null,
     };
   }, undefined);
@@ -321,6 +327,27 @@ const sheetAt = (detent: string | null, what: string) =>
     ready: (now) => now.detent === detent && !now.moving,
     what,
   });
+
+const sidebarClosesDetails = async (side: "left" | "right") => {
+  const expand = await waitForDevice(
+    () => nativeElement(`Expand ${side} sidebar`),
+    {
+      ready: (button) => button !== undefined,
+      what: `the ${side} sidebar button of Obsidian`,
+    },
+  );
+  await tapElement(expand!);
+  await waitForDevice(sheet, {
+    ready: ({ sidebars, detent, bar }) =>
+      sidebars[side] && detent === null && bar,
+    what: `the ${side} sidebar to open, close the details and bring back the bar of Obsidian`,
+  });
+  await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
+  await waitForDevice(sheet, {
+    ready: ({ sidebars }) => !sidebars[side],
+    what: `Back to close the ${side} sidebar`,
+  });
+};
 
 const dragSheet = async (to: number) => {
   const { x, from, down } = await inObsidian(
@@ -501,6 +528,9 @@ describe("The Library View and the quick switcher on Android", () => {
     });
     await capture("arrived");
     expect(arrived.typing, "the search box has the focus").toBe(false);
+    expect(arrived.tree, "a phone shows the library tree or its button").toBe(
+      false,
+    );
 
     await closeNotices();
     await tap("[data-library-scope]", "");
@@ -563,23 +593,10 @@ describe("The Library View and the quick switcher on Android", () => {
     expect((await sheet()).bar, "the bar of Obsidian over the details").toBe(
       false,
     );
-    const expand = await waitForDevice(
-      () => nativeElement("Expand left sidebar"),
-      {
-        ready: (button) => button !== undefined,
-        what: "the sidebar button of Obsidian",
-      },
-    );
-    await tapElement(expand!);
-    await waitForDevice(sheet, {
-      ready: ({ sidebar, detent, bar }) => sidebar && detent === null && bar,
-      what: "the left sidebar to open, close the details and bring back the bar of Obsidian",
-    });
-    await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
-    await waitForDevice(sheet, {
-      ready: ({ sidebar }) => !sidebar,
-      what: "Back to close the left sidebar",
-    });
+    await sidebarClosesDetails("left");
+    await tap("[data-query-papers-row]", NOTED.title);
+    await sheetAt("half", "the details to open after the left sidebar closes");
+    await sidebarClosesDetails("right");
 
     await tap("[data-query-papers-row]", LONG.title.slice(0, 30));
     await shown(LONG);
