@@ -27,6 +27,7 @@ type ProbeConnection =
 
 export default class ReaderProbePlugin extends Plugin {
   connection: ProbeConnection | null = null;
+  reader: PdfReader | null = null;
   drawn = 0;
   readonly attached: {
     readonly kind: string;
@@ -60,6 +61,7 @@ export default class ReaderProbePlugin extends Plugin {
     id: PROBE_LAYER,
     kinds: ["view", "embed", "hover", "canvas"],
     attach: ({ reader, host, subpath }) => {
+      this.reader = reader;
       this.attached.push({
         kind: host.kind,
         subpath: subpath?.raw ?? null,
@@ -169,6 +171,28 @@ export default class ReaderProbePlugin extends Plugin {
         },
       ],
     });
+  }
+
+  scrollPages(pixels: number): {
+    readonly moved: number;
+    readonly canvasInReader: boolean;
+    readonly seesPaper: boolean;
+  } | null {
+    const { reader } = this;
+    const opened = reader?.document.get();
+    if (!reader || !opened) return null;
+    const { container } = reader;
+    const before = container.scrollTop;
+    reader.scrollBy(pixels);
+    const paper = reader.paperInView();
+    const canvas = opened.ownerDocument.createElement("canvas");
+    return {
+      moved: container.scrollTop - before,
+      seesPaper:
+        paper.bottom > paper.top &&
+        paper.bottom <= container.getBoundingClientRect().bottom,
+      canvasInReader: canvas.ownerDocument === container.ownerDocument,
+    };
   }
 
   draw(page: ReaderPage): void {

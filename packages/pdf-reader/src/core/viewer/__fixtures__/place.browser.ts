@@ -1,12 +1,20 @@
-import type { PdfEngine, PdfReader } from "#/core/index.ts";
+import type {
+  LowerEdge,
+  PdfEngine,
+  PdfReader,
+  ReaderExtension,
+} from "#/core/index.ts";
 
-import { buildPdf, bytesSource } from "#test/pdf.ts";
+import { cell } from "#test/contributions.ts";
+import { testHost } from "#test/host.ts";
+import { buildPdf, bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
   addStyle,
   frame,
   installStyles,
   mountFixture,
   observeFor,
+  scrollHandled,
   testEngine,
   topEdge,
   within,
@@ -22,6 +30,7 @@ export interface PlaceReport {
   readonly jump: Landing;
   readonly narrowed: Landing;
   readonly widened: Landing;
+  readonly movedAfterPopupScroll: number;
 }
 
 /** Page 2 is wider than the pages beside it. */
@@ -33,6 +42,7 @@ const SHEETS = [
 ] as const;
 const PIXELS_PER_POINT = 4 / 3;
 const FIT_MARGIN = 40;
+const SCROLLED_BY_POPUP = 23;
 
 function mixedSource() {
   return bytesSource(
@@ -92,6 +102,36 @@ async function resized(
   return await landingOf(reader);
 }
 
+async function afterPopupScroll(engine: PdfEngine): Promise<number> {
+  const edge = cell<LowerEdge>({ covered: 57, keyboard: 0 });
+  const popup: ReaderExtension<null> = {
+    id: "popup",
+    attach: ({ reader }) => {
+      const observer = new ResizeObserver(() => {
+        if (edge.get().keyboard > 0) reader.scrollBy(SCROLLED_BY_POPUP);
+      });
+      observer.observe(reader.root);
+      return { [Symbol.dispose]: () => observer.disconnect() };
+    },
+  };
+  using mounted = mountFixture(engine, {
+    source: bytesSource("keyboard.pdf", pagesPdf(3)),
+    host: { ...testHost(), lowerEdge: edge },
+    extensions: [popup],
+  });
+  const { reader, element } = mounted;
+  const { container } = reader;
+  addStyle(element, "width: 375px; height: 615px;");
+  await within("ready", reader.whenReady());
+  await within("settled", reader.settled());
+  const before = container.scrollTop;
+  const handled = scrollHandled(container);
+  edge.set({ covered: 0, keyboard: 260 });
+  addStyle(element, "height: 355px;");
+  await within("the scroll of the popup", handled);
+  return container.scrollTop - before - SCROLLED_BY_POPUP;
+}
+
 export async function run(): Promise<PlaceReport> {
   installStyles();
   using engine = testEngine();
@@ -99,5 +139,6 @@ export async function run(): Promise<PlaceReport> {
     jump: await jump(engine),
     narrowed: await resized(engine, 960, 330),
     widened: await resized(engine, 330, 960),
+    movedAfterPopupScroll: await afterPopupScroll(engine),
   };
 }

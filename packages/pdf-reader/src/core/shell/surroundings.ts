@@ -1,5 +1,6 @@
 import type { LowerEdge, ReaderHost } from "#/core/host.ts";
 import type { Turn } from "#/core/shell/form.ts";
+import type { Sides } from "#/core/shell/free-area.ts";
 import type { InputKind } from "#/core/shell/input-kind.ts";
 import type { Shell } from "#/core/shell/shell.ts";
 import type { SurfaceKind } from "#/core/types.ts";
@@ -54,7 +55,7 @@ export class Surroundings implements Disposable {
     if (!Observer) return;
     const observer = new Observer(() => this.measure());
     observer.observe(root);
-    this.#readEdge(host.lowerEdge.get());
+    this.#readEdge();
     const stopEdge = host.lowerEdge.subscribe((edge) => {
       this.#readEdge(edge);
       this.measure();
@@ -97,7 +98,23 @@ export class Surroundings implements Disposable {
     this.#stop?.();
   }
 
-  #readEdge(edge: LowerEdge): void {
+  paperInView(): Sides {
+    this.#readEdge();
+    this.#keepClear();
+    const { scroller } = this.#options;
+    const { left, top, right, bottom } = scroller.getBoundingClientRect();
+    const coveredRoom = Number.parseFloat(
+      getComputedStyle(scroller).paddingBottom,
+    );
+    return {
+      left,
+      top,
+      right,
+      bottom: Math.max(top, bottom - coveredRoom),
+    };
+  }
+
+  #readEdge(edge = this.#options.host.lowerEdge.get()): void {
     this.#edge = edge;
     this.#options.root.toggleAttribute("data-zpr-keyboard", edge.keyboard > 0);
   }

@@ -1,9 +1,9 @@
-import type { LowerEdge, Observable } from "#/core/index.ts";
+import type { LowerEdge, Observable, PdfReader } from "#/core/index.ts";
 
 import { TOUCH_ECHO_MS } from "#/core/shell/input-kind.ts";
-import { paperInView } from "#/core/shell/paper-in-view.ts";
 import { cell } from "#test/contributions.ts";
 import { testHost } from "#test/host.ts";
+import { bytesSource, linesPdf } from "#test/pdf.ts";
 import {
   fixtureSource,
   frame,
@@ -13,6 +13,7 @@ import {
   observeFor,
   part,
   testEngine,
+  until,
   within,
 } from "#test/reader.ts";
 
@@ -29,6 +30,14 @@ export interface SurroundingsReport {
   readonly onItsSide: Seen;
   readonly withKeyboard: Seen;
   readonly searchClearsKeyboard: boolean;
+  readonly match: {
+    readonly top: number;
+    readonly bottom: number;
+    readonly paneTop: number;
+    readonly visibleBottom: number;
+  };
+  readonly paneJustEndsAboveKeyboard: Seen;
+  readonly withKeyboardButton: Seen;
   readonly embed: Seen;
   readonly input: {
     readonly finger: string | undefined;
@@ -64,7 +73,9 @@ export async function run(): Promise<SurroundingsReport> {
     readonly kind?: "embed";
   }) =>
     mountFixture(engine, {
-      source: fixtureSource("pdf-reader/chrome.pdf"),
+      source: options.phone
+        ? bytesSource("search.pdf", linesPdf([[{ text: "Needle", size: 12 }]]))
+        : fixtureSource("pdf-reader/chrome.pdf"),
       kind: options.kind ?? "view",
       host: {
         ...testHost(),
@@ -75,18 +86,20 @@ export async function run(): Promise<SurroundingsReport> {
         lowerEdge,
       },
     });
+  const seen = (reader: PdfReader): Seen => {
+    const paper = reader.paperInView();
+    return {
+      form: reader.root.dataset.zprForm,
+      coveredPx: reader.container.getBoundingClientRect().bottom - paper.bottom,
+    };
+  };
   const seenIn =
     ({ reader, element }: ReturnType<typeof mount>) =>
     async (css: string): Promise<Seen> => {
       element.style.cssText = `position: fixed; ${css}`;
       await frame();
       await frame();
-      return {
-        form: reader.root.dataset.zprForm,
-        coveredPx:
-          reader.container.getBoundingClientRect().bottom -
-          paperInView(reader.container).bottom,
-      };
+      return seen(reader);
     };
   const press = (
     target: HTMLElement,
@@ -147,6 +160,11 @@ export async function run(): Promise<SurroundingsReport> {
   const onItsSide = await onPhone("inset: auto 0 0; height: 300px;");
   edge.set({ covered: 280, keyboard: 280 });
   const withKeyboard = await onPhone("inset: 0 auto 0 0; width: 390px;");
+  phone.element.style.bottom = "280px";
+  const paneJustEndsAboveKeyboard = seen(phone.reader);
+  phone.element.style.setProperty("--zotlit-keyboard-button-height", "52px");
+  const withKeyboardButton = seen(phone.reader);
+  await onPhone("inset: 0 auto 0 0; width: 390px;");
   await within("phone ready", phone.reader.whenReady());
   phone.reader.root.style.setProperty("--zpr-spacing", "4.375px");
   part(phone.reader, "search").click();
@@ -156,6 +174,29 @@ export async function run(): Promise<SurroundingsReport> {
   const searchClearsKeyboard = controls.every(
     (name) => part(phone.reader, name).getBoundingClientRect().bottom <= keyboardTop,
   );
+  const reader = phone.reader;
+  phone.element.style.setProperty("--zotlit-keyboard-button-height", "52px");
+  reader.set({ zoom: 2, find: { query: "Needle" } });
+  await until(
+    "drawn match",
+    () => reader.container.querySelector(".textLayer .highlight") !== null,
+  );
+  await within("settled search", reader.settled());
+  phone.element.style.bottom = "280px";
+  reader.command("find-next");
+  await within("settled match", reader.settled());
+  const { top, bottom } = reader.container
+    .querySelector(".highlight.selected")!
+    .getBoundingClientRect();
+  const match = {
+    top,
+    bottom,
+    paneTop: reader.container.getBoundingClientRect().top,
+    visibleBottom: Math.min(
+      keyboardTop,
+      part(reader, "bar").getBoundingClientRect().top,
+    ),
+  };
   edge.set({ covered: 30, keyboard: 0 });
   return {
     wide,
@@ -165,6 +206,9 @@ export async function run(): Promise<SurroundingsReport> {
     onItsSide,
     withKeyboard,
     searchClearsKeyboard,
+    match,
+    paneJustEndsAboveKeyboard,
+    withKeyboardButton,
     embed: await seenIn(embed)("inset: 0;"),
     input: { finger, mouseAtOnce, mouseLater },
     rootSaysTouch: { desktop: hasTouch(desktop), phone: hasTouch(phone) },

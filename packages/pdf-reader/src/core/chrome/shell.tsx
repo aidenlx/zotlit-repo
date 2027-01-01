@@ -36,7 +36,7 @@ export function Shell(props: {
       data-bar={edge === "bar" ? "" : undefined}
       data-foot={page === "foot" ? "" : undefined}
       data-side-line={sideLine ? "" : undefined}
-      className="zpr:relative zpr:flex zpr:min-h-0 zpr:flex-1 zpr:[--zpr-covered-room:calc(var(--zpr-lower-room,0px)_+_var(--zpr-bar-room,0px))]"
+      className="zpr:relative zpr:flex zpr:min-h-0 zpr:flex-1"
     >
       <Sidebar />
       <div

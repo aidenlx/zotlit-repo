@@ -693,6 +693,13 @@ export interface ToolsContribution extends Contribution<readonly ReaderTool[]> {
   putDown(): void;
 }
 
+export interface PaperInView {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
 export interface PdfReader {
   readonly kind: SurfaceKind;
   readonly root: HTMLElement;
@@ -704,6 +711,19 @@ export interface PdfReader {
   pageAt(pageIndex: number): ReaderPage | null;
   renderedPages(): readonly ReaderPage[];
   navigate(target: NavigationTarget): Promise<NavigateOutcome>;
+  /**
+   * Scrolls the pages down by this number of pixels at once, or up when it is
+   * negative. When the pane gets a new size, the reader puts the place that it
+   * knows back: it knows the place of this scroll, and not yet the place of a
+   * direct scroll of `container` in the same frame.
+   */
+  scrollBy(pixels: number): void;
+  /**
+   * The box of `container` as it is now, in pixels of the window, without the
+   * part under the reader's own bar. In a view it also ends above a bar of
+   * Obsidian and the keyboard. An embed can be partly scrolled out of sight.
+   */
+  paperInView(): PaperInView;
   /**
    * Offers an outline for the document that is open now. The sidebar shows it
    * when the file has no outline of its own. A close or a reload of the

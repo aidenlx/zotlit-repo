@@ -9,6 +9,7 @@ import type {
   ToolsContribution,
 } from "#/core/extensions/contribution.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
+import type { Sides } from "#/core/shell/free-area.ts";
 import type { DisplayRow } from "#/core/state/display.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
 import type { PlaceLink } from "#/core/subpath/quoted.ts";
@@ -223,6 +224,8 @@ export interface PdfReader extends Disposable {
     target: NavigationTarget,
     by?: "link" | "history",
   ): Promise<NavigateOutcome>;
+  scrollBy(pixels: number): void;
+  paperInView(): Sides;
   offerOutline(outline: readonly OfferedOutlineItem[] | null): void;
   contribute(
     kind: "tools",

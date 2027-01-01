@@ -181,6 +181,18 @@
   pointer-events: none;
 }
 
+.zpr-root [data-zpr-part="content"] {
+  --zpr-bar-padding: var(--zpr-lower-room, 0px);
+  --zpr-covered-room: calc(var(--zpr-bar-padding) + var(--zpr-bar-room, 0px));
+}
+
+.zpr-root[data-zpr-form="phone"] [data-zpr-part="content"][data-bar] {
+  --zpr-bar-padding: max(
+    var(--zpr-lower-room, 0px),
+    var(--zotlit-keyboard-button-height, 0px)
+  );
+}
+
 .zpr-root [data-zpr-part="content"]:is([data-bar], [data-foot]) {
   --zpr-bar-room: calc(
     var(--zpr-row-room, 0px) + var(--zpr-foot-room, 0px) + 1px

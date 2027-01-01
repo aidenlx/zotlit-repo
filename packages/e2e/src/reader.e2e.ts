@@ -3373,7 +3373,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       await removeReaderProbe(vaultPath);
     });
 
-    it("the contract probe gets its layer in a Reader tab that was open before it, and draws its layer in the Reader's view through a zoom", async () => {
+    it("the contract probe gets its layer in a Reader tab that was open before it, draws its layer in the Reader's view through a zoom, and scrolls its pages", async () => {
       await installReaderProbe(vaultPath);
       await writeProbeData(vaultPath, {});
       const opened = await obRun(
@@ -3434,8 +3434,13 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           await repainted;
           await reader.settled();
           const zoomed = layerOf(reader);
+          const placeBefore = JSON.stringify(reader.position());
+          const scrolled = probe.scrollPages(40);
+          const placeAfter = JSON.stringify(reader.position());
           return {
             openBefore,
+            scrolled,
+            placeFollowed: placeAfter !== placeBefore,
             viewType: view.getViewType(),
             sameApi:
               probe.connection?.state === "connected" &&
@@ -3456,6 +3461,8 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           band: true,
           attached: { kind: "view", subpath: null, restored: true },
         },
+        scrolled: { moved: 40, canvasInReader: true, seesPaper: true },
+        placeFollowed: true,
         viewType: "zotlit-pdf",
         sameApi: true,
         attached: { kind: "view", subpath: "#page=2", restored: false },
