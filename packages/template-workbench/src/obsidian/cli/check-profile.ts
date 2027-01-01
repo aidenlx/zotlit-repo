@@ -6,6 +6,7 @@ import { parseYaml, stringifyYaml } from "obsidian";
 
 import type { NoteTemplateContext } from "@zotlit/db";
 import { prepareManagedFrontmatter } from "@zotlit/notes/core/note-feature/frontmatter.ts";
+import type { RenderWarning } from "@zotlit/notes/core/template/render-diagnostic.ts";
 import { applyComposedFrontmatter } from "@zotlit/notes/obsidian/note-feature/compose.ts";
 import type { ResolvedProfile } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import type { TemplateOperations } from "@zotlit/notes/obsidian/template/service.ts";
@@ -37,6 +38,9 @@ export interface ProfileCheck {
   status: "passed" | "failed" | "not-checked";
   behavior?: "static-body" | "managed-region";
   output?: unknown;
+  warnings?: (RenderWarning & {
+    annotation?: { key: string; revision?: string };
+  })[];
   diagnostics: (RenderDiagnostic & {
     hint: string;
     key?: string;
@@ -76,33 +80,34 @@ export function checkDiagnostic(error: unknown, caller: RenderCallerSource) {
   };
 }
 
+export function checkSucceeded({ status, warnings = [] }: ProfileCheck) {
+  return (
+    status === "passed" || (status === "not-checked" && warnings.length > 0)
+  );
+}
+
 export function withFileDiagnostics(
   check: ProfileCheck,
   files: PreviewFiles | undefined,
-  place: Pick<ProfileCheck["diagnostics"][number], "part" | "annotation"> = {
-    part: "render",
-  },
+  annotation?: { key: string; revision?: string },
 ): ProfileCheck {
-  const diagnostics = previewFileDiagnostics(files);
-  if (diagnostics.length === 0) return check;
-  const failed =
-    check.status === "failed" ||
-    diagnostics.some(({ code }) => code === "zotero-files-refused");
-  return {
-    ...check,
-    status: failed ? "failed" : "not-checked",
-    diagnostics: [
-      ...check.diagnostics,
-      ...diagnostics.map((diagnostic) => ({
-        ...diagnostic,
-        hint:
-          diagnostic.code === "zotero-files-refused"
-            ? "Do what the message says for each file, then run template-check again. ZotLit does not write this text until then."
-            : "Only a real write can confirm that ZotLit can draw and save the images.",
-        ...place,
-      })),
-    ],
-  };
+  const { diagnostics, warnings } = previewFileDiagnostics(
+    files,
+    annotation ? "annotation" : "render",
+  );
+  if (warnings.length > 0) {
+    check.warnings = warnings.map((warning) => ({ ...warning, annotation }));
+    if (check.status === "passed") check.status = "not-checked";
+  }
+  for (const diagnostic of diagnostics) {
+    check.status = "failed";
+    check.diagnostics.push({
+      ...diagnostic,
+      annotation,
+      hint: "Do what the message says for each file, then run template-check again. ZotLit does not write this text until then.",
+    });
+  }
+  return check;
 }
 
 export function checkComposedProfile(
@@ -205,17 +210,16 @@ export function checkComposedProfile(
         check: withFileDiagnostics(
           { status: "passed", output, diagnostics: [] },
           annotation.files,
-          {
-            part: "annotation",
-            annotation: { key: annotation.key, revision: annotation.revision },
-          },
+          { key: annotation.key, revision: annotation.revision },
         ),
       });
     } catch (error) {
       pushFailure(annotation, error);
     }
   }
+  const warnings = annotations.flatMap(({ check }) => check.warnings ?? []);
   checks.annotations = {
+    ...(warnings.length > 0 ? { warnings } : {}),
     status: annotations.some(({ check }) => check.status === "failed")
       ? "failed"
       : annotations.some(({ check }) => check.status === "not-checked")

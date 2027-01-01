@@ -316,7 +316,6 @@ function diagnosticObject(diagnostic: RenderDiagnostic): string {
     case "property-error":
     case "property-append-conflict":
       return m.workbench_problems_object_property({ key: String(params.key) });
-    case "excerpt-images-unchecked":
     case "zotero-files-refused":
       if (params.name !== undefined)
         return m.workbench_problems_object_partial({
@@ -360,7 +359,6 @@ function diagnosticSuggestion(
 ): string | undefined {
   switch (diagnostic.code) {
     case "javascript-templates-off":
-    case "excerpt-images-unchecked":
     case "zotero-files-refused":
       return undefined;
     case "liquid-syntax-error":

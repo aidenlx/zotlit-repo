@@ -9,7 +9,7 @@ A note has the same text on each device for the same library and settings. When 
 
 Run state: the default `configured` Vault Case with the `all` Scope Case, with ZotLit Resource Pack and ZotLit Reader on. Zotero is closed.
 
-The note of the Default profile prints a Query Block and no image, so it shows none of these cases. Use the two sample Profiles:
+The note of the Default profile prints a Query Block and no image. Its annotation template can still print images. Use the two sample Profiles:
 
 1. Run **ZotLit: Import profile…** and select **Choose file…**. Import `profile-examples/profile-zotero-images.md`, then `profile-examples/profile-zotero-file-links.md`.
 2. In **Settings → ZotLit → Attachments**, check that **Zotero images in notes** is **Copy into the vault** and **Attachment folder** is empty.
@@ -91,9 +91,12 @@ Use **Copy into the vault**. Begin each case at the start state. Open the note o
 | --- | --- |
 | Set **Attachment folder** to `attachments/rougier-2014.pdf/images`. | Workbench names pages 1 and 2 and says ZotLit cannot save the images. The CLI reports `zotero-files-refused` and `failed` for the body. Update the note and check that the notice names the same pages and reason. |
 | Set **Attachment folder** to `locked/images`. Create `locked` in the vault and remove your write permission for that folder. | Both previews and the update give the same refusal as above. Restore write permission. |
-| Set **Attachment folder** to `new/images`, where `new` does not exist. | Both previews keep the links and say the preview did not try to draw or save the images on pages 1 and 2. The CLI returns `"ok": false` with `excerpt-images-unchecked` and `not-checked` for the body and annotations. Update the note. It shows three images. Repeat both previews. The warning is gone and the CLI returns `"ok": true`. |
-| Keep a copy of the paper's PDF, replace it with `attachments/excerpt-acceptance/corrupt.pdf` and clear the excerpt image cache. | Both previews report the same unchecked images. The update says ZotLit could not draw the images on pages 1 and 2. Restore the PDF. |
-| After a successful update, return to the start state without clearing the cache. Turn off ZotLit Reader. | For images in the cache, both previews say they did not try to draw or save the images. The update copies the cached images. Turn ZotLit Reader back on. |
+| Set **Attachment folder** to `new/images`, where `new` does not exist. | Workbench keeps the links and warns that the preview did not try to draw or save the images on pages 1 and 2. The CLI returns `"ok": true` and `operation.outcome` is `previewed`. Both `checks.body` and `checks.annotations` have status `not-checked` and list the pages in `warnings` with code `excerpt-images-unchecked`. Update the note. It shows three images. Repeat both previews. The warnings are gone and both components pass. |
+| Keep a copy of the paper's PDF, replace it with `attachments/excerpt-acceptance/corrupt.pdf` and clear the excerpt image cache. | Workbench and the CLI give the same warnings as for `new/images`. The CLI returns `"ok": true` and `previewed`. The update says ZotLit could not draw the images on pages 1 and 2. Restore the PDF. |
+| After a successful update, return to the start state without clearing the cache. Turn off ZotLit Reader. | Both previews give the same warnings as for `new/images`. The CLI returns `"ok": true` and `previewed`. The update copies the cached images. Turn ZotLit Reader back on. |
+| At the start state with a writable attachment folder, add `profile=default` to the CLI command. | The CLI returns `"ok": true` and `previewed`. The body passes. Only `checks.annotations` is `not-checked`. Its `warnings` list names the image on page 2 and both ink annotations on page 1. |
+| With the same start state, add `draft=<vault>/profile-examples/profile-zotero-image-property.md` to the original CLI command. Replace `<vault>` with the absolute path of the vault. | The CLI returns `"ok": true` and `previewed`. Only `checks.body` is `not-checked`. Its `warnings` list names page 1 for the image in the property `cover`. |
+| With the same start state, replace `mode=update key=RUGIER24` with `document=partial:zotero-image root=annotation key=FDRFQ7C2 draft=<vault>/profile-examples/partial-zotero-image.md`. | The CLI returns `"ok": true`. The status of `checks.partial` is `not-checked` and its `warnings` list names page 2. |
 
 ## Many notes at once, drag and preview
 

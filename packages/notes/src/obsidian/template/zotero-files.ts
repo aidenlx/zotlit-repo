@@ -1,3 +1,8 @@
+import type {
+  RenderDiagnostic,
+  RenderWarning,
+} from "#core/template/render-diagnostic.ts";
+
 import type { PreparedExcerpts } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { attachmentToTemplateData, formatAnnotationSubpath } from "@zotlit/db";
 import type {
@@ -33,24 +38,27 @@ export type PreviewFiles = Pick<
 > &
   Pick<PreparedExcerpts, "plannedImages">;
 
-export function previewFileDiagnostics(files: PreviewFiles | undefined) {
-  const diagnostics: {
-    code: "zotero-files-refused" | "excerpt-images-unchecked";
-    message: string;
-  }[] = [];
+export function previewFileDiagnostics(
+  files: PreviewFiles | undefined,
+  part: RenderWarning["part"] = "render",
+) {
+  const diagnostics: RenderDiagnostic[] = [];
+  const warnings: RenderWarning[] = [];
   const refused = files?.refused();
   if (refused)
     diagnostics.push({
       code: "zotero-files-refused",
       message: refused.message,
+      part,
     });
   const images = files?.plannedImages() ?? [];
   if (images.length > 0)
-    diagnostics.push({
+    warnings.push({
       code: "excerpt-images-unchecked",
       message: uncheckedImagesMessage(images),
+      part,
     });
-  return diagnostics;
+  return { diagnostics, warnings };
 }
 
 export function printedZoteroFiles(

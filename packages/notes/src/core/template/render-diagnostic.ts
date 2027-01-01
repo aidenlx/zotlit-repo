@@ -8,7 +8,6 @@ import type { EngineEvidence, RenderReport } from "./render-report.ts";
 export type RenderDiagnosticCode =
   | "citation-data-mismatch"
   | "citation-style-error"
-  | "excerpt-images-unchecked"
   | "javascript-templates-off"
   | "liquid-syntax-error"
   | "missing-partial"
@@ -41,6 +40,12 @@ export type SliceSite =
 export interface RenderCaller {
   readonly document?: string;
   readonly template?: string;
+}
+
+export interface RenderWarning {
+  readonly code: "excerpt-images-unchecked";
+  readonly part: "render" | "annotation";
+  readonly message: string;
 }
 
 export interface RenderDiagnostic {

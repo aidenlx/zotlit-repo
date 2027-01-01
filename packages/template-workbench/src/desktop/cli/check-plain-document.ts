@@ -38,6 +38,7 @@ import { TemplateDataRead } from "./template-data.ts";
 import { isCitationExampleId } from "#core/render/index.ts";
 import {
   checkDiagnostic,
+  checkSucceeded,
   withFileDiagnostics,
 } from "#obsidian/cli/check-profile.ts";
 
@@ -327,7 +328,7 @@ export const checkPlainDocument = Effect.fn(
       context: documentContext,
       result: {
         checks,
-        ok: Object.values(checks).every((check) => check.status === "passed"),
+        ok: Object.values(checks).every(checkSucceeded),
         rendering: "checked",
       },
     };

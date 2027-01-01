@@ -259,10 +259,12 @@ const renderPreviewPartial = Effect.fn("NotePreview.renderPreviewPartial")(
         data.data,
         { name: selection.name },
       );
+      const { diagnostics, warnings } = previewFileDiagnostics(data.files);
       return {
         ...previewResult(emptyRender(identity)),
         partial,
-        diagnostics: fileDiagnostics(data, "render").map((diagnostic) => ({
+        warnings,
+        diagnostics: diagnostics.map((diagnostic) => ({
           ...diagnostic,
           params: { name: selection.name },
         })),
@@ -608,8 +610,8 @@ const renderPreviewProfileEffect = Effect.fn(
     const updated = updating
       ? previewUpdatedBody(initialBody, document, context)
       : null;
-    const shownFileDiagnostics =
-      "files" in note ? fileDiagnostics(note, "render") : [];
+    const { diagnostics: shownFileDiagnostics, warnings } =
+      previewFileDiagnostics("files" in note ? note.files : undefined);
     const { body, managed } = updated ?? {
       body: initialBody,
       managed: document.renderForUpdate(buildContext()),
@@ -642,8 +644,11 @@ const renderPreviewProfileEffect = Effect.fn(
                 ),
               );
         annotation = document.renderAnnotation(root);
-        if (live?.kind === "data")
-          diagnostics.push(...fileDiagnostics(live, "annotation"));
+        if (live?.kind === "data") {
+          const files = previewFileDiagnostics(live.files, "annotation");
+          diagnostics.push(...files.diagnostics);
+          warnings.push(...files.warnings);
+        }
         annotationCitation =
           "citation" in root && typeof root.citation === "string"
             ? root.citation
@@ -728,6 +733,7 @@ const renderPreviewProfileEffect = Effect.fn(
       citation: null,
       partial: null,
       diagnostics,
+      warnings,
     };
   }).pipe(
     Effect.catchCause((cause) =>
@@ -753,16 +759,6 @@ const renderPreviewProfileEffect = Effect.fn(
     ),
   );
 });
-
-function fileDiagnostics(
-  loaded: Pick<Extract<TemplateDataLoadResult, { kind: "data" }>, "files">,
-  part: RenderDiagnostic["part"],
-): RenderDiagnostic[] {
-  return previewFileDiagnostics(loaded.files).map((diagnostic) => ({
-    ...diagnostic,
-    part,
-  }));
-}
 
 interface FaultCaller extends RenderCallerSource {
   readonly annotationStart?: number;
