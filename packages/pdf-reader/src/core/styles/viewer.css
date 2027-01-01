@@ -136,7 +136,7 @@
   isolation: isolate;
 }
 
-.zpr-root .annotationLayer .popup,
+.zpr-root .annotationLayer .popupAnnotation,
 .zpr-root .annotationLayer .popupTriggerArea::after {
   display: none;
 }
@@ -168,7 +168,7 @@
 }
 
 .zpr-root
-  .annotationLayer:has(:focus-visible)
+  .annotationLayer:has(:is(a, section):focus-visible)
   > [data-zpr-part="annotation-ring"] {
   outline: 2px solid var(--zpr-accent);
 }

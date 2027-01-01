@@ -72,7 +72,8 @@ async function paintedSides(
     context
       .getImageData(Math.floor(x * scale), Math.floor(y * scale), 1, 1)
       .data.join() === accent;
-  const near = (edge: number) => [-2, -1.5, -1, -0.5, 0.5, 1, 1.5].map((by) => edge + by);
+  const near = (edge: number) =>
+    [-2, -1.5, -1, -0.5, 0.5, 1, 1.5].map((by) => edge + by);
   const x = box.left + box.width / 2;
   const y = box.top + box.height / 2;
   const painted = {
