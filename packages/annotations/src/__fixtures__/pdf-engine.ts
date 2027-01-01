@@ -79,5 +79,8 @@ export function switchableReader(api: ReaderApi) {
     turnOn: () => {
       for (const connect of handlers) connect.onAccept(api);
     },
+    turnOff: () => {
+      for (const connect of handlers) connect.onAbsent();
+    },
   };
 }
