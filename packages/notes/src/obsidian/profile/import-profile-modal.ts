@@ -137,13 +137,13 @@ export class ImportProfileModal extends Modal {
       });
     this.#match(this.contentEl);
     this.#partials(this.contentEl);
-    const error = note(this.contentEl, { status: true });
+    const status = note(this.contentEl, { status: true });
     const footer = dialogFooter(this);
     const button = footerButton(footer, m.profile_import_replace(), () =>
       this.#save(),
     ).setDestructive();
     footerButton(footer, m.profile_import_cancel(), () => this.close());
-    this.#refresh = () => this.#showStatus(button, error);
+    this.#refresh = () => this.#showStatus(button, status);
   }
   #fresh(initial: PreparedProfileImport): void {
     frameDialog(this, { wide: true });
@@ -224,7 +224,7 @@ export class ImportProfileModal extends Modal {
       text: m.profile_import_none_changed(),
     });
     this.#partials(controls);
-    const error = note(controls, { status: true });
+    const status = note(controls, { status: true });
     const panel = previewPanel(preview, {
       path: m.settings_profile_preview_path(),
       properties: m.settings_profile_preview_properties(),
@@ -242,17 +242,15 @@ export class ImportProfileModal extends Modal {
         return;
       }
       panel.set(state.kind === "ready" ? state.preview : undefined);
-      this.#showStatus(button, error);
+      this.#showStatus(button, status);
     };
     void this.#session.check();
   }
 
-  #showStatus(
-    button: ButtonComponent,
-    error: { set(text: string, tone?: "muted" | "error"): void },
-  ): void {
+  #showStatus(button: ButtonComponent, target: ReturnType<typeof note>): void {
+    const { status } = this.#session;
     button.setDisabled(!this.#session.canImport);
-    error.set(this.#session.problem, "error");
+    target.set(status?.message ?? "", status?.tone);
   }
 
   #match(container: HTMLElement): void {

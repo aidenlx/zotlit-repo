@@ -26,6 +26,11 @@ export function missingImportStyle(
 type FreshImport = Extract<PreparedProfileImport, { kind: "fresh" }>;
 type ReplaceImport = Extract<PreparedProfileImport, { kind: "replace" }>;
 
+interface ImportStatus {
+  readonly tone: "muted" | "error";
+  readonly message: string;
+}
+
 export interface ProfileImportPorts {
   prepareImport(
     source: string,
@@ -55,7 +60,7 @@ export class ProfileImportSession {
   readonly #options: ProfileImportOptions = { includeMatch: true };
   readonly #replacePartials = new Set<string>();
   #state: ProfileImportState;
-  #problem = "";
+  #status: ImportStatus | undefined;
   #isSaving = false;
   #isClosed = false;
   #revision = 0;
@@ -93,8 +98,8 @@ export class ProfileImportSession {
     return this.#state;
   }
 
-  get problem(): string {
-    return this.#problem;
+  get status(): ImportStatus | undefined {
+    return this.#status;
   }
 
   get includesMatch(): boolean {
@@ -161,7 +166,9 @@ export class ProfileImportSession {
         plan.previewSource({ replacePartials: [...this.#replacePartials] }),
       );
       if (isStale()) return;
-      this.#problem = preview.refused?.message ?? "";
+      this.#status = preview.refused
+        ? { tone: "error", message: preview.refused.message }
+        : undefined;
       this.#set({ kind: "ready", plan, preview });
     } catch (cause) {
       Effect.runSyncWith(logServices)(
@@ -171,9 +178,12 @@ export class ProfileImportSession {
         ),
       );
       if (isStale()) return;
-      this.#problem = Error.isError(cause)
-        ? cause.message
-        : m.profile_import_invalid();
+      this.#status = {
+        tone: "error",
+        message: Error.isError(cause)
+          ? cause.message
+          : m.profile_import_invalid(),
+      };
       this.#set({ kind: "refused" });
     }
   }
@@ -197,9 +207,12 @@ export class ProfileImportSession {
           withLogCategory("setting-tab", "profile-import"),
         ),
       );
-      this.#problem = Error.isError(cause)
-        ? cause.message
-        : m.notice_profile_action_failed();
+      this.#status = {
+        tone: "error",
+        message: Error.isError(cause)
+          ? cause.message
+          : m.notice_profile_action_failed(),
+      };
       this.#isSaving = false;
       this.#onChange();
       return undefined;

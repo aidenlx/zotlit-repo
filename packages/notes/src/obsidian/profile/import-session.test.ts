@@ -162,19 +162,23 @@ it("keeps the answer of the last edit when an earlier check ends after it", asyn
   });
 });
 
+const missingFile = ZoteroFilesRefused.make({
+  refusals: [
+    {
+      subject: { kind: "file", key: "IMAGE123", name: "Figure.png" },
+      problem: { reason: "missing" },
+    },
+  ],
+});
+
 it("warns about a missing file in the preview and still imports the Profile", async () => {
   const { session, previewNote } = fixture();
-  const refused = ZoteroFilesRefused.make({
-    refusals: [
-      {
-        subject: { kind: "file", key: "IMAGE123", name: "Figure.png" },
-        problem: { reason: "missing" },
-      },
-    ],
-  });
-  previewNote.mockResolvedValueOnce(draft({ refused }));
+  previewNote.mockResolvedValueOnce(draft({ refused: missingFile }));
   await session.check();
-  expect(session.problem).toBe(refused.message);
+  expect(session.status).toEqual({
+    tone: "muted",
+    message: missingFile.message,
+  });
   expect(session.canImport).toBe(true);
   await expect(session.save()).resolves.toMatchObject({ id });
 });
@@ -184,7 +188,10 @@ it("refuses the import that has no preview, and names the problem", async () => 
   previewNote.mockRejectedValueOnce(new Error("The Profile cannot render"));
   await session.check();
   expect(session.state).toEqual({ kind: "refused" });
-  expect(session.problem).toBe("The Profile cannot render");
+  expect(session.status).toEqual({
+    tone: "error",
+    message: "The Profile cannot render",
+  });
   await expect(session.save()).resolves.toBeUndefined();
   expect(save).not.toHaveBeenCalled();
 });
@@ -201,7 +208,11 @@ it("saves one time, and again after a failed write", async () => {
 
   failed.reject(new Error("The disk is full"));
   await expect(first).resolves.toBeUndefined();
-  expect(session.problem).toBe("The disk is full");
+  expect(session.state.kind).toBe("ready");
+  expect(session.status).toEqual({
+    tone: "error",
+    message: "The disk is full",
+  });
   await expect(session.save()).resolves.toMatchObject({ id });
 });
 
@@ -299,6 +310,21 @@ it("retains unchecked consent when a fresh ID becomes Replace", async () => {
   );
 });
 
+it("clears the preview warning when the import switches to Replace", async () => {
+  await using f = await realImportFixture({
+    held: false,
+    previewNote: async () => draft({ refused: missingFile }),
+  });
+  expect(f.session.status?.message).toBe(missingFile.message);
+  f.vault.createFile(importedPath, incoming.replace("2.0.0", "1.0.0"));
+  await f.session.includeMatch(false);
+  expect(f.session.state.kind).toBe("replace");
+  expect(f.session.status).toBeUndefined();
+  const saving = f.session.save();
+  expect(f.session.status).toBeUndefined();
+  await expect(saving).resolves.toMatchObject({ id });
+});
+
 it("leaves the local Profile untouched when the reader cancels Replace", async () => {
   await using f = await realImportFixture({ held: false });
   f.vault.createFile(importedPath, incoming.replace("2.0.0", "1.0.0"));
@@ -330,7 +356,8 @@ it("refuses to replace a Profile that changed after the reader saw it, also afte
   f.vault.modifyFile(importedPath, changed);
   await f.session.includeMatch(false);
   await expect(f.session.save()).resolves.toBeUndefined();
-  expect(f.session.problem).not.toBe("");
+  expect(f.session.status?.tone).toBe("error");
+  expect(f.session.status?.message).toBeTruthy();
   expect(f.vault.contents.get(importedPath)).toBe(changed);
 });
 
@@ -370,7 +397,7 @@ it("previews and imports a partial left in the Profile beside an identical one",
     previewNote: async (_profile, preview) => draft({ body: preview }),
   });
   const { state } = f.session;
-  if (state.kind !== "ready") throw new Error(f.session.problem);
+  if (state.kind !== "ready") throw new Error(f.session.status?.message);
   expect(
     f.bridge
       .runSync(
