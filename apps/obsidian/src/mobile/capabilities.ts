@@ -1,3 +1,4 @@
+import "virtual:webp-encoder-worker";
 import { Effect, FileSystem, Layer } from "effect";
 import { HttpClient } from "effect/http";
 import citationEngineWorker from "virtual:citation-engine-worker";

@@ -14,13 +14,14 @@ import {
   pdfOutlineEntries,
 } from "./pdf-outline.ts";
 import { searchTokenizerEntries } from "./search-tokenizer.ts";
+import { webpEntry } from "./webp.ts";
 
-/** Mobile reads these at start, and iOS reads the whole file up to the end of a range, so they come first. A desktop read takes only its range. */
 const MOBILE_FIRST = [
   "zotlit-language-zh-cn",
   "citation-parse-worker",
   "zotero-reads-web-worker",
   "attachment-store-worker",
+  "webp-encoder-worker",
 ];
 
 const LICENCES = resolve(import.meta.dirname, "../../../licences");
@@ -57,6 +58,7 @@ export async function resourcePackContents(
   const addon = await nativeAddonEntries(pins, tree);
   const built = [tokenizer, addon].filter(({ sources }) => sources.length > 0);
   const citeproc = await citeprocEntry(pins, options.citeproc);
+  const webp = await webpEntry(pins);
   const outline = await pdfOutlineEntries(pins, options.pdfOutline);
   return {
     notice: [
@@ -69,11 +71,13 @@ export async function resourcePackContents(
         : []),
       await rustNotice(tokenizer.sources),
       citeproc.notice,
+      webp.notice,
     ].join("\n\n"),
     entries: [
       ...MOBILE_FIRST.flatMap((first) =>
         options.zotlit.filter(({ name }) => name === first),
       ),
+      webp.source,
       ...built.flatMap(({ sources }) => sources),
       citeproc.source,
       ...outline,
