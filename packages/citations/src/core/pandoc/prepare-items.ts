@@ -17,6 +17,10 @@ export function prepareItems(
     const prepared = { ...item };
     for (const [field, value] of Object.entries(item)) {
       if (field === "id" || typeof value !== "string") continue;
+      if (field === "language") {
+        if (/^(?:english|eng)$/i.test(value.trim())) prepared[field] = "en";
+        continue;
+      }
       const text = value.replaceAll(/&(?!lt;|gt;)#?\w+;/g, (entity) =>
         decodeHTMLStrict(entity),
       );
@@ -24,8 +28,6 @@ export function prepareItems(
         prepared[field] = text.replaceAll(/[:?!] \p{Ll}/gu, (part) =>
           part.toUpperCase(),
         );
-      } else if (field === "language" && /^en/i.test(text)) {
-        prepared[field] = "en";
       } else {
         prepared[field] = text;
       }

@@ -231,10 +231,17 @@ describe("exportCitedDocument", () => {
     },
     {
       fault: "English and eng suppressing title case",
-      input: { language: "English" },
-      second: { ...ADAMS, language: "eng" },
+      input: { language: "  eNgLiSh " },
+      second: { ...ADAMS, language: " ENG " },
       expectedSecond: { ...ADAMS, language: "en" },
       expected: { language: "en" },
+    },
+    {
+      fault: "losing the en-GB region when normalizing English",
+      input: { language: "en-GB" },
+      expected: { language: "en-GB" },
+      second: { ...ADAMS, language: "English" },
+      expectedSecond: { ...ADAMS, language: "en" },
     },
   ])(
     "prevents $fault",
