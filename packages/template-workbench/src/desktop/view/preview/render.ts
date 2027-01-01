@@ -472,9 +472,11 @@ const renderPreviewProfileEffect = Effect.fn(
   > {
     const indexedKey = request.snapshot.item.indexedKey;
     const sample = request.snapshot.provenance.kind === "sample";
+    const noteIndex = yield* NoteIndex;
+    if (!sample) yield* noteIndex.whenIndexed;
     const existing = sample
       ? null
-      : ((yield* (yield* NoteIndex).getNotesByItemKey(indexedKey))[0] ?? null);
+      : ((yield* noteIndex.getNotesByItemKey(indexedKey))[0] ?? null);
     sourcePath = existing?.path ?? "";
     const document = deps.templates.prepareLiteratureNoteTemplateSource(
       request.source,
