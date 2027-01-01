@@ -1,14 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync, openSync, rmSync } from "node:fs";
-import {
-  mkdir,
-  readdir,
-  readFile,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { readdir, readFile, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -23,6 +16,7 @@ import {
   recordEmulator,
   removeEmulator,
 } from "@zotlit/config/memory-host";
+import { pinnedFile } from "@zotlit/config/pinned-file";
 import { regex } from "@zotlit/config/regex";
 
 const execFileAsync = promisify(execFile);
@@ -85,7 +79,6 @@ export const androidEnv = {
 const avdHome = process.env.ANDROID_AVD_HOME ?? join(homedir(), ".android/avd");
 const AVD_UNUSED_MS = 14 * 24 * 60 * 60 * 1000;
 const root = resolve(import.meta.dirname, "../../..");
-const apkCache = join(root, ".scratch/android-e2e");
 /** The device slot reads the pin as text, as packages/scripts cannot import @zotlit/e2e. */
 const OBSIDIAN_PIN = join(root, "packages/e2e/src/obsidian-version.ts");
 
@@ -110,23 +103,10 @@ export async function pinnedObsidianApk(): Promise<ObsidianApk> {
 
 export async function obsidianApk(
   { version, sha256 }: ObsidianApk,
-  cache = apkCache,
+  cache?: string,
 ) {
-  const path = join(cache, `Obsidian-${version}.apk`);
-  if (!existsSync(path)) {
-    const answer = await fetch(
-      `https://github.com/obsidianmd/obsidian-releases/releases/download/v${version}/Obsidian-${version}.apk`,
-    );
-    if (!answer.ok)
-      throw new Error(`The APK download failed: ${answer.status}`);
-    await mkdir(cache, { recursive: true });
-    await writeFile(path, new Uint8Array(await answer.arrayBuffer()));
-  }
-  const digest = createHash("sha256")
-    .update(await readFile(path))
-    .digest("hex");
-  if (digest !== sha256)
-    throw new Error(`${path} has sha256 ${digest}, not ${sha256}`);
+  const url = `https://github.com/obsidianmd/obsidian-releases/releases/download/v${version}/Obsidian-${version}.apk`;
+  const path = await pinnedFile({ url, sha256 }, { cache, retryDelaysMs: [0] });
   return { path, sha256 };
 }
 
