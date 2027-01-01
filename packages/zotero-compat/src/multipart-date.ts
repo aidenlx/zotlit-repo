@@ -221,10 +221,16 @@ function hasEraNotation(value: string): boolean {
   );
 }
 
-interface EdtfDate {
+export interface EdtfDate {
   year: number;
   month?: number;
   day?: number;
+}
+
+interface ParsedEdtf {
+  begin: EdtfDate;
+  end?: EdtfDate;
+  circa?: true;
 }
 
 function parseEdtfDate(value: string): EdtfDate | false {
@@ -244,7 +250,7 @@ function parseEdtfDate(value: string): EdtfDate | false {
   return date;
 }
 
-function parseEdtfBegin(input: string): EdtfDate | false {
+export function parseEdtf(input: string): ParsedEdtf | false {
   let value = normalizeDashes(input.trim());
   const circa = CIRCA_PREFIX_RE.test(value);
   if (circa) value = value.replace(CIRCA_PREFIX_RE, "");
@@ -264,12 +270,13 @@ function parseEdtfBegin(input: string): EdtfDate | false {
     }
     if (end > begin) value = `${range[1]}/${String(end).padStart(4, "0")}`;
   }
-  if (circa && !/[~?%]$/.test(value)) value += "~";
   if (!EDTF_SHAPE_RE.test(value)) return false;
 
   const [beginText = "", endText] = value.split("/");
   const begin = parseEdtfDate(beginText);
   if (begin === false) return false;
+  const result: ParsedEdtf = { begin };
+  if (circa || /[~?%]/.test(value)) result.circa = true;
   if (endText !== undefined) {
     const end = parseEdtfDate(endText);
     if (end === false) return false;
@@ -278,8 +285,9 @@ function parseEdtfBegin(input: string): EdtfDate | false {
       (date.month !== undefined ? (date.month + 1) * 100 : 0) +
       (date.day ?? 0);
     if (comparable(end) <= comparable(begin)) return false;
+    result.end = end;
   }
-  return begin;
+  return result;
 }
 
 export interface MultipartContext {
@@ -293,8 +301,8 @@ export function strToMultipart(
 ): string {
   if (!value) return "";
   let parts: DateParts;
-  const edtf = parseEdtfBegin(value);
-  if (edtf !== false) parts = edtf;
+  const edtf = parseEdtf(value);
+  if (edtf !== false) parts = edtf.begin;
   else if (
     hasEraNotation(normalizeDashes(value.trim()).replace(CIRCA_PREFIX_RE, ""))
   )

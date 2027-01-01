@@ -1,6 +1,8 @@
 import type { ZoteroUserIdentity } from "#queries/account.ts";
 import type { Creator, Item } from "#queries/items.ts";
 
+import type { EdtfDate } from "@zotlit/zotero-compat";
+import { parseEdtf } from "@zotlit/zotero-compat";
 import { FIELD_ALIASES } from "@zotlit/zotero-types";
 import {
   CREATOR_TYPE_TO_CSL_NAME,
@@ -19,9 +21,12 @@ import { itemUri } from "./zt-uri.ts";
 
 export type CslName = CslPersonName | { literal: string };
 
+type CslDateParts = [number] | [number, number] | [number, number, number];
+
 export type CslDate =
   | {
-      "date-parts": [[number] | [number, number] | [number, number, number]];
+      "date-parts": [CslDateParts] | [CslDateParts, CslDateParts];
+      circa?: true;
       season?: string;
     }
   | { literal: string };
@@ -148,11 +153,9 @@ function dateVariables(
   const variables: Record<string, CslDate> = {};
   for (const [variable, field] of Object.entries(CSL_DATE_FIELD_MAP)) {
     const raw = fields.get(field);
-    const date =
-      field === "originalDate"
-        ? parseOriginalDate(raw)
-        : parseDateField(variable === "accessed" ? localAccessDate(raw) : raw);
-    if (date) variables[variable] = toCslDate(date);
+    if (!raw) continue;
+    const date = toCslDate(raw, field);
+    if (date) variables[variable] = date;
   }
   return variables;
 }
@@ -182,33 +185,38 @@ function accessDateInstant(raw: string): Temporal.Instant | null {
   }
 }
 
-function toCslDate(date: ItemDate): CslDate {
-  if (date.kind === "text") {
-    return date.year === null
-      ? { literal: date.text }
-      : yearDateWithSeason(date);
+function cslDateParts({ year, month, day }: EdtfDate): CslDateParts {
+  if (month === undefined) return [year];
+  return day === undefined ? [year, month + 1] : [year, month + 1, day];
+}
+
+function toCslDate(raw: string, field: string): CslDate | null {
+  const text = isMultipartDate(raw) ? raw.slice(11) : raw;
+  const edtf = field !== "accessDate" && parseEdtf(text);
+  if (edtf !== false) {
+    const begin = cslDateParts(edtf.begin);
+    return {
+      "date-parts": edtf.end ? [begin, cslDateParts(edtf.end)] : [begin],
+      ...(edtf.circa && { circa: true }),
+    };
   }
-  if (date.month === null) return yearDateWithSeason(date);
-  if (date.day === null) return { "date-parts": [[date.year, date.month]] };
-  return { "date-parts": [[date.year, date.month, date.day]] };
-}
 
-function yearDateWithSeason(date: ItemDate): CslDate {
-  if (date.year === null)
-    return { literal: date.kind === "text" ? date.text : date.raw };
-  const season = yearOnlySeason(date);
-  return season
-    ? { "date-parts": [[date.year]], season }
-    : { "date-parts": [[date.year]] };
-}
+  const date =
+    field === "originalDate"
+      ? parseOriginalDate(raw)
+      : parseDateField(field === "accessDate" ? localAccessDate(raw) : raw);
+  if (!date) return null;
+  if (date.year === null) return { literal: text };
+  if (date.day !== null)
+    return { "date-parts": [[date.year, date.month, date.day]] };
+  if (date.month !== null) return { "date-parts": [[date.year, date.month]] };
 
-function yearOnlySeason(date: ItemDate): string | null {
-  if (date.year === null || date.month !== null) return null;
-  const text = isMultipartDate(date.raw) ? date.raw.slice(11) : date.raw;
   const season = text
     .split(" ")
     .filter((part) => part !== "" && Number.isNaN(Number(part)))
     .join(" ")
     .trim();
-  return season || null;
+  return season
+    ? { "date-parts": [[date.year]], season }
+    : { "date-parts": [[date.year]] };
 }

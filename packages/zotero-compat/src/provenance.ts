@@ -74,6 +74,13 @@ export const PROVENANCE = {
     ],
     test: "isbn.test.ts",
   },
+  parseEdtf: {
+    reproduces:
+      "`Zotero.Date.parseEDTF` for dates and closed intervals, with a circa flag for an approximate or uncertain date",
+    client: ["chrome/content/zotero/xpcom/utilities/date.js (`parseEDTF`)"],
+    cases: "hand-derived",
+    test: "multipart-date.test.ts",
+  },
   strToMultipart: {
     reproduces:
       "`Zotero.Date.strToMultipart`, with `strToDate` and the EDTF reader; the language from `Zotero.Utilities.Internal.resolveLocale` over the shipped languages, as `Zotero.Intl` calls it; the month names of `Zotero.Date.init`; the day pattern of `strToDate`",
