@@ -577,6 +577,7 @@ class Reader<H> {
     const mark = view.div.querySelector(".textLayer .highlight.selected");
     if (mark)
       this.#navigation.bringIntoView(
+        this.#surroundings.paperInView(),
         mark,
         this.#root.querySelector("[data-zpr-part='search-panel']"),
       );

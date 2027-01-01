@@ -5,6 +5,7 @@ import type {
 } from "#/core/document/lifetime.ts";
 import type { Emitter } from "#/core/extensions/events.ts";
 import type { ReaderHost } from "#/core/host.ts";
+import type { Sides } from "#/core/shell/free-area.ts";
 import type { Shell } from "#/core/shell/shell.ts";
 import type { ReaderAtoms } from "#/core/state/atoms.ts";
 import type { HighlightTarget, Painted } from "#/core/subpath/apply.ts";
@@ -337,9 +338,9 @@ export class Navigation {
     viewer.pdfViewer.update();
   }
 
-  bringIntoView(element: Element, panel: Element | null): void {
+  bringIntoView(paper: Sides, element: Element, panel: Element | null): void {
     this.#place.scroll("navigate", () =>
-      bringIntoView(this.#options.scroller, element, panel),
+      bringIntoView(this.#options.scroller, element, { paper, panel }),
     );
   }
 

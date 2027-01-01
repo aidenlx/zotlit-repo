@@ -1,4 +1,4 @@
-import { paperInView } from "#/core/shell/paper-in-view.ts";
+import type { Sides } from "#/core/shell/free-area.ts";
 
 interface Extent {
   readonly from: number;
@@ -20,9 +20,8 @@ export function scrollToShow(hit: Extent, view: Extent): number {
 export function bringIntoView(
   scroller: HTMLElement,
   element: Element,
-  panel: Element | null,
+  { paper: box, panel }: { paper: Sides; panel: Element | null },
 ): void {
-  const box = paperInView(scroller);
   const hit = element.getBoundingClientRect();
   const cover = panel?.getBoundingClientRect();
   const foldedHeight = panel?.firstElementChild?.clientHeight ?? 0;
