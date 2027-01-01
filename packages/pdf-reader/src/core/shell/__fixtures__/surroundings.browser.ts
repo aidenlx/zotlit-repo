@@ -11,6 +11,7 @@ import {
   mountFixture,
   nextEvent,
   observeFor,
+  part,
   testEngine,
   within,
 } from "#test/reader.ts";
@@ -27,6 +28,7 @@ export interface SurroundingsReport {
   readonly phone: Seen;
   readonly onItsSide: Seen;
   readonly withKeyboard: Seen;
+  readonly searchClearsKeyboard: boolean;
   readonly embed: Seen;
   readonly input: {
     readonly finger: string | undefined;
@@ -145,6 +147,15 @@ export async function run(): Promise<SurroundingsReport> {
   const onItsSide = await onPhone("inset: auto 0 0; height: 300px;");
   edge.set({ covered: 280, keyboard: 280 });
   const withKeyboard = await onPhone("inset: 0 auto 0 0; width: 390px;");
+  await within("phone ready", phone.reader.whenReady());
+  phone.reader.root.style.setProperty("--zpr-spacing", "4.375px");
+  part(phone.reader, "search").click();
+  await frame();
+  const keyboardTop = innerHeight - edge.get().covered;
+  const controls = ["search-field", "search-options", "search-close"];
+  const searchClearsKeyboard = controls.every(
+    (name) => part(phone.reader, name).getBoundingClientRect().bottom <= keyboardTop,
+  );
   edge.set({ covered: 30, keyboard: 0 });
   return {
     wide,
@@ -153,6 +164,7 @@ export async function run(): Promise<SurroundingsReport> {
     phone: onPhoneUpright,
     onItsSide,
     withKeyboard,
+    searchClearsKeyboard,
     embed: await seenIn(embed)("inset: 0;"),
     input: { finger, mouseAtOnce, mouseLater },
     rootSaysTouch: { desktop: hasTouch(desktop), phone: hasTouch(phone) },
