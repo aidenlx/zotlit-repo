@@ -1,6 +1,6 @@
+import type { CitationStyles } from "#obsidian/pandoc/citation-styles.ts";
 import type { App, Plugin } from "obsidian";
 
-import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
 
@@ -10,14 +10,12 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ReferencesViewDeps } from "./view.tsx";
 import { REFERENCES_VIEW_TYPE, ReferencesView } from "./view.tsx";
 
-type ReferencesPlugin = Pick<
-  Plugin,
-  "registerView" | "addCommand" | "app" | "manifest"
->;
+type ReferencesPlugin = Pick<Plugin, "registerView" | "addCommand" | "app">;
 
 export interface ReferencesRegistrationDeps {
   registry: ViewRegistryHandle;
   app: App;
+  chooseStyle: CitationStyles["Service"]["choose"];
 }
 
 export function registerReferencesView(
@@ -27,13 +25,7 @@ export function registerReferencesView(
   const viewDeps: ReferencesViewDeps = {
     registry: deps.registry,
     app: deps.app,
-    openStyleSettings: () => {
-      revealSetting(
-        plugin.app,
-        plugin.manifest.id,
-        "settings_citation_references_style",
-      );
-    },
+    chooseStyle: deps.chooseStyle,
     writeClipboard: writeClipboardRichText,
   };
 

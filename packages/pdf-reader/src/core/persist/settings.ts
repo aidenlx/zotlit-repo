@@ -8,6 +8,7 @@ type StorageHost = Pick<ReaderHost, "storage">;
 const SIDEBAR_KEY = "sidebar";
 const FIND_KEY = "find-options";
 const THEMED_KEY = "themed";
+const PAGE_LABELS_KEY = "page-labels";
 
 export const MIN_SIDEBAR_WIDTH = 140;
 
@@ -70,4 +71,12 @@ export function readThemed(host: StorageHost, darkPaper: boolean): boolean {
 
 export function writeThemed(host: StorageHost, themed: boolean): void {
   host.storage.set(THEMED_KEY, themed);
+}
+
+export function readPageLabels(host: StorageHost): boolean {
+  return read(host, PAGE_LABELS_KEY, Schema.Boolean) ?? true;
+}
+
+export function writePageLabels(host: StorageHost, shown: boolean): void {
+  host.storage.set(PAGE_LABELS_KEY, shown);
 }

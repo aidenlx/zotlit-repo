@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { it as effectIt } from "@effect/vitest";
 import {
   Cause,
@@ -32,6 +31,7 @@ import {
   vi,
 } from "vitest";
 
+import { stubParseXml } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
 import { nodeFileSystem } from "@zotlit/citations/__fixtures__/pandoc/file-effects.ts";
 import { openPandocExportModal } from "@zotlit/citations/desktop/pandoc-export/modal.ts";
 import {
@@ -87,7 +87,7 @@ import {
   packBinary,
   packDevice,
   packFile,
-} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 import { PackEntryRefused } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
 import { packPrompt } from "@zotlit/plugin-services/obsidian/managed-binary/pack-prompt.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -405,9 +405,12 @@ beforeAll(async () => {
     ),
   );
 });
-afterAll(() => rm(dataDir, { recursive: true, force: true }));
+afterAll(async () => {
+  await rm(dataDir, { recursive: true, force: true });
+});
 
 beforeEach(() => {
+  stubParseXml();
   Modal.instances.length = 0;
   exportRun.unload = false;
 });

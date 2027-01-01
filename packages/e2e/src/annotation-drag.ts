@@ -352,7 +352,7 @@ export async function verifyAnnotationDrag(
     expect(text).toContain(
       "Page [2](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2)",
     );
-    expect(text).toContain(" [@rougierTenSimpleRules2014, {p. 2}]");
+    expect(text).toContain(" [@rougierTenSimpleRules2014, 2]");
     expect(text).not.toContain("file://");
     const prefix = "LEFT RIGHT".slice(0, capture.directPosition);
     const suffix = "LEFT RIGHT".slice(capture.directPosition);

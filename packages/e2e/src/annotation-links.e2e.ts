@@ -55,7 +55,7 @@ function durableLink(
 const LINK_TEXT = "the quoted passage";
 
 function citationOf(annotation: { pageLabel: string }): string {
-  return `[@${annotationItem.citationKey}, {p. ${annotation.pageLabel}}]`;
+  return `[@${annotationItem.citationKey}, ${annotation.pageLabel}]`;
 }
 
 function noteWith(url: string, properties = ""): string {
@@ -790,6 +790,7 @@ interface HoverScenario {
   linkSettings?: LinkSettings;
   mod?: boolean;
   crossToUrl?: boolean;
+  breaksImage?: boolean;
 }
 
 async function hover({
@@ -799,6 +800,7 @@ async function hover({
   linkSettings = {},
   mod = false,
   crossToUrl = false,
+  breaksImage = false,
 }: HoverScenario): Promise<HoverOutcome> {
   const note = noteWith(url);
   const reply = await obRun(
@@ -817,6 +819,7 @@ async function hover({
         hoverMeta,
         hoverCtrl,
         unavailableText,
+        breakImage,
         crossUrl,
         crossMeta,
         crossCtrl,
@@ -892,6 +895,21 @@ async function hover({
               img.complete &&
               img.naturalWidth > 0,
           );
+        if (breakImage) {
+          const picture = await until(
+            painted,
+            () => `The Excerpt Image never drew: ${content()?.innerHTML}`,
+          );
+          const undecodable = URL.createObjectURL(
+            new Blob(["no image"], { type: "image/png" }),
+          );
+          cleanup.defer(() => URL.revokeObjectURL(undecodable));
+          picture.src = undecodable;
+          await until(
+            () => content()?.querySelector("img") === null,
+            () => `The broken image stays: ${content()?.innerHTML}`,
+          );
+        }
         const colored = content()!.querySelector<HTMLElement>(
           '[style*="--zt-annot-color"]',
         );
@@ -944,6 +962,7 @@ async function hover({
       hoverMeta: mod,
       hoverCtrl: mod,
       unavailableText: run.m.annotation_popover_unavailable(),
+      breakImage: breaksImage,
       crossUrl: crossToUrl,
       crossMeta: mod,
       crossCtrl: mod,
@@ -1327,6 +1346,16 @@ describe.skipIf(!reachable)("Annotation links", () => {
       expect(outcome.text).toContain(
         run.m.annot_view_page({ page: FIRST_PAGE.pageLabel }),
       );
+    }, 120000);
+
+    it("without an Excerpt Image that does not decode", async () => {
+      const outcome = await hover({
+        url: durableLink(SECOND_PAGE.key, SECOND_PAGE.pageLabel),
+        gesture: "reading",
+        breaksImage: true,
+      });
+
+      expect(outcome).toMatchObject({ popover: true, image: false });
     }, 120000);
 
     it("with its comment", async () => {

@@ -19,6 +19,7 @@
   "dependencies": {
     "@zotlit/obsidian-desktop": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
+    "@zotlit/obsidian-mobile": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
+import { describe, it } from "vitest";
 
 import {
   atomRegistryMake,
@@ -31,10 +31,10 @@ import {
 } from "./oxlint-plugin-services.ts";
 
 RuleTester.describe = (name, fn) => {
-  void describe(name, fn);
+  describe(name, fn);
 };
 RuleTester.it = (name, fn) => {
-  void it(name, fn);
+  it(name, fn);
 };
 
 const packages = join(import.meta.dirname, "__fixtures__/workspace/packages");
@@ -651,8 +651,9 @@ tester.run("no-plain-service-adapters", noPlainServiceAdapters, {
       errors: [{ messageId: "adapter" }],
     },
     {
-      code: 'import { plain } from "./plain";',
-      filename: "/repo/apps/obsidian/src/services/template/__fixtures__.ts",
+      code: 'import { plain } from "../plain";',
+      filename:
+        "/repo/apps/obsidian/src/services/template/__fixtures__/plain.ts",
       errors: [{ messageId: "adapter" }],
     },
     {

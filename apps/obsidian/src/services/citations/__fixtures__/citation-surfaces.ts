@@ -1,4 +1,4 @@
-import "@zotlit/citations/__fixtures__/dom-parser.ts";
+import { stubParseXml } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { missingStyleChanges, renderInvalidated } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
@@ -65,8 +65,8 @@ import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.
 import {
   applySettings,
   buildSeededSettings,
-} from "#obsidian/settings/__fixtures__.ts";
-import type { SettingsFixture } from "#obsidian/settings/__fixtures__.ts";
+} from "#obsidian/settings/__fixtures__/settings.ts";
+import type { SettingsFixture } from "#obsidian/settings/__fixtures__/settings.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -92,6 +92,8 @@ import {
 } from "./citation-surface-mocks.ts";
 import type { CitedWork } from "./citation-surface-mocks.ts";
 import { fixedLoad, readyChanges } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
+
+stubParseXml();
 
 export const TIMEOUT = 60_000;
 

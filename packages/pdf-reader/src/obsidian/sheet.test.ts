@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/electron-renderer";
+import { runInElectron } from "@zotlit/electron-renderer";
 
-import type { SheetReport } from "./sheet.browser-test.ts";
+import type { SheetReport } from "./__fixtures__/sheet.browser.ts";
 
 import {
   binaryAssets,
@@ -12,39 +12,35 @@ import {
   readerAlias,
 } from "#test/vite.ts";
 
-const entry = resolve(import.meta.dirname, "sheet.browser-test.ts");
+const entry = resolve(import.meta.dirname, "__fixtures__/sheet.browser.ts");
 
-it.skipIf(!testElectron)(
-  "stands where a pull leaves it, stays open when the reader refuses to close it, and tells the reader what closed it",
-  async () => {
-    const report = (await runInElectron({
-      entry,
-      name: "pdfReaderSheetTrial",
-      marker: "PDF_READER_SHEET_RESULT",
-      plugins: [binaryAssets, obsidianSetup(entry)],
-      alias: { ...readerAlias, ...obsidianStandIn },
-      timeoutMs: 60_000,
-    })) as SheetReport;
-    onTestFailed(() => {
-      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-    });
+it("stands where a pull leaves it, stays open when the reader refuses to close it, and tells the reader what closed it", async () => {
+  const report = (await runInElectron({
+    entry,
+    name: "pdfReaderSheetTrial",
+    marker: "PDF_READER_SHEET_RESULT",
+    plugins: [binaryAssets, obsidianSetup(entry)],
+    alias: { ...readerAlias, ...obsidianStandIn },
+    timeoutMs: 60_000,
+  })) as SheetReport;
+  onTestFailed(() => {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  });
 
-    const { opened, held, pulledUp, refused } = report.topShares;
-    expect(opened).toBeCloseTo(0.5, 2);
-    expect(held).toBeCloseTo(0.6, 2);
-    expect(pulledUp).toBeLessThan(0.2);
-    expect(refused).toBe(pulledUp);
-    const closed = (...calls: string[]) => ({ calls, focusBack: true });
-    expect(report.closes).toEqual({
-      drag: closed("drag", "hidden"),
-      escape: closed("escape", "hidden"),
-      back: closed("back", "hidden"),
-      sidebar: closed("sidebar", "hidden"),
-      outside: closed("outside", "hidden"),
-      hide: closed("hidden"),
-    });
-    expect(report.heldBackPresses).toBe(1);
-    expect(report.left).toEqual({ menus: 0, scopes: 0 });
-  },
-  90_000,
-);
+  const { opened, held, pulledUp, refused } = report.topShares;
+  expect(opened).toBeCloseTo(0.5, 2);
+  expect(held).toBeCloseTo(0.6, 2);
+  expect(pulledUp).toBeLessThan(0.2);
+  expect(refused).toBe(pulledUp);
+  const closed = (...calls: string[]) => ({ calls, focusBack: true });
+  expect(report.closes).toEqual({
+    drag: closed("drag", "hidden"),
+    escape: closed("escape", "hidden"),
+    back: closed("back", "hidden"),
+    sidebar: closed("sidebar", "hidden"),
+    outside: closed("outside", "hidden"),
+    hide: closed("hidden"),
+  });
+  expect(report.heldBackPresses).toBe(1);
+  expect(report.left).toEqual({ menus: 0, scopes: 0 });
+}, 90_000);

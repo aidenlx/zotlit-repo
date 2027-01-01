@@ -70,10 +70,5 @@ export default defineConfig({
         "effecttsgo/global-console-in-effect": "off",
       },
     },
-    {
-      // Clipboard HTML carries no stylesheet, so small caps go inline.
-      files: ["src/obsidian/references/copied-bibliography.ts"],
-      rules: { "obsidianmd/no-static-styles-assignment": "off" },
-    },
   ],
 });

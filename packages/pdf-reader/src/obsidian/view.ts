@@ -1,9 +1,4 @@
-import type {
-  PdfReader,
-  ReaderHost,
-  ReaderIntent,
-  ReaderPlace,
-} from "#/core/index.ts";
+import type { DisplayOption, PdfReader, ReaderPlace } from "#/core/index.ts";
 import type {
   Mounted,
   MountRequest,
@@ -29,13 +24,6 @@ interface PendingMount {
 
 interface FocusRequest {
   readonly from: Element | null;
-}
-
-interface DisplayEntry {
-  readonly title: string;
-  readonly icon: string;
-  readonly checked: boolean;
-  readonly intent: ReaderIntent;
 }
 
 export function ephemeral(state: unknown): {
@@ -71,59 +59,26 @@ export function focusWhenReady(reader: PdfReader, request: FocusRequest): void {
   });
 }
 
-export function addDisplayItems(
-  menu: Menu,
-  reader: PdfReader,
-  t: ReaderHost["t"],
-): void {
-  const { zoom, spread, themed } = reader.state.get();
-  const entries: readonly DisplayEntry[] = [
-    {
-      title: t("pdf_reader_fit_width"),
-      icon: "lucide-move-horizontal",
-      checked: zoom === "page-width",
-      intent: { zoom: "page-width" },
+export function addDisplayItems(menu: Menu, reader: PdfReader): void {
+  const add = (
+    entry: Pick<DisplayOption, "label" | "checked"> & {
+      readonly icon?: string;
     },
-    {
-      title: t("pdf_reader_fit_height"),
-      icon: "lucide-move-vertical",
-      checked: zoom === "page-height",
-      intent: { zoom: "page-height" },
-    },
-    {
-      title: t("pdf_reader_single_page"),
-      icon: "lucide-rectangle-vertical",
-      checked: spread === "none",
-      intent: { spread: "none" },
-    },
-    {
-      title: t("pdf_reader_two_page_odd"),
-      icon: "lucide-book-open",
-      checked: spread === "odd",
-      intent: { spread: "odd" },
-    },
-    {
-      title: t("pdf_reader_two_page_even"),
-      icon: "lucide-book-open",
-      checked: spread === "even",
-      intent: { spread: "even" },
-    },
-    {
-      title: t("pdf_reader_adapt_to_theme"),
-      icon: "lucide-palette",
-      checked: themed,
-      intent: { themed: !themed },
-    },
-  ];
-  for (const entry of entries) {
-    menu.addItem((item) =>
+    onClick: () => void,
+  ) =>
+    menu.addItem((item) => {
       item
         .setSection("view")
-        .setTitle(entry.title)
-        .setIcon(entry.icon)
+        .setTitle(entry.label)
         .setChecked(entry.checked)
-        .onClick(() => reader.set(entry.intent)),
-    );
+        .onClick(onClick);
+      if (entry.icon !== undefined) item.setIcon(entry.icon);
+    });
+  for (const row of reader.displayRows()) {
+    if (row.kind === "choice")
+      for (const option of row.options) add(option, option.choose);
+    if (row.kind === "toggle")
+      add({ ...row, checked: row.value }, () => row.set(!row.value));
   }
 }
 
@@ -240,7 +195,7 @@ export abstract class PdfReaderView extends EditableFileView {
   override onPaneMenu(menu: Menu, source: string): void {
     super.onPaneMenu(menu, source);
     const reader = this.reader;
-    if (reader) addDisplayItems(menu, reader, this.readerLayer().t);
+    if (reader) addDisplayItems(menu, reader);
   }
 
   #mount(): void {

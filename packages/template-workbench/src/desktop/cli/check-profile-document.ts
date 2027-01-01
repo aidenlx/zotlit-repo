@@ -2,7 +2,6 @@ import type { RenderCallerSource } from "#core/render/index.ts";
 import type { ProfileCheck } from "#obsidian/cli/check-profile.ts";
 import { Effect } from "effect";
 
-import type { NoteTemplateContext } from "@zotlit/db";
 import { serializeTemplateData } from "@zotlit/db/template-data";
 import {
   bindDraftProfile,
@@ -36,7 +35,7 @@ import type {
   ProfileCheckBranch,
 } from "./check.ts";
 import { sourceRevision } from "./inspect.ts";
-import { TemplateDataRead } from "./template-data.ts";
+import { NoteContextRead, TemplateDataRead } from "./template-data.ts";
 
 import {
   checkDiagnostic,
@@ -50,7 +49,7 @@ export const PROFILE_ID_MISMATCH = "PROFILE_ID_MISMATCH";
 
 const loadRoot = Effect.fnUntraced(function* (
   key: string,
-  root: "note" | "filename" | "annotation",
+  root: "filename" | "annotation",
 ) {
   const read = yield* TemplateDataRead;
   return yield* read(key, root);
@@ -248,27 +247,32 @@ export const checkProfileDocument = Effect.fn(
     const selectedNote = baseline?.path
       ? withSelectedNote({ key: profileContext.itemKey, path: baseline.path })
       : <A, E, R>(effect: Effect.Effect<A, E, R>) => effect;
-    const load = (key: string, root: "note" | "filename" | "annotation") =>
+    const load = (key: string, root: "filename" | "annotation") =>
       loadRoot(key, root).pipe(withSettings(profile.settings), selectedNote);
+    const readNote = yield* NoteContextRead;
     const [note, filename] = yield* Effect.all(
-      [load(params.key, "note"), load(params.key, "filename")],
+      [
+        readNote(params.key).pipe(withSettings(profile.settings), selectedNote),
+        load(params.key, "filename"),
+      ],
       { concurrency: "unbounded" },
     );
     if (note.kind !== "data" || filename.kind !== "data")
       return yield* CheckSourceThrew.make({
         cause: new Error("The selected Zotero item is unavailable."),
       });
+    const noteData = yield* attempt(note.buildContext);
     const dataRevision = yield* attempt(() =>
       sourceRevision(
         JSON.stringify({
-          note: serializeTemplateData(note.data, "note"),
+          note: serializeTemplateData(noteData, "note"),
           filename: serializeTemplateData(filename.data, "filename"),
         }),
       ),
     );
     profileContext = { ...profileContext, dataRevision };
     const annotations = yield* Effect.forEach(
-      (note.data as NoteTemplateContext).annotations,
+      noteData.annotations,
       (annotation) => {
         const key = annotation.indexedKey;
         return Effect.gen(function* () {
@@ -306,7 +310,7 @@ export const checkProfileDocument = Effect.fn(
         document,
         profile,
         source,
-        note: note.data as NoteTemplateContext,
+        buildNote: note.buildContext,
         filename: filename.data,
         annotations,
         ...(baseline ? { existing: baseline.source } : {}),

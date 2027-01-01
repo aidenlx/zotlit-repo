@@ -21,6 +21,7 @@ import { readQueryViewUntil, revealQueryView } from "./note-query-view.ts";
 import { obRun } from "./obsidian-cli.ts";
 import { obRunUntil } from "./obsidian-cli.ts";
 import { cliCommand, readUntil, waitFor } from "./obsidian-cli.ts";
+import { messagePattern } from "./online-library.ts";
 import type { QueryViewElement } from "./page-helpers.ts";
 import type { CodeMirrorContent } from "./page-query-types.ts";
 import type { QueryPrintModal, PrintedQueryPage } from "./page-query-types.ts";
@@ -1875,7 +1876,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         tab.diagnostic !== null && tab.text.includes("        - place !=\n"),
     );
     const [said, excerpt, caret, ...rest] = unfinished.diagnostic!.split("\n");
-    expect(said).toMatch(/where the filter takes .*a regular expression.*\.$/);
+    expect(said).toMatch(
+      messagePattern(run.m.query_fault_syntax, { found: "", expected: "" }),
+    );
+    expect(said).toContain(run.m.query_view_formula_takes_regexp());
     expect(rest).toEqual([]);
     expect(excerpt).toContain("(place !=)");
     expect(caret!.trim()).toBe("^");

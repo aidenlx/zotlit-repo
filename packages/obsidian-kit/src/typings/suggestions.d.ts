@@ -31,6 +31,13 @@ declare module "obsidian" {
     Hidden = 3,
   }
   interface HoverPopover {
+    parent: HoverParent;
+    popover: {
+      /** Places the popover against a box, with the gap, height limit and alignment of the last `position()`. */
+      reposition(
+        box: Pick<DOMRectReadOnly, "left" | "right" | "top" | "bottom">,
+      ): void;
+    };
     targetEl: HTMLElement | null;
     onTarget: boolean;
     isFocused: boolean;
@@ -38,6 +45,8 @@ declare module "obsidian" {
     timer: number;
     onMouseIn: (event: MouseEvent) => void;
     onMouseOut: (event: MouseEvent) => void;
+    /** Whether the pointer or the focus keeps this popover open, apart from its child popovers. */
+    shouldShowSelf(): boolean;
     transition(): void;
     show(): void;
     position(): void;

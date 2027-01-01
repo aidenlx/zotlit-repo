@@ -1,7 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { Option } from "effect";
+import { Keymap } from "obsidian";
+import { describe, expect, it, vi } from "vitest";
 
 import type { CitationHoverGesture, HoverPreferences } from "./hover.ts";
-import { citationHoverIntent, hoverPreferences } from "./hover.ts";
+import {
+  citationHoverIntent,
+  hostHoverPreferences,
+  hoverPreferences,
+} from "./hover.ts";
+import { hoverGesture } from "./shell.ts";
 
 import { defaults } from "#__fixtures__/settings.ts";
 
@@ -70,6 +77,50 @@ describe("citationHoverIntent under the Citation Popover", () => {
   });
 });
 
+describe("hoverGesture", () => {
+  it.each([
+    [
+      "citation.hover-require-mod-source",
+      { surface: "editor", editorMode: "source" },
+    ],
+    [
+      "citation.hover-require-mod-live-preview",
+      { surface: "editor", editorMode: "live-preview" },
+    ],
+    ["citation.hover-require-mod-reading", { surface: "reading" }],
+  ] as const)(
+    "holds the hover back until Mod is held under %s",
+    (setting, where) => {
+      vi.spyOn(Keymap, "isModifier").mockImplementation(
+        (event, modifier) => modifier === "Mod" && event.ctrlKey,
+      );
+      const preferences = hoverPreferences({
+        ...defaults,
+        "citation.hover-require-mod-source": false,
+        "citation.hover-require-mod-live-preview": false,
+        "citation.hover-require-mod-reading": false,
+        [setting]: true,
+      });
+
+      const intents = [false, true].map((ctrlKey) =>
+        citationHoverIntent(
+          hoverGesture(
+            { pointerType: "mouse", ctrlKey } as PointerEvent,
+            where,
+          ),
+          preferences,
+          ["doe2024"],
+        ),
+      );
+
+      expect(intents).toEqual([
+        { kind: "nothing", reason: "needs-mod" },
+        { kind: "popover", citekeys: ["doe2024"] },
+      ]);
+    },
+  );
+});
+
 describe("citationHoverIntent under Page preview", () => {
   const preview = hover({ action: "page-preview" });
 
@@ -91,4 +142,24 @@ describe("citationHoverIntent under Page preview", () => {
       citationHoverIntent(gesture({ mode: "source" }), preview, ["doe2024"]),
     ).toEqual({ kind: "page-preview", citekey: "doe2024" });
   });
+});
+
+describe("hostHoverPreferences", () => {
+  const showPopover = Option.some(() => undefined);
+
+  it.each([
+    ["popover", showPopover, "popover"],
+    ["popover", Option.none(), "off"],
+    ["page-preview", Option.none(), "page-preview"],
+    ["off", showPopover, "off"],
+  ] as const)(
+    "turns the stored action %s with the host's popover %o into %s",
+    (action, popover, offered) => {
+      const stored = hover({ action });
+      expect(hostHoverPreferences(stored, popover)).toEqual({
+        ...stored,
+        action: offered,
+      });
+    },
+  );
 });

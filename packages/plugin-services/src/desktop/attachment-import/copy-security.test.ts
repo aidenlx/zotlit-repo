@@ -24,7 +24,7 @@ import { clonedBy } from "@zotlit/obsidian-desktop/__fixtures__/clone-file.ts";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
-import { attachmentImportFixture } from "./__fixtures__.ts";
+import { attachmentImportFixture } from "./__fixtures__/attachment-import.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 

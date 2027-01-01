@@ -109,14 +109,19 @@ const stateStores = [
     message: readerState,
   },
 ];
+const baseUi = {
+  group: ["@base-ui/react", "@base-ui/react/**"],
+  message:
+    "A part of Base UI gets its skin in src/core/chrome/ui/, for tabs, a segmented control and a tool bar only (packages/pdf-reader/DESIGN.md, Choose a control). Import that part.",
+};
 // The reader's Obsidian code shows notices through BaseNotice and gets its atom registries from obsidian-kit, as plugin code does.
 const readerImports = restrictImports(baseImports, {
-  add: [noticePath, readerPlatformPath, registryProviderPath],
+  add: [noticePath, readerPlatformPath, registryProviderPath, baseUi],
 });
 const obsidianImports = restrictImports(readerImports, { add: stateStores });
 const coreImports = restrictImports(hostFreeImports, {
   allow: [noticePath, readerPlatformPath, registryProviderPath],
-  add: [obsidianBan, readerRegistryPath, otherPackages, ...stateStores],
+  add: [obsidianBan, readerRegistryPath, otherPackages, baseUi, ...stateStores],
 });
 
 export default defineConfig({
@@ -163,7 +168,7 @@ export default defineConfig({
     },
     {
       files: ["src/**/*.{ts,tsx}"],
-      excludeFiles: ["src/**/*.test.{ts,tsx}", "src/**/*.browser-test.ts"],
+      excludeFiles: ["src/**/*.test.{ts,tsx}", "src/**/__fixtures__/**"],
       rules: {
         "zotlit-css/no-raw-inset": "error",
         "zotlit-reader/no-raw-color": "error",
@@ -195,7 +200,7 @@ export default defineConfig({
     },
     {
       files: ["src/core/**/*.{ts,tsx}"],
-      excludeFiles: ["src/**/*.test.{ts,tsx}", "src/**/*.browser-test.ts"],
+      excludeFiles: ["src/**/*.test.{ts,tsx}", "src/**/__fixtures__/**"],
       rules: { "zotlit-reader/class-token": "error" },
     },
     {
@@ -205,10 +210,19 @@ export default defineConfig({
       },
     },
     {
+      files: ["src/core/chrome/ui/**"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(coreImports, { allow: [baseUi] }),
+        ],
+      },
+    },
+    {
       files: ["src/core/**/*.{ts,tsx}"],
       excludeFiles: [
         "**/*.test.ts",
-        "**/*.browser-test.ts",
+        "**/__fixtures__/**",
         // The scheduler runs each flow on readerServices.
         "src/core/internal/scheduler.ts",
         // DocumentLifetime owns the document Scopes and the public waiters that live across them.

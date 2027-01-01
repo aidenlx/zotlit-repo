@@ -8,8 +8,6 @@ import type { EngineEvidence, RenderReport } from "./render-report.ts";
 export type RenderDiagnosticCode =
   | "citation-data-mismatch"
   | "citation-style-error"
-  | "contract-version-mismatch"
-  | "invalid-profile"
   | "javascript-templates-off"
   | "liquid-syntax-error"
   | "missing-partial"
@@ -47,12 +45,7 @@ export interface RenderDiagnostic {
   readonly code: RenderDiagnosticCode;
   readonly message?: string;
   readonly params?: Readonly<Record<string, string | number>>;
-  readonly part?:
-    | "annotation"
-    | "filename"
-    | "profile"
-    | "properties"
-    | "render";
+  readonly part?: "annotation" | "filename" | "properties" | "render";
   readonly position?: number;
   readonly engine?: RenderEngineLocation;
   readonly caller?: RenderCaller;

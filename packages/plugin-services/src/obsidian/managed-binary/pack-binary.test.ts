@@ -15,7 +15,7 @@ import {
   packBinary,
   packDevice,
   packFile,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/managed-binary.ts";
 import type { PackBinary, PackBinaryApi } from "./pack-binary.ts";
 import { packPrompt } from "./pack-prompt.ts";
 

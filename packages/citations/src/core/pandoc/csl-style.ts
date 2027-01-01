@@ -1,5 +1,7 @@
 import { regex } from "@zotlit/config/regex";
 
+import type { XmlElement } from "./csl-xml.ts";
+
 export interface InstalledCslStyle {
   id: string;
   title: string;
@@ -105,22 +107,17 @@ const STYLE_ROOT = regex(`<(?<name>${PREFIX}style)(?=[\\s/>])[^>]*>`);
 const STYLE_ELEMENT = "style";
 const RENDERING_ELEMENTS = new Set(["citation", "bibliography"]);
 const LAYOUT_ELEMENT = "layout";
-const PARSER_ERROR = "parsererror";
 const DEFAULT_LOCALE = regex(
   "default-locale\\s*=\\s*[\"'](?<locale>[^\"']*)[\"']",
 );
 const DEFAULT_LOCALE_ATTR = /\s*default-locale\s*=\s*["'][^"']*["']/;
 
-export function cslStyleRoot(xml: string): Element | null {
-  const parsed = new DOMParser().parseFromString(xml, "application/xml");
-  if (parsed.getElementsByTagName(PARSER_ERROR).length > 0) return null;
-  const root = parsed.documentElement;
-  return root.localName === STYLE_ELEMENT ? root : null;
+export function isCslStyle(root: XmlElement | null): root is XmlElement {
+  return root?.localName === STYLE_ELEMENT;
 }
 
-export function isStandaloneCslStyle(xml: string): boolean {
-  const root = cslStyleRoot(xml);
-  if (root === null) return false;
+export function isStandaloneCslStyle(root: XmlElement | null): boolean {
+  if (!isCslStyle(root)) return false;
   const renderingElements = [...root.children].filter((child) =>
     RENDERING_ELEMENTS.has(child.localName),
   );

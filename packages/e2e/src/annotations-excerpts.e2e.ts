@@ -1,5 +1,5 @@
 import { readFile, rename } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { installOption } from "@zotlit/scripts/vault-plugins";
@@ -263,7 +263,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   });
 
   it("copies an Annotation's citation after the database read, and shows the copy-failed notice when the web clipboard refuses", async () => {
-    const citation = `[@${annotationItem.citationKey}, {p. ${copiedAnnotation.pageLabel}}]`;
+    const citation = `[@${annotationItem.citationKey}, ${copiedAnnotation.pageLabel}]`;
     const copy = (refuse: boolean) =>
       obRun(
         run.vaultId,
@@ -483,6 +483,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }) => {
           for (const leaf of app.workspace.getLeavesOfType("pdf"))
             leaf.detach();
+          app.vault.setConfig("attachmentFolderPath", "./images");
           return {
             reader: !!app.plugins.plugins["zotlit-reader"],
             leaves: app.workspace.getLeavesOfType("pdf").length,
@@ -508,16 +509,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       undefined,
     );
     expect(files).toHaveLength(3);
+    expect(new Set(files.map((file) => dirname(file)))).toEqual(
+      new Set([`${dirname(result.path)}/images`]),
+    );
     const targets = new Set(
       markdown
         .split("![[")
         .slice(1)
         .map((part) => part.split("]]")[0]!)
-        .filter((target) => target.startsWith("zotlit-excerpt-")),
+        .filter((target) => target.includes("zotlit-excerpt-")),
     );
-    expect(targets).toEqual(
-      new Set(files.map((file) => file.split("/").at(-1)!)),
-    );
+    expect(targets).toEqual(new Set(files));
     const initialImages = new Map<string, Buffer>();
     for (const file of files) {
       const bytes = await readFile(join(path, file));
@@ -565,7 +567,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     const frozenImport = (await obRun(
       id,
-      async ({ zotlit }) => {
+      async ({ app, zotlit }) => {
+        app.vault.setConfig("attachmentFolderPath", "/");
         const result = await zotlit.services.batchImport.runBatchImport(
           "note",
           [13],

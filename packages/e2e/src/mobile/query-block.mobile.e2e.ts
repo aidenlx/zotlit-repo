@@ -1,0 +1,692 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import type { FakeLibrary } from "@zotlit/web-library/fake-zotero-api";
+import {
+  FakeZoteroApi,
+  READ_ALL_ACCESS,
+} from "@zotlit/web-library/fake-zotero-api";
+import {
+  seedItemKey,
+  seedLibrary,
+} from "@zotlit/web-library/fake-zotero-api/seed";
+import type { FakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
+import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
+
+import {
+  adb,
+  inObsidian,
+  nativeElement,
+  reverse,
+  savedLogcat,
+  screenshot,
+  tapElement,
+  topActivity,
+  waitForDevice,
+} from "./android.ts";
+
+import { e2eResultsDir } from "#results-dir.ts";
+
+interface NativePage {
+  readonly Capacitor: {
+    readonly Plugins: {
+      readonly Filesystem: {
+        readFile(file: {
+          readonly directory: string;
+          readonly path: string;
+          readonly encoding: string;
+        }): Promise<{ readonly data: string }>;
+      };
+    };
+  };
+}
+
+const ZOTERO = { userID: 7_700_103, username: "e2e-query-block" } as const;
+const ZOTERO_KEY = "e2e0000000000000000000q6";
+const PAPERS = 9237;
+const PAPERS_OF_2023 = Array.from({ length: PAPERS }).filter(
+  (_, index) => index % 35 === 2023 - 1990,
+).length;
+const NOTE = "Query Block on a phone.md";
+const EXPORT = "Papers.csv";
+const SETUP_MARKER = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
+const block = (lines: readonly string[]) =>
+  ["```zotquery", ...lines, "```", ""].join("\n");
+const TABLE = ["  - type: table", "    name: Papers", "    from: items"];
+const FIRST_FIFTY = block(["views:", ...TABLE, "    limit: 50"]);
+const WHOLE_LIBRARY = block(["views:", ...TABLE]);
+const ANNOTATION = "ANNPHN22";
+const ANNOTATIONS = block([
+  "views:",
+  "  - type: annotations",
+  "    name: Annotations",
+  "    from: annotations",
+]);
+const FIELD_DOWN_TO_KEYBOARD = "A line of my reading notes.\n\n".repeat(6);
+const SEARCHED = (search: string) =>
+  block([
+    "views:",
+    ...TABLE,
+    `    search: ${search}`,
+    "    order:",
+    "      - title",
+    "      - matches",
+    "      - matchCount",
+  ]);
+const MISTYPED = block([
+  'filter: title.contains("Seeded study 12 ")',
+  "views:",
+  ...TABLE,
+]);
+
+const sharedCsvLineCount = () =>
+  inObsidian(
+    async (_, { name }) => {
+      const { Filesystem } = (window as typeof window & NativePage).Capacitor
+        .Plugins;
+      const file = {
+        directory: "CACHE",
+        path: `zotlit-share/1/${name}`,
+        encoding: "utf8",
+      };
+      const read = await Filesystem.readFile(file).catch(() => null);
+      return (
+        read?.data.split(/\r?\n/).filter((line) => line !== "").length ?? null
+      );
+    },
+    { name: EXPORT },
+  );
+
+function annotateFirstPaper(library: FakeLibrary): void {
+  const added = "2026-12-01T10:00:00Z";
+  const pdf = "PDFPHN22";
+  library.putItem({
+    key: pdf,
+    itemType: "attachment",
+    parentItem: seedItemKey(0),
+    linkMode: "imported_file",
+    title: "Full Text PDF",
+    contentType: "application/pdf",
+    charset: "",
+    filename: "Seeded study.pdf",
+    md5: null,
+    mtime: null,
+    tags: [],
+    relations: {},
+    dateAdded: added,
+    dateModified: added,
+  });
+  library.putItem({
+    key: ANNOTATION,
+    itemType: "annotation",
+    parentItem: pdf,
+    annotationType: "highlight",
+    annotationText: "Readers mark the lines that they want to find again.",
+    annotationComment: "",
+    annotationColor: "#ffd400",
+    annotationPageLabel: "4",
+    annotationSortIndex: "00003|000120|00200",
+    annotationPosition: JSON.stringify({
+      pageIndex: 3,
+      rects: [[100, 200, 300, 212]],
+    }),
+    tags: [],
+    relations: {},
+    dateAdded: added,
+    dateModified: added,
+  });
+}
+
+const capture = (name: string) =>
+  screenshot(join(e2eResultsDir(), `query-block-${name}.png`));
+
+const blockState = () =>
+  inObsidian(() => {
+    const shown = (el: Element): el is HTMLElement =>
+      el instanceof HTMLElement && el.offsetParent !== null;
+    const all = (selector: string) =>
+      Array.from(document.querySelectorAll(selector)).filter(shown);
+    const count = all("[data-query-count]")[0];
+    const box = all(".zt-table-scroller")[0]?.getBoundingClientRect();
+    return {
+      matched: count?.dataset.queryMatched ?? null,
+      count: count?.textContent ?? null,
+      rows: all("[data-query-table-row]").length,
+      problems: all("[data-query-problems]").map((el) => el.textContent),
+      failure: all("[data-query-diagnostic]").map((el) => el.textContent),
+      firstRows: all("[data-query-first-rows]").map((el) => el.textContent),
+      marks: all("[data-query-table-row]").map((row) =>
+        Array.from(row.querySelectorAll("[data-query-matches] mark")).map(
+          (mark) => mark.textContent,
+        ),
+      ),
+      textWarnings: all("[data-query-text-warning]").map((el) => ({
+        text: el.textContent,
+        bottom: el.getBoundingClientRect().bottom,
+      })),
+      tableTop: box?.top ?? null,
+      columns: all("th[data-query-column]").map((th) => {
+        const { left, width } = th.getBoundingClientRect();
+        return { path: th.dataset.queryColumn ?? "", left, width };
+      }),
+      box: box ? { left: box.left, right: box.right, width: box.width } : null,
+    };
+  }, undefined);
+
+const showNote = (text: string) =>
+  inObsidian(
+    async ({ app }, { path, text }) => {
+      const file = app.vault.getFileByPath(path);
+      if (file) await app.vault.modify(file, text);
+      else await app.vault.create(path, text);
+      const leaf = app.workspace.getLeaf(false);
+      await leaf.setViewState({
+        type: "markdown",
+        state: { file: path, mode: "preview" },
+        active: true,
+      });
+    },
+    { path: NOTE, text },
+  );
+
+async function tapOn(selector: string): Promise<void> {
+  const { x, y } = await inObsidian(
+    (_, { selector }) => {
+      const target = Array.from(
+        document.querySelectorAll<HTMLElement>(selector),
+      ).find((el) => el.offsetParent !== null);
+      if (!target) throw new Error(`No ${selector} shows`);
+      const { left, top, width, height } = target.getBoundingClientRect();
+      return {
+        x: Math.round((left + width / 2) * devicePixelRatio),
+        y: Math.round((top + height / 2) * devicePixelRatio),
+      };
+    },
+    { selector },
+  );
+  await adb(["shell", "input", "tap", String(x), String(y)]);
+}
+
+const displayPage = () =>
+  inObsidian(() => {
+    const drawn = (selector: string) =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          `.zt-sheet:not([data-detent="closed"]) ${selector}`,
+        ),
+      ).find((el) => el.checkVisibility());
+    if (drawn("[data-query-display]")) return "root";
+    return drawn("[data-query-popover]")?.dataset.queryPopover ?? null;
+  }, undefined);
+
+const settled = () =>
+  waitForDevice(
+    () =>
+      inObsidian(
+        () =>
+          Array.from(document.querySelectorAll(".zt-sheet")).some(
+            (el) => el.getAnimations().length > 0,
+          ),
+        undefined,
+      ),
+    { ready: (moving) => !moving, what: "the sheets to stop" },
+  );
+
+const untilDisplayPage = (page: string | null) =>
+  waitForDevice(displayPage, {
+    ready: (now) => now === page,
+    what: `the Display sheet to show ${page ?? "nothing"}`,
+  });
+
+const back = () => adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
+
+async function openDisplay(page?: string): Promise<void> {
+  await tapOn('[data-query-toolbar="display"]');
+  await untilDisplayPage("root");
+  if (page === undefined) return;
+  await settled();
+  await tapOn(`[data-query-display="${page}"]`);
+  await untilDisplayPage(page);
+}
+
+async function closeDisplay(): Promise<void> {
+  if ((await displayPage()) !== "root") {
+    await back();
+    await untilDisplayPage("root");
+  }
+  await back();
+  await untilDisplayPage(null);
+}
+
+const CONDITION_FIELD =
+  '[data-filter-section="view"] [data-part="predicate"] [role="combobox"]';
+
+async function pickOption(value: string): Promise<void> {
+  const option = `[data-select-popup] [data-value="${value}"]`;
+  await waitForDevice(
+    () =>
+      inObsidian(
+        (_, { option }) => {
+          const el = document.querySelector<HTMLElement>(option);
+          el?.scrollIntoView({ block: "center" });
+          return el !== null;
+        },
+        { option },
+      ),
+    { ready: (listed) => listed, what: `the option ${value}` },
+  );
+  await settled();
+  await tapOn(option);
+  await settled();
+}
+
+const noteText = () =>
+  inObsidian(({ app }, { path }) => app.vault.adapter.read(path), {
+    path: NOTE,
+  });
+
+const SEARCH_FIELD = "[data-query-search] [data-search-field]";
+const VALUE_FIELD = '[data-filter-section="view"] [data-part="value"] input';
+
+const aboveKeyboard = (field: string) =>
+  inObsidian(
+    (_, { field }) => {
+      const keyboard = Number.parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue(
+          "--keyboard-height",
+        ),
+      );
+      const seen = (el: Element) => {
+        const { left, top, bottom } = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(left + 40, (top + bottom) / 2);
+        return (
+          top >= 0 &&
+          bottom <= window.innerHeight - keyboard &&
+          hit !== null &&
+          el.contains(hit)
+        );
+      };
+      const count = (selector: string) =>
+        Array.from(document.querySelectorAll(selector)).filter(seen).length;
+      return {
+        open: keyboard > 0,
+        field: count(field) > 0,
+        rows: count("[data-query-table-row]"),
+      };
+    },
+    { field },
+  );
+
+const looks = async (name: string) => {
+  for (const look of ["moonstone", "obsidian"] as const) {
+    await inObsidian(({ app }, { look }) => app.changeTheme(look), { look });
+    await waitForDevice(
+      () =>
+        inObsidian(
+          () => document.body.classList.contains("theme-dark"),
+          undefined,
+        ),
+      {
+        ready: (dark) => dark === (look === "obsidian"),
+        what: `the ${look} theme to show`,
+      },
+    );
+    await inObsidian(
+      () =>
+        new Promise((painted) =>
+          requestAnimationFrame(() => requestAnimationFrame(painted)),
+        ),
+      undefined,
+    );
+    await delay(1000);
+    await capture(`${name}-${look === "obsidian" ? "dark" : "light"}`);
+  }
+};
+
+describe("A Query Block on Android", () => {
+  let zotero: FakeZoteroServer;
+  let density: number;
+
+  beforeAll(async () => {
+    const api = new FakeZoteroApi(ZOTERO);
+    api.addKey(ZOTERO_KEY, READ_ALL_ACCESS);
+    seedLibrary(api.user, { items: PAPERS });
+    annotateFirstPaper(api.user);
+    zotero = await startFakeZoteroServer(api);
+    await reverse(zotero.port);
+    density =
+      Math.max(
+        ...(await adb(["shell", "wm", "density"]))
+          .split("\n")
+          .map((line) => Number(line.split(":")[1]))
+          .filter((dpi) => Number.isFinite(dpi)),
+      ) / 160;
+    await inObsidian(
+      async ({ app }, { path, marker }) => {
+        await app.vault.adapter.write(path, JSON.stringify(marker));
+        await app.plugins.disablePlugin("zotlit");
+        await app.plugins.enablePlugin("zotlit");
+      },
+      {
+        path: SETUP_MARKER,
+        marker: { address: zotero.url, key: ZOTERO_KEY, reset: true },
+      },
+    );
+  });
+
+  afterAll(async () => {
+    await zotero?.close();
+  });
+
+  const failed = (name: string) => async () => {
+    await capture(`${name}-failure`);
+    await writeFile(
+      join(e2eResultsDir(), `query-block-${name}-logcat.txt`),
+      await savedLogcat(),
+    );
+  };
+
+  it("shows the Title column beside a narrow Item Type column at 360 and 412 CSS px", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(failed("columns"));
+    await showNote(FIRST_FIFTY);
+    await waitForDevice(blockState, {
+      ready: ({ rows }) => rows > 0,
+      what: "the block to list papers",
+      timeoutMs: 600_000,
+    });
+    await openDisplay();
+    await waitForDevice(blockState, {
+      ready: ({ matched }) => matched === String(PAPERS),
+      what: "Display to count every paper of the online library",
+      timeoutMs: 600_000,
+    });
+    await closeDisplay();
+    for (const width of [360, 412]) {
+      await adb([
+        "shell",
+        "wm",
+        "size",
+        `${Math.round(width * density)}x${Math.round(800 * density)}`,
+      ]);
+      const state = await waitForDevice(blockState, {
+        ready: ({ box, columns }) =>
+          box !== null &&
+          box.right <= width + 1 &&
+          columns.some(({ path }) => path === "title"),
+        what: `the table to fit a ${width} CSS px screen`,
+      });
+      await looks(`columns-${width}`);
+      const box = state.box!;
+      const [first] = state.columns;
+      const title = state.columns.find(({ path }) => path === "title")!;
+      expect(first?.path, "the default order starts with Item Type").toBe(
+        "itemType",
+      );
+      expect(
+        first!.width,
+        `Item Type takes at most 40 % of the table at ${width} CSS px`,
+      ).toBeLessThanOrEqual(box.width * 0.4 + 1);
+      expect(
+        box.right - title.left,
+        `at least 120 px of the Title column shows at ${width} CSS px`,
+      ).toBeGreaterThanOrEqual(120);
+      expect(title.width).toBeGreaterThan(first!.width);
+    }
+    await adb(["shell", "wm", "size", "reset"]);
+  }, 900_000);
+
+  it("shows the first rows of a block over the whole library of 9,237 papers, with the count and how to narrow it", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(failed("whole-library"));
+    await showNote(WHOLE_LIBRARY);
+    const state = await waitForDevice(blockState, {
+      ready: ({ rows, failure, firstRows }) =>
+        failure.length > 0 || (rows > 0 && firstRows.length > 0),
+      what: "the block over the whole library to show rows or a failure",
+      timeoutMs: 120_000,
+    });
+    await looks("whole-library");
+    expect(state.failure).toEqual([]);
+    expect(state.rows).toBeGreaterThan(0);
+    expect(state.firstRows[0]).toContain("Add a filter or a limit");
+  }, 300_000);
+
+  it("exports every paper of the block over the whole library as CSV, not only the first rows", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(failed("export"));
+    await showNote(WHOLE_LIBRARY);
+    await waitForDevice(blockState, {
+      ready: ({ rows, firstRows }) => rows > 0 && firstRows.length > 0,
+      what: "the block over the whole library to show its first rows",
+      timeoutMs: 120_000,
+    });
+    await openDisplay("results");
+    await settled();
+    const obsidian = await topActivity();
+    await tapOn("[data-query-export]");
+    const lines = await waitForDevice(sharedCsvLineCount, {
+      ready: (lines) => lines !== null,
+      what: "the CSV export of the whole library in the files that ZotLit shares",
+      timeoutMs: 120_000,
+    });
+    expect(lines, "a header line and one line for each paper").toBe(PAPERS + 1);
+    await waitForDevice(topActivity, {
+      ready: (activity) => activity !== obsidian,
+      what: "the share sheet over Obsidian",
+    });
+    // Android drops a Back that comes before the share sheet takes input.
+    await waitForDevice(
+      async () => {
+        const activity = await topActivity();
+        if (activity !== obsidian) {
+          await back();
+          await delay(1_000);
+        }
+        return activity;
+      },
+      {
+        ready: (activity) => activity === obsidian,
+        what: "Obsidian to come back from the share sheet",
+      },
+    );
+  }, 300_000);
+
+  it("shows the rows of a block with a mistyped key, and names the key it means above them", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(failed("mistyped"));
+    await showNote(MISTYPED);
+    const state = await waitForDevice(blockState, {
+      ready: ({ failure, rows, textWarnings }) =>
+        failure.length > 0 || (rows > 0 && textWarnings.length > 0),
+      what: "the block with a mistyped key to show its rows and the warning",
+      timeoutMs: 120_000,
+    });
+    await looks("mistyped");
+    expect(state.failure).toEqual([]);
+    expect(state.problems).toEqual([]);
+    expect(state.rows).toBeGreaterThan(0);
+    expect(state.textWarnings.map(({ text }) => text)).toEqual([
+      'ZotLit ignores the key "filter". Did you mean "filters"?',
+    ]);
+    expect(state.textWarnings[0]!.bottom).toBeLessThanOrEqual(
+      state.tableTop ?? 0,
+    );
+  }, 300_000);
+
+  it("lists the annotations of the online library in a block", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(failed("annotations"));
+    await showNote(ANNOTATIONS);
+    const cards = await waitForDevice(
+      () =>
+        inObsidian(
+          () =>
+            Array.from(
+              document.querySelectorAll<HTMLElement>(
+                "[data-zotero-annotation-key]",
+              ),
+            ).flatMap((card) =>
+              card.offsetParent === null
+                ? []
+                : [card.dataset.zoteroAnnotationKey],
+            ),
+          undefined,
+        ),
+      {
+        ready: (keys) => keys.length > 0,
+        what: "the block to list the annotation of the online library",
+        timeoutMs: 120_000,
+      },
+    );
+    await capture("annotations");
+    expect(cards).toEqual([ANNOTATION]);
+  }, 300_000);
+
+  it("sorts and filters a block through Display, keeps a condition with no value while the sheet is closed and the phone turns to its side, shows the value field above the keyboard there, and saves both in the note", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(failed("display"));
+    await showNote(WHOLE_LIBRARY);
+    await waitForDevice(blockState, {
+      ready: ({ rows }) => rows > 0,
+      what: "the block over the whole library to show rows",
+      timeoutMs: 120_000,
+    });
+    await openDisplay("sort");
+    await settled();
+    await tapOn('[data-query-popover="sort"] [data-sort-property]');
+    await pickOption("title");
+    await waitForDevice(noteText, {
+      ready: (text) => text.includes("      - property: title\n"),
+      what: "the sort by Title in the note",
+    });
+    await capture("display-sort");
+    await back();
+    await untilDisplayPage("root");
+    await settled();
+    await capture("display");
+
+    await tapOn('[data-query-display="filter"]');
+    await untilDisplayPage("filter");
+    await settled();
+    await tapOn(CONDITION_FIELD);
+    await pickOption("year");
+    await closeDisplay();
+    await adb([
+      "shell",
+      "wm",
+      "size",
+      `${Math.round(667 * density)}x${Math.round(375 * density)}`,
+    ]);
+    try {
+      await waitForDevice(() => inObsidian(() => innerWidth, undefined), {
+        ready: (width) => Math.abs(width - 667) <= 1,
+        what: "the WebView to be as wide as a phone on its side",
+      });
+      await openDisplay("filter");
+      expect(
+        await inObsidian(
+          (_, { selector }) =>
+            document.querySelector<HTMLElement>(selector)?.dataset.value,
+          { selector: CONDITION_FIELD },
+        ),
+        "the condition that still needs its value",
+      ).toBe("year");
+      await settled();
+      await tapOn(VALUE_FIELD);
+      await waitForDevice(() => aboveKeyboard(VALUE_FIELD), {
+        ready: ({ open, field }) => open && field,
+        what: "the value field to show above the keyboard of a phone on its side",
+      });
+      await capture("side-keyboard");
+      await adb(["shell", "input", "text", "2023"]);
+      await waitForDevice(noteText, {
+        ready: (text) => text.includes("date.year == 2023"),
+        what: "the filter in the note",
+      });
+      await capture("display-filter");
+      await tapOn("[data-sheet-back]");
+      await untilDisplayPage("root");
+      await waitForDevice(blockState, {
+        ready: ({ matched }) => matched === String(PAPERS_OF_2023),
+        what: "Display to count the papers of 2023",
+      });
+      await closeDisplay();
+    } finally {
+      await adb(["shell", "wm", "size", "reset"]);
+    }
+  }, 300_000);
+
+  it("searches the online library in a block: the rows show their matched words, and the search key of the keyboard saves a longer search in the note", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(failed("search"));
+    await showNote(FIELD_DOWN_TO_KEYBOARD + SEARCHED("Seedwright12"));
+    const author = await waitForDevice(blockState, {
+      ready: ({ failure, rows, marks }) =>
+        failure.length > 0 ||
+        (rows > 0 && marks.every((row) => row.length > 0)),
+      what: "the block with a search to show rows with their matched words",
+      timeoutMs: 120_000,
+    });
+    await looks("search");
+    expect(author.failure).toEqual([]);
+    expect(author.rows).toBeGreaterThan(0);
+    expect(
+      author.marks
+        .flat()
+        .every((mark) => mark.toLowerCase().startsWith("seedwright12")),
+      `each mark is the matched author: ${JSON.stringify(author.marks)}`,
+    ).toBe(true);
+
+    await openDisplay("filter");
+    await closeDisplay();
+    expect(
+      await inObsidian(
+        ({ app }) => app.workspace.getActiveFile()?.path ?? null,
+        undefined,
+      ),
+      "Back leaves the page and then the sheet, and the note stays",
+    ).toBe(NOTE);
+
+    await adb([
+      "shell",
+      "wm",
+      "size",
+      `${Math.round(320 * density)}x${Math.round(640 * density)}`,
+    ]);
+    await delay(1000);
+    await tapOn(SEARCH_FIELD);
+    await waitForDevice(() => aboveKeyboard(SEARCH_FIELD), {
+      ready: ({ open, field, rows }) => open && field && rows > 0,
+      what: "the field and a row to show above the keyboard of a small phone",
+    });
+    await capture("small-keyboard");
+
+    await adb(["shell", "input", "keyevent", "KEYCODE_MOVE_END"]);
+    await adb(["shell", "input", "text", "3"]);
+    const searchKey = await waitForDevice(() => nativeElement("Search"), {
+      ready: (key) => key !== undefined,
+      what: "the search key of the keyboard",
+    });
+    await tapElement(searchKey!);
+    await waitForDevice(
+      () =>
+        inObsidian(({ app }, { path }) => app.vault.adapter.read(path), {
+          path: NOTE,
+        }),
+      {
+        ready: (text) => text.includes("    search: Seedwright123\n"),
+        what: "the longer search in the text of the block",
+      },
+    );
+  }, 300_000);
+});

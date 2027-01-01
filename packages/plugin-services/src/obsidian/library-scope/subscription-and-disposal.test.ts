@@ -10,7 +10,7 @@ import {
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { libraryScopeFixture } from "./__fixtures__.ts";
+import { libraryScopeFixture } from "./__fixtures__/library-scope.ts";
 import type { LibraryScopeState } from "./service.ts";
 import { scopeChanges } from "./service.ts";
 import { LIBRARY_SCOPE_KEY } from "./service.ts";

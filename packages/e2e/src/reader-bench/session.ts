@@ -13,6 +13,7 @@ import {
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import { desktopStage } from "./desktop-stage.ts";
+import { loadGateOf } from "./load-gate.ts";
 import { installPageProbe } from "./page-probe.ts";
 import { phoneStage } from "./phone-stage.ts";
 import type { Cell, DeviceName, Side } from "./plan.ts";
@@ -21,8 +22,6 @@ import type { Ground, Measured } from "./scenarios.ts";
 import { probe, RUN } from "./scenarios.ts";
 import type { BuildFolder, DeviceVersion, Stage } from "./stage.ts";
 import type { CellResult, Visit } from "./verdict.ts";
-
-import { busyReason } from "#startup-record.ts";
 
 export interface Job {
   readonly device: DeviceName;
@@ -108,7 +107,7 @@ async function run(job: Job): Promise<void> {
           silenceMs: SILENCE_LIMIT_MS.measureQuery,
         })
       : undefined;
-  const busy = busyReason(load(), job.maxLoad);
+  const busy = loadGateOf(job)?.refusal(load());
   if (busy) {
     console.error(`reader-bench: ${busy}`);
     process.exitCode = EXIT_ADMISSION_BLOCKED;

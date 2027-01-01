@@ -11,7 +11,7 @@ import type { FileManagerSource } from "@zotlit/obsidian-kit/obsidian-file-manag
 import type { MetadataCacheSource } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import type { VaultSource } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { WorkspaceSource } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
-import { layerAttachmentImportOver } from "@zotlit/plugin-services/desktop/attachment-import/__fixtures__.ts";
+import { layerAttachmentImportOver } from "@zotlit/plugin-services/desktop/attachment-import/__fixtures__/attachment-import.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
 import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";

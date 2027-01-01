@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import type { CitationEntryBlock } from "#obsidian/citation-popover/blocks.ts";
 import { Effect } from "effect";
 import type { Workspace } from "obsidian";
@@ -34,18 +33,19 @@ const block = (
   ...overrides,
 });
 
-function click({
-  button = 0,
-  detail = 1,
-}: { button?: number; detail?: number } = {}): MouseEvent {
-  const target: Element = document.createElement("div");
-  const native = new globalThis.MouseEvent("click", { button, detail });
-  return {
+const DOCUMENT = stubService<Document>("Document", {});
+
+function click({ button = 0 }: { button?: number } = {}): MouseEvent {
+  return stubService<MouseEvent>("MouseEvent", {
     button,
-    detail,
-    currentTarget: target,
-    nativeEvent: native,
-  } satisfies Partial<MouseEvent> as MouseEvent;
+    currentTarget: stubService<HTMLElement>("HTMLElement", {
+      ownerDocument: DOCUMENT,
+      doc: DOCUMENT,
+      hasClass: () => false,
+      getBoundingClientRect: () => ({ x: 0, y: 0 }) as DOMRect,
+    }),
+    nativeEvent: stubService<globalThis.MouseEvent>("MouseEvent", {}),
+  });
 }
 
 function actions(prepare?: CitationPopoverActionDeps["prepare"]) {
@@ -78,6 +78,9 @@ function actions(prepare?: CitationPopoverActionDeps["prepare"]) {
   };
 }
 
+const open = vi.fn();
+vi.stubGlobal("open", open);
+
 beforeEach(() => {
   menuMock.instances = [];
 });
@@ -99,7 +102,6 @@ describe("createCitationPopoverActions", () => {
   });
 
   it("opens a single Attachment straight away", () => {
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
     const { onOpenAttachment } = actions();
 
     onOpenAttachment(
@@ -116,7 +118,6 @@ describe("createCitationPopoverActions", () => {
   });
 
   it("keeps the popover open when the last Attachment disappears before opening", async () => {
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
     const { onOpenAttachment, onDone, hide, settled } = actions(
       async (current) => ({
         ...current,
@@ -141,7 +142,6 @@ describe("createCitationPopoverActions", () => {
   it.each(["fresh"])(
     "keeps the popover open and shows a notice when the %s Attachments are unreadable",
     async (read) => {
-      const open = vi.spyOn(window, "open").mockReturnValue(null);
       const fresh = read === "fresh";
       const attachment = { key: "ATT1", groupID: null, label: "paper.pdf" };
       const { onOpenAttachment, onDone, hide, notices, settled } = actions(
@@ -165,7 +165,6 @@ describe("createCitationPopoverActions", () => {
   );
 
   it("offers a menu when the Item carries several Attachments", () => {
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
     const { onOpenAttachment } = actions();
 
     onOpenAttachment(

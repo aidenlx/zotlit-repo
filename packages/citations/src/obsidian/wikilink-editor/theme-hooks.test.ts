@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { Option } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
@@ -85,7 +86,6 @@ import { heldCitekeyOf } from "@zotlit/zotero-reads/contract/citation-lookup.ts"
 
 import { wikilinkEditorExtension } from "./extension.ts";
 
-import { lookupObservation } from "#__fixtures__/citation-index/citation-lookup.ts";
 import { occurrences, rendered } from "#__fixtures__/citation-text.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { citationKey } from "#obsidian/citation-text/present.ts";
@@ -114,7 +114,7 @@ function viewOf(
     formatted: new Map([
       [
         citationKey({
-          source: "[@example, {p. 7}]",
+          source: "[@example, 7]",
           works: [LITERATURE_NOTE.indexedKey],
         }),
         occurrences(content),
@@ -150,26 +150,10 @@ function viewOf(
                     heldCitekeyOf(lookup, LITERATURE_NOTE.indexedKey) ?? null,
                 }
               : null,
-          observeLookup: (changed) =>
-            lookupObservation(
-              async ({ indexedKeys = [] }) =>
-                lookupAnswer(
-                  {},
-                  Object.fromEntries(
-                    indexedKeys.map((key) => [
-                      key,
-                      [LITERATURE_NOTE].find((note) => note.indexedKey === key)
-                        ?.citationKey ?? null,
-                    ]),
-                  ),
-                ),
-              changed,
-              () => undefined,
-            ),
           enabled: () => enabled,
           citationText: () => (formatted ? held : null),
           open: () => undefined,
-          showPopover: () => undefined,
+          showPopover: Option.none(),
           hoverPreferences: () => hoverPreferences(defaults),
           popoverHover: () => false,
           clickIntercepted: () => false,
@@ -179,54 +163,6 @@ function viewOf(
   });
   return Object.assign(view, { [Symbol.dispose]: () => view.destroy() });
 }
-
-describe("wikilinkEditorExtension theme hooks", () => {
-  it("requests the visible Literature Note keys and releases them on close", async () => {
-    editorMode.livePreview = true;
-    const requests: string[][] = [];
-    let disposed = 0;
-    const view = new EditorView({
-      parent: document.body,
-      state: EditorState.create({
-        doc: "[[literatures/example]]",
-        extensions: [
-          editorInfoField,
-          editorLivePreviewField,
-          wikilinkEditorExtension({
-            literatureNote: (linkpath) =>
-              linkpath === "literatures/example"
-                ? { ...LITERATURE_NOTE, citationKey: null }
-                : null,
-            observeLookup: (changed) =>
-              lookupObservation(
-                ({ indexedKeys = [] }) => {
-                  requests.push([...indexedKeys]);
-                  return null;
-                },
-                changed,
-                () => {
-                  disposed += 1;
-                },
-              ),
-            enabled: () => true,
-            citationText: () => null,
-            open: () => undefined,
-            showPopover: () => undefined,
-            hoverPreferences: () => hoverPreferences(defaults),
-            popoverHover: () => false,
-            clickIntercepted: () => false,
-          }),
-        ],
-      }),
-    });
-    await vi.waitFor(() =>
-      expect(requests).toEqual([[LITERATURE_NOTE.indexedKey]]),
-    );
-
-    view.destroy();
-    expect(disposed).toBe(1);
-  });
-});
 
 describe("wikilinkEditorExtension citation rendering", () => {
   it("keeps the drawn citation while an edit lands away from it", () => {

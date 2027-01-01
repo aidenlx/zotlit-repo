@@ -1,6 +1,4 @@
 import type { ResolvedCslStyle } from "#core/pandoc/csl-style.ts";
-
-import "#__fixtures__/dom-parser.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
 import { Effect, FileSystem, Layer, PlatformError } from "effect";
@@ -20,7 +18,10 @@ import {
   resolveInstalledStyle as resolveStyleEffect,
 } from "./styles.ts";
 
+import { stubParseXml } from "#__fixtures__/pandoc/csl-xml.ts";
 import { styleHasEntryMarkers } from "#core/pandoc/csl-style.ts";
+
+stubParseXml();
 
 let allowedReads = Number.POSITIVE_INFINITY;
 
@@ -753,22 +754,39 @@ describe("resolveInstalledStyle", () => {
     }),
   );
 
-  effectIt.effect("reports content that is no CSL style", () =>
+  const DEPENDENT_INFO = `<info><id>${NATURE_NEUROSCIENCE}</id><link href="${NATURE}" rel="independent-parent"/></info>`;
+
+  effectIt.effect.each([
+    ["has another root", DEPENDENT_INFO],
+    ["is cut short", `<style version="1.0">${DEPENDENT_INFO}`],
+  ] as const)("reports a requested file that %s", ([, xml]) =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
       );
       yield* Effect.promise(() =>
-        library.writeCsl("apa.csl", `<info><id>${APA}</id></info>`),
-      );
-      yield* Effect.promise(() =>
-        library.writeCsl(
-          "dependent.csl",
-          `<info><id>${NATURE_NEUROSCIENCE}</id><link href="${NATURE}" rel="independent-parent"/></info>`,
-        ),
+        library.writeCsl("nature-neuroscience.csl", xml),
       );
       yield* Effect.promise(() =>
         library.writeStyle("nature.csl", { id: NATURE, hidden: true }),
+      );
+
+      const neuroscienceStyle = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: NATURE_NEUROSCIENCE,
+      });
+      expect(neuroscienceStyle).toEqual({
+        kind: "failed",
+        styleId: NATURE_NEUROSCIENCE,
+        parentId: NATURE,
+        reason: "invalid",
+      });
+    }),
+  );
+
+  effectIt.effect("reports an independent style that renders nothing", () =>
+    Effect.gen(function* () {
+      const library = yield* Effect.acquireDisposable(
+        Effect.promise(() => installStyles()),
       );
       yield* Effect.promise(() =>
         library.writeCsl(
@@ -777,121 +795,12 @@ describe("resolveInstalledStyle", () => {
         ),
       );
 
-      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
-        styleId: APA,
-      });
-      expect(installedStyle).toEqual({
-        kind: "failed",
-        styleId: APA,
-        reason: "invalid",
-      });
-      const neuroscienceStyle = yield* resolveInstalledStyle(library.dataDir, {
-        styleId: NATURE_NEUROSCIENCE,
-      });
-      expect(neuroscienceStyle).toEqual({
-        kind: "failed",
-        styleId: NATURE_NEUROSCIENCE,
-        parentId: NATURE,
-        reason: "invalid",
-      });
       const ieeeStyle = yield* resolveInstalledStyle(library.dataDir, {
         styleId: IEEE,
       });
       expect(ieeeStyle).toEqual({
         kind: "failed",
         styleId: IEEE,
-        reason: "invalid",
-      });
-    }),
-  );
-
-  effectIt.effect("reports a rendering element that formats nothing", () =>
-    Effect.gen(function* () {
-      const library = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyles()),
-      );
-      yield* Effect.promise(() =>
-        library.writeCsl(
-          "apa.csl",
-          `<style version="1.0"><info><id>${APA}</id></info><bibliography/></style>`,
-        ),
-      );
-      yield* Effect.promise(() =>
-        library.writeCsl(
-          "nature.csl",
-          `<style version="1.0"><info><id>${NATURE}</id></info><citation><sort><key variable="author"/></sort></citation></style>`,
-        ),
-      );
-
-      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
-        styleId: APA,
-      });
-      expect(installedStyle).toEqual({
-        kind: "failed",
-        styleId: APA,
-        reason: "invalid",
-      });
-      const natureStyle = yield* resolveInstalledStyle(library.dataDir, {
-        styleId: NATURE,
-      });
-      expect(natureStyle).toEqual({
-        kind: "failed",
-        styleId: NATURE,
-        reason: "invalid",
-      });
-    }),
-  );
-
-  effectIt.effect("reports CSL a processor cannot read", () =>
-    Effect.gen(function* () {
-      const library = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyles()),
-      );
-      yield* Effect.promise(() =>
-        library.writeCsl(
-          "apa.csl",
-          `<style version="1.0"><info><id>${APA}</id></info><citation><layout/></style>`,
-        ),
-      );
-      yield* Effect.promise(() =>
-        library.writeCsl(
-          "ieee.csl",
-          `<style version="1.0"><info><id>${IEEE}</id></info><bibliography><layout/></citation></style>`,
-        ),
-      );
-      yield* Effect.promise(() =>
-        library.writeCsl(
-          "nature-neuroscience.csl",
-          `<style version="1.0"><info><id>${NATURE_NEUROSCIENCE}</id><link href="${NATURE}" rel="independent-parent"/></info><layout/></citation></style>`,
-        ),
-      );
-      yield* Effect.promise(() =>
-        library.writeStyle("nature.csl", { id: NATURE, hidden: true }),
-      );
-
-      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
-        styleId: APA,
-      });
-      expect(installedStyle).toEqual({
-        kind: "failed",
-        styleId: APA,
-        reason: "invalid",
-      });
-      const ieeeStyle = yield* resolveInstalledStyle(library.dataDir, {
-        styleId: IEEE,
-      });
-      expect(ieeeStyle).toEqual({
-        kind: "failed",
-        styleId: IEEE,
-        reason: "invalid",
-      });
-      const neuroscienceStyle = yield* resolveInstalledStyle(library.dataDir, {
-        styleId: NATURE_NEUROSCIENCE,
-      });
-      expect(neuroscienceStyle).toEqual({
-        kind: "failed",
-        styleId: NATURE_NEUROSCIENCE,
-        parentId: NATURE,
         reason: "invalid",
       });
     }),

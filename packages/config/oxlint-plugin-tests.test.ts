@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
+import { describe, it } from "vitest";
 
 import {
   noEvalCapture,
@@ -26,10 +26,10 @@ import {
 } from "./oxlint-plugin-tests.ts";
 
 RuleTester.describe = (name, fn) => {
-  void describe(name, fn);
+  describe(name, fn);
 };
 RuleTester.it = (name, fn) => {
-  void it(name, fn);
+  it(name, fn);
 };
 
 const tester = new RuleTester({
@@ -875,7 +875,7 @@ const itemQueryImport =
   'import { deadlineStop, ItemQueryStop } from "./index.ts";\n';
 const read = [{ messageId: "read" }];
 
-const HELD_JOURNEY = "packages/e2e/src/mobile/search-view.mobile.ts";
+const HELD_JOURNEY = "packages/e2e/src/mobile/search-view.mobile.e2e.ts";
 const heldOne = {
   filename: inRepo(HELD_JOURNEY),
   options: [{ held: { [HELD_JOURNEY]: 1 } }],
@@ -900,7 +900,7 @@ tester.run("withHeldReports", withHeldReports(noRealClock), {
     },
     {
       ...heldOne,
-      filename: inRepo("packages/e2e/src/mobile/new.mobile.ts"),
+      filename: inRepo("packages/e2e/src/mobile/new.mobile.e2e.ts"),
       code: "Date.now()",
       errors: read,
     },

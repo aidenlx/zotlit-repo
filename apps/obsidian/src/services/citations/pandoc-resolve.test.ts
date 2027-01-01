@@ -1,7 +1,5 @@
 import { it } from "@effect/vitest";
 import { FileSystem, PlatformError } from "effect";
-
-import "@zotlit/citations/__fixtures__/dom-parser.ts";
 import { Effect } from "effect";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,8 +8,9 @@ import type { MetadataCache } from "obsidian";
 import { TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
+import { stubParseXml } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
 import { runFileEffect } from "@zotlit/citations/__fixtures__/pandoc/file-effects.ts";
-import { CLI_FILTER } from "@zotlit/citations/core/pandoc/filter/__fixtures__.ts";
+import { CLI_FILTER } from "@zotlit/citations/core/pandoc/filter/__fixtures__/filter.ts";
 import type { CslResponse } from "@zotlit/citations/desktop/pandoc/csl.ts";
 import {
   CSL_COMMAND,
@@ -30,6 +29,8 @@ import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pre
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import { defaults } from "#obsidian/settings/schema.ts";
+
+stubParseXml();
 
 const APA = "http://www.zotero.org/styles/apa";
 

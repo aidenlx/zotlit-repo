@@ -7,6 +7,7 @@ import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
 import {
+  CONTAINER_JOURNEYS,
   EXIT_FULL_RUN,
   FULL_RUN_ENV,
   refuseFullRun,
@@ -118,7 +119,7 @@ const { repeat, vitestArgs } = parsed;
 const selection = parseCLI(["vitest", "run", ...vitestArgs], {
   allowUnknownOptions: true,
 });
-const unfocused = unfocusedJourneyRun({
+const unfocused = unfocusedJourneyRun(CONTAINER_JOURNEYS, {
   files: selection.filter,
   testName: selection.options.testNamePattern,
   held: Boolean(process.env[HOLD_ENV]),

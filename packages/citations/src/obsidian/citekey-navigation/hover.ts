@@ -1,4 +1,5 @@
 import type { HoverAction } from "#core/citation-index/settings.ts";
+import { Option } from "effect";
 
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 
@@ -30,6 +31,15 @@ export function hoverPreferences(
       reading: settings["citation.hover-require-mod-reading"],
     },
   };
+}
+
+export function hostHoverPreferences(
+  hover: HoverPreferences,
+  showPopover: Option.Option<unknown>,
+): HoverPreferences {
+  return hover.action === "popover" && Option.isNone(showPopover)
+    ? { ...hover, action: "off" }
+    : hover;
 }
 
 export interface CitationHoverGesture {

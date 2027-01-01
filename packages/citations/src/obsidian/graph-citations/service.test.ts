@@ -1,8 +1,18 @@
 import type { CitationOccurrence } from "#obsidian/citation-index/scan.ts";
 import type { CitationIndexEvent } from "#obsidian/citation-index/service.ts";
+import type { CitationPopoverShape } from "#obsidian/citation-popover/service.ts";
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
 import { it } from "@effect/vitest";
-import { Context, Deferred, Effect, Exit, Layer, Scope, Stream } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { around } from "monkey-around";
 import type {
@@ -20,14 +30,13 @@ import type {
   Plugin,
   WorkspaceLeaf,
 } from "obsidian";
-import { PopoverState, TFile, debounce } from "obsidian";
+import { TFile, debounce } from "obsidian";
 import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { settingsOf } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { ToggleComponent } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-// @vitest-environment happy-dom
 import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import { layerMetadataCacheFrom } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
@@ -46,6 +55,7 @@ import {
   GraphBuilt,
   makeGraphBuilt,
 } from "@zotlit/plugin-kernel/graph-built.ts";
+import { themeProperty } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
@@ -53,7 +63,7 @@ import {
   cache,
   createNoteHost,
   noteIndexOver,
-} from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/note-index/__fixtures__/note-index.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { lookupAnswerFor } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -78,7 +88,6 @@ import {
 import {
   graphNode,
   themeStates,
-  themeStatesNothing,
 } from "#__fixtures__/graph-citations/test-stub.ts";
 import { settingsFeed } from "#__fixtures__/settings.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
@@ -87,10 +96,19 @@ import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
 
 const DEFAULT_COLOR = { a: 1, rgb: 0xe8622c };
+const CITED_WORK_COLOR = { a: 1, rgb: 0x888888 };
+const THEME_COLORS = {
+  [themeProperty.graphCitedWorkNode]: CITED_WORK_COLOR,
+  [themeProperty.graphCitationLink]: { a: 1, rgb: 0x0000ff },
+};
+const MOUSE = stubService<PointerEvent>("PointerEvent", {
+  pointerType: "mouse",
+});
 
 const warn = vi.hoisted(() => vi.fn());
 let forwarding: Disposable;
 beforeEach(() => {
+  themeStates(THEME_COLORS);
   forwarding = forwardLogRecords((record) => {
     if (record.level === "warning") warn(record.rawMessage, record.properties);
   });
@@ -193,7 +211,7 @@ function rightClick(
   type = "unresolved",
 ): Menu | null {
   Menu.instances.length = 0;
-  engine.renderer.onNodeRightClick(new MouseEvent("contextmenu"), id, type);
+  engine.renderer.onNodeRightClick(MOUSE, id, type);
   return Menu.instances[0] ?? null;
 }
 
@@ -318,47 +336,21 @@ const NODE_POSITIONS: Record<string, { x: number; y: number }> = {
   "Literature/Kay 2020.md": { x: 1, y: 1 },
 };
 
-class FakeWindowTimers {
-  readonly devicePixelRatio = window.devicePixelRatio;
-  #now = 0;
-  #nextId = 1;
-  readonly #intervals = new Map<
-    number,
-    { callback: () => void; every: number; due: number }
-  >();
+class FakeGraphContainer {
+  readonly anchors: HTMLElement[] = [];
+  readonly ownerDocument = { defaultView: globalThis };
+  readonly win = { devicePixelRatio: 2 };
 
-  setInterval(callback: () => void, every: number): number {
-    const id = this.#nextId++;
-    this.#intervals.set(id, { callback, every, due: this.#now + every });
-    return id;
+  createDiv(): HTMLElement {
+    const anchor = stubService<HTMLElement>("HTMLElement", {
+      style: stubService<CSSStyleDeclaration>("CSSStyleDeclaration", {}),
+      remove: () => {
+        this.anchors.splice(this.anchors.indexOf(anchor), 1);
+      },
+    });
+    this.anchors.push(anchor);
+    return anchor;
   }
-
-  clearInterval(id: number | undefined): void {
-    if (id !== undefined) this.#intervals.delete(id);
-  }
-
-  advance(millis: number): void {
-    const end = this.#now + millis;
-    for (;;) {
-      const next = [...this.#intervals.values()].sort(
-        (left, right) => left.due - right.due,
-      )[0];
-      if (!next || next.due > end) break;
-      this.#now = next.due;
-      next.due += next.every;
-      next.callback();
-    }
-    this.#now = end;
-  }
-}
-
-function containerOn(timers: FakeWindowTimers): HTMLElement {
-  const containerEl = document.createElement("div");
-  Object.defineProperty(containerEl, "win", {
-    configurable: true,
-    value: timers,
-  });
-  return containerEl;
 }
 
 const rendererChanged = changeSignal();
@@ -368,8 +360,7 @@ class FakeRenderer {
   onNodeRightClick!: (evt: MouseEvent, id: string, type: string) => void;
   onNodeHover!: (evt: MouseEvent, id: string, type: string) => void;
   onNodeUnhover!: () => void;
-  readonly timers = new FakeWindowTimers();
-  containerEl = containerOn(this.timers);
+  containerEl = new FakeGraphContainer();
   nodeLookup: Record<string, { x: number; y: number } | undefined> = {
     ...NODE_POSITIONS,
   };
@@ -692,11 +683,11 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
     (_indexedKey: string): Effect.Effect<void> => Effect.void,
   );
   const citationPopover = stubService<
-    import("#obsidian/citation-popover/service.ts").CitationPopover["Service"] & {
-      showWork: Mock<CitationPopover["Service"]["showWork"]>;
+    CitationPopoverShape & {
+      showWork: Mock<CitationPopoverShape["showWork"]>;
     }
   >("CitationPopover", {
-    showWork: vi.fn<CitationPopover["Service"]["showWork"]>(() => Effect.void),
+    showWork: vi.fn<CitationPopoverShape["showWork"]>(() => Effect.void),
     hide: vi.fn(() => Effect.void),
   });
   const readsEvents = testEvent<ZoteroReadsEvent>();
@@ -782,7 +773,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
           }),
           Layer.mock(CitekeyEditor, { openCitekey, openIndexedKey }),
           Layer.mock(ShowInLibrary, { show: showInLibrary }),
-          Layer.mock(CitationPopover, citationPopover),
+          Layer.succeed(CitationPopover, Option.some(citationPopover)),
           settings.layer,
         ),
       ),
@@ -795,11 +786,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
   yield* noteIndex.whenIndexed;
   if (!options.graph) yield* Context.get(context, GraphBuilt).started;
   const engines: FakeEngine[] = [];
-  const advance = (millis: number) =>
-    Effect.gen(function* () {
-      yield* TestClock.adjust(millis);
-      for (const engine of engines) engine.renderer.timers.advance(millis);
-    });
+  const advance = (millis: number) => TestClock.adjust(millis);
   const settleLookup = Effect.gen(function* () {
     if (!citationIndex.lookup.pending) return;
     const installed = engines.filter((engine) =>
@@ -901,7 +888,7 @@ function makePresentationFixture(options: FixtureOptions = {}) {
 
 afterEach(() => {
   warn.mockClear();
-  themeStatesNothing();
+  vi.unstubAllGlobals();
 });
 
 describe("GraphCitations installation", () => {
@@ -1049,7 +1036,7 @@ describe("GraphCitations installation", () => {
           ]);
           expect(engine.app).toBe(fixture.app);
         }
-        global.renderer.onNodeClick(new MouseEvent("click"), "Other.md", "");
+        global.renderer.onNodeClick(MOUSE, "Other.md", "");
         expect(global.nativeClicks).toEqual([["Other.md", ""]]);
         expect(fixture.citationIndex.citationsByPath).toHaveBeenCalledWith([
           "citekey",
@@ -1087,7 +1074,7 @@ describe("GraphCitations clicks", () => {
         yield* fixture.layoutReady;
 
         engine.renderer.onNodeClick(
-          new MouseEvent("click"),
+          MOUSE,
           citedWorkNodeId("typo2024"),
           "unresolved",
         );
@@ -1108,7 +1095,6 @@ describe("GraphCitations node identity", () => {
       Effect.gen(function* () {
         const nativeId = "@doe2024";
         const workId = citedWorkNodeId("doe2024");
-        themeStates("rgb(120, 82, 238)", "rgb(136, 136, 136)");
         const fixture = yield* makePresentationFixture({
           notes: {},
           cachedFiles: ["Draft.md", "Todo.md"],
@@ -1128,12 +1114,8 @@ describe("GraphCitations node identity", () => {
         renderer.nodeLookup[workId] = { x: 2, y: 3 };
         yield* fixture.layoutReady;
 
-        renderer.onNodeHover(
-          new MouseEvent("mouseover"),
-          nativeId,
-          "unresolved",
-        );
-        renderer.onNodeClick(new MouseEvent("click"), nativeId, "unresolved");
+        renderer.onNodeHover(MOUSE, nativeId, "unresolved");
+        renderer.onNodeClick(MOUSE, nativeId, "unresolved");
         const nativeMenu = rightClick(engine, nativeId);
 
         expect({
@@ -1154,8 +1136,8 @@ describe("GraphCitations node identity", () => {
           color: undefined,
         });
 
-        renderer.onNodeHover(new MouseEvent("mouseover"), workId, "unresolved");
-        renderer.onNodeClick(new MouseEvent("click"), workId, "unresolved");
+        renderer.onNodeHover(MOUSE, workId, "unresolved");
+        renderer.onNodeClick(MOUSE, workId, "unresolved");
         const workMenu = rightClick(engine, workId);
 
         expect(
@@ -1170,10 +1152,7 @@ describe("GraphCitations node identity", () => {
           false,
         );
         expect(workMenu?.items).toHaveLength(4);
-        expect(engine.handedOff[workId]!.color).toEqual({
-          a: 1,
-          rgb: 0x888888,
-        });
+        expect(engine.handedOff[workId]!.color).toEqual(CITED_WORK_COLOR);
       }),
   );
 });
@@ -1197,10 +1176,10 @@ describe("GraphCitations right-clicks", () => {
           expect.objectContaining({ citekey: "pine2023" }),
         );
 
-        const opened = vi.spyOn(window, "open").mockReturnValue(null);
-        const copied = vi
-          .spyOn(navigator.clipboard, "writeText")
-          .mockResolvedValue();
+        const opened = vi.fn();
+        const copied = vi.fn(() => Promise.resolve());
+        vi.stubGlobal("open", opened);
+        vi.stubGlobal("navigator", { clipboard: { writeText: copied } });
         for (const item of menu!.items) item.click();
 
         expect(fixture.openCitekey).toHaveBeenCalledExactlyOnceWith(
@@ -1228,7 +1207,7 @@ describe("GraphCitations hovers", () => {
         yield* fixture.layoutReady;
 
         engine.renderer.onNodeHover(
-          new MouseEvent("mouseover"),
+          MOUSE,
           citedWorkNodeId("typo2024"),
           "unresolved",
         );
@@ -1241,140 +1220,44 @@ describe("GraphCitations hovers", () => {
         });
         expect(request).not.toHaveProperty("sourcePath");
         const anchor = request.targetEl;
-        expect(anchor.parentElement).toBe(engine.renderer.containerEl);
-        expect(
-          engine.renderer.containerEl.querySelector(
-            "[data-graph-hover-anchor]",
-          ),
-        ).toBe(anchor);
+        expect(engine.renderer.containerEl.anchors).toEqual([anchor]);
+        expect(anchor.style).toMatchObject({ left: "12px", top: "23px" });
         expect(engine.nativeHovers).toEqual([]);
       }),
   );
 
   it.effect(
-    "holds a Citation Popover only after it moves to the new node's anchor",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* makePresentationFixture();
-        const engine = fixture.addLeaf("graph");
-        yield* fixture.layoutReady;
-        engine.renderer.onNodeHover(
-          new MouseEvent("mouseover"),
-          citedWorkNodeId("typo2024"),
-          "unresolved",
-        );
-        const first = fixture.citationPopover.showWork.mock.lastCall![0];
-        const popover = fakePopover(first.targetEl);
-        engine.hoverPopover = popover;
-        engine.renderer.onNodeUnhover();
-        popover.onTarget = false;
-
-        engine.renderer.onNodeHover(
-          new MouseEvent("mouseover"),
-          "Literature/Doe 2024.md",
-          "",
-        );
-        const next = fixture.citationPopover.showWork.mock.lastCall![0];
-        expect(next.targetEl).not.toBe(first.targetEl);
-        yield* fixture.advance(200);
-
-        expect(popover.onTarget).toBe(false);
-        expect(popover.transition).not.toHaveBeenCalled();
-
-        popover.targetEl = next.targetEl;
-        yield* fixture.advance(200);
-
-        expect(popover.onTarget).toBe(true);
-        expect(popover.transition).toHaveBeenCalledOnce();
-      }),
-  );
-
-  it.effect("lets go of a hold when the hovered graph closes", () =>
-    Effect.gen(function* () {
-      const fixture = yield* makePresentationFixture();
-      const engine = fixture.addLeaf("graph", "hovered");
-      const other = fixture.addLeaf("localgraph", "remaining");
-      const { containerEl } = engine.renderer;
-      yield* fixture.layoutReady;
-      engine.renderer.onNodeHover(
-        new MouseEvent("mouseover"),
-        citedWorkNodeId("typo2024"),
-        "unresolved",
-      );
-      const popover = fakePopover(containerEl.children[0] as HTMLElement);
-      engine.hoverPopover = popover;
-      yield* fixture.advance(200);
-      expect(popover.transition).toHaveBeenCalledOnce();
-
-      fixture.closeLeaf("hovered");
-      expect(fixture.citationIndex.lookupCount).toBe(1);
-      expect(rowNames(other).length).toBeGreaterThan(0);
-
-      popover.onTarget = false;
-      yield* fixture.advance(600);
-      expect(popover.onTarget).toBe(false);
-      expect(popover.transition).toHaveBeenCalledOnce();
-      expect(containerEl.children).toHaveLength(0);
-      expect(rowNames(engine)).toEqual([]);
-      fixture.closeLeaf("remaining");
-      expect(fixture.citationIndex.lookupCount).toBe(0);
-    }),
-  );
-
-  it.effect(
-    "lets go of a hold on the window that armed it, after the graph moved to a pop-out",
+    "hides the popover and removes its anchor when the hovered graph closes",
     () =>
       Effect.gen(function* () {
         const fixture = yield* makePresentationFixture();
         const engine = fixture.addLeaf("graph", "hovered");
+        const other = fixture.addLeaf("localgraph", "remaining");
         const { containerEl } = engine.renderer;
         yield* fixture.layoutReady;
         engine.renderer.onNodeHover(
-          new MouseEvent("mouseover"),
+          MOUSE,
           citedWorkNodeId("typo2024"),
           "unresolved",
         );
-        const popover = fakePopover(containerEl.children[0] as HTMLElement);
-        engine.hoverPopover = popover;
-        yield* fixture.advance(200);
-        expect(popover.transition).toHaveBeenCalledOnce();
-
-        const popout = { clearInterval: vi.fn() };
-        Object.defineProperty(containerEl, "win", {
-          configurable: true,
-          value: popout,
+        const hide = vi.fn();
+        engine.hoverPopover = stubService<HoverPopover>("HoverPopover", {
+          targetEl: containerEl.anchors[0]!,
+          hide,
         });
-        fixture.closeLeaf("hovered");
 
-        popover.onTarget = false;
-        yield* fixture.advance(600);
-        expect(popover.onTarget).toBe(false);
-        expect(popover.transition).toHaveBeenCalledOnce();
-        expect(popout.clearInterval).not.toHaveBeenCalled();
+        fixture.closeLeaf("hovered");
+        expect(fixture.citationIndex.lookupCount).toBe(1);
+        expect(rowNames(other).length).toBeGreaterThan(0);
+
+        expect(hide).toHaveBeenCalledOnce();
+        expect(containerEl.anchors).toEqual([]);
+        expect(rowNames(engine)).toEqual([]);
+        fixture.closeLeaf("remaining");
+        expect(fixture.citationIndex.lookupCount).toBe(0);
       }),
   );
 });
-
-function fakePopover(targetEl: HTMLElement): HoverPopover & {
-  onTarget: boolean;
-  transition: Mock<(...args: unknown[]) => void>;
-} {
-  const transition: Mock<(...args: unknown[]) => void> = vi.fn(
-    (..._args: unknown[]) => undefined,
-  );
-  return stubService<
-    HoverPopover & {
-      onTarget: boolean;
-      transition: typeof transition;
-    }
-  >("HoverPopover", {
-    state: PopoverState.Shown,
-    onTarget: true,
-    targetEl,
-    transition,
-    hide: vi.fn(),
-  });
-}
 
 describe("GraphCitations re-rendering", () => {
   it.effect("requests only the citekeys in the current graph facts", () =>
@@ -1403,7 +1286,6 @@ describe("GraphCitations node colours", () => {
 
   it.effect("colors only Cited Work Nodes without a group", () =>
     Effect.gen(function* () {
-      themeStates("rgb(120, 82, 238)", "rgb(136, 136, 136)");
       const fixture = yield* makeFixture();
       const engine = fixture.addLeaf("graph");
       engine.nodes = nodes;
@@ -1412,8 +1294,8 @@ describe("GraphCitations node colours", () => {
 
       expect(colorsOf(engine.handedOff)).toEqual({
         "Literature/Doe 2024.md": undefined,
-        [citedWorkNodeId("typo2024")]: { a: 1, rgb: 0x888888 },
-        [citedWorkNodeId("roe2025")]: { a: 1, rgb: 0x888888 },
+        [citedWorkNodeId("typo2024")]: CITED_WORK_COLOR,
+        [citedWorkNodeId("roe2025")]: CITED_WORK_COLOR,
         "Draft.md": undefined,
       });
     }),
@@ -1561,38 +1443,6 @@ describe("GraphCitations Filters rows", () => {
   );
 });
 
-function groupsButton(engine: FakeEngine): HTMLButtonElement {
-  const buttons = [
-    ...engine.colorGroupOptions.childrenEl.querySelectorAll("button"),
-  ];
-  return buttons.find(
-    (button) =>
-      button.textContent === m.graph_citations_add_literature_notes_group(),
-  )!;
-}
-
-describe("GraphCitations Groups button", () => {
-  it.effect(
-    "adds one literature notes group, keeps the groups the user has, and saves",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* makeFixture();
-        const engine = fixture.addLeaf("graph");
-        yield* fixture.layoutReady;
-        const mine = { query: "tag:#paper", color: { a: 1, rgb: 0x00ff00 } };
-        engine.colorGroupOptions.setColorQueries([mine]);
-
-        groupsButton(engine).click();
-
-        expect(engine.colorGroupOptions.getColoredQueries()).toEqual([
-          mine,
-          { query: '["zotero-key"]', color: DEFAULT_COLOR },
-        ]);
-        expect(engine.onOptionsChange).toHaveBeenCalledOnce();
-      }),
-  );
-});
-
 describe("GraphCitations citation edge colour", () => {
   const CITED_WORK_EDGE = `Draft.md -> ${citedWorkNodeId("typo2024")}`;
   const EDGES = [
@@ -1602,7 +1452,6 @@ describe("GraphCitations citation edge colour", () => {
   ] as const;
 
   const drawn = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
-    themeStates("rgb(120, 82, 238)", "rgb(136, 136, 136)", "rgb(0, 0, 255)");
     const fixture = yield* makePresentationFixture(options);
     const engine = fixture.addLeaf("graph");
     engine.renderer.drawEdges(EDGES);
@@ -1628,11 +1477,6 @@ describe("GraphCitations citation edge colour", () => {
     "draws the one line a reciprocal pair shows in the citation colour",
     () =>
       Effect.gen(function* () {
-        themeStates(
-          "rgb(120, 82, 238)",
-          "rgb(136, 136, 136)",
-          "rgb(0, 0, 255)",
-        );
         const fixture = yield* makePresentationFixture();
         const engine = fixture.addLeaf("graph");
         engine.renderer.drawEdges([
@@ -1652,11 +1496,6 @@ describe("GraphCitations citation edge colour", () => {
     "draws an ordinary edge natively while the citation the other way is out of the render",
     () =>
       Effect.gen(function* () {
-        themeStates(
-          "rgb(120, 82, 238)",
-          "rgb(136, 136, 136)",
-          "rgb(0, 0, 255)",
-        );
         const fixture = yield* makePresentationFixture();
         const engine = fixture.addLeaf("localgraph");
         engine.renderer.drawEdges([["Literature/Doe 2024.md", "Draft.md"]]);

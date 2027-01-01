@@ -2,7 +2,7 @@ import type { CitationLookupState } from "#obsidian/citation-index/lookup-servic
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
 import type { Extension } from "@codemirror/state";
 import { it } from "@effect/vitest";
-import { Effect, Exit, Layer, Scope, Stream } from "effect";
+import { Effect, Exit, Layer, Option, Scope, Stream } from "effect";
 import type { HoverLinkSource } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
@@ -72,8 +72,8 @@ const openExtension = Effect.fnUntraced(function* (
             changes: lookup.stream,
             invalidated: lookup.stream.pipe(Stream.map(() => undefined)),
           }),
-          Layer.mock(CitationPopover, {}),
-          Layer.mock(AnnotationPopover, {}),
+          Layer.succeed(CitationPopover, Option.none()),
+          Layer.succeed(AnnotationPopover, Option.none()),
         ),
       ),
     ),
@@ -174,5 +174,22 @@ describe("CitekeyEditor redraw", () => {
       h.text.emit({ type: "invalidated" });
       expect(redraws()).toEqual([2, 1]);
     }),
+  );
+
+  it.effect(
+    "clears the citation of an annotation link when formatting goes off",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* openExtension({
+          "citation.annotation-citations": true,
+          "citation.render-annotation-citations": true,
+        });
+        const note = h.openEditor();
+
+        h.settings.update({ "citation.show-formatted": false });
+        expect(
+          note.effects.some((effect) => effect.is(citekeyDecorationsChanged)),
+        ).toBe(true);
+      }),
   );
 });

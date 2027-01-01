@@ -25,9 +25,13 @@ export const obsidianHostClasses = [
   "is-closing",
 ];
 
+/** isHostClass leaves these out: a test reads the state itself. */
+export const hostStateClasses = new Set(["is-active", "is-enabled"]);
+
 export function isObsidianClass(name: string): boolean {
   return (
     name === "clickable-icon" ||
+    name === "checkbox-container" ||
     name === "mod-cta" ||
     name === "mod-warning" ||
     name.startsWith("setting-item")

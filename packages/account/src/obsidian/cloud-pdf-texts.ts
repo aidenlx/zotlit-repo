@@ -122,6 +122,7 @@ function pagesOf({ status, progress, hits, cut }: PdfTextSearch): CloudPages {
       page_label,
       pdf_page,
       link,
+      quality,
       snippet,
       ranges,
       unlisted,
@@ -141,6 +142,7 @@ function pagesOf({ status, progress, hits, cut }: PdfTextSearch): CloudPages {
           anchor:
             (link === null ? null : parseAnchorSubpath(link)) ??
             wholePage(pageIndex),
+          ...(quality === "broken-cmap" && { quality }),
         },
       ];
     },

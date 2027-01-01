@@ -221,7 +221,7 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       locator: "é",
       suffix: null,
     },
-    plain: "(Doe 2020, page é)",
+    plain: "(Doe 2020, é)",
     display: "[@doe2020, p. é]",
   },
   {
@@ -234,7 +234,7 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       locator: "п",
       suffix: null,
     },
-    plain: "(Doe 2020, page п)",
+    plain: "(Doe 2020, п)",
     display: "[@doe2020, p. п]",
   },
   {
@@ -247,7 +247,7 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       locator: "€",
       suffix: null,
     },
-    plain: "(Doe 2020, page €)",
+    plain: "(Doe 2020, €)",
     display: "[@doe2020, p. €]",
   },
   {

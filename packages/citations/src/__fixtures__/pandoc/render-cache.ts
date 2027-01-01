@@ -1,7 +1,7 @@
-import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Context, Effect, Layer, Schema, Stream } from "effect";
 
+import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -83,6 +83,7 @@ export async function bibliographyRenderFixture(
       Layer.mergeAll(
         queryLayer,
         NodeFileSystem.layer,
+        testPluginHost().layer,
         Layer.succeed(
           ProfileStyles,
           stubService<ProfileStyles["Service"]>("ProfileStyles", {

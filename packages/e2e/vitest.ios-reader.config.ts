@@ -7,7 +7,7 @@ import { e2eResultsDir } from "./src/results-dir.ts";
 export default defineConfig({
   oxc: pageTransform,
   test: {
-    include: ["src/ios-reader/**/*.ios.ts"],
+    include: ["src/ios-reader/**/*.ios.e2e.ts"],
     globalSetup: ["./src/ios-reader/ios-reader-setup.ts"],
     setupFiles: ["./src/ios-reader/evidence.ts"],
     reporters: ["./src/reporter.ts", "json"],

@@ -1,9 +1,6 @@
-import type { SettingsOverrides } from "#obsidian/settings/__fixtures__.ts";
-import type { SettingsFixture } from "#obsidian/settings/__fixtures__.ts";
-// @vitest-environment happy-dom
+import type { SettingsOverrides } from "#obsidian/settings/__fixtures__/settings.ts";
+import type { SettingsFixture } from "#obsidian/settings/__fixtures__/settings.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-
-import "@zotlit/citations/__fixtures__/dom-parser.ts";
 import { it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -12,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 
+import { stubParseXml } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
 import { bibliographyRenderFixture } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
 import type { BibliographyRenderFixtureOptions } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
 import type {
@@ -43,6 +41,7 @@ import {
   layerProfileStyles,
 } from "@zotlit/notes/obsidian/profile/profile-styles.ts";
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
+import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { readyChanges } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -50,7 +49,7 @@ import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
+import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__/zotero-pref.ts";
 import {
   anyOf,
   notStringMatching,
@@ -59,7 +58,9 @@ import {
 } from "@zotlit/shared/__fixtures__/matchers";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { buildSeededSettings } from "#obsidian/settings/__fixtures__.ts";
+import { buildSeededSettings } from "#obsidian/settings/__fixtures__/settings.ts";
+
+stubParseXml();
 
 const APA = "http://www.zotero.org/styles/apa";
 const IEEE = "http://www.zotero.org/styles/ieee";
@@ -76,6 +77,7 @@ it.effect.each(["Profile", "preference override"] as const)(
           Layer.provide([layerProfileStyles, layerInstalledCitationStyles]),
           Layer.provide(Layer.succeedContext(dependencies)),
           Layer.provide(Layer.succeed(ZoteroPref, pref)),
+          Layer.provide(testPluginHost().layer),
           Layer.provide(layerQueryClients),
           Layer.provide(NodeFileSystem.layer),
           Layer.provide(

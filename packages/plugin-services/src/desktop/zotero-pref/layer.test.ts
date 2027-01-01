@@ -15,7 +15,7 @@ import { expect } from "vitest";
 
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
-import { zoteroPrefFixture } from "./__fixtures__.ts";
+import { zoteroPrefFixture } from "./__fixtures__/zotero-pref.ts";
 import { PREFS_FILENAME } from "./prefs-file.ts";
 
 const prefsOf = (dir: string) => join(dir, PREFS_FILENAME);

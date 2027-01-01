@@ -9,6 +9,7 @@
 @import "@zotlit/notes/sources.css";
 @import "@zotlit/obsidian-desktop/sources.css";
 @import "@zotlit/obsidian-kit/sources.css";
+@import "@zotlit/obsidian-mobile/sources.css";
 @import "@zotlit/plugin-kernel/sources.css";
 @import "@zotlit/plugin-services/sources.css";
 @import "@zotlit/plugin-shell/sources.css";

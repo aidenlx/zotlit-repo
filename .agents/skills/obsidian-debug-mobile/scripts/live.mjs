@@ -6,9 +6,10 @@ import { promisify } from "node:util";
 import { middleOf, readAndroidScreen } from "@zotlit/scripts/android-screen";
 import { fillScreen, putBackWindows, sizeWindow, topLeft, withWindowsFound } from "@zotlit/scripts/ipad-window";
 import { QUERY_ALL_WINDOWS } from "@zotlit/scripts/obsidian-windows";
+import { moves, refusal, sendToObsidian, unseenTouch } from "@zotlit/scripts/system-zones";
 
 import { putBuild } from "./builds.mjs";
-import { adb, askIos, folderOfOpenVault, heldDevice, pageJson, putFiles, relaunch, sleep, vaultPath } from "./phone.mjs";
+import { adb, askIos, folderOfOpenVault, heldDevice, pageJson, putFiles, readSystemScreen, relaunch, sleep, vaultPath } from "./phone.mjs";
 import { makeTestVault, removeTestVault, TEST_VAULT } from "./test-vault.mjs";
 
 const PAGE_SCREEN = "JSON.stringify({ angle: window.orientation, width: innerWidth, height: innerHeight, sides: [screen.width, screen.height].sort((a, b) => a - b), ratio: devicePixelRatio })";
@@ -27,6 +28,9 @@ const UINPUT_STEP_MS = 16;
 const UINPUT_READY_MS = 1000;
 /** `uinput` removes its device at the end of its input, so the input stays open until the last event is through. */
 const UINPUT_END_MS = 500;
+/** A page in the background gives no answer. */
+const SYSTEM_SECONDS = 10;
+const TOUCH_SEEN_MS = 1000;
 const KEYS = { Back: "KEYCODE_BACK", Enter: "KEYCODE_ENTER", Escape: "KEYCODE_ESCAPE", Delete: "KEYCODE_DEL" };
 /** Gboard shows its other keys after about this long. */
 const KEYS_CHANGE_MS = 300;
@@ -54,13 +58,15 @@ const TO_LETTERS = /^letter keyboard$|^abc$/iu;
  *   await phone.press("Back");                           or "Enter", "Escape", "Delete"
  *   await phone.keyboard();                              { open, height, top }: its height and its upper edge, in the pixels of the page
  *   await phone.boxes("[data-search-paper]");            each match that the page draws: { text, box, seen }, a box is [left, top, right, bottom]; seen is the part inside the window, its scroll areas and above the keyboard, or null. A cover does not count: at() finds one
- *   await phone.front();                                 the package of the app in front: "md.obsidian"
+ *   await phone.front();                                 the app in front: "md.obsidian", or another one
  *   await phone.shot("a.png");
  *   await phone.turn("landscape");                       or "portrait"
  *   await phone.size(590, 820);                          a window on an iPad, the screen on Android, not on an iPhone; size() fills the screen from each size and place
  *
  * For one of several matches, give nth from 1, or -1 for the last: tap(target, { nth }), at(css, nth).
- * On Android only: type, press, front.
+ * On Android only: type, press.
+ * A touch or a key goes only to Obsidian. These calls throw before the touch when another app is in front or the point is in a zone of the system,
+ * and after it when the page did not see it: do not catch that error, and send nothing more. A native part gives the page no touch, so tap it by its name.
  * Call only what the check needs, in any order, and clean up nothing: the end of the hold removes ZotLitTest and the secrets of the test,
  * and puts back the builds, the direction and the size.
  */
@@ -88,16 +94,31 @@ export async function connect(device) {
     }
   }
 
+  const system = () => readSystemScreen(device, SYSTEM_SECONDS);
+
   async function touchAtScreenPoints({ across, down, angle }, fingers) {
     await askIos(device, { do: "touch", fingers: fingers.map((points) => points.map(([ms, x, y]) => [ms, x / across, y / down])), angle });
   }
 
   async function touch(...fingers) {
     const now = await screen();
-    if (!android) {
-      const [left, top] = await topLeft(ipad, now);
-      return touchAtScreenPoints(now, fingers.map((points) => points.map(([ms, x, y]) => [ms, x + left, y + top])));
-    }
+    const scale = android ? now.ratio : 1;
+    const send = async () => {
+      await evaluate("(" + watchTouches + ")(all, " + cornerOnScreen + ", " + !android + ")");
+      await (android ? touchAndroid : touchIos)(now, fingers);
+      const report = await evaluate("(" + reportTouches + ")(" + [fingers.length, fingers.every(moves), TOUCH_SEEN_MS] + ")", SYSTEM_SECONDS).catch((error) => ({ noAnswer: error.message }));
+      const problem = unseenTouch(fingers, report);
+      if (problem) throw new Error("STOP: " + problem + ". Send nothing more, and find out what is on the screen");
+    };
+    await sendToObsidian(system, send, fingers.map((points) => points.map(([ms, x, y]) => [ms, x * scale, y * scale])));
+  }
+
+  async function touchIos(now, fingers) {
+    const [left, top] = await topLeft(ipad, now);
+    await touchAtScreenPoints(now, fingers.map((points) => points.map(([ms, x, y]) => [ms, x + left, y + top])));
+  }
+
+  async function touchAndroid(now, fingers) {
     if (fingers.length > 1) {
       const command = "(cat <<'END'\n" + uinputLines(fingers.map((points) => points.map(([ms, x, y]) => [ms, x / now.width, y / now.height])), now.angle) + "\nEND\nsleep " + (fingers.flat().reduce((last, [ms]) => Math.max(last, ms), 0) + UINPUT_READY_MS + UINPUT_END_MS) / 1000 + ") | uinput -";
       return void (await adb(device, ["shell", command]));
@@ -118,7 +139,7 @@ export async function connect(device) {
 
   const place = (target, nth) => (Array.isArray(target) ? target : at(target.css, nth));
   async function at(css, nth) {
-    const found = await pageJson(device, "(" + placeInPage + ")(" + QUERY_ALL_WINDOWS + ", " + JSON.stringify({ css, nth }) + ")");
+    const found = await pageJson(device, "(" + placeInPage + ")(" + QUERY_ALL_WINDOWS + ", " + cornerOnScreen + ", " + JSON.stringify({ css, nth }) + ")");
     if (!found.at) throw new NoMatch(found.matches, "the selector " + css);
     if (found.over) throw new Error("the centre of the element is outside the screen or under " + found.over);
     return found.at;
@@ -134,17 +155,25 @@ export async function connect(device) {
       const [x, y] = await place(target, nth);
       return touch([[0, x, y], [hold, x, y]]);
     }
-    if (!android) {
-      const answer = await askIos(device, { do: "tap", name: target, nth, hold, angle: (await screen()).angle });
-      if (!answer.touched) throw new NoMatch(answer.matches, "the name " + JSON.stringify(target), answer.elements);
-      return;
-    }
+    if (!android) return tapNameOnIos(target, nth, hold);
     const all = (await elements()).elements;
     const matches = all.filter((each) => each.name === target);
     const found = nth === undefined ? (matches.length === 1 ? matches[0] : undefined) : matches.at(nth > 0 ? nth - 1 : nth);
     if (!found) throw new NoMatch(matches.length, "the name " + JSON.stringify(target), all);
     const { x, y } = middleOf(found);
-    await adb(device, ["shell", ["input swipe", x, y, x, y, hold].join(" ")]);
+    await sendToObsidian(system, () => adb(device, ["shell", ["input swipe", x, y, x, y, hold].join(" ")]), [[[0, x, y]]]);
+  }
+
+  async function tapNameOnIos(name, nth, hold) {
+    await sendToObsidian(system, async (found) => {
+      const now = await screen();
+      const [corner, size] = [await topLeft(ipad, now), [now.across, now.down]];
+      const onScreen = (each) => each.map((edge, index) => (edge + corner[index % 2]) / size[index % 2]);
+      const closed = found.zones.filter((each) => each.takesStillFinger);
+      const answer = await askIos(device, { do: "tap", name, nth, hold, angle: now.angle, page: onScreen(found.box), zones: closed.map((each) => onScreen(each.box)) });
+      if (answer.refused) throw new Error(refusal(found, [[[0, ...answer.refused.map((each, axis) => each * size[axis] - corner[axis])]]]) + ": nothing was sent to the screen");
+      if (!answer.touched) throw new NoMatch(answer.matches, "the name " + JSON.stringify(name), answer.elements);
+    });
   }
 
   // A finger that lifts while it moves throws the content, so it rests at the end.
@@ -170,7 +199,7 @@ export async function connect(device) {
   async function press(key) {
     onAndroid("press");
     if (!KEYS[key]) throw new Error("press() has no key " + key + ": use " + Object.keys(KEYS).join(", "));
-    await adb(device, ["shell", "input keyevent " + KEYS[key]]);
+    await sendToObsidian(system, () => adb(device, ["shell", "input keyevent " + KEYS[key]]));
   }
 
   async function keyboard() {
@@ -180,10 +209,7 @@ export async function connect(device) {
     return { open, height, top: inner - height };
   }
 
-  async function front() {
-    onAndroid("front");
-    return /topResumedActivity=.*? (?<app>[\w.]+)\//u.exec(await adb(device, ["shell", "dumpsys activity activities"]))?.groups.app ?? null;
-  }
+  const front = async () => (await system()).front;
 
   const boxes = (css) => pageJson(device, "(" + boxesInPage + ")(" + QUERY_ALL_WINDOWS + ", " + JSON.stringify(css) + ")");
 
@@ -208,10 +234,10 @@ export async function connect(device) {
   async function type(text, { clear = false, gap = 0 } = {}) {
     onAndroid("type");
     if (!(await keyboard()).open) throw new Error("the soft keyboard is closed: tap a field first");
-    if (clear) await adb(device, ["shell", "input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input keyevent KEYCODE_DEL"]);
+    if (clear) await sendToObsidian(system, () => adb(device, ["shell", "input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input keyevent KEYCODE_DEL"]));
     let taps = [];
     const flush = async () => {
-      if (taps.length > 0) await adb(device, ["shell", taps.join("; ")]);
+      if (taps.length > 0) await sendToObsidian(system, () => adb(device, ["shell", taps.join("; ")]));
       taps = [];
     };
     const tapKey = (key, rest) => {
@@ -257,7 +283,9 @@ export async function connect(device) {
       await sleep(KEYBOARD_SLIDE_MS);
     },
     async drag(from, to) {
-      await touchAtScreenPoints(await screen(), [dragLine(from, to, { hold: 150, over: 900 })]);
+      const now = await screen();
+      // The handle of the window is at its corner, so only the front counts here.
+      await sendToObsidian(system, () => touchAtScreenPoints(now, [dragLine(from, to, { hold: 150, over: 900 })]));
       await sleep(SETTLE_MS);
     },
   };
@@ -401,19 +429,49 @@ export class NoMatch extends Error {
   }
 }
 
-function placeInPage(all, { css, nth }) {
+function cornerOnScreen(page) {
+  const view = page.defaultView;
+  // The settings of an iPhone are a sheet at the bottom of the screen, and iOS reports no offset for it.
+  const isIosSheet = document.body.hasClass("is-ios") && page === app.setting.modalEl.ownerDocument;
+  return [view.screenX, view.screenY + (isIosSheet ? innerHeight - view.innerHeight : 0)];
+}
+
+/** A touch can close its window, so the record is in the main page. */
+function watchTouches(all, cornerOf, ios) {
+  globalThis.zotlitTouches?.stop.abort();
+  const [touches, stop] = [{ fingersDown: [], coasted: false }, new AbortController()];
+  globalThis.zotlitTouches = { touches, stop };
+  const listener = { capture: true, passive: true, signal: stop.signal };
+  let touched = false;
+  for (const { ownerDocument: page } of all("html")) {
+    const [left, top] = cornerOf(page);
+    const view = page.defaultView;
+    view.addEventListener("pointerdown", (event) => touches.fingersDown.push([event.clientX + left, event.clientY + top]), listener);
+    for (const type of ["touchstart", "touchend", "touchcancel"]) view.addEventListener(type, (event) => (touched = event.touches.length > 0), listener);
+    if (ios) view.addEventListener("scroll", () => (touches.coasted ||= !touched), listener);
+  }
+}
+
+async function reportTouches(sent, allMove, limit) {
+  if (!globalThis.zotlitTouches) return { pageLoadedAgain: true };
+  const { touches, stop } = globalThis.zotlitTouches;
+  for (const end = performance.now() + limit; touches.fingersDown.length < sent && !(allMove && touches.coasted) && performance.now() < end; ) await new Promise((next) => setTimeout(next, 50));
+  stop.abort();
+  delete globalThis.zotlitTouches;
+  return touches;
+}
+
+function placeInPage(all, cornerOf, { css, nth }) {
   const matches = all(css).filter((each) => each.checkVisibility());
   const element = nth === undefined ? (matches.length === 1 ? matches[0] : undefined) : matches.at(nth > 0 ? nth - 1 : nth);
   if (!element) return JSON.stringify({ matches: matches.length });
   const page = element.ownerDocument;
-  const view = page.defaultView;
+  const [left, upper] = cornerOf(page);
   const box = element.getBoundingClientRect();
   const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
   const top = page.elementFromPoint(x, y);
-  // The settings of an iPhone are a sheet at the bottom of the screen, and iOS reports no offset for it.
-  const isIosSheet = document.body.hasClass("is-ios") && page === app.setting.modalEl.ownerDocument;
   return JSON.stringify({
-    at: [x + view.screenX, y + view.screenY + (isIosSheet ? innerHeight - view.innerHeight : 0)],
+    at: [x + left, y + upper],
     over: element.contains(top) ? null : (top?.outerHTML.slice(0, 120) ?? "nothing"),
   });
 }

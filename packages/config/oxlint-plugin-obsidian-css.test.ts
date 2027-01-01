@@ -1,5 +1,5 @@
-import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
+import { describe, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 
@@ -19,10 +19,10 @@ import {
 } from "./oxlint-plugin-obsidian-css.ts";
 
 RuleTester.describe = (name, fn) => {
-  void describe(name, fn);
+  describe(name, fn);
 };
 RuleTester.it = (name, fn) => {
-  void it(name, fn);
+  it(name, fn);
 };
 
 const tester = new RuleTester({

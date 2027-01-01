@@ -45,7 +45,7 @@ import type {
 import { plan } from "@zotlit/zotero-reads/worker/replica-plan.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
-import { withReplicaRoot } from "#obsidian/library-source/__fixtures__.ts";
+import { withReplicaRoot } from "#obsidian/library-source/__fixtures__/library-source.ts";
 import {
   CONSENTED_ACCOUNT_KEY,
   PENDING_REMOVAL_KEY,

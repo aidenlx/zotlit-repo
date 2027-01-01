@@ -72,12 +72,6 @@ describe("built-in Citation Template", () => {
     expect(render(data("main", "XMPLITM3?"))).toBe("[@{XMPLITM3?}]");
   });
 
-  it("renders a page locator with its labelShort abbreviation", () => {
-    expect(
-      render(dataFrom("main", citation("smith2024", { locator: "62" }))),
-    ).toBe("[@smith2024, {p. 62}]");
-  });
-
   it("prefixes a suppressed-author citation with a dash", () => {
     expect(
       render(dataFrom("main", citation("smith2024", { suppressAuthor: true }))),
@@ -93,7 +87,7 @@ describe("built-in Citation Template", () => {
           citation("b2021", { suppressAuthor: true }),
         ),
       ),
-    ).toBe("[@a2020, {p. 62}; -@b2021]");
+    ).toBe("[@a2020, 62; -@b2021]");
   });
 
   it("preserves Citation Prefix and Citation Suffix", () => {
@@ -110,7 +104,7 @@ describe("built-in Citation Template", () => {
   it("keeps the alt variant's Locator in trailing brackets", () => {
     expect(
       render(dataFrom("alt", citation("smith2024", { locator: "62" }))),
-    ).toBe("@smith2024 [{p. 62}]");
+    ).toBe("@smith2024 [62]");
   });
 
   it("falls the alt variant back to a Citation Cluster for first-item Prefix", () => {

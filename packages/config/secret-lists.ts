@@ -74,7 +74,7 @@ export const researchTextUi = {
     "packages/plugin-kernel/src/*.ts",
     "packages/query-views/src/{obsidian,desktop}/**",
     "packages/{annotations,citations,library-view,notes,template-workbench}/src/**",
-    "packages/{account,device-grant,obsidian-desktop,obsidian-kit,plugin-services,plugin-shell}/src/**",
+    "packages/{account,device-grant,obsidian-desktop,obsidian-kit,obsidian-mobile,plugin-services,plugin-shell}/src/**",
     "packages/{pdf-reader,reader-feature}/src/**",
     "apps/obsidian/src/**",
   ],
@@ -87,9 +87,7 @@ export const researchTextUi = {
 
 export const secretTestFiles = [
   "**/*.test.{ts,tsx}",
-  "**/*.browser-test.ts",
   "**/*.bench.ts",
   "**/__fixtures__/**",
-  "**/__fixtures__.ts",
   "**/__mocks__/**",
 ];

@@ -1,0 +1,226 @@
+{
+  "entry": {
+    "book": {
+      "weight": 0.9,
+      "basis": "Share of 1,500 random works of Crossref since 2000: books and monographs"
+    },
+    "chapter": {
+      "weight": 15.5,
+      "basis": "Share of 1,500 random works of Crossref since 2000: chapters"
+    },
+    "cjk-entry": {
+      "weight": 5,
+      "basis": "Assigned, not measured. Crossref gives 0.3 for a Chinese, Japanese or Korean title"
+    },
+    "cjk-one-character-name": {
+      "weight": 1,
+      "basis": "Assigned, not measured"
+    },
+    "cjk-romanized": {
+      "weight": 1,
+      "basis": "Assigned, not measured"
+    },
+    "conference-paper": {
+      "weight": 5.7,
+      "basis": "Share of 1,500 random works of Crossref since 2000: papers of proceedings"
+    },
+    "date-form": {
+      "weight": 1,
+      "basis": "Assigned, not measured"
+    },
+    "editor-label": {
+      "weight": 5,
+      "basis": "Assigned, not measured"
+    },
+    "entity-and-group": {
+      "weight": 2.7,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: a group is an author"
+    },
+    "et-al-language": {
+      "weight": 2,
+      "basis": "Assigned, not measured"
+    },
+    "event-name": {
+      "weight": 1,
+      "basis": "Assigned, not measured"
+    },
+    "ieee-online": {
+      "weight": 2,
+      "basis": "Assigned, not measured"
+    },
+    "journal-article": {
+      "weight": 66.9,
+      "basis": "Share of 1,500 random works of Crossref since 2000: journal articles"
+    },
+    "many-authors": {
+      "weight": 16.5,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: seven or more authors"
+    },
+    "name-forms": {
+      "weight": 3.8,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: a name with a particle"
+    },
+    "news-magazine": {
+      "weight": 2,
+      "basis": "Assigned, not measured"
+    },
+    "no-author-entry": {
+      "weight": 5.7,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: no author"
+    },
+    "no-date-entry": {
+      "weight": 1,
+      "basis": "Assigned, not measured"
+    },
+    "other-types": {
+      "weight": 1.6,
+      "basis": "Share of 1,500 random works of Crossref since 2000: datasets"
+    },
+    "page-range": {
+      "weight": 83.9,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: the record has pages"
+    },
+    "preprint": {
+      "weight": 2.7,
+      "basis": "Share of 1,500 random works of Crossref since 2000: posted content"
+    },
+    "report": {
+      "weight": 0.6,
+      "basis": "Share of 1,500 random works of Crossref since 2000: reports"
+    },
+    "subtitle-capital": {
+      "weight": 6.8,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: a colon with a small letter after it in the title"
+    },
+    "thesis": {
+      "weight": 2,
+      "basis": "Assigned, not measured"
+    },
+    "title-capitals": {
+      "weight": 4.3,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: the title is in capitals"
+    },
+    "title-case": {
+      "weight": 44.7,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: a stop word such as with, from or and in the title"
+    },
+    "title-end-mark": {
+      "weight": 1.5,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: the title ends in a question mark"
+    },
+    "title-markup": {
+      "weight": 3,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: tags in the title"
+    },
+    "title-nested-quotes": {
+      "weight": 2,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: quotation marks in the title"
+    },
+    "title-quotes": {
+      "weight": 2,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: quotation marks in the title"
+    },
+    "web-page": {
+      "weight": 5,
+      "basis": "Assigned, not measured"
+    },
+    "year-letter-entry": {
+      "weight": 2,
+      "basis": "Assigned, not measured"
+    }
+  },
+  "citation": {
+    "cite-cjk": {
+      "weight": 5,
+      "basis": "Assigned, not measured"
+    },
+    "cite-disambiguation": {
+      "weight": 2,
+      "basis": "Assigned, not measured"
+    },
+    "cite-et-al": {
+      "weight": 57,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: three or more authors"
+    },
+    "cite-locator": {
+      "weight": 0.8,
+      "basis": "Mean share of the citations in 28 public repositories of Pandoc Markdown, 4,294 citations: a page or another part"
+    },
+    "cite-locator-not-in-style": {
+      "weight": 0.8,
+      "basis": "Mean share of the citations in 28 public repositories of Pandoc Markdown, 4,294 citations: a page or another part"
+    },
+    "cite-locator-other-language": {
+      "weight": 0.8,
+      "basis": "Mean share of the citations in 28 public repositories of Pandoc Markdown, 4,294 citations: a page or another part"
+    },
+    "cite-name-forms": {
+      "weight": 3.8,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: a name with a particle"
+    },
+    "cite-narrative": {
+      "weight": 18.2,
+      "basis": "Mean share of the citations in 28 public repositories of Pandoc Markdown, 4,294 citations: narrative"
+    },
+    "cite-no-date": {
+      "weight": 1,
+      "basis": "Assigned, not measured"
+    },
+    "cite-number-range": {
+      "weight": 14.6,
+      "basis": "Mean share of the citations in 28 public repositories of Pandoc Markdown, 4,294 citations: several works"
+    },
+    "cite-plain": {
+      "weight": 63.3,
+      "basis": "100 less the mean shares of several works, a locator, text before the work, author left out and narrative in 28 public repositories of Pandoc Markdown. The shares can overlap"
+    },
+    "cite-prefix": {
+      "weight": 1.9,
+      "basis": "Mean share of the citations in 28 public repositories of Pandoc Markdown, 4,294 citations: text before the work"
+    },
+    "cite-same-author": {
+      "weight": 2,
+      "basis": "Assigned, not measured"
+    },
+    "cite-several": {
+      "weight": 14.6,
+      "basis": "Mean share of the citations in 28 public repositories of Pandoc Markdown, 4,294 citations: several works"
+    },
+    "cite-suppress-author": {
+      "weight": 1.1,
+      "basis": "Mean share of the citations in 28 public repositories of Pandoc Markdown, 4,294 citations: author left out"
+    },
+    "cite-year-letter": {
+      "weight": 2,
+      "basis": "Assigned, not measured"
+    },
+    "list-order": {
+      "weight": 5,
+      "basis": "Assigned, not measured"
+    },
+    "note-full": {
+      "weight": 10,
+      "basis": "Assigned, not measured"
+    },
+    "note-later": {
+      "weight": 10,
+      "basis": "Assigned, not measured"
+    },
+    "note-prefix": {
+      "weight": 1.9,
+      "basis": "Mean share of the citations in 28 public repositories of Pandoc Markdown, 4,294 citations: text before the work"
+    },
+    "note-several": {
+      "weight": 14.6,
+      "basis": "Mean share of the citations in 28 public repositories of Pandoc Markdown, 4,294 citations: several works"
+    },
+    "note-title-mark": {
+      "weight": 1.5,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: the title ends in a question mark"
+    },
+    "year-letter-entry": {
+      "weight": 2,
+      "basis": "Assigned, not measured"
+    }
+  }
+}

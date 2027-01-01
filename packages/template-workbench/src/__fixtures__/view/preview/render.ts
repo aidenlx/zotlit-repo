@@ -12,6 +12,7 @@ import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
+import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -125,7 +126,7 @@ Old generated body.
 Personal conclusion.
 `;
 
-export async function createRenderFixture(options: { existing?: string; javascript?: boolean; wikilinks?: boolean; defaultStyle?: string; partials?: Record<string, string> } = {}) {
+export async function createRenderFixture(options: { existing?: string; javascript?: boolean; wikilinks?: boolean; defaultStyle?: string; partials?: Record<string, string>; frontmatterFields?: Settings["note.frontmatter-fields"] } = {}) {
   const client = createClient(":memory:");
   const sqlite = client.sqlite;
   createFixtureSchema(sqlite);
@@ -195,7 +196,7 @@ export async function createRenderFixture(options: { existing?: string; javascri
     loadLocalStorage: (key: string) => memory.get(key) ?? null,
     saveLocalStorage: (key: string, value: unknown) => memory.set(key, value),
   });
-  const plugin = new PluginStub(app, { __VERSION__: 1, "note.template-conversion-pending": true, "citation.wikilink-citations": options.wikilinks ?? false });
+  const plugin = new PluginStub(app, { __VERSION__: 1, "note.template-conversion-pending": true, "citation.wikilink-citations": options.wikilinks ?? false, ...(options.frontmatterFields && { "note.frontmatter-fields": options.frontmatterFields }) });
   const identity = (raw: unknown) => raw;
   const settings = await buildSettings({ plugin, migrateLegacy: identity, migrateV1: identity, migrateV2: identity, migrateV3: identity, migrateV4: identity, migrateV5: identity, migrateV6: identity, migrateV7: identity, migrateV8: identity, migrateV9: identity, migrateV10: identity });
   await settings.bridge.runPromise(settings.loaded);

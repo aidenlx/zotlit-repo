@@ -27,7 +27,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import { testClock } from "@zotlit/plugin-services/__fixtures__/query-test-clock.ts";
-import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
+import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__/query-client.ts";
 import type { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
@@ -66,7 +66,6 @@ import { OpenDocumentsStub } from "#__fixtures__/citation-text/open-documents.ts
 import { renderFailure } from "#__fixtures__/pandoc/render-cache.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 import { defaults } from "#__fixtures__/settings.ts";
-// @vitest-environment happy-dom
 import { readReferenceSources } from "#obsidian/citation-index/sources.ts";
 import { scanNote } from "#worker/citation-index/scan-note.ts";
 
@@ -708,19 +707,17 @@ describe("CitationText over wikilink Citations", () => {
 
         const { formatted } = await readText(service);
 
-        expect(citationRequests).toEqual([
-          { citations: [`[@${LIT_KEY}, {p.\u00a04}]`] },
-        ]);
+        expect(citationRequests).toEqual([{ citations: [`[@${LIT_KEY}, 4]`] }]);
         expect(
           firstText(
             formatted.get(
               citationKey({
-                source: `[@${spelling}, {p. 4}]`,
+                source: `[@${spelling}, 4]`,
                 works: [LIT_KEY],
               }),
             ),
           ),
-        ).toBe(`«[@${LIT_KEY}, {p.\u00a04}]»`);
+        ).toBe(`«[@${LIT_KEY}, 4]»`);
         await dispose();
       }),
   );
@@ -743,7 +740,7 @@ describe("CitationText over wikilink Citations", () => {
       await readText(service);
 
       expect(citationRequests).toEqual([
-        { citations: [`[@${LIT_KEY}, {p.\u00a04}; @${LIT_KEY}]`] },
+        { citations: [`[@${LIT_KEY}, 4; @${LIT_KEY}]`] },
       ]);
       await dispose();
     }),
@@ -763,10 +760,7 @@ describe("CitationText over wikilink Citations", () => {
 
       expect(citationRequests).toEqual([
         {
-          citations: [
-            `[@${LIT_KEY}, {p.\u00a05}]`,
-            `[@${ALPHA_KEY}, p.\u00a06]`,
-          ],
+          citations: [`[@${LIT_KEY}, 5]`, `[@${ALPHA_KEY}, p.\u00a06]`],
         },
       ]);
       await dispose();

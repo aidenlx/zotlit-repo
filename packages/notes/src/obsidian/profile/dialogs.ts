@@ -53,7 +53,10 @@ import { ShareProfileModal } from "./share-profile-modal.ts";
 import { ShareProfileSuggest } from "./share-profile-suggest.ts";
 
 import { NoteFeature } from "#obsidian/note-feature/service.ts";
-import { readTemplateData } from "#obsidian/template/data.ts";
+import {
+  readFilenameContext,
+  readNoteContext,
+} from "#obsidian/template/data.ts";
 import { readMigrationVerificationData } from "#obsidian/template/migration-data.ts";
 import { Template } from "#obsidian/template/service.ts";
 import { TemplateWorkbenchLauncher } from "#obsidian/template/workbench-launcher.ts";
@@ -150,29 +153,26 @@ export const defaultProfile = Effect.gen(function* () {
   return base;
 });
 
-export const previewData = (indexedKey: string | undefined) =>
+export const previewData = (selectedKey: string | undefined) =>
   Effect.gen(function* () {
+    let indexedKey = selectedKey;
     if (!indexedKey) {
       const data = yield* readMigrationVerificationData({ annotation: false });
-      return data
-        ? { note: data.note as NoteTemplateContext, filename: data.filename }
-        : null;
+      if (!data) return null;
+      ({ indexedKey } = data.note as NoteTemplateContext);
     }
     const [note, filename] = yield* Effect.all(
-      [
-        readTemplateData(indexedKey, "note"),
-        readTemplateData(indexedKey, "filename"),
-      ],
+      [readNoteContext(indexedKey), readFilenameContext(indexedKey)],
       { concurrency: "unbounded" },
     );
     return note.kind === "data" && filename.kind === "data"
-      ? { note: note.data as NoteTemplateContext, filename: filename.data }
+      ? { buildNote: note.buildContext, buildFilename: filename.buildContext }
       : null;
   }).pipe(
     recover(
       (cause) =>
         Effect.logWarning("Profile preview data is unavailable", cause).pipe(
-          Effect.annotateLogs({ indexedKey }),
+          Effect.annotateLogs({ indexedKey: selectedKey }),
         ),
       Effect.succeed<ProfileCreationData | null>(null),
     ),
@@ -189,7 +189,8 @@ export const previewNote = Effect.fn("previewNote")(function* (
   return yield* (yield* NoteFeature).prepareProfileNote({
     profile,
     document,
-    ...data,
+    note: data.buildNote(),
+    filename: data.buildFilename(),
   });
 });
 

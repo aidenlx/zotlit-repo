@@ -38,8 +38,8 @@ import type {
 } from "./service.ts";
 
 export interface ProfileCreationData {
-  note: NoteTemplateContext;
-  filename: object;
+  buildNote: () => NoteTemplateContext;
+  buildFilename: () => object;
 }
 export interface CreatedProfile {
   profile: LiteratureNoteProfile;

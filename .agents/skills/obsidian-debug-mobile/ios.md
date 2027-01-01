@@ -108,7 +108,7 @@ Obsidian's own number for each plugin is the `communityPlugins.<id>` row of Sett
 
 ## Search pass
 
-`pnpm --filter @zotlit/obsidian measure:phone-search` runs the release check of the search on the phone and writes its report; `PHONE_MODE` in `apps/obsidian/scripts/phone-search/run.phone.ts` selects the mode.
+`pnpm --filter @zotlit/obsidian measure:phone-search` runs the release check of the search on the phone and writes its report; `PHONE_MODE` in `apps/obsidian/scripts/phone-search/phone-search.e2e.ts` selects the mode.
 
 ## Clean up
 

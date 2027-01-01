@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { zoteroPrefFixture } from "./__fixtures__.ts";
+import { zoteroPrefFixture } from "./__fixtures__/zotero-pref.ts";
 
 it.effect(
   "keeps released reads and no-op writes after the whole runtime closes",

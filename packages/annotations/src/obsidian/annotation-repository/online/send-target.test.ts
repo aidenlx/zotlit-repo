@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { SERVER_ID } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+import { SERVER_ID } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 
 import {
   aMark,

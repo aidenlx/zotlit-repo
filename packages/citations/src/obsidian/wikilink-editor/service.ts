@@ -1,5 +1,5 @@
 import type { Extension } from "@codemirror/state";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 
 import { trackEditors } from "@zotlit/obsidian-kit/editor-decoration.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
@@ -19,7 +19,6 @@ import {
   wikilinkEditorExtension,
 } from "./extension.ts";
 
-import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
@@ -33,7 +32,6 @@ export const layerWikilinkEditor = Layer.effectDiscard(
     const notes = yield* NoteIndex;
     const settings = yield* PluginSettings;
     const citationText = yield* CitationText;
-    const lookup = yield* CitationLookup;
     const citationPopover = yield* CitationPopover;
     const citekeyEditor = yield* CitekeyEditor;
     const bridge = yield* scopedBridge;
@@ -51,12 +49,16 @@ export const layerWikilinkEditor = Layer.effectDiscard(
               lookup: answer,
             }),
           ),
-        observeLookup: (changed) => run(lookup.observe(changed)),
         enabled: () => display.enabled,
         citationText: (path) => run(citationText.peek(path)),
         open: (citekey, pane) =>
           bridge.runAndForget(citekeyEditor.openCitekey(citekey, pane)),
-        showPopover: (request) => run(citationPopover.show(request)),
+        showPopover: Option.map(
+          citationPopover,
+          ({ show }) =>
+            (request) =>
+              bridge.runAndForget(show(request)),
+        ),
         hoverPreferences: () => display.hover,
         popoverHover: () => display.popoverHover,
         clickIntercepted: () => display.clickIntercepted,

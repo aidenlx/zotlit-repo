@@ -680,7 +680,7 @@ describe("annotation template mode", () => {
       ...deps,
       renderAnnotationParagraph,
     });
-    expect(md).toContain("[@Hensher2011, {p. 62}]");
+    expect(md).toContain("[@Hensher2011, 62]");
   });
 });
 
@@ -895,7 +895,7 @@ describe("citation resolution", () => {
           facade.render("citation", citekeysToCiteTemplateData(items, "main")),
       },
     );
-    expect(md).toContain("[-@Hensher2011, {p. 62}]");
+    expect(md).toContain("[-@Hensher2011, 62]");
   });
 
   it("renders suppress-author as a Pandoc -@key prefix", () => {

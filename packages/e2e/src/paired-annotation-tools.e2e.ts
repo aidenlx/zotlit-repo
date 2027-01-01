@@ -5,8 +5,8 @@ import {
   annotationKeys,
   madeSince,
   rdp,
+  expectPdfUnchanged,
   registerPairedReaderSession,
-  registerPdfUnchangedCase,
 } from "./paired-reader-session.ts";
 import {
   ATTACHMENT_ITEM,
@@ -149,7 +149,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         }, 120000);
       });
 
-      registerPdfUnchangedCase();
+      it("leaves the Attachment's PDF byte-identical", expectPdfUnchanged);
     },
   );
 });

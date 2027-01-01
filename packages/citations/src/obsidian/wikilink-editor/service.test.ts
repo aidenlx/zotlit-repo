@@ -1,8 +1,7 @@
-import type { CitationLookupState } from "#obsidian/citation-index/lookup-service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
 import type { Extension } from "@codemirror/state";
 import { it } from "@effect/vitest";
-import { Effect, Exit, Layer, Scope, Stream } from "effect";
+import { Effect, Exit, Layer, Option, Scope } from "effect";
 import { TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
@@ -20,7 +19,6 @@ import { wikilinkDecorationsChanged } from "./extension.ts";
 import { layerWikilinkEditor } from "./service.ts";
 
 import { settingsFeed } from "#__fixtures__/settings.ts";
-import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
@@ -52,7 +50,6 @@ const openEditor = Effect.fnUntraced(function* (
   const workspace = new MemoryWorkspace();
   const notes = testEvent<NoteIndexChange>();
   const text = testEvent<CitationTextEvent>();
-  const lookup = testEvent<CitationLookupState>();
   const scopeResult = yield* Scope.Scope;
   const scope = yield* Scope.fork(scopeResult);
   yield* Layer.buildWithScope(
@@ -66,11 +63,7 @@ const openEditor = Effect.fnUntraced(function* (
           Layer.mock(NoteIndex, { changes: notes.stream }),
           Layer.mock(CitekeyEditor, {}),
           Layer.mock(CitationText, { events: text.stream }),
-          Layer.mock(CitationLookup, {
-            changes: lookup.stream,
-            invalidated: lookup.stream.pipe(Stream.map(() => undefined)),
-          }),
-          Layer.mock(CitationPopover, {}),
+          Layer.succeed(CitationPopover, Option.none()),
         ),
       ),
     ),
@@ -83,7 +76,6 @@ const openEditor = Effect.fnUntraced(function* (
     workspace,
     notes,
     text,
-    lookup,
     unload: Scope.close(scope, Exit.void),
   };
 });

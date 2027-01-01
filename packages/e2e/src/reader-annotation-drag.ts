@@ -149,7 +149,7 @@ export async function verifyReaderAnnotationDrag(
   );
   expect(outcome.text.startsWith("BEFORE\n\n> [!note] Page ")).toBe(true);
   expect(outcome.text).toContain(`?annotation=${annotationKey}&page=`);
-  expect(outcome.text).toContain("[@rougierTenSimpleRules2014, {p. 1}]");
+  expect(outcome.text).toContain("[@rougierTenSimpleRules2014, 1]");
   expect(outcome.text.endsWith("\n\nAFTER")).toBe(true);
   expect(outcome.pageDraggable).toBe(false);
 }

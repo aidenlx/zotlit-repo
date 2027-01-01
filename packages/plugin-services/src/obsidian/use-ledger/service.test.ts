@@ -10,7 +10,7 @@ import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-work
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
 
-import { ledgerHost, useLedgerOf } from "./__fixtures__.ts";
+import { ledgerHost, useLedgerOf } from "./__fixtures__/use-ledger.ts";
 
 const itemKey = (n: number) =>
   n

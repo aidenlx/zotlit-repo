@@ -20,7 +20,12 @@ import {
   embeddedWorker,
   languagePacks,
 } from "@zotlit/scripts/shell/embedded-worker";
-import { classMerger, entryGraph } from "@zotlit/scripts/shell/entry-graph";
+import {
+  classMerger,
+  effectPackage,
+  entryGraph,
+  lazyGraph,
+} from "@zotlit/scripts/shell/entry-graph";
 import { floorApis } from "@zotlit/scripts/shell/floor-apis";
 import { floorSyntax } from "@zotlit/scripts/shell/floor-syntax";
 import { obsidianBuildPlugin } from "@zotlit/scripts/shell/host-build";
@@ -156,6 +161,18 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
         follow: "static",
         refuse: (id) => (READER_ON_SHOW.test(id) ? basename(id) : undefined),
         fix: "The first view that shows a PDF loads the reader: reach it through mounts() of packages/pdf-reader/src/obsidian/layer.ts, and import a type, a value or the engine from the module that owns it, not from core/index.ts.",
+      }),
+      entryGraph(join(workspaceRoot, "packages/pdf-reader"), {
+        entry: "src/core/reader.ts",
+        follow: "static",
+        refuse: (id) =>
+          id.includes("/node_modules/@base-ui/") ? "@base-ui/react" : undefined,
+        fix: "The first PDF loads the reader, and Base UI waits for the first surface that uses it: reach the module with import() from an event, as src/core/chrome/display.tsx does.",
+      }),
+      lazyGraph(join(workspaceRoot, "packages/pdf-reader"), {
+        folder: "src/core",
+        refuse: effectPackage,
+        fix: "Rolldown can drop the start code of an effect module that an import() reaches, in each bundle that holds the reader core. Load only the file of src/core/chrome/ui/ that wraps Base UI, and pass its component to the panel, as src/core/chrome/display.tsx does.",
       }),
       obsidianBuildPlugin({
         packageRoot,

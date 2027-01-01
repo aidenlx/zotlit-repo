@@ -9,7 +9,7 @@ import {
   PANDOC_FILES_COMMAND,
 } from "./integration.ts";
 
-import { CLI_FILTER } from "#core/pandoc/filter/__fixtures__.ts";
+import { CLI_FILTER } from "#core/pandoc/filter/__fixtures__/filter.ts";
 import {
   pandocDefaults,
   PANDOC_DEFAULTS_FILENAME,

@@ -81,7 +81,7 @@ export type FileZone = ZoneName | "test-support";
 
 /** Tests and their fixtures, which no plugin program loads. */
 export const TEST_SUPPORT =
-  /\.(?:test|browser-test|bench)\.tsx?$|(?:^|\/)(?:__fixtures__(?:\/|\.tsx?$)|__mocks__\/)/;
+  /\.(?:test|bench)\.tsx?$|(?:^|\/)(?:__fixtures__|__mocks__)\//;
 
 /** The zones that a package.json states in its `zotlit` field. */
 export interface PackageZones {

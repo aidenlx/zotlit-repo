@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import type { GraphEngine, GraphOptions } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

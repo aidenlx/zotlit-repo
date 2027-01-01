@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { it } from "node:test";
+import { it } from "vitest";
 
 import effectTests from "./oxlint-plugin-effect-tests.ts";
 import tests from "./oxlint-plugin-tests.ts";

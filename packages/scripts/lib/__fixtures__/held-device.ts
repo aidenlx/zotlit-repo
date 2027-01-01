@@ -2,10 +2,11 @@
  * A device-slot run whose device is a stand-in for the emulator: a process
  * that exits 500 ms after SIGTERM, as qemu does. Each step goes to the log.
  * It is an admitted run of the Memory Gate in ZOTLIT_DESKTOP_DIR. With
- * HELD_DEVICE_GATE=closed, the Memory Gate stays closed; with
- * HELD_DEVICE_SLOT=read-only, the record of the slot cannot change. With
- * HELD_DEVICE_SETTLE=1, it holds a phone: no device starts, and the settle
- * step logs whether the command's process group is still there.
+ * HELD_DEVICE_GATE=sigterm-at-refusal, the Memory Gate stays closed and each
+ * try sends this process SIGTERM; with HELD_DEVICE_SLOT=read-only, the record
+ * of the slot cannot change. With HELD_DEVICE_SETTLE=1, it holds a phone: no
+ * device starts, and the settle step logs whether the command's process group
+ * is still there.
  * Usage: node held-device.ts <slot dir> <log> <boot ms> <cap ms> -- <command...>
  */
 import { spawn } from "node:child_process";
@@ -49,21 +50,18 @@ await runHeld({
       host: {
         ...SLOT_HOST,
         env: { ZOTLIT_DEVICE_SLOT: process.env.ZOTLIT_DEVICE_SLOT },
-        memoryGate: () => {
-          let noted = false;
-          return {
-            try: () => {
-              if (process.env.HELD_DEVICE_GATE === "closed") {
-                if (!noted) note("gate");
-                noted = true;
-                return Promise.resolve({ wait: "the test keeps it closed" });
-              }
-              recordAdmittedRun(desktopStateDir());
-              return Promise.resolve({ ownAdmission: true });
-            },
-            leave: () => undefined,
-          };
-        },
+        memoryGate: () => ({
+          try: () => {
+            if (process.env.HELD_DEVICE_GATE === "sigterm-at-refusal") {
+              note("gate");
+              process.kill(process.pid, "SIGTERM");
+              return Promise.resolve({ wait: "the test keeps it closed" });
+            }
+            recordAdmittedRun(desktopStateDir());
+            return Promise.resolve({ ownAdmission: true });
+          },
+          leave: () => undefined,
+        }),
       },
     });
     note("acquired");

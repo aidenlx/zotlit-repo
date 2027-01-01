@@ -12,7 +12,7 @@ import {
   layerPackDevice,
   packDevice,
   packFile,
-} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 
 import { layerPdfOutliner } from "./outliner.ts";
 

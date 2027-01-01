@@ -48,13 +48,13 @@ import {
   staleVersionPatch,
   unreachable,
   writeAccepted,
-} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 import type {
   ClientOptions,
   WireAnnotation,
   ZoteroAnswers,
   ZoteroRequest,
-} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { normalizeText } from "@zotlit/zotero-compat";
 import {

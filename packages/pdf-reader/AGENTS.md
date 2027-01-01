@@ -24,4 +24,4 @@ After a change of zoom, scroll, page drawing, page layers or canvas memory, run 
 
 ## Browser tests
 
-To add a browser case, export `run()` from a `*.browser-test.ts` file that mounts a PDF with `mountFixture` (`test/reader.ts`). Then call `runInElectron` with `plugins: [binaryAssets]` and `alias: readerAlias` (`test/vite.ts`) from an `it.skipIf(!testElectron)` test in the host `*.test.ts`, as `src/core/menus/menus.test.ts` does.
+To add a browser case, export `run()` from a `__fixtures__/*.browser.ts` file that mounts a PDF with `mountFixture` (`test/reader.ts`). Then call `runInElectron` with `plugins: [binaryAssets]` and `alias: readerAlias` (`test/vite.ts`) from a test in the host `*.test.ts`, as `src/core/menus/menus.test.ts` does.

@@ -40,7 +40,7 @@ describe("usesElectron", () => {
   it("finds the Electron renderer helper import", () => {
     expect(
       usesElectron(
-        'import { runInElectron, testElectron } from "@zotlit/electron-renderer";',
+        'import { runInElectron } from "@zotlit/electron-renderer";',
       ),
     ).toBe(true);
     expect(usesElectron('import { x } from "./electron-renderer.ts";')).toBe(

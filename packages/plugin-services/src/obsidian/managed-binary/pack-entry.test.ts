@@ -4,13 +4,13 @@ import { describe, expect } from "vitest";
 
 import { PACK_COMPAT } from "@zotlit/resource-pack/format.ts";
 
-import type { PackDevicePorts } from "./__fixtures__.ts";
+import type { PackDevicePorts } from "./__fixtures__/managed-binary.ts";
 import {
   acceptedPins,
   layerPackDevice,
   packDevice,
   packFile,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/managed-binary.ts";
 import { makePackEntry } from "./pack-entry.ts";
 
 const BYTES = new Uint8Array(new TextEncoder().encode("entry bytes"));

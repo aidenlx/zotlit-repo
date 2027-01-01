@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
+import { describe, it } from "vitest";
 
 import {
+  capacitorBridge,
   cloudContractClient,
   fileMenu,
   libraryLogSink,
@@ -12,10 +13,10 @@ import {
 } from "./oxlint-plugin-owners.ts";
 
 RuleTester.describe = (name, fn) => {
-  void describe(name, fn);
+  describe(name, fn);
 };
 RuleTester.it = (name, fn) => {
-  void it(name, fn);
+  it(name, fn);
 };
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },
@@ -229,6 +230,41 @@ tester.run("vault-file-bytes", vaultFileBytes, {
     {
       code: "const bytes = await app.vault.readBinary(file);",
       filename,
+      errors: owned,
+    },
+  ],
+});
+
+tester.run("capacitor-bridge", capacitorBridge, {
+  valid: [
+    {
+      code: 'import { capacitorPlugins } from "@zotlit/obsidian-mobile/capacitor.ts";\ncapacitorPlugins().Filesystem.rmdir(folder);',
+      filename: join(repo, "packages/host-files/src/mobile/share-sheet.ts"),
+    },
+    {
+      code: "(window as typeof window & MobilePage).Capacitor.Plugins;",
+      filename: join(repo, "packages/obsidian-mobile/src/capacitor.ts"),
+    },
+  ],
+  invalid: [
+    {
+      code: "const browser = page.Capacitor?.Plugins?.Browser;",
+      filename,
+      errors: owned,
+    },
+    {
+      code: "const nativeHttp = ({ Capacitor }) => Capacitor?.Plugins;",
+      filename,
+      errors: [...owned, ...owned],
+    },
+    {
+      code: 'const onPhone = "Capacitor" in window;',
+      filename,
+      errors: owned,
+    },
+    {
+      code: "declare global {\n  interface Window {\n    readonly Capacitor: { readonly Plugins: Plugins };\n  }\n}",
+      filename: join(repo, "packages/host-files/src/mobile/share-sheet.ts"),
       errors: owned,
     },
   ],

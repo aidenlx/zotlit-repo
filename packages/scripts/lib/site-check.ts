@@ -21,8 +21,7 @@ interface ContractNames {
   readonly itemTypes: Readonly<Record<string, readonly string[]>>;
 }
 
-// The path format of templateFieldPaths in zotlit-site src/lib/template-contract/field-paths.ts, rebuilt from ir.json.
-export function templateFieldNames(ir: ContractNames): string[] {
+function templateFieldNames(ir: ContractNames): string[] {
   return [
     ...Object.entries(ir.types).flatMap(([name, type]) => {
       const objects =
@@ -54,7 +53,6 @@ interface QueryVocabulary {
   readonly types: readonly string[];
 }
 
-// A copy of referenceNames in zotlit-site src/lib/query-functions/reference.ts.
 export function queryFunctionNames(vocabulary: QueryVocabulary): string[] {
   const receivers = ["any", ...vocabulary.types];
   return [
@@ -100,6 +98,21 @@ export async function readJsonFile<T>(
   return JSON.parse(text) as T;
 }
 
+export async function readSiteNames(
+  root: string,
+  missing: string,
+): Promise<Pick<ProductNames, "templateFields" | "queryFunctions">> {
+  const read = <T>(path: string) => readJsonFile<T>(join(root, path), missing);
+  return {
+    templateFields: new Set(
+      templateFieldNames(await read<ContractNames>(IR_PATH)),
+    ),
+    queryFunctions: new Set(
+      queryFunctionNames(await read<QueryVocabulary>(QUERY_SCHEMA_PATH)),
+    ),
+  };
+}
+
 export async function readProductNames(
   root: string,
   missing: string,
@@ -127,12 +140,7 @@ export async function readProductNames(
   }
   return {
     messages: new Set(messages),
-    templateFields: new Set(
-      templateFieldNames(await read<ContractNames>(IR_PATH)),
-    ),
-    queryFunctions: new Set(
-      queryFunctionNames(await read<QueryVocabulary>(QUERY_SCHEMA_PATH)),
-    ),
+    ...(await readSiteNames(root, missing)),
     skills: new Set(skills),
   };
 }

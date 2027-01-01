@@ -24,6 +24,7 @@ declare module "obsidian" {
     getOptions?(): GraphOptions;
     onOptionsChange?(): void;
     hoverPopover?: HoverPopover | null;
+    lastHoverLink?: string | null;
   }
   type GraphOptions = Record<string, unknown>;
   interface GraphControlSection {

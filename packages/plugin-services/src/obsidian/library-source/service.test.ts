@@ -31,8 +31,12 @@ import { memoryStreamServer } from "@zotlit/zotero-api/memory-socket";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
-import type { OriginTree } from "./__fixtures__.ts";
-import { originPools, sleepArmed, withReplicaRoot } from "./__fixtures__.ts";
+import type { OriginTree } from "./__fixtures__/library-source.ts";
+import {
+  originPools,
+  sleepArmed,
+  withReplicaRoot,
+} from "./__fixtures__/library-source.ts";
 import {
   CONSENTED_ACCOUNT_KEY,
   PENDING_REMOVAL_KEY,

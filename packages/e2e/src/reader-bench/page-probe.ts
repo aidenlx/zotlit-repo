@@ -3,7 +3,7 @@ import type { App } from "obsidian";
 import type { PdfReader } from "@zotlit/pdf-reader";
 import type { PdfReaderView } from "@zotlit/pdf-reader/obsidian";
 
-import type { Box } from "./gestures.ts";
+import type { Pane, Point } from "./gestures.ts";
 import type {
   AuditRecording,
   PinchRecording,
@@ -11,8 +11,7 @@ import type {
 } from "./recording.ts";
 
 export type GestureMode = "pinch" | "audit" | "scroll";
-export interface Opened {
-  readonly box: Box;
+export interface Opened extends Pane {
   readonly pages: number;
   readonly ms: number;
   readonly page: number;
@@ -22,6 +21,7 @@ export interface PageProbe {
   open(path: string): Promise<Opened>;
   close(): void;
   goTo(page: number): Promise<boolean>;
+  coversAt(points: readonly Point[]): (string | null)[];
   start(mode: GestureMode): void;
   drawn(): Promise<boolean>;
   still(): Promise<number>;
@@ -405,6 +405,10 @@ export function installPageProbe(): true {
       const box = boxOf(scroller);
       return {
         box: [box.left, box.top, box.right, box.bottom],
+        paddingBottom: Number.parseFloat(
+          getComputedStyle(scroller).paddingBottom,
+        ),
+        windowHeight: innerHeight,
         pages: pages.length,
         ms,
         page: reader.state.get().pageIndex + 1,
@@ -428,6 +432,13 @@ export function installPageProbe(): true {
       await rest(350);
       return sharp;
     },
+    coversAt: (points) =>
+      points.map(([x, y]) => {
+        const element = document.elementFromPoint(x, y);
+        if (scroller.contains(element)) return null;
+        const part = element?.closest("[data-zpr-part]") ?? element;
+        return part?.outerHTML.slice(0, 120) ?? "nothing of the window";
+      }),
     start(mode) {
       if (mode === "audit") countLayouts();
       gesture = newGesture(mode);

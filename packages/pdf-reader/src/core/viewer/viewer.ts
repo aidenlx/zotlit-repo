@@ -11,6 +11,7 @@ import {
   PDFLinkService,
   PDFViewer,
   RenderingStates,
+  SpreadMode,
 } from "@zotlit/pdfjs/viewer";
 
 export interface PageView {
@@ -32,6 +33,7 @@ export interface PageView {
   pageBackground: string | null;
   pageInvert: boolean;
   setPdfPage(page: PDFPageProxy): void;
+  update(change: { readonly scale?: number }): void;
   reset(): void;
 }
 
@@ -48,14 +50,6 @@ export interface ScaleEvent {
   readonly presetValue?: string;
 }
 
-export interface ViewArea {
-  readonly location: {
-    readonly pageNumber: number;
-    readonly left: number;
-    readonly top: number;
-  };
-}
-
 export type Destination = readonly unknown[];
 
 export interface ReaderViewer extends Disposable {
@@ -66,18 +60,12 @@ export interface ReaderViewer extends Disposable {
   on<E>(event: string, listener: (event: E) => void): void;
   open(proxy: PDFDocumentProxy | null): void;
   pageView(pageIndex: number): PageView | null;
-  /** pdf.js lays out each page at the size of page 1 until it loads that page. */
-  sizePage(page: PDFPageProxy): void;
+  loadPage(view: PageView): void;
   pageCount(): number;
   visiblePages(): readonly PageView[];
   refreshLocation(): void;
   renderView(view: PageView): void;
   paint(theme: PageTheme): void;
-  scrollTo(
-    pageIndex: number,
-    destination: Destination,
-    options?: { readonly allowNegativeOffset?: boolean },
-  ): void;
 }
 
 const MAX_CANVAS_PIXELS = 16_777_216;
@@ -128,6 +116,36 @@ export function hasStarted(view: PageView): boolean {
   return view.renderingState !== RenderingStates.INITIAL;
 }
 
+interface VisiblePage {
+  readonly id: number;
+  readonly view: PageView;
+  readonly visibleArea: { readonly minY: number; readonly maxY: number } | null;
+  percent: number;
+}
+
+interface VisiblePages {
+  readonly first?: unknown;
+  readonly views: VisiblePage[];
+}
+
+/** pdf.js turns to the page that shows the largest part of its area, and fits the zoom to that page. A page wider than the pane then loses to a narrower page below it. Pages in one column scroll down, so here only the height counts. */
+class ReaderPages extends PDFViewer {
+  override _getVisiblePages(): VisiblePages {
+    const visible = super._getVisiblePages() as VisiblePages;
+    if (this.spreadMode !== SpreadMode.NONE) return visible;
+    for (const page of visible.views) {
+      const { visibleArea: area, view } = page;
+      page.percent = area
+        ? ((area.maxY - area.minY) / view.div.clientHeight) * 100
+        : 100;
+    }
+    visible.views.sort((a, b) =>
+      a.percent === b.percent ? a.id - b.id : b.percent - a.percent,
+    );
+    return visible;
+  }
+}
+
 export function createViewer(options: {
   readonly container: HTMLDivElement;
   readonly viewer: HTMLDivElement;
@@ -162,7 +180,7 @@ export function createViewer(options: {
     maxCanvasPixels: MAX_CANVAS_PIXELS,
     abortSignal: lifetime.signal,
   };
-  const pdfViewer = new PDFViewer(viewerOptions);
+  const pdfViewer = new ReaderPages(viewerOptions);
   linkService.setViewer(pdfViewer);
   const pageView = (pageIndex: number): PageView | null =>
     (pdfViewer.getPageView(pageIndex) as PageView | undefined) ?? null;
@@ -179,21 +197,20 @@ export function createViewer(options: {
       linkService.setDocument(proxy);
     },
     pageView,
-    sizePage: (page) => {
-      const view = pageView(page.pageNumber - 1);
-      if (view && !view.pdfPage) view.setPdfPage(page);
+    loadPage: (view) => {
+      pdfViewer.pdfDocument?.getPage(view.id).then(
+        (page) => {
+          if (!view.pdfPage && pageView(view.id - 1) === view)
+            view.setPdfPage(page);
+        },
+        () => {},
+      );
     },
     pageCount: () => pdfViewer.pagesCount,
-    visiblePages: () => {
-      const visible = pdfViewer._getVisiblePages() as {
-        readonly views: readonly { readonly view: PageView }[];
-      };
-      return visible.views.map(({ view }) => view);
-    },
+    visiblePages: () =>
+      pdfViewer._getVisiblePages().views.map(({ view }) => view),
     refreshLocation: () => {
-      const { first } = pdfViewer._getVisiblePages() as {
-        readonly first?: unknown;
-      };
+      const { first } = pdfViewer._getVisiblePages();
       if (first) pdfViewer._updateLocation(first);
     },
     renderView: (view) => {
@@ -207,13 +224,6 @@ export function createViewer(options: {
         view.pageBackground = theme.background;
         view.pageInvert = theme.invert;
       }
-    },
-    scrollTo: (pageIndex, destination, scrollOptions = {}) => {
-      pdfViewer.scrollPageIntoView({
-        pageNumber: pageIndex + 1,
-        destArray: destination as unknown[],
-        allowNegativeOffset: scrollOptions.allowNegativeOffset ?? false,
-      });
     },
     [Symbol.dispose]: () => {
       if (lifetime.signal.aborted) return;

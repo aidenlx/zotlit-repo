@@ -7,7 +7,7 @@ import {
   releaseOf,
 } from "@zotlit/library-view/__fixtures__/release.ts";
 
-import { settingsRuntimeOf } from "./__fixtures__.ts";
+import { settingsRuntimeOf } from "./__fixtures__/settings.ts";
 
 const VERSION = "2.3.0";
 

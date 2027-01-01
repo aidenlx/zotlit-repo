@@ -8,7 +8,7 @@ import type {
 } from "#core/render/index.ts";
 import { Cause, DateTime, Effect, Exit } from "effect";
 import type { App } from "obsidian";
-import { stringifyYaml } from "obsidian";
+import { parseYaml, stringifyYaml } from "obsidian";
 
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
@@ -32,6 +32,7 @@ import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { annotationCitation as renderAnnotationCitation } from "@zotlit/notes/obsidian/template/annotation-render.ts";
 import type { TemplateDataError } from "@zotlit/notes/obsidian/template/data.ts";
 import {
+  readNoteContext,
   readTemplateData,
   readCitationData,
   withSettings,
@@ -60,7 +61,10 @@ import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.t
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { replaceSuffixMarkers, resolveNoteRelPath } from "@zotlit/templates";
 import type { LiteratureNoteTemplateManifest } from "@zotlit/templates/facade";
-import { parsePlainTemplateDocument } from "@zotlit/templates/facade";
+import {
+  parseLiteratureNoteTemplate,
+  parsePlainTemplateDocument,
+} from "@zotlit/templates/facade";
 import type { FrontmatterMergeConflictHandler } from "@zotlit/templates/frontmatter-merge";
 
 import { restoreTemplateData } from "#core/render/index.ts";
@@ -474,25 +478,33 @@ const renderPreviewProfileEffect = Effect.fn(
     const dataDeps = { ...deps, dataSettings: profile.settings };
     const indexedKey = request.snapshot.item.indexedKey;
     const sample = request.snapshot.provenance.kind === "sample";
-    const loadRoot = (root: "note" | "filename") =>
-      sample
-        ? Effect.succeed({
-            kind: "data" as const,
-            data: restoreTemplateData(
-              request.snapshot.roots[root],
-              request.snapshot.descriptors[root],
-            ),
-          })
-        : loadTemplateData(dataDeps, indexedKey, root);
-    const [note, filename] = yield* Effect.all(
-      [loadRoot("note"), loadRoot("filename")],
-      { concurrency: "unbounded" },
-    );
+    const restoreRoot = (root: "note" | "filename"): object =>
+      restoreTemplateData(
+        request.snapshot.roots[root],
+        request.snapshot.descriptors[root],
+      );
+    const [note, filename] = sample
+      ? ([
+          {
+            kind: "data",
+            buildContext: () => restoreRoot("note") as NoteTemplateContext,
+          },
+          { kind: "data", data: restoreRoot("filename") },
+        ] as const)
+      : yield* Effect.all(
+          [
+            readNoteContext(indexedKey).pipe(withSettings(profile.settings)),
+            loadTemplateData(dataDeps, indexedKey, "filename"),
+          ],
+          { concurrency: "unbounded" },
+        );
     if (note.kind !== "data" || filename.kind !== "data")
       return yield* PreviewDataUnavailable.make({
         message: "The selected Zotero item is unavailable.",
       });
-    const context = note.data as NoteTemplateContext;
+    const { buildContext } = note;
+    const updating = request.mode === "update";
+    const context = buildContext();
     const composeDeps = { template: deps.templates };
     const diagnostics: RenderDiagnostic[] = [];
     const filenameResult = yield* Effect.exit(
@@ -517,21 +529,20 @@ const renderPreviewProfileEffect = Effect.fn(
       });
     const nowResult = yield* DateTime.now;
     const now = toInstant(nowResult);
-    const composed =
-      request.mode === "update"
-        ? prepareLiteratureNote(composeDeps, { context, document, now })
-        : composeLiteratureNote(composeDeps, {
-            context,
-            itemKey: indexedKey,
-            profile,
-            document,
-            onConflict,
-            now,
-          });
+    const composed = updating
+      ? prepareLiteratureNote({ context, document, now })
+      : composeLiteratureNote(composeDeps, {
+          context,
+          itemKey: indexedKey,
+          profile,
+          document,
+          onConflict,
+          now,
+        });
     const { prepared } = composed;
     const properties: TemplateRenderResult["properties"][number][] = [];
     if (prepared.kind === "document")
-      properties.push(...previewPropertyRows(prepared.fields));
+      properties.push(...structuredClone(previewPropertyRows(prepared.fields)));
     if (composed.outcome === "refused")
       for (const error of composed.evaluation.errors)
         diagnostics.push(
@@ -550,11 +561,6 @@ const renderPreviewProfileEffect = Effect.fn(
           position: index + 1,
         });
     });
-    const created =
-      composed.outcome === "refused"
-        ? document.renderForCreate(context)
-        : composed.body;
-    const managed = document.renderForUpdate(context);
     const existing = sample
       ? null
       : ((yield* (yield* NoteIndex).getNotesByItemKey(indexedKey))[0] ?? null);
@@ -562,28 +568,34 @@ const renderPreviewProfileEffect = Effect.fn(
     const file = sourcePath
       ? yield* (yield* Vault).getFileByPath(sourcePath)
       : null;
-    const original =
-      request.mode === "update" && file ? yield* readLiveText(file) : null;
-    let frontmatter: Record<string, unknown>;
-    let body: string;
+    const original = updating && file ? yield* readLiveText(file) : null;
     let frontmatterBlock: string;
     if (composed.outcome === "composed") {
-      ({ frontmatter, body, frontmatterBlock } = composed);
+      ({ frontmatterBlock } = composed);
     } else {
-      ({ frontmatter, body } = previewBaseline(
-        original,
-        created,
-        request.mode === "update" ? managed : null,
-      ));
-      applyComposedFrontmatter(composeDeps, frontmatter, {
+      const written = previewBaseline(original, "", null).frontmatter;
+      applyComposedFrontmatter(composeDeps, written, {
         context,
         itemKey: indexedKey,
         profile,
         prepared,
         onConflict,
       });
-      frontmatterBlock = stringifyYaml(frontmatter);
+      frontmatterBlock = stringifyYaml(written);
     }
+    const frontmatter = parseYaml(frontmatterBlock) as Record<string, unknown>;
+    const created =
+      composed.outcome === "composed"
+        ? composed.body
+        : document.renderForCreate(updating ? buildContext() : context);
+    const managed = document.renderForUpdate(
+      updating ? context : buildContext(),
+    );
+    const { body } = previewBaseline(
+      original,
+      created,
+      updating ? managed : null,
+    );
     let annotation: string | null = null;
     let annotationCitation: string | null = null;
     const selectedAnnotation = request.annotation;
@@ -632,8 +644,13 @@ const renderPreviewProfileEffect = Effect.fn(
       );
     }
     const annotationRanges: { from: number; to: number }[] = [];
+    const annotationRoots = new Map(
+      buildContext().annotations.map((root) => [root.indexedKey, root]),
+    );
     let cursor = 0;
-    for (const root of context.annotations) {
+    for (const { indexedKey } of context.annotations) {
+      const root = annotationRoots.get(indexedKey);
+      if (!root) continue;
       const rendered = yield* Effect.exit(
         Effect.sync(() => document.renderAnnotation(root)),
       );
@@ -737,24 +754,34 @@ const renderPreviewProfileEffect = Effect.fn(
   );
 });
 
+interface FaultCaller extends RenderCallerSource {
+  readonly annotationStart?: number;
+}
+
 function renderFault(
   error: unknown,
   part: RenderDiagnostic["part"],
-  caller: RenderCallerSource,
+  caller: FaultCaller,
 ): RenderDiagnostic {
   const evidence = engineEvidence(error, caller);
   const diagnostic = renderFailureDiagnosticWithCallSite(error, caller);
+  const { callSite, sourceSite = callSite } = diagnostic;
+  const inAnnotationSection =
+    diagnostic.engine?.template === "annotation" ||
+    (sourceSite !== undefined &&
+      caller.annotationStart !== undefined &&
+      sourceSite.from >= caller.annotationStart);
   return {
     ...diagnostic,
+    ...(callSite && {
+      callIdentity: caller.source.slice(callSite.from, callSite.to),
+    }),
     evidence,
-    part: diagnostic.engine?.template === "annotation" ? "annotation" : part,
+    part: inAnnotationSection ? "annotation" : part,
   };
 }
 
-function callerSource(
-  deps: RenderEnvironment,
-  source: string,
-): RenderCallerSource {
+function callerSource(deps: RenderEnvironment, source: string): FaultCaller {
   try {
     const { manifest } =
       deps.templates.prepareLiteratureNoteTemplateSource(source);
@@ -762,6 +789,8 @@ function callerSource(
       source,
       language: manifest.language ?? "liquid",
       profileId: manifest.id,
+      annotationStart:
+        parseLiteratureNoteTemplate(source).annotationSection.start,
     };
   } catch {
     // Plain templates declare their language independently of a Profile.

@@ -1,5 +1,5 @@
 import type { FileSystemAdapter } from "obsidian";
-import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, expect } from "vitest";
 
 import { ANNOTATIONS } from "@zotlit/scripts/fixture";
 
@@ -130,10 +130,8 @@ export function registerPairedReaderSession(): void {
   }, 120000);
 }
 
-export function registerPdfUnchangedCase(): void {
-  it("leaves the Attachment's PDF byte-identical", async () => {
-    expect(await digestAttachmentPdf()).toBe(pdfDigestBefore);
-  });
+export async function expectPdfUnchanged(): Promise<void> {
+  expect(await digestAttachmentPdf()).toBe(pdfDigestBefore);
 }
 
 export const annotationKeys = () => heldAnnotationKeys(rdp, ATTACHMENT_ITEM);

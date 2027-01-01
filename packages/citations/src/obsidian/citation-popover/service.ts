@@ -1,5 +1,5 @@
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
-import type { Effect } from "effect";
+import type { Effect, Option } from "effect";
 import { Context } from "effect";
 import type { HoverParent } from "obsidian";
 
@@ -20,11 +20,16 @@ export interface WorkHoverRequest extends Pick<
   lead?: (part: PopoverPart) => void;
 }
 
+export interface CitationPopoverShape {
+  readonly show: (request: CitationHoverRequest) => Effect.Effect<void>;
+  readonly showWork: (request: WorkHoverRequest) => Effect.Effect<void>;
+  readonly hide: (
+    parent: HoverParent,
+    targetEl?: HTMLElement,
+  ) => Effect.Effect<void>;
+}
+
 export class CitationPopover extends Context.Service<
   CitationPopover,
-  {
-    show(request: CitationHoverRequest): Effect.Effect<void>;
-    showWork(request: WorkHoverRequest): Effect.Effect<void>;
-    hide(parent: HoverParent, targetEl?: HTMLElement): Effect.Effect<void>;
-  }
+  Option.Option<CitationPopoverShape>
 >()("zotlit/citation-popover/CitationPopover") {}

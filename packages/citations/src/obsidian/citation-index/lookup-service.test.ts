@@ -7,7 +7,7 @@ import { Effect, Fiber, Stream } from "effect";
 import { afterEach, describe, expect } from "vitest";
 
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
-import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
+import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__/query-client.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessClient,

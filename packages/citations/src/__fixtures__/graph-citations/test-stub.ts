@@ -1,32 +1,15 @@
 import type { GraphColor, GraphData } from "obsidian";
+import { vi } from "vitest";
 
-import { themeProperty } from "@zotlit/plugin-kernel/theme-hooks.ts";
+import * as themeColor from "#obsidian/graph-citations/theme-color.ts";
 
 export function themeStates(
-  literatureNote: string,
-  citedWorkNode: string,
-  citationLink?: string,
+  colors: Readonly<Partial<Record<string, GraphColor>>>,
 ): void {
-  document.body.style.setProperty(
-    themeProperty.graphLiteratureNote,
-    literatureNote,
+  vi.spyOn(themeColor, "isDarkTheme").mockReturnValue(false);
+  vi.spyOn(themeColor, "readThemeColor").mockImplementation(
+    ({ property }) => colors[property] ?? null,
   );
-  document.body.style.setProperty(
-    themeProperty.graphCitedWorkNode,
-    citedWorkNode,
-  );
-  if (citationLink !== undefined) {
-    document.body.style.setProperty(
-      themeProperty.graphCitationLink,
-      citationLink,
-    );
-  }
-}
-
-export function themeStatesNothing(): void {
-  document.head.replaceChildren();
-  document.body.replaceChildren();
-  document.body.removeAttribute("style");
 }
 
 export function graphNode(

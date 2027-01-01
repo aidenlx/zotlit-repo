@@ -26,9 +26,14 @@ const on = (files: string[], ...rules: Entry[]): OxlintOverride => ({
 });
 
 const TESTS = ["**/*.test.{ts,tsx}"];
-const BROWSER_TESTS = ["**/*.browser-test.{ts,tsx}"];
-const JOURNEYS = ["**/*.{e2e,mobile}.ts"];
-const FIXTURES = ["**/__fixtures__/**", "**/__fixtures__.ts"];
+const WORKFLOW_JOURNEYS = ["**/e2e/src/*.e2e.ts", "**/*.mobile.e2e.ts"];
+const FIXTURES = ["**/__fixtures__/**"];
+const TRIALS = ["**/*.browser.ts"];
+
+const outsideTrials = (override: OxlintOverride): OxlintOverride => ({
+  ...override,
+  excludeFiles: TRIALS,
+});
 
 export const HELD_REPORTS = {
   "zotlit-tests/no-mounted-view-test": {
@@ -38,17 +43,17 @@ export const HELD_REPORTS = {
   },
   "zotlit-tests/no-mutation-observer": {},
   "zotlit-tests/no-fixed-wait": {
-    "packages/e2e/src/mobile/query-block.mobile.ts": 2,
+    "packages/e2e/src/mobile/query-block.mobile.e2e.ts": 2,
   },
   "zotlit-tests/no-real-clock": {
-    "packages/e2e/src/mobile/open-attachment.mobile.ts": 2,
+    "packages/e2e/src/mobile/open-attachment.mobile.e2e.ts": 2,
   },
   "zotlit-tests/no-ui-surface-assertion": {
-    "packages/e2e/src/mobile/account.mobile.ts": 5,
-    "packages/e2e/src/mobile/library-view.mobile.ts": 8,
-    "packages/e2e/src/mobile/open-attachment.mobile.ts": 15,
-    "packages/e2e/src/mobile/query-block.mobile.ts": 9,
-    "packages/e2e/src/mobile/search-view.mobile.ts": 5,
+    "packages/e2e/src/mobile/account.mobile.e2e.ts": 5,
+    "packages/e2e/src/mobile/library-view.mobile.e2e.ts": 8,
+    "packages/e2e/src/mobile/open-attachment.mobile.e2e.ts": 15,
+    "packages/e2e/src/mobile/query-block.mobile.e2e.ts": 9,
+    "packages/e2e/src/mobile/search-view.mobile.e2e.ts": 5,
   },
 } satisfies Record<string, Record<string, number>>;
 
@@ -67,11 +72,13 @@ export const testRules = {
       "zotlit-tests/no-markup-assertion",
     ),
     on(["**/*.{ts,tsx,mts}"], "zotlit-effect-tests/service-stub"),
-    on(
-      [...TESTS, ...FIXTURES],
-      "zotlit-effect-tests/no-live-test",
-      "zotlit-effect-tests/no-real-timer-in-effect-test",
-      "zotlit-effect-tests/typed-fake",
+    outsideTrials(
+      on(
+        [...TESTS, ...FIXTURES],
+        "zotlit-effect-tests/no-live-test",
+        "zotlit-effect-tests/no-real-timer-in-effect-test",
+        "zotlit-effect-tests/typed-fake",
+      ),
     ),
     on(["**/*.bench.ts"], "zotlit-effect-tests/no-live-test"),
     on(
@@ -84,48 +91,44 @@ export const testRules = {
       holding("zotlit-tests/no-fixed-wait"),
     ),
     on(
-      ["**/*.spec.{ts,tsx}", ...JOURNEYS, ...BROWSER_TESTS],
+      ["**/*.spec.{ts,tsx}", ...WORKFLOW_JOURNEYS, ...TRIALS],
       holding("zotlit-tests/no-fixed-wait"),
     ),
-    on(BROWSER_TESTS, holding("zotlit-tests/no-mutation-observer")),
+    on(TRIALS, holding("zotlit-tests/no-mutation-observer")),
     on(
       [
         "**/*.{test,spec}.{ts,tsx,mts,mjs,js}",
-        ...JOURNEYS,
-        ...BROWSER_TESTS,
+        ...WORKFLOW_JOURNEYS,
         ...FIXTURES,
       ],
       holding("zotlit-tests/no-real-clock"),
       holding("zotlit-tests/no-ui-surface-assertion"),
     ),
-    on(
-      FIXTURES,
-      "zotlit-tests/no-internal-mock",
-      holding("zotlit-tests/no-mounted-view-test"),
-      holding("zotlit-tests/no-mutation-observer"),
+    outsideTrials(
+      on(
+        FIXTURES,
+        "zotlit-tests/no-internal-mock",
+        holding("zotlit-tests/no-mounted-view-test"),
+        holding("zotlit-tests/no-mutation-observer"),
+      ),
     ),
     on(
-      ["**/*.{test,spec}.{ts,tsx}", ...JOURNEYS],
+      ["**/*.{test,spec}.{ts,tsx}", ...WORKFLOW_JOURNEYS],
       "zotlit-tests/no-class-assertion",
     ),
   ],
   /** In the packages that the bundles of the Obsidian plugins hold, and in the Companion. */
   effectPlugin: [
-    on(
-      ["**/*.{test,browser-test}.{ts,tsx}", ...FIXTURES],
-      "zotlit-effect-tests/no-local-logger",
-    ),
+    on([...TESTS, ...FIXTURES], "zotlit-effect-tests/no-local-logger"),
   ],
   /** In the packages that the bundles of the Obsidian plugins hold. */
   pluginCode: [
     on(["src/**/*.test.{ts,tsx}"], "zotlit-effect-tests/no-notice-mock"),
-    on(
-      [
-        "src/**/*.test.{ts,tsx}",
-        "src/**/__fixtures__.ts",
-        "src/**/__fixtures__/**",
-      ],
-      ["zotlit-effect-tests/typed-fake", { stubService: true }],
+    outsideTrials(
+      on(
+        ["src/**/*.test.{ts,tsx}", "src/**/__fixtures__/**"],
+        ["zotlit-effect-tests/typed-fake", { stubService: true }],
+      ),
     ),
   ],
   /** In the desktop and paired journeys and their helpers. */

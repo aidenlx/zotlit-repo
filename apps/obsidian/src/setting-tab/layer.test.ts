@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
@@ -8,6 +7,7 @@ import type {
   PluginManifest,
   SettingDefinitionItem,
 } from "obsidian";
+import { beforeAll } from "vitest";
 
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
@@ -36,12 +36,17 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { layerSettingTab } from "@zotlit/plugin-shell/obsidian/setting-tab/layer.ts";
 import type { SettingTabOrder } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
 
-import { unimplementedTabServices } from "./__fixtures__.ts";
+import {
+  stubInertElementFactories,
+  unimplementedTabServices,
+} from "./__fixtures__/setting-tab.ts";
 
 import { countSleeps } from "#__fixtures__/sleeps.ts";
 import { features } from "#features.ts";
 import { host } from "#host.ts";
 import { defaults } from "#obsidian/settings/schema.ts";
+
+beforeAll(stubInertElementFactories);
 
 const tabLayerWith = Effect.fnUntraced(function* (
   graph: Layer.Layer<GraphBuilt>,
@@ -161,7 +166,7 @@ const tabLayerWith = Effect.fnUntraced(function* (
 });
 const tabLayer = tabLayerWith(layerBuiltGraph);
 
-type DrawnRow = { id?: string; name?: unknown; desc?: unknown };
+type DrawnRow = { id?: string; name?: unknown };
 
 function drawnRow(
   rows: readonly SettingDefinitionItem<string>[],
@@ -230,9 +235,12 @@ it.effect(
       });
       graph.settle();
       const first = yield* Queue.take(rows);
-      expect(drawnRow(first, "settings_attachment_approved_status")?.desc).toBe(
-        "Loading…",
-      );
+      expect(
+        drawnRow(first, "settings_attachment_approved_status"),
+      ).toBeDefined();
+      expect(
+        drawnRow(first, "settings_attachment_approved_list"),
+      ).toBeUndefined();
 
       yield* SubscriptionRef.set(folders, {
         state: "ready",

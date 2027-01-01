@@ -1,5 +1,5 @@
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
-import type { Effect } from "effect";
+import type { Effect, Option } from "effect";
 import { Context } from "effect";
 import type { HoverParent } from "obsidian";
 
@@ -14,9 +14,11 @@ export interface AnnotationHoverRequest {
   open: (indexedKey: string, pane: NavigationPane) => void;
 }
 
+export interface AnnotationPopoverShape {
+  readonly show: (request: AnnotationHoverRequest) => Effect.Effect<void>;
+}
+
 export class AnnotationPopover extends Context.Service<
   AnnotationPopover,
-  {
-    show(request: AnnotationHoverRequest): Effect.Effect<void>;
-  }
+  Option.Option<AnnotationPopoverShape>
 >()("zotlit/annotation-popover/AnnotationPopover") {}

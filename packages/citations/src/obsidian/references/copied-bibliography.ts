@@ -1,4 +1,5 @@
 import type { Inlines } from "#worker/citation-engine/ast.ts";
+import { escapeAttribute, escapeText } from "entities/escape";
 
 import {
   DISPLAY_CLASSES,
@@ -29,33 +30,22 @@ export function toCopiedBibliography(
 }
 
 function richEntry({ marker, content }: CopiedBibliographyEntry): string {
-  const paragraph = createEl("p");
   const label = marker === undefined ? "" : collapse(inlineText(marker));
-  if (label) paragraph.append(`${label} `);
-  paragraph.append(portable(content));
-  return paragraph.outerHTML;
+  const lead = label ? escapeText(`${label} `) : "";
+  return `<p>${lead}${portable(content)}</p>`;
 }
 
-function portable(nodes: Inlines): DocumentFragment {
-  const fragment = createFragment();
-  const { separate, add, endPart } = flowWriter<Node>((node) => {
-    fragment.append(node);
+function portable(nodes: Inlines): string {
+  let html = "";
+  const { separate, add, endPart } = flowWriter<string>((part) => {
+    html += part;
   });
-
-  function wrap(
-    tag: keyof HTMLElementTagNameMap,
-    content: Inlines,
-  ): HTMLElement {
-    const element = createEl(tag);
-    element.append(portable(content));
-    return element;
-  }
 
   function walk(inlines: Inlines): void {
     for (const inline of inlines) {
       switch (inline.t) {
         case "Str":
-          add(inline.c);
+          add(escapeText(inline.c));
           break;
         case "Space":
         case "SoftBreak":
@@ -66,15 +56,16 @@ function portable(nodes: Inlines): DocumentFragment {
         case "Underline":
         case "Strikeout":
         case "Superscript":
-        case "Subscript":
-          add(wrap(WRAPPER_TAGS[inline.t], inline.c));
-          break;
-        case "SmallCaps": {
-          const element = wrap("span", inline.c);
-          element.style.setProperty("font-variant", "small-caps");
-          add(element);
+        case "Subscript": {
+          const tag = WRAPPER_TAGS[inline.t];
+          add(`<${tag}>${portable(inline.c)}</${tag}>`);
           break;
         }
+        case "SmallCaps":
+          add(
+            `<span style="font-variant: small-caps;">${portable(inline.c)}</span>`,
+          );
+          break;
         case "Quoted": {
           const [open, close] = QUOTE_MARKS[inline.c[0].t];
           add(open);
@@ -84,12 +75,12 @@ function portable(nodes: Inlines): DocumentFragment {
         }
         case "Code": {
           const [, source] = inline.c;
-          add(source);
+          add(escapeText(source));
           break;
         }
         case "Math": {
           const [, source] = inline.c;
-          add(source);
+          add(escapeText(source));
           break;
         }
         case "Cite": {
@@ -117,9 +108,7 @@ function portable(nodes: Inlines): DocumentFragment {
             walk(children);
             break;
           }
-          const anchor = wrap("a", children);
-          anchor.setAttribute("href", href);
-          add(anchor);
+          add(`<a href="${escapeAttribute(href)}">${portable(children)}</a>`);
           break;
         }
         case "LineBreak":
@@ -131,7 +120,7 @@ function portable(nodes: Inlines): DocumentFragment {
   }
 
   walk(nodes);
-  return fragment;
+  return html;
 }
 
 export function copiedBibliographyText(

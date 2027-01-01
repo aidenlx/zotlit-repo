@@ -1,6 +1,9 @@
 import type { BibliographyEntry } from "#core/pandoc/rendered.ts";
 import type { CitationPopoverBlock } from "#obsidian/citation-popover/blocks.ts";
-import type { WorkHoverRequest } from "#obsidian/citation-popover/service.ts";
+import type {
+  CitationPopoverShape,
+  WorkHoverRequest,
+} from "#obsidian/citation-popover/service.ts";
 import type {
   HoverPopoverFactory,
   HoverVisit,
@@ -18,6 +21,7 @@ import {
   Fiber,
   FiberHandle,
   Layer,
+  Option,
   Scope,
   Stream,
 } from "effect";
@@ -181,7 +185,8 @@ export const layerCitationPopover: Layer.Layer<
       request: PopoverRequest,
     ) {
       if (bridge.closed()) return undefined;
-      const currentVisit = visits.open(request.hoverParent, request.targetEl);
+      const currentVisit = yield* visits.open(request);
+      if (!currentVisit) return undefined;
       const { popover, subscriptions } = currentVisit;
       if ("work" in request && request.lead) {
         request.lead({
@@ -280,7 +285,7 @@ export const layerCitationPopover: Layer.Layer<
       return yield* read;
     });
 
-    return CitationPopover.of({
+    return Option.some<CitationPopoverShape>({
       show: Effect.fn("CitationPopover.show")(function* (request) {
         yield* showVisit(request);
       }),

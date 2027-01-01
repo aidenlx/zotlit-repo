@@ -1,30 +1,28 @@
-// @vitest-environment happy-dom
-import { Effect } from "effect";
-import type { App } from "obsidian";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
-import { getItemsByKey } from "@zotlit/db";
-import { noteFeatureHandle } from "@zotlit/notes/__fixtures__/note-feature/note-feature.ts";
-import type { NoteFeatureSources } from "@zotlit/notes/__fixtures__/note-feature/note-feature.ts";
-import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
-import type { ProfileFixtureSettings } from "@zotlit/notes/__fixtures__/profile/reader.ts";
-import { defaults as settingsDefaults } from "@zotlit/notes/__fixtures__/settings.ts";
-import type { CreateNoteResult } from "@zotlit/notes/obsidian/note-feature/types.ts";
-import { seedProfileEntry } from "@zotlit/notes/obsidian/profile/service.ts";
-import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import type { SourceOrigin } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
-
 import { matching } from "#__fixtures__/matching.ts";
+import {
+  DATE_ADDED_SETTINGS_FIELDS,
+  FIRST_QUOTE,
+  listChangingSource,
+  LITERATURE_FOLDER,
+  realCreate,
+  realUpdate,
+  reversingSource,
+  SECOND_QUOTE,
+  SOURCE_WITHOUT_FRONTMATTER_KEY,
+  splitNote,
+  STAMPED_NOTE,
+  twoAnnotations,
+} from "#__fixtures__/view/preview/real-notes.ts";
 import {
   createRenderFixture,
   PROFILE_SOURCE,
-  SAVED_NOTE,
   renderPreviewProfile,
+  SAVED_NOTE,
 } from "#__fixtures__/view/preview/render.ts";
-
-const LITERATURE_FOLDER = "notes";
+import { propertyText } from "#obsidian/workbench-ui/property-list.tsx";
 
 const EXPECTED_BLOCK = `title: Better figures
 tags:
@@ -34,114 +32,7 @@ zotlit-profile: Paper (paper)
 zotlit-csl: numeric
 `;
 
-async function realCreate(
-  fixture: Awaited<ReturnType<typeof createRenderFixture>>,
-  source: string = PROFILE_SOURCE,
-): Promise<{
-  result: CreateNoteResult;
-  written: { path: string; content: string } | undefined;
-}> {
-  const document = fixture.deps.bridge.runSync(
-    fixture.deps.templates.prepareLiteratureNoteTemplateSource(source),
-  );
-  const entry = seedProfileEntry(document.manifest, {
-    document: "zotlit-profile.paper.md",
-    path: "templates/zotlit-profile.paper.md",
-  });
-  const current: ProfileFixtureSettings = {
-    ...settingsDefaults,
-    "note.default-profile": {
-      ...settingsDefaults["note.default-profile"],
-      bindings: {
-        ...settingsDefaults["note.default-profile"].bindings,
-        "note.literature-folder": LITERATURE_FOLDER,
-      },
-    },
-    profiles: [entry],
-  };
-  const host = createObsidianHost();
-  const vault: object = host.vault;
-  const metadataCache: object = host.metadataCache;
-  const workspace: object = host.workspace;
-  const app = stubService<App>("App", {
-    vault: vault as App["vault"],
-    metadataCache: metadataCache as App["metadataCache"],
-    workspace: workspace as App["workspace"],
-    fileManager: stubService<App["fileManager"]>("FileManager", {
-      generateMarkdownLink: (target: { path: string }) => `[[${target.path}]]`,
-      renameFile: async () => undefined,
-    }),
-  });
-  const profile = profileReader(current, host.metadataCache);
-  const template = stubService<NoteFeatureSources["template"]>("Template", {
-    frontmatterFields: [],
-    getLiteratureNoteTemplate: () => document,
-    renderFilename: (data: object) => document.renderFilename(data),
-    render: (name: string, data: object) =>
-      fixture.deps.bridge.runSync(
-        fixture.deps.templates.render(name as "note", data),
-      ),
-  });
-  const noteIndex: NoteFeatureSources["noteIndex"] = {
-    whenIndexed: async () => {},
-    getNotesByItemKey: () => [],
-    getImportedNoteByNoteKey: () => [],
-  };
-  const deps = stubService<NoteFeatureSources>("NoteFeatureSources", {
-    profile,
-    app,
-    template,
-    zoteroReads: fixture.zoteroReads,
-    noteIndex,
-    zoteroPref: { dataDir: "/Zotero", baseAttachmentPath: null },
-    settings: stubService<NoteFeatureSources["settings"]>("PluginSettings", {
-      current: Effect.succeed(current),
-      update: () => Effect.succeed(current),
-    }),
-    attachmentImport: stubService<NoteFeatureSources["attachmentImport"]>(
-      "AttachmentImport",
-      {
-        prepare: () =>
-          Effect.succeed({
-            decide: (path: string, origin: SourceOrigin) => ({
-              approved: false,
-              path,
-              origin,
-              reason: "no-trusted-root",
-            }),
-            resolveLink: () => () => "",
-            flush: Effect.succeed({
-              copied: 0,
-              skipped: 0,
-              missing: 0,
-              blocked: 0,
-              refused: 0,
-            }),
-            discard: Effect.void,
-          }),
-      },
-    ),
-  });
-
-  const item = getItemsByKey(fixture.client, ["MAIN2345"], {
-    libraryID: 1,
-  })[0]!;
-  await using stack = new AsyncDisposableStack();
-  const { handle } = noteFeatureHandle(deps, stack);
-  const result = await handle.createNote(item, { profile: entry.id });
-  const [file] = host.vault.getMarkdownFiles();
-  return {
-    result,
-    written: file && { path: file.path, content: host.text(file.path)! },
-  };
-}
-
-function splitNote(content: string): { block: string; body: string } {
-  const end = content.indexOf("\n---\n", 4);
-  return { block: content.slice(4, end + 1), body: content.slice(end + 5) };
-}
-
-describe("Note Preview fidelity against the real create path", () => {
+describe("Note Preview fidelity against the real create and update paths", () => {
   it("shows the filename, Properties block, key order, and body the created note carries", async () => {
     await using fixture = await createRenderFixture();
     const preview = await renderPreviewProfile(fixture.deps, {
@@ -246,4 +137,108 @@ describe("Note Preview fidelity against the real create path", () => {
       { styleId: "author-date", locale: null },
     );
   });
+
+  it.each([
+    {
+      what: "the managed block",
+      source: reversingSource(),
+      quotes: [SECOND_QUOTE, FIRST_QUOTE],
+    },
+    {
+      what: "a property and the managed block",
+      source: reversingSource("zt.annotations.reverse() && zt.title"),
+      quotes: [FIRST_QUOTE, SECOND_QUOTE],
+    },
+  ])(
+    "shows the note that an update writes when $what reverses a list in place",
+    async ({ source, quotes }) => {
+      await using fixture = await twoAnnotations();
+      const preview = await renderPreviewProfile(fixture.deps, {
+        source,
+        snapshot: fixture.snapshot,
+        mode: "update",
+      });
+      const note = splitNote(await realUpdate(fixture, source, STAMPED_NOTE));
+
+      expect(preview.diagnostics).toEqual([]);
+      expect(note.body).toContain(quotes.join(""));
+      expect(preview.creationBody).toBe(note.body);
+    },
+  );
+
+  it.each(["reverse", "sort", "pop"])(
+    "shows the properties that an update writes when the managed block calls .%s() on a property's list",
+    async (call) => {
+      await using fixture = await twoAnnotations();
+      const source = listChangingSource(call);
+      const preview = await renderPreviewProfile(fixture.deps, {
+        source,
+        snapshot: fixture.snapshot,
+        mode: "update",
+      });
+      const note = splitNote(await realUpdate(fixture, source, STAMPED_NOTE));
+      const written = parse(note.block) as Record<string, unknown>;
+
+      expect(preview.diagnostics).toEqual([]);
+      expect(written.title).toEqual(["Thesis", "Methods"]);
+      expect(parse(preview.frontmatterBlock!)).toEqual(written);
+      expect(
+        Object.fromEntries(preview.fold.map(({ key, value }) => [key, value])),
+      ).toEqual(written);
+      expect(preview.properties.map(({ value }) => value)).toEqual([
+        written.title,
+      ]);
+      expect(preview.creationBody).toBe(note.body);
+    },
+  );
+
+  it.each(["create", "update"] as const)(
+    "shows the date that the real %s writes for a frontmatter field of the settings",
+    async (mode) => {
+      await using fixture = await twoAnnotations({
+        frontmatterFields: DATE_ADDED_SETTINGS_FIELDS,
+      });
+      const source = SOURCE_WITHOUT_FRONTMATTER_KEY;
+      const preview = await renderPreviewProfile(fixture.deps, {
+        source,
+        snapshot: fixture.snapshot,
+        mode,
+      });
+      const note = splitNote(
+        mode === "update"
+          ? await realUpdate(fixture, source, STAMPED_NOTE)
+          : (await realCreate(fixture, source)).written!.content,
+      );
+      const written = parse(note.block) as Record<string, unknown>;
+
+      expect(preview.diagnostics).toEqual([]);
+      expect(written.added).toBe("2024-01-01T00:00:00Z");
+      expect(parse(preview.frontmatterBlock!)).toEqual(written);
+      expect(
+        propertyText(preview.fold.find(({ key }) => key === "added")!.value),
+      ).toBe(written.added);
+      expect(
+        Object.fromEntries(preview.fold.map(({ key, value }) => [key, value])),
+      ).toEqual(written);
+      expect(preview.creationBody).toBe(note.body);
+    },
+  );
+
+  it.each(["create", "update"] as const)(
+    "marks each annotation of the %s preview when the template reverses lists in place",
+    async (mode) => {
+      await using fixture = await twoAnnotations();
+      const preview = await renderPreviewProfile(fixture.deps, {
+        source: reversingSource(),
+        snapshot: fixture.snapshot,
+        mode,
+      });
+
+      expect(
+        preview.annotationRanges.map(({ from, to }) =>
+          preview.creationBody!.slice(from, to),
+        ),
+      ).toEqual([SECOND_QUOTE, FIRST_QUOTE]);
+    },
+  );
 });

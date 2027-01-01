@@ -2,7 +2,7 @@ import type { PlacementElement } from "#__fixtures__/placement/corpus.ts";
 import type { CitationGroup } from "#core/pandoc/citations.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import type {
   MarkdownPostProcessor,
   MarkdownPostProcessorContext,
@@ -39,7 +39,7 @@ import { layerMetadataCacheFrom } from "@zotlit/obsidian-kit/obsidian-metadata-c
 import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
+import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__/query-client.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { lookupAnswerFor } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import {
@@ -188,7 +188,7 @@ const openNote = Effect.fnUntraced(function* (
             observe: (changed) => citationLookup.observe(changed),
           }),
           Layer.mock(CitekeyEditor, {}),
-          Layer.mock(CitationPopover, {}),
+          Layer.succeed(CitationPopover, Option.none()),
           settingsFeed({}).layer,
         ),
       ),

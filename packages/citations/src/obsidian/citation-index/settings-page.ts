@@ -1,4 +1,5 @@
 import type { HoverAction } from "#core/citation-index/settings.ts";
+import { Option } from "effect";
 import type {
   SettingDefinitionGroup,
   SettingDefinitionItem,
@@ -16,13 +17,14 @@ import type {
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import { citationLocaleError } from "#core/citation-index/settings.ts";
+import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { GRAPH_CORE_PLUGIN_ID } from "#obsidian/graph-citations/install.ts";
-import { pandocEngineDefinition } from "#obsidian/pandoc/engine-settings-row.ts";
 
 declare module "@zotlit/plugin-services/obsidian/setting-tab/context.ts" {
   interface SettingTabSlots {
     "citations.suggestions": unknown;
     "citations.citation-text": unknown;
+    "citations.export": unknown;
     "citations.native-pandoc": unknown;
   }
 }
@@ -30,6 +32,7 @@ declare module "@zotlit/plugin-services/obsidian/setting-tab/context.ts" {
 export const citationsPageSlots = {
   suggestions: "citations.suggestions",
   citationText: "citations.citation-text",
+  export: "citations.export",
   nativePandoc: "citations.native-pandoc",
 } as const;
 
@@ -171,7 +174,7 @@ export function citationsPageItems(
       ],
     },
     ...ctx.slot(citationsPageSlots.citationText),
-    ...(Platform.isMobile ? [] : [exportGroup(ctx)]),
+    ...ctx.slot(citationsPageSlots.export),
     ...ctx.slot(citationsPageSlots.nativePandoc),
   ];
 }
@@ -191,22 +194,11 @@ function hoverGroup(
         control: {
           type: "dropdown",
           key: "citation.hover-action",
-          options: hoverActionOptions(),
+          options: hoverActionOptions(ctx),
         },
       },
       requireModPage(ctx),
     ],
-  };
-}
-
-function exportGroup(
-  ctx: SettingTabContext,
-): SettingDefinitionGroup<SettingsKey> {
-  return {
-    type: "group",
-    id: "settings_citation_export",
-    heading: m.settings_citation_export_heading(),
-    items: [pandocEngineDefinition(ctx)],
   };
 }
 
@@ -216,12 +208,32 @@ function graphCitationsDescription(ctx: SettingTabContext): string {
     : m.settings_citation_graph_desc_disabled();
 }
 
-function hoverActionOptions(): Record<HoverAction, string> {
+function hasCitationPopover(ctx: SettingTabContext): boolean {
+  return Option.isSome(ctx.tab.sync(CitationPopover));
+}
+
+function hoverAction(ctx: SettingTabContext): HoverAction {
+  return ctx.tab.sync(currentSettings)["citation.hover-action"];
+}
+
+function hoverActionOptions(
+  ctx: SettingTabContext,
+): Partial<Record<HoverAction, string>> {
   return {
     off: m.settings_citation_hover_action_off(),
-    popover: m.settings_citation_hover_action_popover(),
+    ...popoverOption(ctx),
     "page-preview": m.settings_citation_hover_action_page_preview(),
   };
+}
+
+function popoverOption(
+  ctx: SettingTabContext,
+): Partial<Record<HoverAction, string>> {
+  if (hasCitationPopover(ctx))
+    return { popover: m.settings_citation_hover_action_popover() };
+  return hoverAction(ctx) === "popover"
+    ? { popover: m.settings_citation_hover_action_popover_on_computer() }
+    : {};
 }
 
 const REQUIRE_MOD_KEYS = [
@@ -255,12 +267,17 @@ function requireModPage(
     id: "settings_citation_hover_mod_page",
     name: m.settings_citation_hover_mod_page_name(),
     desc: m.settings_citation_hover_mod_desc(),
-    visible: () =>
-      ctx.tab.sync(currentSettings)["citation.hover-action"] === "popover",
+    visible: () => hasCitationPopover(ctx) && hoverAction(ctx) === "popover",
     items: REQUIRE_MOD_KEYS.map(([key, id, name]) => ({
       id,
       name: name(),
       control: { type: "toggle", key },
     })),
   };
+}
+
+declare module "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts" {
+  interface SettingTabServiceRegistry {
+    CitationPopover: CitationPopover;
+  }
 }

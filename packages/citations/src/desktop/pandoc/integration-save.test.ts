@@ -14,7 +14,7 @@ import { describe, expect, vi } from "vitest";
 import { savePandocIntegrationFiles } from "./integration-save.ts";
 import { pandocIntegrationFiles } from "./integration.ts";
 
-import { CLI_FILTER } from "#core/pandoc/filter/__fixtures__.ts";
+import { CLI_FILTER } from "#core/pandoc/filter/__fixtures__/filter.ts";
 import {
   pandocDefaults,
   PANDOC_DEFAULTS_FILENAME,

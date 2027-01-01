@@ -1,12 +1,12 @@
 # iOS Reader journeys
 
-`pnpm --filter @zotlit/e2e ios-reader [file]` runs the journeys of the ZotLit Reader core in a Capacitor app on an iOS simulator, with real touches from XCUITest. They need a Mac with Xcode and the iOS runtime of its SDK (`xcodebuild -downloadPlatform iOS`), so they run outside `pnpm e2e`, CI and the nightly runs. `ZOTLIT_IOS_READER_DEVICE=ipad` selects the iPad.
+`pnpm --filter @zotlit/e2e ios-reader src/ios-reader/<area>.ios.e2e.ts -t "<case>"` runs a case of the journeys of the ZotLit Reader core in a Capacitor app on an iOS simulator, with real touches from XCUITest. The journeys need a Mac with Xcode and the iOS runtime of its SDK (`xcodebuild -downloadPlatform iOS`), so they run outside `pnpm e2e`, CI and the nightly runs. `ZOTLIT_IOS_READER_DEVICE=ipad` selects the iPad.
 
 A run waits for the Simulator Slot, which `pnpm device-slot status` shows. It then holds one simulator and one XCUITest session, which all test files share.
 
 ## Write a journey
 
-Name the file `<area>.ios.ts` and import from [ios-reader.ts](ios-reader.ts). `openPdf` takes the path of a Fixture PDF under `packages/scripts/lib/fixture/assets` and loads the page again, so call it first in each test.
+Name the file `<area>.ios.e2e.ts` and import from [ios-reader.ts](ios-reader.ts). `openPdf` takes the path of a Fixture PDF under `packages/scripts/lib/fixture/assets` and loads the page again, so call it first in each test.
 
 ```ts
 await openPdf("sandve-2013/sandve-2013.pdf");

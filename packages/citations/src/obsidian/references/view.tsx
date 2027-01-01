@@ -1,3 +1,4 @@
+import type { CitationStyles } from "#obsidian/pandoc/citation-styles.ts";
 import type { App, WorkspaceLeaf } from "obsidian";
 import { ItemView } from "obsidian";
 import { createRoot } from "react-dom/client";
@@ -35,7 +36,7 @@ export const REFERENCES_VIEW_TYPE = "zotlit-references";
 export interface ReferencesViewDeps {
   registry: ViewRegistryHandle;
   app: App;
-  openStyleSettings: () => void;
+  chooseStyle: CitationStyles["Service"]["choose"];
   writeClipboard: typeof writeClipboardRichText;
 }
 
@@ -90,7 +91,7 @@ export class ReferencesView extends ItemView {
             occurrence,
           ),
         }),
-      onChangeStyle: this.#deps.openStyleSettings,
+      onChangeStyle: this.#deps.chooseStyle,
       getCopySnapshot: () => registry.get(this.model.snapshot),
       writeClipboard: this.#deps.writeClipboard,
       reportCopy: (outcome) => {

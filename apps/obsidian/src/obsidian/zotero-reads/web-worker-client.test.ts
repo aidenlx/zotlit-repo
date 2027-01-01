@@ -2,8 +2,8 @@ import type { Scope } from "effect";
 import { Effect, Layer } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import type { PackDevicePorts } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
+import type { PackDevicePorts } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 import { fakeHttpClient } from "@zotlit/web-library/fake-zotero-api";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 

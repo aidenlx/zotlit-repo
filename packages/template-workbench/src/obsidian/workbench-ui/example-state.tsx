@@ -15,7 +15,7 @@ import { useOptionalEditor, useWorkbenchModel } from "./editor.tsx";
 import type { WorkbenchModel } from "./model.ts";
 import { pendingView } from "./pending-view.ts";
 
-import { renderFailed } from "#core/render/index.ts";
+import { blockingDiagnostics, renderFailed } from "#core/render/index.ts";
 
 const sampleSuggesterTextTrigger = lazyClasses(() =>
   cn(selectionControl()({ kind: "trigger" }), "zt:shrink-0"),
@@ -143,9 +143,7 @@ export function useExampleState(surface: ExampleSurface): ExampleState {
       { failure, retained: kept },
     );
   }
-  const blocking = result.diagnostics.filter(
-    ({ part }) => part === undefined || part === "render" || part === "profile",
-  );
+  const blocking = blockingDiagnostics(result);
   if (blocking.length === 0) return state("ready", null);
   return blocking.some(({ code }) => code === "render-error")
     ? state("error", m.workbench_example_failed())

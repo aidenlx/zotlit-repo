@@ -275,19 +275,10 @@ community, where one format keeps reports comparable. A scheduler's
 `reportContext` names the Template Document, language, rendering root, Item,
 and versions that only its host knows.
 
-`render/` renders a Profile against an Item Snapshot; the Render Scheduler
-that decides when lives in `obsidian/workbench-ui/`:
+`render/` holds the diagnostics, the examples and the result shape of a render.
+The Note Preview in `desktop/view/preview/` renders a Profile, and the Render
+Scheduler that decides when lives in `obsidian/workbench-ui/`:
 
-- `renderProfile(source, snapshot, options)` — the result set with diagnostics,
-  stamped with the source, snapshot, and selected annotation revisions. Options
-  carry an independent annotation example as its
-  serialized root and matching descriptors. Its parent Item supplies its citation;
-  the note keeps rendering against its own snapshot. Every Managed Frontmatter
-  entry evaluates on its own against that one snapshot, so `properties` carries
-  each entry's own result under the 1-based position that produced it, `fold`
-  carries the frontmatter the note gets once every entry has merged, and a
-  property diagnostic — an evaluation failure, a `js` entry, or an append the
-  fold could not take — names the entry responsible for it.
 - `SAMPLE_ANNOTATIONS` — six built-in annotation examples covering highlight,
   underline, note, text, image, and ink, with comments, tags, and empty optional
   fields. Each example carries the matching descriptors needed to restore it.

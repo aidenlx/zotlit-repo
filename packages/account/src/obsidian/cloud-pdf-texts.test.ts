@@ -49,6 +49,7 @@ const pageHit = (at: number, pdf_page: number | null, unlisted = 0) => ({
   page_label: "iv",
   pdf_page,
   link: pdf_page === null ? null : `#page=${pdf_page}&exact=the+gate`,
+  quality: "read" as const,
   snippet: "the gate",
   ranges: [[4, 8] as const],
   unlisted,
@@ -101,6 +102,28 @@ it.effect(
       const some = yield* answer(CLOUD_PAGES_OF_PDF, { cut: true });
       assert.isTrue(some.cut);
     }),
+);
+
+it.effect("marks only the page whose text is garbled in the PDF", () =>
+  Effect.gen(function* () {
+    const { pages } = yield* callsWith({
+      search: () =>
+        Effect.succeed({
+          object: "pdf_text_search" as const,
+          status: "ready" as const,
+          progress: null,
+          hits: [
+            pageHit(0, 1),
+            { ...pageHit(0, 2), quality: "broken-cmap" as const },
+          ],
+          cut: false,
+        }),
+    }).searchPages("gate");
+    assert.deepStrictEqual(
+      pages.map(({ quality }) => quality),
+      [undefined, "broken-cmap"],
+    );
+  }),
 );
 
 it.effect(

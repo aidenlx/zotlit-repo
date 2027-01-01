@@ -16,6 +16,7 @@
     }
   },
   "scripts": {
+    "citation-gold": "node scripts/citation-gold.ts",
     "lint": "oxlint",
     "record-oracle": "node scripts/record-oracle.ts",
     "test": "vitest run",
@@ -58,9 +59,11 @@
     "@types/node-24": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@types/yargs": "catalog:",
     "@zotlit/citeproc": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
+    "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/remark-obsidian-parity": "catalog:",
     "fake-indexeddb": "6.2.5",
     "fflate": "catalog:",
@@ -69,6 +72,7 @@
     "oxlint": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yargs": "catalog:"
   }
 }

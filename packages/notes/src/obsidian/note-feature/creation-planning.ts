@@ -468,6 +468,10 @@ const prepareProfileNote = Effect.fnUntraced(function* (
     prepared.prepared.kind === "legacy"
       ? yield* (yield* Template).frontmatterFields
       : [];
+  const body = yield* Effect.try({
+    try: () => document.renderForCreate(note),
+    catch: templateFailure,
+  });
   const properties: Record<string, unknown> = {};
   applyComposedFrontmatter(
     { template: { frontmatterFields }, warn: yield* composeWarn, events },
@@ -479,10 +483,6 @@ const prepareProfileNote = Effect.fnUntraced(function* (
       prepared: prepared.prepared,
     },
   );
-  const body = yield* Effect.try({
-    try: () => document.renderForCreate(note),
-    catch: templateFailure,
-  });
   const preview: PreparedProfileNote = {
     path: preparedPath.path,
     body,

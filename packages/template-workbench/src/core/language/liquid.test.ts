@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { nodeNames as nodeNamesFor } from "./__fixtures__.ts";
+import { nodeNames as nodeNamesFor } from "./__fixtures__/language.ts";
 import { liquidTemplate, liquidRanges } from "./liquid.ts";
 
 function nodeNames(source: string, from = 0, to = source.length): string[] {

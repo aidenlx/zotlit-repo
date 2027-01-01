@@ -10,7 +10,7 @@ import {
 import { TestClock } from "effect/testing";
 import { inspect } from "node:util";
 
-import { memorySocket } from "./__fixtures__.ts";
+import { memorySocket } from "./__fixtures__/memory-socket.ts";
 import {
   localOrigin,
   makeClient,

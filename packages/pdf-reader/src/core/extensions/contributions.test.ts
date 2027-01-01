@@ -16,9 +16,9 @@ import * as Scope from "effect/Scope";
 import { resolve } from "node:path";
 import { describe, expect, it, onTestFailed, vi } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/electron-renderer";
+import { runInElectron } from "@zotlit/electron-renderer";
 
-import type { ContributionsReport } from "./contributions.browser-test.ts";
+import type { ContributionsReport } from "./__fixtures__/contributions.browser.ts";
 
 import { Contributions } from "#/core/extensions/contributions.ts";
 import { Fence } from "#/core/extensions/fence.ts";
@@ -578,97 +578,91 @@ describe("a search", () => {
   );
 });
 
-it.skipIf(!testElectron)(
-  "mounts a content node in the window of the reader, saves what was typed in it before it goes, and removes all of an extension that fails",
-  async () => {
-    const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "contributions.browser-test.ts"),
-      name: "pdfReaderContributionsTrial",
-      marker: "PDF_READER_CONTRIBUTIONS_RESULT",
-      plugins: [binaryAssets],
-      alias: readerAlias,
-      timeoutMs: 60_000,
-    })) as ContributionsReport;
-    onTestFailed(() => {
-      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-    });
+it("mounts a content node in the window of the reader, saves what was typed in it before it goes, and removes all of an extension that fails", async () => {
+  const report = (await runInElectron({
+    entry: resolve(
+      import.meta.dirname,
+      "__fixtures__/contributions.browser.ts",
+    ),
+    name: "pdfReaderContributionsTrial",
+    marker: "PDF_READER_CONTRIBUTIONS_RESULT",
+    plugins: [binaryAssets],
+    alias: readerAlias,
+    timeoutMs: 60_000,
+  })) as ContributionsReport;
+  onTestFailed(() => {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  });
 
-    expect(report.content).toEqual({
-      keptByReplace: true,
-      replaced: ["mount first", "unmount first in the page", "mount second"],
-      leftByReplace: 0,
-      moved: ["unmount second in the page", "mount second"],
-      inNewWindow: [true],
-      disposed: ["unmount second in the page"],
-      leftByDispose: 0,
-    });
-    expect(report.disposedByItsBlur).toEqual({
-      log: ["mount field", "unmount field in the page"],
-      left: 0,
-    });
-    const once = ["save 1", "unmount 1"];
-    expect(report.endedInItsMount).toEqual({
-      dispose: [...once, "0 left"],
-      replace: [...once, "0 left"],
-      disconnect: [...once, "0 left"],
-      failure: [...once, "0 left"],
-      "window move": [...once, "save 2", "unmount 2", "0 left"],
-    });
-    expect(report.failedInItsAttach).toEqual(["card:closed", "dispose"]);
-    expect(report.frame).toEqual({
-      log: ["wide true", "narrow true", "narrow false"],
-      listeners: 0,
-    });
+  expect(report.content).toEqual({
+    keptByReplace: true,
+    replaced: ["mount first", "unmount first in the page", "mount second"],
+    leftByReplace: 0,
+    moved: ["unmount second in the page", "mount second"],
+    inNewWindow: [true],
+    disposed: ["unmount second in the page"],
+    leftByDispose: 0,
+  });
+  expect(report.disposedByItsBlur).toEqual({
+    log: ["mount field", "unmount field in the page"],
+    left: 0,
+  });
+  const once = ["save 1", "unmount 1"];
+  expect(report.endedInItsMount).toEqual({
+    dispose: [...once, "0 left"],
+    replace: [...once, "0 left"],
+    disconnect: [...once, "0 left"],
+    failure: [...once, "0 left"],
+    "window move": [...once, "save 2", "unmount 2", "0 left"],
+  });
+  expect(report.failedInItsAttach).toEqual(["card:closed", "dispose"]);
+  expect(report.frame).toEqual({
+    log: ["wide true", "narrow true", "narrow false"],
+    listeners: 0,
+  });
 
-    const waits = ["save river", "river, Mark", "unmount"];
-    expect(report.saves).toEqual({
-      message: ["river, Mark"],
-      closed: [...waits, "closed", "no field, no card"],
-      takenAway: [...waits, "no field, Mark"],
-      moved: [...waits, ", Mark", ", Mark"],
-      laterCard: [...waits, "closed", "no field, Later"],
-      ended: ["save river", "unmount", "ended", "no field, no card"],
-      failed: ["save river", "unmount", "failed", "no field, no card"],
-      ownDispose: ["save river", "unmount", "no field, no card"],
-      ownReplace: ["save river", "unmount", "no field, Mark"],
-      rejects: [
-        "save river",
-        "unmount",
-        "card:save, 0 tab",
-        "no field, no card",
-      ],
-      rejectsLate: [
-        "save river",
-        "unmount",
-        "no field, no card",
-        "card:save",
-        "no field, no card",
-      ],
-      neverSettles: [...waits, "closed", "no field, no card"],
-    });
+  const waits = ["save river", "river, Mark", "unmount"];
+  expect(report.saves).toEqual({
+    message: ["river, Mark"],
+    closed: [...waits, "closed", "no field, no card"],
+    takenAway: [...waits, "no field, Mark"],
+    moved: [...waits, ", Mark", ", Mark"],
+    laterCard: [...waits, "closed", "no field, Later"],
+    ended: ["save river", "unmount", "ended", "no field, no card"],
+    failed: ["save river", "unmount", "failed", "no field, no card"],
+    ownDispose: ["save river", "unmount", "no field, no card"],
+    ownReplace: ["save river", "unmount", "no field, Mark"],
+    rejects: ["save river", "unmount", "card:save, 0 tab", "no field, no card"],
+    rejectsLate: [
+      "save river",
+      "unmount",
+      "no field, no card",
+      "card:save",
+      "no field, no card",
+    ],
+    neverSettles: [...waits, "closed", "no field, no card"],
+  });
 
-    const nothing = { contributions: NONE, layers: 0, nodes: 0 };
-    const pages: unknown = expect.any(Number);
-    for (const failure of Object.values(report.failures)) {
-      expect(failure.reports).toEqual([
-        { extension: "failing", phase: "tools:held" },
-      ]);
-      expect(failure.before).toEqual({
-        contributions: ALL,
-        layers: pages,
-        nodes: 3,
-      });
-      expect(failure.before.layers).toBeGreaterThan(0);
-      expect(failure.after).toEqual(nothing);
-      expect(failure.afterMore).toEqual(nothing);
-      expect(failure.other[1]).toEqual(failure.other[0]);
-      expect(failure.other[1]).toMatchObject({
-        layers: failure.before.layers,
-        nodes: 2,
-      });
-      expect(failure.unmounted).toBe(3);
-      expect(failure.disposed).toBe(1);
-    }
-  },
-  90_000,
-);
+  const nothing = { contributions: NONE, layers: 0, nodes: 0 };
+  const pages: unknown = expect.any(Number);
+  for (const failure of Object.values(report.failures)) {
+    expect(failure.reports).toEqual([
+      { extension: "failing", phase: "tools:held" },
+    ]);
+    expect(failure.before).toEqual({
+      contributions: ALL,
+      layers: pages,
+      nodes: 3,
+    });
+    expect(failure.before.layers).toBeGreaterThan(0);
+    expect(failure.after).toEqual(nothing);
+    expect(failure.afterMore).toEqual(nothing);
+    expect(failure.other[1]).toEqual(failure.other[0]);
+    expect(failure.other[1]).toMatchObject({
+      layers: failure.before.layers,
+      nodes: 2,
+    });
+    expect(failure.unmounted).toBe(3);
+    expect(failure.disposed).toBe(1);
+  }
+}, 90_000);

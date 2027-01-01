@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { onTestFinished } from "vitest";
@@ -6,7 +5,7 @@ import { onTestFinished } from "vitest";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { layerLanguagePack } from "@zotlit/plugin-services/obsidian/language-pack.ts";
-import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 
 import { host } from "./host.ts";
 import { mobileHost } from "./mobile/host.ts";

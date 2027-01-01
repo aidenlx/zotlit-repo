@@ -3,11 +3,11 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/electron-renderer";
+import { runInElectron } from "@zotlit/electron-renderer";
 import { binaryAssets } from "@zotlit/pdf-reader/test/vite";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import type { TextStructureReport } from "./text-structure.browser-test.ts";
+import type { TextStructureReport } from "./__fixtures__/text-structure.browser.ts";
 
 const PDFS = [
   "pdf-reader/mock-form.pdf",
@@ -58,42 +58,41 @@ async function trialData() {
   };
 }
 
-it.skipIf(!testElectron)(
-  "gives a Form XObject page the Structured Characters of the page drawn directly, with base font names",
-  async () => {
-    const data = JSON.stringify(await trialData());
-    const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "text-structure.browser-test.ts"),
-      name: "pdfTextStructureTrial",
-      marker: "PDF_TEXT_STRUCTURE_RESULT",
-      plugins: [
-        binaryAssets,
-        {
-          name: "text-structure-trial-data",
-          config: () => ({ define: { __TEXT_STRUCTURE_TRIAL__: data } }),
-        },
-      ],
-      timeoutMs: 90_000,
-    })) as TextStructureReport;
-    onTestFailed(() => {
-      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-    });
+it("gives a Form XObject page the Structured Characters of the page drawn directly, with base font names", async () => {
+  const data = JSON.stringify(await trialData());
+  const report = (await runInElectron({
+    entry: resolve(
+      import.meta.dirname,
+      "__fixtures__/text-structure.browser.ts",
+    ),
+    name: "pdfTextStructureTrial",
+    marker: "PDF_TEXT_STRUCTURE_RESULT",
+    plugins: [
+      binaryAssets,
+      {
+        name: "text-structure-trial-data",
+        config: () => ({ define: { __TEXT_STRUCTURE_TRIAL__: data } }),
+      },
+    ],
+    timeoutMs: 90_000,
+  })) as TextStructureReport;
+  onTestFailed(() => {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  });
 
-    expect(report.form.chars).toBeGreaterThan(0);
-    expect(report.form.text).toBe(
-      "示例示示示例文字用于复现表单对象示例示例文字用于复现表单对象示例S示例文字用于复",
-    );
-    expect(report.form).toEqual(report.direct);
-    expect(report.sameStructure).toBe(true);
-    expect(report.fontNames["sandve-2013/sandve-2013.pdf"].pages).toBe(4);
-    for (const summary of Object.values(report.fontNames)) {
-      expect(summary.chars).toBeGreaterThan(0);
-      expect(summary.resolved).toBe(summary.chars);
-      expect(summary.equal).toBe(summary.chars);
-      expect(summary.loadedNames).toBe(0);
-      expect(summary.engineResolved).toBe(summary.chars);
-      expect(summary.engineNames).toBe(0);
-    }
-  },
-  120_000,
-);
+  expect(report.form.chars).toBeGreaterThan(0);
+  expect(report.form.text).toBe(
+    "示例示示示例文字用于复现表单对象示例示例文字用于复现表单对象示例S示例文字用于复",
+  );
+  expect(report.form).toEqual(report.direct);
+  expect(report.sameStructure).toBe(true);
+  expect(report.fontNames["sandve-2013/sandve-2013.pdf"].pages).toBe(4);
+  for (const summary of Object.values(report.fontNames)) {
+    expect(summary.chars).toBeGreaterThan(0);
+    expect(summary.resolved).toBe(summary.chars);
+    expect(summary.equal).toBe(summary.chars);
+    expect(summary.loadedNames).toBe(0);
+    expect(summary.engineResolved).toBe(summary.chars);
+    expect(summary.engineNames).toBe(0);
+  }
+}, 120_000);

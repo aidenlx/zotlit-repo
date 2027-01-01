@@ -9,10 +9,10 @@ export const PAPERS = {
 export type PaperName = keyof typeof PAPERS;
 
 export const DEVICES = {
-  iphone: { hz: 60 },
-  ipad: { hz: 60 },
-  pixel: { hz: 90 },
-  desktop: { hz: null },
+  iphone: { hz: 60, onThisMac: false },
+  ipad: { hz: 60, onThisMac: false },
+  pixel: { hz: 90, onThisMac: false },
+  desktop: { hz: null, onThisMac: true },
 } as const;
 export type DeviceName = keyof typeof DEVICES;
 

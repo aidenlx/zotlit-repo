@@ -10,7 +10,7 @@ import { settingsSlice } from "@zotlit/plugin-services/core/settings/slice.ts";
 import {
   acceptedPins,
   packFile,
-} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { requiredEntry } from "@zotlit/plugin-services/obsidian/managed-binary/required-entry.ts";
 

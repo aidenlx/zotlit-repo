@@ -3,7 +3,7 @@ import type {
   ShownCitation,
 } from "#obsidian/citation-text/present.ts";
 import type { CitationHover } from "#obsidian/citekey-navigation/index.ts";
-import { Effect, Exit, Layer, Scope } from "effect";
+import { Effect, Exit, Layer, Option, Scope } from "effect";
 import type { MarkdownPostProcessorContext } from "obsidian";
 import { setTooltip } from "obsidian";
 
@@ -157,7 +157,12 @@ export const layerWikilinkReading = Layer.effectDiscard(
         open: (citekey, pane) => {
           bridge.runAndForget(citekeyEditor.openCitekey(citekey, pane));
         },
-        showPopover: (request) => run(citationPopover.show(request)),
+        showPopover: Option.map(
+          citationPopover,
+          ({ show }) =>
+            (request) =>
+              bridge.runAndForget(show(request)),
+        ),
         hoverPreferences: () => display.hover,
         hoverTarget: () => {
           const hoverParent = markdownViewOf(

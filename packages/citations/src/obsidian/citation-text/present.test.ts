@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
@@ -20,6 +19,7 @@ import {
   citedWorks,
   literalKeyStateOf,
   presentedCitationEqual,
+  readingKeys,
   sectionCoordinates,
 } from "./present.ts";
 
@@ -294,5 +294,11 @@ describe("sectionCoordinates", () => {
           undefined,
         ]);
       }),
+  );
+});
+
+it("looks up a smart double quote by its straight source quote", () => {
+  expect(readingKeys("[“see” @a]", false)).toEqual(
+    readingKeys('["see" @a]', false),
   );
 });

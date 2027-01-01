@@ -5,7 +5,7 @@
 ZotLit integrates Obsidian and Zotero. Start in the workspace that owns the behavior.
 
 - **Plugin features.** `apps/obsidian` composes features from `packages/annotations`, `citations`, `notes`, `template-workbench`, `query-views`, `library-view`, and `account`.
-- **Shared plugin code.** `plugin-shell` owns composition and lifecycle. `plugin-services` owns shared platform services. `host-files` opens and saves the files that the user chooses, with a Layer for each host. Put lower-level code in `plugin-kernel`, `obsidian-kit`, or `obsidian-desktop` according to the host capabilities it needs.
+- **Shared plugin code.** `plugin-shell` owns composition and lifecycle. `plugin-services` owns shared platform services. `host-files` opens and saves the files that the user chooses, with a Layer for each host. Put lower-level code in `plugin-kernel`, `obsidian-kit`, `obsidian-desktop`, or `obsidian-mobile` according to the host capabilities it needs.
 - **Reader and resources.** `apps/reader` opens vault PDFs independently. ZotLit integrates through `packages/reader-api`. `apps/resources` builds the Resource Pack of ZotLit and `apps/reader-pack` the Reader Pack of ZotLit Reader; hosts read both through `packages/resource-pack`.
 - **Data.** `packages/db` owns SQL, including Item Query statements. `item-query` consumes it. `zotero-reads` connects the renderer and the database worker. `web-library` syncs the Web Library Replica from the Zotero Web API. `zotero-compat` reproduces the values that the Zotero client computes from a record. `@zotlit/cloud-contract` supplies the published api contract of ZotLit Cloud, `device-grant` holds the OAuth device grant to ZotLit Cloud that the plugin and the Companion share, and `cloud-testing` starts a local stand-in of ZotLit Cloud for tests. `search-tokenizer` builds the full-text tokenizer of citation search into a native SQLite library and the SQLite Engine. Engine code must also run in a mobile Web Worker. See the [database guide](packages/db/AGENTS.md) for the Node adapter.
 - **Companion and docs.** `apps/zotero` owns the Zotero plugin and `packages/protocol` the wire format. The public site lives in the private repo `aidenlx/zotlit-site`. For domain terms and their owners, use the [glossary map](GLOSSARY-MAP.md).
@@ -31,7 +31,7 @@ Prove behavior below the UI in the package that owns it. A test does not repeat 
 
 A journey proves that a user can complete one full workflow of a feature. It asserts the outcome of the task (the data that it writes, the state that it reaches, the navigation), not what each control shows or does. Give each workflow one journey, and extend an existing one when it covers that workflow. When a change updates a user workflow, edit or create its journey and run only that journey with a focused Run Container run ([Edit a journey](packages/e2e/AGENTS.md#edit-a-journey)).
 
-- `pnpm test:linux` runs on this Mac the Linux tests that CI runs. Use it to reproduce a Linux-only CI failure.
+- `pnpm test:linux packages/<name> <test file>` runs a test file on Linux on this Mac. Use it to reproduce a Linux-only CI failure.
 - Before you run `pnpm mutate`, read the [risk and expected behavior](policies/tautological-tests.md).
 
 ## Rules that review holds

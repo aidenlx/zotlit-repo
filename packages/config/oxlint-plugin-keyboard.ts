@@ -207,7 +207,7 @@ const COMMIT_KEYS: ReadonlySet<unknown> = new Set(["Enter", "Escape"]);
 const TEXT_TAGS: ReadonlySet<string> = new Set(["input", "textarea"]);
 
 const NOT_PLUGIN_CODE =
-  /\.(?:test|browser-test|bench)\.tsx?$|\/(?:__fixtures__|__mocks__)\//u;
+  /\.(?:test|bench)\.tsx?$|\/(?:__fixtures__|__mocks__)\//u;
 
 type JsxAttribute = AstNode & {
   readonly value?: AstNode | null;

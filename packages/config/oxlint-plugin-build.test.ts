@@ -1,7 +1,7 @@
 import { ok } from "node:assert/strict";
 import { join } from "node:path";
-import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
+import { describe, it } from "vitest";
 
 import { headlessWriting, readerWriting } from "./oxlint-package-writing.ts";
 import {
@@ -11,10 +11,10 @@ import {
 } from "./oxlint-plugin-build.ts";
 
 RuleTester.describe = (name, fn) => {
-  void describe(name, fn);
+  describe(name, fn);
 };
 RuleTester.it = (name, fn) => {
-  void it(name, fn);
+  it(name, fn);
 };
 const filename = join(import.meta.dirname, "__fixtures__/build/config.ts");
 const tester = new RuleTester({
@@ -152,8 +152,8 @@ tester.run("no-app-path", appPathRule({ root: workspace }), {
   ],
 });
 
-void describe("buildModules", () => {
-  void it("follows a dynamic import", () => {
+describe("buildModules", () => {
+  it("follows a dynamic import", () => {
     const dynamic = join(import.meta.dirname, "__fixtures__/build/dynamic");
     ok(buildModules(join(dynamic, "entry.ts")).has(join(dynamic, "loaded.ts")));
   });

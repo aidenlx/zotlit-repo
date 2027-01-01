@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { cases } from "./container.browser-test.ts";
+import { cases } from "./__fixtures__/container.browser.ts";
 import type { ReadRange } from "./reader.ts";
 import { bytesRange, readPackEntries, readPackEntry } from "./reader.ts";
 import { sha256Hex } from "./sha256.ts";

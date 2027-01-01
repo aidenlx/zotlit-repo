@@ -1,4 +1,19 @@
+import { around } from "monkey-around";
 import { HoverPopover as ObsidianHoverPopover } from "obsidian";
+
+export function refusePopovers(
+  refuses: (popover: ObsidianHoverPopover) => boolean,
+): Disposable {
+  return {
+    [Symbol.dispose]: around(ObsidianHoverPopover.prototype, {
+      show: (native) =>
+        function (this: ObsidianHoverPopover) {
+          if (refuses(this)) this.hide();
+          else native.call(this);
+        },
+    }),
+  };
+}
 
 export class HoverPopover extends ObsidianHoverPopover {
   protected homeDocument(): Document | null {

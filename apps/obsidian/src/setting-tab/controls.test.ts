@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Context, Effect, Layer, Stream } from "effect";
 import type { Plugin } from "obsidian";
@@ -8,7 +7,7 @@ import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { withReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__.ts";
+import { withReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__/library-source.ts";
 import {
   layerLibrarySource,
   ZoteroFileSource,
@@ -18,17 +17,17 @@ import {
   LIBRARY_SOURCE_KEY,
   WEB_API_KEY_SECRET_KEY,
 } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
-import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ShellSettingTab } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import { scopedSettingTab } from "./__fixtures__.ts";
+import { scopedSettingTab } from "./__fixtures__/setting-tab.ts";
 
 import { features } from "#features.ts";
 import { host } from "#host.ts";
-import { settingsRuntimeOf } from "#obsidian/settings/__fixtures__.ts";
+import { settingsRuntimeOf } from "#obsidian/settings/__fixtures__/settings.ts";
 
 it.effect(
   "control writes are readable once written and persist through the settings service",

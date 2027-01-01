@@ -14,6 +14,7 @@ import type {
 import {
   excerptImageOwnership,
   excerptImageTarget,
+  excerptPictureView,
   publishExcerptImageRequest,
 } from "./excerpt-image-state.ts";
 
@@ -116,6 +117,39 @@ describe("Annotation Card image lifecycle", () => {
       url: "blob:2",
     });
     expect(replaced.release).toEqual(["blob:1"]);
+  });
+
+  it("keeps the held image while the same image is read again", () => {
+    const owned: ExcerptImageOwnership = {
+      identity: stated(null).identity,
+      image: image(1),
+      url: "blob:1",
+    };
+
+    expect(
+      excerptPictureView({
+        owned,
+        display: display(null, "reading"),
+        undecodable: null,
+      }),
+    ).toEqual({ kind: "image", owned });
+    expect(
+      excerptPictureView({
+        owned,
+        display: display(null, "reading"),
+        undecodable: owned.image,
+      }),
+    ).toEqual({ kind: "unavailable", missingReader: null });
+  });
+
+  it("reads on while an image that arrived has no URL yet", () => {
+    expect(
+      excerptPictureView({
+        owned: null,
+        display: display(image(1)),
+        undecodable: null,
+      }),
+    ).toEqual({ kind: "reading" });
   });
 
   it("releases the URL when the card paints another Annotation", () => {

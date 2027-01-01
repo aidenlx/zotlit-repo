@@ -302,12 +302,6 @@ const platformProperties = (message: string) =>
     message,
   }));
 
-const capacitorProperty = {
-  property: "Capacitor",
-  message:
-    "Capacitor exists only on Obsidian Mobile. Put the code that calls it in a file of the mobile zone, behind a service that each host supplies.",
-};
-
 const OBSIDIAN_GUIDELINE_RULES: DummyRuleMap = {
   // zotlit-runtime/no-node-builtin checks Node imports by runtime zone.
   "obsidianmd/no-nodejs-modules": "off",
@@ -373,9 +367,7 @@ export function obsidianGuidelines({
     excludeFiles: [
       "src/**/*.test.{ts,tsx}",
       "src/**/*.bench.ts",
-      "src/**/*.browser-test.ts",
       "src/**/__fixtures__/**",
-      "src/**/__fixtures__.ts",
       "src/**/__mocks__/**",
     ],
     rules: {
@@ -383,7 +375,6 @@ export function obsidianGuidelines({
       "no-restricted-properties": [
         "error",
         ...platformProperties(platformMessage),
-        capacitorProperty,
       ],
     },
   };
@@ -411,15 +402,6 @@ export function pluginCodeOverrides({
       },
     },
     obsidianGuidelines(),
-    {
-      files: ["src/mobile/**"],
-      rules: {
-        "no-restricted-properties": [
-          "error",
-          ...platformProperties(platformFix),
-        ],
-      },
-    },
     ...effectPluginOverrides({ services }),
     {
       // A test double of a view or a modal renders no zt: utilities, and a test sets the theme variables of Obsidian.
@@ -427,7 +409,6 @@ export function pluginCodeOverrides({
       excludeFiles: [
         "src/**/*.test.{ts,tsx}",
         "src/**/__fixtures__/**",
-        "src/**/__fixtures__.ts",
         "src/**/__mocks__/**",
       ],
       rules: {
@@ -450,7 +431,6 @@ export function pluginCodeOverrides({
       excludeFiles: [
         "**/*.test.{ts,tsx}",
         "**/__fixtures__/**",
-        "**/__fixtures__.ts",
         "**/__mocks__/**",
       ],
       rules: { "zotlit-services/obsidian-capabilities": "error" },
@@ -473,9 +453,7 @@ export function pluginCodeOverrides({
       // Tests keep the timers that their fakes replace.
       excludeFiles: [
         "**/*.test.{ts,tsx}",
-        "**/*.browser-test.ts",
         "**/__fixtures__/**",
-        "**/__fixtures__.{ts,tsx}",
         "**/__mocks__/**",
       ],
       rules: {
@@ -494,9 +472,7 @@ export function pluginCodeOverrides({
       files: ["src/**/*.{ts,tsx}"],
       excludeFiles: [
         "**/*.test.{ts,tsx}",
-        "**/*.browser-test.ts",
         "**/__fixtures__/**",
-        "**/__fixtures__.{ts,tsx}",
         "**/__mocks__/**",
       ],
       rules: {

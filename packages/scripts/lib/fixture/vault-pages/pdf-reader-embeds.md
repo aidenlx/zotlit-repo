@@ -9,10 +9,10 @@ this note again.
 
 | Action | Expected result |
 | --- | --- |
-| Look at the first embed in **Embeds**. | It shows `excerpt-rendering.pdf` in the reader at page 1. The embed is as tall as one page, with **More options** at its lower right. |
+| Look at the first embed in **Embeds**. | It shows `excerpt-rendering.pdf` in the reader at page 1. The embed is as tall as one page, with **Display** and **More options** at its lower right. |
 | Look at the second embed. | It opens at page 2. |
 | Look at the third embed. | It shows 300 pixels of the PDF. |
-| Make the pane of this note narrower than 500 pixels. | **More options** moves into a bar below the page. The whole page still shows, to its last line. |
+| Make the pane of this note narrower than 500 pixels. | **Display** and **More options** move into a bar below the page. The whole page still shows, to its last line. |
 | In Live Preview, select text in an embed. | The text is selected. The cursor in the note does not move. |
 | Select **More options** in an embed. | The menu shows **Open** and **Link options**. **Open** opens the PDF in the reader view. **Link options** shows Obsidian's link menu at the same button. |
 | Hover the link in **Link** with Ctrl (Windows, Linux) or Command (macOS) held. | The hover preview shows the PDF in the reader at page 3, with no control over it. |

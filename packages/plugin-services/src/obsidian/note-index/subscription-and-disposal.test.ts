@@ -4,7 +4,7 @@ import { expect } from "vitest";
 
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 
-import { cache, makeHarness } from "./__fixtures__.ts";
+import { cache, makeHarness } from "./__fixtures__/note-index.ts";
 import type { NoteIndexChange } from "./service.ts";
 
 it.effect("a throwing subscriber receives both immediate edits", () =>

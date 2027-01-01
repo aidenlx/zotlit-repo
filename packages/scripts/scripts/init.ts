@@ -17,7 +17,7 @@ if (primary) {
   await $`pnpm install --frozen-lockfile`;
 }
 
-await $`turbo run generate:language-packs`;
+await $`turbo run generate:language-packs generate`;
 
 const tokenizerBuild =
   await $`node packages/search-tokenizer/scripts/tokenizer-build.ts`.nothrow();
@@ -32,6 +32,22 @@ if (pandocRelease.exitCode !== 0)
   console.warn(
     "warning: this worktree has no Pandoc release, so the Pandoc Pack build and the tests of the Pandoc Engine download it when they run.",
   );
+
+const citationGold =
+  await $`node packages/citations/scripts/citation-gold.ts prefetch`.nothrow();
+if (citationGold.exitCode !== 0)
+  console.warn(
+    "warning: the citation gold set will download its styles, locales and citeproc-js when it runs.",
+  );
+
+if (process.env.GITHUB_ACTIONS !== "true") {
+  const electron =
+    await $`node packages/electron-renderer/node_modules/electron/install.js`.nothrow();
+  if (electron.exitCode !== 0)
+    console.warn(
+      "warning: this worktree has no Electron binary, so the browser tests of packages/pdf-reader, packages/annotations, apps/obsidian and apps/resources fail until it does. Run: mise run init",
+    );
+}
 
 const obsidianRuntime = OBSIDIAN_RUNTIME_VERSION;
 const asarDirs: Record<string, string[]> = {

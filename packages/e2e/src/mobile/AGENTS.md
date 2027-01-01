@@ -1,6 +1,6 @@
 # Android journey
 
-`pnpm e2e:mobile` runs the Android journeys in Obsidian for Android on an emulator of this Mac. They run on the Mac only, outside `pnpm e2e` and the nightly runs. The backend of the Account journey comes from the private zotlit-cloud repository.
+`pnpm e2e:mobile src/mobile/<journey>.mobile.e2e.ts -t "<case>"` runs a case of the Android journeys in Obsidian for Android on an emulator of this Mac. They run on the Mac only, outside `pnpm e2e` and the nightly runs. The backend of the Account journey comes from the private zotlit-cloud repository.
 
 ## Before a run
 
@@ -8,7 +8,7 @@
 2. For the Account journey, start the zotlit-cloud development servers on ports 8898 and 8897 as the Local development section of the zotlit-cloud guide says. For a database of the journey only, give both servers the address of that database.
 3. For the Account journey, seed the development line and set `ZOTLIT_E2E_CLOUD_PASSWORD` to the password of its test account.
 4. The cloud limits code sign-ins. Give the servers a local Redis of their own, and empty your local Redis between repeated runs.
-5. Only the Account journey needs a server. Run another journey alone with `pnpm --filter @zotlit/e2e mobile src/mobile/<journey>.mobile.ts`. Like `pnpm e2e:mobile`, it builds the plugins with Turbo before Vitest starts.
+5. Only the Account journey needs a server. A run builds the plugins with Turbo before it takes the emulator.
 
 Each journey file starts in a new vault: `fresh-vault.ts` clears the data of Obsidian, makes the vault and installs the plugins. So a file needs no clean-up for the next one, and its result is the same in each order. To run the files in another order, add `--sequence.shuffle.files --sequence.seed=<number>`.
 
@@ -16,7 +16,7 @@ A run takes the Emulator Slot of `pnpm device-slot` before it boots the emulator
 
 ## Walk on Android
 
-`mise run walk start --android` runs on the emulator of this Mac. `src/mobile/walk.mobile.ts` is skipped unless `ZOTLIT_E2E_WALK` is set. It prepares the vault with `online-library.ts`, the same preparation as the Open journey, and serves the walk session until `mise run walk stop`.
+`mise run walk start --android` runs on the emulator of this Mac. `src/mobile/walk.mobile.e2e.ts` is skipped unless `ZOTLIT_E2E_WALK` is set. It prepares the vault with `online-library.ts`, the same preparation as the Open journey, and serves the walk session until `mise run walk stop`.
 
 A journey replays the step lines of a walk with `import { androidWalk as walk } from "./android-walk.ts"` and `import { useCdpPort } from "#walk/walk.ts"`. Call `useCdpPort(webViewPort)` before the steps. Read the vault id with `inObsidian(({ app }) => app.appId)` and import `* as m from "@zotlit/plugin-messages/messages.ts"`; set `const run = { vaultId, m }` so pasted lines that use `run.m...` work. Clear the port with `useCdpPort(undefined)` in `finally`. The Emulator Slot Lease uses `SILENCE_LIMIT_MS.e2e`; each walk request renews it.
 

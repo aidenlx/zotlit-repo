@@ -123,18 +123,6 @@ export const HOST_READS: readonly HostRead[] = [
     until,
   },
   {
-    file: "packages/citations/src/obsidian/citation-index/settings-page.ts",
-    reads: { isMobile: 1 },
-    why: "the desktop host fills the export group of the settings",
-    until,
-  },
-  {
-    file: "packages/citations/src/obsidian/references/References.tsx",
-    reads: { isMobile: 1 },
-    why: "CitationStyles.choose replaces it",
-    until,
-  },
-  {
     file: "apps/obsidian/src/zt-main.ts",
     reads: { isDesktopApp: 1 },
     why: "shellEntry picks the host",
@@ -204,18 +192,6 @@ export const INERT_SERVICES: readonly InertService[] = [
     service: "AttachmentImport",
     members: 7,
     why: "NoteAttachments replaces it as an Option",
-  },
-  {
-    ...standIns,
-    service: "CitationPopover",
-    members: 3,
-    why: "the tag becomes an Option",
-  },
-  {
-    ...standIns,
-    service: "AnnotationPopover",
-    members: 1,
-    why: "the tag becomes an Option",
   },
   {
     file: "packages/annotations/src/desktop/pdf-text/cloud-sync.ts",

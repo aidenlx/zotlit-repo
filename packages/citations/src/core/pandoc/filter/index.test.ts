@@ -7,7 +7,7 @@ import { pandocDefaults, PANDOC_FILTER_FILENAME } from "./index.ts";
 import {
   CLI_FILTER,
   SANDBOX_FILTER,
-} from "#core/pandoc/filter/__fixtures__.ts";
+} from "#core/pandoc/filter/__fixtures__/filter.ts";
 
 describe("bundled Pandoc integration files", () => {
   it("gives each filter variant only its own resolution path", () => {

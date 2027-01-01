@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { CitationPopoverShape } from "#obsidian/citation-popover/service.ts";
 import type { FormattedOccurrence } from "#obsidian/citation-text/present.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
 import type {
@@ -7,15 +8,15 @@ import type {
 } from "#obsidian/citekey-navigation/index.ts";
 import type { ProfilePresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import { it } from "@effect/vitest";
-import { Effect, Exit, Layer, Scope } from "effect";
+import { Effect, Exit, Layer, Option, Scope } from "effect";
 import type {
   MarkdownPostProcessor,
   MarkdownPostProcessorContext,
   MarkdownRenderChild,
   WorkspaceLeaf,
 } from "obsidian";
-import { Keymap, MarkdownView } from "obsidian";
-import { describe, expect, vi } from "vitest";
+import { MarkdownView } from "obsidian";
+import { describe, expect } from "vitest";
 
 import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
@@ -60,8 +61,10 @@ const harness = Effect.fnUntraced(function* ({
   citekeys,
   pending,
   presentationFailure,
+  openPopover = Effect.void,
   ...overrides
 }: Partial<Settings> & {
+  openPopover?: Effect.Effect<void>;
   formatted?: Record<string, string>;
   pending?: boolean;
   presentationFailure?: ProfilePresentationFailure;
@@ -98,7 +101,6 @@ const harness = Effect.fnUntraced(function* ({
   });
   const containerEl = document.createElement("div");
   containerEl.addEventListener("mouseover", (event) => native.push(event));
-  containerEl.addEventListener("click", (event) => native.push(event));
   const workspace = new MemoryWorkspace();
   workspace.openLeaf(
     "markdown",
@@ -156,12 +158,17 @@ const harness = Effect.fnUntraced(function* ({
                 opened.push([citekey, pane]);
               }),
           }),
-          Layer.mock(CitationPopover, {
-            show: (request) =>
-              Effect.sync(() => {
-                requests.push(request);
+          Layer.succeed(
+            CitationPopover,
+            Option.some(
+              stubService<CitationPopoverShape>("CitationPopover", {
+                show: (request) =>
+                  Effect.sync(() => {
+                    requests.push(request);
+                  }).pipe(Effect.andThen(openPopover)),
               }),
-          }),
+            ),
+          ),
         ),
       ),
     ),
@@ -240,7 +247,7 @@ describe("WikilinkReading rendering", () => {
         const h = yield* harness({
           "citation.wikilink-citations": true,
           formatted: {
-            [held("[@wang2020, {p. 7}]")]: "(Wang et al. 2020, p. 7)",
+            [held("[@wang2020, 7]")]: "(Wang et al. 2020, p. 7)",
           },
         });
 
@@ -248,6 +255,7 @@ describe("WikilinkReading rendering", () => {
         expect(h.renders.in(root)).toEqual([
           rendered("(Wang et al. 2020, p. 7)").content,
         ]);
+        expect(root.querySelector("a")?.dataset.ztClick).toBe("none");
       }),
   );
 });
@@ -257,7 +265,7 @@ describe("WikilinkReading hover", () => {
     harness({
       "citation.wikilink-citations": true,
       formatted: {
-        [held("[@wang2020, {p. 7}]")]: "(Wang et al. 2020, p. 7)",
+        [held("[@wang2020, 7]")]: "(Wang et al. 2020, p. 7)",
       },
       ...overrides,
     });
@@ -269,10 +277,10 @@ describe("WikilinkReading hover", () => {
   };
 
   it.effect(
-    "shows the Citation Popover of the work a rendered Citation names",
+    "asks for the Citation Popover of the work a rendered Citation names, also when the open one holds it back",
     () =>
       Effect.gen(function* () {
-        const h = yield* rendering();
+        const h = yield* rendering({ openPopover: Effect.never });
         const root = h.renderSection(`${WANG}#cite:locator=7`);
 
         hover(root);
@@ -283,62 +291,6 @@ describe("WikilinkReading hover", () => {
           sourcePath: "note.md",
           works: [{ citekey: "wang2020", indexedKey: WANG_KEY }],
         });
-      }),
-  );
-});
-
-describe("WikilinkReading click", () => {
-  const rendering = (overrides: Parameters<typeof harness>[0] = {}) =>
-    harness({
-      "citation.wikilink-citations": true,
-      formatted: {
-        [held("[@wang2020, {p. 7}]")]: "(Wang et al. 2020, p. 7)",
-      },
-      ...overrides,
-    });
-
-  const click = (root: HTMLElement, init: MouseEventInit = {}) => {
-    const event = new MouseEvent("click", {
-      bubbles: true,
-      cancelable: true,
-      ...init,
-    });
-    root.querySelector("a")?.dispatchEvent(event);
-    return event;
-  };
-
-  it.effect("swallows a plain click, and stops there", () =>
-    Effect.gen(function* () {
-      const h = yield* rendering();
-      const root = h.renderSection(`${WANG}#cite:locator=7`);
-
-      const event = click(root);
-
-      expect(h.requests).toEqual([]);
-      expect(h.opened).toEqual([]);
-      expect(event.defaultPrevented).toBe(true);
-      expect(h.native).toEqual([]);
-      expect(root.querySelector("a")?.dataset.ztClick).toBe("none");
-    }),
-  );
-
-  it.effect(
-    "leaves a Mod-click to Obsidian, which opens the note the link names",
-    () =>
-      Effect.gen(function* () {
-        vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => vi.restoreAllMocks()),
-        );
-        const h = yield* rendering();
-        const root = h.renderSection(`${WANG}#cite:locator=7`);
-
-        const event = click(root, { ctrlKey: true });
-
-        expect(h.requests).toEqual([]);
-        expect(h.opened).toEqual([]);
-        expect(event.defaultPrevented).toBe(false);
-        expect(h.native).toHaveLength(1);
       }),
   );
 });
@@ -359,8 +311,8 @@ describe("WikilinkReading rerender", () => {
 
 describe("WikilinkReading refresh", () => {
   const CITE = `${WANG}#cite:locator=7`;
-  const before = { [held("[@wang2020, {p. 7}]")]: "(Wang et al. 2020, p. 7)" };
-  const after = { [held("[@wang2020, {p. 7}]")]: "(Wang 2020, 7)" };
+  const before = { [held("[@wang2020, 7]")]: "(Wang et al. 2020, p. 7)" };
+  const after = { [held("[@wang2020, 7]")]: "(Wang 2020, 7)" };
 
   it.effect(
     "refreshes a rendered Citation in place when its document's text changes",
@@ -452,7 +404,7 @@ describe("WikilinkReading refresh", () => {
     "keeps a rendered Citation Run in its one anchor and updates its text",
     () =>
       Effect.gen(function* () {
-        const source = held("[@wang2020, {p. 7}; @wang2020, {p. 9}]", [
+        const source = held("[@wang2020, 7; @wang2020, 9]", [
           WANG_KEY,
           WANG_KEY,
         ]);
@@ -482,7 +434,7 @@ describe("WikilinkReading refresh", () => {
     "restores every native link and separator when fresh text for a Citation Run is missing",
     () =>
       Effect.gen(function* () {
-        const source = held("[@wang2020, {p. 7}; @wang2020, {p. 9}]", [
+        const source = held("[@wang2020, 7; @wang2020, 9]", [
           WANG_KEY,
           WANG_KEY,
         ]);

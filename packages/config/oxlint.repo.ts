@@ -159,7 +159,7 @@ const repoLayer = defineConfig({
       },
     },
     {
-      files: ["**/src/core/find/find.browser-test.ts"],
+      files: ["**/src/core/find/__fixtures__/find.browser.ts"],
       rules: {
         "zotlit-keyboard/no-key-event-property": "off",
         "typescript/no-deprecated": "off",
@@ -247,7 +247,10 @@ const repoLayer = defineConfig({
     {
       ...shippedCode,
       jsPlugins: [jsPlugin("oxlint-plugin-owners.ts")],
-      rules: { "zotlit-owners/vault-file-bytes": "error" },
+      rules: {
+        "zotlit-owners/vault-file-bytes": "error",
+        "zotlit-owners/capacitor-bridge": "error",
+      },
     },
     {
       files: ["**/*.{ts,tsx,mts,js,mjs,cjs}"],

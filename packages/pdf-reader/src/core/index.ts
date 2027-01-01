@@ -34,6 +34,7 @@ export type {
 export type { AttachContext } from "#/core/extensions/host.ts";
 export { mountExtensible, mountReader } from "#/core/reader.ts";
 export type { ExtensibleReader, LiveExtensions } from "#/core/reader.ts";
+export type { DisplayOption, DisplayRow } from "#/core/state/display.ts";
 export { parseSubpath } from "#/core/subpath/parse.ts";
 export type { Subpath } from "#/core/subpath/parse.ts";
 export type {

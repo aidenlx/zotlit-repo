@@ -15,6 +15,7 @@ import { RESOLVE_MAP_FILE } from "@zotlit/pandoc-pack/worker/protocol.ts";
 import { CITATION_FRAGMENT_FIXTURES } from "@zotlit/plugin-kernel/__fixtures__/citation-fragments.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
+import { stubParseXml } from "#__fixtures__/pandoc/csl-xml.ts";
 import { runFileEffect } from "#__fixtures__/pandoc/file-effects.ts";
 import {
   materializeCslStyle,
@@ -38,7 +39,9 @@ import {
 import {
   CLI_FILTER,
   SANDBOX_FILTER,
-} from "#core/pandoc/filter/__fixtures__.ts";
+} from "#core/pandoc/filter/__fixtures__/filter.ts";
+
+stubParseXml();
 
 const pandocBin = process.env.PANDOC_BIN ?? "pandoc";
 const noPandoc =
@@ -382,7 +385,7 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
       await rm(workspace, { recursive: true, force: true });
   });
 
-  function convert(input = "input.md"): Run {
+  function convert(input = "input.md", options: string[] = []): Run {
     return pandoc(
       [
         input,
@@ -392,6 +395,7 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
         "references.json",
         "--to",
         "plain",
+        ...options,
       ],
       { cwd: workspace },
     );
@@ -430,6 +434,52 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
       }
       expectRan(run, output);
       for (const text of testCase.absent) expect(output).not.toContain(text);
+    });
+
+    const numeric =
+      '<layout prefix="[" suffix="]"><text variable="citation-number"/></layout>';
+    it.each([
+      {
+        name: "a page prints in the language of the style",
+        locale: "de-DE",
+        layout:
+          '<layout><label variable="locator" form="short" suffix=" "/><text variable="locator"/></layout>',
+        details: "locator=33",
+        expected: "S. 33",
+      },
+      {
+        name: "a Roman page stays out of a numeric citation",
+        locale: "zh-CN",
+        layout: numeric,
+        details: "locator=iv",
+        expected: "[1]",
+      },
+      {
+        name: "an ordinal after a page stays in the suffix",
+        locale: "zh-CN",
+        layout: numeric,
+        details: "locator=33&suffix=2nd%20par.",
+        expected: "[1, 2nd par.]",
+      },
+    ])("$name", async ({ locale, layout, details, expected }) => {
+      await writeFile(
+        join(workspace, "pages.csl"),
+        `<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0" default-locale="${locale}">
+  <info>
+    <title>Pages</title>
+    <id>http://example.com/styles/pages</id>
+    <updated>2020-01-01T00:00:00+00:00</updated>
+  </info>
+  <citation>${layout}</citation>
+</style>`,
+      );
+      await writeFile(
+        join(workspace, "input.md"),
+        `[[Doe 2020#cite:${details}]]\n`,
+      );
+      const run = convert("input.md", ["--csl", "pages.csl"]);
+      expect(run.status, run.stderr).toBe(0);
+      expect(flatten(run.stdout).trim()).toBe(expected);
     });
 
     it("an empty errors array converts as usual", async () => {

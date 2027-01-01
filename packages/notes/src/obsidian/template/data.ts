@@ -20,6 +20,7 @@ import type {
   Item,
   NoteResolvers,
   NoteSource,
+  NoteTemplateContext,
 } from "@zotlit/db";
 import { attachmentFolderPath } from "@zotlit/obsidian-kit/attachment-folder.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
@@ -112,6 +113,19 @@ const readLease = ZoteroReads.use((reads) =>
   Effect.mapError(reads.snapshot, (cause) => failed(cause)),
 );
 
+const readySettings = Effect.all(
+  [
+    PluginSettings.use((service) => service.current),
+    NoteIndex.use((index) => index.whenIndexed),
+  ],
+  { concurrency: "unbounded" },
+);
+
+const readItemSource = (indexedKey: string) =>
+  Effect.scoped(
+    Effect.flatMap(readLease, (reads) => readNoteItemSource(reads, indexedKey)),
+  );
+
 export const withSelectedNote = (selection: { key: string; path: string }) =>
   Effect.updateService(NoteIndex, (index) => ({
     ...index,
@@ -129,6 +143,55 @@ export const withSettings = (settings: Readonly<Settings>) =>
     current: Effect.succeed(settings),
   }));
 
+type NoteContextLoadResult =
+  | {
+      kind: "data";
+      buildContext: () => NoteTemplateContext;
+      annotationTexts: Record<string, AnnotationPlainText>;
+    }
+  | Exclude<TemplateDataLoadResult, { kind: "data" }>;
+
+export const readNoteContext = Effect.fn("TemplateData.readNoteContext")(
+  function* (
+    indexedKey: string,
+  ): Effect.fn.Return<
+    NoteContextLoadResult,
+    TemplateDataError,
+    Exclude<TemplateDataServices, Template>
+  > {
+    const [settings] = yield* readySettings;
+    const selected = yield* readItemSource(indexedKey);
+    if (selected.kind !== "source") return selected;
+    const { source } = selected;
+    const resolvers = yield* createInertResolvers(settings, source.item);
+    return {
+      kind: "data",
+      buildContext: () => buildNoteContextFromSource(source, resolvers),
+      annotationTexts: annotationPlainTextByKey(source),
+    };
+  },
+);
+
+export const readFilenameContext = Effect.fn(
+  "TemplateData.readFilenameContext",
+)(function* (indexedKey: string) {
+  const selected = yield* readItemSource(indexedKey);
+  if (selected.kind !== "source") return selected;
+  const { source } = selected;
+  return {
+    kind: "data",
+    buildContext: () => {
+      const { itemTags, itemCollections } = itemFacets(source);
+      return buildFilenameContext({
+        item: source.item,
+        tags: itemTags,
+        collections: itemCollections,
+        authorsShort: creatorSummary,
+      });
+    },
+  } as const;
+});
+
 export const readTemplateData = Effect.fn("TemplateData.read")(function* (
   indexedKey: string,
   root: ContractRoot,
@@ -140,13 +203,13 @@ export const readTemplateData = Effect.fn("TemplateData.read")(function* (
   if (root === "citation") {
     return yield* readCitationData({ key: indexedKey }, "main");
   }
-  const [settings] = yield* Effect.all(
-    [
-      PluginSettings.use((service) => service.current),
-      NoteIndex.use((index) => index.whenIndexed),
-    ],
-    { concurrency: "unbounded" },
-  );
+  if (root === "note") {
+    const note = yield* readNoteContext(indexedKey);
+    if (note.kind !== "data") return note;
+    const { buildContext, annotationTexts } = note;
+    return { kind: "data", data: yield* build(buildContext), annotationTexts };
+  }
+  const [settings] = yield* readySettings;
   if (root === "annotation") {
     return yield* Effect.scoped(
       Effect.gen(function* () {
@@ -183,33 +246,9 @@ export const readTemplateData = Effect.fn("TemplateData.read")(function* (
     );
   }
 
-  const selected = yield* Effect.scoped(
-    Effect.flatMap(readLease, (reads) => readNoteItemSource(reads, indexedKey)),
-  );
-  if (selected.kind !== "source") return selected;
-  const { source } = selected;
-  if (root === "filename") {
-    const { itemTags, itemCollections } = itemFacets(source);
-    return {
-      kind: "data",
-      data: yield* build(() =>
-        buildFilenameContext({
-          item: source.item,
-          tags: itemTags,
-          collections: itemCollections,
-          authorsShort: creatorSummary,
-        }),
-      ),
-    };
-  }
-
-  const resolvers = yield* createInertResolvers(settings, source.item);
-
-  return {
-    kind: "data",
-    data: yield* build(() => buildNoteContextFromSource(source, resolvers)),
-    annotationTexts: annotationPlainTextByKey(source),
-  };
+  const filename = yield* readFilenameContext(indexedKey);
+  if (filename.kind !== "data") return filename;
+  return { kind: "data", data: yield* build(filename.buildContext) };
 });
 
 export const readCitationData = Effect.fn("TemplateData.readCitation")(

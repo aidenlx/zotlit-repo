@@ -6,16 +6,15 @@ import type {
   CitationIndexEvent,
 } from "#obsidian/citation-index/service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
-import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
 import { it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Scope, Stream } from "effect";
 import type {
   MarkdownPostProcessor,
   MarkdownPostProcessorContext,
   MarkdownRenderChild,
   WorkspaceLeaf,
 } from "obsidian";
-import { Keymap, MarkdownView } from "obsidian";
+import { MarkdownView } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
@@ -29,7 +28,7 @@ import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
-import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
+import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__/query-client.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -79,8 +78,6 @@ interface ReadingFakes {
   vault?: MemoryVault;
   citationText: Layer.Layer<CitationText>;
   citationLookup?: Layer.PartialEffectful<CitationLookup["Service"]>;
-  citekeyEditor?: Layer.PartialEffectful<CitekeyEditor["Service"]>;
-  citationPopover?: Layer.PartialEffectful<CitationPopover["Service"]>;
   settings: Layer.Layer<PluginSettings>;
 }
 
@@ -113,8 +110,8 @@ const openReading = Effect.fnUntraced(function* ({
           layerWorkspaceFrom(workspace),
           fakes.citationText,
           Layer.mock(CitationLookup, fakes.citationLookup ?? {}),
-          Layer.mock(CitekeyEditor, fakes.citekeyEditor ?? {}),
-          Layer.mock(CitationPopover, fakes.citationPopover ?? {}),
+          Layer.mock(CitekeyEditor, {}),
+          Layer.succeed(CitationPopover, Option.none()),
           fakes.settings,
         ),
       ),
@@ -161,12 +158,10 @@ const makeHarness = Effect.fnUntraced(function* ({
   resolutionPending = false,
   previous,
   beforeRead = Effect.void,
-  open = Effect.void,
 }: {
   body: string;
   previous?: string | null;
   beforeRead?: Effect.Effect<void>;
-  open?: Effect.Effect<void>;
   cited?: Citation[];
   ambiguousKeys?: readonly string[];
   resolutionPending?: boolean;
@@ -182,8 +177,6 @@ const makeHarness = Effect.fnUntraced(function* ({
     Effect.sync(recordInlineRenders),
   );
   const citationRequests: { citations: readonly string[] }[] = [];
-  const popoverRequests: CitationHoverRequest[] = [];
-  const opened: [citekey: string, pane: unknown][] = [];
   const switchRequests: string[] = [];
   const occurrences = literalOccurrences(body);
   let rerenders = 0;
@@ -341,18 +334,6 @@ const makeHarness = Effect.fnUntraced(function* ({
     citationLookup: {
       observe: (changed) => citationLookup.observe(changed),
     },
-    citekeyEditor: {
-      openCitekey: (citekey, pane) =>
-        Effect.sync(() => {
-          opened.push([citekey, pane]);
-        }).pipe(Effect.andThen(open)),
-    },
-    citationPopover: {
-      show: (request) =>
-        Effect.sync(() => {
-          popoverRequests.push(request);
-        }),
-    },
     settings: settingsFeed(overrides).layer,
   });
 
@@ -392,8 +373,6 @@ const makeHarness = Effect.fnUntraced(function* ({
       return ctx;
     },
     citationRequests,
-    popoverRequests,
-    opened,
     rerenders: () => rerenders,
     renderAs: (renderText: (source: string, index: number) => string) => {
       render = renderText;
@@ -775,51 +754,6 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.effect(
-    "leaves a click on a link in a citation to Obsidian while Citations open as links",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* makeHarness({
-          body: "Blah [see [[Note]] @alpha].",
-          formatCitations: async () => [
-            {
-              content: [
-                {
-                  t: "Link",
-                  c: [
-                    ["", ["wikilink"], []],
-                    [{ t: "Str", c: "Note" }],
-                    ["Note", ""],
-                  ],
-                },
-              ],
-              citations: [],
-            },
-          ],
-          overrides: { "citation.open-as-links": true },
-        });
-        yield* h.read("note.md");
-        const el = section(
-          '<p>Blah [see <a class="internal-link" data-href="Note">Note</a> @alpha].</p>',
-        );
-        yield* h.process(el, h.viewedCtx(el));
-
-        const reachedObsidian: boolean[] = [];
-        el.addEventListener("click", (event) => {
-          reachedObsidian.push(!event.defaultPrevented);
-          event.preventDefault();
-        });
-        const link = el.querySelector<HTMLElement>(
-          `.${themeHook.citation} a.internal-link.is-unresolved`,
-        )!;
-        link.click();
-        expect(reachedObsidian).toEqual([true]);
-        expect(h.opened).toEqual([]);
-        link.parentElement!.click();
-        expect(h.opened).toEqual([["alpha", false]]);
-      }),
-  );
-
   const IBID = (source: string, index: number): string =>
     index === 0 ? `«${source}»` : "ibid";
 
@@ -893,47 +827,6 @@ describe("CitekeyReading", () => {
           .map((found) => found.source),
       ).toEqual(["[see @alpha, p. 3]"]);
     }),
-  );
-
-  it.effect("opens the work a Mod-click names while navigation is off", () =>
-    Effect.gen(function* () {
-      vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
-      vi.spyOn(Keymap, "isModEvent").mockReturnValue("tab");
-      yield* Effect.addFinalizer(() => Effect.sync(() => vi.restoreAllMocks()));
-      const h = yield* makeHarness({
-        body: "Blah [@alpha].",
-        overrides: { "citation.open-as-links": false },
-      });
-      const el = section("<p>Blah [@alpha].</p>");
-
-      yield* h.process(el, h.viewedCtx(el));
-      el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
-        new MouseEvent("click", { bubbles: true, cancelable: true }),
-      );
-
-      expect(h.popoverRequests).toEqual([]);
-      expect(h.opened).toEqual([["alpha", "tab"]]);
-    }),
-  );
-
-  it.effect(
-    "opens the work a plain click names while Citations open as links",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* makeHarness({
-          body: "Blah [@alpha].",
-          overrides: { "citation.open-as-links": true },
-        });
-        const el = section("<p>Blah [@alpha].</p>");
-
-        yield* h.process(el, h.viewedCtx(el));
-        el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
-          new MouseEvent("click", { bubbles: true, cancelable: true }),
-        );
-
-        expect(h.popoverRequests).toEqual([]);
-        expect(h.opened).toEqual([["alpha", false]]);
-      }),
   );
 
   it.effect("leaves the reading view alone while the treatment is off", () =>

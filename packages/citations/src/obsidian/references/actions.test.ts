@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import type {
   CitationOccurrence,
   ReferenceSource,
@@ -6,16 +5,15 @@ import type {
 import type { CopiedBibliography } from "#obsidian/references/copied-bibliography.ts";
 import type { ReferenceEntry } from "#obsidian/references/entries.ts";
 import type { ReferencesCopyTarget } from "#obsidian/references/state.ts";
-import type { App } from "obsidian";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ClipboardRepresentation } from "@zotlit/plugin-kernel/clipboard.ts";
 
 import type { CopyBibliographySnapshot } from "./actions.ts";
-import { copyBibliography, createReferenceActions } from "./actions.ts";
+import { copyBibliography } from "./actions.ts";
 
 import { ambiguousCandidates } from "#__fixtures__/citation-index/ambiguous-candidates.ts";
+import { referenceActions } from "#__fixtures__/reference-actions.ts";
 
 const offered: ReferencesCopyTarget = {
   path: "notes/tidal.md",
@@ -76,24 +74,7 @@ describe("onOpenNote", () => {
     const openIndexedKey = vi.fn();
     const openLinkText =
       vi.fn<(linkpath: string, sourcePath: string) => void>();
-    createReferenceActions({
-      app: stubService<App>("App", {
-        workspace: stubService<App["workspace"]>("Workspace", {
-          openLinkText: async (linktext: string, sourcePath: string) =>
-            openLinkText(linktext, sourcePath),
-        }),
-      }),
-      getSourcePath: () => "notes/tidal.md",
-      openIndexedKey,
-      showInLibrary: () => undefined,
-      openLinkText,
-      nextOccurrence: () => 0,
-      revealOccurrence: () => undefined,
-      onChangeStyle: () => undefined,
-      getCopySnapshot,
-      writeClipboard,
-      reportCopy: () => undefined,
-    }).onOpenNote(entry);
+    referenceActions({ openIndexedKey, openLinkText }).onOpenNote(entry);
     return { openIndexedKey, openLinkText };
   }
 

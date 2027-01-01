@@ -59,7 +59,7 @@ export default defineConfig(
       }),
     ],
     test: {
-      include: ["scripts/phone-search/run.phone.ts"],
+      include: ["scripts/phone-search/phone-search.e2e.ts"],
       environment: "node",
       testTimeout: 0,
       fileParallelism: false,

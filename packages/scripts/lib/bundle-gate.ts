@@ -802,7 +802,7 @@ export const STYLESHEET_ENTRIES: readonly StylesheetEntry[] = [
 ];
 
 const UNSHIPPED_SOURCE =
-  /\.(?:test|browser-test|bench)\.[cm]?[jt]sx?$|(?:^|\/)(?:__fixtures__|__snapshots__|__mocks__)\/|\.md$/;
+  /\.(?:test|bench)\.[cm]?[jt]sx?$|(?:^|\/)(?:__fixtures__|__snapshots__|__mocks__)\/|\.md$/;
 
 export async function checkStyleSources(
   workspaceRoot: string,

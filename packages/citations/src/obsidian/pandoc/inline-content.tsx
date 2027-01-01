@@ -320,7 +320,7 @@ function Highlight({
   );
 }
 
-function NoteLink({
+export function NoteLink({
   linktext,
   aliased,
   links: { isUnresolved, open },

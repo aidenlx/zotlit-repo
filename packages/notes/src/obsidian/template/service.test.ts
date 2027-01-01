@@ -1801,7 +1801,7 @@ partials:
               "main",
             ),
           ),
-        ).toBe("[@smith2024, {p. 62}]");
+        ).toBe("[@smith2024, 62]");
       }),
   );
 

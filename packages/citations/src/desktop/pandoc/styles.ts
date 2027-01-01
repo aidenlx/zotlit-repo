@@ -11,12 +11,13 @@ import { join } from "node:path";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
 import {
-  cslStyleRoot,
   indexById,
+  isCslStyle,
   isStandaloneCslStyle,
   styleFileOf,
   withDefaultLocale,
 } from "#core/pandoc/csl-style.ts";
+import { parseXml } from "#core/pandoc/csl-xml.ts";
 
 export const STYLES_DIR = "styles";
 export const HIDDEN_DIR = "hidden";
@@ -88,7 +89,7 @@ export class InstalledStyleCache {
 
       const requestedXml = yield* readStyleXml(requested.path);
       if (requestedXml === undefined) return failed("unreadable");
-      if (cslStyleRoot(requestedXml) === null) {
+      if (!isCslStyle(parseXml(requestedXml))) {
         yield* Effect.logWarning(
           "The installed CSL file is no readable CSL style",
         ).pipe(
@@ -105,7 +106,7 @@ export class InstalledStyleCache {
           ? requestedXml
           : yield* readStyleXml(independent.path);
       if (xml === undefined) return failed("unreadable");
-      if (!isStandaloneCslStyle(xml)) {
+      if (!isStandaloneCslStyle(parseXml(xml))) {
         yield* Effect.logWarning(
           "The installed CSL style renders nothing on its own",
         ).pipe(

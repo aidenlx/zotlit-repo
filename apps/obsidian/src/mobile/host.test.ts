@@ -1,6 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Context, Deferred, Effect, Layer } from "effect";
-// @vitest-environment happy-dom
+import { Context, Deferred, Effect, Layer, Option } from "effect";
 import type {
   App,
   PluginManifest,
@@ -8,7 +7,7 @@ import type {
   WorkspaceLeaf,
 } from "obsidian";
 import { Events } from "obsidian";
-import { vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 
 import {
   layerCloudFiles,
@@ -60,7 +59,23 @@ import { mobileHostBase } from "./__fixtures__/host-base.ts";
 import { mobileFeatures } from "./features.ts";
 import { mobileHost } from "./host.ts";
 
+import { stubBrowserWindow } from "#__fixtures__/browser-window.ts";
+
 const base = mobileHostBase(mobileFeatures);
+
+class LogoParser {
+  parseFromString() {
+    return { documentElement: { querySelectorAll: () => [] } };
+  }
+}
+
+let open: ReturnType<typeof stubBrowserWindow>["open"];
+beforeEach(() => {
+  ({ open } = stubBrowserWindow());
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const NOTE_CHANGE_COMMANDS = new Set([
   "update-note",
@@ -142,7 +157,6 @@ it.effect(
   "answers Open on an attachment of a group library, which reads from Zotero storage, with the need of an API key and the item on zotero.org in the browser",
   () => {
     const notifier = testNotifier();
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
     return Effect.gen(function* () {
       const context = yield* Layer.build(
         featureServices(
@@ -169,10 +183,7 @@ it.effect(
       expect(open).toHaveBeenCalledWith(
         "https://www.zotero.org/groups/7/items/LINKURL2",
       );
-    }).pipe(
-      Effect.scoped,
-      Effect.ensuring(Effect.sync(() => open.mockRestore())),
-    );
+    }).pipe(Effect.scoped);
   },
 );
 
@@ -219,7 +230,7 @@ it.effect(
 );
 
 it.effect(
-  "formats with Pandoc's default style and the chosen language when a synced vault names a Zotero style",
+  "formats with Pandoc's default style in the chosen language and offers no choice of a style when a synced vault names a Zotero style",
   () =>
     Effect.gen(function* () {
       const styles = yield* CitationStyles;
@@ -228,10 +239,12 @@ it.effect(
         locale: "zh-CN",
       });
       expect(style).toEqual({ kind: "default", locale: "zh-CN" });
+      expect(styles.choose).toEqual(Option.none());
     }).pipe(Effect.provide(layerOf(CitationStyles).pipe(Layer.provide(base)))),
 );
 
 it("runs the features' handles and start-up hooks of the Mobile host on its started graph", async () => {
+  vi.stubGlobal("DOMParser", LogoParser);
   await using stack = new AsyncDisposableStack();
   const runtime = buildRuntime(
     pluginRegistrations(mobileHost).pipe(
@@ -275,7 +288,7 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
     },
     addRibbonIcon: (icon) => {
       ribbons.push(icon);
-      return document.createElement("div");
+      return stubService<HTMLElement>("RibbonIcon", {});
     },
     registerEditorSuggest: (suggest) => {
       editorSuggests.push(suggest);

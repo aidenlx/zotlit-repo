@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
 import { it } from "@effect/vitest";
+import { Option } from "effect";
 import type {
   MarkdownPostProcessor,
   MarkdownPostProcessorContext,
@@ -12,7 +13,7 @@ import { Component, MarkdownView } from "obsidian";
 import { describe, expect } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
+import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__/query-client.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
 import type { AnnotationLinkReadingDeps } from "./reading.ts";
@@ -33,13 +34,11 @@ async function harness(
       const value = citations(path);
       return value === null ? null : { value, status: "fresh" };
     },
-    show,
     section: initialSection = null,
   }: {
     html?: string;
     citations?: (path: string) => DocumentCitations | null;
     held?: AnnotationLinkReadingDeps["citations"];
-    show?: AnnotationLinkReadingDeps["show"];
     section?: MarkdownSectionInformation | null;
   } = {},
 ) {
@@ -67,7 +66,7 @@ async function harness(
           return postProcessor;
         },
       },
-      show: show ?? ((request) => hovers.push(request)),
+      show: Option.some((request) => hovers.push(request)),
       citations: held,
       openItem: () => {
         throw new Error("Nothing opens a Literature Note here");
@@ -133,30 +132,21 @@ function citationsOf(starts: readonly number[]): DocumentCitations {
 }
 
 describe("Annotation Citations in reading view", () => {
-  it("shows the formatted citation in an empty link, and its hover names the Annotation", async () => {
+  it("shows the formatted citation in an empty link", async () => {
     await using stack = new AsyncDisposableStack();
-    const shown: AnnotationHoverRequest[] = [];
     const run = await harness(stack, {
       html: `<p>See <a class="external-link" href="${HREF}"></a>.</p>`,
       citations: () => citationsOf([4]),
-      show: (request) => shown.push(request),
     });
 
     expect(run.renders.latest(run.anchor)).toEqual(
       rendered("(Rougier 2014, 1)").content,
     );
-
-    enter(run.anchor);
-    expect(shown[0]?.link.annotationKey).toBe("PUPR5FG5");
   });
 
   it("keeps a link with text", async () => {
     await using stack = new AsyncDisposableStack();
-    const shown: AnnotationHoverRequest[] = [];
-    const run = await harness(stack, {
-      citations: () => citationsOf([4]),
-      show: (request) => shown.push(request),
-    });
+    const run = await harness(stack, { citations: () => citationsOf([4]) });
 
     expect(run.anchor.querySelector("strong")).not.toBeNull();
     expect(run.renders.count).toBe(0);

@@ -11,6 +11,21 @@ declare module "obsidian" {
     containerEl?: HTMLElement;
   }
 
+  interface LivePreviewWidget {
+    rows?: LivePreviewTableCell[][];
+    /** Draws a dirty cell from its text and unloads what it held. */
+    rerenderCell?(cell: LivePreviewTableCell): void;
+    clazz?: string;
+    /** An editor update replaces a callout whose text differs from the text in the note. */
+    text?: string;
+    child?: {
+      previewMode?: { renderer: { rerender(full: boolean): void } };
+    };
+  }
+  interface LivePreviewTableCell {
+    dirty: boolean;
+  }
+
   interface ClickableToken {
     type: string;
     text: string;
@@ -21,6 +36,12 @@ declare module "obsidian" {
     /** Resolves the token from its position. */
     getClickableTokenAt(pos: EditorPosition): ClickableToken | null;
     cm: import("@codemirror/view").EditorView;
+    /** Marks the ranges with a class, and first removes the marks of that class when `replace` is set. */
+    addHighlights(
+      ranges: EditorRange[],
+      style: string,
+      replace?: boolean,
+    ): void;
   }
   interface MarkdownView {
     /** Present in reading mode too; `getMode()` tells the mode. */

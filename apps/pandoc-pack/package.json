@@ -50,7 +50,7 @@
     },
     "pandoc-export-worker": {
       "version": "1.0.0",
-      "sha256": "924e420b19c9e2d13cbbf828c62e9b1eb3912595b1130b46aca4d4b8c24efdac"
+      "sha256": "65f0458dd92d14e6099c621764d6b03fc766037ad30191c814ef5d2c7944d62e"
     }
   }
 }
