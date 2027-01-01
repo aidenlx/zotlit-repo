@@ -11,7 +11,7 @@ export const xmlElement = (
 export const STANDALONE = xmlElement(
   "style",
   xmlElement("info"),
-  xmlElement("citation", xmlElement("layout")),
+  xmlElement("bibliography", xmlElement("layout")),
 );
 
 export const DEPENDENT = xmlElement("style", xmlElement("info"));

@@ -16,7 +16,7 @@ function parsed(xml: string): XmlElement | null {
 export function run() {
   return {
     standalone: parsed(
-      `<csl:style ${CSL}><csl:info/><csl:citation><csl:layout/></csl:citation></csl:style>`,
+      `<csl:style ${CSL}><csl:info/><csl:bibliography><csl:layout/></csl:bibliography></csl:style>`,
     ),
     dependent: parsed(`<csl:style ${CSL}><csl:info/></csl:style>`),
     cutShort: parsed(`<csl:style ${CSL}><csl:citation><csl:layout/>`),
