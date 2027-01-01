@@ -18,7 +18,15 @@ import { readQueryViewUntil, revealQueryView } from "./note-query-view.ts";
 import { obRun } from "./obsidian-cli.ts";
 import { obRunUntil } from "./obsidian-cli.ts";
 import { cliCommand, waitFor } from "./obsidian-cli.ts";
+import { messagePattern } from "./online-library.ts";
 import type { CodeMirrorContent } from "./page-query-types.ts";
+
+const faultInFormula = (name: string) =>
+  messagePattern(
+    ({ text }: { text: string }) =>
+      run.m.query_fault_in_formula({ name, text }),
+    { text: "" },
+  );
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
@@ -866,7 +874,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
     await saveFormula();
     const wrong = await tabWhen((tab) => tab.headerIssue !== null);
-    expect(wrong.headerIssue).toContain("formula.year");
+    expect(wrong.headerIssue).toMatch(faultInFormula("year"));
     expect(column(wrong, "formula.year").every(([, cell]) => cell === "")).toBe(
       true,
     );
@@ -1194,16 +1202,14 @@ views:
     expect(column(shown, "formula.next")).toEqual(expected);
     expect(shown.warnings).toEqual([]);
 
-    const reads = "formula.next reads formula.year, which has a mistake.";
+    const reads = run.m.query_fault_formula_faulted({ name: "year" });
     let runs = await countRuns();
     await write(source({ year: "dat.year" }));
     const wrong = await tabWhen(
-      (t) =>
-        (t.headerIssues["formula.next"]?.startsWith(reads) ?? false) &&
-        t.rows.length > 0,
+      (t) => t.headerIssues["formula.next"] === reads && t.rows.length > 0,
     );
     expect(wrong.runs - runs).toBe(1);
-    expect(wrong.headerIssues["formula.year"]).toContain("In formula.year");
+    expect(wrong.headerIssues["formula.year"]).toMatch(faultInFormula("year"));
     expect(wrong.diagnostic).toBeNull();
     expect(column(wrong, "title")).toEqual(column(shown, "title"));
     for (const property of ["formula.year", "formula.next"])
