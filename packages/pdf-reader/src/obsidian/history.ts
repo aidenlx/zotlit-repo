@@ -55,7 +55,7 @@ export function registerHistory(
   plugin: Plugin,
   types: ReadonlySet<string>,
 ): void {
-  const { workspace, vault } = plugin.app;
+  const { workspace } = plugin.app;
   if (
     typeof WorkspaceLeaf.prototype.serialize !== "function" ||
     typeof workspace.deserializeLayout !== "function"
@@ -86,7 +86,7 @@ export function registerHistory(
     }),
   );
   plugin.registerEvent(
-    vault.on("delete", (file) => {
+    plugin.app.vault.on("delete", (file) => {
       if (!file.path.toLowerCase().endsWith(".pdf")) return;
       workspace.iterateAllLeaves((leaf) => {
         const current = leaf.getViewState();
