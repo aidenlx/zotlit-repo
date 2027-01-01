@@ -52,23 +52,37 @@ export async function reloadWindow(
   }
   await obRunUntil(
     vaultId,
-    ({ app, page }, { plugins }) =>
-      !page.scratch.windowBeforeReload &&
-      app.workspace.layoutReady &&
-      plugins.every((id) => {
-        const plugin = app.plugins.plugins[id] as
-          | (import("obsidian").Plugin & {
-              _loaded: boolean;
-              services?: unknown;
-            })
-          | undefined;
-        return (
-          plugin?._loaded === true &&
-          (!("services" in plugin) || !!plugin.services)
-        );
-      }),
+    ({ app, page }, { plugins }) => ({
+      oldWindow: page.scratch.windowBeforeReload === true,
+      layoutReady: app.workspace.layoutReady,
+      communityPlugins:
+        localStorage.getItem(`enable-plugin-${app.appId}`) === "true",
+      enabled: plugins.filter((id) => app.plugins.enabledPlugins.has(id)),
+      plugins: Object.fromEntries(
+        plugins.map((id) => {
+          const plugin = app.plugins.plugins[id] as
+            | (import("obsidian").Plugin & {
+                _loaded: boolean;
+                services?: unknown;
+              })
+            | undefined;
+          const state = !plugin
+            ? "missing"
+            : plugin._loaded !== true
+              ? "loading"
+              : "services" in plugin && !plugin.services
+                ? "no services"
+                : "loaded";
+          return [id, state];
+        }),
+      ),
+    }),
     { plugins },
     {
+      ready: (state) =>
+        !state.oldWindow &&
+        state.layoutReady &&
+        Object.values(state.plugins).every((plugin) => plugin === "loaded"),
       what: `the window of ${vaultId} did not come back with ${plugins.join(", ")} loaded`,
       tries: 120,
     },

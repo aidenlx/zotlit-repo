@@ -1,22 +1,9 @@
-export async function withExcerptCleanup(
+import { withCleanup } from "./with-cleanup.ts";
+
+export function withExcerptCleanup(
   verify: (cleanup: AsyncDisposableStack) => Promise<void>,
 ): Promise<void> {
-  try {
-    await using cleanup = new AsyncDisposableStack();
-    await verify(cleanup);
-  } catch (error) {
-    if (!(error instanceof SuppressedError)) throw error;
-    throw new AggregateError(
-      excerptFailures(error),
-      "Excerpt acceptance failed",
-    );
-  }
-}
-
-function excerptFailures(error: unknown): unknown[] {
-  return error instanceof SuppressedError
-    ? [...excerptFailures(error.suppressed), ...excerptFailures(error.error)]
-    : [error];
+  return withCleanup("Excerpt acceptance failed", verify);
 }
 
 async function cleanupStep(
