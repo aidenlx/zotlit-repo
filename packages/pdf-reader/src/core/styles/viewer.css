@@ -161,7 +161,14 @@
   box-shadow: none;
 }
 
-/* Obsidian takes the outline of each focused element with `:focus`. */
-.zpr-root .annotationLayer :is(a, [tabindex]):focus-visible {
+.zpr-root [data-zpr-part="annotation-ring"] {
+  position: absolute;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.zpr-root
+  .annotationLayer:has(:focus-visible)
+  > [data-zpr-part="annotation-ring"] {
   outline: 2px solid var(--zpr-accent);
 }

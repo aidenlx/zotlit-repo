@@ -7,7 +7,7 @@ import type { FocusRingReport } from "./__fixtures__/focus-ring.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
-it("draws a ring around the link and the highlight that Tab reaches", async () => {
+it("paints a ring on all four sides of each link, highlight and underline that Tab reaches, of one line or of two", async () => {
   const report = (await runInElectron({
     entry: resolve(import.meta.dirname, "__fixtures__/focus-ring.browser.ts"),
     name: "pdfReaderFocusRingTrial",
@@ -17,8 +17,12 @@ it("draws a ring around the link and the highlight that Tab reaches", async () =
     timeoutMs: 60_000,
   })) as FocusRingReport;
 
-  expect(report).toEqual({
-    linkAnnotation: "2px solid",
-    highlightAnnotation: "2px solid",
-  });
+  const sides = "top right bottom left";
+  expect(report).toEqual([
+    { kind: "linkAnnotation", sides },
+    { kind: "linkAnnotation", sides },
+    { kind: "highlightAnnotation", sides },
+    { kind: "highlightAnnotation", sides },
+    { kind: "underlineAnnotation", sides },
+  ]);
 }, 90_000);

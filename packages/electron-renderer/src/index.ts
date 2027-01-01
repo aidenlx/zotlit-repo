@@ -74,6 +74,9 @@ export async function runElectronProcess(options: {
 /** Presses Tab as a person does, which a script in the page cannot: a Tab event that a script sends does not move the focus. */
 export type PressTab = (options?: { readonly back?: boolean }) => Promise<void>;
 
+/** What the page paints, in CSS pixels, as the address of a PNG picture. */
+export type PaintedPage = () => Promise<string>;
+
 export async function runInElectron(options: {
   entry: string;
   name: string;
@@ -123,6 +126,7 @@ export async function runInElectron(options: {
     `
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("pressTab", (options) => ipcRenderer.invoke("press-tab", options));
+contextBridge.exposeInMainWorld("paintedPage", () => ipcRenderer.invoke("painted-page"));
 `,
   );
   const offScreen = options.minimized && process.platform !== "win32";
@@ -150,12 +154,23 @@ app.whenReady().then(async () => {
     show: false${offScreen ? ",\n    x: -10000,\n    y: -10000" : ""},
     webPreferences: { preload: ${JSON.stringify(preload)} }
   });
-  ipcMain.handle("press-tab", async (_event, { back = false } = {}) => {
+  const attached = async () => {
     const page = window.webContents.debugger;
     if (!page.isAttached()) {
       page.attach();
       await page.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
     }
+    return page;
+  };
+  ipcMain.handle("painted-page", async () => {
+    const page = await attached();
+    const { cssLayoutViewport } = await page.sendCommand("Page.getLayoutMetrics");
+    const { clientWidth: width, clientHeight: height } = cssLayoutViewport;
+    const { data } = await page.sendCommand("Page.captureScreenshot", { clip: { x: 0, y: 0, width, height, scale: 1 } });
+    return "data:image/png;base64," + data;
+  });
+  ipcMain.handle("press-tab", async (_event, { back = false } = {}) => {
+    const page = await attached();
     const key = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: back ? 8 : 0 };
     await page.sendCommand("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
     await page.sendCommand("Input.dispatchKeyEvent", { type: "keyUp", ...key });
@@ -163,7 +178,7 @@ app.whenReady().then(async () => {
   try {
     await window.loadFile(${JSON.stringify(resolve(folder, "index.html"))});
     ${minimize}
-    const result = await window.webContents.executeJavaScript(${JSON.stringify(`${chunk.code}\n${options.name}.run(window.pressTab)`)});
+    const result = await window.webContents.executeJavaScript(${JSON.stringify(`${chunk.code}\n${options.name}.run(window.pressTab, window.paintedPage)`)});
     process.stdout.write(${JSON.stringify(`${options.marker}=`)} + JSON.stringify(result) + "\\n");
     app.exit(0);
   } catch (error) { console.error(error); app.exit(1); }
