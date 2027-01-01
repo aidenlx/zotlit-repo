@@ -145,18 +145,30 @@ export function defaultLocaleOf(xml: string): string | undefined {
   return locale ? decodeXmlText(locale) : undefined;
 }
 
-export function prepareCslStyle(
-  xml: string,
-  locale: string | undefined,
-): string {
-  return withDefaultLocale(withEventTitle(xml), locale);
+export function withEventTitle(xml: string): string {
+  if (!xml.includes("event")) return xml;
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  return rewriteEventVariables(doc)
+    ? new XMLSerializer().serializeToString(doc.documentElement)
+    : xml;
 }
 
-export function withEventTitle(xml: string): string {
-  if (/variable="[^"]*event-title/.test(xml)) return xml;
-  return xml.replaceAll(/variable="[^"]*"/g, (attr) =>
-    attr.replace(/event(?= |")/, "event-title"),
-  );
+export function rewriteEventVariables(doc: {
+  querySelector(selector: string): object | null;
+  querySelectorAll(
+    selector: string,
+  ): Iterable<Pick<Element, "getAttribute" | "setAttribute">>;
+}): boolean {
+  if (doc.querySelector('[variable*="event-title"]')) return false;
+  let changed = false;
+  for (const element of doc.querySelectorAll('[variable*="event"]')) {
+    const variable = element.getAttribute("variable")!;
+    const replacement = variable.replace(/event(?= |$)/, "event-title");
+    if (replacement === variable) continue;
+    element.setAttribute("variable", replacement);
+    changed = true;
+  }
+  return changed;
 }
 
 export function withDefaultLocale(

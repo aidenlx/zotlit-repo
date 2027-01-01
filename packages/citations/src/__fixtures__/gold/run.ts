@@ -1,3 +1,5 @@
+import { Window } from "happy-dom";
+
 import type { GoldCase } from "./cases.ts";
 import { categoryOf, sources, weightOf } from "./cases.ts";
 import { renderSlim } from "./slim.ts";
@@ -5,6 +7,7 @@ import { readUpstream } from "./upstream.ts";
 import { openZotero } from "./zotero.ts";
 
 import { openCitationEngine } from "#__fixtures__/citation-engine.ts";
+import { rewriteEventVariables } from "#core/pandoc/csl-style.ts";
 
 function normalize(text: string) {
   return text
@@ -32,6 +35,17 @@ async function measure(
 
 export async function runGold(cases: GoldCase[]) {
   const upstream = await readUpstream();
+  await using stack = new AsyncDisposableStack();
+  const window = stack.adopt(new Window(), (win) => win.happyDOM.close());
+  const parser = new window.DOMParser();
+  const serializer = new window.XMLSerializer();
+  for (const [name, xml] of upstream.styles) {
+    const doc = parser.parseFromString(xml, "application/xml");
+    if (rewriteEventVariables(doc)) {
+      const style = serializer.serializeToString(doc.documentElement);
+      upstream.styles.set(name, style.replaceAll("&nbsp;", "&#160;"));
+    }
+  }
   const zotero = openZotero(upstream);
   await using slim = await openCitationEngine();
   const results = [];

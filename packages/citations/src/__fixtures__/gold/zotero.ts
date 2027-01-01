@@ -4,7 +4,7 @@ import { compileFunction } from "node:vm";
 import type { GoldCase } from "./cases.ts";
 import type { Upstream } from "./upstream.ts";
 
-import { defaultLocaleOf, withEventTitle } from "#core/pandoc/csl-style.ts";
+import { defaultLocaleOf } from "#core/pandoc/csl-style.ts";
 
 const articleTypes = new Set([
   "article-journal",
@@ -80,7 +80,7 @@ export function openZotero({ citeproc, locales }: Upstream) {
     };
     const engine = new CSL.Engine(
       system,
-      withEventTitle(xml.trimStart()),
+      xml.trimStart(),
       resolveLocale(locale ?? defaultLocaleOf(xml) ?? "en-US"),
       true,
     );
