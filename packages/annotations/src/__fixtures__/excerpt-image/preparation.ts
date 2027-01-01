@@ -7,7 +7,19 @@ import { Effect, Layer } from "effect";
 import { markInertPlaceholder } from "@zotlit/db/template-data";
 import type { ZoteroFileProblem } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 
+import { noteExcerpts } from "#obsidian/excerpt-image/note-excerpts.ts";
 import { ExcerptPreparation } from "#obsidian/excerpt-image/preparation.ts";
+
+export const plannedExcerpts = () =>
+  noteExcerpts(
+    (target) => `[[${"path" in target ? target.path : target.linkpath}]]`,
+    { preview: true },
+    (images) =>
+      Effect.sync(() => {
+        for (const image of images)
+          image.result = { kind: "planned", path: `Images/${image.subject.key}.webp` };
+      }),
+  );
 
 export const noExcerpts = (): PreparedExcerpts => ({
   annotationImageLink: () => null,

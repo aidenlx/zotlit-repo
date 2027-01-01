@@ -1,8 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Queue } from "effect";
+import { Effect, Exit, Fiber, Layer, Queue } from "effect";
 import { vi } from "vitest";
 
-import { layerRefusedExcerpts } from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
+import {
+  layerRefusedExcerpts,
+  plannedExcerpts,
+} from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { scopedViewRunner } from "@zotlit/obsidian-kit/__fixtures__/view-runner.ts";
 import type { ZoteroReadLease } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -106,6 +110,35 @@ describe("preview render commands", () => {
     "{% for annotation in zt.annotations %}{{ annotation | img_link | embed }}{% endfor %}";
 
   const WITHOUT_REGION = SAVED_NOTE.replaceAll(/%%\/?zt-managed%%\n/g, "");
+
+  it.effect("reports only the new images printed in the update preview", () =>
+    Effect.gen(function* () {
+      const fixture = yield* Effect.acquireDisposable(
+        Effect.promise(() =>
+          createRenderFixture({
+            existing: SAVED_NOTE,
+            excerpts: Layer.mock(ExcerptPreparation, {
+              forNote: () => Effect.sync(plannedExcerpts),
+            }),
+          }),
+        ),
+      );
+      fixture.client.sqlite.exec("update itemAnnotations set type = 3");
+      const preview = (part: string) =>
+        Effect.promise(() =>
+          renderPreviewProfile(fixture.deps, {
+            source: PROFILE_SOURCE.replace(part, PRINTS_IMAGES),
+            snapshot: fixture.snapshot,
+            mode: "update",
+          }),
+        );
+      expect((yield* preview("Personal space.")).diagnostics).toEqual([]);
+      const updated = yield* preview("Managed {{ zt.title }}.");
+      expect(updated.diagnostics).toMatchObject([
+        { code: "excerpt-images-unchecked", part: "render" },
+      ]);
+    }),
+  );
 
   it.effect.each([
     {

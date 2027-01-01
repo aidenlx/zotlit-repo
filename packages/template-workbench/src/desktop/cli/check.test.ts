@@ -9,6 +9,7 @@ import { parse } from "yaml";
 
 import {
   noExcerpts,
+  plannedExcerpts,
   refusedExcerpts,
 } from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
 import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
@@ -1873,6 +1874,35 @@ My conclusion.
             annotations: { status: "failed" },
           });
           expect(result.outputs.body).toBe(splitNote(content).body);
+        }),
+    );
+
+    it.effect(
+      "reports new images that the update preview did not draw or save",
+      () =>
+        Effect.gen(function* () {
+          const real = yield* unavailable;
+          real.client.sqlite.exec("update itemAnnotations set type = 3");
+          excerptImages.mockImplementation(plannedExcerpts);
+          const result = yield* checked(
+            real,
+            printing("zt.imgLink()"),
+            "update",
+          );
+          const unchecked = { code: "excerpt-images-unchecked" };
+          expect(result).toMatchObject({
+            ok: false,
+            checks: {
+              body: { status: "not-checked", diagnostics: [unchecked] },
+              annotations: {
+                status: "not-checked",
+                diagnostics: [
+                  { ...unchecked, annotation: { key: "ANNA2345" } },
+                  { ...unchecked, annotation: { key: "ANNB2345" } },
+                ],
+              },
+            },
+          });
         }),
     );
 
