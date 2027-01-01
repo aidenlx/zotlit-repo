@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { Events } from "obsidian";
 import { expect, it } from "vitest";
 

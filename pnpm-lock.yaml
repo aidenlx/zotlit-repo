@@ -2173,12 +2173,12 @@ importers:
       '@zotlit/db-testing':
         specifier: workspace:*
         version: link:../db-testing
+      '@zotlit/electron-renderer':
+        specifier: workspace:*
+        version: link:../electron-renderer
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../scripts
-      happy-dom:
-        specifier: 'catalog:'
-        version: 20.14.6
       obsidian:
         specifier: 'catalog:'
         version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)

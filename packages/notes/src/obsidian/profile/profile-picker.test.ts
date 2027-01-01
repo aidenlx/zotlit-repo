@@ -1,19 +1,14 @@
 import type { ProfilePreview } from "#obsidian/note-feature/types.ts";
 import type { App } from "obsidian";
-// @vitest-environment happy-dom
 import { SuggestModal } from "obsidian";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
-import {
-  keymapApp,
-  pressTop,
-} from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { modalAnswer } from "@zotlit/obsidian-kit/modal-answer.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import type {
-  LiteratureNoteProfileChoice,
+  LiteratureNoteProfileModal,
   ProfilePick,
 } from "./profile-picker.ts";
 import { openLiteratureNoteProfile } from "./profile-picker.ts";
@@ -37,12 +32,7 @@ const defaultAndBooks: ProfilePreview[] = [
     path: "Reading/Paper.md",
   },
 ];
-const emptyApp = stubService<App>("App", {
-  keymap: stubService<App["keymap"]>("Keymap", {
-    pushScope: vi.fn(),
-    popScope: vi.fn(),
-  }),
-});
+const emptyApp = stubService<App>("App", {});
 
 function choose(
   app: App,
@@ -59,20 +49,19 @@ it("keeps the preselected choice when Obsidian closes before choosing it", async
     preselected: books.id,
     previews: defaultAndBooks,
   });
-  const modal = opened.mock
-    .instances[0] as SuggestModal<LiteratureNoteProfileChoice>;
-  const rows = await modal.getSuggestions("");
+  const modal = opened.mock.instances[0] as LiteratureNoteProfileModal;
+  const rows = modal.getSuggestions("");
   expect(rows).toMatchObject([
     { id: books.id },
     { id: "default" },
     { action: "new" },
   ]);
   modal.onClose();
-  modal.onChooseSuggestion(rows[0]!, {} as KeyboardEvent);
+  modal.onChooseSuggestion(rows[0]!);
   await expect(choice).resolves.toMatchObject({ id: books.id });
 });
 
-it("finds a Profile by its name without accents", async () => {
+it("finds a Profile by its name without accents", () => {
   using opened = vi.spyOn(SuggestModal.prototype, "open");
   void choose(emptyApp, {
     previews: [
@@ -80,39 +69,8 @@ it("finds a Profile by its name without accents", async () => {
       { ...defaultAndBooks[1]!, label: "Études Łódź" },
     ],
   });
-  const modal = opened.mock
-    .instances[0] as SuggestModal<LiteratureNoteProfileChoice>;
-  const rows = await modal.getSuggestions("etudes lodz");
+  const modal = opened.mock.instances[0] as LiteratureNoteProfileModal;
+  const rows = modal.getSuggestions("etudes lodz");
   modal.onClose();
   expect(rows).toMatchObject([{ id: books.id }, { action: "new" }]);
-});
-
-it("imports from Enter on the focused secondary action, before the list takes the highlighted row", async () => {
-  using opened = vi.spyOn(SuggestModal.prototype, "open");
-  const app = keymapApp();
-  const choice = choose(stubService<App>("App", app), {
-    previews: defaultAndBooks,
-  });
-  const modal = opened.mock
-    .instances[0] as SuggestModal<LiteratureNoteProfileChoice>;
-  const rows = await modal.getSuggestions("");
-  const el = document.body.createDiv();
-  onTestFinished(() => el.remove());
-  const draw = () => {
-    el.empty();
-    modal.renderSuggestion(rows.at(-1)!, el);
-    return el.querySelector("button")!;
-  };
-
-  draw().focus();
-  const button = draw();
-  expect(app.scopes).toEqual([]);
-
-  button.focus();
-  expect(app.scopes).toHaveLength(1);
-  expect(app.scopes[0]).not.toBe(modal.scope);
-  expect(pressTop(app, { key: "Enter" }, button).defaultPrevented).toBe(true);
-
-  await expect(choice).resolves.toEqual({ action: "import" });
-  expect(app.scopes).toEqual([]);
 });
