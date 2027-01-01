@@ -1064,8 +1064,11 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         };
         const followed = async (mode: "preview" | "source") => {
           await until("a cited note to open", () => opened.length > 0);
-          const result = opened;
           const active = app.workspace.getMostRecentLeaf()!;
+          const result = [
+            ...opened,
+            active === leaf ? "in the draft's tab" : "in a new tab",
+          ];
           if (active !== leaf) active.detach();
           await show(mode);
           opened = [];
@@ -1148,15 +1151,15 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       offered: [["rougier2014", "ioannidis2005"]],
       openedByPlainClick: [],
       reading: {
-        wikilink: ["rougier"],
-        chosen: ["ioannidis"],
-        inner: ["linked"],
-        asLinks: ["rougier"],
+        wikilink: ["rougier", "in a new tab"],
+        chosen: ["ioannidis", "in a new tab"],
+        inner: ["linked", "in a new tab"],
+        asLinks: ["rougier", "in the draft's tab"],
       },
       editor: {
-        wikilink: ["rougier"],
-        asLinks: ["rougier"],
-        inner: ["linked"],
+        wikilink: ["rougier", "in a new tab"],
+        asLinks: ["rougier", "in the draft's tab"],
+        inner: ["linked", "in a new tab"],
         caretAfterInner: 8,
       },
     });
@@ -1214,11 +1217,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
             ),
           );
         let holdsMod = false;
-        const preview = async <T>(
-          view: MarkdownView,
-          el: HTMLElement,
-          read: (popover: HTMLElement) => T | null | undefined,
-        ) => {
+        const hover = (el: HTMLElement) => {
           const box = el.getClientRects()[0]!;
           el.dispatchEvent(
             new MouseEvent("mouseover", {
@@ -1230,6 +1229,13 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
               view: el.ownerDocument.defaultView,
             }),
           );
+        };
+        const preview = async <T>(
+          view: MarkdownView,
+          el: HTMLElement,
+          read: (popover: HTMLElement) => T | null | undefined,
+        ) => {
+          hover(el);
           const shown = await until("the preview of the cited work", () => {
             const hoverEl = view.hoverPopover?.hoverEl;
             return hoverEl?.isConnected ? read(hoverEl) : null;
@@ -1262,13 +1268,17 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           await drawn(live, "[draggable][data-zt-click]"),
           citekeys,
         );
-        holdsMod = true;
         const source = await show({ mode: "source", source: true });
-        const sourceCitekey = await preview(
-          source,
-          await drawn(source, ".cm-content .zt-citation-key"),
-          citekeys,
+        const key = await drawn(source, ".cm-content .zt-citation-key");
+        hover(key);
+        await page.observeFor(
+          600,
+          "past the 300 ms open delay, a citation key in Source mode shows nothing until Mod is held",
         );
+        const shownWithoutMod =
+          source.hoverPopover?.hoverEl.isConnected ?? false;
+        holdsMod = true;
+        const sourceCitekey = await preview(source, key, citekeys);
         const asked: string[] = [];
         const hovers = app.workspace.on("hover-link", (link) => {
           const { source, linktext } = link as typeof link & {
@@ -1286,7 +1296,13 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           await drawn(paged, ".zt-citation"),
           () => asked.at(-1),
         );
-        return { readingWikilink, liveWikilink, sourceCitekey, pagePreview };
+        return {
+          readingWikilink,
+          liveWikilink,
+          sourceCitekey,
+          shownWithoutMod,
+          pagePreview,
+        };
       },
       undefined,
       { timeoutMs: 90_000 },
@@ -1296,6 +1312,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       readingWikilink: ["rougier2014"],
       liveWikilink: ["rougier2014"],
       sourceCitekey: ["rougier2014"],
+      shownWithoutMod: false,
       pagePreview: "rougier2014",
     });
   });
