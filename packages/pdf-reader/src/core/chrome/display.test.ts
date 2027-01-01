@@ -3,7 +3,7 @@ import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { DisplayReport } from "./display.browser-test.ts";
+import type { DisplayReport } from "./__fixtures__/display.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -11,7 +11,7 @@ it.skipIf(!testElectron)(
   "chooses a fit and the zoom in the Display panel, closes it with Escape, Back and a press outside, keeps it in a narrow pane, takes it to another window, closes it when its reader moves, fits the page above the bar, and shows it in the sheet of a phone",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "display.browser-test.ts"),
+      entry: resolve(import.meta.dirname, "__fixtures__/display.browser.ts"),
       name: "pdfReaderDisplayTrial",
       marker: "PDF_READER_DISPLAY_RESULT",
       plugins: [binaryAssets],
