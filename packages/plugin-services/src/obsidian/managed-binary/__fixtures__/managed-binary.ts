@@ -1,8 +1,10 @@
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
+import type { App } from "obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
 import type { PackEntryPin, PackPins } from "@zotlit/resource-pack/pins.ts";
 import { bytesRange } from "@zotlit/resource-pack/reader.ts";
@@ -44,7 +46,10 @@ export function packBinary<Engine extends Disposable | AsyncDisposable>(
       Layer.provide([
         layerPackDevice({ pandoc }),
         notifier.layer,
-        testPluginHost({ manifest: { id: "zotlit" } }).layer,
+        testPluginHost({
+          app: stubService<App>("App", {}),
+          manifest: { id: "zotlit" },
+        }).layer,
       ]),
     ),
   ).pipe(Effect.map((context) => Context.get(context, TestPackBinary)));

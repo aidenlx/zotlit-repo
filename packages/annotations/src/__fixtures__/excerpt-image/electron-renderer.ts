@@ -17,7 +17,11 @@ export function runInElectron(options: {
 }): Promise<unknown> {
   return runBundleInElectron({
     ...options,
-    define: { __PLUGIN_ID__: JSON.stringify("zotlit") },
+    define: {
+      __PLUGIN_ID__: JSON.stringify("zotlit"),
+      __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(true),
+      __DOCS_SITE_URL__: JSON.stringify("https://zotlit.com"),
+    },
     plugins: [
       effectEntry("renderer", {
         scopes: [
