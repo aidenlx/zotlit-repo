@@ -115,17 +115,13 @@ export function revealPassage(
   container.scrollTop += top - container.getBoundingClientRect().top - offset;
 }
 
-export function scrollNearest(
-  container: HTMLElement,
-  element: Element,
-  behavior: ScrollBehavior = "auto",
-): void {
+export function scrollNearest(container: HTMLElement, element: Element): void {
   const box = container.getBoundingClientRect();
   const rect = element.getBoundingClientRect();
   const above = rect.top - box.top - container.clientTop;
   const below = above + rect.height - container.clientHeight;
   const top = above < 0 ? above : below > 0 ? Math.min(above, below) : 0;
-  if (top !== 0) container.scrollBy({ top, behavior });
+  if (top !== 0) container.scrollBy({ top });
 }
 
 export interface Painted {

@@ -15,7 +15,7 @@ const MIN_PAPER_BESIDE_LIST_PX = 540;
 const NO_SIDES = { left: 0, top: 0, right: 0, bottom: 0 };
 
 interface SurroundingsOptions {
-  readonly host: Pick<ReaderHost, "platform" | "lowerEdge">;
+  readonly host: Pick<ReaderHost, "platform" | "lowerEdge" | "paneRect">;
   readonly kind: SurfaceKind;
   readonly root: HTMLElement;
   readonly scroller: HTMLElement;
@@ -103,19 +103,25 @@ export class Surroundings implements Disposable {
     this.#readEdge();
     this.#keepClear();
     const { scroller } = this.#options;
-    const {
-      bounds: { left, top, right, bottom },
-      scale,
-    } = clientFrame(scroller);
-    const coveredRoom = Number.parseFloat(
-      getComputedStyle(scroller).paddingBottom,
-    );
-    return {
-      left,
-      top,
-      right,
-      bottom: Math.max(top, bottom - coveredRoom * scale),
-    };
+    const { bounds, clientX, clientY, scale } = clientFrame(scroller);
+    const { paddingBottom } = getComputedStyle(scroller);
+    const { clientWidth, clientHeight } =
+      scroller.ownerDocument.documentElement;
+    return freeArea({
+      pane: this.#options.host.paneRect?.(),
+      paper: {
+        left: clientX(0),
+        top: clientY(0),
+        right: clientX(scroller.clientWidth),
+        bottom: bounds.bottom,
+      },
+      window: { width: clientWidth, height: clientHeight },
+      covered: { ...NO_SIDES, bottom: this.#edge.covered },
+      docked: {
+        ...NO_SIDES,
+        bottom: Number.parseFloat(paddingBottom) * scale,
+      },
+    });
   }
 
   #readEdge(edge = this.#options.host.lowerEdge.get()): void {

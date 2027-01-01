@@ -110,6 +110,7 @@ export interface ReaderHost {
     readonly touchScreen: boolean;
   };
   readonly lowerEdge: Observable<LowerEdge>;
+  paneRect?(): PopoverRect | undefined;
   /** Until the returned function runs, `onBack` takes each press of the Back button or gesture of Android that nothing above the reader takes. */
   holdBack(onBack: () => void): () => void;
   t(

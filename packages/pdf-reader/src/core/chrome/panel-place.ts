@@ -11,6 +11,20 @@ export const withinPane =
     return { ...rest, left: Math.max(sides.left + GAP, Math.min(left, most)) };
   };
 
+export const byMark =
+  (free: PopoverRect): PopoverPlace =>
+  ({ anchor, width, height }) => {
+    const first = free.top + GAP;
+    const last = free.bottom - GAP - height;
+    const under = anchor.bottom + GAP;
+    const over = anchor.top - GAP - height;
+    const top = under > last && over >= first ? over : under;
+    return {
+      left: (anchor.left + anchor.right - width) / 2,
+      top: Math.max(first, Math.min(top, last)),
+    };
+  };
+
 export const besideRail: PopoverPlace = ({ anchor, width, height }) => {
   const before = anchor.left - GAP - width;
   return {

@@ -1,4 +1,5 @@
 import type { PdfAnnotation } from "#/core/annotations/annotations.ts";
+import type { AnnotationPopup } from "#/core/annotations/popup.tsx";
 import type {
   ChromeModel,
   OutlineNode,
@@ -101,7 +102,6 @@ import { displayRows } from "#/core/state/display.ts";
 import { offeredNodes, unreadOutline } from "#/core/state/outline.ts";
 import { intended, opened, scaled } from "#/core/state/transitions.ts";
 import { clampZoom, stepped, zoomOf } from "#/core/state/zoom.ts";
-import { scrollNearest } from "#/core/subpath/apply.ts";
 import { parseSubpath } from "#/core/subpath/parse.ts";
 import { placeLink, quotedLayers, quotedRects } from "#/core/subpath/quoted.ts";
 import { plainPage, readPaper, samePageTheme } from "#/core/theme/theme.ts";
@@ -184,6 +184,7 @@ class Reader<H> {
   readonly #emitter: Emitter;
   readonly #root: HTMLElement;
   readonly #shell: Shell;
+  readonly #model: ChromeModel;
   readonly #chrome: ChromeElements & Disposable;
   readonly #surroundings: Surroundings;
   readonly #contributions: Contributions;
@@ -210,7 +211,8 @@ class Reader<H> {
   readonly #selection: ReaderSelection | null;
   #popup: {
     readonly id: string;
-    readonly view: ReturnType<typeof showPopup>;
+    readonly pageIndex: number;
+    readonly view: AnnotationPopup;
     readonly opener: HTMLElement | null;
   } | null = null;
   #press: AbortController | null = null;
@@ -242,7 +244,8 @@ class Reader<H> {
       dropSelection: () => void this.#selection?.clear(),
       stepped: () => this.#shellStepped(),
     });
-    this.#chrome = renderChrome(this.#root, this.#chromeModel());
+    this.#model = this.#chromeModel();
+    this.#chrome = renderChrome(this.#root, this.#model);
     [this.#viewer, this.#pages] = this.#buildViewer();
     this.#applyTheme();
     this.#followed = this.#atoms.state.get();
@@ -873,7 +876,9 @@ class Reader<H> {
       if (this.#shell.state.surface !== "card") return;
       this.#closePopup();
       const popup = showPopup(page.layer("zpr-annotation-popup"), {
-        host: this.#host,
+        model: this.#model,
+        scroller: this.#chrome.scroller,
+        free: () => this.#surroundings.paperInView(),
         content: {
           id: annotation.id,
           label: this.#host.t("pdf_reader_annotation_type", {
@@ -891,12 +896,11 @@ class Reader<H> {
           annotation.rect[3] ?? 0,
         ]),
       });
-      this.#popup = { id: annotation.id, view: popup, opener };
+      this.#popup = { id: annotation.id, pageIndex, view: popup, opener };
       if (popup.element.ownerDocument.activeElement === card.focused) {
         popup.element.tabIndex = -1;
         popup.element.focus({ preventScroll: true });
       }
-      scrollNearest(this.#chrome.scroller, popup.element, "smooth");
     });
   }
 
@@ -1134,6 +1138,7 @@ class Reader<H> {
     if (pane === this.#pane) return;
     this.#pane = pane;
     this.#navigation.resized({ fit: !keyboardOpen });
+    this.#popup?.view.place();
   }
 
   #show(held: Held, kept: ReaderPlace | null): Promise<void> {
@@ -1206,6 +1211,7 @@ class Reader<H> {
   #rendered(page: ReaderPage): void {
     this.#navigation.rendered(page);
     this.#selection?.draw();
+    if (this.#popup?.pageIndex === page.pageIndex) this.#popup.view.place();
     this.#extensions.drawPage(page);
     this.#emitter.emit("page-rendered", { page });
     if (this.#options.kind !== "static") this.#progress.start();
