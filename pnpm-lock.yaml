@@ -1401,6 +1401,9 @@ importers:
       '@zotlit/db-testing':
         specifier: workspace:*
         version: link:../db-testing
+      '@zotlit/electron-renderer':
+        specifier: workspace:*
+        version: link:../electron-renderer
       '@zotlit/remark-obsidian-parity':
         specifier: 'catalog:'
         version: https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz

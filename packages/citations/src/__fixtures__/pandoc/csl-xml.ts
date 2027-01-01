@@ -8,7 +8,7 @@ export const xmlElement = (
   ...children: XmlElement[]
 ): XmlElement => ({ localName, children });
 
-const STANDALONE = xmlElement(
+export const STANDALONE = xmlElement(
   "style",
   xmlElement("citation", xmlElement("layout")),
 );
