@@ -93,7 +93,7 @@ describe("renderWikilinkCitations", () => {
     );
     using renders = recordInlineRenders();
     expect(renderWikilinkCitations(root, citationOf, display)).toBe(1);
-    expect(renders.in(root)).toEqual([rendered("[@wang2020, {p. 7}]").content]);
+    expect(renders.in(root)).toEqual([rendered("[@wang2020, 7]").content]);
   });
 
   it("leaves an aliased link alone, since the alias is the chosen display", () => {

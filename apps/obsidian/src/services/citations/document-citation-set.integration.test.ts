@@ -61,6 +61,19 @@ const NUMERIC_STYLE = `<?xml version="1.0" encoding="utf-8"?>
   </bibliography>
 </style>`;
 
+const GERMAN_PAGE_STYLE = `<?xml version="1.0" encoding="utf-8"?>
+<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0" default-locale="de-DE">
+  <info>
+    <title>German pages</title>
+    <id>http://example.com/german-pages</id>
+    <updated>2020-01-01T00:00:00+00:00</updated>
+  </info>
+  <citation><layout>
+    <label variable="locator" form="short" suffix=" "/><text variable="locator"/>
+  </layout></citation>
+  <bibliography><layout><names variable="author"><name/></names></layout></bibliography>
+</style>`;
+
 const AUTHOR_STYLE = `<?xml version="1.0" encoding="utf-8"?>
 <style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
   <info>
@@ -296,6 +309,29 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
   );
 
   it.effect(
+    "prints the page of an Annotation Citation in the language of the style",
+    () =>
+      Effect.promise(async () => {
+        const source = `[](${annotationUri})`;
+        await using harness = await makeHarness(
+          { "draft.md": source },
+          {
+            zoteroRows: annotationRows,
+            settings: { "citation.annotation-citations": true },
+          },
+        );
+        await using engine = await openCitationEngine();
+        await using text = openText(harness, engine, GERMAN_PAGE_STYLE);
+        await harness.index.bridge.runPromise(
+          harness.index.getDocumentCitationSet(harness.draft),
+        );
+
+        const rendered = await readText(text, harness.draft);
+        expect(firstText(rendered.formatted.get(source))).toBe("S. 42");
+      }),
+  );
+
+  it.effect(
     "preserves the Annotation Citation locator for a following ibid",
     () =>
       Effect.promise(async () => {
@@ -403,7 +439,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
         expect(
           firstText(
             includedText.formatted.get(
-              citationKey({ source: "[@roe2025, {p. 4}]", works: [KEY_B] }),
+              citationKey({ source: "[@roe2025, 4]", works: [KEY_B] }),
             ),
           ),
         ).toBe("[2]");
@@ -436,7 +472,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
         expect(firstText(excludedText.formatted.get("@doe2024"))).toBe("[1]");
         expect(
           excludedText.formatted.has(
-            citationKey({ source: "[@roe2025, {p. 4}]", works: [KEY_B] }),
+            citationKey({ source: "[@roe2025, 4]", works: [KEY_B] }),
           ),
         ).toBe(false);
         expect(

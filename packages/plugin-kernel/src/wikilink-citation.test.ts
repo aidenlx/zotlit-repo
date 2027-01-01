@@ -48,7 +48,7 @@ describe("wikilinkCitation", () => {
 
   it("shows a Citation Fragment as its Pandoc citation text", () => {
     expect(citationSource(`${WANG_LINK}#cite:locator=7`, context())).toBe(
-      "[@wang2020, {p. 7}]",
+      "[@wang2020, 7]",
     );
   });
 
@@ -181,7 +181,7 @@ describe("citationOfRun", () => {
       member(WANG_LINK),
     ]);
 
-    expect(citation.source).toBe("[@wang2020, {p. 7}; @wang2020]");
+    expect(citation.source).toBe("[@wang2020, 7; @wang2020]");
   });
 
   it("keeps Author-in-text mode and later items in one Citation", () => {
@@ -190,6 +190,6 @@ describe("citationOfRun", () => {
       member(WANG_LINK),
     ]);
 
-    expect(citation.source).toBe("@wang2020 [{p. 7}; @wang2020]");
+    expect(citation.source).toBe("@wang2020 [7; @wang2020]");
   });
 });

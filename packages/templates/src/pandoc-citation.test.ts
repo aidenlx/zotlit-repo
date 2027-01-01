@@ -46,12 +46,34 @@ describe("formatPandocCitation", () => {
     ).toBe("[@doe2024; -@wang2025]");
   });
 
-  it.each(["3", "章三"])("uses explicit Locator syntax for %s", (value) => {
+  it.each(["12-14", "12, 15"])("leaves page %s bare for the style", (value) => {
     expect(
       formatPandocCitation([
         item("doe2024", { locator: { label: "p.", value } }),
       ]),
-    ).toBe(`[@doe2024, {p. ${value}}]`);
+    ).toBe(`[@doe2024, ${value}]`);
+  });
+
+  it.each(["iv", "§5"])(
+    "keeps the label of page %s, which Pandoc does not read as a page",
+    (value) => {
+      expect(
+        formatPandocCitation([
+          item("doe2024", { locator: { label: "p.", value } }),
+        ]),
+      ).toBe(`[@doe2024, {p. ${value}}]`);
+    },
+  );
+
+  it("keeps a numeric suffix out of the page list", () => {
+    expect(
+      formatPandocCitation([
+        item("doe2024", {
+          locator: { label: "p.", value: "47" },
+          suffix: ", 2nd par.",
+        }),
+      ]),
+    ).toBe("[@doe2024, {p. 47}, 2nd par.]");
   });
 
   it("uses the braced key form when the simple form would lose punctuation", () => {
@@ -110,7 +132,7 @@ describe("formatPandocCitation", () => {
         ],
         "prefer-author-in-text",
       ),
-    ).toBe("@doe2024 [{p. 3}, note 4]");
+    ).toBe("@doe2024 [3, note 4]");
   });
 
   it("groups later Citation Items with the Author-in-text Citation", () => {

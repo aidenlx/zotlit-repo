@@ -247,7 +247,7 @@ describe("WikilinkReading rendering", () => {
         const h = yield* harness({
           "citation.wikilink-citations": true,
           formatted: {
-            [held("[@wang2020, {p. 7}]")]: "(Wang et al. 2020, p. 7)",
+            [held("[@wang2020, 7]")]: "(Wang et al. 2020, p. 7)",
           },
         });
 
@@ -265,7 +265,7 @@ describe("WikilinkReading hover", () => {
     harness({
       "citation.wikilink-citations": true,
       formatted: {
-        [held("[@wang2020, {p. 7}]")]: "(Wang et al. 2020, p. 7)",
+        [held("[@wang2020, 7]")]: "(Wang et al. 2020, p. 7)",
       },
       ...overrides,
     });
@@ -311,8 +311,8 @@ describe("WikilinkReading rerender", () => {
 
 describe("WikilinkReading refresh", () => {
   const CITE = `${WANG}#cite:locator=7`;
-  const before = { [held("[@wang2020, {p. 7}]")]: "(Wang et al. 2020, p. 7)" };
-  const after = { [held("[@wang2020, {p. 7}]")]: "(Wang 2020, 7)" };
+  const before = { [held("[@wang2020, 7]")]: "(Wang et al. 2020, p. 7)" };
+  const after = { [held("[@wang2020, 7]")]: "(Wang 2020, 7)" };
 
   it.effect(
     "refreshes a rendered Citation in place when its document's text changes",
@@ -404,7 +404,7 @@ describe("WikilinkReading refresh", () => {
     "keeps a rendered Citation Run in its one anchor and updates its text",
     () =>
       Effect.gen(function* () {
-        const source = held("[@wang2020, {p. 7}; @wang2020, {p. 9}]", [
+        const source = held("[@wang2020, 7; @wang2020, 9]", [
           WANG_KEY,
           WANG_KEY,
         ]);
@@ -434,7 +434,7 @@ describe("WikilinkReading refresh", () => {
     "restores every native link and separator when fresh text for a Citation Run is missing",
     () =>
       Effect.gen(function* () {
-        const source = held("[@wang2020, {p. 7}; @wang2020, {p. 9}]", [
+        const source = held("[@wang2020, 7; @wang2020, 9]", [
           WANG_KEY,
           WANG_KEY,
         ]);

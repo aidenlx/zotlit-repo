@@ -120,7 +120,7 @@ describe("renderAnnotationCitation", () => {
         const renderResult = yield* render("ANNT2345");
         expect(renderResult).toEqual({
           kind: "citation",
-          text: stringContaining("[@Hensher2011, {p. 62}]"),
+          text: stringContaining("[@Hensher2011, 62]"),
         });
       }),
   );
