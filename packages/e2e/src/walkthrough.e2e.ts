@@ -790,6 +790,15 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         app.workspace.setActiveLeaf(leaf, { focus: true });
         const view = leaf.view as MarkdownView;
         cleanup.defer(() => view.hoverPopover?.hide());
+        const { debugger: pointer } = (
+          require("@electron/remote") as WalkthroughRemote
+        ).getCurrentWebContents();
+        const moveTo = (x: number, y: number) =>
+          pointer.sendCommand("Input.dispatchMouseEvent", {
+            type: "mouseMoved",
+            x,
+            y,
+          });
         let opened = false;
         let hovered: HTMLElement | null = null;
         let hovers = 0;
@@ -801,7 +810,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           ].map((block) => block.dataset.citationPopoverBlock ?? "");
         const first = await until(
           "the Citation Popover entries of the hovered citation",
-          () => {
+          async () => {
             const popover = view.hoverPopover?.hoverEl.isConnected
               ? view.hoverPopover
               : null;
@@ -823,14 +832,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
               hovered = citation;
               hovers++;
               const box = [...citation.getClientRects()].at(-1)!;
-              citation.dispatchEvent(
-                new MouseEvent("mouseover", {
-                  clientX: box.x + box.width / 2,
-                  clientY: box.y + box.height / 2,
-                  bubbles: true,
-                  view: citation.ownerDocument.defaultView,
-                }),
-              );
+              await moveTo(box.x + box.width / 2, box.y + box.height / 2);
               return null;
             }
             opened = true;
@@ -846,15 +848,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
             { cause: error },
           );
         });
-        const { debugger: pointer } = (
-          require("@electron/remote") as WalkthroughRemote
-        ).getCurrentWebContents();
-        const moveTo = (x: number, y: number) =>
-          pointer.sendCommand("Input.dispatchMouseEvent", {
-            type: "mouseMoved",
-            x,
-            y,
-          });
         const citations =
           view.previewMode.containerEl.querySelectorAll<HTMLElement>(
             ".zt-citation",
