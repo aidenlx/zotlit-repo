@@ -75,9 +75,7 @@ export const selectCheckBaseline = Effect.fnUntraced(function* (input: {
   const stamp = yield* Effect.result(
     attempt(() =>
       parseProfileStamp(
-        previewBaseline(source, "", null).frontmatter[
-          FIELD_LITERATURE_NOTE_PROFILE
-        ],
+        previewBaseline(source).frontmatter[FIELD_LITERATURE_NOTE_PROFILE],
       ),
     ),
   );

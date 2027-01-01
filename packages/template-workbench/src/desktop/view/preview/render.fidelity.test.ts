@@ -7,6 +7,7 @@ import {
   FIRST_QUOTE,
   listChangingSource,
   LITERATURE_FOLDER,
+  PARTS_THAT_AN_UPDATE_SKIPS,
   realCreate,
   realUpdate,
   reversingSource,
@@ -23,8 +24,6 @@ import {
   SAVED_NOTE,
 } from "#__fixtures__/view/preview/render.ts";
 import { propertyText } from "#obsidian/workbench-ui/property-list.tsx";
-
-const BREAK = '<% throw new Error("This part cannot render") %>';
 
 const EXPECTED_BLOCK = `title: Better figures
 tags:
@@ -226,29 +225,7 @@ describe("Note Preview fidelity against the real create and update paths", () =>
     },
   );
 
-  it.each([
-    {
-      part: "the managed section",
-      note: "has no managed region",
-      existing: STAMPED_NOTE.replace(
-        /%%zt-managed%%[\s\S]*%%\/zt-managed%%\n/,
-        "",
-      ),
-      source: reversingSource().replace(
-        "{% managed %}",
-        `{% managed %}${BREAK}`,
-      ),
-    },
-    {
-      part: "the text before the managed section",
-      note: "has a managed region",
-      existing: STAMPED_NOTE,
-      source: reversingSource().replace(
-        "{% managed %}",
-        `${BREAK}{% managed %}`,
-      ),
-    },
-  ])(
+  it.each(PARTS_THAT_AN_UPDATE_SKIPS)(
     "shows the note that an update writes when $part cannot render and the note $note",
     async ({ existing, source }) => {
       await using fixture = await createRenderFixture({

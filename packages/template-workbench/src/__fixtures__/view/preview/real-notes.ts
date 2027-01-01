@@ -171,6 +171,32 @@ export const SOURCE_WITHOUT_FRONTMATTER_KEY = reversingSource().replace(
   "",
 );
 
+const BREAK = '<% throw new Error("This part cannot render") %>';
+
+export const PARTS_THAT_AN_UPDATE_SKIPS = [
+  {
+    part: "the managed section",
+    note: "has no managed region",
+    existing: STAMPED_NOTE.replace(
+      /%%zt-managed%%[\s\S]*%%\/zt-managed%%\n/,
+      "",
+    ),
+    source: reversingSource().replace(
+      "{% managed %}",
+      `{% managed %}${BREAK}`,
+    ),
+  },
+  {
+    part: "the text before the managed section",
+    note: "has a managed region",
+    existing: STAMPED_NOTE,
+    source: reversingSource().replace(
+      "{% managed %}",
+      `${BREAK}{% managed %}`,
+    ),
+  },
+];
+
 export const FIRST_QUOTE = "> beta alpha on Use readable figures.\n";
 export const SECOND_QUOTE = "> beta on Label the axes.\n";
 

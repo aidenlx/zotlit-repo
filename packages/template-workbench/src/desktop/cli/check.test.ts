@@ -52,6 +52,7 @@ import {
   DATE_ADDED_SETTINGS_FIELDS,
   FIRST_QUOTE,
   listChangingSource,
+  PARTS_THAT_AN_UPDATE_SKIPS,
   realCreate,
   realUpdate,
   reversingSource,
@@ -1497,6 +1498,44 @@ My conclusion.
       }),
   );
 
+  it.effect.each(PARTS_THAT_AN_UPDATE_SKIPS)(
+    "passes the note that an update writes when $part cannot render and the note $note",
+    ({ existing: stamped, source }) =>
+      Effect.gen(function* () {
+        templateData.mockImplementation(readTemplateData);
+        noteContext.mockImplementation(readNoteContext);
+        const real = yield* Effect.acquireDisposable(
+          Effect.promise(() => twoAnnotations()),
+        );
+        const f = yield* scopedFixture(source, {}, real.client);
+        yield* f.template.setJavascriptTemplatesEnabled(true);
+        const result = yield* f.check({
+          mode: "update",
+          key: "MAIN2345",
+          existing: stamped,
+          output: "all",
+        });
+        const content = yield* Effect.promise(() =>
+          realUpdate(real, source, stamped),
+        );
+        const note = splitNote(content);
+
+        expect(result.ok, JSON.stringify(result)).toBe(true);
+        expect(result.outputs.body).toBe(note.body);
+        expect(result.outputs.managed !== null).toBe(
+          stamped.includes("%%zt-managed%%"),
+        );
+        expect(result.checks).toMatchObject({
+          body: {
+            behavior: stamped.includes("%%zt-managed%%")
+              ? "managed-region"
+              : "static-body",
+          },
+        });
+        expect(result.outputs.fold).toEqual(parse(note.block));
+      }),
+  );
+
   it.effect.each(["update", "create"])(
     "shows the date that the real %s writes for a frontmatter field of the settings",
     (mode) =>
@@ -1702,6 +1741,47 @@ Annotation`;
             },
           ]),
         );
+      }),
+  );
+
+  it.effect.each([
+    {
+      part: "the managed section",
+      note: "has a managed region",
+      draft: '{% managed %}{% render "absent" with zt as zt %}',
+      supplied: existing,
+      managed: "failed",
+    },
+    {
+      part: "the text before the managed section",
+      note: "does not exist",
+      draft: '{% render "absent" with zt as zt %}{% managed %}',
+      supplied: null,
+      managed: "passed",
+    },
+  ])(
+    "fails the body of an update when $part cannot render and the note $note",
+    ({ draft, supplied, managed }) =>
+      Effect.gen(function* () {
+        const f = yield* scopedFixture(SOURCE.replace("{% managed %}", draft));
+        const result = yield* f.check({
+          mode: "update",
+          key: "ABCD2345",
+          profile: "Books",
+          output: "all",
+          ...(supplied === null ? {} : { existing: supplied }),
+        });
+        expect(result, JSON.stringify(result)).toMatchObject({
+          ok: false,
+          checks: {
+            body: {
+              status: "failed",
+              diagnostics: [{ code: "missing-partial" }],
+            },
+            managed: { status: managed },
+          },
+        });
+        expect(result.outputs).not.toHaveProperty("body");
       }),
   );
 

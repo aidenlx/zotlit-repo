@@ -14,7 +14,7 @@ import { stringifyFrontmatterInOrder } from "@zotlit/templates/frontmatter";
 import { FRONTMATTER_ABSENT } from "@zotlit/templates/frontmatter-merge";
 import type { EvaluatedFrontmatterField } from "@zotlit/templates/frontmatter-merge";
 
-import { previewBaseline } from "./preview-baseline.ts";
+import { previewBaseline, previewUpdatedBody } from "./preview-baseline.ts";
 
 import {
   engineEvidence,
@@ -93,7 +93,7 @@ export function checkComposedProfile(
     }[];
   },
 ): Record<ProfileOutput, ProfileCheck> {
-  const { document, profile, source } = input;
+  const { document, profile, source, existing } = input;
   const note = input.buildNote();
   const caller = {
     source,
@@ -128,7 +128,7 @@ export function checkComposedProfile(
   run("filename", () =>
     replaceSuffixMarkers(document.renderFilename(input.filename), () => ""),
   );
-  const updating = input.existing !== undefined;
+  const updating = existing !== undefined;
   const annotations: {
     key: string;
     check: ProfileCheck;
@@ -263,7 +263,7 @@ export function checkComposedProfile(
     } else {
       run("fold", () => {
         const frontmatter: Record<string, unknown> = updating
-          ? previewBaseline(input.existing!, "", null).frontmatter
+          ? previewBaseline(existing).frontmatter
           : {};
         applyComposedFrontmatter({ template: templates }, frontmatter, {
           context: note,
@@ -293,19 +293,27 @@ export function checkComposedProfile(
         checks.fold.output = parseYaml(checks.frontmatter.output as string);
     }
   }
-  if (updating) run("body", () => document.renderForCreate(input.buildNote()));
-  run("managed", () =>
-    document.renderForUpdate(updating ? note : input.buildNote()),
-  );
-  if (
-    updating &&
-    checks.body.status === "passed" &&
-    checks.managed.status === "passed"
-  ) {
-    const created = checks.body.output as string;
-    const managed = checks.managed.output as string | null;
-    run("body", () => previewBaseline(input.existing!, created, managed).body);
-    checks.body.behavior = managed === null ? "static-body" : "managed-region";
+  if (!updating) {
+    run("managed", () => document.renderForUpdate(input.buildNote()));
+    return checks;
   }
+  run("body", () =>
+    previewUpdatedBody(
+      previewBaseline(existing).body ??
+        document.renderForCreate(input.buildNote()),
+      document,
+      note,
+    ),
+  );
+  if (checks.body.status === "failed") {
+    run("managed", () => document.renderForUpdate(input.buildNote()));
+    return checks;
+  }
+  const { body, managed } = checks.body.output as ReturnType<
+    typeof previewUpdatedBody
+  >;
+  checks.body.output = body;
+  checks.body.behavior = managed === null ? "static-body" : "managed-region";
+  run("managed", () => managed);
   return checks;
 }
