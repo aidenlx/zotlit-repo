@@ -7,7 +7,7 @@ import type { TabStopsReport } from "./__fixtures__/tab-stops.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
-it("goes with Tab from the page to its links in view, then to the reader's controls, and back, while the page stays", async () => {
+it("goes with Tab from the page to its links in view, then to the reader's controls, and back to a page with a focus ring, while the page stays", async () => {
   const report = (await runInElectron({
     entry: resolve(import.meta.dirname, "__fixtures__/tab-stops.browser.ts"),
     name: "pdfReaderTabStopsTrial",
@@ -30,6 +30,7 @@ it("goes with Tab from the page to its links in view, then to the reader's contr
     { at: "page 20: https://example.com/in-view", ...stay },
     { at: "scroller", ...stay },
   ]);
+  expect(report.ring).toEqual({ opened: "none", tabbed: "2px solid" });
   expect(report.secondPage).toEqual([
     { at: "page 2: https://example.com/second", pageIndex: 1, moved: 0 },
     { at: "display", pageIndex: 1, moved: 0 },

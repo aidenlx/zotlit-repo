@@ -1162,7 +1162,8 @@ class Reader<H> {
         };
       },
       focus: () => {
-        if (!this.#disposed) this.#chrome.scroller.focus();
+        // The scroller is the stop of Tab, and it has a ring. Chromium draws that ring for a focus from a script too.
+        if (!this.#disposed) this.#chrome.viewer.focus({ preventScroll: true });
       },
       windowMigrated: () => this.#windowMigrated(),
       on: (event, listener) => this.#emitter.on(event, listener),

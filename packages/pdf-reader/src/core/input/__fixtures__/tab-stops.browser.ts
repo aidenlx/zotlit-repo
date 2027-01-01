@@ -6,6 +6,7 @@ import {
   installStyles,
   mountFixture,
   observeFor,
+  part,
   placeOf,
   testEngine,
   until,
@@ -22,6 +23,7 @@ export interface TabStopsReport {
   readonly textLayersAtPage20: readonly number[];
   readonly forward: readonly Stop[];
   readonly back: readonly Stop[];
+  readonly ring: { readonly opened: string; readonly tabbed: string };
   readonly secondPage: readonly Stop[];
 }
 
@@ -40,8 +42,23 @@ function stopOf(reader: PdfReader): string {
   return `page ${page}: ${name}`;
 }
 
+function ringOf(reader: PdfReader): string {
+  const { outlineStyle, outlineWidth } = getComputedStyle(
+    part(reader, "page-ring"),
+  );
+  return outlineStyle === "none" ? "none" : `${outlineWidth} ${outlineStyle}`;
+}
+
+/** Obsidian takes the outline of each focused element, and its styles have no layer. */
+function addObsidianFocusRule(): void {
+  const style = document.createElement("style");
+  style.textContent = ":focus { outline: none; }";
+  document.head.append(style);
+}
+
 export async function run(pressTab: PressTab): Promise<TabStopsReport> {
   installStyles();
+  addObsidianFocusRule();
   using engine = testEngine();
   using mounted = mountFixture(engine, {
     source: bytesSource(
@@ -89,9 +106,11 @@ export async function run(pressTab: PressTab): Promise<TabStopsReport> {
     reader.root.querySelectorAll<HTMLElement>(".page:has(.textLayer)"),
     ({ dataset }) => Number(dataset.pageNumber),
   );
+  const opened = ringOf(reader);
   const forward = await press(2);
   const back = await press(2, true);
+  const ring = { opened, tabbed: ringOf(reader) };
   await read(1, 1);
   const secondPage = await press(2);
-  return { textLayersAtPage20, forward, back, secondPage };
+  return { textLayersAtPage20, forward, back, ring, secondPage };
 }
