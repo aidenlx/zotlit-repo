@@ -2533,6 +2533,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.0
+      monkey-around:
+        specifier: 'catalog:'
+        version: 3.0.0
       preact:
         specifier: 'catalog:'
         version: 11.3.0

@@ -110,6 +110,12 @@ export type FindWords = (
 ) => readonly (readonly [start: number, end: number])[];
 
 export interface ReaderHost {
+  readonly history?:
+    | {
+        capture(): () => void;
+        back(): void;
+      }
+    | undefined;
   readonly platform: {
     /** A phone, and not a tablet. */
     readonly phone: boolean;

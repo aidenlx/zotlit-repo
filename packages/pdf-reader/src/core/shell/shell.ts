@@ -11,7 +11,7 @@ import { eventsOfRemoval, isSameTool } from "#/core/shell/removal.ts";
 import { shellAt } from "#/core/shell/state.ts";
 
 interface ShellOptions {
-  readonly host: Pick<ReaderHost, "platform" | "holdBack">;
+  readonly host: Pick<ReaderHost, "platform" | "holdBack" | "history">;
   readonly atoms: ReaderAtoms;
   readonly list: ListWish | undefined;
   readonly size: Size | null;
@@ -54,6 +54,7 @@ export class Shell implements Disposable {
     for (const { kind } of effects) {
       if (kind === "drop-selection") dropSelection();
       if (kind === "follow-form") this.#followForm();
+      if (kind === "history-back") this.#options.host.history?.back();
     }
     if (this.state.tool === "off") this.#give(null);
     this.#followBack();

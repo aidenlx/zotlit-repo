@@ -541,14 +541,15 @@ class Reader<H> {
       actions: {
         set: (intent) => this.#set(intent),
         command: (command) => void this.#command(command),
-        goToPage: (pageIndex) => this.#navigation.goToPlace({ pageIndex }),
+        goToPage: (pageIndex, origin, key = false) =>
+          this.#navigation.goToPlace({ pageIndex }, { origin, key }),
         stepPage: (direction) => void this.#navigation.step(direction),
         slideTo: (progress) => this.#progress.slideTo(progress),
         turnWheel: (event) => turnWheelOn(this.#chrome.scroller, event),
         bindProgressVariable: (element) => this.#progress.bindVariable(element),
         paperInView: () => this.#surroundings.paperInView(),
         focusPaper: () => this.#focusWithoutRing(),
-        goToDestination: (dest) => this.#goFromList(dest),
+        goToDestination: (dest, key) => this.#goFromList(dest, key),
         openUrl: (url) => this.#host.openExternal(url),
         runAction: (action) => {
           this.#shell.send({ type: "go-from-list" });
@@ -585,14 +586,20 @@ class Reader<H> {
     return {
       openSearch: () => void this.#openSearch(this.#chosenWords()),
       searchFor: (words) => void this.#openSearch(words),
-      chooseHit: (index) => this.#find.choose(index),
+      chooseHit: (index, key) =>
+        this.#navigation.jump({ origin: "result", key }, () =>
+          this.#find.choose(index),
+        ),
       stepHit: (by) => void this.#find.again(by === -1),
-      goToRow: ({ pageIndex, rects }) => {
+      goToRow: ({ pageIndex, rects }, key) => {
         this.#shell.send({ type: "use-result" });
-        this.#navigation.goToPlace({
-          pageIndex,
-          top: Math.max(...rects.map(([, , , top]) => top)),
-        });
+        this.#navigation.goToPlace(
+          {
+            pageIndex,
+            top: Math.max(...rects.map(([, , , top]) => top)),
+          },
+          { origin: "result", key },
+        );
       },
       excerpt: (index) => {
         const { hits } = registry.get(this.#atoms.resultsAtom)!;
@@ -781,10 +788,10 @@ class Reader<H> {
     return true;
   }
 
-  #goFromList(dest: string | readonly unknown[]): void {
+  #goFromList(dest: string | readonly unknown[], key: boolean): void {
     if (this.#disposed) return;
     this.#shell.send({ type: "go-from-list" });
-    this.#navigation.goToDestination(dest);
+    void this.#navigation.goToDestination(dest, { origin: "contents", key });
   }
 
   #focusWithoutRing(): void {

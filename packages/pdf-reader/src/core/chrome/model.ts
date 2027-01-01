@@ -50,9 +50,9 @@ export interface ThumbnailPage {
 export interface SearchActions {
   openSearch(): void;
   searchFor(words: string): void;
-  chooseHit(index: number): void;
+  chooseHit(index: number, key: boolean): void;
   stepHit(by: 1 | -1): void;
-  goToRow(target: PageRects): void;
+  goToRow(target: PageRects, key: boolean): void;
   excerpt(index: number): {
     readonly pageIndex: number;
     readonly pieces: readonly Piece[];
@@ -64,7 +64,11 @@ export interface SearchActions {
 export interface ChromeActions extends SearchActions {
   set(intent: ReaderIntent): void;
   command(command: ReaderCommand): void;
-  goToPage(pageIndex: number): void;
+  goToPage(
+    pageIndex: number,
+    origin: "thumbnail" | "page",
+    key?: boolean,
+  ): void;
   stepPage(direction: "next" | "previous"): void;
   slideTo(progress: number): void;
   turnWheel(event: WheelEvent): void;
@@ -73,7 +77,7 @@ export interface ChromeActions extends SearchActions {
   focusPaper(): void;
   /** The ratio of the first page until the size of this one is known. */
   pageRatio(pageIndex: number): number;
-  goToDestination(dest: string | readonly unknown[]): void;
+  goToDestination(dest: string | readonly unknown[], key: boolean): void;
   openUrl(url: string): void;
   runAction(action: string): void;
   placeSections(): void;

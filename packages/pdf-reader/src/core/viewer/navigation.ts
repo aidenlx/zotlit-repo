@@ -6,6 +6,7 @@ import type {
 import type { Emitter } from "#/core/extensions/events.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { Sides } from "#/core/shell/free-area.ts";
+import type { Jump } from "#/core/shell/history.ts";
 import type { Shell } from "#/core/shell/shell.ts";
 import type { ReaderAtoms } from "#/core/state/atoms.ts";
 import type { HighlightTarget, Painted } from "#/core/subpath/apply.ts";
@@ -41,6 +42,7 @@ import {
   settleIn,
 } from "#/core/internal/scheduler.ts";
 import { readPosition } from "#/core/persist/position.ts";
+import { historyStep } from "#/core/shell/history.ts";
 import { intended, turned } from "#/core/state/transitions.ts";
 import { clampZoom } from "#/core/state/zoom.ts";
 import {
@@ -102,6 +104,10 @@ interface ResolvedDestination {
 }
 
 export type ArrivesBy = "link" | "history";
+type From = Omit<Jump, "time">;
+const RESTORE: From = { origin: "history", key: false };
+const causeOf = (from: From): PageChangeCause =>
+  from.origin === "history" ? "restore" : "navigate";
 
 interface NavigationOptions {
   readonly kind: SurfaceKind;
@@ -128,10 +134,13 @@ export class Navigation {
   #navigating = 0;
   #highlight: Highlight | null = null;
   #landing: Landing | null = null;
+  #previous: Jump | null = null;
 
   constructor(options: NavigationOptions) {
     this.#options = options;
     this.#place = new ReadingPlace(options);
+    options.viewer.linkService.goToDestination = (dest) =>
+      this.goToDestination(dest, { origin: "link", key: false });
     options.viewer.on<{ readonly pageNumber: number }>(
       "pagechanging",
       (event) => this.#pageChanged(event.pageNumber - 1),
@@ -159,7 +168,10 @@ export class Navigation {
     this.#navigating++;
     return settleIn<NavigateOutcome>(
       held.scope,
-      this.#apply(held, target, { cause: "navigate", by }),
+      this.#apply(held, target, {
+        cause: by === "history" ? "restore" : "navigate",
+        by,
+      }),
       { interrupted: "no-document" },
     ).finally(() => {
       this.#navigating--;
@@ -283,26 +295,58 @@ export class Navigation {
     });
   }
 
-  goToDestination(dest: string | readonly unknown[]): void {
+  jump(from: From, move: () => void): void {
+    const { host, scroller, shell } = this.#options;
+    if (!host.history || from.origin === "history") {
+      this.#previous = null;
+      move();
+      return;
+    }
+    const record = host.history.capture();
+    const { scrollTop, scrollLeft } = scroller;
+    const scale = this.scale();
+    move();
+    const distance =
+      scale === this.scale()
+        ? Math.hypot(
+            scrollTop - scroller.scrollTop,
+            scrollLeft - scroller.scrollLeft,
+          )
+        : Infinity;
+    const jump = { ...from, time: performance.now() };
+    const step = historyStep(this.#previous, jump, distance);
+    if (step === "none") return;
+    this.#previous = jump;
+    if (step === "record") record();
+    if (from.origin === "link") shell.send({ type: "follow-link" });
+  }
+
+  async goToDestination(
+    dest: string | readonly unknown[],
+    from: From,
+  ): Promise<void> {
     const held = this.#held;
     if (!held) return;
     // The goToDestination of pdf.js focuses the text layer once it is drawn, and that focus scrolls away from a place low on the page.
-    void settleIn<NavigateOutcome>(
+    await settleIn<NavigateOutcome>(
       held.scope,
-      this.#run(held, this.#applyDestination(held, dest, "navigate")),
+      this.#run(held, this.#applyDestination(held, dest, from)),
       { interrupted: "no-document" },
     );
   }
 
-  goToPlace(place: {
-    readonly pageIndex: number;
-    readonly top?: number;
-  }): void {
+  goToPlace(
+    place: {
+      readonly pageIndex: number;
+      readonly top?: number;
+    },
+    from: From,
+  ): void {
     const held = this.#held;
     if (!held) return;
     void settleIn<NavigateOutcome>(
       held.scope,
-      this.#run(held, this.#applyTarget(held, place, "navigate")),
+      this.#run(held, this.#applyTarget(held, place, from)),
       { interrupted: "no-document" },
     );
   }
@@ -516,7 +560,10 @@ export class Navigation {
   #runQueued(held: Held, queued: Queued): Effect.Effect<void> {
     return this.#apply(held, queued.target, {
       cause: "restore",
-      by: "link",
+      by:
+        typeof queued.target === "object" && "place" in queued.target
+          ? "history"
+          : "link",
     }).pipe(
       Effect.onExit((exit) =>
         Effect.sync(() =>
@@ -540,7 +587,7 @@ export class Navigation {
       if (queued) {
         yield* this.#runQueued(held, queued);
       } else if (mount) {
-        yield* this.#run(held, this.#applySubpath(held, mount, "restore"));
+        yield* this.#run(held, this.#applySubpath(held, mount, RESTORE));
       } else if (stored) {
         // A file that changed under the tab can end before the kept page: show its last page.
         if (!lifetime.inRange(stored.pageIndex))
@@ -566,17 +613,19 @@ export class Navigation {
     { cause, by }: { readonly cause: PageChangeCause; readonly by: ArrivesBy },
   ): Effect.Effect<NavigateOutcome> {
     const { emitter, arrives } = this.#options;
+    const from: From =
+      cause === "restore" ? RESTORE : { origin: "extension", key: false };
     const moved = Effect.sync(() => arrives(by));
     if (typeof target !== "string") {
       return this.#run(
         held,
-        moved.pipe(Effect.andThen(this.#applyTarget(held, target, cause))),
+        moved.pipe(Effect.andThen(this.#applyTarget(held, target, from))),
       );
     }
     const subpath = parseSubpath(target);
     return this.#run(
       held,
-      moved.pipe(Effect.andThen(this.#applySubpath(held, subpath, cause))),
+      moved.pipe(Effect.andThen(this.#applySubpath(held, subpath, from))),
     ).pipe(
       Effect.tap((outcome) =>
         Effect.sync(() => {
@@ -589,24 +638,43 @@ export class Navigation {
   #applyTarget(
     held: Held,
     target: Exclude<NavigationTarget, string>,
-    cause: PageChangeCause,
+    from: From,
   ): Effect.Effect<NavigateOutcome> {
     return Effect.suspend((): Effect.Effect<NavigateOutcome> => {
       const { lifetime } = this.#options;
       if ("dest" in target) {
-        return this.#applyDestination(held, target.dest, cause);
+        return this.#applyDestination(held, target.dest, from);
+      }
+      if ("place" in target) {
+        this.#previous = null;
+        this.leavePassage();
+        const { place } = target;
+        this.#options.atoms.update((state) =>
+          intended(state, { zoom: place.zoom }),
+        );
+        this.#place.scroll("restore", () => this.#applyZoom(place.zoom));
+        if (lifetime.inRange(place.pageIndex)) this.#place.restore(place);
+        else
+          this.#place.jump(
+            "restore",
+            held.headless.proxy.numPages - 1,
+            PAGE_TOP,
+          );
+        return Effect.succeed("shown");
       }
       if (!lifetime.inRange(target.pageIndex)) {
         return Effect.succeed("out-of-range");
       }
       this.#abandonPassageSearch();
-      this.#place.jump(cause, target.pageIndex, [
-        null,
-        { name: "XYZ" },
-        null,
-        target.top ?? null,
-        null,
-      ]);
+      this.jump(target.continuation ? RESTORE : from, () =>
+        this.#place.jump(causeOf(from), target.pageIndex, [
+          null,
+          { name: "XYZ" },
+          target.left ?? null,
+          target.top ?? null,
+          null,
+        ]),
+      );
       return Effect.succeed("shown");
     });
   }
@@ -614,23 +682,26 @@ export class Navigation {
   #applySubpath(
     held: Held,
     subpath: Subpath,
-    cause: PageChangeCause,
+    from: From,
   ): Effect.Effect<NavigateOutcome> {
     return Effect.gen({ self: this }, function* () {
       const { viewer, lifetime } = this.#options;
+      const cause = causeOf(from);
       const destination = pageDestination(subpath);
       const target = highlightOf(subpath);
       let outcome: NavigateOutcome = "shown";
       if (subpath.passage) {
         this.leavePassage();
-        this.#findPassage(held, subpath.passage, cause);
+        const passage = subpath.passage;
+        this.jump(from, () => this.#findPassage(held, passage, cause));
       } else if (destination && subpath.page !== null) {
         if (!lifetime.inRange(subpath.page - 1)) return "out-of-range";
         this.leavePassage();
-        this.#place.jump(cause, subpath.page - 1, destination);
+        const pageIndex = subpath.page - 1;
+        this.jump(from, () => this.#place.jump(cause, pageIndex, destination));
         if (target) this.#setHighlight(held, target, cause);
       } else if (subpath.dest !== null) {
-        outcome = yield* this.#applyDestination(held, subpath.dest, cause);
+        outcome = yield* this.#applyDestination(held, subpath.dest, from);
       } else {
         const hash = viewerHash(subpath);
         if (hash) {
@@ -644,7 +715,7 @@ export class Navigation {
   #applyDestination(
     held: Held,
     dest: string | readonly unknown[],
-    cause: PageChangeCause,
+    from: From,
   ): Effect.Effect<NavigateOutcome> {
     const { lifetime } = this.#options;
     return Effect.gen({ self: this }, function* () {
@@ -653,7 +724,9 @@ export class Navigation {
         return "unknown-destination";
       }
       this.#abandonPassageSearch();
-      this.#place.jump(cause, resolved.pageIndex, resolved.explicit);
+      this.jump(from, () =>
+        this.#place.jump(causeOf(from), resolved.pageIndex, resolved.explicit),
+      );
       return "shown";
     });
   }

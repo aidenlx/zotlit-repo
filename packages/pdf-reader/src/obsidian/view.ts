@@ -46,9 +46,8 @@ export function goToState(
   reader: PdfReader,
   { subpath, place }: Pick<ReturnType<typeof ephemeral>, "subpath" | "place">,
 ): void {
-  if (subpath === null) return;
-  const isHistoryStep = place !== null;
-  void reader.navigate(subpath, isHistoryStep ? "history" : "link");
+  if (place) void reader.navigate({ place }, "history");
+  else if (subpath !== null) void reader.navigate(subpath, "link");
 }
 
 export function returnState(

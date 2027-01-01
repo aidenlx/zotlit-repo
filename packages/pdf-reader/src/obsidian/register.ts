@@ -32,6 +32,7 @@ import { englishT } from "#/core/english.ts";
 import { pdfjsBuild } from "#/generated/pdfjs-build.ts";
 import { makeReaderApi } from "#/obsidian/api.ts";
 import { PdfEmbed } from "#/obsidian/embed.ts";
+import { registerHistory } from "#/obsidian/history.ts";
 import { makeLayer } from "#/obsidian/layer.ts";
 import { parseSavedSource } from "#/obsidian/source-state.ts";
 import { PdfSourceView, sourceViewCreator } from "#/obsidian/source-view.ts";
@@ -162,6 +163,7 @@ export function registerPdfReader(
     if (active) await app.workspace.revealLeaf(leaf);
   };
 
+  registerHistory(plugin, new Set([viewType, sourceViewType]));
   plugin.registerView(viewType, viewCreator(layer));
   plugin.registerView(sourceViewType, sourceViewCreator(layer, sourceViewType));
   plugin.register(() => owned.dispose());

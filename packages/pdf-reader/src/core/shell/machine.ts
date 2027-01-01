@@ -95,6 +95,7 @@ type OutsideEvent =
   | { readonly type: "resize"; readonly size: Size | null };
 
 export type ShellEffect =
+  | { readonly kind: "history-back" }
   | { readonly kind: "save-words" }
   | { readonly kind: "drop-selection" }
   | { readonly kind: "host-bars"; readonly hidden: boolean }
@@ -560,6 +561,7 @@ export function step(state: ShellState, event: ShellEvent): ShellStep {
   const next = after(state, event);
   if (Equal.equals(state, next)) return { state, effects: [] };
   const effects: ShellEffect[] = [];
+  if (event.type === "go-back") effects.push({ kind: "history-back" });
   if (state.unsaved && !next.unsaved) effects.push({ kind: "save-words" });
   if (state.sel && !next.sel) effects.push({ kind: "drop-selection" });
   if (hidesHostBars(state) !== hidesHostBars(next))

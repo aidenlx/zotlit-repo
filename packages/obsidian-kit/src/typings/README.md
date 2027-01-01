@@ -8,7 +8,7 @@ The declarations were checked against the source of **Obsidian 1.16.2**, which `
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `globals.d.ts`       | `enhance.js:328–417`, window element and fragment factories; `app.js:62972`, `window.TurndownService`                                                                |
 | `app.d.ts`           | `app.js:37203`, physical keyboard; `app.js:72079`, hotkey lookup; `app.js:139101`, `loadManifest`; `app.js:139349`, `enablePluginAndSave`; `app.js:92192`, phone bar |
-| `workspace.d.ts`     | `app.js:91086–91394`, history; `app.js:91406`, rebuild; `app.js:158768`, canvas card; `app.js:120674, 164414`, page preview; `app.js:135010`, link handlers          |
+| `workspace.d.ts`     | `app.js` history 91086–91394, 91623–91636, layout 136880–136958, rebuild 91406, canvas 158768, preview 120674, 164414, link handlers 135010                          |
 | `vault.d.ts`         | `app.js:83046`, reconcile; `app.js:64058`, lookup; `app.js:69907`, backup; `app.js:131370`, deleted; `app.js:66942`, links                                           |
 | `metadata.d.ts`      | `app.js:67387`, property values; `app.js:67673`, property types; `app.js:77972`, date input                                                                          |
 | `embeds.d.ts`        | `app.js:127082–127116`, registry, creators and nesting                                                                                                               |

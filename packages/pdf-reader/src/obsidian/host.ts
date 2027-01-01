@@ -20,6 +20,8 @@ import {
   wikilinkAlias,
 } from "@zotlit/shared/passage-label";
 
+import { readPlace } from "#/core/persist/position.ts";
+import { withPlace } from "#/obsidian/history.ts";
 import { desktopLowerEdge, mobileLowerEdge } from "#/obsidian/lower-edge.ts";
 import { showSheet } from "#/obsidian/sheet.ts";
 import { hostStorage } from "#/obsidian/storage.ts";
@@ -111,16 +113,37 @@ export function addListButtonPlace(view: ItemView): HTMLElement | undefined {
 export function obsidianHost(
   layer: ReaderLayer,
   target: {
+    readonly view?: ItemView | null;
     readonly pdf: ShownPdf;
     readonly sourcePath: string | null;
     readonly element: HTMLElement;
   },
 ): ReaderHost {
   const { app, platform } = layer;
-  const { pdf } = target;
+  const { pdf, view } = target;
+  const leaf = view?.leaf;
   const vaultFile =
     "file" in pdf && !(pdf.file instanceof TExternalFile) ? pdf.file : null;
   const host: ReaderHost = {
+    history: leaf?.getHistoryState
+      ? {
+          capture: () => {
+            const entry = leaf.getHistoryState();
+            const page = readPlace(entry.eState.place)?.pageIndex;
+            return () => {
+              if (page === undefined) return;
+              leaf.recordHistory(
+                withPlace(
+                  entry,
+                  layer.t("pdf_reader_page", { page: page + 1 }),
+                ),
+              );
+              void app.workspace.requestSaveLayout();
+            };
+          },
+          back: () => void leaf.history.back(),
+        }
+      : undefined,
     platform: { phone: platform.isPhone, touchScreen: platform.isMobile },
     paneRect: () =>
       target.element
