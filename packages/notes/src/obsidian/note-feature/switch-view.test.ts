@@ -67,7 +67,7 @@ it.effect(
         current: "Books",
         requested: "Papers",
         moveFolder: "Papers",
-        importedCount: 3,
+        importedNotes: { kind: "offer", count: 3 },
       });
       expect(dialog.checkbox).toHaveBeenCalledTimes(2);
       dialog.click.mock.calls[0]![0]({} as MouseEvent);
@@ -88,7 +88,7 @@ it.effect(
       const decision = yield* consentFor({
         current: "Books",
         requested: "Papers",
-        importedCount: 0,
+        importedNotes: { kind: "offer", count: 3 },
       });
       expect(dialog.checkbox).toHaveBeenCalledOnce();
       (dialog.opened.mock.instances[0] as ConfirmationModal).close();
@@ -109,7 +109,7 @@ it.effect(
       const decision = yield* consentFor({
         current: "Missing",
         requested: "Default",
-        importedCount: null,
+        importedNotes: { kind: "unavailable" },
       });
       expect(dialog.checkbox).not.toHaveBeenCalled();
       dialog.click.mock.calls[0]![0]({} as MouseEvent);

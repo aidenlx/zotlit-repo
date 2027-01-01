@@ -1,4 +1,5 @@
 import type { InteractiveCreationPorts } from "#obsidian/note-feature/creation-view.ts";
+import type { ImportedNotesChoice } from "#obsidian/note-feature/switch-choice.ts";
 import type { ProfileDialogServices } from "#obsidian/profile/dialogs.ts";
 import type { ProfilePick } from "#obsidian/profile/profile-picker.ts";
 import type { Context } from "effect";
@@ -23,6 +24,7 @@ import {
 
 import { settleProfilePick } from "#obsidian/note-feature/creation-view.ts";
 import { NoteFeature } from "#obsidian/note-feature/service.ts";
+import { importedNotesChoice } from "#obsidian/note-feature/switch-choice.ts";
 import {
   noteOperationDiagnosticContent,
   renderFailureNotice,
@@ -91,7 +93,7 @@ export const switchNoteProfileInteractively = Effect.fn(
           : target.path === undefined
             ? target.folder
             : dirname(target.path),
-      importedCount: plan.importedNotes?.length ?? null,
+      importedNotes: importedNotesChoice(plan.importedNotes),
       imported: plan.imported,
     });
     if (!consent.confirmed) {
@@ -146,7 +148,7 @@ export function awaitProfileSwitchConsent(
     current: string;
     requested: string;
     moveFolder?: string;
-    importedCount: number | null;
+    importedNotes: ImportedNotesChoice;
     imported?: boolean;
   },
 ): Effect.Effect<ProfileSwitchConsent> {
@@ -158,7 +160,7 @@ export function awaitProfileSwitchConsent(
     modal.setTitle(m.modal_profile_switch_title({ label: options.requested }));
     const content = `${m.modal_profile_switch_desc(options)} ${options.imported ? m.modal_profile_switch_imported_effects() : m.modal_profile_switch_effects()}`;
     modal.setContent(
-      !options.imported && options.importedCount === null
+      options.importedNotes.kind === "unavailable"
         ? `${content}\n\n${m.modal_profile_switch_imported_unavailable()}`
         : content,
     );
@@ -173,9 +175,11 @@ export function awaitProfileSwitchConsent(
         },
       );
     }
-    if (!options.imported && options.importedCount !== null)
+    if (options.importedNotes.kind === "offer")
       modal.addCheckbox(
-        m.modal_profile_switch_imported_notes({ count: options.importedCount }),
+        m.modal_profile_switch_imported_notes({
+          count: options.importedNotes.count,
+        }),
         (checked) => {
           importedNotes = checked;
         },
