@@ -136,7 +136,7 @@
   isolation: isolate;
 }
 
-.zpr-root .annotationLayer .popup,
+.zpr-root .annotationLayer .popupAnnotation,
 .zpr-root .annotationLayer .popupTriggerArea::after {
   display: none;
 }
@@ -159,4 +159,11 @@
   opacity: 1;
   background-color: color-mix(in oklch, var(--zpr-accent) 10%, transparent);
   box-shadow: none;
+}
+
+.zpr-root [data-zpr-part="annotation-ring"] {
+  position: absolute;
+  transform-origin: 0 0;
+  outline: 2px solid var(--zpr-accent);
+  pointer-events: none;
 }

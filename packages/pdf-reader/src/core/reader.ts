@@ -37,6 +37,7 @@ import {
   quadBoxes,
   showIcons,
 } from "#/core/annotations/annotations.ts";
+import { bindFocusRing } from "#/core/annotations/focus-ring.ts";
 import { DocumentLifetime } from "#/core/document/lifetime.ts";
 import { renderPage } from "#/core/engine/render.ts";
 import { Contributions } from "#/core/extensions/contributions.ts";
@@ -418,6 +419,7 @@ class Reader<H> {
       zoom: (change) => this.#navigation.zoomBy(change),
       pan: (dx, dy) => this.#navigation.pan(dx, dy),
     });
+    bindFocusRing({ scroller, signal });
     scroller.addEventListener(
       "contextmenu",
       (event) => this.#contextMenu(event),
