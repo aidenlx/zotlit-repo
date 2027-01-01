@@ -83,6 +83,18 @@ The Child Note "Reading notes on the personal alpha" of Alpha of the personal li
 | Take back the approval. Make a symbolic link to `linked-files/`, set `path` to `snapshot.png` through this link, and add the folder by the link. | **Approved folders** shows the real path of `linked-files/`, and the note shows its three images. |
 | Take back the approval. Make a new folder with a symbolic link to `linked-files/` in it, set `path` to `snapshot.png` through this link, and add the new folder. | No note. The reason is the one for a folder that is not approved, and names `snapshot.png` with the link. After you add the folder by the link too, the note shows its three images. |
 
+## Preview a new image
+
+Use **Copy into the vault**. Begin each case at the start state. Open the note of the paper and run **ZotLit: Open template workbench**. Select **Show preview**, then **More options → Preview as updated note**. From the repository root, run `node packages/scripts/scripts/obsidian-cli.ts vault=<vault name> zotlit:template-check mode=update key=RUGIER24 output=all`. Neither preview should create a folder or write an image.
+
+| Change before the previews | Expected result |
+| --- | --- |
+| Set **Attachment folder** to `attachments/rougier-2014.pdf/images`. | Workbench names pages 1 and 2 and says ZotLit cannot save the images. The CLI reports `zotero-files-refused` and `failed` for the body. Update the note and check that the notice names the same pages and reason. |
+| Set **Attachment folder** to `locked/images`. Create `locked` in the vault and remove your write permission for that folder. | Both previews and the update give the same refusal as above. Restore write permission. |
+| Set **Attachment folder** to `new/images`, where `new` does not exist. | Both previews keep the links and say the preview did not try to draw or save the images on pages 1 and 2. The CLI returns `"ok": false` with `excerpt-images-unchecked` and `not-checked` for the body and annotations. Update the note. It shows three images. Repeat both previews. The warning is gone and the CLI returns `"ok": true`. |
+| Keep a copy of the paper's PDF, replace it with `attachments/excerpt-acceptance/corrupt.pdf` and clear the excerpt image cache. | Both previews report the same unchecked images. The update says ZotLit could not draw the images on pages 1 and 2. Restore the PDF. |
+| After a successful update, return to the start state without clearing the cache. Turn off ZotLit Reader. | For images in the cache, both previews say they did not try to draw or save the images. The update copies the cached images. Turn ZotLit Reader back on. |
+
 ## Many notes at once, drag and preview
 
 Use **Copy into the vault**, with the note of the paper on **Zotero images** and its three images in the vault. Then set `syncState = 1` for the PDF (`itemID = 47`) as above. Each refusal below says "Zotero has a newer version of these files to download. Sync Zotero, then try again:".

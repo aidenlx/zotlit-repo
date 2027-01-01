@@ -24,6 +24,7 @@
   "zotero_file_refused_not_drawn": "ZotLit could not draw these images from the PDF. Open each one in Zotero and check the marked area, then try again:",
   "zotero_file_refused_no_zotero_image": "Zotero has not saved an image of these annotations. Open the PDF in Zotero, then try again:",
   "zotero_file_refused_not_saved": "ZotLit could not save these images in the attachment folder. Check the folder and the free space, then try again:",
+  "zotero_images_unchecked": "The preview did not try to draw or save these images. ZotLit may still be unable to write the note. {images}",
   "zotero_file_subject_page": "Image on page {page}",
   "zotero_file_subject_annotation": "Image annotation {key}",
   "zotero_file_subject_in_folder": "{name} (in {folder})",

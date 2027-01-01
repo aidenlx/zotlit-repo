@@ -9,7 +9,8 @@ import { prepareManagedFrontmatter } from "@zotlit/notes/core/note-feature/front
 import { applyComposedFrontmatter } from "@zotlit/notes/obsidian/note-feature/compose.ts";
 import type { ResolvedProfile } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import type { TemplateOperations } from "@zotlit/notes/obsidian/template/service.ts";
-import type { PrintedFileRefusals } from "@zotlit/notes/obsidian/template/zotero-files.ts";
+import type { PreviewFiles } from "@zotlit/notes/obsidian/template/zotero-files.ts";
+import { previewFileDiagnostics } from "@zotlit/notes/obsidian/template/zotero-files.ts";
 import { replaceSuffixMarkers } from "@zotlit/templates";
 import { stringifyFrontmatterInOrder } from "@zotlit/templates/frontmatter";
 import { FRONTMATTER_ABSENT } from "@zotlit/templates/frontmatter-merge";
@@ -75,26 +76,31 @@ export function checkDiagnostic(error: unknown, caller: RenderCallerSource) {
   };
 }
 
-export function withRefusedFiles(
+export function withFileDiagnostics(
   check: ProfileCheck,
-  files: PrintedFileRefusals | undefined,
+  files: PreviewFiles | undefined,
   place: Pick<ProfileCheck["diagnostics"][number], "part" | "annotation"> = {
     part: "render",
   },
 ): ProfileCheck {
-  const refused = files?.refused();
-  if (!refused) return check;
+  const diagnostics = previewFileDiagnostics(files);
+  if (diagnostics.length === 0) return check;
+  const failed =
+    check.status === "failed" ||
+    diagnostics.some(({ code }) => code === "zotero-files-refused");
   return {
     ...check,
-    status: "failed",
+    status: failed ? "failed" : "not-checked",
     diagnostics: [
       ...check.diagnostics,
-      {
-        code: "zotero-files-refused",
-        message: refused.message,
-        hint: "Do what the message says for each file, then run template-check again. ZotLit does not write this text until then.",
+      ...diagnostics.map((diagnostic) => ({
+        ...diagnostic,
+        hint:
+          diagnostic.code === "zotero-files-refused"
+            ? "Do what the message says for each file, then run template-check again. ZotLit does not write this text until then."
+            : "Only a real write can confirm that ZotLit can draw and save the images.",
         ...place,
-      },
+      })),
     ],
   };
 }
@@ -108,14 +114,14 @@ export function checkComposedProfile(
     profile: ResolvedProfile;
     source: string;
     buildNote: () => NoteTemplateContext;
-    files: PrintedFileRefusals;
+    files: PreviewFiles;
     filename: object;
     existing?: string | null;
     annotations: readonly {
       key: string;
       revision?: string;
       data?: object;
-      files?: PrintedFileRefusals;
+      files?: PreviewFiles;
       error?: unknown;
     }[];
   },
@@ -196,7 +202,7 @@ export function checkComposedProfile(
       annotations.push({
         key: annotation.key,
         ...(citation === undefined ? {} : { citation }),
-        check: withRefusedFiles(
+        check: withFileDiagnostics(
           { status: "passed", output, diagnostics: [] },
           annotation.files,
           {
@@ -212,7 +218,9 @@ export function checkComposedProfile(
   checks.annotations = {
     status: annotations.some(({ check }) => check.status === "failed")
       ? "failed"
-      : "passed",
+      : annotations.some(({ check }) => check.status === "not-checked")
+        ? "not-checked"
+        : "passed",
     output: annotations,
     entries: annotations.map(({ key, check }) => ({
       key,
@@ -324,7 +332,7 @@ export function checkComposedProfile(
     }
   }
   if (!updating) {
-    checks.body = withRefusedFiles(checks.body, input.files);
+    checks.body = withFileDiagnostics(checks.body, input.files);
     run("managed", () => document.renderForUpdate(input.buildNote()));
     return checks;
   }
@@ -345,7 +353,7 @@ export function checkComposedProfile(
   >;
   checks.body.output = body;
   checks.body.behavior = managed === null ? "static-body" : "managed-region";
-  checks.body = withRefusedFiles(checks.body, input.files);
+  checks.body = withFileDiagnostics(checks.body, input.files);
   run("managed", () => managed);
   return checks;
 }

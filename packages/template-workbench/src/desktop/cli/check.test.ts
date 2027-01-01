@@ -97,6 +97,7 @@ const contextOf = (note: object) => ({
   buildContext: () => note as NoteTemplateContext,
   files: {
     refused: () => undefined,
+    plannedImages: () => [],
     withoutPrinting: <A>(read: () => A) => read(),
   },
   annotationTexts: {},
@@ -1884,6 +1885,8 @@ My conclusion.
           const real = yield* unavailable;
           real.client.sqlite.exec("update itemAnnotations set type = 3");
           excerptImages.mockImplementation(plannedExcerpts);
+          const unused = yield* checked(real, reversingSource(), "update");
+          expect(unused.ok).toBe(true);
           const result = yield* checked(
             real,
             printing("zt.imgLink()"),

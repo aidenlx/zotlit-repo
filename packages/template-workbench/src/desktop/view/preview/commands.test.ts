@@ -134,6 +134,7 @@ describe("preview render commands", () => {
         );
       expect((yield* preview("Personal space.")).diagnostics).toEqual([]);
       const updated = yield* preview("Managed {{ zt.title }}.");
+      expect(updated.creationBody).toContain("![[Images/ANNA2345.webp]]");
       expect(updated.diagnostics).toMatchObject([
         { code: "excerpt-images-unchecked", part: "render" },
       ]);

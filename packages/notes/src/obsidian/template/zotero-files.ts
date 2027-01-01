@@ -8,7 +8,10 @@ import type {
 } from "@zotlit/db";
 import { attachmentAbsPath, parseAttachmentPath } from "@zotlit/db/path";
 import type { AttachmentPathContext } from "@zotlit/db/path";
-import { refusalOf } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
+import {
+  refusalOf,
+  uncheckedImagesMessage,
+} from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import type {
   ZoteroFileRefusal,
   ZoteroFilesRefused,
@@ -24,10 +27,31 @@ export interface PrintedZoteroFiles {
   withoutPrinting<A>(read: () => A): A;
 }
 
-export type PrintedFileRefusals = Pick<
+export type PreviewFiles = Pick<
   PrintedZoteroFiles,
   "refused" | "withoutPrinting"
->;
+> &
+  Pick<PreparedExcerpts, "plannedImages">;
+
+export function previewFileDiagnostics(files: PreviewFiles | undefined) {
+  const diagnostics: {
+    code: "zotero-files-refused" | "excerpt-images-unchecked";
+    message: string;
+  }[] = [];
+  const refused = files?.refused();
+  if (refused)
+    diagnostics.push({
+      code: "zotero-files-refused",
+      message: refused.message,
+    });
+  const images = files?.plannedImages() ?? [];
+  if (images.length > 0)
+    diagnostics.push({
+      code: "excerpt-images-unchecked",
+      message: uncheckedImagesMessage(images),
+    });
+  return diagnostics;
+}
 
 export function printedZoteroFiles(
   paths: AttachmentPathContext,

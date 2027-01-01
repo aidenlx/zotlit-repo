@@ -3,7 +3,15 @@ import type { CardExcerptOptions } from "#obsidian/excerpt-image/preparation.ts"
 import type { ExcerptOutcome } from "#obsidian/excerpt-image/service.ts";
 import { it } from "@effect/vitest";
 import { Cause, Context, Effect, Exit, Fiber, Layer } from "effect";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { TAbstractFile } from "obsidian";
 import { FileSystemAdapter } from "obsidian";
@@ -556,7 +564,11 @@ const updateNote = Effect.fnUntraced(function* (options: {
     ),
   );
   if (!preview) yield* prepared.replaceOldImages;
-  return { text: updated, refusals: prepared.refusals() };
+  return {
+    text: updated,
+    refusals: prepared.refusals(),
+    planned: prepared.plannedImages(),
+  };
 });
 
 it.effect(
@@ -762,7 +774,33 @@ const refusedFor = (reason: ZoteroFileProblem["reason"]) => [
   },
 ];
 
-const TO_DOWNLOAD = "update itemAttachments set syncState = 1;";
+it.effect(
+  "identifies an unchecked picture without drawing it or creating a folder",
+  () =>
+    Effect.gen(function* () {
+      const { root, vault } = yield* vaultOnDisk;
+      vault.attachmentFolderPath = "new/images";
+      const drawn = { count: 0 };
+      const note = {
+        vault,
+        text: "",
+        drawn,
+        outcome: { kind: "unavailable" },
+      } as const;
+
+      const preview = yield* updateNote({ ...note, preview: true });
+      expect(drawn.count).toBe(0);
+      const files = yield* Effect.promise(() => readdir(root));
+      expect(files).toEqual([]);
+      expect(preview.refusals).toEqual([]);
+      expect(preview.planned).toEqual([
+        { kind: "annotation", key: "FDRFQ7C2", pageLabel: "1" },
+      ]);
+      const written = yield* updateNote(note);
+      expect(written.refusals).toEqual(refusedFor("not-drawn"));
+      expect(drawn.count).toBe(1);
+    }).pipe(Effect.scoped),
+);
 
 it.effect("refuses a new picture below a file in both preview and update", () =>
   Effect.gen(function* () {
@@ -778,6 +816,28 @@ it.effect("refuses a new picture below a file in both preview and update", () =>
     expect(preview.refusals).toEqual(written.refusals);
   }).pipe(Effect.scoped),
 );
+
+it.effect.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "refuses a folder that cannot be created below a read-only folder",
+  () =>
+    Effect.gen(function* () {
+      const { root, vault } = yield* vaultOnDisk;
+      const locked = join(root, "locked");
+      yield* Effect.acquireRelease(
+        Effect.promise(() => mkdir(locked, { mode: 0o555 })),
+        () => Effect.promise(() => chmod(locked, 0o755)),
+      );
+      vault.attachmentFolderPath = "locked/images";
+      const note = { vault, text: "" };
+
+      const preview = yield* updateNote({ ...note, preview: true });
+      const written = yield* updateNote(note);
+      expect(written.refusals).toEqual(refusedFor("not-saved"));
+      expect(preview.refusals).toEqual(written.refusals);
+    }).pipe(Effect.scoped),
+);
+
+const TO_DOWNLOAD = "update itemAttachments set syncState = 1;";
 
 it.effect.each<{
   state: string;
@@ -918,5 +978,15 @@ it.effect.each([
       );
       const written = yield* updateNote(note);
       expect(written.refusals).toEqual(preview.refusals);
+      if (cached) {
+        expect(preview.planned).toHaveLength(1);
+        expect(preview.text).toBe(written.text);
+        const reused = yield* updateNote({
+          ...note,
+          text: written.text,
+          preview: true,
+        });
+        expect(reused.planned).toEqual([]);
+      }
     }).pipe(Effect.scoped),
 );
