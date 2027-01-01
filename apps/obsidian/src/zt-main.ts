@@ -1,5 +1,6 @@
 import type { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
+import { isListed } from "@zotlit/obsidian-kit/plugin-page.ts";
 import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 import { shellEntry } from "@zotlit/plugin-shell/obsidian/entry.ts";
 
@@ -21,7 +22,7 @@ const body = Platform.isDesktopApp
 export default class ZotLitPlugin extends shellEntry(
   {
     build: { version, development: __DEV__ },
-    listed: true,
+    listed: isListed("zotlit"),
     minimum: obsidian,
     floor: ZOTLIT_FLOOR,
     piece: async () => (await import("virtual:floor-piece")).default(),

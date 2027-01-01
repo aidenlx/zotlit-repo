@@ -1,4 +1,6 @@
-import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
+import type { App } from "obsidian";
+
+import { openPluginSource } from "@zotlit/obsidian-kit/open-plugin-source.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import { dataSize } from "@zotlit/shared/storage-usage";
@@ -9,7 +11,7 @@ import { packRelease, PACKS } from "#core/managed-binary/resource-pack.ts";
 
 export interface PackButton {
   readonly label: string;
-  readonly does: "install" | "open-pack-page" | "open-plugin-page";
+  readonly does: "install" | "open-pack" | "open-zotlit";
 }
 
 export interface PackPrompt {
@@ -63,7 +65,7 @@ export function packPrompt(
         text: m.settings_resource_pack_status_plugin_outdated({ pack }),
         button: {
           label: m.settings_resource_pack_open(),
-          does: "open-plugin-page",
+          does: "open-zotlit",
         },
       };
     case "ready":
@@ -72,7 +74,7 @@ export function packPrompt(
         text: statusSentence(status),
         button: {
           label: m.settings_resource_pack_open(),
-          does: "open-pack-page",
+          does: "open-pack",
         },
       };
   }
@@ -93,18 +95,14 @@ function statusSentence(
 
 export function runPackButton(
   { does }: PackButton,
-  {
-    readerId,
-    install,
-  }: { readonly readerId: string; readonly install: () => void },
+  { app, install }: { readonly app: App; readonly install: () => void },
 ): void {
   switch (does) {
     case "install":
       return install();
-    case "open-pack-page":
-      window.open(showPluginPage(PACKS.pandoc.id));
-      return;
-    case "open-plugin-page":
-      window.open(showPluginPage(readerId));
+    case "open-pack":
+      return openPluginSource(app, PACKS.pandoc.id);
+    case "open-zotlit":
+      return openPluginSource(app, "zotlit");
   }
 }

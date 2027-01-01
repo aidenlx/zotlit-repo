@@ -45,3 +45,7 @@ export function annotationTypeToName(): never {
 export function parseAnnotationPosition(): never {
   throw new Error("No Zotero database in a browser trial");
 }
+
+export function getLanguage(): never {
+  throw new Error("No Obsidian in a browser trial");
+}

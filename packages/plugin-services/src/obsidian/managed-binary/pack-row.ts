@@ -66,7 +66,7 @@ export function packBinaryDefinition(
     desc: copy.desc,
     render: (setting) => {
       const api = tab.sync(binary);
-      const readerId = tab.sync(PluginHost).manifest.id;
+      const host = tab.sync(PluginHost);
       const desc = createFragment();
       desc.append(copy.desc);
       desc.createDiv({ text: `${copy.licence.text} ` }).createEl("a", {
@@ -89,7 +89,7 @@ export function packBinaryDefinition(
                   label: button.label,
                   run: () =>
                     runPackButton(button, {
-                      readerId,
+                      app: host.app,
                       install: () => void tab.run(api.install),
                     }),
                 },

@@ -8,6 +8,12 @@ it("answers Annotation images and diagnostics in the Electron renderer", async (
     entry: resolve(import.meta.dirname, "__fixtures__/cli-image.browser.ts"),
     name: "annotationImageTrial",
     marker: "ANNOTATION_IMAGE_RESULT",
+    alias: {
+      obsidian: resolve(
+        import.meta.dirname,
+        "../../__fixtures__/excerpt-image/renderer-host.ts",
+      ),
+    },
   });
   expect(report).toEqual([
     "rendered",

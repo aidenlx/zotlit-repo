@@ -3,7 +3,8 @@ import type { App } from "obsidian";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { obsidianListener } from "@zotlit/obsidian-kit/obsidian-event-source.ts";
-import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
+import { openPluginSource } from "@zotlit/obsidian-kit/open-plugin-source.ts";
+import type { ZotlitPluginId } from "@zotlit/obsidian-kit/plugin-page.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -11,7 +12,6 @@ import type { ReaderConnectionState } from "./service.ts";
 import { ReaderConnection } from "./service.ts";
 
 export const READER_PLUGIN_ID = "zotlit-reader";
-const ZOTLIT_PLUGIN_ID = "zotlit";
 
 export type ReaderStatus =
   | "connected"
@@ -23,9 +23,9 @@ export type ReaderStatus =
 export type ReaderStatusAction =
   | { readonly kind: "turn-on-reader"; readonly label: string }
   | {
-      readonly kind: "open-external";
+      readonly kind: "open-plugin";
       readonly label: string;
-      readonly url: string;
+      readonly plugin: ZotlitPluginId;
     };
 
 export interface ReaderStatusCopy {
@@ -68,9 +68,9 @@ export function readerStatusCopy(status: ReaderStatus): ReaderStatusCopy {
       return {
         text: m.settings_reader_status_install(),
         action: {
-          kind: "open-external",
+          kind: "open-plugin",
           label: m.settings_reader_status_install_action(),
-          url: showPluginPage(READER_PLUGIN_ID),
+          plugin: READER_PLUGIN_ID,
         },
       };
     case "turn-on":
@@ -85,18 +85,18 @@ export function readerStatusCopy(status: ReaderStatus): ReaderStatusCopy {
       return {
         text: m.settings_reader_status_update({ plugin: "ZotLit Reader" }),
         action: {
-          kind: "open-external",
+          kind: "open-plugin",
           label: m.settings_reader_status_update_action(),
-          url: showPluginPage(READER_PLUGIN_ID),
+          plugin: READER_PLUGIN_ID,
         },
       };
     case "update-zotlit":
       return {
         text: m.settings_reader_status_update({ plugin: "ZotLit" }),
         action: {
-          kind: "open-external",
+          kind: "open-plugin",
           label: m.settings_reader_status_update_action(),
-          url: showPluginPage(ZOTLIT_PLUGIN_ID),
+          plugin: "zotlit",
         },
       };
   }
@@ -109,15 +109,14 @@ export function readerStatusDetail(status: ReaderStatus): string {
     : copy.text;
 }
 
-export const turnOnReader = Effect.fn("ReaderConnection.turnOnReader")(
-  function* (app: App) {
-    const on = yield* Effect.promise(() =>
-      app.plugins.enablePluginAndSave(READER_PLUGIN_ID),
-    );
-    if (!on) yield* Effect.logWarning("Obsidian did not turn on ZotLit Reader");
-  },
-  withLogCategory("reader-connection"),
-);
+const turnOnReader = Effect.fn("ReaderConnection.turnOnReader")(function* (
+  app: App,
+) {
+  const on = yield* Effect.promise(() =>
+    app.plugins.enablePluginAndSave(READER_PLUGIN_ID),
+  );
+  if (!on) yield* Effect.logWarning("Obsidian did not turn on ZotLit Reader");
+}, withLogCategory("reader-connection"));
 
 export const runReaderAction = (
   app: App,
@@ -125,9 +124,7 @@ export const runReaderAction = (
 ): Effect.Effect<void> =>
   action.kind === "turn-on-reader"
     ? turnOnReader(app)
-    : Effect.sync(() => {
-        window.open(action.url);
-      });
+    : Effect.sync(() => openPluginSource(app, action.plugin));
 
 const readerInstalledChanges = (app: App) =>
   Stream.callback<void>((queue) => {

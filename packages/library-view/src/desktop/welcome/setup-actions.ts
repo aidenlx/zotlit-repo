@@ -1,7 +1,8 @@
 import type { App, TFolder } from "obsidian";
 import { FuzzySuggestModal } from "obsidian";
 
-import { turnOnReader } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
+import type { ReaderStatusAction } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
+import { runReaderAction } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
 import { openSettingsTab } from "@zotlit/obsidian-kit/open-settings.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
@@ -23,7 +24,7 @@ export interface SetupActions {
   openSettings: () => void;
   pickFolder: () => void;
   locateZotero: () => void;
-  turnOnReader: () => void;
+  runReaderAction: (action: ReaderStatusAction) => void;
 }
 
 export interface SetupActionsDeps {
@@ -46,8 +47,8 @@ export function createSetupActions(deps: SetupActionsDeps): SetupActions {
     locateZotero: () => {
       deps.registry.set(locateZoteroCommand, undefined);
     },
-    turnOnReader: () => {
-      deps.run(turnOnReader(deps.app));
+    runReaderAction: (action) => {
+      deps.run(runReaderAction(deps.app, action));
     },
   };
 }

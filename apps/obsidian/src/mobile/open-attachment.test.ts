@@ -233,7 +233,7 @@ it("sends each action of a notice where it names", () => {
     refusalNotice(refusal, actions).actions?.[0]?.run();
   expect({ opened, readerActions, signIns }).toEqual({
     opened: [WEB, lineOrigins("beta").pricingUrl],
-    readerActions: ["open-external", "turn-on-reader"],
+    readerActions: ["open-plugin", "turn-on-reader"],
     signIns: 1,
   });
 });
