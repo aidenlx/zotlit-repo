@@ -39,14 +39,6 @@ interface Citeproc {
   };
 }
 
-// Zotero style.js:952–967 leaves styles that already use event-title alone.
-function zoteroStyle(xml: string) {
-  if (/variable="[^"]*event-title/.test(xml)) return xml;
-  return xml.replaceAll(/variable="[^"]*"/g, (attr) =>
-    attr.replace(/event(?= |")/, "event-title"),
-  );
-}
-
 function fromHtml(html: string) {
   return decodeHTML(html.replaceAll(/<[^>]*>/g, ""));
 }
@@ -88,7 +80,7 @@ export function openZotero({ citeproc, locales }: Upstream) {
     };
     const engine = new CSL.Engine(
       system,
-      zoteroStyle(xml.trimStart()),
+      xml.trimStart(),
       resolveLocale(locale ?? defaultLocaleOf(xml) ?? "en-US"),
       true,
     );

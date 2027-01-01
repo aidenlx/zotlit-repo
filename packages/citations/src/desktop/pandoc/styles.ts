@@ -16,6 +16,7 @@ import {
   isStandaloneCslStyle,
   styleFileOf,
   withDefaultLocale,
+  withEventTitle,
 } from "#core/pandoc/csl-style.ts";
 import { parseXml } from "#core/pandoc/csl-xml.ts";
 
@@ -123,7 +124,7 @@ export class InstalledStyleCache {
         title: requested.title,
         parentId: requested.parentId,
         defaultLocale: requested.defaultLocale,
-        xml,
+        xml: withEventTitle(xml),
       };
       this.#held = {
         ...content,
