@@ -56,7 +56,6 @@ export type {
   TemplateRenderResult,
   RenderDiagnostic,
   RenderedProperty,
-  RenderedRange,
 } from "./result.ts";
 export { renderFailureDiagnosticWithCallSite } from "./call-attribution.ts";
 export { currentSliceSite } from "./locate.ts";

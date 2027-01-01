@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { matching } from "#__fixtures__/matching.ts";
 import { livePreview } from "#__fixtures__/view/preview/live-render.ts";
 import { WorkbenchDocumentController } from "#core/document/index.ts";
 import {
@@ -242,30 +241,6 @@ describe("a Profile over the Sample Items", () => {
     expect(result.diagnostics.map(({ part }) => part)).toEqual(["annotation"]);
   });
 
-  it("keeps successful note output and its marks when only the selected example fails", async () => {
-    const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
-      "{{ zt.imgLink | embed }}{{ zt.text }}",
-      "{% if zt.type == 'note' %}{% render 'missing-example' %}{% endif %}{{ zt.text }}",
-    );
-    const result = await render(source, SAMPLE_ITEMS[1]!, {
-      annotation: SAMPLE_ANNOTATIONS[2]!,
-    });
-    expect(result.annotation).toBeNull();
-    expect(result.creationBody).toContain(
-      "# Designing reproducible research interfaces",
-    );
-    expect(
-      result.annotationRanges.map(({ from, to }) =>
-        result.creationBody!.slice(from, to),
-      ),
-    ).toEqual(
-      SAMPLE_ITEMS[1]!.roots.annotations.map(({ text }) =>
-        matching(expect.stringContaining(String(text))),
-      ),
-    );
-    expect(result.diagnostics.map(({ part }) => part)).toEqual(["annotation"]);
-  });
-
   it("marks a note name YAML wrote as a block scalar, and names no other pane", async () => {
     const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
       "filename: '{{ zt.citationKey | default: zt.DOI | default: zt.title | default: zt.key }}{% suffix %}'",
@@ -282,17 +257,6 @@ describe("a Profile over the Sample Items", () => {
     const pane = new WorkbenchDocumentController(source).sliceText("filename");
     const site = currentSliceSite(failure, pane)!;
     expect(pane.slice(site.from, site.to)).toBe("{% render part %}");
-  });
-
-  it("locates no highlight when the note calls the format nowhere", async () => {
-    const silent = ANNOTATION_LIST_PROFILE_SOURCE.replace(
-      "{% render_annotation annotation %}\n",
-      "",
-    );
-
-    expect((await render(silent, SAMPLE_ITEMS[1]!)).annotationRanges).toEqual(
-      [],
-    );
   });
 });
 

@@ -7,7 +7,6 @@ import type { RenderRequest } from "#core/render/request.ts";
 import type {
   TemplateRenderResult,
   RenderedProperty,
-  RenderedRange,
 } from "#core/render/result.ts";
 import type { Extension } from "@codemirror/state";
 import { Effect, Schema } from "effect";
@@ -103,7 +102,6 @@ export interface WorkbenchMarkdownProps {
   readonly properties: readonly RenderedProperty[];
   readonly frontmatterBlock?: string | null;
   readonly showMarkdown: boolean;
-  readonly marks?: readonly RenderedRange[];
 }
 
 export interface WorkbenchFieldsPopoverProps {

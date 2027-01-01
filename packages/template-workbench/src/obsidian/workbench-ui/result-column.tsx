@@ -324,7 +324,6 @@ export function ResultBody({
                   properties={shown.fold}
                   frontmatterBlock={shown.frontmatterBlock}
                   showMarkdown={showMarkdown}
-                  marks={shown.annotationRanges}
                 />
               )}
             </Suspense>

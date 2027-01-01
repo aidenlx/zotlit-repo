@@ -646,26 +646,6 @@ const renderPreviewProfileEffect = Effect.fn(
         ),
       );
     }
-    const annotationRanges: { from: number; to: number }[] = [];
-    const annotationRoots = new Map(
-      buildContext().annotations.map((root) => [root.indexedKey, root]),
-    );
-    let cursor = 0;
-    for (const { indexedKey } of context.annotations) {
-      const root = annotationRoots.get(indexedKey);
-      if (!root) continue;
-      const rendered = yield* Effect.exit(
-        Effect.sync(() => document.renderAnnotation(root)),
-      );
-      if (Exit.isFailure(rendered)) continue;
-      const output = rendered.value;
-      if (!output) continue;
-      const from = body.indexOf(output, cursor);
-      if (from >= 0) {
-        cursor = from + output.length;
-        annotationRanges.push({ from, to: cursor });
-      }
-    }
     const declaredLanguage = frontmatter[FIELD_DOCUMENT_LANGUAGE];
     const locale =
       typeof declaredLanguage === "string" ? declaredLanguage.trim() : "";
@@ -729,7 +709,6 @@ const renderPreviewProfileEffect = Effect.fn(
       annotationCitation,
       citation: null,
       partial: null,
-      annotationRanges,
       diagnostics,
     };
   }).pipe(
