@@ -456,6 +456,7 @@ export function pdfReader(
     scrollBy: (pixels) => {
       container.scrollTop += pixels;
     },
+    paperInView: () => container.getBoundingClientRect(),
     contribute: contributions.contribute,
     focus,
     on: (event, listener) => {
@@ -973,6 +974,7 @@ export function readerSurfaces({
       const pages = pagesEl();
       if (pages) pages.scrollTop += pixels;
     },
+    paperInView: () => pagesEl()?.getBoundingClientRect() ?? new DOMRect(),
     shown: () => true,
     variants: {
       selected: {

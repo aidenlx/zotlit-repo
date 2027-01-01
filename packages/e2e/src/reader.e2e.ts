@@ -3461,7 +3461,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           band: true,
           attached: { kind: "view", subpath: null, restored: true },
         },
-        scrolled: { moved: 40, canvasInReader: true },
+        scrolled: { moved: 40, canvasInReader: true, seesPaper: true },
         placeFollowed: true,
         viewType: "zotlit-pdf",
         sameApi: true,

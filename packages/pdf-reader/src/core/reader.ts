@@ -630,7 +630,12 @@ class Reader<H> {
   #bindInput(): void {
     const { viewport, scroller, viewer } = this.#chrome;
     const { signal } = this.#viewer;
-    limitTabToAnnotationsInView({ root: this.#root, scroller, signal });
+    limitTabToAnnotationsInView({
+      root: this.#root,
+      scroller,
+      paperInView: () => this.#surroundings.paperInView(),
+      signal,
+    });
     keepFocusWhenLayerGoes({ viewer, signal });
     bindZoomInput({
       viewport,
@@ -1397,6 +1402,7 @@ class Reader<H> {
       scrollBy: (pixels) => {
         if (!this.#disposed) this.#navigation.scrollBy(pixels);
       },
+      paperInView: () => this.#surroundings.paperInView(),
       offerOutline: (outline) => {
         if (!this.#lifetime.current) return;
         this.#atoms.setOutline({ offered: outline && offeredNodes(outline) });

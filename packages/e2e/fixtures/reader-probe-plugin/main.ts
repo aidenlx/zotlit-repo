@@ -176,6 +176,7 @@ export default class ReaderProbePlugin extends Plugin {
   scrollPages(pixels: number): {
     readonly moved: number;
     readonly canvasInReader: boolean;
+    readonly seesPaper: boolean;
   } | null {
     const { reader } = this;
     const opened = reader?.document.get();
@@ -183,9 +184,13 @@ export default class ReaderProbePlugin extends Plugin {
     const { container } = reader;
     const before = container.scrollTop;
     reader.scrollBy(pixels);
+    const paper = reader.paperInView();
     const canvas = opened.ownerDocument.createElement("canvas");
     return {
       moved: container.scrollTop - before,
+      seesPaper:
+        paper.bottom > paper.top &&
+        paper.bottom <= container.getBoundingClientRect().bottom,
       canvasInReader: canvas.ownerDocument === container.ownerDocument,
     };
   }

@@ -43,6 +43,7 @@ export interface MarkPopupHostDeps {
   viewEl: HTMLElement;
   pagesEl: () => HTMLElement | null;
   scrollBy: (pixels: number) => void;
+  paperInView: () => Span;
   shown: () => boolean;
   variants: Record<
     Exclude<Floating["kind"], PopuplessFloating["kind"]>,
@@ -133,11 +134,12 @@ export class MarkPopupHost implements Disposable {
     const text = variants[state.floating.kind].text();
     if (text) {
       const { free, hoverEl } = popup;
+      const paper = this.#deps.paperInView();
       const pixels = scrollToText(text, {
         popup: hoverEl.getBoundingClientRect(),
         pages: {
-          top: Math.max(box.top, free.top),
-          bottom: Math.min(box.bottom, free.bottom),
+          top: Math.max(paper.top, free.top),
+          bottom: Math.min(paper.bottom, free.bottom),
         },
       });
       this.#deps.scrollBy(pixels);

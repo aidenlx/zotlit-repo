@@ -1,5 +1,6 @@
 import type { LowerEdge, ReaderHost } from "#/core/host.ts";
 import type { Turn } from "#/core/shell/form.ts";
+import type { Sides } from "#/core/shell/free-area.ts";
 import type { InputKind } from "#/core/shell/input-kind.ts";
 import type { Shell } from "#/core/shell/shell.ts";
 import type { SurfaceKind } from "#/core/types.ts";
@@ -28,6 +29,7 @@ export class Surroundings implements Disposable {
   #input: InputKind;
   #turn: Turn | null = null;
   #edge: LowerEdge = { covered: 0, keyboard: 0 };
+  #lowerRoomInPadding = 0;
   #stop: (() => void) | null = null;
 
   constructor(options: SurroundingsOptions) {
@@ -54,7 +56,7 @@ export class Surroundings implements Disposable {
     if (!Observer) return;
     const observer = new Observer(() => this.measure());
     observer.observe(root);
-    this.#readEdge(host.lowerEdge.get());
+    this.#readEdge();
     const stopEdge = host.lowerEdge.subscribe((edge) => {
       this.#readEdge(edge);
       this.measure();
@@ -97,28 +99,50 @@ export class Surroundings implements Disposable {
     this.#stop?.();
   }
 
-  #readEdge(edge: LowerEdge): void {
+  paperInView(): Sides {
+    this.#readEdge();
+    const { scroller } = this.#options;
+    const { left, top, right, bottom } = scroller.getBoundingClientRect();
+    const coveredRoom = Number.parseFloat(
+      getComputedStyle(scroller).paddingBottom,
+    );
+    const barRoom = coveredRoom - this.#lowerRoomInPadding;
+    const lowerRoom = this.#lowerRoomFor(this.#edge);
+    return {
+      left,
+      top,
+      right,
+      bottom: Math.max(top, bottom - lowerRoom - barRoom),
+    };
+  }
+
+  #readEdge(edge = this.#options.host.lowerEdge.get()): void {
     this.#edge = edge;
     this.#options.root.toggleAttribute("data-zpr-keyboard", edge.keyboard > 0);
   }
 
-  /** Only a view keeps its place in the window: an embed scrolls with its note. */
   #keepClear(): void {
+    this.#lowerRoomInPadding = this.#lowerRoomFor(this.#edge);
+    this.#options.root.style.setProperty(
+      "--zpr-lower-room",
+      `${this.#lowerRoomInPadding}px`,
+    );
+  }
+
+  /** Only a view keeps its place in the window: an embed scrolls with its note. */
+  #lowerRoomFor({ covered }: LowerEdge): number {
     const { kind, root } = this.#options;
-    if (kind !== "view") return;
+    if (kind !== "view") return 0;
     const paper = root.getBoundingClientRect();
     // An iPad that turns still has the old innerHeight here.
     const { clientWidth, clientHeight } = root.ownerDocument.documentElement;
     const free = freeArea({
       paper,
       window: { width: clientWidth, height: clientHeight },
-      covered: { ...NO_SIDES, bottom: this.#edge.covered },
+      covered: { ...NO_SIDES, bottom: covered },
       docked: NO_SIDES,
     });
-    root.style.setProperty(
-      "--zpr-lower-room",
-      `${Math.max(0, paper.bottom - free.bottom)}px`,
-    );
+    return Math.max(0, paper.bottom - free.bottom);
   }
 
   #pointed(type: "pointerdown" | "pointermove", event: PointerEvent): void {

@@ -1,7 +1,6 @@
-import type { LowerEdge, Observable } from "#/core/index.ts";
+import type { LowerEdge, Observable, PdfReader } from "#/core/index.ts";
 
 import { TOUCH_ECHO_MS } from "#/core/shell/input-kind.ts";
-import { paperInView } from "#/core/shell/paper-in-view.ts";
 import { cell } from "#test/contributions.ts";
 import { testHost } from "#test/host.ts";
 import {
@@ -29,6 +28,7 @@ export interface SurroundingsReport {
   readonly onItsSide: Seen;
   readonly withKeyboard: Seen;
   readonly searchClearsKeyboard: boolean;
+  readonly paneJustEndsAboveKeyboard: Seen;
   readonly embed: Seen;
   readonly input: {
     readonly finger: string | undefined;
@@ -75,18 +75,19 @@ export async function run(): Promise<SurroundingsReport> {
         lowerEdge,
       },
     });
+  const seen = (reader: PdfReader): Seen => ({
+    form: reader.root.dataset.zprForm,
+    coveredPx:
+      reader.container.getBoundingClientRect().bottom -
+      reader.paperInView().bottom,
+  });
   const seenIn =
     ({ reader, element }: ReturnType<typeof mount>) =>
     async (css: string): Promise<Seen> => {
       element.style.cssText = `position: fixed; ${css}`;
       await frame();
       await frame();
-      return {
-        form: reader.root.dataset.zprForm,
-        coveredPx:
-          reader.container.getBoundingClientRect().bottom -
-          paperInView(reader.container).bottom,
-      };
+      return seen(reader);
     };
   const press = (
     target: HTMLElement,
@@ -147,6 +148,9 @@ export async function run(): Promise<SurroundingsReport> {
   const onItsSide = await onPhone("inset: auto 0 0; height: 300px;");
   edge.set({ covered: 280, keyboard: 280 });
   const withKeyboard = await onPhone("inset: 0 auto 0 0; width: 390px;");
+  phone.element.style.bottom = "280px";
+  const paneJustEndsAboveKeyboard = seen(phone.reader);
+  await onPhone("inset: 0 auto 0 0; width: 390px;");
   await within("phone ready", phone.reader.whenReady());
   phone.reader.root.style.setProperty("--zpr-spacing", "4.375px");
   part(phone.reader, "search").click();
@@ -165,6 +169,7 @@ export async function run(): Promise<SurroundingsReport> {
     onItsSide,
     withKeyboard,
     searchClearsKeyboard,
+    paneJustEndsAboveKeyboard,
     embed: await seenIn(embed)("inset: 0;"),
     input: { finger, mouseAtOnce, mouseLater },
     rootSaysTouch: { desktop: hasTouch(desktop), phone: hasTouch(phone) },
