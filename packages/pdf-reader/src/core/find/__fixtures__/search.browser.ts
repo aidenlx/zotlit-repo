@@ -27,6 +27,11 @@ interface Composition {
 }
 
 export interface SearchReport {
+  readonly canvas: readonly {
+    readonly scale: number;
+    readonly aboveBar: boolean;
+    readonly secondPage: boolean;
+  }[];
   readonly wide: {
     readonly focusInField: boolean;
     readonly list: Listed;
@@ -272,6 +277,46 @@ async function searchThenJump(
 const selectedMark = (reader: PdfReader) =>
   reader.container.querySelector(".page .highlight.selected")!;
 
+async function canvasMatch(
+  engine: PdfEngine,
+  scale: number,
+  target: "aboveBar" | "secondPage",
+) {
+  const compact = target === "aboveBar";
+  using mounted = mountFixture(engine, { source: longPaper(), kind: "canvas" });
+  const { reader, element } = mounted;
+  element.style.width = compact ? "438px" : "598px";
+  element.style.height = compact ? "318px" : "418px";
+  element.style.transformOrigin = "top left";
+  element.style.transform = `scale(${scale})`;
+  await within("ready", reader.whenReady());
+  await within("settled", reader.settled());
+  if (!compact) {
+    await reader.navigate({ pageIndex: 1 });
+    await within("page two", reader.whenRendered(1));
+    await reader.navigate({ pageIndex: 0 });
+    await within("back at the top", reader.settled());
+  }
+  await search(reader, "sand");
+  const index = compact ? 37 : 45;
+  await until(
+    "the match in the list",
+    () => texts(reader, "search-hit").length > index,
+  );
+  press(reader, "search-hit", index);
+  await until(
+    "the chosen match",
+    () => current(reader) === index + 1 && selectedMark(reader) !== null,
+  );
+  await frame();
+  const mark = selectedMark(reader).getBoundingClientRect();
+  const pane = reader.container.getBoundingClientRect();
+  const bottom = compact
+    ? part(reader, "bar").getBoundingClientRect().top
+    : pane.bottom;
+  return mark.top >= pane.top && mark.bottom <= bottom;
+}
+
 async function longSearch(engine: PdfEngine): Promise<SearchReport["long"]> {
   using mounted = await openPaper(engine, 700, {
     source: longPaper(),
@@ -482,7 +527,16 @@ async function offeredSearch(
 export async function run(): Promise<SearchReport> {
   installStyles();
   using engine = testEngine();
+  const canvas = [];
+  for (const scale of [0.5, 1.5]) {
+    canvas.push({
+      scale,
+      aboveBar: await canvasMatch(engine, scale, "aboveBar"),
+      secondPage: await canvasMatch(engine, scale, "secondPage"),
+    });
+  }
   return {
+    canvas,
     wide: await wideSearch(engine),
     afterJump: {
       history: await searchThenJump(engine, "history"),

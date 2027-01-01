@@ -17,6 +17,7 @@ import { pageText, useChrome } from "#/core/chrome/model.ts";
 import { rowsOf } from "#/core/find/list.ts";
 import { piecesOf } from "#/core/find/page-text.ts";
 import { isOffered } from "#/core/shell/machine.ts";
+import { clientFrame } from "#/core/viewer/client-frame.ts";
 
 function useFocusReturn<T extends HTMLElement>(): RefObject<T | null> {
   const { actions } = useChrome();
@@ -444,9 +445,9 @@ function Results(props: { readonly results: SearchResults }): JSX.Element {
       .querySelector("[aria-current]")
       ?.getBoundingClientRect();
     if (!row) return;
-    const view = scroller.getBoundingClientRect();
+    const { localY } = clientFrame(scroller);
     scroller.scrollBy({
-      top: (row.top + row.bottom - view.top - view.bottom) / 2,
+      top: (localY(row.top) + localY(row.bottom) - scroller.clientHeight) / 2,
       behavior: "instant",
     });
   }, [at, display]);
