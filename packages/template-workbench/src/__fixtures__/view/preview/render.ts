@@ -126,7 +126,7 @@ Old generated body.
 Personal conclusion.
 `;
 
-export async function createRenderFixture(options: { existing?: string; javascript?: boolean; wikilinks?: boolean; defaultStyle?: string; partials?: Record<string, string>; frontmatterFields?: Settings["note.frontmatter-fields"] } = {}) {
+export async function createRenderFixture(options: { existing?: string; lateIndex?: boolean; javascript?: boolean; wikilinks?: boolean; defaultStyle?: string; partials?: Record<string, string>; frontmatterFields?: Settings["note.frontmatter-fields"] } = {}) {
   const client = createClient(":memory:");
   const sqlite = client.sqlite;
   createFixtureSchema(sqlite);
@@ -220,14 +220,16 @@ export async function createRenderFixture(options: { existing?: string; javascri
   await Effect.runPromise(zoteroReads.reads.Libraries({}));
   const opened = await Effect.runPromise(Stream.runHead(Stream.filter(zoteroReads.changes, (current) => current.state !== "loading")));
   expect(Option.getOrThrow(opened).state).toBe("ready");
-  const notesOf = (key: string) => (file && key === "MAIN2345" ? [file] : []);
+  let indexed = !options.lateIndex;
+  const whenIndexed = Effect.sync(() => { indexed = true; });
+  const notesOf = (key: string) => (indexed && file && key === "MAIN2345" ? [file] : []);
   const handles = new AsyncDisposableStack();
   const templateData = templateDataHandle(handles, {
     app,
     zoteroReads: zoteroReads.runtime.runSync(ZoteroReads),
     template: templates.runtime.runSync(Template),
     settings,
-    noteIndex: { getNotesByItemKey: (key) => Effect.succeed(notesOf(key)), getImportedNoteByNoteKey: () => Effect.succeed([]), whenIndexed: Effect.void },
+    noteIndex: { getNotesByItemKey: (key) => Effect.sync(() => notesOf(key)), getImportedNoteByNoteKey: () => Effect.succeed([]), whenIndexed },
     zoteroPref: { dataDir: "/Zotero", baseAttachmentPath: null },
   });
   const deps = { runtime: settings.runtime, bridge: settings.bridge,
@@ -253,7 +255,7 @@ export async function createRenderFixture(options: { existing?: string; javascri
     Layer.mock(HostFiles, {}),
     layerHostApp(app),
     Layer.succeed(PluginSettings, settings),
-    Layer.mock(NoteIndex, { getNotesByItemKey: (key) => Effect.sync(() => deps.noteIndex.getNotesByItemKey(key)), getImportedNoteByNoteKey: () => Effect.succeed([]), whenIndexed: Effect.void }),
+    Layer.mock(NoteIndex, { getNotesByItemKey: (key) => Effect.sync(() => deps.noteIndex.getNotesByItemKey(key)), getImportedNoteByNoteKey: () => Effect.succeed([]), whenIndexed }),
     Layer.mock(ZoteroPref, { current: Effect.succeed(stubService<ZoteroPref["Service"]["current"] extends Effect.Effect<infer A, unknown, unknown> ? A : never>("ZoteroPrefSnapshot", { dataDir: "/Zotero", baseAttachmentPath: null })) }),
     Layer.succeed(ZoteroReads, { ...service,
       snapshot: Effect.map(Effect.acquireDisposable(Effect.promise((signal) => { signal.addEventListener("abort", () => { cancelled.push(cancelled.length + 1); Queue.offerUnsafe(cancels, undefined); }); return deps.zoteroReads.acquireRead(); }).pipe(Effect.interruptible)), (lease) => lease.reads),

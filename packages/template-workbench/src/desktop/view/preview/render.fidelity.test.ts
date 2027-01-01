@@ -285,6 +285,20 @@ describe("Note Preview fidelity against the real create and update paths", () =>
     expect(result.sourcePath).toBe("notes/paper.md");
   });
 
+  it("shows the updated note when the note index finishes after the preview starts", async () => {
+    await using fixture = await createRenderFixture({
+      existing: SAVED_NOTE,
+      lateIndex: true,
+    });
+    const result = await renderPreviewProfile(fixture.deps, {
+      source: PROFILE_SOURCE,
+      snapshot: fixture.snapshot,
+      mode: "update",
+    });
+    expect(result.sourcePath).toBe("notes/paper.md");
+    expect(result.creationBody).toContain("Personal introduction.");
+  });
+
   it.each(["create", "update"] as const)(
     "marks each annotation of the %s preview when the template reverses lists in place",
     async (mode) => {
