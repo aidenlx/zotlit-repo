@@ -36,7 +36,7 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { annotationCitation } from "./annotation-render.ts";
 import type { Template } from "./service.ts";
 import { syncTemplate } from "./sync-template.ts";
-import type { PrintedZoteroFiles } from "./zotero-files.ts";
+import type { PrintedFileRefusals } from "./zotero-files.ts";
 
 import { citationExampleData } from "#core/template-preview/citation-examples.ts";
 import { CITATION_TEMPLATE_NAME } from "#core/template/defaults.ts";
@@ -54,7 +54,7 @@ export type TemplateDataLoadResult =
   | {
       kind: "data";
       data: object;
-      files?: Pick<PrintedZoteroFiles, "refused">;
+      files?: PrintedFileRefusals;
       annotationTexts?: Record<string, AnnotationPlainText>;
     }
   | { kind: "not-found" }
@@ -151,7 +151,7 @@ type NoteContextLoadResult =
   | {
       kind: "data";
       buildContext: () => NoteTemplateContext;
-      files: Pick<PrintedZoteroFiles, "refused">;
+      files: PrintedFileRefusals;
       annotationTexts: Record<string, AnnotationPlainText>;
     }
   | Exclude<TemplateDataLoadResult, { kind: "data" }>;

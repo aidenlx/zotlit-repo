@@ -22,8 +22,11 @@ import {
 
 export const LITERATURE_FOLDER = "notes";
 
+type WriteFixture = Awaited<ReturnType<typeof createRenderFixture>> &
+  Pick<NoteFeatureSources, "excerptImages">;
+
 function realNotes(
-  fixture: Awaited<ReturnType<typeof createRenderFixture>>,
+  fixture: WriteFixture,
   stack: AsyncDisposableStack,
   options: { source: string; files?: Record<string, string> },
 ) {
@@ -85,6 +88,7 @@ function realNotes(
     noteIndex,
     zoteroPref: { dataDir: "/Zotero", baseAttachmentPath: null },
     zoteroFiles: [],
+    ...(fixture.excerptImages && { excerptImages: fixture.excerptImages }),
     settings: stubService<NoteFeatureSources["settings"]>("PluginSettings", {
       current: Effect.succeed(current),
       update: () => Effect.succeed(current),
@@ -95,7 +99,7 @@ function realNotes(
 }
 
 export async function realCreate(
-  fixture: Awaited<ReturnType<typeof createRenderFixture>>,
+  fixture: WriteFixture,
   source: string = PROFILE_SOURCE,
 ): Promise<{
   result: CreateNoteResult;
@@ -115,7 +119,7 @@ export async function realCreate(
 }
 
 export async function realUpdate(
-  fixture: Awaited<ReturnType<typeof createRenderFixture>>,
+  fixture: WriteFixture,
   source: string,
   content: string,
 ): Promise<string> {

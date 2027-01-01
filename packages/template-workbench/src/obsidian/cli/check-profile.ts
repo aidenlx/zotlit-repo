@@ -9,6 +9,7 @@ import { prepareManagedFrontmatter } from "@zotlit/notes/core/note-feature/front
 import { applyComposedFrontmatter } from "@zotlit/notes/obsidian/note-feature/compose.ts";
 import type { ResolvedProfile } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import type { TemplateOperations } from "@zotlit/notes/obsidian/template/service.ts";
+import type { PrintedFileRefusals } from "@zotlit/notes/obsidian/template/zotero-files.ts";
 import { replaceSuffixMarkers } from "@zotlit/templates";
 import { stringifyFrontmatterInOrder } from "@zotlit/templates/frontmatter";
 import { FRONTMATTER_ABSENT } from "@zotlit/templates/frontmatter-merge";
@@ -74,6 +75,30 @@ export function checkDiagnostic(error: unknown, caller: RenderCallerSource) {
   };
 }
 
+export function withRefusedFiles(
+  check: ProfileCheck,
+  files: PrintedFileRefusals | undefined,
+  place: Pick<ProfileCheck["diagnostics"][number], "part" | "annotation"> = {
+    part: "render",
+  },
+): ProfileCheck {
+  const refused = files?.refused();
+  if (!refused) return check;
+  return {
+    ...check,
+    status: "failed",
+    diagnostics: [
+      ...check.diagnostics,
+      {
+        code: "zotero-files-refused",
+        message: refused.message,
+        hint: "Do what the message says for each file, then run template-check again. ZotLit does not write this text until then.",
+        ...place,
+      },
+    ],
+  };
+}
+
 export function checkComposedProfile(
   templates: Pick<TemplateOperations, "render" | "frontmatterFields">,
   input: {
@@ -83,12 +108,14 @@ export function checkComposedProfile(
     profile: ResolvedProfile;
     source: string;
     buildNote: () => NoteTemplateContext;
+    files: PrintedFileRefusals;
     filename: object;
     existing?: string | null;
     annotations: readonly {
       key: string;
       revision?: string;
       data?: object;
+      files?: PrintedFileRefusals;
       error?: unknown;
     }[];
   },
@@ -169,11 +196,14 @@ export function checkComposedProfile(
       annotations.push({
         key: annotation.key,
         ...(citation === undefined ? {} : { citation }),
-        check: {
-          status: "passed",
-          output,
-          diagnostics: [],
-        },
+        check: withRefusedFiles(
+          { status: "passed", output, diagnostics: [] },
+          annotation.files,
+          {
+            part: "annotation",
+            annotation: { key: annotation.key, revision: annotation.revision },
+          },
+        ),
       });
     } catch (error) {
       pushFailure(annotation, error);
@@ -294,6 +324,7 @@ export function checkComposedProfile(
     }
   }
   if (!updating) {
+    checks.body = withRefusedFiles(checks.body, input.files);
     run("managed", () => document.renderForUpdate(input.buildNote()));
     return checks;
   }
@@ -314,6 +345,7 @@ export function checkComposedProfile(
   >;
   checks.body.output = body;
   checks.body.behavior = managed === null ? "static-body" : "managed-region";
+  checks.body = withRefusedFiles(checks.body, input.files);
   run("managed", () => managed);
   return checks;
 }

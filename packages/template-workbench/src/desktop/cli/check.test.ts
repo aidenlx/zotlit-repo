@@ -1,12 +1,17 @@
 import { it } from "@effect/vitest";
-import { Context, Deferred, Effect, Exit, Fiber, Stream } from "effect";
+import { Context, Deferred, Effect, Exit, Fiber, Schema, Stream } from "effect";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { CliData } from "obsidian";
 import { apiVersion } from "obsidian";
-import { beforeEach, describe, expect, vi } from "vitest";
+import { assert, beforeEach, describe, expect, vi } from "vitest";
 import { parse } from "yaml";
 
+import {
+  noExcerpts,
+  refusedExcerpts,
+} from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { withAnnotationCitation } from "@zotlit/db";
 import type { NoteTemplateContext, TemplateAnnotation } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
@@ -24,6 +29,7 @@ import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
+import { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -65,6 +71,7 @@ import {
 
 const templateData = vi.fn<typeof readTemplateData>();
 const noteContext = vi.fn<typeof readNoteContext>();
+const excerptImages = vi.fn(noExcerpts);
 
 const PATH = "templates/zotlit-profile.books.md";
 
@@ -84,7 +91,10 @@ const LOADED_NOTE = {
 const contextOf = (note: object) => ({
   kind: "data" as const,
   buildContext: () => note as NoteTemplateContext,
-  files: { refused: () => undefined },
+  files: {
+    refused: () => undefined,
+    withoutPrinting: <A>(read: () => A) => read(),
+  },
   annotationTexts: {},
 });
 
@@ -187,6 +197,12 @@ async function fixture(
           : { reads: zoteroReads.runtime.runSync(ZoteroReads) }),
       }),
       Context.make(NoteIndex, noteIndex),
+      Context.make(
+        ExcerptPreparation,
+        stubService<ExcerptPreparation["Service"]>("ExcerptPreparation", {
+          forNote: () => Effect.sync(excerptImages),
+        }),
+      ),
       Context.make(TemplateDataRead, (key, root) => templateData(key, root)),
       Context.make(NoteContextRead, (...args) => noteContext(...args)),
       Context.make(
@@ -769,6 +785,7 @@ describe("plain document checks", () => {
 
 beforeEach(() => {
   loadedSettings.length = 0;
+  excerptImages.mockImplementation(noExcerpts);
   noteContext.mockImplementation(() =>
     Effect.as(recordSettings, contextOf(LOADED_NOTE)),
   );
@@ -1583,6 +1600,224 @@ My conclusion.
         expect(result.outputs.body).toBe(note.body);
       }),
   );
+
+  describe("a file and an image that this device cannot give", () => {
+    const printing = (text: string) =>
+      reversingSource().replace("on <%= zt.text %>", `on <%= ${text} %>`);
+    const unavailable = Effect.gen(function* () {
+      templateData.mockImplementation(readTemplateData);
+      noteContext.mockImplementation(readNoteContext);
+      excerptImages.mockImplementation(() =>
+        refusedExcerpts({ reason: "missing" }),
+      );
+      const real = yield* Effect.acquireDisposable(
+        Effect.promise(() => twoAnnotations()),
+      );
+      real.client.sqlite.exec(
+        "update itemAttachments set linkMode = 2, path = 'attachments:paper.pdf'",
+      );
+      return { ...real, excerptImages };
+    });
+    const checked = Effect.fnUntraced(function* (
+      real: Effect.Success<typeof unavailable>,
+      source: string,
+      mode: "update" | "create",
+    ) {
+      const f = yield* scopedFixture(source, {}, real.client);
+      yield* f.template.setJavascriptTemplatesEnabled(true);
+      return yield* f.check({
+        key: "MAIN2345",
+        output: "all",
+        ...(mode === "update"
+          ? { mode, existing: STAMPED_NOTE }
+          : { profile: "Paper" }),
+      });
+    });
+    const written = async (
+      real: Effect.Success<typeof unavailable>,
+      source: string,
+      mode: "update" | "create",
+    ) =>
+      mode === "update"
+        ? realUpdate(real, source, STAMPED_NOTE)
+        : (await realCreate(real, source)).written!.content;
+
+    it.effect.each(
+      (["update", "create"] as const).flatMap((mode) => [
+        { mode, what: "file", source: printing("zt.fileLink()") },
+        { mode, what: "image", source: printing("zt.imgLink()") },
+      ]),
+    )(
+      "fails the note that the real $mode refuses because it prints the $what",
+      ({ mode, source }) =>
+        Effect.gen(function* () {
+          const real = yield* unavailable;
+          const refusal = yield* Effect.promise(() =>
+            written(real, source, mode).catch((error: unknown) => error),
+          );
+          const result = yield* checked(real, source, mode);
+
+          assert(Schema.is(ZoteroFilesRefused)(refusal), String(refusal));
+          const refused = {
+            code: "zotero-files-refused",
+            message: refusal.message,
+          };
+          expect(result, JSON.stringify(result)).toMatchObject({
+            ok: false,
+            checks: {
+              body: { status: "failed", diagnostics: [refused] },
+              annotations: {
+                status: "failed",
+                diagnostics: [
+                  { ...refused, annotation: { key: "ANNA2345" } },
+                  { ...refused, annotation: { key: "ANNB2345" } },
+                ],
+              },
+            },
+            ...(mode === "update" ? { operation: { outcome: "refused" } } : {}),
+          });
+          expect(result.outputs.body).toContain("> beta on");
+        }),
+    );
+
+    it.effect.each(["update", "create"] as const)(
+      "fails the body of the note that the real %s refuses because a property prints the file",
+      (mode) =>
+        Effect.gen(function* () {
+          const real = yield* unavailable;
+          const source = reversingSource("zt.annotations[0].fileLink()");
+          const refusal = yield* Effect.promise(() =>
+            written(real, source, mode).catch((error: unknown) => error),
+          );
+          const result = yield* checked(real, source, mode);
+
+          assert(Schema.is(ZoteroFilesRefused)(refusal), String(refusal));
+          expect(result, JSON.stringify(result)).toMatchObject({
+            ok: false,
+            checks: {
+              properties: { status: "passed" },
+              body: {
+                status: "failed",
+                diagnostics: [
+                  { code: "zotero-files-refused", message: refusal.message },
+                ],
+              },
+              annotations: { status: "passed" },
+            },
+            ...(mode === "update" ? { operation: { outcome: "refused" } } : {}),
+          });
+        }),
+    );
+
+    it.effect.each(["update", "create"] as const)(
+      "passes the note that the real %s writes when it prints neither",
+      (mode) =>
+        Effect.gen(function* () {
+          const real = yield* unavailable;
+          const source = reversingSource();
+          const content = yield* Effect.promise(() =>
+            written(real, source, mode),
+          );
+          const result = yield* checked(real, source, mode);
+
+          expect(result.ok, JSON.stringify(result)).toBe(true);
+          expect(result.outputs.body).toBe(splitNote(content).body);
+        }),
+    );
+
+    it.effect(
+      "previews the update that the real one writes when only the text of an annotation prints the file",
+      () =>
+        Effect.gen(function* () {
+          const real = yield* unavailable;
+          const source = printing("zt.fileLink()").replace(
+            /(?<=\{% managed %\}).*(?=\{% endmanaged %\})/,
+            "<%= zt.title %>",
+          );
+          const content = yield* Effect.promise(() =>
+            written(real, source, "update"),
+          );
+          const result = yield* checked(real, source, "update");
+
+          expect(result.outputs.body).toBe(splitNote(content).body);
+          expect(result, JSON.stringify(result)).toMatchObject({
+            ok: false,
+            checks: {
+              body: { status: "passed" },
+              annotations: {
+                status: "failed",
+                diagnostics: [
+                  { code: "zotero-files-refused" },
+                  { code: "zotero-files-refused" },
+                ],
+              },
+            },
+            operation: { outcome: "previewed" },
+          });
+        }),
+    );
+
+    it.effect(
+      "passes the body of a new note whose property removes the annotations that print the file",
+      () =>
+        Effect.gen(function* () {
+          const real = yield* unavailable;
+          const source = printing("zt.fileLink()").replace(
+            "js: zt.title",
+            "js: (zt.annotations.splice(0), zt.title)",
+          );
+          const content = yield* Effect.promise(() =>
+            written(real, source, "create"),
+          );
+          const result = yield* checked(real, source, "create");
+
+          expect(result.checks, JSON.stringify(result)).toMatchObject({
+            body: { status: "passed" },
+            annotations: { status: "failed" },
+          });
+          expect(result.outputs.body).toBe(splitNote(content).body);
+        }),
+    );
+
+    it.effect("fails a partial only when it prints the file", () =>
+      Effect.gen(function* () {
+        const real = yield* unavailable;
+        const f = yield* scopedFixture(SOURCE, {}, real.client);
+        const check = Effect.fnUntraced(function* (text: string) {
+          const draft = yield* f.draft(`---\nlanguage: liquid\n---\n${text}`);
+          return yield* f.check({
+            document: "partial:new",
+            draft,
+            root: "annotation",
+            key: "ANNA2345",
+            output: "all",
+          });
+        });
+        const prints = yield* check("Link {{ zt.fileLink }}.");
+        const without = yield* check("{{ zt.text }}");
+
+        expect(prints, JSON.stringify(prints)).toMatchObject({
+          ok: false,
+          checks: {
+            partial: {
+              status: "failed",
+              diagnostics: [
+                {
+                  code: "zotero-files-refused",
+                  message: matching(expect.stringContaining("paper.pdf")),
+                },
+              ],
+            },
+          },
+          outputs: { partial: "Link ." },
+        });
+        expect(without, JSON.stringify(without)).toMatchObject({
+          ok: true,
+          outputs: { partial: "Use readable figures." },
+        });
+      }),
+    );
+  });
 
   it.effect(
     "retains the selected baseline identity and recovery when reading its bytes fails",

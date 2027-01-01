@@ -9,7 +9,7 @@ A note has the same text on each device for the same library and settings. When 
 
 Run state: the default `configured` Vault Case with the `all` Scope Case, with ZotLit Resource Pack and ZotLit Reader on. Zotero is closed.
 
-The Default profile prints a Query Block and no image, so it shows none of these cases. Use the two sample Profiles:
+The note of the Default profile prints a Query Block and no image, so it shows none of these cases. Use the two sample Profiles:
 
 1. Run **ZotLit: Import profile…** and select **Choose file…**. Import `profile-examples/profile-zotero-images.md`, then `profile-examples/profile-zotero-file-links.md`.
 2. In **Settings → ZotLit → Attachments**, check that **Zotero images in notes** is **Copy into the vault** and **Attachment folder** is empty.
@@ -95,6 +95,21 @@ Use **Copy into the vault**, with the note of the paper on **Zotero images** and
 | With the note of the paper open, run **ZotLit: Switch literature note profile** and select **New profile…**. Enter a name, and set **How the note looks** to **Copy from zotlit-profile.zotero-images.md**. Cancel the dialog after the check. | The dialog names the same reason and pages, and its preview shows the three lines with no image. |
 | With the note of the paper open, run **ZotLit: Switch literature note profile**, select **From text or file…**, and choose a copy of `profile-examples/profile-zotero-images.md` with another `id` and `name`: a Profile that the vault has gives no preview. Cancel the dialog after the check. | The dialog names the same reason and pages. |
 | Undo `syncState`, and show the two Workbench previews again. | Both previews show the three images with no reason of a refusal. |
+
+## `zotlit:template-check`
+
+Use **Copy into the vault**, with the note of the paper on **Zotero images** and its three images in the vault. Then set `syncState = 1` for the PDF (`itemID = 47`) as above. From the repository root, run `node packages/scripts/scripts/obsidian-cli.ts vault=<vault name> zotlit:template-check output=all` with the arguments of each row. `<vault>` is the absolute path of the vault folder. "The reason" is "Zotero has a newer version of these files to download. Sync Zotero, then try again:", with the code `zotero-files-refused`.
+
+| Arguments | Expected result |
+| --- | --- |
+| `mode=update key=RUGIER24` | `"ok": false`, and `operation.outcome` is `refused`. `checks.body` gives the reason with "Image on page 1" and "Image on page 2", as the notice of a real update does, and `checks.annotations` gives the reason for each image. `outputs.body` still shows the three lines, with no image. |
+| `mode=update key=RUGIER24 profile=default` | `"ok": false`, but `operation.outcome` is `previewed`, because the note of this Profile prints no image. `checks.body` passes. `checks.annotations` gives the reason for each image, because an insert or a drag of that text is refused. |
+| `mode=create key=RUGIER24 profile=FixtureImgs1` | `"ok": false`, with no `operation`. `checks.body` gives the reason with the same two pages, and `checks.annotations` gives it for each image. |
+| `mode=create key=RUGIER24 profile=default` | `"ok": false`, with no `operation`. `checks.body` passes, and `checks.annotations` gives the reason for each image. |
+| `mode=update key=RUGIER24 draft=<vault>/profile-examples/profile-zotero-image-property.md`, whose only image is in the property `cover` | `"ok": false`, and `operation.outcome` is `refused`. Only `checks.body` fails: it gives the reason with "Image on page 1". |
+| `mode=create` with the same `key` and `draft` | `"ok": false`, with no `operation`. Only `checks.body` fails, with the same reason and page. |
+| `document=partial:zotero-image root=annotation key=FDRFQ7C2 draft=<vault>/profile-examples/partial-zotero-image.md`, a Shared Partial that prints the image of the annotation on page 2 | `"ok": false`. `checks.partial` gives the reason with "Image on page 2". `outputs.partial` is `Image: ` with no image. |
+| Undo `syncState`, and run each command again. | Each answer has `"ok": true`. For `mode=update`, `operation.outcome` is `previewed`. |
 
 ## An image of ZotLit 2.2
 

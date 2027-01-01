@@ -159,6 +159,8 @@ export const CHECK_GUIDE = `TEMPLATE CHECK
   previews a proposed change. Baseline path, revision, stamp, and selected Profile
   identify the inputs. Body and frontmatter outputs show the final update fold.
   Static bodies remain unchanged. Failed fields or invalid blocks refuse the operation.
+  When only annotations fail, ok is false, but operation.outcome of an update is previewed,
+  because an update writes the note without the text of an annotation on its own.
   No check writes notes, changes Profiles, or imports attachments.
   Omit key for structural validation; rendering is explicitly not checked.
   Every response includes every component status. output changes disclosure only.
@@ -169,6 +171,13 @@ export const CHECK_GUIDE = `TEMPLATE CHECK
   called by a Profile draft use that draft's bindings. Supply document with draft
   to identify plain draft source, which stays uninstalled.
   An empty rendered string is a successful output. Any component failure fails the check.
+  When body, an annotation or a partial renders, but prints a file or an image that this
+  preview finds refused on this device, it fails with code zotero-files-refused. A file that
+  a property prints counts for body. The answer still shows the text when output asks for it.
+  The preview saves no image and does not always draw it, so a real write can still refuse an
+  image that passed here, because ZotLit cannot draw or save it. If the citation of an
+  annotation also fails, that annotation gives only the error of its citation, without this
+  code and the text.
   A refused document identity is not a failed check, and the answer says which one it is.
   ${RESERVED_PARTIAL_NAME} is raised before the source is parsed and carries no checks; none ran.
   ${INVALID_PROFILE_ID} and ${PROFILE_ID_MISMATCH} are raised from parsing and carry the checks map with the failed check.
@@ -437,6 +446,18 @@ const isOutputAnnotations = (
 ): value is readonly (OutputAnnotation | null | undefined)[] =>
   Array.isArray(value);
 
+function writesUpdate(answer: {
+  ok?: boolean;
+  diagnostic?: unknown;
+  checks?: Record<string, ProfileCheck>;
+}): boolean {
+  const { ok, diagnostic, checks } = answer;
+  if (ok || diagnostic || !checks) return ok === true;
+  return Object.entries(checks).every(
+    ([name, { status }]) => name === "annotations" || status === "passed",
+  );
+}
+
 export function createCheckHandler(deps: CheckDeps) {
   const attempts = new Map<string, object>();
   let sequence = 0;
@@ -645,9 +666,7 @@ export function createCheckHandler(deps: CheckDeps) {
                   selectedProfile.id !==
                     (baseline.stamp?.id ?? (baseline.stamp ? null : "default")),
                 operation: {
-                  outcome: (answered as { ok?: boolean }).ok
-                    ? "previewed"
-                    : "refused",
+                  outcome: writesUpdate(merged) ? "previewed" : "refused",
                 },
               }
             : {}),

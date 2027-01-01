@@ -28,6 +28,7 @@ import {
   attempt,
   CheckSourceThrew,
   parseInspected,
+  templateDataRevision,
   thrown,
 } from "./check-plain-document.ts";
 import type {
@@ -277,12 +278,10 @@ export const checkProfileDocument = Effect.fn(
       });
     const noteData = yield* attempt(note.buildContext);
     const dataRevision = yield* attempt(() =>
-      sourceRevision(
-        JSON.stringify({
-          note: serializeTemplateData(noteData, "note"),
-          filename: serializeTemplateData(filename.data, "filename"),
-        }),
-      ),
+      templateDataRevision(note.files, () => ({
+        note: serializeTemplateData(noteData, "note"),
+        filename: serializeTemplateData(filename.data, "filename"),
+      })),
     );
     profileContext = { ...profileContext, dataRevision };
     const annotations = yield* Effect.forEach(
@@ -299,16 +298,14 @@ export const checkProfileDocument = Effect.fn(
           const { citation: _citation, ...descriptors } =
             Object.getOwnPropertyDescriptors(loaded.data);
           const revision = yield* attempt(() =>
-            sourceRevision(
-              JSON.stringify(
-                serializeTemplateData(
-                  Object.defineProperties({}, descriptors),
-                  "annotation",
-                ),
+            templateDataRevision(loaded.files, () =>
+              serializeTemplateData(
+                Object.defineProperties({}, descriptors),
+                "annotation",
               ),
             ),
           );
-          return { key, data: loaded.data, revision };
+          return { key, data: loaded.data, files: loaded.files, revision };
         }).pipe(
           Effect.catchTag("TemplateDataError", ({ cause }) =>
             Effect.succeed({ key, error: cause }),
@@ -325,6 +322,7 @@ export const checkProfileDocument = Effect.fn(
         profile,
         source,
         buildNote: note.buildContext,
+        files: note.files,
         filename: filename.data,
         annotations,
         ...(baseline ? { existing: baseline.source } : {}),
