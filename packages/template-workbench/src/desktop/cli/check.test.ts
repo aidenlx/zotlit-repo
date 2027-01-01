@@ -52,6 +52,7 @@ import {
   DATE_ADDED_SETTINGS_FIELDS,
   FIRST_QUOTE,
   listChangingSource,
+  PARTS_THAT_AN_UPDATE_SKIPS,
   realCreate,
   realUpdate,
   reversingSource,
@@ -1494,6 +1495,37 @@ My conclusion.
         expect(result.outputs.properties).toEqual([
           matching(expect.objectContaining({ value: written.title })),
         ]);
+      }),
+  );
+
+  it.effect.each(PARTS_THAT_AN_UPDATE_SKIPS)(
+    "passes the note that an update writes when $part cannot render and the note $note",
+    ({ existing: stamped, source }) =>
+      Effect.gen(function* () {
+        templateData.mockImplementation(readTemplateData);
+        noteContext.mockImplementation(readNoteContext);
+        const real = yield* Effect.acquireDisposable(
+          Effect.promise(() => twoAnnotations()),
+        );
+        const f = yield* scopedFixture(source, {}, real.client);
+        yield* f.template.setJavascriptTemplatesEnabled(true);
+        const result = yield* f.check({
+          mode: "update",
+          key: "MAIN2345",
+          existing: stamped,
+          output: "all",
+        });
+        const content = yield* Effect.promise(() =>
+          realUpdate(real, source, stamped),
+        );
+        const note = splitNote(content);
+
+        expect(result.ok, JSON.stringify(result)).toBe(true);
+        expect(result.outputs.body).toBe(note.body);
+        expect(result.outputs.managed !== null).toBe(
+          stamped.includes("%%zt-managed%%"),
+        );
+        expect(result.outputs.fold).toEqual(parse(note.block));
       }),
   );
 
