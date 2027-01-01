@@ -14,7 +14,6 @@ import {
   installStyles,
   mountFixture,
   observeFor,
-  part,
   testEngine,
   until,
   within,
@@ -332,14 +331,19 @@ async function gestures() {
 
   const pinch = nextPointer++;
   pointer("pointerdown", center("not a"), { id: pinch });
-  const target = part(reader, "rail-buttons");
+  const target = reader.pageAt(0)!.div;
   const touches = [1, 2].map(
     (identifier) => new Touch({ identifier, target, clientX: 9, clientY: 9 }),
   );
   target.dispatchEvent(
-    new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches }),
+    new TouchEvent("touchstart", {
+      bubbles: true,
+      cancelable: true,
+      touches,
+      changedTouches: touches,
+    }),
   );
-  await observeFor(700, "a second finger on the rail ends the long press");
+  await observeFor(700, "a second finger ends the long press");
   target.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
   const pinched = hand.text;
 

@@ -438,13 +438,15 @@ class Reader<H> {
     limitTabToAnnotationsInView({ root: this.#root, scroller, signal });
     keepFocusWhenLayerGoes({ viewer, signal });
     bindZoomInput({
-      container: viewport,
+      viewport,
+      scroller,
       signal,
       enabled: () => this.#navigation.shown && !this.#disposed,
       now: () => performance.now(),
       scale: () => this.#navigation.scale(),
       zoom: (change) => this.#navigation.zoomBy(change),
       pan: (dx, dy) => this.#navigation.pan(dx, dy),
+      pinchStart: () => this.#selection?.endGesture(),
     });
     bindFocusRing({ scroller, signal });
     scroller.addEventListener(
@@ -501,7 +503,6 @@ class Reader<H> {
       host: this.#host,
       viewer: this.#viewer,
       pages: this.#pages,
-      viewport: this.#chrome.viewport,
       scroller: this.#chrome.scroller,
       viewerEl: this.#chrome.viewer,
       held: () => this.#lifetime.current,

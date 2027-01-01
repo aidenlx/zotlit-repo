@@ -85,7 +85,6 @@ export interface TextSelectionDeps {
   readonly host: ReaderHost;
   readonly viewer: ReaderViewer;
   readonly pages: PageRegistry;
-  readonly viewport: HTMLElement;
   readonly scroller: HTMLElement;
   readonly viewerEl: HTMLElement;
   held(): Held | null;
@@ -120,7 +119,7 @@ export class ReaderSelection implements Disposable {
 
   constructor(deps: TextSelectionDeps) {
     this.#deps = deps;
-    const { viewport, scroller, viewerEl, viewer, pages, host } = deps;
+    const { scroller, viewerEl, viewer, pages, host } = deps;
     const systemEdge = host.systemEdge ?? 0;
     this.#window = scroller.ownerDocument.defaultView!;
     this.#overlay = new SelectionOverlay(scroller, viewerEl, {
@@ -136,13 +135,6 @@ export class ReaderSelection implements Disposable {
       listener: (event: HTMLElementEventMap[K]) => void,
     ) => scroller.addEventListener(type, listener, { signal, passive: false });
     on("pointerdown", (event) => this.#down(event));
-    viewport.addEventListener(
-      "touchstart",
-      (event) => {
-        if (event.touches.length > 1) this.#endGesture();
-      },
-      { signal },
-    );
     on("touchmove", (event) => {
       if (this.#state.kind === "dragging" && event.cancelable)
         event.preventDefault();
@@ -210,6 +202,11 @@ export class ReaderSelection implements Disposable {
 
   reset(): void {
     this.#settle(null);
+  }
+
+  endGesture(): void {
+    if (this.#state.kind === "pressing" || this.#state.kind === "dragging")
+      this.#settle(this.#span);
   }
 
   hideBar(): () => void {
@@ -299,7 +296,7 @@ export class ReaderSelection implements Disposable {
 
   #down(event: PointerEvent): void {
     // iOS can end a touch with no event.
-    this.#endGesture();
+    this.endGesture();
     this.#gestureSelected = false;
     if (event.button !== 0 || event.ctrlKey) return;
     const target = event.target as Element;
@@ -408,7 +405,7 @@ export class ReaderSelection implements Disposable {
       const slop = mouse ? MOUSE_SLOP : TOUCH_SLOP;
       if (distance(point, pointOf(press)) <= slop) return;
       if (!mouse || press.defaultPrevented) {
-        this.#endGesture();
+        this.endGesture();
         return;
       }
       const pressed = pointOf(press);
@@ -450,7 +447,7 @@ export class ReaderSelection implements Disposable {
     if (state.kind === "pressing" && state.press.pointerId === event.pointerId)
       this.#settle(null);
     if (state.kind === "dragging" && state.pointerId === event.pointerId)
-      this.#endGesture();
+      this.endGesture();
   }
 
   #cancel(event: PointerEvent): void {
@@ -461,12 +458,7 @@ export class ReaderSelection implements Disposable {
         : state.kind === "dragging"
           ? state.pointerId
           : null;
-    if (pointerId === event.pointerId) this.#endGesture();
-  }
-
-  #endGesture(): void {
-    if (this.#state.kind === "pressing" || this.#state.kind === "dragging")
-      this.#settle(this.#span);
+    if (pointerId === event.pointerId) this.endGesture();
   }
 
   #settle(span: TextSpan | null): void {

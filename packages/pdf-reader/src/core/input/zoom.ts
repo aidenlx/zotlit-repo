@@ -1,4 +1,4 @@
-import { TouchManager } from "@zotlit/pdfjs/lib";
+import { FeatureTest, TouchManager } from "@zotlit/pdfjs/lib";
 
 import { MAX_ZOOM, MIN_ZOOM } from "#/core/state/zoom.ts";
 
@@ -6,9 +6,14 @@ const PIXELS_PER_TICK = 30;
 const LOCKOUT_MS = 1000;
 const ZOOM_DELAY_MS = 400;
 const DOM_DELTA_PIXEL = 0;
+/** In a pinch, the thumb moves less than the index finger. */
+const CHROME_SLOP = 4;
+/** iOS starts a scroll here, and no later `preventDefault()` stops it. */
+const PAGE_SLOP = 10;
 
 export interface ZoomTarget {
-  readonly container: HTMLElement;
+  readonly viewport: HTMLElement;
+  readonly scroller: HTMLElement;
   readonly signal: AbortSignal;
   enabled(): boolean;
   now(): number;
@@ -21,6 +26,7 @@ export interface ZoomTarget {
     readonly drawingDelay: number;
   }): void;
   pan(dx: number, dy: number): void;
+  pinchStart(): void;
 }
 
 type Pinch = [
@@ -68,34 +74,106 @@ class Accumulator {
   }
 }
 
-/**
- * WebKit collects an `AbortSignal.any` signal that only a listener uses, and
- * its abort then never removes the listener. pdf.js `TouchManager` keeps no
- * reference to such signals.
- */
-function holdingSignals(container: HTMLElement): HTMLElement {
+type TouchStart = Pick<
+  TouchEvent,
+  "cancelable" | "preventDefault" | "stopPropagation"
+> &
+  Readonly<Record<"touches" | "changedTouches", readonly Touch[]>>;
+
+const isChromium = () =>
+  (FeatureTest.platform as { readonly isChromium: boolean }).isChromium;
+
+function trackPinchFingers(
+  { viewport, scroller, signal }: ZoomTarget,
+  onTouchStart: (event: TouchStart) => void,
+): void {
+  const options = { passive: false, signal };
+  const atLastTouchStart = new Map<number, readonly [x: number, y: number]>();
+  const startedIn = (element: HTMLElement) => (touch: Touch) =>
+    element.contains(touch.target as Node);
+  const moved = (slop: number) => (touch: Touch) => {
+    const from = atLastTouchStart.get(touch.identifier);
+    if (!from) return false;
+    return Math.hypot(touch.clientX - from[0], touch.clientY - from[1]) > slop;
+  };
+  const track = (event: TouchEvent, fingers: readonly Touch[]) =>
+    onTouchStart({
+      touches: fingers,
+      changedTouches: fingers,
+      cancelable: event.cancelable,
+      preventDefault: () => event.preventDefault(),
+      stopPropagation: () => event.stopPropagation(),
+    });
+  viewport.addEventListener(
+    "touchstart",
+    (event) => {
+      atLastTouchStart.clear();
+      for (const { identifier, clientX, clientY } of event.touches)
+        atLastTouchStart.set(identifier, [clientX, clientY]);
+      if (scroller.contains(event.target as Node))
+        track(event, [...event.touches].filter(startedIn(scroller)));
+    },
+    options,
+  );
+  viewport.addEventListener(
+    "touchmove",
+    (event) => {
+      const inViewport = [...event.touches].filter(startedIn(viewport));
+      const onPage = inViewport.filter(startedIn(scroller));
+      const beside = inViewport.filter((touch) => !onPage.includes(touch));
+      const joining =
+        onPage.length === 1 ? beside.filter(moved(CHROME_SLOP)) : [];
+      if (joining.length > 0) {
+        atLastTouchStart.clear();
+        track(event, [...onPage, ...joining]);
+      } else if (onPage.some(moved(PAGE_SLOP))) {
+        atLastTouchStart.clear();
+      } else if (
+        isChromium() &&
+        atLastTouchStart.size > 0 &&
+        onPage.length === 1 &&
+        beside.length > 0
+      ) {
+        // In Chromium, nothing can prevent a gesture once one move went free.
+        event.preventDefault();
+      }
+    },
+    options,
+  );
+}
+
+function pinchContainer(target: ZoomTarget): HTMLElement {
+  const { viewport, scroller } = target;
   const addEventListener = (
     type: string,
-    listener: (event: Event) => void,
+    listener: (event: Event | TouchStart) => void,
     options: AddEventListenerOptions,
   ) => {
+    if (type === "touchstart") {
+      trackPinchFingers(target, listener);
+      return;
+    }
+    // WebKit collects an `AbortSignal.any` signal that only a listener uses, and
+    // its abort then never removes the listener. pdf.js `TouchManager` keeps no
+    // reference to such signals.
     const holding = Object.assign((event: Event) => listener(event), {
       signal: options.signal,
     });
-    container.addEventListener(type, holding, options);
+    const swallowed = type === "pointerdown" || type === "pointermove";
+    (swallowed ? scroller : viewport).addEventListener(type, holding, options);
   };
-  return new Proxy(container, {
+  return new Proxy(scroller, {
     get: (element, key): unknown =>
       key === "addEventListener" ? addEventListener : Reflect.get(element, key),
   });
 }
 
 export function bindZoomInput(target: ZoomTarget): void {
-  const { container, signal } = target;
+  const { viewport, signal } = target;
   const wheel = new Accumulator();
   const touch = new Accumulator();
   let lockedUntil = 0;
-  container.addEventListener(
+  viewport.addEventListener(
     "wheel",
     (event) => {
       const now = target.now();
@@ -135,8 +213,9 @@ export function bindZoomInput(target: ZoomTarget): void {
     { passive: false, signal },
   );
   new TouchManager({
-    container: holdingSignals(container),
+    container: pinchContainer(target),
     isPinchingDisabled: () => !target.enabled(),
+    onPinchStart: () => target.pinchStart(),
     onPinching: (
       ...[origin, previousDistance, distance, panX, panY]: Pinch
     ) => {
