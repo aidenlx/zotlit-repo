@@ -400,12 +400,31 @@ local function to_inlines(text)
   return inlines
 end
 
+local function is_bare_page(value, suffix)
+  local first_word = (suffix or ""):match("[^%s,;]%S*")
+  if first_word and first_word:find("[0-9]") then
+    return false
+  end
+  local words = value:gsub("–", "-"):gsub(", ", " ")
+  for _, word in ipairs(split(words, " ")) do
+    if word:find("[^a-zA-Z0-9-]") or not word:find("[0-9]") then
+      return false
+    end
+  end
+  return true
+end
+
 local function build_suffix(details)
   local suffix = pandoc.Inlines({})
   if details.locator then
-    suffix:extend(to_inlines(LOCATOR_TERMS[details.label or "page"]))
-    suffix:insert(pandoc.Space())
-    suffix:extend(to_inlines(details.locator))
+    local label = details.label or "page"
+    local value = details.locator
+    if label ~= "page" then
+      value = LOCATOR_TERMS[label] .. " " .. value
+    elseif not is_bare_page(value, details.suffix) then
+      value = "{page " .. value .. "}"
+    end
+    suffix:extend(to_inlines(value))
   end
   if details.suffix then
     if #suffix > 0 then
