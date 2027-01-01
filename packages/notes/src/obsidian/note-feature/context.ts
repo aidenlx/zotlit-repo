@@ -222,7 +222,11 @@ function resolveNoteTarget(
     );
     const path = joinNotePath(folderSetting, rel);
     if (
-      run(Effect.flatMap(Vault, (vault) => vault.getAbstractFileByPath(path)))
+      run(
+        Effect.flatMap(Vault, (vault) =>
+          vault.getAbstractFileByPathInsensitive(path),
+        ),
+      )
     ) {
       throw new Error(
         `Cannot resolve a synthetic note path: ${path} is occupied by another note`,
