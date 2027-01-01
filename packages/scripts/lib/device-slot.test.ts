@@ -26,6 +26,7 @@ import {
   recordEmulator,
 } from "@zotlit/config/memory-host";
 
+import { androidScreenDump } from "./__fixtures__/android-screen-dump.ts";
 import { git, makeGitRepos } from "./__fixtures__/git-repos.ts";
 import { AVD } from "./android-emulator.ts";
 import type { SlotOwner } from "./desktop-slot.ts";
@@ -62,6 +63,7 @@ import {
   testDevicesFile,
 } from "./device-slot.ts";
 import { recordKeptBuilds } from "./kept-builds.ts";
+import { OBSIDIAN } from "./system-zones.ts";
 
 const SLOW_NOTICE = join(import.meta.dirname, "__fixtures__/slow-notice.ts");
 const PIXEL = "PIXEL0SERIAL00";
@@ -1007,9 +1009,9 @@ const MOBILE = join(
 );
 const CDP_EVAL = join(MOBILE, "cdp-eval.mjs");
 
-describe.skipIf(
-  process.env.GITHUB_ACTIONS === "true" || process.platform === "win32",
-)("real processes", { timeout: 60_000 }, () => {
+const describePosix = describe.skipIf(process.platform === "win32");
+
+describePosix("real processes", { timeout: 60_000 }, () => {
   async function start(args: readonly string[], env: Record<string, string>) {
     const child = spawn(process.execPath, args, {
       env: { ...process.env, [DEVICE_SLOT_ENV]: "", ...env },
@@ -1032,11 +1034,13 @@ describe.skipIf(
   async function macWithEmulator({ pagePort = 0, cases = "" } = {}) {
     const dir = await tempDir();
     const bin = await tempDir();
+    await writeFile(join(bin, "windows"), androidScreenDump(OBSIDIAN));
     await writeFile(
       join(bin, "adb"),
       `#!/bin/sh
 case "$*" in
 ${cases}
+*"dumpsys window"*) cat ${join(bin, "windows")} ;;
 *pidof*) echo 7 ;;
 *"forward tcp:0"*) echo ${pagePort} ;;
 *) echo 'List of devices attached'; echo 'emulator-5999 device model:fake' ;;
