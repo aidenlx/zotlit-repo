@@ -1,5 +1,6 @@
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
+import type { Transition } from "#obsidian/pdf-annotation-editor/reader-surface-state.ts";
 import type { HoverParent } from "obsidian";
 import { createElement } from "react";
 
@@ -7,7 +8,6 @@ import { parseAnnotationPosition } from "@zotlit/db";
 import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 import { windowOf } from "@zotlit/ui/window-of.ts";
 
-import type { Transition } from "#obsidian/pdf-annotation-editor/reader-surface-state.ts";
 import { MarkPopupHost } from "#obsidian/pdf-annotation-editor/mark-popup-host.ts";
 import {
   makeReaderSurfaceModel,
@@ -232,7 +232,10 @@ async function nextHighlight() {
   const first = reader.field()!;
   first.value = "about the first";
   reader.go(capture("NEWMARK3"));
-  await until("a new field for the next highlight", () => ![null, first].includes(reader.field()));
+  await until(
+    "a new field for the next highlight",
+    () => ![null, first].includes(reader.field()),
+  );
   return { typed: first.value, next: reader.field()!.value };
 }
 
@@ -244,7 +247,10 @@ async function underTheKeyboard() {
   await hostResizeReported();
   const before = reader.text();
   setKeyboard(KEYBOARD);
-  await until("a scroll of the pages to the mark", () => reader.pages.scrollTop > 0);
+  await until(
+    "a scroll of the pages to the mark",
+    () => reader.pages.scrollTop > 0,
+  );
   const { top, bottom } = reader.text();
   const scrolled = reader.pages.scrollTop;
   reader.pages.scrollTop = 7;

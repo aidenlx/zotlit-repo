@@ -11,9 +11,7 @@ type Press = "surface" | "held" | "textarea" | "editor" | "body" | "outside";
 export type HistoryKeysReport = Readonly<
   Record<
     "reader" | "cards",
-    Readonly<
-      Record<Press, { readonly steps: number; readonly taken: boolean }>
-    >
+    Readonly<Record<Press, { readonly steps: number; readonly taken: boolean }>>
   >
 >;
 
@@ -48,7 +46,11 @@ export function run(): HistoryKeysReport {
   const pressIn = (scope: Scope) => {
     const press = (target: HTMLElement, repeat = false) => {
       const before = steps;
-      const event = dispatchKey(scope, { key: "z", ctrlKey: true, repeat }, target);
+      const event = dispatchKey(
+        scope,
+        { key: "z", ctrlKey: true, repeat },
+        target,
+      );
       return { steps: steps - before, taken: event.defaultPrevented };
     };
     return {

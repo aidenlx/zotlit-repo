@@ -1,9 +1,9 @@
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
+import type { TextDraft } from "#obsidian/pdf-annotation-editor/reader-surface-state.ts";
 
 import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
 import { dispatchKey } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 
-import type { TextDraft } from "#obsidian/pdf-annotation-editor/reader-surface-state.ts";
 import {
   createTextDraftArea,
   placeTextDraft,

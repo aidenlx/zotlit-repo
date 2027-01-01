@@ -1,10 +1,11 @@
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-
 import type { OverlayPageView } from "#obsidian/pdf-annotation-editor/render.ts";
 import type {
   ClientBox,
   SelectionPage,
 } from "#obsidian/pdf-annotation-editor/selection-capture.ts";
+
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+
 import {
   pdfRectsOf,
   selectionPagesOf,
