@@ -108,15 +108,18 @@ export async function pinnedObsidianApk(): Promise<ObsidianApk> {
   return { version, sha256 };
 }
 
-export async function obsidianApk({ version, sha256 }: ObsidianApk) {
-  const path = join(apkCache, `Obsidian-${version}.apk`);
+export async function obsidianApk(
+  { version, sha256 }: ObsidianApk,
+  cache = apkCache,
+) {
+  const path = join(cache, `Obsidian-${version}.apk`);
   if (!existsSync(path)) {
     const answer = await fetch(
       `https://github.com/obsidianmd/obsidian-releases/releases/download/v${version}/Obsidian-${version}.apk`,
     );
     if (!answer.ok)
       throw new Error(`The APK download failed: ${answer.status}`);
-    await mkdir(apkCache, { recursive: true });
+    await mkdir(cache, { recursive: true });
     await writeFile(path, new Uint8Array(await answer.arrayBuffer()));
   }
   const digest = createHash("sha256")

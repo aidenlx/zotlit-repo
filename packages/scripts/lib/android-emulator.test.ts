@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -9,6 +10,8 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -21,6 +24,7 @@ import {
   avdProcesses,
   EMULATOR_FLAGS,
   IMAGE,
+  obsidianApk,
   OFFLINE_PACKAGES,
   READY_RECIPE,
   readyAvd,
@@ -330,3 +334,85 @@ function alive(pid: number): boolean {
     return false;
   }
 }
+
+describe("obsidianApk", () => {
+  const APK = "the pinned APK";
+  const PIN = {
+    version: "0.0.0-test",
+    sha256: createHash("sha256").update(APK).digest("hex"),
+  };
+  const APK_URL =
+    "https://github.com/obsidianmd/obsidian-releases/releases/download/v0.0.0-test/Obsidian-0.0.0-test.apk";
+
+  type Answer = "apk" | "broken" | "missing";
+
+  async function github(answers: Answer[]) {
+    const cache = mkdtempSync(join(tmpdir(), "zt-obsidian-apk-"));
+    onTestFinished(() => rmSync(cache, { recursive: true, force: true }));
+    const server = createServer((_request, response) => {
+      const answer = answers.shift() ?? "missing";
+      if (answer === "missing") response.writeHead(404).end();
+      else if (answer === "apk") response.end(APK);
+      else {
+        response.writeHead(200, { "content-length": APK.length });
+        response.write(APK.slice(0, 5), () => response.destroy());
+      }
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    onTestFinished(() => void server.close());
+    const { port } = server.address() as AddressInfo;
+    const requests: string[] = [];
+    const send = fetch;
+    vi.stubGlobal("fetch", (url: string) => {
+      requests.push(url);
+      return send(`http://127.0.0.1:${port}/`);
+    });
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const files = () =>
+      readdirSync(cache, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => entry.name);
+    return { cache, requests, files };
+  }
+
+  it("downloads the APK again after one broken download, then keeps it", async () => {
+    const { cache, requests, files } = await github(["broken", "apk"]);
+
+    const apk = await obsidianApk(PIN, cache);
+    expect(readFileSync(apk.path, "utf8")).toBe(APK);
+    expect(await obsidianApk(PIN, cache)).toEqual(apk);
+
+    expect(requests).toEqual([APK_URL, APK_URL]);
+    expect(files()).toEqual(["Obsidian-0.0.0-test.apk"]);
+  });
+
+  it("downloads the APK again when the cached file has another SHA-256", async () => {
+    const { cache, requests } = await github(["apk", "apk"]);
+    const { path } = await obsidianApk(PIN, cache);
+    writeFileSync(path, APK.slice(0, 5));
+
+    await obsidianApk(PIN, cache);
+
+    expect(readFileSync(path, "utf8")).toBe(APK);
+    expect(requests).toHaveLength(2);
+  });
+
+  it.each<[Answer, string]>([
+    ["broken", "terminated: other side closed"],
+    ["missing", "HTTP 404 Not Found"],
+  ])(
+    "names the URL and the cause when both downloads are %s, and keeps no file",
+    async (answer, cause) => {
+      const { cache, requests, files } = await github([answer, answer, "apk"]);
+
+      await expect(obsidianApk(PIN, cache)).rejects.toThrow(
+        `Cannot download ${APK_URL}: ${cause}. Run the command again to download it again.`,
+      );
+
+      expect(requests).toHaveLength(2);
+      expect(files()).toEqual([]);
+      const { path } = await obsidianApk(PIN, cache);
+      expect(readFileSync(path, "utf8")).toBe(APK);
+    },
+  );
+});

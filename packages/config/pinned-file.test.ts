@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempDisposableSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { it } from "vitest";
+import { it, onTestFinished, vi } from "vitest";
 
 import { pinnedFile } from "./pinned-file.ts";
 
@@ -55,14 +61,43 @@ it("refuses a file whose SHA-256 is not the pin", async () => {
   );
 });
 
-it("names the URL and the cache path when the download fails", async () => {
+it("leaves no temporary file when it cannot keep the download", async () => {
+  using source = await upstream([200]);
+  const folder = join(source.options.cache, SHA256);
+  mkdirSync(join(folder, "main.js"), { recursive: true });
+
+  await assert.rejects(
+    pinnedFile({ url: source.url, sha256: SHA256 }, source.options),
+  );
+
+  assert.deepEqual(readdirSync(folder), ["main.js"]);
+});
+
+it("names the URL and the cause when the download fails", async () => {
   using source = await upstream([]);
-  const path = join(source.options.cache, SHA256, "main.js");
 
   await assert.rejects(
     pinnedFile({ url: source.url, sha256: SHA256 }, source.options),
     {
-      message: `Cannot download ${source.url}, and ${path} does not hold it. Connect to the network and run the command again.`,
+      message: `Cannot download ${source.url}: HTTP 500 Internal Server Error. Run the command again to download it again.`,
+    },
+  );
+});
+
+it("names the code of a refused connection, which has an empty message", async () => {
+  using source = await upstream([]);
+  const refused = Object.assign(new AggregateError([]), {
+    code: "ECONNREFUSED",
+  });
+  vi.stubGlobal("fetch", () =>
+    Promise.reject(new TypeError("fetch failed", { cause: refused })),
+  );
+  onTestFinished(() => void vi.unstubAllGlobals());
+
+  await assert.rejects(
+    pinnedFile({ url: source.url, sha256: SHA256 }, source.options),
+    {
+      message: `Cannot download ${source.url}: fetch failed: ECONNREFUSED. Run the command again to download it again.`,
     },
   );
 });
