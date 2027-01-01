@@ -114,10 +114,7 @@ function capitalizeTitle(
       const mark = /[:?!] /.exec(part);
       return mark ? space + mark[0] : part;
     })
-    .join("")
-    .replaceAll(/ (?=[:;?!»])/g, "\u202f")
-    .replaceAll("« ", "«\u202f")
-    .replaceAll(/\s\s/g, "\u00a0 ");
+    .join("");
 }
 
 export function prepareItems(
