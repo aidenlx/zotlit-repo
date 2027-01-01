@@ -11,6 +11,7 @@ import type {
   Attachment,
   AttachmentFile,
   AttachmentPathEntry,
+  AttachmentSyncState,
   ChildNote,
   Creator,
   getItemDisplayRefByID,
@@ -215,6 +216,14 @@ export const AttachmentFileSchema = Schema.Struct({
 });
 type _AttachmentFile = Expect<
   Equals<typeof AttachmentFileSchema.Type, AttachmentFile>
+>;
+
+export const AttachmentSyncStateSchema = Schema.Struct({
+  key: Schema.String,
+  syncState: Schema.Int,
+});
+type _AttachmentSyncState = Expect<
+  Equals<typeof AttachmentSyncStateSchema.Type, AttachmentSyncState>
 >;
 
 type TagType = ItemTag["type"];
@@ -997,6 +1006,15 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("AttachmentsWithoutFile", {
     payload: { attachmentKeys: Schema.Array(Schema.String), ...snapshot },
     success: Schema.Array(Schema.String),
+    error: ReadError,
+  }),
+  Rpc.make("AttachmentSyncStates", {
+    payload: {
+      libraryID: Schema.Int,
+      keys: Schema.Array(Schema.String),
+      ...snapshot,
+    },
+    success: Schema.Array(AttachmentSyncStateSchema),
     error: ReadError,
   }),
   Rpc.make("AttachmentsByKeys", {

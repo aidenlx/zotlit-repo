@@ -45,6 +45,7 @@ import {
   getAttachmentsByKey,
   getAttachmentsByParents,
   getAttachmentsWithoutFile,
+  getAttachmentSyncStates,
   getChildNotesByParentIDs,
   getAllTagNames,
   getCollectionIDByKey,
@@ -729,6 +730,11 @@ export function handlersLayer(options: HandlersOptions) {
               );
             });
           }),
+
+        AttachmentSyncStates: ({ libraryID, keys, snapshot }) =>
+          withClient(snapshot, (client) =>
+            getAttachmentSyncStates(client, libraryID, keys),
+          ),
 
         AttachmentsByKeys: ({ libraryID, keys, snapshot }) =>
           withClient(snapshot, (client) =>

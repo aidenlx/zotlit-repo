@@ -62,12 +62,15 @@ export {
 export {
   getAttachmentFile,
   getAttachmentsWithoutFile,
+  getAttachmentSyncStates,
+  ZOTERO_FILE_SYNC_STATE,
   getAttachmentPathPage,
   getAttachmentByKey,
   getAttachmentsByIDs,
   getAttachmentsByKey,
   getAttachmentsByParents,
   type AttachmentPathEntry,
+  type AttachmentSyncState,
 } from "./queries/attachments.ts";
 export {
   findPdfAttachments,

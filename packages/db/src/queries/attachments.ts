@@ -145,3 +145,30 @@ export function getAttachmentsWithoutFile(
     keyOf: (row) => row.key,
   }).map(({ key }) => key);
 }
+
+/** `itemAttachments.syncState`, as Zotero's `storageLocal.js` names it. */
+export const ZOTERO_FILE_SYNC_STATE = {
+  toDownload: 1,
+  forceDownload: 4,
+} as const;
+
+export interface AttachmentSyncState {
+  key: string;
+  syncState: number;
+}
+
+export function getAttachmentSyncStates(
+  db: ZoteroDatabase,
+  libraryID: number,
+  keys: readonly string[],
+): AttachmentSyncState[] {
+  return readByKeys(db, keys, {
+    statement: (list) => sql<AttachmentSyncState>`select i.key as key,
+        coalesce(a.syncState, 0) as syncState
+      from items as i
+      join itemAttachments as a on a.itemID = i.itemID
+      where i.libraryID = ${libraryID}
+        and i.key in (select value from json_each(${list}))`,
+    keyOf: (row) => row.key,
+  });
+}
