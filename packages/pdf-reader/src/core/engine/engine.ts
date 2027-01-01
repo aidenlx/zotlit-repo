@@ -346,18 +346,25 @@ function classify(cause: unknown): PdfLoadError {
   return PdfLoadError.make({ reason: "invalid", cause });
 }
 
+export function pdfjsOptionsFor(host: EnginePlatform) {
+  const { isAndroidApp, isIosApp, isLinux, isMacOS, isWin } = host;
+  return {
+    platform: {
+      isAndroid: isAndroidApp,
+      isLinux,
+      isMac: isMacOS,
+      isWindows: isWin,
+      isFirefox: false,
+      isChromium: !isIosApp,
+    },
+    imageReduction:
+      IMAGE_REDUCTION[isAndroidApp || isIosApp ? "mobile" : "desktop"],
+  };
+}
+
 export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
-  const { isAndroidApp, isIosApp, isLinux, isMacOS, isWin } = options.platform;
-  FeatureTest.setPlatform({
-    isAndroid: isAndroidApp,
-    isLinux,
-    isMac: isMacOS,
-    isWindows: isWin,
-    isFirefox: false,
-    isChromium: !isIosApp,
-  });
-  const imageReduction =
-    IMAGE_REDUCTION[isAndroidApp || isIosApp ? "mobile" : "desktop"];
+  const { platform, imageReduction } = pdfjsOptionsFor(options.platform);
+  FeatureTest.setPlatform(platform);
   const disposal = new AbortController();
   const disposed = new Promise<void>((resolve) => {
     disposal.signal.addEventListener("abort", () => resolve(), { once: true });

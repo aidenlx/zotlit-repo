@@ -27,6 +27,24 @@ it("keeps each engine's fonts apart, decodes JBIG2 and JPX through the wasm of i
   expect(report.jbig2.dark).toBeGreaterThan(5000);
   expect(report.jbig2.dark).toBeLessThan(7000);
   expect(report.jpx.gray).toBeGreaterThan(24_000);
+  const mobile = {
+    minPixels: 1e6,
+    picturePixels: 8e6,
+    pagePixels: 16e6,
+    documentPixels: 16e6,
+    browserJpegPixels: 12e6,
+  };
+  expect(report.imageReduction).toEqual({
+    android: mobile,
+    ios: mobile,
+    mac: {
+      minPixels: 1e6,
+      picturePixels: 32e6,
+      pagePixels: 64e6,
+      documentPixels: 64e6,
+      browserJpegPixels: 64e6,
+    },
+  });
   expect(report.damagedPicture).toEqual({
     pdfjs: "MissingImagesException",
     dark: 10_000,

@@ -1,7 +1,9 @@
 import type { PdfEngine, PdfjsDataSource } from "#/core/index.ts";
+import type { ImageReduction } from "#/pdfjs.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
 import { Effect, Redacted, Schema } from "effect";
 
+import { pdfjsOptionsFor } from "#/core/engine/engine.ts";
 import { renderPage } from "#/core/engine/render.ts";
 import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
 import { TEST_PLATFORM } from "#test/data.ts";
@@ -16,6 +18,9 @@ export interface EngineReport {
   readonly fonts: { readonly a: string[]; readonly b: string[] };
   readonly jbig2: PixelCounts;
   readonly jpx: PixelCounts;
+  readonly imageReduction: Readonly<
+    Record<"android" | "ios" | "mac", ImageReduction>
+  >;
   readonly damagedPicture: { readonly pdfjs: string; readonly dark: number };
   readonly failures: Readonly<Record<string, string>>;
   readonly failureRecords: readonly string[];
@@ -413,11 +418,18 @@ export async function run(): Promise<EngineReport> {
   };
   await using jbig2 = await render(a, "pdf-reader/jbig2.pdf");
   await using jpx = await render(b, "pdf-reader/jpx.pdf");
+  const mac = { ...TEST_PLATFORM, isLinux: false, isMacOS: true };
   const failureRecords: string[] = [];
   return {
     fonts,
     jbig2: count(jbig2.canvas),
     jpx: count(jpx.canvas),
+    imageReduction: {
+      android: pdfjsOptionsFor({ ...TEST_PLATFORM, isAndroidApp: true })
+        .imageReduction,
+      ios: pdfjsOptionsFor({ ...mac, isIosApp: true }).imageReduction,
+      mac: pdfjsOptionsFor(mac).imageReduction,
+    },
     damagedPicture: await damagedPicture(a),
     failures: await failures(failureRecords),
     failureRecords,
