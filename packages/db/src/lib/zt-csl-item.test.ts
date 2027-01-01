@@ -144,6 +144,41 @@ describe("itemToCsl: text variables", () => {
   });
 });
 
+describe("itemToCsl: dates in Extra", () => {
+  it.each([
+    ["ca. 1499", { "date-parts": [[1499]], circa: true }],
+    ["1876-1879", { "date-parts": [[1876], [1879]] }],
+    ["1499", { "date-parts": [[1499]] }],
+  ])("uses Issued: %s instead of Date", (value, expected) => {
+    const csl = itemToCsl(
+      makeItem({
+        itemType: "book",
+        date: "2020-00-00 2020",
+        extra: `Issued: ${value}`,
+      }),
+      USER,
+    );
+    expect(csl.issued).toEqual(expected);
+    expect(csl.note).toBe("");
+  });
+
+  it("reads dates in the opening fields and preserves the rest of the note", () => {
+    const csl = itemToCsl(
+      makeItem({
+        itemType: "book",
+        extra:
+          "First line\n\nDOI: 10.1234/example\nOriginal Date: “in press”\naccessed: 2020\nissued: Spring 2021\nMore text\nissued: 2022",
+      }),
+      USER,
+    );
+    expect(csl["original-date"]).toEqual({ literal: "in press" });
+    expect(csl.note).toBe(
+      "First line\n\nDOI: 10.1234/example\n\naccessed: 2020\nissued: Spring 2021\nMore text\nissued: 2022",
+    );
+    expect(csl.issued).toBeUndefined();
+  });
+});
+
 describe("itemToCsl: name variables", () => {
   it("splits creator particles and suffixes into CSL name parts", () => {
     const csl = itemToCsl(
