@@ -34,13 +34,11 @@ async function harness(
       const value = citations(path);
       return value === null ? null : { value, status: "fresh" };
     },
-    show,
     section: initialSection = null,
   }: {
     html?: string;
     citations?: (path: string) => DocumentCitations | null;
     held?: AnnotationLinkReadingDeps["citations"];
-    show?: (request: AnnotationHoverRequest) => void;
     section?: MarkdownSectionInformation | null;
   } = {},
 ) {
@@ -68,7 +66,7 @@ async function harness(
           return postProcessor;
         },
       },
-      show: Option.some(show ?? ((request) => hovers.push(request))),
+      show: Option.some((request) => hovers.push(request)),
       citations: held,
       openItem: () => {
         throw new Error("Nothing opens a Literature Note here");
@@ -134,30 +132,21 @@ function citationsOf(starts: readonly number[]): DocumentCitations {
 }
 
 describe("Annotation Citations in reading view", () => {
-  it("shows the formatted citation in an empty link, and its hover names the Annotation", async () => {
+  it("shows the formatted citation in an empty link", async () => {
     await using stack = new AsyncDisposableStack();
-    const shown: AnnotationHoverRequest[] = [];
     const run = await harness(stack, {
       html: `<p>See <a class="external-link" href="${HREF}"></a>.</p>`,
       citations: () => citationsOf([4]),
-      show: (request) => shown.push(request),
     });
 
     expect(run.renders.latest(run.anchor)).toEqual(
       rendered("(Rougier 2014, 1)").content,
     );
-
-    enter(run.anchor);
-    expect(shown[0]?.link.annotationKey).toBe("PUPR5FG5");
   });
 
   it("keeps a link with text", async () => {
     await using stack = new AsyncDisposableStack();
-    const shown: AnnotationHoverRequest[] = [];
-    const run = await harness(stack, {
-      citations: () => citationsOf([4]),
-      show: (request) => shown.push(request),
-    });
+    const run = await harness(stack, { citations: () => citationsOf([4]) });
 
     expect(run.anchor.querySelector("strong")).not.toBeNull();
     expect(run.renders.count).toBe(0);

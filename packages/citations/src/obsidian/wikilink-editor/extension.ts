@@ -1,4 +1,3 @@
-import type { CitationLookupObservation } from "#obsidian/citation-index/service.ts";
 import type {
   CitationCoordinate,
   DocumentCitations,
@@ -43,7 +42,6 @@ import type { WikilinkDecoration } from "./decorate.ts";
 import { searchMatchHighlights, wikilinkDecorations } from "./decorate.ts";
 import { scanWikilinks } from "./scan.ts";
 
-import { EditorLookup } from "#obsidian/citation-index/editor-lookup.ts";
 import {
   citationContent,
   presentedCitationEqual,
@@ -62,9 +60,8 @@ export interface WikilinkEditorHandlers {
   literatureNote: (
     linkpath: string,
     sourcePath: string,
-    lookup: CitationLookupAnswer | null,
+    lookup: CitationLookupAnswer,
   ) => LiteratureNoteTarget | null;
-  observeLookup: (changed: () => void) => CitationLookupObservation;
   enabled: () => boolean;
   citationText: (path: string) => Held<DocumentCitations> | null;
   open: (citekey: string, pane: NavigationPane) => void;
@@ -110,21 +107,16 @@ export function wikilinkEditorExtension(
       decorations: DecorationSet = Decoration.none;
       #tree;
       readonly #view;
-      readonly #lookup;
       readonly #listeners = new Map<GestureType, (event: MouseEvent) => void>();
 
       constructor(view: EditorView) {
         this.#view = view;
-        this.#lookup = new EditorLookup(handlers.observeLookup, () => {
-          view.dispatch({ effects: wikilinkDecorationsChanged.of(undefined) });
-        });
         this.#tree = syntaxTree(view.state);
         this.#rebuild(view);
         this.#watchGestures();
       }
 
       destroy(): void {
-        this.#lookup[Symbol.dispose]();
         for (const type of this.#listeners.keys()) {
           this.#remove(type);
         }
@@ -192,13 +184,7 @@ export function wikilinkEditorExtension(
       }
 
       #rebuild(view: EditorView): void {
-        const built = buildDecorations(
-          view,
-          handlers,
-          this.#lookup.current?.value ?? null,
-        );
-        this.decorations = built.decorations;
-        this.#lookup.set({ indexedKeys: built.indexedKeys });
+        this.decorations = buildDecorations(view, handlers);
       }
     },
     { decorations: (plugin) => plugin.decorations },
@@ -371,23 +357,16 @@ class CitationDisplayWidget extends WidgetType {
 function buildDecorations(
   view: EditorView,
   handlers: WikilinkEditorHandlers,
-  lookup: CitationLookupAnswer | null,
-): { decorations: DecorationSet; indexedKeys: readonly string[] } {
+): DecorationSet {
   const { state } = view;
-  const file = state.field(editorInfoField, false)?.file ?? null;
-  const sourcePath = file?.path ?? "";
-  const indexedKeys = new Set<string>();
-  const citations = file === null ? null : handlers.citationText(file.path);
+  const sourcePath = state.field(editorInfoField, false)?.file?.path;
+  const citations =
+    sourcePath === undefined ? null : handlers.citationText(sourcePath);
+  if (sourcePath === undefined || citations === null || !livePreviewOf(state))
+    return Decoration.none;
   const context = {
-    literatureNote: (linkpath: string) => {
-      const note = handlers.literatureNote(
-        linkpath,
-        sourcePath,
-        citations?.value.lookup ?? lookup,
-      );
-      if (note) indexedKeys.add(note.indexedKey);
-      return note;
-    },
+    literatureNote: (linkpath: string) =>
+      handlers.literatureNote(linkpath, sourcePath, citations.value.lookup),
     enabled: handlers.enabled(),
     selection:
       view.hasFocus && !state.field(freshFileOpen, false)
@@ -403,31 +382,23 @@ function buildDecorations(
   for (const range of visibleLineRanges(view)) {
     spans.push(...scanWikilinks(tokenNodes(state, range)));
   }
-  const decorations: WikilinkDecoration[] = livePreviewOf(state)
-    ? wikilinkDecorations(spans, context)
-    : [];
-  if (decorations.length === 0) {
-    return { decorations: Decoration.none, indexedKeys: [...indexedKeys] };
-  }
-
   const click: CitationClickAffordance = handlers.clickIntercepted()
     ? "edit"
     : "open";
-  const replacements =
-    citations === null
-      ? []
-      : decorations.flatMap((candidate) => {
-          const decoration = replacement(candidate, citations.value, click);
-          return decoration === null
-            ? []
-            : [{ from: candidate.from, to: candidate.to, decoration }];
-        });
+  const replacements = wikilinkDecorations(spans, context).flatMap(
+    (candidate) => {
+      const decoration = replacement(candidate, citations.value, click);
+      return decoration === null
+        ? []
+        : [{ from: candidate.from, to: candidate.to, decoration }];
+    },
+  );
   replacements.sort((a, b) => a.from - b.from);
   const builder = new RangeSetBuilder<Decoration>();
   for (const { from, to, decoration } of replacements) {
     builder.add(from, to, decoration);
   }
-  return { decorations: builder.finish(), indexedKeys: [...indexedKeys] };
+  return builder.finish();
 }
 
 function replacement(

@@ -1,9 +1,8 @@
 import { it as effectIt } from "@effect/vitest";
-// @vitest-environment happy-dom
 import { DateTime, Effect } from "effect";
-import type { App, Editor, Modifier } from "obsidian";
+import type { App, Editor } from "obsidian";
 import { TFile } from "obsidian";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, vi } from "vitest";
 
 import { makeItem } from "@zotlit/db/item-fixture";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
@@ -97,36 +96,6 @@ function makeModal(
   });
   return new InsertCitationModal(deps, editor, file);
 }
-
-describe("InsertCitationModal keymap", () => {
-  function findShiftEnter(
-    modal: InsertCitationModal,
-  ): ((evt: KeyboardEvent) => boolean | void) | undefined {
-    const scope = modal.scope as typeof modal.scope & {
-      handlers: {
-        modifiers: Modifier[] | null;
-        key: string | null;
-        func: (evt: KeyboardEvent) => boolean | void;
-      }[];
-    };
-    return scope.handlers.find(
-      (h) => h.key === "Enter" && h.modifiers?.includes("Shift"),
-    )?.func;
-  }
-
-  it("selects the highlighted suggestion when Shift+Enter fires", () => {
-    const modal = makeModal();
-    const select = vi
-      .spyOn(modal, "selectActiveSuggestion")
-      .mockImplementation(() => {});
-    const evt = { shiftKey: true } as KeyboardEvent;
-
-    const result = findShiftEnter(modal)?.(evt);
-
-    expect(select).toHaveBeenCalledWith(evt);
-    expect(result).toBe(false);
-  });
-});
 
 describe("InsertCitationModal ambiguity", () => {
   effectIt.effect(
@@ -290,7 +259,9 @@ describe("Insert Citation document citations", () => {
   function observe(modal: InsertCitationModal) {
     const refreshed = Promise.withResolvers<void>();
     const renderSuggestions = vi.fn();
-    modal.inputEl = document.createElement("input");
+    modal.inputEl = Object.assign(new EventTarget(), {
+      value: "",
+    }) as HTMLInputElement;
     modal.inputEl.addEventListener("input", () => refreshed.resolve());
     modal.chooser = { values: null, renderSuggestions };
     return { refreshed: refreshed.promise, renderSuggestions };

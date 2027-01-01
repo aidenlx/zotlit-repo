@@ -66,7 +66,6 @@ import { OpenDocumentsStub } from "#__fixtures__/citation-text/open-documents.ts
 import { renderFailure } from "#__fixtures__/pandoc/render-cache.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 import { defaults } from "#__fixtures__/settings.ts";
-// @vitest-environment happy-dom
 import { readReferenceSources } from "#obsidian/citation-index/sources.ts";
 import { scanNote } from "#worker/citation-index/scan-note.ts";
 

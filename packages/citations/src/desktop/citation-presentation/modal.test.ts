@@ -19,7 +19,6 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { CitationPresentationModalOptions } from "./modal.ts";
 import { openCitationPresentationModal } from "./modal.ts";
 
-import "#__fixtures__/dom-parser.ts";
 import { installedStylesFileSystem } from "#__fixtures__/pandoc/installed-styles.ts";
 
 const DATA_DIR = "/zotero";

@@ -1,7 +1,8 @@
-import "#__fixtures__/dom-parser.ts";
 import { describe, expect, it } from "vitest";
 
 import { isStandaloneCslStyle, styleFileOf } from "./csl-style.ts";
+
+import { xmlElement } from "#__fixtures__/pandoc/csl-xml.ts";
 
 describe("styleFileOf", () => {
   it.each([
@@ -51,31 +52,28 @@ describe("styleFileOf", () => {
 });
 
 describe("isStandaloneCslStyle", () => {
-  const citation =
-    '<citation><layout><text variable="title"/></layout></citation>';
+  const layout = xmlElement("layout");
+  const citation = xmlElement("citation", layout);
 
-  it("rejects a bibliography without a layout even if the citation has one", () => {
-    const xml = `<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0">
-      ${citation}
-      <bibliography><sort><key variable="author"/></sort></bibliography>
-    </style>`;
-
-    expect(isStandaloneCslStyle(xml)).toBe(false);
-  });
-
-  it("accepts a citation and a bibliography that each have a layout", () => {
-    const xml = `<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0">
-      ${citation}
-      <bibliography><layout><text variable="title"/></layout></bibliography>
-    </style>`;
-
-    expect(isStandaloneCslStyle(xml)).toBe(true);
-  });
-
-  it("rejects a style with no rendering elements", () => {
-    const xml =
-      '<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0"/>';
-
-    expect(isStandaloneCslStyle(xml)).toBe(false);
+  it.each([
+    ["text that is no XML", null, false],
+    ["another root element", xmlElement("info", citation), false],
+    ["no rendering element", xmlElement("style", xmlElement("info")), false],
+    [
+      "a bibliography without a layout beside a citation with one",
+      xmlElement(
+        "style",
+        citation,
+        xmlElement("bibliography", xmlElement("sort")),
+      ),
+      false,
+    ],
+    [
+      "a citation and a bibliography that each have a layout",
+      xmlElement("style", citation, xmlElement("bibliography", layout)),
+      true,
+    ],
+  ])("reads %s", (_, root, standalone) => {
+    expect(isStandaloneCslStyle(root)).toBe(standalone);
   });
 });

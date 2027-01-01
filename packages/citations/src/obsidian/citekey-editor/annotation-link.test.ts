@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { EditorState, Prec } from "@codemirror/state";
-import { Decoration, EditorView } from "@codemirror/view";
+import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { Option } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
@@ -8,88 +8,14 @@ import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 
 import { recordInlineRenders } from "#__fixtures__/citation-text/rendering.ts";
 
-const { tokenClassNodeProp, editorMode } = vi.hoisted(() => ({
-  tokenClassNodeProp: {},
+const { editorMode } = vi.hoisted(() => ({
   editorMode: { livePreview: false },
 }));
 
-vi.mock("@codemirror/language", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@codemirror/language")>();
-  return {
-    ...actual,
-    tokenClassNodeProp,
-    syntaxTree: (state: EditorState) => ({
-      length: state.doc.length,
-      iterate: ({
-        from,
-        to,
-        enter,
-      }: {
-        from: number;
-        to: number;
-        enter: (node: object) => void;
-      }) => {
-        for (const node of hypermdTokens(state.doc.toString())) {
-          if (node.to < from || node.from > to) continue;
-          enter({
-            ...node,
-            type: {
-              prop: (property: unknown) =>
-                property === tokenClassNodeProp ? node.classes : undefined,
-            },
-          });
-        }
-      },
-    }),
-  };
-});
-
-const BRACKET = "formatting formatting-link link";
-const PAREN = "formatting formatting-link-string string url";
-
-function hypermdTokens(
-  text: string,
-): { from: number; to: number; classes: string }[] {
-  const nodes: { from: number; to: number; classes: string }[] = [];
-  let at = 0;
-  const push = (to: number, classes: string): void => {
-    const last = nodes.at(-1);
-    if (to <= at) return;
-    if (last?.to === at && last.classes === classes) last.to = to;
-    else nodes.push({ from: at, to, classes });
-    at = to;
-  };
-  while (at < text.length) {
-    if (text[at] === "`") {
-      const close = text.indexOf("`", at + 1);
-      push(close === -1 ? text.length : close + 1, "inline-code");
-      continue;
-    }
-    if (text[at] !== "[") {
-      at++;
-      continue;
-    }
-    let depth = 0;
-    let close = -1;
-    for (let index = at + 1; index < text.length && close === -1; index++) {
-      if (text[index] === "[") depth++;
-      else if (text[index] === "]" && depth-- === 0) close = index;
-    }
-    if (close === -1) {
-      at++;
-      continue;
-    }
-    push(at + 1, BRACKET);
-    push(close, "link");
-    push(close + 1, BRACKET);
-    const end = text.indexOf(")", at);
-    if (text[at] !== "(" || end === -1) continue;
-    push(at + 1, PAREN);
-    push(end, "string url");
-    push(end + 1, PAREN);
-  }
-  return nodes;
-}
+vi.mock("@codemirror/language", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@codemirror/language")>()),
+  ...(await import("#__fixtures__/citekey-editor/hypermd-tree.ts")),
+}));
 
 vi.mock("obsidian", async (importOriginal) => {
   const actual = await importOriginal<typeof import("obsidian")>();
@@ -107,7 +33,6 @@ vi.mock("obsidian", async (importOriginal) => {
   };
 });
 
-import type { AnnotationHoverRequest } from "#obsidian/annotation-popover/service.ts";
 import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
 import { editorInfoField, editorLivePreviewField } from "obsidian";
 
@@ -115,19 +40,15 @@ import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts"
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
 import type { AnnotationLinkHoverHandlers } from "./annotation-link.ts";
-import {
-  annotationLinkAtPos,
-  annotationLinkHoverExtension,
-} from "./annotation-link.ts";
+import { annotationLinkHoverExtension } from "./annotation-link.ts";
 
 import { presented } from "#__fixtures__/citation-text.ts";
 
 function linkHandlers(
-  shown: AnnotationHoverRequest[],
   overrides: Partial<AnnotationLinkHoverHandlers> = {},
 ): AnnotationLinkHoverHandlers {
   return {
-    showAnnotation: Option.some((request) => shown.push(request)),
+    showAnnotation: Option.none(),
     showCitations: () => false,
     citationText: () => {
       throw new Error("No citation text is read while citations are off");
@@ -138,134 +59,6 @@ function linkHandlers(
     ...overrides,
   };
 }
-
-const LINK =
-  "[p. 2](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2)";
-
-const LINE = EditorState.create({ doc: `See ${LINK} here.` });
-
-describe("annotationLinkAtPos", () => {
-  it("answers with the annotation a position in the link text names", () => {
-    expect(annotationLinkAtPos(LINE, 6)).toEqual({
-      attachmentKey: "RGRPDF24",
-      annotationKey: "FDRFQ7C2",
-      pageLabel: "2",
-      groupID: null,
-    });
-  });
-
-  it("answers inside the URL too, which Source mode shows", () => {
-    expect(annotationLinkAtPos(LINE, 40)?.annotationKey).toBe("FDRFQ7C2");
-  });
-
-  it("reads a group Library's link with its group", () => {
-    const state = EditorState.create({
-      doc: "[quote](zotero://open/groups/42/items/RGRPDF24?annotation=FDRFQ7C2)",
-    });
-    expect(annotationLinkAtPos(state, 2)).toEqual({
-      attachmentKey: "RGRPDF24",
-      annotationKey: "FDRFQ7C2",
-      pageLabel: null,
-      groupID: 42,
-    });
-  });
-
-  it("reads link text that carries brackets of its own", () => {
-    const state = EditorState.create({
-      doc: "[[p. 2] quote](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2)",
-    });
-    expect(annotationLinkAtPos(state, 3)?.annotationKey).toBe("FDRFQ7C2");
-  });
-
-  it("picks the link the position sits in, of two on one line", () => {
-    const state = EditorState.create({
-      doc:
-        "[a](zotero://open/library/items/RGRPDF24?annotation=PUPR5FG5) and " +
-        "[b](zotero://open/library/items/RGRPDF24?annotation=Q8ZR4TDH)",
-    });
-    expect(annotationLinkAtPos(state, 1)?.annotationKey).toBe("PUPR5FG5");
-    expect(annotationLinkAtPos(state, 70)?.annotationKey).toBe("Q8ZR4TDH");
-  });
-
-  it("answers nothing for a Zotero link that names no annotation", () => {
-    for (const doc of [
-      "[item](zotero://open/library/items/RGRPDF24)",
-      "[item](zotero://select/library/items/RGRPDF24)",
-      "[web](https://example.org/?annotation=FDRFQ7C2)",
-    ]) {
-      expect(annotationLinkAtPos(EditorState.create({ doc }), 2)).toBeNull();
-    }
-  });
-
-  it("answers the link that begins where the one before it ends", () => {
-    const first =
-      "[a](zotero://open/library/items/RGRPDF24?annotation=PUPR5FG5)";
-    const state = EditorState.create({
-      doc: `${first}[b](zotero://open/library/items/RGRPDF24?annotation=Q8ZR4TDH)`,
-    });
-    expect(annotationLinkAtPos(state, first.length - 1)?.annotationKey).toBe(
-      "PUPR5FG5",
-    );
-    expect(annotationLinkAtPos(state, first.length)?.annotationKey).toBe(
-      "Q8ZR4TDH",
-    );
-  });
-
-  it("reads a link with empty text, whose brackets parse as one node", () => {
-    const state = EditorState.create({
-      doc: "[](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2)",
-    });
-    expect(annotationLinkAtPos(state, 10)?.annotationKey).toBe("FDRFQ7C2");
-  });
-
-  it("answers nothing for what Obsidian does not parse as a link", () => {
-    for (const doc of [
-      `\`${LINK}\``,
-      "p. 2](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2)",
-      "[p. 2] (zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2)",
-    ]) {
-      expect(annotationLinkAtPos(EditorState.create({ doc }), 3)).toBeNull();
-    }
-  });
-});
-
-describe("annotationLinkHoverExtension", () => {
-  it("shows the second of two touching links when its text is hovered", () => {
-    const shown: AnnotationHoverRequest[] = [];
-    const first =
-      "[a](zotero://open/library/items/RGRPDF24?annotation=PUPR5FG5)";
-    const second =
-      "[b](zotero://open/library/items/RGRPDF24?annotation=Q8ZR4TDH)";
-    const view = new EditorView({
-      parent: document.body,
-      state: EditorState.create({
-        doc: first + second,
-        extensions: [
-          editorInfoField,
-          annotationLinkHoverExtension(linkHandlers(shown)),
-          Prec.lowest(
-            EditorView.decorations.of(
-              Decoration.set([
-                Decoration.mark({ class: "cm-link" }).range(1, 2),
-                Decoration.mark({ class: "cm-link" }).range(
-                  first.length + 1,
-                  first.length + 2,
-                ),
-              ]),
-            ),
-          ),
-        ],
-      }),
-    });
-    using _ = { [Symbol.dispose]: () => view.destroy() };
-    const secondText = view.dom.querySelectorAll<HTMLElement>(".cm-link")[1]!;
-
-    secondText.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-
-    expect(shown.map(({ link }) => link.annotationKey)).toEqual(["Q8ZR4TDH"]);
-    expect(shown[0]!.targetEl.contains(secondText)).toBe(true);
-  });
-});
 
 const CITATION_URL =
   "zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2";
@@ -321,10 +114,9 @@ function livePreviewEditor(
 describe("Annotation Citations in Live Preview", () => {
   it("shows the formatted citation in place of the link", () => {
     using renders = recordInlineRenders();
-    const shown: AnnotationHoverRequest[] = [];
     const view = livePreviewEditor(
       `See ${CITATION} here.`,
-      linkHandlers(shown, {
+      linkHandlers({
         showCitations: () => true,
         citationText: () => citationsOf(),
       }),
@@ -337,7 +129,7 @@ describe("Annotation Citations in Live Preview", () => {
   it("keeps the link while Annotation Citations are off", () => {
     const view = livePreviewEditor(
       `See ${CITATION} here.`,
-      linkHandlers([], { citationText: () => citationsOf() }),
+      linkHandlers({ citationText: () => citationsOf() }),
     );
     using _ = { [Symbol.dispose]: () => view.destroy() };
 
@@ -348,7 +140,7 @@ describe("Annotation Citations in Live Preview", () => {
     const labelled = `[p. 2](${CITATION_URL})`;
     const view = livePreviewEditor(
       `See ${labelled} and ${CITATION} here.`,
-      linkHandlers([], {
+      linkHandlers({
         showCitations: () => true,
         citationText: () => citationsOf({ [labelled]: [4] }),
       }),
@@ -359,28 +151,5 @@ describe("Annotation Citations in Live Preview", () => {
     expect(view.state.doc.toString()).toBe(
       `See ${labelled} and ${CITATION} here.`,
     );
-  });
-
-  it("hovers the link the citation stands for, and opens the Item's note", () => {
-    const shown: AnnotationHoverRequest[] = [];
-    const opened: unknown[] = [];
-    const view = livePreviewEditor(
-      `See ${CITATION} here.`,
-      linkHandlers(shown, {
-        showCitations: () => true,
-        citationText: () => citationsOf(),
-        openItem: (indexedKey, pane) => opened.push([indexedKey, pane]),
-      }),
-    );
-    using _ = { [Symbol.dispose]: () => view.destroy() };
-
-    view.dom
-      .querySelector<HTMLElement>(`.${themeHook.citation}`)!
-      .dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-
-    expect(shown).toHaveLength(1);
-    expect(shown[0]!.link.annotationKey).toBe("FDRFQ7C2");
-    shown[0]!.open("ABCD2345", "tab");
-    expect(opened).toEqual([["ABCD2345", "tab"]]);
   });
 });

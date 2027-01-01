@@ -19,7 +19,6 @@ import {
   wikilinkEditorExtension,
 } from "./extension.ts";
 
-import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
@@ -33,7 +32,6 @@ export const layerWikilinkEditor = Layer.effectDiscard(
     const notes = yield* NoteIndex;
     const settings = yield* PluginSettings;
     const citationText = yield* CitationText;
-    const lookup = yield* CitationLookup;
     const citationPopover = yield* CitationPopover;
     const citekeyEditor = yield* CitekeyEditor;
     const bridge = yield* scopedBridge;
@@ -51,7 +49,6 @@ export const layerWikilinkEditor = Layer.effectDiscard(
               lookup: answer,
             }),
           ),
-        observeLookup: (changed) => run(lookup.observe(changed)),
         enabled: () => display.enabled,
         citationText: (path) => run(citationText.peek(path)),
         open: (citekey, pane) =>

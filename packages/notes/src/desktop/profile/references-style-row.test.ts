@@ -1,6 +1,4 @@
 import type { DefaultLiteratureNoteProfile } from "#obsidian/profile/settings.ts";
-
-import "@zotlit/citations/__fixtures__/dom-parser.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
 import {

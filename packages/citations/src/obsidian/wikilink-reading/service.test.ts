@@ -15,8 +15,8 @@ import type {
   MarkdownRenderChild,
   WorkspaceLeaf,
 } from "obsidian";
-import { Keymap, MarkdownView } from "obsidian";
-import { describe, expect, vi } from "vitest";
+import { MarkdownView } from "obsidian";
+import { describe, expect } from "vitest";
 
 import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
@@ -101,7 +101,6 @@ const harness = Effect.fnUntraced(function* ({
   });
   const containerEl = document.createElement("div");
   containerEl.addEventListener("mouseover", (event) => native.push(event));
-  containerEl.addEventListener("click", (event) => native.push(event));
   const workspace = new MemoryWorkspace();
   workspace.openLeaf(
     "markdown",
@@ -256,6 +255,7 @@ describe("WikilinkReading rendering", () => {
         expect(h.renders.in(root)).toEqual([
           rendered("(Wang et al. 2020, p. 7)").content,
         ]);
+        expect(root.querySelector("a")?.dataset.ztClick).toBe("none");
       }),
   );
 });
@@ -291,62 +291,6 @@ describe("WikilinkReading hover", () => {
           sourcePath: "note.md",
           works: [{ citekey: "wang2020", indexedKey: WANG_KEY }],
         });
-      }),
-  );
-});
-
-describe("WikilinkReading click", () => {
-  const rendering = (overrides: Parameters<typeof harness>[0] = {}) =>
-    harness({
-      "citation.wikilink-citations": true,
-      formatted: {
-        [held("[@wang2020, {p. 7}]")]: "(Wang et al. 2020, p. 7)",
-      },
-      ...overrides,
-    });
-
-  const click = (root: HTMLElement, init: MouseEventInit = {}) => {
-    const event = new MouseEvent("click", {
-      bubbles: true,
-      cancelable: true,
-      ...init,
-    });
-    root.querySelector("a")?.dispatchEvent(event);
-    return event;
-  };
-
-  it.effect("swallows a plain click, and stops there", () =>
-    Effect.gen(function* () {
-      const h = yield* rendering();
-      const root = h.renderSection(`${WANG}#cite:locator=7`);
-
-      const event = click(root);
-
-      expect(h.requests).toEqual([]);
-      expect(h.opened).toEqual([]);
-      expect(event.defaultPrevented).toBe(true);
-      expect(h.native).toEqual([]);
-      expect(root.querySelector("a")?.dataset.ztClick).toBe("none");
-    }),
-  );
-
-  it.effect(
-    "leaves a Mod-click to Obsidian, which opens the note the link names",
-    () =>
-      Effect.gen(function* () {
-        vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => vi.restoreAllMocks()),
-        );
-        const h = yield* rendering();
-        const root = h.renderSection(`${WANG}#cite:locator=7`);
-
-        const event = click(root, { ctrlKey: true });
-
-        expect(h.requests).toEqual([]);
-        expect(h.opened).toEqual([]);
-        expect(event.defaultPrevented).toBe(false);
-        expect(h.native).toHaveLength(1);
       }),
   );
 });

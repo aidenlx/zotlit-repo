@@ -1,15 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { parseGraphColor } from "./node-color.ts";
-
-// @vitest-environment happy-dom
-import { themeStatesNothing } from "#__fixtures__/graph-citations/test-stub.ts";
-
-afterEach(() => {
-  themeStatesNothing();
-  document.body.classList.remove("theme-dark");
-  vi.unstubAllGlobals();
-});
+import { parseGraphColor } from "./theme-color.ts";
 
 describe("parseGraphColor", () => {
   it.each([
