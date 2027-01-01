@@ -12,7 +12,7 @@ The declarations were checked against the source of **Obsidian 1.16.2**, which `
 | `vault.d.ts`         | `app.js:83046`, reconcile; `app.js:64058`, lookup; `app.js:69907`, backup; `app.js:131370`, deleted                          |
 | `metadata.d.ts`      | `app.js:67387`, property values; `app.js:67673`, property types; `app.js:77972`, date input                                  |
 | `embeds.d.ts`        | `app.js:127082–127116`, registry, creators and nesting                                                                       |
-| `graph.d.ts`         | `app.js:129402`, color queries and their controls                                                                            |
+| `graph.d.ts`         | `app.js:129402`, color queries and their controls; `app.js:129172`, the last note whose preview the graph requested          |
 | `settings.d.ts`      | `app.js:177881–178056`, settings pages and search navigation; `app.js:84334`, definition lookup                              |
 | `editor.d.ts`        | `app.js:121959`, clickable tokens; `app.js:102767, 142167, 142012`, table, callout and embed; `replaceCode` for the pane     |
 | `menus.d.ts`         | `app.js:64925`, notice button callback and container; `showInPage` and `nativeHandle` of `Notice`                            |

@@ -15,22 +15,35 @@ import type { GraphLeafMembers } from "./install.ts";
 
 const NOTE = "Doe 2024.md";
 const OTHER_NOTE = "Pine 2023.md";
+const PLAIN_NOTE = "Draft.md";
 
 function hoveredGraph(action: HoverAction) {
   const engine = stubService<GraphLeafMembers["engine"]>("GraphEngine", {
     hoverPopover: null,
+    lastHoverLink: null,
     options: { [CITATION_POPOVER]: true },
   });
   const targets: string[] = [];
   let anchors = 0;
+  const obsidianUnhover = () => {
+    const popover = engine.hoverPopover;
+    if (!popover) return;
+    popover.onTarget = false;
+    popover.transition();
+  };
   const renderer = stubService<GraphLeafMembers["renderer"]>("GraphRenderer", {
-    onNodeHover: () => {},
-    onNodeUnhover: () => {
+    onNodeHover: (_event, id) => {
+      obsidianUnhover();
       const popover = engine.hoverPopover;
-      if (!popover) return;
-      popover.onTarget = false;
-      popover.transition();
+      if (popover && engine.lastHoverLink === id) {
+        popover.onTarget = true;
+        popover.transition();
+        return;
+      }
+      engine.lastHoverLink = id;
+      show(null);
     },
+    onNodeUnhover: obsidianUnhover,
     setData: () => {},
     containerEl: stubService<HTMLElement>("graph container", {
       win: stubService<Window & typeof globalThis>("graph window", {
@@ -49,8 +62,8 @@ function hoveredGraph(action: HoverAction) {
     panX: 0,
     panY: 0,
   });
-  const show = (targetEl: HTMLElement) => {
-    targets.push(targetEl.id);
+  const show = (targetEl: HTMLElement | null) => {
+    targets.push(targetEl?.id ?? "no target");
     engine.hoverPopover = stubService<HoverPopover>("HoverPopover", {
       targetEl,
       state: PopoverState.Shown,
@@ -71,7 +84,10 @@ function hoveredGraph(action: HoverAction) {
         trigger: (_name, link) => pagePreview((link as HoverPopover).targetEl!),
       },
       metadataCache: {
-        getCache: () => ({ frontmatter: { "zotero-key": "PINE2345" } }),
+        getCache: (path) =>
+          path === PLAIN_NOTE
+            ? null
+            : { frontmatter: { "zotero-key": "PINE2345" } },
       },
       settings: {
         current: Effect.succeed(
@@ -141,6 +157,17 @@ describe("Graph node hovers", () => {
 
     expect(graph.engine.hoverPopover === preview).toBe(true);
     expect(preview.state).toBe(PopoverState.Shown);
+  });
+
+  it("opens the page preview of a plain note again on a return from a citation node", () => {
+    using graph = hoveredGraph("popover");
+    graph.enter(PLAIN_NOTE);
+    graph.leave();
+    graph.enter(NOTE);
+    graph.leave();
+    graph.enter(PLAIN_NOTE);
+
+    expect(graph.targets).toEqual(["no target", "anchor 1", "no target"]);
   });
 
   it("keeps the popover shown through each poll until the pointer leaves its node", () => {
