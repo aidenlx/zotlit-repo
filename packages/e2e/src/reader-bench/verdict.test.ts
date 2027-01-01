@@ -4,6 +4,11 @@ import type { Bounds } from "./noise.ts";
 import type { CellResult, Visit } from "./verdict.ts";
 import { judge, onBusyMac } from "./verdict.ts";
 
+import {
+  heatVoided,
+  textBounds,
+} from "#reader-bench/__fixtures__/heat-voided.ts";
+
 const visit = (
   side: Visit["side"],
   drawnOut: number,
@@ -13,6 +18,7 @@ const visit = (
   samples: { drawnOut: [drawnOut - 5, drawnOut, drawnOut + 5] },
   load: [2, 3],
   loopMs: [100, 101],
+  startMs: [],
   lost: 0,
   gestures: 3,
   reloaded: false,
@@ -101,22 +107,68 @@ describe("judge", () => {
     ).toMatchObject({ verdict: "pass" });
   });
 
-  it("allows less heat in a scroll than in a pinch", () => {
-    const warm = (name: string) =>
-      judge(
-        {
-          cell: name,
-          visits: [
-            visit("base", 600),
-            visit("new", 600, { loopMs: [115, 116] }),
-            visit("base", 600),
-          ],
-        },
-        stored,
-      ).verdict;
-    expect([warm("pinch/text/0"), warm("scroll/text/0")]).toEqual([
-      "pass",
+  const heated = (name: string, clocks: Partial<Visit>) => {
+    const cool = name.startsWith("pinch") ? [] : [100, 101, 103, 100];
+    return judge(
+      {
+        cell: name,
+        visits: [
+          visit("base", 600, { startMs: cool }),
+          visit("new", 600, { startMs: cool, ...clocks }),
+          visit("base", 600, { startMs: cool }),
+        ],
+      },
+      stored,
+    );
+  };
+
+  it.each([
+    ["scroll/text/0", { startMs: [120, 120, 120, 120] }],
+    ["open/text/0", { startMs: [120] }],
+    ["scroll/text/0", { startMs: [100, 101, 120, 120] }],
+  ])(
+    "gives no verdict when a run of %s starts on a slower device: %o",
+    (name, clocks) => {
+      expect(heated(name, clocks)).toMatchObject({
+        verdict: "not usable",
+        reasons: [
+          "the fixed CPU loop at the start of a run was 20 % slower: heat",
+        ],
+      });
+    },
+  );
+
+  it("gives no verdict when each run starts slower than the device before the visits", () => {
+    const visits = (["base", "new", "base"] as const).map((side) =>
+      visit(side, 600, { startMs: [120, 120] }),
+    );
+    expect(judge({ cell: "scroll/text/0", visits }, stored).verdict).toBe(
       "not usable",
+    );
+  });
+
+  it("judges heat by the clock around a visit only where no run starts cool", () => {
+    const around = (name: string, loop: number) =>
+      heated(name, { loopMs: [loop, loop + 1] }).verdict;
+    expect([
+      around("pinch/text/0", 115),
+      around("pinch/text/0", 130),
+      around("scroll/text/0", 130),
+    ]).toEqual(["pass", "not usable", "pass"]);
+  });
+
+  it("gives five recorded iPhone scrolls that the clock around the visits voided their verdict", () => {
+    expect(
+      heatVoided.map(({ run: name, result }) => {
+        const bounds = result.cell === "scroll/text/0" ? textBounds : undefined;
+        return [name, result.cell, judge(result, bounds).verdict];
+      }),
+    ).toEqual([
+      ["07-14-57", "scroll/text/0", "pass"],
+      ["07-14-57", "scroll/long/0", "pass"],
+      ["07-17-34", "scroll/text/0", "pass"],
+      ["07-18-43", "scroll/text/0", "pass"],
+      ["10-54-04", "scroll/text/0", "fail"],
     ]);
   });
 

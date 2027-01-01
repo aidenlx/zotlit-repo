@@ -18,7 +18,10 @@ export interface Visit {
   readonly side: Side;
   readonly samples: Samples;
   readonly load: readonly [number, number];
+  /** The fixed CPU loop right before and right after the visit. */
   readonly loopMs: readonly [number, number];
+  /** The fixed CPU loop at the start of each run, in a cell that starts cool. */
+  readonly startMs: readonly number[];
   readonly lost: number;
   readonly gestures: number;
   readonly reloaded: boolean;

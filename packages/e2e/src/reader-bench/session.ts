@@ -59,22 +59,27 @@ const COOL_STEP_MS = 3000;
 
 function coolDown(stage: Stage, coolMs: number) {
   const loops: number[] = [];
+  const startMs: number[] = [];
   let left = COOL_SECONDS * 1000;
   const cool = async (): Promise<void> => {
     for (;;) {
-      loops.push(await probe<number>(stage, "loopMs"));
-      if (loops.at(-1)! <= coolMs * COOL_SHARE || left <= 0) return;
+      const loop = await probe<number>(stage, "loopMs");
+      loops.push(loop);
+      if (loop <= coolMs * COOL_SHARE || left <= 0) {
+        startMs.push(loop);
+        return;
+      }
       left -= COOL_STEP_MS;
       await delay(COOL_STEP_MS);
     }
   };
-  return { loops, cool };
+  return { loops, startMs, cool };
 }
 
 async function visit(
   stage: Stage,
   ground: Omit<Ground, "stage"> & { side: Side },
-): Promise<{ visit: Visit; raw: Measured["raw"] }> {
+): Promise<{ visit: Omit<Visit, "startMs">; raw: Measured["raw"] }> {
   const { cell, side } = ground;
   const origin = () => stage.eval<number>("performance.timeOrigin");
   const before = { load: load(), loop: await probe<number>(stage, "loopMs") };
@@ -143,8 +148,14 @@ async function run(job: Job): Promise<void> {
       job.coolMsByDevice[device] ?? (await probe<number>(stage, "loopMs"));
     for (const cell of cells) {
       const name = cellName(cell);
-      const { loops, cool } = coolDown(stage, coolMs);
-      const { visit: seen, raw } = await visit(stage, { cell, side, hz, cool });
+      const { loops, startMs, cool } = coolDown(stage, coolMs);
+      const { visit: measured, raw } = await visit(stage, {
+        cell,
+        side,
+        hz,
+        cool,
+      });
+      const seen: Visit = { ...measured, startMs };
       const all = [...(visits.get(name) ?? []), seen];
       visits.set(name, all);
       await writeFile(
