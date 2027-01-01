@@ -31,6 +31,7 @@ import type * as Fiber from "effect/Fiber";
 import type { DurableAnchor, PdfLocator } from "@zotlit/pdf-structure";
 import { SpreadMode } from "@zotlit/pdfjs/viewer";
 
+import { bringIntoView } from "#/core/find/reveal.ts";
 import { logTo } from "#/core/internal/log.ts";
 import {
   forkIn,
@@ -97,6 +98,8 @@ interface ResolvedDestination {
   readonly pageIndex: number;
 }
 
+export type ArrivesBy = "link" | "history";
+
 interface NavigationOptions {
   readonly kind: SurfaceKind;
   readonly host: ReaderHost;
@@ -109,8 +112,8 @@ interface NavigationOptions {
   readonly mount: Subpath | null;
   readonly place: ReaderPlace | null;
   readonly lifetime: DocumentLifetime<ReaderPlace>;
-  readonly hostMoved: () => void;
   readonly moved: () => void;
+  readonly arrives: (by: ArrivesBy) => void;
 }
 
 export class Navigation {
@@ -136,7 +139,10 @@ export class Navigation {
     return this.#held !== null;
   }
 
-  navigate(target: NavigationTarget): Promise<NavigateOutcome> {
+  navigate(
+    target: NavigationTarget,
+    by: ArrivesBy = "link",
+  ): Promise<NavigateOutcome> {
     const { atoms, lifetime } = this.#options;
     if (atoms.state.get().status === "failed") {
       return Promise.resolve("no-document");
@@ -150,7 +156,7 @@ export class Navigation {
     this.#navigating++;
     return settleIn<NavigateOutcome>(
       held.scope,
-      this.#apply(held, target, "navigate"),
+      this.#apply(held, target, { cause: "navigate", by }),
       { interrupted: "no-document" },
     ).finally(() => {
       this.#navigating--;
@@ -285,12 +291,15 @@ export class Navigation {
     );
   }
 
-  goToPage(pageIndex: number): void {
+  goToPlace(place: {
+    readonly pageIndex: number;
+    readonly top?: number;
+  }): void {
     const held = this.#held;
     if (!held) return;
     void settleIn<NavigateOutcome>(
       held.scope,
-      this.#run(held, this.#applyTarget(held, { pageIndex }, "navigate")),
+      this.#run(held, this.#applyTarget(held, place, "navigate")),
       { interrupted: "no-document" },
     );
   }
@@ -326,6 +335,12 @@ export class Navigation {
     });
     // pdf.js draws nothing for a scale that stays the same, also when more pages came into view.
     viewer.pdfViewer.update();
+  }
+
+  bringIntoView(element: Element, panel: Element | null): void {
+    this.#place.scroll("navigate", () =>
+      bringIntoView(this.#options.scroller, element, panel),
+    );
   }
 
   scale(): number {
@@ -461,7 +476,10 @@ export class Navigation {
   }
 
   #runQueued(held: Held, queued: Queued): Effect.Effect<void> {
-    return this.#apply(held, queued.target, "restore").pipe(
+    return this.#apply(held, queued.target, {
+      cause: "restore",
+      by: "link",
+    }).pipe(
       Effect.onExit((exit) =>
         Effect.sync(() =>
           queued.resolve(Exit.isSuccess(exit) ? exit.value : "no-document"),
@@ -507,10 +525,10 @@ export class Navigation {
   #apply(
     held: Held,
     target: NavigationTarget,
-    cause: PageChangeCause,
+    { cause, by }: { readonly cause: PageChangeCause; readonly by: ArrivesBy },
   ): Effect.Effect<NavigateOutcome> {
-    const { emitter, hostMoved } = this.#options;
-    const moved = Effect.sync(hostMoved);
+    const { emitter, arrives } = this.#options;
+    const moved = Effect.sync(() => arrives(by));
     if (typeof target !== "string") {
       return this.#run(
         held,

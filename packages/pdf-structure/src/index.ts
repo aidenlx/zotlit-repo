@@ -11,6 +11,7 @@ export {
   parseAnchorSubpath,
 } from "@zotlit/shared/anchor-link";
 export { passageLabel } from "@zotlit/shared/passage-label";
+export { sentencesOf } from "@zotlit/shared/sentence";
 export { foldChinese } from "@zotlit/shared/text-norm";
 
 export type {
@@ -49,6 +50,7 @@ export type {
   PdfRectsPosition,
 } from "#sort-index.ts";
 export { computeSortIndex } from "#sort-index.ts";
+export type { PageOfItems } from "#text-items.ts";
 export { pageEndsInBlocks } from "#text-items.ts";
 export type {
   LayerPoint,

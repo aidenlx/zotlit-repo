@@ -1,12 +1,13 @@
 import type { HeadlessDocument, PdfReader, SurfaceKind } from "#/core/index.ts";
 import type { ReaderStringKey } from "#/generated/strings.ts";
 import type { Mounted, ReaderLayer } from "#/obsidian/layer.ts";
-import type { EmbedContext } from "#/obsidian/private.ts";
+import type { EmbedContext, ScopedWorkspace } from "#/obsidian/private.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { TFile } from "obsidian";
-import { Component, Menu } from "obsidian";
+import { Component, Menu, Scope } from "obsidian";
 
+import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
 import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
 
 import { acquireDocument } from "#/core/engine/acquire.ts";
@@ -15,6 +16,7 @@ import { renderPage } from "#/core/engine/render.ts";
 import { readerServices, reportFailure } from "#/core/internal/scheduler.ts";
 import { parseSubpath } from "#/core/subpath/parse.ts";
 import { keptValues } from "#/obsidian/kept.ts";
+import { bindReaderKeys } from "#/obsidian/keys.ts";
 
 const isPdfLoadError = Schema.is(PdfLoadError);
 
@@ -90,6 +92,7 @@ export class PdfEmbed extends Component {
     this.register(
       containerEl.onWindowMigrated(() => this.reader?.windowMigrated()),
     );
+    this.#bindSearchKeys(reader);
     if (this.kind === "embed") {
       reader.root.addClass("interactive-child");
       this.#contributeCommands(reader);
@@ -109,6 +112,25 @@ export class PdfEmbed extends Component {
     const mounted = this.#mounted;
     this.#mounted = null;
     mounted?.[Symbol.dispose]();
+  }
+
+  #bindSearchKeys(reader: PdfReader): void {
+    const { app, containerEl } = this.#context;
+    const searching = () => reader.state.get().find.open;
+    const scope = new Scope((app.workspace as ScopedWorkspace).scope);
+    bindReaderKeys(scope, () => (searching() ? this.reader : null));
+    const hold = holdScopeWhileFocused(containerEl, scope, {
+      keymap: app.keymap,
+      when: () => {
+        const focused = containerEl.doc.activeElement;
+        return (
+          searching() &&
+          (reader.container.contains(focused) ||
+            focused?.closest("[data-zpr-part^='search']") != null)
+        );
+      },
+    });
+    this.register(() => hold[Symbol.dispose]());
   }
 
   #fitHeight(reader: PdfReader): void {

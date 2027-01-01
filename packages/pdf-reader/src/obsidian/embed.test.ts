@@ -14,7 +14,7 @@ import {
 
 const entry = resolve(import.meta.dirname, "__fixtures__/embed.browser.ts");
 
-it("paints a static embed, stops the paint and its render task when the embed unloads during the render, disposes a document that loads just before the embed unloads, and says why it shows no page for a large PDF on Obsidian Mobile", async () => {
+it("gives an embed the keys of its open search, paints a static embed, stops the paint and its render task when the embed unloads during the render, disposes a document that loads just before the embed unloads, and says why it shows no page for a large PDF on Obsidian Mobile", async () => {
   const report = (await runInElectron({
     entry,
     name: "pdfReaderEmbedTrial",
@@ -27,6 +27,13 @@ it("paints a static embed, stops the paint and its render task when the embed un
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   });
 
+  expect(report.searched).toEqual({
+    scopesAtRest: 0,
+    composing: { current: 1, open: true },
+    afterF3: 2,
+    open: false,
+    scopesAfterwards: 0,
+  });
   expect(report.painted).toEqual({ images: 1, reports: 0 });
   expect(report.unloaded).toEqual({
     steps: ["RenderingCancelledException", "disposed"],

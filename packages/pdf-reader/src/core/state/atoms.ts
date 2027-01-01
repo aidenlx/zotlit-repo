@@ -1,5 +1,8 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
 import type { Contributed } from "#/core/extensions/contribution.ts";
+import type { SearchResults } from "#/core/find/find.ts";
+import type { ListChoices } from "#/core/find/list.ts";
+import type { SearchDisplay } from "#/core/persist/settings.ts";
 import type { ShellState } from "#/core/shell/state.ts";
 import type { OutlineSources, ShownOutline } from "#/core/state/outline.ts";
 import type { PassageNotice } from "#/core/subpath/passage.ts";
@@ -15,6 +18,7 @@ import { Equal } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import { NO_CHOICES } from "#/core/find/list.ts";
 import { scheduleBrowserTask } from "#/core/internal/scheduler.ts";
 import { MIN_SIDEBAR_WIDTH } from "#/core/persist/settings.ts";
 import { hasList, shellAt } from "#/core/shell/state.ts";
@@ -82,6 +86,11 @@ export interface ReaderAtoms extends Disposable {
   readonly passageAtom: Atom.Writable<PassageNotice | null>;
   readonly progressAtom: Atom.Writable<PaperProgress | null>;
   readonly contributedAtom: Atom.Writable<Contributed>;
+  readonly resultsAtom: Atom.Writable<SearchResults | null>;
+  readonly choicesAtom: Atom.Writable<ListChoices>;
+  readonly searchDisplayAtom: Atom.Writable<SearchDisplay>;
+  readonly recentAtom: Atom.Writable<readonly string[]>;
+  readonly searchFocusAskedAtom: Atom.Writable<boolean>;
   write<A>(atom: Atom.Writable<A>, value: A): void;
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
@@ -161,6 +170,14 @@ export function makeReaderAtoms(
   const passageAtom = Atom.make<PassageNotice | null>(null);
   const progressAtom = Atom.make<PaperProgress | null>(null);
   const contributedAtom = Atom.make(nothingContributed);
+  const resultsAtom = Atom.make<SearchResults | null>(null);
+  const choicesAtom = Atom.make(NO_CHOICES);
+  const searchDisplayAtom = Atom.make<SearchDisplay>({
+    allFolded: false,
+    sentence: false,
+  });
+  const recentAtom = Atom.make<readonly string[]>([]);
+  const searchFocusAskedAtom = Atom.make(false);
   const held = [
     registry.mount(keptAtom),
     registry.mount(shellAtom),
@@ -174,6 +191,11 @@ export function makeReaderAtoms(
     registry.mount(passageAtom),
     registry.mount(progressAtom),
     registry.mount(contributedAtom),
+    registry.mount(resultsAtom),
+    registry.mount(choicesAtom),
+    registry.mount(searchDisplayAtom),
+    registry.mount(recentAtom),
+    registry.mount(searchFocusAskedAtom),
   ];
   let live = true;
   const isLive = () => live;
@@ -205,6 +227,11 @@ export function makeReaderAtoms(
     passageAtom,
     progressAtom,
     contributedAtom,
+    resultsAtom,
+    choicesAtom,
+    searchDisplayAtom,
+    recentAtom,
+    searchFocusAskedAtom,
     write: (atom, value) => {
       if (live && registry.get(atom) !== value) registry.set(atom, value);
     },

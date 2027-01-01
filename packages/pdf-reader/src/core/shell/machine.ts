@@ -79,6 +79,7 @@ type OutsideEvent =
         | "passage-missing"
         | "mark-goes"
         | "link-arrives"
+        | "page-link-arrives"
         | "message-ends"
         | "tool-goes"
         | "card-goes"
@@ -203,8 +204,13 @@ const moved = (state: ShellState): ShellState => ({
 
 const jump = (state: ShellState) => moved(clear(state));
 
-const elsewhere = (state: ShellState) =>
-  state.bar === "away" ? moved(state) : jump(state);
+function elsewhere(state: ShellState): ShellState {
+  if (state.bar === "away") return moved(state);
+  if (state.panel !== "search") return jump(state);
+  return moved(
+    isSmall(state) ? state : { ...uncover(state), kept: state.kept },
+  );
+}
 
 const tapped = (state: ShellState): ShellState => ({
   ...state,
@@ -519,6 +525,8 @@ function after(state: ShellState, event: ShellEvent): ShellState {
         : state;
     case "link-arrives":
       return { ...clear(state), passage: "looking" };
+    case "page-link-arrives":
+      return jump(state);
     case "message-ends":
       return !state.undo &&
         (state.surface === "said" || state.surface === "toast")

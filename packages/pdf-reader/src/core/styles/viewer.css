@@ -1,3 +1,4 @@
+.zpr-root,
 .zpr-root [data-zpr-part="scroller"] {
   overflow-anchor: none;
 }

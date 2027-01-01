@@ -23,6 +23,8 @@ A researcher reads a PDF on a phone, in a narrow pane or in a wide pane. The ste
 | UndoAfterDelete | A mark that I deleted can come back, also after a turn of the phone. |
 | OnePageNumber, PageNumberStays | The page number is on the screen, in one place. |
 | BackOnlyAfterALink, OneBack, BackIsInSight, BackCanBePressed, BackGoesWhenUsed | After a link in the text, Back is in one place where I see it, and it works. It goes after I used it or went elsewhere, also with an arrow of Obsidian. |
+| HistoryKeepsTheSearch | When I look at a hit and go back, my words and the results are still there. |
+| LinkClosesTheSearch | A link, or a row of the list, takes me to another place and closes the search. |
 | HostMoveNeverWaits | An arrow of Obsidian, its key and the swipe from the edge count at once, also while I write. |
 | NothingOutlivesItsOwner | When a plugin goes, its tool, its card and its message go with it at once, and the words that I typed in its card are saved. |
 | StepsGoWithTheWords | When the words that I chose go, as when a sync replaces the PDF, their steps go at once too, also behind another tab. |

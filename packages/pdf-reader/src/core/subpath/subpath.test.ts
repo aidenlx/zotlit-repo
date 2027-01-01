@@ -214,6 +214,10 @@ it("reads Obsidian's subpath grammar, lands each target with its highlight, keep
   expect(report.superseded.landed.top).toBeGreaterThan(-20);
   expect(report.superseded.later).toEqual(report.superseded.landed);
   expect(report.superseded.findOpen).toBe(false);
+  expect(report.supersededByHistory).toEqual({
+    ...report.superseded,
+    findOpen: true,
+  });
   expect(report.stalled).toEqual({
     afterReady: { outcomes: ["superseded", "shown"], pageIndex: 1 },
     mount: { outcomes: ["shown", "true"], pageIndex: 7 },

@@ -17,7 +17,7 @@ a wrong password, **Cancel** and the comparison of the two views stay manual.
 | Action | Expected result |
 | --- | --- |
 | With the setting off, open `chrome.pdf` from the file explorer. | It opens in Obsidian's own PDF view, with the toolbar of Obsidian. |
-| Turn the setting on, then open `chrome.pdf` from the file explorer again. | It opens in the ZotLit PDF reader: the pages fill the tab, with **Display** and the page number at the lower right and a line at the right edge. |
+| Turn the setting on, then open `chrome.pdf` from the file explorer again. | It opens in the ZotLit PDF reader: the pages fill the tab, with **Search**, **Display** and the page number at the lower right and a line at the right edge. |
 | Open [[pdf-reader-embeds]]. | Its embeds, its hover preview and its canvas card show the ZotLit PDF reader (see that page). |
 | Turn the setting off. | PDFs that you open next open in Obsidian's own PDF view. A ZotLit PDF reader tab that is still open stays as it is. |
 
@@ -60,6 +60,26 @@ outline has the chapters Introduction and Methods.
 | Make the pane narrower than 500 pixels. | The page stands in the bar below the pages. Select it: the page number, **Go** and **Close** take the bar. |
 | Open the PDF on a phone or a tablet. | The line lies below the pages with the page number before it. Drag it with a finger, or select the page number. A tap on the line goes to that place. A tap just above the line is for the page under it. |
 
+## Search
+
+Open [[chrome.pdf]] and select the reader.
+
+| Action | Expected result |
+| --- | --- |
+| Press `Ctrl+F` (Windows, Linux) or `Command+F` (macOS) and type `page`. | The list has the groups Introduction with 2 matches and Methods with 3. The paper does not move. |
+| Select the first match in Methods, then press `F3`. | Page 2 shows with the match highlighted. The list folds, and the search stays open with `3 of 5`, then `4 of 5`. Select the field: the list opens at the current match. |
+| Search for `fox`, then press `Enter`, `F3`, `Shift+F3`, `Ctrl+G` or `Command+G`, `Ctrl+Shift+G` or `Command+Shift+G`, `Enter` and `Shift+Enter`. | `4 matches`, then the current match goes 1, 2, 1, 2, 1, 2, 1. |
+| In **Search options**, turn on **Whole words**, then **Match case**. | `3 matches`, then `2 matches`. |
+| Turn both off and search for `zebra`. | The search shows `No matches`. |
+| Search for `highlighted two`. | `1 match`. The search says that no text has the exact phrase, and shows the sentence on page 2 that contains both words. |
+| Search for `cafe`, then turn on **Match diacritics**. | `2 matches`, then `1 match`. |
+| Press Escape, then `Ctrl+F` or `Command+F`, and clear the field. | The search closes and the highlights go. The list then shows the recent searches of this PDF. |
+| Make the pane narrow and search for `page`. Select a match, then the field. | The field stands in the bar at the lower edge, with the list over it. The match folds the list and leaves the steps in the bar. The field opens the list again. |
+| Open [[navigation.pdf]] and search for `e`. | The search shows `More than 1,000 matches`, and **Match diacritics** is still on. |
+| Open [[attachments/selection-links/mock-form.pdf\|mock-form.pdf]], which writes 表单, and search for `表單`. | The search shows `29 matches`. |
+| Open [[attachments/selection-links/sakimas-song.pdf\|sakimas-song.pdf]], search for `a row of trees. When Sakima was three` and press `Enter`. | `1 of 1`. The end of page 2 and the start of page 3 are highlighted. |
+| Open [[attachments/rougier-2014.pdf\|rougier-2014.pdf]], search for `do not expect the reader to guess` and press `Enter`. The notes at the foot of page 1 stand between the two parts of the sentence. | `1 of 1`. The end of the text of page 1 and the start of page 2 are highlighted. |
+
 ## Context menus and PDF annotations
 
 Open [[chrome.pdf]].
@@ -85,7 +105,7 @@ Select each link. It lands in the reader tab that shows `navigation.pdf`.
 | [[navigation.pdf#page=4&annotation=5R&selection=0,0,1,3]] | Page 4 with the note annotation highlighted, and no text highlight. |
 | [[navigation.pdf#chapter-six]] | Page 6, at the named destination. |
 | [[navigation.pdf#zoom=200]] | The zoom changes to 200% on the same page. |
-| [[navigation.pdf#search=line]] | Every `line` in the file is highlighted. |
+| [[navigation.pdf#search=line]] | The search opens with `line`, and every match is highlighted. |
 
 ## Reading position and input
 

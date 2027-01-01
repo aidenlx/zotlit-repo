@@ -7,6 +7,7 @@ import type { JSX } from "preact";
 import type { UnresolvableReason } from "@zotlit/pdf-structure";
 
 import { Icon } from "./controls.tsx";
+import { Button } from "./native/button.tsx";
 import { IconButton } from "./native/icon-button.tsx";
 
 import { pageText, useChrome } from "#/core/chrome/model.ts";
@@ -121,6 +122,14 @@ export function PassageBar(): JSX.Element {
             <NoticeText notice={notice} />
           </span>
           {notice.kind === "ambiguous" && <PlaceSteps {...notice} />}
+          {notice.kind === "unresolvable" &&
+            notice.reason === "text-removed" && (
+              <Button
+                part="passage-search"
+                label={host.t("pdf_reader_search_these_words")}
+                onClick={() => actions.searchFor(notice.linkedWords)}
+              />
+            )}
           <IconButton
             icon="lucide-x"
             part="passage-close"

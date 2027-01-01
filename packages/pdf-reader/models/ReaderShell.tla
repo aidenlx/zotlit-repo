@@ -37,6 +37,8 @@ AllFaults == {
   "arrow-does-not-count",      \* an arrow of Obsidian moves the paper, and the reader still offers Back
   "arrow-hides-the-host-bars", \* phone: an arrow of Obsidian hides the bar that it is in
   "arrow-pulls-back",          \* a passage is still looked for after an arrow of Obsidian moved the paper, and takes the person away
+  "history-closes-the-search", \* Back, and an arrow of Obsidian, close the search
+  "page-link-keeps-the-search", \* a link to a page leaves the search open over the place of the link
   "arrow-waits",               \* the reader takes no notice of an arrow of Obsidian during the writing
   "back-at-rest-only",         \* Back beside its target does nothing while something is open
   "used-back-stays",           \* Back stays after it was used
@@ -202,8 +204,12 @@ Clear(x) ==
 Moved(x) == [x EXCEPT !.back = "none", !.bar = IF @ = "thin" THEN "full" ELSE @,
                       !.passage = IF @ = "looking" /\ ~Has("landing-pulls-back") THEN "none" ELSE @]
 Jump(x) == Moved(Clear(x))
-\* A step in the history of the tab, by the reader or by Obsidian, leaves the bars of Obsidian where they are.
-Elsewhere(x) == IF x.bar = "away" THEN Moved(x) ELSE Jump(x)
+\* A step in the history of the tab, by the reader or by Obsidian, leaves the bars of Obsidian where they are, and the search.
+Elsewhere(x) ==
+  CASE x.bar = "away" -> Moved(x)
+    [] x.panel # "search" \/ Has("history-closes-the-search") -> Jump(x)
+    [] Small(x) -> Moved(x)
+    [] OTHER -> Moved([Drop(x, Over(x) \ {"search"}) EXCEPT !.chosen = FALSE, !.kept = x.kept])
 \* A finger on the paper takes the chip with Back away.
 Tapped(x) == [x EXCEPT !.back = IF @ = "near" THEN "far" ELSE @]
 
@@ -405,7 +411,7 @@ ComeBack ==
 \* The paper is there already, so this is never refused.
 HostMoved ==
   /\ s.writing => ~Has("arrow-waits")
-  /\ LET y == IF Has("arrow-hides-the-host-bars") THEN Jump(s) ELSE Elsewhere(s)
+  /\ LET y == IF Has("arrow-hides-the-host-bars") /\ s.bar = "away" THEN Jump(s) ELSE Elsewhere(s)
      IN s' = [y EXCEPT !.back = IF Has("arrow-does-not-count") THEN s.back ELSE @,
                        !.passage = IF Has("arrow-pulls-back") THEN s.passage ELSE @]
 
@@ -438,6 +444,9 @@ WordsGo == s.surface = "strip" /\ (Has("words-wait") => Here) /\ s' = Shut(s, "s
 LinkArrives ==
   /\ ~s.writing \/ ~Has("link-waits")
   /\ s' = [Clear(s) EXCEPT !.passage = "looking", !.unsaved = s.unsaved /\ Has("link-drops-the-words")]
+\* The same for a link to a page or to a mark: the paper is there at once, and no passage is looked for.
+PageLinkArrives ==
+  s' = IF Has("page-link-keeps-the-search") /\ s.panel = "search" THEN Moved(s) ELSE Jump(s)
 MessageEnds == s.surface \in {"said", "toast"} /\ ~s.undo /\ s' = Shut(s, s.surface)
 NeedComes == ~s.need /\ s' = [s EXCEPT !.need = TRUE]
 NeedGoes == s.need /\ s' = [s EXCEPT !.need = FALSE] \* done, or put off with its Close
@@ -453,7 +462,7 @@ Person ==
   \/ CloseList \/ PinList \/ UnpinList \/ ClosePassage \/ GoBack \/ Escape
 Outside ==
   \/ TargetLeaves \/ TargetReturns \/ Resize \/ FormFollows \/ GoBehind \/ ComeBack \/ HostMoved
-  \/ LateAnswer \/ PassageFound \/ PassageMissing \/ MarkGoes \/ LinkArrives \/ MessageEnds
+  \/ LateAnswer \/ PassageFound \/ PassageMissing \/ MarkGoes \/ LinkArrives \/ PageLinkArrives \/ MessageEnds
   \/ ToolGoes \/ CardGoes \/ MessageGoes \/ WordsGo
   \/ NeedComes \/ NeedGoes
 Next == Person \/ Outside
@@ -465,7 +474,7 @@ Spec == Init /\ [][Next]_s
 (***************************************************************************)
 FormStep == s'.size # s.size \/ s'.form # s.form
 \* The person took the paper to another place.
-Went == UseResult \/ FollowLink \/ GoFromList \/ ChooseRow \/ GoBack \/ HostMoved
+Went == UseResult \/ FollowLink \/ GoFromList \/ ChooseRow \/ GoBack \/ HostMoved \/ PageLinkArrives
 \* The open thing that another form keeps before the others.
 Order == <<"card", "search", "display", "pages", "list", "passage", "said", "toast">>
 First(x) ==
@@ -532,7 +541,7 @@ BackOnlyAfterALink == [][s.back = "none" /\ s'.back # "none" => FollowLink]_s \*
 \* Back goes after it was used, and after the person chose another place. Principle 9.
 \* A property with [_]_s cannot see a move that changes nothing. ENABLED can.
 BackGoesWhenUsed ==
-  s.back # "none" => ~ENABLED ((GoBack \/ HostMoved \/ GoFromList \/ ChooseRow \/ UseResult) /\ s'.back # "none")
+  s.back # "none" => ~ENABLED ((GoBack \/ HostMoved \/ PageLinkArrives \/ GoFromList \/ ChooseRow \/ UseResult) /\ s'.back # "none")
 ArrowKeepsItsBar == [][s.bar = "away" /\ HostMoved => s'.bar = "away"]_s
 HostBarsComeBack == s.host = (Phone(s) /\ s.front /\ s.bar # "away") \* principle 26
 NeedLineIsQuiet == NeedShown(s) => Open(s) = {} \* principle 19
@@ -552,8 +561,14 @@ NothingTakesTheQuery ==
   [][Typing(s) /\ ~s.writing /\ UnaskedStep => Typing(s') /\ s'.panel = s.panel]_s
 ScrollKeepsTheField == [][s.writing /\ (ReadDown \/ ReadUp) => s'.writing]_s \* principle 20
 \* The person pressed the link, so it does not wait for the writing.
-PressedLinkNeverWaits == ENABLED LinkArrives
+PressedLinkNeverWaits == ENABLED LinkArrives /\ ENABLED PageLinkArrives
 HostMoveNeverWaits == ENABLED HostMoved
+\* Who looks at a hit and goes back has the words and the results still there.
+HistoryKeepsTheSearch ==
+  [][(GoBack \/ HostMoved) /\ s.panel = "search" => s'.panel = "search" /\ s'.folded = s.folded]_s
+\* Who opens a link, or a row of a list, goes to another task.
+LinkClosesTheSearch ==
+  [][(LinkArrives \/ PageLinkArrives \/ FollowLink \/ GoFromList \/ ChooseRow) => s'.panel # "search"]_s
 NothingOutlivesItsOwner ==
   /\ s.tool # "off" => ENABLED ToolGoes
   /\ s.surface = "card" => ENABLED CardGoes

@@ -1,8 +1,15 @@
 import type { PdfAnnotation } from "#/core/annotations/annotations.ts";
-import type { ChromeModel, OutlineNode } from "#/core/chrome/model.ts";
+import type {
+  ChromeModel,
+  OutlineNode,
+  SearchActions,
+} from "#/core/chrome/model.ts";
 import type { Held } from "#/core/document/lifetime.ts";
 import type { AttachContext } from "#/core/extensions/host.ts";
+import type { Hit, Place } from "#/core/find/hits.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
+import type { Chapter } from "#/core/shell/progress.ts";
+import type { ShownOutline } from "#/core/state/outline.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
 import type { PlaceLink } from "#/core/subpath/quoted.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
@@ -46,6 +53,9 @@ import { Emitter } from "#/core/extensions/events.ts";
 import { Fence } from "#/core/extensions/fence.ts";
 import { ExtensionHost } from "#/core/extensions/host.ts";
 import { FindSession } from "#/core/find/find.ts";
+import { excerptOf, firstWords, hitAt } from "#/core/find/hits.ts";
+import { NO_CHOICES } from "#/core/find/list.ts";
+import { offsetUnder } from "#/core/find/page-text.ts";
 import { keepFocusWhenLayerGoes } from "#/core/input/page-focus.ts";
 import {
   limitTabToAnnotationsInView,
@@ -54,7 +64,12 @@ import {
 import { turnWheelOn } from "#/core/input/wheel.ts";
 import { bindZoomInput } from "#/core/input/zoom.ts";
 import { logNow } from "#/core/internal/log.ts";
-import { forkIn, joinIn, reportFailure } from "#/core/internal/scheduler.ts";
+import {
+  settleIn,
+  forkIn,
+  joinIn,
+  reportFailure,
+} from "#/core/internal/scheduler.ts";
 import {
   builtInItems,
   cleanText,
@@ -64,12 +79,15 @@ import {
   selectionRange,
 } from "#/core/menus/menus.ts";
 import { writePosition } from "#/core/persist/position.ts";
+import { readRecent, withRecent, writeRecent } from "#/core/persist/recent.ts";
 import {
   readFindOptions,
+  readSearchDisplay,
   readSidebar,
   readPageLabels,
   readThemed,
   writeFindOptions,
+  writeSearchDisplay,
   writeSidebar,
   writePageLabels,
   writeThemed,
@@ -87,10 +105,11 @@ import { scrollNearest } from "#/core/subpath/apply.ts";
 import { parseSubpath } from "#/core/subpath/parse.ts";
 import { placeLink, quotedLayers, quotedRects } from "#/core/subpath/quoted.ts";
 import { plainPage, readPaper, samePageTheme } from "#/core/theme/theme.ts";
+import { chaptersReader } from "#/core/viewer/chapters.ts";
 import { Navigation } from "#/core/viewer/navigation.ts";
 import { PageRegistry } from "#/core/viewer/pages.ts";
 import { Progress } from "#/core/viewer/progress.ts";
-import { createViewer, hasStarted } from "#/core/viewer/viewer.ts";
+import { createViewer, hasStarted, isPainted } from "#/core/viewer/viewer.ts";
 
 const CLICK_SLOP = 5;
 const DOUBLE_CLICK = { ms: 500, px: CLICK_SLOP };
@@ -177,12 +196,16 @@ class Reader<H> {
   readonly #mountSubpath: Subpath | null;
   readonly #stopWatch: () => void;
   readonly #stopTheme: () => void;
+  readonly #stopSearchSources: readonly (() => void)[];
   readonly #viewer: ReaderViewer;
   readonly #pages: PageRegistry;
   readonly #find: FindSession;
   readonly #lifetime: DocumentLifetime<ReaderPlace>;
   readonly #navigation: Navigation;
   readonly #progress: Progress;
+  readonly #chaptersOf = chaptersReader((dest) =>
+    this.#navigation.destination(dest),
+  );
   readonly #annotations = new PageAnnotations();
   readonly #selection: ReaderSelection | null;
   #popup: {
@@ -232,8 +255,20 @@ class Reader<H> {
         });
         this.#lifetime.check();
       },
-      searched: () => this.#navigation.leavePassage(),
-      open: () => void this.#shell.send({ type: "press-search" }),
+      show: (results, { isNewSearch }) => {
+        const { choicesAtom, resultsAtom } = this.#atoms;
+        if (isNewSearch) this.#atoms.write(choicesAtom, NO_CHOICES);
+        this.#atoms.write(resultsAtom, results);
+      },
+      open: () => {
+        this.#shell.send({ type: "press-search" });
+        this.#follow();
+      },
+      chapters: () => this.#chapters(),
+      inView: () => this.#placeInView(),
+      providers: () => this.#atoms.contributed.get().search,
+      goTo: (hit) => this.#goToHit(hit),
+      remember: (query) => this.#remember(query),
     });
     this.#lifetime = new DocumentLifetime<ReaderPlace>({
       engine: options.engine,
@@ -269,9 +304,11 @@ class Reader<H> {
       mount: this.#mountSubpath,
       place: options.place ?? null,
       lifetime: this.#lifetime,
-      hostMoved: () => {
+      arrives: (by) => {
         this.#find.dropLinked();
-        this.#shell.send({ type: "host-moved" });
+        this.#shell.send({
+          type: by === "history" ? "host-moved" : "page-link-arrives",
+        });
       },
       moved: () => this.#keep(),
     });
@@ -280,7 +317,7 @@ class Reader<H> {
       viewer: this.#viewer,
       scroller: this.#chrome.scroller,
       pages: this.#chrome.viewer,
-      resolve: (dest) => this.#navigation.destination(dest),
+      chaptersOf: this.#chaptersOf,
       cause: () => this.#navigation.scrollCause(),
     });
     this.#bindInput();
@@ -291,6 +328,14 @@ class Reader<H> {
       documentScope: () => this.#lifetime.current?.scope ?? null,
       onPutDownAsked: (request) => this.#shell.putDownAsked(request),
     });
+    this.#stopSearchSources = [
+      this.#atoms.contributed.subscribe((now, before) => {
+        if (now.search !== before.search) this.#find.providersChanged();
+      }),
+      this.#atoms.registry.subscribe(this.#atoms.outlineAtom, () =>
+        this.#find.outlineChanged(),
+      ),
+    ];
     this.#surroundings = new Surroundings({
       host: this.#host,
       kind: options.kind,
@@ -398,6 +443,8 @@ class Reader<H> {
     const find = readFindOptions(host);
     const sidebar = this.#options.kind === "view" ? readSidebar(host) : null;
     const showPageLabels = readPageLabels(host);
+    const display = readSearchDisplay(host);
+    if (display) this.#atoms.write(this.#atoms.searchDisplayAtom, display);
     this.#atoms.update((state) =>
       intended(state, {
         ...(sidebar ? { sidebar } : {}),
@@ -423,10 +470,15 @@ class Reader<H> {
       pageTheme: atoms.pageThemeAtom,
       passage: atoms.passageAtom,
       progress: atoms.progressAtom,
+      results: atoms.resultsAtom,
+      choices: atoms.choicesAtom,
+      searchDisplay: atoms.searchDisplayAtom,
+      recent: atoms.recentAtom,
+      searchFocusAsked: atoms.searchFocusAskedAtom,
       actions: {
         set: (intent) => this.#set(intent),
         command: (command) => void this.#command(command),
-        goToPage: (pageIndex) => this.#navigation.goToPage(pageIndex),
+        goToPage: (pageIndex) => this.#navigation.goToPlace({ pageIndex }),
         stepPage: (direction) => void this.#navigation.step(direction),
         slideTo: (progress) => this.#progress.slideTo(progress),
         turnWheel: (event) => turnWheelOn(this.#chrome.scroller, event),
@@ -448,10 +500,131 @@ class Reader<H> {
         loadAnyway: () => this.#lifetime.loadAnyway(),
         stepPassage: (by) => this.#navigation.stepPassage(by),
         send: (event) => this.#shell.send(event),
+        ...this.#searchActions(),
         openAgain: () => this.#reload(),
         showMenu: (target, at) => this.#showMenu([target], at, null),
       },
     };
+  }
+
+  #searchActions(): SearchActions {
+    const { registry, choicesAtom, recentAtom, searchDisplayAtom } =
+      this.#atoms;
+    return {
+      openSearch: () => void this.#openSearch(this.#chosenWords()),
+      searchFor: (words) => void this.#openSearch(words),
+      chooseHit: (index) => this.#find.choose(index),
+      stepHit: (by) => void this.#find.again(by === -1),
+      goToRow: ({ pageIndex, rects }) => {
+        this.#shell.send({ type: "use-result" });
+        this.#navigation.goToPlace({
+          pageIndex,
+          top: Math.max(...rects.map(([, , , top]) => top)),
+        });
+      },
+      excerpt: (index) => {
+        const { hits } = registry.get(this.#atoms.resultsAtom)!;
+        const hit = hitAt(hits, index);
+        return {
+          pageIndex: hit.match.pageIndex,
+          pieces: excerptOf(
+            (pageIndex) => this.#viewer.pageText(pageIndex),
+            hit,
+            registry.get(searchDisplayAtom),
+          ),
+        };
+      },
+      setSearchDisplay: (display) => {
+        const { allFolded } = registry.get(searchDisplayAtom);
+        if (allFolded !== display.allFolded)
+          this.#atoms.write(choicesAtom, NO_CHOICES);
+        this.#atoms.write(searchDisplayAtom, display);
+        writeSearchDisplay(this.#host, display);
+      },
+      clearRecent: () => {
+        this.#atoms.write(recentAtom, []);
+        this.#atoms.write(this.#atoms.searchFocusAskedAtom, true);
+        this.#keepRecent([]);
+      },
+    };
+  }
+
+  #openSearch(words: string): boolean {
+    this.#shell.send({ type: "press-search" });
+    if (this.#shell.state.panel !== "search") return false;
+    if (words !== "") this.#set({ find: { query: firstWords(words) } });
+    const keyboardHidesMatches =
+      words !== "" && this.#host.platform.touchScreen;
+    if (!keyboardHidesMatches)
+      this.#atoms.write(this.#atoms.searchFocusAskedAtom, true);
+    return true;
+  }
+
+  #chosenWords(): string {
+    const selected = this.#atoms.selected.get();
+    return typeof selected === "object" && selected !== null
+      ? selected.text
+      : (this.#nativeSelection()?.text ?? "");
+  }
+
+  #goToHit({ match }: Hit): void {
+    this.#shell.send({ type: "use-result" });
+    this.#navigation.leavePassage();
+    const view = this.#pages.view(match.pageIndex);
+    const isDrawn = view !== null && isPainted(view);
+    this.#viewer.selectMatch(match, { scroll: !isDrawn });
+    if (!isDrawn) return;
+    const mark = view.div.querySelector(".textLayer .highlight.selected");
+    if (mark)
+      this.#navigation.bringIntoView(
+        mark,
+        this.#root.querySelector("[data-zpr-part='search-panel']"),
+      );
+  }
+
+  #placeInView(): Place {
+    const place = this.#navigation.kept();
+    const pageIndex = place?.pageIndex ?? 0;
+    const page = this.#viewer.pageText(pageIndex);
+    return {
+      pageIndex,
+      start: page && place ? offsetUnder(page, place.top) : 0,
+    };
+  }
+
+  async #chapters(): Promise<readonly Chapter[]> {
+    const held = this.#lifetime.current;
+    if (!held) return [];
+    const { registry, outlineAtom } = this.#atoms;
+    const outline = await settleIn<ShownOutline>(
+      held.scope,
+      Effect.callback((resume) => {
+        const now = registry.get(outlineAtom);
+        if (now.kind !== "loading") {
+          resume(Effect.succeed(now));
+          return;
+        }
+        const stop = registry.subscribe(outlineAtom, (shown) => {
+          stop();
+          resume(Effect.succeed(shown));
+        });
+        return Effect.sync(stop);
+      }),
+      { interrupted: { kind: "none" } },
+    );
+    return this.#chaptersOf(outline);
+  }
+
+  #remember(query: string): void {
+    const { registry, recentAtom } = this.#atoms;
+    const recent = withRecent(registry.get(recentAtom), query);
+    this.#atoms.write(recentAtom, recent);
+    this.#keepRecent(recent);
+  }
+
+  #keepRecent(recent: readonly string[]): void {
+    const held = this.#lifetime.current;
+    if (held) writeRecent(this.#host, held.lease.document.fingerprint, recent);
   }
 
   #bindInput(): void {
@@ -979,6 +1152,10 @@ class Reader<H> {
       }),
     );
     this.#atoms.write(this.#atoms.labelsAtom, held.labels);
+    this.#atoms.write(
+      this.#atoms.recentAtom,
+      readRecent(this.#host, document.fingerprint),
+    );
     this.#atoms.setDocument(document);
     this.#loadOutline(held);
     this.#emitter.emit("document", { document });
@@ -1120,6 +1297,8 @@ class Reader<H> {
           this.#shell.send({ type: "escape" }) ||
           this.#navigation.clearHighlight()
         );
+      case "find":
+        return this.#openSearch(this.#chosenWords());
       case "find-next":
       case "find-previous":
         return this.#find.again(command === "find-previous");
@@ -1175,6 +1354,7 @@ class Reader<H> {
     this.#press?.abort();
     this.#stopWatch();
     this.#stopTheme();
+    for (const stop of this.#stopSearchSources) stop();
     this.#resize?.disconnect();
     this.#progress[Symbol.dispose]();
     this.#surroundings[Symbol.dispose]();
@@ -1210,10 +1390,10 @@ class Reader<H> {
         this.#disposed ? null : this.#pages.page(pageIndex),
       renderedPages: () => (this.#disposed ? [] : this.#pages.rendered()),
       whenRendered: (pageIndex) => this.#lifetime.whenRendered(pageIndex),
-      navigate: (target) =>
+      navigate: (target, by) =>
         this.#disposed
           ? Promise.resolve("no-document")
-          : this.#navigation.navigate(target),
+          : this.#navigation.navigate(target, by),
       offerOutline: (outline) => {
         if (!this.#lifetime.current) return;
         this.#atoms.setOutline({ offered: outline && offeredNodes(outline) });

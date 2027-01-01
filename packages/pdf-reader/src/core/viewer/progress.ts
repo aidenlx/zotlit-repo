@@ -1,15 +1,10 @@
-import type { OutlineNode } from "#/core/chrome/model.ts";
 import type { Chapter } from "#/core/shell/progress.ts";
 import type { ReaderAtoms } from "#/core/state/atoms.ts";
 import type { ShownOutline } from "#/core/state/outline.ts";
 import type { PageChangeCause } from "#/core/types.ts";
 import type { ReaderViewer } from "#/core/viewer/viewer.ts";
 
-import {
-  chapterAt,
-  chapterEntries,
-  progressOf,
-} from "#/core/shell/progress.ts";
+import { chapterAt, progressOf } from "#/core/shell/progress.ts";
 
 const MOVING_MS = 1000;
 
@@ -20,31 +15,13 @@ export interface PaperProgress {
   readonly justScrolled: boolean;
 }
 
-interface Resolved {
-  readonly pageIndex: number;
-  readonly explicit: readonly unknown[];
-}
-
 interface ProgressOptions {
   readonly atoms: ReaderAtoms;
   readonly viewer: ReaderViewer;
   readonly scroller: HTMLElement;
   readonly pages: HTMLElement;
-  readonly resolve: (
-    dest: string | readonly unknown[],
-  ) => Promise<Resolved | null>;
+  readonly chaptersOf: (outline: ShownOutline) => Promise<readonly Chapter[]>;
   readonly cause: () => PageChangeCause;
-}
-
-function pointOf(explicit: readonly unknown[]): Chapter["pdfPoint"] {
-  const [, fit, ...parts] = explicit as [
-    unknown,
-    { readonly name?: string } | undefined,
-    ...(number | null | undefined)[],
-  ];
-  const [x, y] = fit?.name === "XYZ" ? parts : [0, parts[0]];
-  if (!["XYZ", "FitH", "FitBH"].includes(fit?.name ?? "")) return null;
-  return typeof y === "number" ? [x ?? 0, y] : null;
 }
 
 export class Progress implements Disposable {
@@ -206,26 +183,10 @@ export class Progress implements Disposable {
     outline: ShownOutline,
     running: DisposableStack,
   ): Promise<void> {
-    const nodes = "items" in outline ? chapterEntries(outline.items) : [];
-    const chapters = await Promise.all(
-      nodes.map((node) => this.#chapterOf(node)),
-    );
+    const chapters = await this.#options.chaptersOf(outline);
     const { registry, outlineAtom } = this.#options.atoms;
     if (running.disposed || registry.get(outlineAtom) !== outline) return;
-    this.#chapters = chapters
-      .filter((chapter) => chapter !== null)
-      .toSorted((a, b) => a.pageIndex - b.pageIndex);
+    this.#chapters = chapters;
     this.#measure();
-  }
-
-  async #chapterOf({ title, dest }: OutlineNode): Promise<Chapter | null> {
-    const resolved = dest === null ? null : await this.#options.resolve(dest);
-    if (!resolved) return null;
-    const { pageIndex, explicit } = resolved;
-    return {
-      title: title.replaceAll(/\s+/g, " ").trim(),
-      pageIndex,
-      pdfPoint: pointOf(explicit),
-    };
   }
 }

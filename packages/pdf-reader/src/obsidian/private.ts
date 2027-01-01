@@ -1,4 +1,11 @@
-import type { App, Component, TFile, ViewStateResult } from "obsidian";
+import type {
+  App,
+  Component,
+  Scope,
+  TFile,
+  ViewStateResult,
+  Workspace,
+} from "obsidian";
 
 export interface EmbedContext {
   readonly app: App;
@@ -33,6 +40,11 @@ export interface EmbedRegistry {
 
 export interface ClosingViewStateResult extends ViewStateResult {
   close?: boolean;
+}
+
+export interface ScopedWorkspace extends Workspace {
+  /** Asks the active view first, then the app. */
+  readonly scope: Scope;
 }
 
 export interface PluginApp extends App {

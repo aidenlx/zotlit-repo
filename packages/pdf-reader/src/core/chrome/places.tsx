@@ -7,6 +7,7 @@ import type { FunctionComponent } from "preact";
 import { Display } from "./display.tsx";
 import { More } from "./more.tsx";
 import { PageRow } from "./page-panel.tsx";
+import { SearchButton, SearchList, SearchPanel, SearchRow } from "./search.tsx";
 
 import { isSmall, openThings } from "#/core/shell/state.ts";
 
@@ -38,6 +39,12 @@ interface OpenParts {
 /** In the order in which they stand: down the rail, and along the bar to its end. */
 const BUTTONS: readonly ShellButton[] = [
   {
+    id: "search",
+    Button: SearchButton,
+    end: "end",
+    stands: ({ kind }) => kind !== "hover",
+  },
+  {
     id: "display",
     Button: Display,
     end: "end",
@@ -53,6 +60,8 @@ const BUTTONS: readonly ShellButton[] = [
 
 /** What draws a thing of the shell while it is open. */
 const OPEN: Partial<Record<Thing, OpenParts>> = {
+  search: { Row: SearchRow, Beside: SearchPanel },
+  results: { Above: SearchList },
   pages: { Row: PageRow },
 };
 

@@ -103,6 +103,7 @@ export interface FindState {
   readonly entireWord: boolean;
   readonly phase: "idle" | "pending" | "found" | "not-found";
   readonly result: {
+    /** 0 until a hit is chosen. */
     readonly current: number;
     readonly total: number;
     readonly capped: boolean;
@@ -157,6 +158,7 @@ export type ReaderCommand =
   | "zoom-out"
   | "next-page"
   | "previous-page"
+  | "find"
   | "find-next"
   | "find-previous"
   | "escape";
@@ -217,7 +219,10 @@ export interface PdfReader extends Disposable {
   pageAt(pageIndex: number): ReaderPage | null;
   renderedPages(): readonly ReaderPage[];
   whenRendered(pageIndex: number): Promise<ReaderPage | null>;
-  navigate(target: NavigationTarget): Promise<NavigateOutcome>;
+  navigate(
+    target: NavigationTarget,
+    by?: "link" | "history",
+  ): Promise<NavigateOutcome>;
   offerOutline(outline: readonly OfferedOutlineItem[] | null): void;
   contribute(
     kind: "tools",

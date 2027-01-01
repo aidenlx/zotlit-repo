@@ -274,11 +274,14 @@ describe("words in the card", () => {
     expect(effects).toContainEqual({ kind: "save-words" });
   });
 
-  it("an arrow of Obsidian saves them and closes the card", () => {
-    const { state, effects } = step(writing("tight"), { type: "host-moved" });
-    expect(state).toEqual(shellAt("tight"));
-    expect(effects).toContainEqual({ kind: "save-words" });
-  });
+  it.each(["host-moved", "page-link-arrives"] as const)(
+    "%s saves them and closes the card",
+    (type) => {
+      const { state, effects } = step(writing("tight"), { type });
+      expect(state).toEqual(shellAt("tight"));
+      expect(effects).toContainEqual({ kind: "save-words" });
+    },
+  );
 
   it.each(["end-writing", "go-behind"] as const)(
     "%s saves them, and the card stays",
@@ -532,9 +535,12 @@ describe("the edges", () => {
   it("Back beside its target works while a field is open", () => {
     const search = from("tight", "follow-link", "press-search");
     const card = from("tight", "follow-link", "tap-mark", "target-returns");
-    for (const state of [search, run(card, "start-writing")]) {
+    for (const [state, left] of [
+      [search, from("tight", "press-search")],
+      [run(card, "start-writing"), shellAt("tight")],
+    ] as const) {
       expect(backPlace(state)).toBe("chip");
-      expect(run(state, "go-back")).toEqual(shellAt("tight"));
+      expect(run(state, "go-back")).toEqual(left);
     }
   });
 

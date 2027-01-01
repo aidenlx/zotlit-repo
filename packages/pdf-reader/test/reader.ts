@@ -313,6 +313,9 @@ export function placeOf(reader: PdfReader): ShownPlace {
   return { pageIndex, zoom, top: topEdge(reader, pageIndex), pageTop };
 }
 
+export const pagesOf = ({ container }: PdfReader): HTMLElement =>
+  container.querySelector<HTMLElement>(".pdfViewer")!;
+
 export function part<E extends Element = HTMLElement>(
   reader: PdfReader,
   name: string,

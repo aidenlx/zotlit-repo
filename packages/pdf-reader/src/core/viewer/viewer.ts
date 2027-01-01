@@ -1,7 +1,10 @@
+import type { PageSpan } from "#/core/find/hits.ts";
+import type { FindOffset, PageText } from "#/core/find/page-text.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type { PageViewport, PDFDocumentProxy, PDFPageProxy } from "#/pdfjs.ts";
 
+import type { PageOfItems } from "@zotlit/pdf-structure";
 import { foldChinese, pageEndsInBlocks } from "@zotlit/pdf-structure";
 import { AnnotationEditorType } from "@zotlit/pdfjs/lib";
 import {
@@ -13,6 +16,8 @@ import {
   RenderingStates,
   SpreadMode,
 } from "@zotlit/pdfjs/viewer";
+
+import { pageTextOf } from "#/core/find/page-text.ts";
 
 export interface PageView {
   readonly id: number;
@@ -52,6 +57,14 @@ export interface ScaleEvent {
 
 export type Destination = readonly unknown[];
 
+export interface FindMatches {
+  readonly matches: readonly (readonly [start: FindOffset, length: number])[];
+  readonly onNextPage: readonly {
+    readonly matchIndex: number;
+    readonly span: PageSpan;
+  }[];
+}
+
 export interface ReaderViewer extends Disposable {
   readonly pdfViewer: PDFViewer;
   readonly eventBus: EventBus;
@@ -65,6 +78,12 @@ export interface ReaderViewer extends Disposable {
   visiblePages(): readonly PageView[];
   refreshLocation(): void;
   renderView(view: PageView): void;
+  findMatches(pageIndex: number): FindMatches;
+  selectMatch(
+    match: { readonly pageIndex: number; readonly matchIndex: number },
+    options: { readonly scroll: boolean },
+  ): void;
+  pageText(pageIndex: number): PageText | undefined;
   paint(theme: PageTheme): void;
 }
 
@@ -146,6 +165,15 @@ class ReaderPages extends PDFViewer {
   }
 }
 
+type ByPage<T> = readonly (readonly T[])[] | undefined;
+
+interface MatchRest {
+  readonly pageIdx: number;
+  readonly start: number;
+  readonly length: number;
+  readonly match: { readonly pageIdx: number; readonly matchIdx: number };
+}
+
 export function createViewer(options: {
   readonly container: HTMLDivElement;
   readonly viewer: HTMLDivElement;
@@ -159,11 +187,20 @@ export function createViewer(options: {
     externalLinkTarget: LinkTarget.BLANK,
     externalLinkRel: EXTERNAL_LINK_REL,
   });
+  let texts: (PageText | undefined)[] = [];
   const findController = new PDFFindController({
     linkService,
     eventBus,
     foldText: foldChinese,
-    getPageEnds: pageEndsInBlocks,
+    getPageEnds: (pages: readonly Promise<PageOfItems>[]) => {
+      const own: typeof texts = [];
+      texts = own;
+      for (const [index, page] of pages.entries())
+        void page.then((items) => {
+          own[index] = pageTextOf(items);
+        });
+      return pageEndsInBlocks(pages);
+    },
   });
   const viewerOptions: ConstructorParameters<typeof PDFViewer>[0] & {
     readonly abortSignal: AbortSignal;
@@ -216,6 +253,30 @@ export function createViewer(options: {
     renderView: (view) => {
       pdfViewer.renderingQueue?.renderView(view as never);
     },
+    findMatches: (pageIndex) => {
+      const lengths = findController.pageMatchesLength as ByPage<number>;
+      const starts = findController.pageMatches as ByPage<number>;
+      const rests = findController.pageMatchRests as ByPage<MatchRest>;
+      return {
+        matches: (starts?.[pageIndex] ?? []).map(
+          (start, at) => [start, lengths![pageIndex]![at]!] as const,
+        ),
+        onNextPage: (rests?.[pageIndex + 1] ?? []).flatMap(
+          ({ pageIdx, start, length, match }) =>
+            match.pageIdx === pageIndex
+              ? [
+                  {
+                    matchIndex: match.matchIdx,
+                    span: { pageIndex: pageIdx, start, length },
+                  },
+                ]
+              : [],
+        ),
+      };
+    },
+    selectMatch: ({ pageIndex, matchIndex }, scrolling) =>
+      findController.selectMatch(pageIndex, matchIndex, scrolling),
+    pageText: (pageIndex) => texts[pageIndex],
     paint: (theme) => {
       pdfViewer.pageBackground = theme.background;
       pdfViewer.pageInvert = theme.invert;

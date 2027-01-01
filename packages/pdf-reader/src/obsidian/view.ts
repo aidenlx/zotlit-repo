@@ -42,6 +42,15 @@ export function ephemeral(state: unknown): {
   };
 }
 
+export function goToState(
+  reader: PdfReader,
+  { subpath, place }: Pick<ReturnType<typeof ephemeral>, "subpath" | "place">,
+): void {
+  if (subpath === null) return;
+  const isHistoryStep = place !== null;
+  void reader.navigate(subpath, isHistoryStep ? "history" : "link");
+}
+
 export function returnState(
   state: Record<string, unknown>,
   reader: PdfReader | null,
@@ -179,7 +188,7 @@ export abstract class PdfReaderView extends EditableFileView {
     }
     const reader = this.reader;
     if (!reader) return;
-    if (subpath !== null) void reader.navigate(subpath);
+    goToState(reader, { subpath, place });
     if (request) focusWhenReady(reader, request);
   }
 
@@ -190,6 +199,11 @@ export abstract class PdfReaderView extends EditableFileView {
   override async onUnloadFile(file: TFile): Promise<void> {
     this.#release();
     await super.onUnloadFile(file);
+  }
+
+  /** Obsidian calls it for its command `editor:open-search`. */
+  showSearch(): void {
+    this.reader?.command("find");
   }
 
   override onPaneMenu(menu: Menu, source: string): void {

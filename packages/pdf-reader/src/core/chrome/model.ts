@@ -1,6 +1,10 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
-import type { Contributed } from "#/core/extensions/contribution.ts";
+import type { Contributed, PageRects } from "#/core/extensions/contribution.ts";
+import type { SearchResults } from "#/core/find/find.ts";
+import type { ListChoices } from "#/core/find/list.ts";
+import type { Piece } from "#/core/find/page-text.ts";
 import type { ReaderHost } from "#/core/host.ts";
+import type { SearchDisplay } from "#/core/persist/settings.ts";
 import type { ShellEvent } from "#/core/shell/machine.ts";
 import type { ShellState } from "#/core/shell/state.ts";
 import type { ShownOutline } from "#/core/state/outline.ts";
@@ -30,7 +34,21 @@ export interface OutlineNode {
   readonly items: readonly OutlineNode[];
 }
 
-export interface ChromeActions {
+export interface SearchActions {
+  openSearch(): void;
+  searchFor(words: string): void;
+  chooseHit(index: number): void;
+  stepHit(by: 1 | -1): void;
+  goToRow(target: PageRects): void;
+  excerpt(index: number): {
+    readonly pageIndex: number;
+    readonly pieces: readonly Piece[];
+  };
+  setSearchDisplay(display: SearchDisplay): void;
+  clearRecent(): void;
+}
+
+export interface ChromeActions extends SearchActions {
   set(intent: ReaderIntent): void;
   command(command: ReaderCommand): void;
   goToPage(pageIndex: number): void;
@@ -73,6 +91,11 @@ export interface ChromeModel {
   readonly pageTheme: Atom.Atom<PageTheme>;
   readonly passage: Atom.Atom<PassageNotice | null>;
   readonly progress: Atom.Atom<PaperProgress | null>;
+  readonly results: Atom.Atom<SearchResults | null>;
+  readonly choices: Atom.Writable<ListChoices>;
+  readonly searchDisplay: Atom.Atom<SearchDisplay>;
+  readonly recent: Atom.Atom<readonly string[]>;
+  readonly searchFocusAsked: Atom.Writable<boolean>;
   readonly actions: ChromeActions;
 }
 

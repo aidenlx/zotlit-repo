@@ -277,7 +277,7 @@ it("asks the resolver again when a read fails with changed and mounts the new so
   });
 }, 120_000);
 
-it("is a view of a tab's history: names its page for Back and Forward as a return, hands a return or a link's page to the reader it mounts after it waited for its owner, moves a shown reader to the page of a return, records the source it leaves for another, and hands its Stop to the owner, closing the tab only when the owner takes no Stop", async () => {
+it("is a view of a tab's history: names its page for Back and Forward as a return, hands a return or a link's page to the reader it mounts after it waited for its owner, moves a shown reader to the page of a return or of a link and tells it which one, records the source it leaves for another, and hands its Stop to the owner, closing the tab only when the owner takes no Stop", async () => {
   const { navigation } = await trial();
   expect(navigation).toEqual({
     navigable: true,
@@ -285,7 +285,7 @@ it("is a view of a tab's history: names its page for Back and Forward as a retur
       subpath: "#page=3",
       place: { pageIndex: 2, left: -20, top: 500, zoom: 1.6 },
     },
-    returnedWhileShown: ['navigate:"#page=2"'],
+    movedWhileShown: ['navigate:"#page=2":history', 'navigate:"#page=2":link'],
     aimedWhileResolving: ["mount:paper.pdf:restored=true:#page=2"],
     returnedWhileResolving: [
       "mount:paper.pdf:restored=true:#page=2:place=1,-20,500,1.6",
