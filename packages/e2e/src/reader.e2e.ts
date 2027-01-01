@@ -1728,7 +1728,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
-    it("follows PDF links, renders a form and an auto-linked URL, and shows and copies a PDF annotation (E-10)", async () => {
+    it("follows PDF links, renders a form and an auto-linked URL, and shows a PDF annotation with the mouse and with Enter and copies it (E-10)", async () => {
       const annotations = await obRun(
         vaultId,
         async ({ app, page }, { chrome, forms }) => {
@@ -1892,6 +1892,28 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               !reader.root.querySelector('[data-zpr-part="annotation-popup"]'),
           );
 
+          const mark = reader
+            .pageAt(1)!
+            .div.querySelector<HTMLElement>(
+              '.annotationLayer > [data-annotation-id="9R"]',
+            )!;
+          mark.focus();
+          await page.trusted(win).key("Enter");
+          const cardByKey = await page.until("the popup of Enter", () =>
+            reader.root.querySelector<HTMLElement>(
+              '[data-zpr-part="annotation-popup"]:focus',
+            ),
+          );
+          await page.trusted(win).key("Escape");
+          await page.until(
+            "the popup of Enter to close",
+            () => !cardByKey.isConnected,
+          );
+          const byKey = {
+            card: cardByKey.dataset.annotationId,
+            focusBack: win.document.activeElement === mark,
+          };
+
           const menu: Record<string, string> = {};
           for (const title of ["Copy annotation", "Copy link to annotation"]) {
             await win.navigator.clipboard.writeText("");
@@ -1927,6 +1949,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             internalLink,
             externalLink,
             popup: shownPopup,
+            byKey,
             menu,
             highlight: highlight !== null,
             form: field.value,
@@ -1952,6 +1975,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         popup: {
           copied: `> The highlighted sentence on page two.\n\n${highlight}\n\nCheck this sentence.`,
         },
+        byKey: { card: "9R", focusBack: true },
         menu: {
           "Copy annotation": `> The highlighted sentence on page two.\n\n${highlight}`,
           "Copy link to annotation":

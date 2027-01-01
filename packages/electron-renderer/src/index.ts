@@ -74,6 +74,9 @@ export async function runElectronProcess(options: {
 /** Presses Tab as a person does, which a script in the page cannot: a Tab event that a script sends does not move the focus. */
 export type PressTab = (options?: { readonly back?: boolean }) => Promise<void>;
 
+/** Presses a key with its default action, such as the scroll of Space or the click of Enter on a link. */
+export type PressKey = (key: "Enter" | "Space") => Promise<void>;
+
 export type PaintedPage = () => Promise<`data:image/png;base64,${string}`>;
 
 export async function runInElectron(options: {
@@ -125,6 +128,7 @@ export async function runInElectron(options: {
     `
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("pressTab", (options) => ipcRenderer.invoke("press-tab", options));
+contextBridge.exposeInMainWorld("pressKey", (key) => ipcRenderer.invoke("press-key", key));
 contextBridge.exposeInMainWorld("paintedPage", () => ipcRenderer.invoke("painted-page"));
 `,
   );
@@ -176,10 +180,18 @@ app.whenReady().then(async () => {
     await page.sendCommand("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
     await page.sendCommand("Input.dispatchKeyEvent", { type: "keyUp", ...key });
   });
+  ipcMain.handle("press-key", async (_event, name) => {
+    const page = await attached();
+    const enter = { key: "Enter", windowsVirtualKeyCode: 13, text: "\\r" };
+    const space = { key: " ", windowsVirtualKeyCode: 32, text: " " };
+    const key = { code: name, ...(name === "Enter" ? enter : space) };
+    await page.sendCommand("Input.dispatchKeyEvent", { type: "keyDown", ...key });
+    await page.sendCommand("Input.dispatchKeyEvent", { type: "keyUp", ...key, text: undefined });
+  });
   try {
     await window.loadFile(${JSON.stringify(resolve(folder, "index.html"))});
     ${minimize}
-    const result = await window.webContents.executeJavaScript(${JSON.stringify(`${chunk.code}\n${options.name}.run(window.pressTab, window.paintedPage)`)});
+    const result = await window.webContents.executeJavaScript(${JSON.stringify(`${chunk.code}\n${options.name}.run(window.pressTab, window.paintedPage, window.pressKey)`)});
     process.stdout.write(${JSON.stringify(`${options.marker}=`)} + JSON.stringify(result) + "\\n");
     app.exit(0);
   } catch (error) { console.error(error); app.exit(1); }
