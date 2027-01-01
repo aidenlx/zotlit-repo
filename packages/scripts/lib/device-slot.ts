@@ -1000,8 +1000,8 @@ function waitsInSeveralQueues(
 ): ReadonlyMap<string, ClassWait> {
   const waits = new Map<string, ClassWait>();
   for (const { name, slot } of statuses)
-    for (const [index, ticket] of slot.waiters.entries()) {
-      const place = `${name} (position ${index + 1} of ${slot.waiters.length}${ticket.atMemoryGate ? ", at the Memory Gate" : ""})`;
+    for (const [index, { atMemoryGate, ...ticket }] of slot.waiters.entries()) {
+      const place = `${name} (position ${index + 1} of ${slot.waiters.length}${atMemoryGate ? ", at the Memory Gate" : ""})`;
       const known = waits.get(ticket.token);
       if (known) known.places.push(place);
       else waits.set(ticket.token, { ticket, places: [place] });

@@ -1230,6 +1230,17 @@ describe("a run for any device of a platform", () => {
       .toContain(
         `  Pixel 7a (position 1 of 1) or Android emulator (position 1 of 1, at the Memory Gate): pid ${process.pid} (any device)`,
       );
+    const unplugged = describeDevices(
+      await readDeviceStatus({
+        dir,
+        host: { ...fakeMac(), run: () => Promise.resolve("") },
+      }),
+      SLOT_HOST.now(),
+    );
+    expect(unplugged).toContain(
+      "  Android emulator (position 1 of 1, at the Memory Gate) or Device (position 1 of 1): ",
+    );
+    expect(unplugged.match(/at the Memory Gate/g)).toHaveLength(1);
     pixel.release();
     (await android).release();
   });
