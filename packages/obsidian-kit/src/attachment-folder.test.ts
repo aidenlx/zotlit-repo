@@ -20,8 +20,14 @@ function vaultWithNote(location: string): MemoryVault {
   return vault;
 }
 
-const folderOf = (vault: MemoryVault, folderPath: string | null = null) =>
-  attachmentFolderPath(folderPath, NOTE_PATH).pipe(
+const folderOf = (
+  vault: MemoryVault,
+  {
+    folderPath = null,
+    notePath = NOTE_PATH,
+  }: { folderPath?: string | null; notePath?: string } = {},
+) =>
+  attachmentFolderPath(folderPath, notePath).pipe(
     Effect.provide(layerVaultFrom(vault)),
   );
 
@@ -60,19 +66,29 @@ it.effect("uses the vault root when the location names a file", () =>
   }),
 );
 
-it.effect("puts the subfolder at the vault root for a note not yet saved", () =>
-  Effect.gen(function* () {
-    const vault = vaultWithNote("./images");
-    vault.remove(NOTE_PATH);
-    const found = yield* folderOf(vault);
-    expect(found).toBe("images");
-  }),
+it.effect.each<[location: string, notePath: string, folder: string]>([
+  [".", NOTE_PATH, "Literature"],
+  ["./", NOTE_PATH, "Literature"],
+  ["./images", NOTE_PATH, "Literature/images"],
+  ["./images", "literature/Smith 2024.md", "Literature/images"],
+  ["./", "Smith 2024.md", "/"],
+  ["./images", "Smith 2024.md", "images"],
+])(
+  "resolves the attachment location %s from the path %s of a note not yet saved",
+  ([location, notePath, folder]) =>
+    Effect.gen(function* () {
+      const vault = new MemoryVault();
+      vault.attachmentFolderPath = location;
+      vault.addFolder("Literature");
+      const found = yield* folderOf(vault, { notePath });
+      expect(found).toBe(folder);
+    }),
 );
 
 it.effect("uses the folder that ZotLit names over Obsidian's location", () =>
   Effect.gen(function* () {
     const vault = vaultWithNote("./images");
-    const found = yield* folderOf(vault, "Zotero/");
+    const found = yield* folderOf(vault, { folderPath: "Zotero/" });
     expect(found).toBe("Zotero");
   }),
 );
