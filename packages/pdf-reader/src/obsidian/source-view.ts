@@ -36,6 +36,7 @@ import {
 import {
   addDisplayItems,
   ephemeral,
+  goToState,
   focusWhenReady,
   returnState,
 } from "#/obsidian/view.ts";
@@ -127,9 +128,14 @@ export abstract class PdfSourceView extends ItemView {
       if (subpath !== null) this.#dispatch({ kind: "aimed", subpath, place });
       return;
     }
-    if (subpath !== null) void reader.navigate(subpath);
+    goToState(reader, { subpath, place });
     if (focus)
       focusWhenReady(reader, { from: this.containerEl.doc.activeElement });
+  }
+
+  /** Obsidian calls it for its command `editor:open-search`. */
+  showSearch(): void {
+    this.reader?.command("find");
   }
 
   override onPaneMenu(menu: Menu, source: string): void {

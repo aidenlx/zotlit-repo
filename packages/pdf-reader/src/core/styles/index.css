@@ -114,6 +114,10 @@
     --zpr-popover-room: var(--zt-popover-room, calc(100vh - 16px));
   }
 
+  .zpr-root[data-zpr-input="finger"] {
+    --zpr-bar-height: max(44px, --spacing(11));
+  }
+
   .theme-dark .zpr-root {
     --zpr-step-paper: 1%;
     --zpr-step-bar: 3%;

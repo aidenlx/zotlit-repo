@@ -7,6 +7,7 @@ type StorageHost = Pick<ReaderHost, "storage">;
 
 const SIDEBAR_KEY = "sidebar";
 const FIND_KEY = "find-options";
+const SEARCH_DISPLAY_KEY = "search-display";
 const THEMED_KEY = "themed";
 const PAGE_LABELS_KEY = "page-labels";
 
@@ -63,6 +64,24 @@ export function writeFindOptions(host: ReaderHost, find: FindOptions): void {
     matchDiacritics: find.matchDiacritics,
     entireWord: find.entireWord,
   });
+}
+
+const SearchDisplaySettings = Schema.Struct({
+  allFolded: Schema.Boolean,
+  sentence: Schema.Boolean,
+});
+
+export type SearchDisplay = typeof SearchDisplaySettings.Type;
+
+export function readSearchDisplay(host: StorageHost): SearchDisplay | null {
+  return read(host, SEARCH_DISPLAY_KEY, SearchDisplaySettings);
+}
+
+export function writeSearchDisplay(
+  host: StorageHost,
+  { allFolded, sentence }: SearchDisplay,
+): void {
+  host.storage.set(SEARCH_DISPLAY_KEY, { allFolded, sentence });
 }
 
 export function readThemed(host: StorageHost, darkPaper: boolean): boolean {

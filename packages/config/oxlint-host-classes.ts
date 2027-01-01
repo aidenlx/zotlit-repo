@@ -23,6 +23,8 @@ export const obsidianHostClasses = [
   "menu-grabber",
   "suggestion-bg",
   "is-closing",
+  "search-input-container",
+  "search-input-clear-button",
 ];
 
 /** isHostClass leaves these out: a test reads the state itself. */

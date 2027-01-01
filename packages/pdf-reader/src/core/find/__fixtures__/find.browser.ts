@@ -7,6 +7,7 @@ import {
   frame,
   installStyles,
   mountFixture,
+  part,
   stateWhere,
   testEngine,
   until,
@@ -36,6 +37,7 @@ export interface FindReport {
     readonly again: boolean;
   };
   readonly capped: FindState["result"];
+  readonly cappedCount: string;
   readonly hash: Pick<FindState, "open" | "query" | "highlightAll"> & {
     readonly openBehind: boolean;
     readonly highlights: number;
@@ -100,12 +102,28 @@ function highlights(reader: PdfReader): number {
   return reader.container.querySelectorAll(".textLayer .highlight").length;
 }
 
+async function step(
+  reader: PdfReader,
+  command: "find-next" | "find-previous",
+): Promise<FindState["result"]> {
+  const before = reader.state.get().find.result?.current;
+  reader.command(command);
+  const { find } = await within(
+    "the step to a match",
+    stateWhere(
+      reader,
+      ({ find }) => find.result !== null && find.result.current !== before,
+    ),
+  );
+  return find.result;
+}
+
 async function chromeFind(
   engine: PdfEngine,
 ): Promise<
   Omit<
     FindReport,
-    "capped" | "hash" | "reloaded" | "otherScript" | "overPageEnd" | "pastNotes"
+    "capped" | "cappedCount" | "hash" | "reloaded" | "otherScript" | "overPageEnd" | "pastNotes"
   >
 > {
   const host = testHost("chrome.pdf");
@@ -129,27 +147,9 @@ async function chromeFind(
   await new Promise((resolve) => requestAnimationFrame(resolve));
   const highlighted = highlights(reader);
   const cycle: number[] = [];
-  for (let step = 0; step < (fox.result?.total ?? 0); step++) {
-    reader.command("find-next");
-    const state = await within(
-      "the next match",
-      stateWhere(
-        reader,
-        ({ find }) =>
-          find.phase === "found" &&
-          find.result !== null &&
-          find.result.current !== (cycle.at(-1) ?? fox.result?.current),
-      ),
-    );
-    cycle.push(state.find.result?.current ?? -1);
-  }
-  reader.command("find-previous");
-  const back = (
-    await within(
-      "the previous match",
-      stateWhere(reader, ({ find }) => find.result?.current !== cycle.at(-1)),
-    )
-  ).find.result?.current;
+  for (let count = 0; count <= (fox.result?.total ?? 0); count++)
+    cycle.push((await step(reader, "find-next"))?.current ?? -1);
+  const back = (await step(reader, "find-previous"))?.current;
   const whole = (await option(reader, { entireWord: true })).result;
   const caseAndWhole = (await option(reader, { caseSensitive: true })).result;
   await option(reader, { caseSensitive: false, entireWord: false });
@@ -196,7 +196,7 @@ async function chromeFind(
 
 async function cappedFind(
   engine: PdfEngine,
-): Promise<Pick<FindReport, "capped">> {
+): Promise<Pick<FindReport, "capped" | "cappedCount">> {
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/navigation.pdf"),
   });
@@ -208,7 +208,12 @@ async function cappedFind(
     stateWhere(reader, ({ find }) => find.result?.capped === true),
     30_000,
   );
-  return { capped: state.find.result };
+  await step(reader, "find-previous");
+  await frame();
+  return {
+    capped: state.find.result,
+    cappedCount: part(reader, "search-count").textContent,
+  };
 }
 
 async function hashFind(engine: PdfEngine): Promise<FindReport["hash"]> {
@@ -313,10 +318,8 @@ async function findOverPageEnd(engine: PdfEngine): Promise<SelectedMatch> {
   const { reader } = mounted;
   await within("ready", reader.whenReady());
   reader.set({ find: { open: true } });
-  const { result } = await search(
-    reader,
-    "There is a large difference between observing",
-  );
+  await search(reader, "There is a large difference between observing");
+  const result = await step(reader, "find-next");
   if (result !== null)
     await until(
       "the match on both pages",
@@ -352,7 +355,8 @@ async function findPastNotes(
   await within("settled", reader.settled());
   reader.set({ find: { open: true } });
   const find = async (query: string, pages: number): Promise<SelectedMatch> => {
-    const { result } = await search(reader, query);
+    await search(reader, query);
+    const result = await step(reader, "find-next");
     if (result !== null)
       await until(
         "the match on each of its pages",

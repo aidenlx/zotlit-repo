@@ -54,18 +54,21 @@ export interface SubpathReport {
     readonly announced: readonly string[];
   };
   readonly ordered: Readonly<Record<string, Ordered>>;
-  readonly superseded: {
-    readonly outcomes: readonly NavigateOutcome[];
-    readonly landed: Spot;
-    readonly later: Spot;
-    readonly findOpen: boolean;
-  };
+  readonly superseded: Superseded;
+  readonly supersededByHistory: Superseded;
   readonly stalled: {
     readonly afterReady: Stalled;
     readonly mount: Stalled;
     readonly nested: Stalled;
     readonly searchCloseDest: Stalled;
   };
+}
+
+interface Superseded {
+  readonly outcomes: readonly NavigateOutcome[];
+  readonly landed: Spot;
+  readonly later: Spot;
+  readonly findOpen: boolean;
 }
 
 interface Stalled {
@@ -335,15 +338,16 @@ async function ordered(
 
 async function superseded(
   engine: PdfEngine,
-): Promise<SubpathReport["superseded"]> {
+  by: "history" | "link",
+): Promise<Superseded> {
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/navigation.pdf"),
   });
   const { reader } = mounted;
   await within("ready", reader.whenReady());
   await within("settled", reader.settled());
-  const search = reader.navigate("#search=fox");
-  const page = reader.navigate("#page=4&offset=0,792,0");
+  const search = reader.navigate("#search=Page%208");
+  const page = reader.navigate("#page=4&offset=0,792,0", by);
   const outcomes = await within(
     "search then page",
     Promise.all([search, page]),
@@ -478,7 +482,8 @@ export async function run(): Promise<SubpathReport> {
         late: { pageIndex: 1 },
       }),
     },
-    superseded: await superseded(engine),
+    superseded: await superseded(engine, "link"),
+    supersededByHistory: await superseded(engine, "history"),
     stalled: {
       afterReady: await stalledAfterReady(engine),
       mount: await stalledMount(engine),

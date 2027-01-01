@@ -37,7 +37,7 @@ it("goes with Tab from the page to its links in view, then to the reader's contr
   expect(report.textLayersAtPage20).toContain(1);
   expect(report.forward).toEqual([
     { at: "page 20: https://example.com/in-view", ...stay },
-    { at: "display", ...stay },
+    { at: "search", ...stay },
   ]);
   expect(report.back).toEqual([
     { at: "page 20: https://example.com/in-view", ...stay },
@@ -50,7 +50,7 @@ it("goes with Tab from the page to its links in view, then to the reader's contr
   });
   expect(report.secondPage).toEqual([
     { at: "page 2: https://example.com/second", pageIndex: 1, moved: 0 },
-    { at: "display", pageIndex: 1, moved: 0 },
+    { at: "search", pageIndex: 1, moved: 0 },
   ]);
   const stayAtBar = { pageIndex: 1, moved: 0 };
   expect(report.linkAtBar).toEqual({

@@ -80,6 +80,7 @@ const payloadsOf = (
   "passage-missing": PLAIN,
   "mark-goes": PLAIN,
   "link-arrives": PLAIN,
+  "page-link-arrives": PLAIN,
   "message-ends": PLAIN,
   "tool-goes": PLAIN,
   "card-goes": PLAIN,

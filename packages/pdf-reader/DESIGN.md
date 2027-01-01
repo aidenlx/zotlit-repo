@@ -301,6 +301,10 @@ that adds a control.
 - A floating surface is **Obsidian's own pop-over**, reached through
   `ReaderHost.popover`. It replaces a pop-over of a library, the HTML `popover`
   attribute and an absolutely placed box of our own.
+- A surface that a person opens, uses and closes is that pop-over. A surface
+  that **stays open while a person reads**, such as the search, is a part of
+  the shell: a pop-over of Obsidian takes the keys of the paper and closes at a
+  press on it. It has the look of the pop-over from the same theme surface.
 - On a phone a panel is a **sheet** with Obsidian's sheet look, reached through
   `ReaderHost.sheet`. The narrow form of a computer has no sheet: its panel
   stands over the bar and is never wider than its pane.

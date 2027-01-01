@@ -23,9 +23,9 @@ it("finds with each option, wraps next and previous, caps the count at 1000, and
   expect(report.phases).toEqual(
     expect.arrayContaining(["idle", "pending", "found", "not-found"]),
   );
-  expect(report.fox).toEqual({ current: 1, total: 4, capped: false });
+  expect(report.fox).toEqual({ current: 0, total: 4, capped: false });
   expect(report.highlights).toBeGreaterThanOrEqual(4);
-  expect(report.cycle).toEqual([2, 3, 4, 1]);
+  expect(report.cycle).toEqual([1, 2, 3, 4, 1]);
   expect(report.back).toBe(4);
   expect(report.whole?.total).toBe(3);
   expect(report.caseAndWhole?.total).toBe(2);
@@ -51,6 +51,7 @@ it("finds with each option, wraps next and previous, caps the count at 1000, and
     again: false,
   });
   expect(report.capped).toMatchObject({ total: 1000, capped: true });
+  expect(report.cappedCount).toMatch(/^1,\d{3} of more than 1,000$/);
   const stored = {
     caseSensitive: false,
     highlightAll: false,
@@ -72,7 +73,7 @@ it("finds with each option, wraps next and previous, caps the count at 1000, and
     expect.arrayContaining(["idle", "pending", "found"]),
   );
   expect(report.reloaded.result).toEqual({
-    current: 1,
+    current: 0,
     total: 4,
     capped: false,
   });

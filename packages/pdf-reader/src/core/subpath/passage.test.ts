@@ -111,5 +111,6 @@ it("opens a link at its passage and highlights it, and says so when the passage 
   expect(escapedOnce).toMatchObject({ ...exact, said: "" });
   expect(escapedTwice).toMatchObject(nothing);
   expect(report.left).toMatchObject({ ...nothing, pageIndex: 1 });
+  expect(report.searched).toEqual({ open: true, query: "Rivers dig valleys" });
   expect(report.errors).toEqual([]);
 }, 90_000);

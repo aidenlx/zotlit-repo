@@ -66,6 +66,7 @@ export interface PassageReport {
   >;
   readonly escaped: readonly Seen[];
   readonly left: Seen;
+  readonly searched: { readonly open: boolean; readonly query: string };
   readonly errors: readonly string[];
 }
 
@@ -111,9 +112,11 @@ function seen(reader: PdfReader): Seen {
     term: underMarks(reader, "term"),
     firstMarkInView:
       box !== undefined && box.top >= view.top && box.bottom <= view.bottom,
-    said:
-      reader.root.querySelector('[data-zpr-part="passage-bar"]')?.textContent ??
-      "",
+    said: Array.from(
+      reader.root.querySelector('[data-zpr-part="passage-bar"]')?.children ??
+        [],
+      (child) => (child.matches("button") ? "" : child.textContent),
+    ).join(""),
     pageIndex: reader.state.get().pageIndex,
     height: box === undefined ? null : (box.top - view.top) / view.height,
   };
@@ -208,6 +211,10 @@ export async function run(): Promise<PassageReport> {
   await landed(reader, LINKS.moved);
   const left = await landed(reader, "#page=2");
 
+  await landed(reader, LINKS.notFound);
+  part(reader, "passage-search").click();
+  const { open, query } = reader.state.get().find;
+
   const closing = mountFixture(engine, {
     source: bytesSource(
       "long.pdf",
@@ -233,6 +240,7 @@ export async function run(): Promise<PassageReport> {
     linkWithMd5,
     escaped,
     left,
+    searched: { open, query },
     errors: [...host.reports, ...closing.host.reports].map(({ error }) =>
       String(error),
     ),

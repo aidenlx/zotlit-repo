@@ -11,6 +11,7 @@ import {
   frame,
   installStyles,
   mountFixture,
+  pagesOf,
   part,
   scrollHandled,
   testEngine,
@@ -166,9 +167,6 @@ const panelOf = () =>
 function press(root: ParentNode, name: string): void {
   root.querySelector<HTMLElement>(`[data-zpr-part="${name}"]`)!.click();
 }
-
-const pagesOf = ({ container }: PdfReader) =>
-  container.querySelector(".pdfViewer");
 
 function ringOf(line: HTMLElement): string {
   line.focus({ focusVisible: true });

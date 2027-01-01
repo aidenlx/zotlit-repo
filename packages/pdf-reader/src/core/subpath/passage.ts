@@ -24,7 +24,11 @@ export type PassageNotice =
       readonly current: number;
       readonly total: number;
     }
-  | { readonly kind: "unresolvable"; readonly reason: UnresolvableReason }
+  | {
+      readonly kind: "unresolvable";
+      readonly reason: UnresolvableReason;
+      readonly linkedWords: string;
+    }
   /** Not found, and the open PDF ends before the page of the link. */
   | {
       readonly kind: "past-end";
@@ -41,7 +45,7 @@ export interface FoundPassage {
 }
 
 export function foundPassage(
-  { hint }: DurableAnchor<PdfLocator>,
+  { exact, hint }: DurableAnchor<PdfLocator>,
   resolution: AnchorResolution<PdfSpan>,
   pageCount: number,
 ): FoundPassage {
@@ -77,7 +81,11 @@ export function foundPassage(
         current: 0,
         notice:
           hint.pageIndex < pageCount
-            ? { kind: "unresolvable", reason: resolution.reason }
+            ? {
+                kind: "unresolvable",
+                reason: resolution.reason,
+                linkedWords: exact,
+              }
             : { kind: "past-end", linkedPageIndex: hint.pageIndex, pageCount },
       };
   }

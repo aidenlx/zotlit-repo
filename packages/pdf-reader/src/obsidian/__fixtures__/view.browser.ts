@@ -283,8 +283,8 @@ function restoreHarness(drawing?: { readonly draws: boolean }) {
               subpath: "#page=3",
               place: PLACE,
             }),
-            navigate: (target) => {
-              log.push(`navigate:${JSON.stringify(target)}`);
+            navigate: (target, by) => {
+              log.push(`navigate:${JSON.stringify(target)}:${by}`);
               return Promise.resolve("shown");
             },
           },
@@ -553,7 +553,7 @@ async function reads(): Promise<ReadsReport> {
 export interface NavigationReport {
   readonly navigable: boolean;
   readonly shownPage: Record<string, unknown>;
-  readonly returnedWhileShown: readonly string[];
+  readonly movedWhileShown: readonly string[];
   readonly aimedWhileResolving: readonly string[];
   readonly returnedWhileResolving: readonly string[];
   readonly switched: {
@@ -601,7 +601,8 @@ async function navigation(): Promise<NavigationReport> {
   const shownPage = view.getEphemeralState();
   shown.shot(view);
   view.setEphemeralState({ subpath: "#page=2", place: PLACE });
-  const returnedWhileShown = shown.shot(view).log;
+  view.setEphemeralState({ subpath: "#page=2" });
+  const movedWhileShown = shown.shot(view).log;
   asked.splice(0);
   const result: ClosingViewStateResult = { history: false };
   const switchedAnswer = shown.step("answered");
@@ -649,7 +650,7 @@ async function navigation(): Promise<NavigationReport> {
   return {
     navigable: view.navigation,
     shownPage,
-    returnedWhileShown,
+    movedWhileShown,
     aimedWhileResolving,
     returnedWhileResolving,
     switched,

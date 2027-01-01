@@ -25,6 +25,7 @@ it("follows the size and the place of the pane, what covers its lower end, the p
     phone: { form: "phone", coveredPx: 111 },
     onItsSide: { form: "side", coveredPx: 111 },
     withKeyboard: { form: "phone", coveredPx: 361 },
+    searchClearsKeyboard: true,
     embed: { form: "wide", coveredPx: 0 },
     input: { finger: "finger", mouseAtOnce: "finger", mouseLater: "mouse" },
     rootSaysTouch: { desktop: false, phone: true },

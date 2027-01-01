@@ -1329,6 +1329,79 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
+    it("searches a paper from Mod+F, chooses a match in the list of a chapter, goes on with F3 from the paper, and closes the search with Escape (E-6)", async () => {
+      await raiseWindow(vaultId);
+      const found = await obRun(
+        vaultId,
+        async ({ app, page }, { path }) => {
+          await using cleanup = new AsyncDisposableStack();
+          page.reader.keepPositions(cleanup);
+          const view = await page.reader.openNew(
+            cleanup,
+            app.vault.getFileByPath(path)!,
+            { pane: "tab" },
+          );
+          const reader = await page.until("the reader", () => view.reader);
+          await reader.whenReady();
+          await reader.settled();
+          app.workspace.setActiveLeaf(view.leaf, { focus: true });
+          reader.focus();
+          const { win } = view.containerEl;
+          const user = page.trusted(win);
+          const mod = process.platform === "darwin" ? "meta" : "control";
+          const find = () => reader.state.get().find;
+
+          await user.key("F", [mod]);
+          await page.until(
+            "the search field",
+            () =>
+              find().open &&
+              reader.root.querySelector('[data-zpr-part="search-field"]') ===
+                activeDocument.activeElement,
+          );
+          for (const char of "page")
+            page.input.sendKey(char, { char: true, win });
+          await page.until(
+            "the 5 matches of page",
+            () => find().result?.total === 5,
+          );
+          const inMethods = await page.until(
+            "the first match of the second chapter",
+            () =>
+              reader.root.querySelectorAll<HTMLElement>(
+                '[data-zpr-part="search-group"]',
+              )[1]?.nextElementSibling as HTMLElement | null,
+          );
+          await user.click(inMethods);
+          await page.until(
+            "the chosen match",
+            () => find().result?.current === 3,
+          );
+
+          await user.key("F3");
+          await page.until("the next match in view", () => {
+            const mark = reader.container
+              .querySelector(".textLayer .highlight.selected")
+              ?.getBoundingClientRect();
+            const pane = reader.container.getBoundingClientRect();
+            return (
+              find().result?.current === 4 &&
+              mark &&
+              mark.top >= pane.top &&
+              mark.bottom <= pane.bottom
+            );
+          });
+          const stayed = find().open;
+          await user.key("Escape");
+          await page.until("Escape to close the search", () => !find().open);
+          return { stayed };
+        },
+        { path: CHROME_PDF },
+        { timeoutMs: 60_000 },
+      );
+      expect(found).toEqual({ stayed: true });
+    });
+
     it("sets two pages beside each other in the Display panel, which stays open, and gives the focus back when the panel closes (E-2)", async () => {
       await raiseWindow(vaultId);
       const display = await obRun(

@@ -24,7 +24,7 @@ catalog:
   "@base-ui/react": 1.10.0
   "@zotlit/citeproc": "https://packages.zotlit.com/citeproc/1da22cebaa926e53122651f7aa18831654ef2332.tgz"
   "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz"
-  "@zotlit/pdfjs": "https://packages.zotlit.com/pdfjs/eed9b1796d720d836dcec6f6cc1bfc62115472e2.tgz"
+  "@zotlit/pdfjs": "https://packages.zotlit.com/pdfjs/31e4aa5d012191b09a5ea1edd5f715c2e615a224.tgz"
   "@zotlit/opencc-data": "https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz"
   "@zotlit/pristine-zotero": "https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz"
   "@zotlit/remark-obsidian-parity": "https://packages.zotlit.com/remark-obsidian-parity/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz"
