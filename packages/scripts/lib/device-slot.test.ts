@@ -1211,6 +1211,27 @@ describe("a run for any device of a platform", () => {
     (await any).release();
     iphone.release();
     (await exact).release();
+
+    const pixel = await hold(dir, PIXEL, "Pixel 7a");
+    const { memoryGate } = gate({ wait: "the test keeps it closed" });
+    const android = acquireDeviceSlot("android", options({ memoryGate }), {
+      host: bothIos(),
+      dir,
+    });
+    await expect
+      .poll(
+        async () =>
+          describeDevices(
+            await readDeviceStatus({ dir, host: bothIos() }),
+            SLOT_HOST.now(),
+          ),
+        PATIENT,
+      )
+      .toContain(
+        `  Pixel 7a (position 1 of 1) or Android emulator (position 1 of 1, at the Memory Gate): pid ${process.pid} (any device)`,
+      );
+    pixel.release();
+    (await android).release();
   });
 });
 
