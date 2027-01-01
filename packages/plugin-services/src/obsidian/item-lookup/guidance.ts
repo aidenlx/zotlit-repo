@@ -1,8 +1,8 @@
 import type { OnlineLibraryStatus } from "#obsidian/library-source/status.ts";
 
+import { openPluginSource } from "@zotlit/obsidian-kit/open-plugin-source.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
@@ -140,7 +140,7 @@ export function openSearchTarget(
       revealSetting(host.app, host.manifest.id, target.row);
       return;
     case "plugin-page":
-      window.open(showPluginPage(host.manifest.id));
+      openPluginSource(host.app, "zotlit");
   }
 }
 

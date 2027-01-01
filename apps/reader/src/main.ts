@@ -1,4 +1,5 @@
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
+import { isListed } from "@zotlit/obsidian-kit/plugin-page.ts";
 import { shellEntry } from "@zotlit/plugin-shell/obsidian/entry.ts";
 import type { ReaderApi } from "@zotlit/reader-api";
 
@@ -13,7 +14,7 @@ const loadBody = Platform.isDesktopApp
 export default class ZotLitReaderPlugin extends shellEntry(
   {
     build: { version, development: __DEV__ },
-    listed: false,
+    listed: isListed("zotlit-reader"),
     minimum: obsidian,
     floor: READER_FLOOR,
     piece: async () => (await import("virtual:floor-piece")).default(),

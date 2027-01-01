@@ -57,6 +57,11 @@ export type WelcomeStepAction =
   | { readonly kind: "locate-zotero"; readonly label: string }
   | { readonly kind: "pick-folder"; readonly label: string }
   | { readonly kind: "search-library"; readonly label: string }
+  | {
+      readonly kind: "open-external";
+      readonly label: string;
+      readonly url: string;
+    }
   | ReaderStatusAction;
 
 export interface WelcomeStep {

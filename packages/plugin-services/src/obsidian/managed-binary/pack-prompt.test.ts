@@ -14,9 +14,9 @@ it.each<
   [{ kind: "pack-absent" }, "idle", "install"],
   [{ kind: "pack-outdated" }, "idle", "install"],
   [{ kind: "pack-damaged" }, "idle", "install"],
-  [{ kind: "plugin-outdated" }, "idle", "open-plugin-page"],
-  [{ kind: "ready", version: "1.0.0" }, "idle", "open-pack-page"],
-  [{ kind: "ready", version: "1.0.0" }, "installing", "open-pack-page"],
+  [{ kind: "plugin-outdated" }, "idle", "open-zotlit"],
+  [{ kind: "ready", version: "1.0.0" }, "idle", "open-pack"],
+  [{ kind: "ready", version: "1.0.0" }, "installing", "open-pack"],
   [{ kind: "pack-absent" }, "installing", undefined],
   [{ kind: "pack-absent" }, "failed", "install"],
   [null, "failed", "install"],
@@ -43,9 +43,8 @@ it("opens the list of installed plugins for a pack that did not start, as the co
     }),
   });
   const { button } = packPrompt({ kind: "failed", detail: "exit 1" }, "idle");
-  const context = { app, readerId: "zotlit", install: () => {} };
 
-  runPackButton(button!, context);
+  runPackButton(button!, { app, install: () => {} });
 
   expect(settingsTabs).toEqual(["community-plugins"]);
   expect(open).not.toHaveBeenCalled();

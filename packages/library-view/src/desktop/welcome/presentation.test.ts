@@ -353,13 +353,7 @@ describe("welcomeSteps", () => {
   });
 
   it.each([
-    [
-      "install",
-      {
-        kind: "open-external",
-        url: "obsidian://show-plugin?id=zotlit-reader",
-      },
-    ],
+    ["install", { kind: "open-plugin", plugin: "zotlit-reader" }],
     ["turn-on", { kind: "turn-on-reader" }],
     ["connected", undefined],
   ] as const)("gives Reader its %s action", (readerStatus, action) => {

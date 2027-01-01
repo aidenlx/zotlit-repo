@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Effect, Stream, SubscriptionRef } from "effect";
+import type { App } from "obsidian";
 import { onTestFinished, vi } from "vitest";
 
 import {
@@ -8,6 +9,7 @@ import {
   testNotifier,
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import type { PackInstallState } from "./pack-install.ts";
 import { makePackRepair } from "./pack-repair.ts";
@@ -27,7 +29,10 @@ const repairOn = Effect.fnUntraced(function* (installs: boolean = true) {
   ).pipe(
     Effect.provide([
       notifier.layer,
-      testPluginHost({ manifest: { id: "zotlit" } }).layer,
+      testPluginHost({
+        app: stubService<App>("App", {}),
+        manifest: { id: "zotlit" },
+      }).layer,
     ]),
   );
   return {

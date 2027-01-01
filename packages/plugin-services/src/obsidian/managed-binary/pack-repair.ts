@@ -26,7 +26,7 @@ export const makePackRepair = Effect.fnUntraced(function* (
 ) {
   const scope = yield* Scope.Scope;
   const notifier = yield* Notifier;
-  const { manifest } = yield* PluginHost;
+  const host = yield* PluginHost;
   const bridge = yield* scopedBridge;
   const { name } = PACKS.pandoc;
   const contentOf = (
@@ -41,7 +41,7 @@ export const makePackRepair = Effect.fnUntraced(function* (
           label: button.label,
           run: () =>
             runPackButton(button, {
-              readerId: manifest.id,
+              app: host.app,
               install: () => bridge.runAndForget(install),
             }),
         },
