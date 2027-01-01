@@ -37,6 +37,8 @@ hold = holdInSlot(
     release: () => {
       note("released");
     },
+    commandStarts: () => undefined,
+    commandEnded: () => undefined,
   },
   async () => {
     const device = spawn(

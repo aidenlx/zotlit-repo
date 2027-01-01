@@ -8,10 +8,16 @@ import {
 import type {
   DesktopSlot,
   DesktopSlotOptions,
+  HoldOutcome,
 } from "@zotlit/scripts/desktop-slot";
 import { DEVICE_SLOT_ENV } from "@zotlit/scripts/device-slot";
 import type { SlotHold } from "@zotlit/scripts/slot-run";
-import { endOnSignals, exitHold, holdInSlot } from "@zotlit/scripts/slot-run";
+import {
+  endOnSignals,
+  exitHold,
+  holdInSlot,
+  signalOutcome,
+} from "@zotlit/scripts/slot-run";
 
 /**
  * Takes the slot of a virtual device and starts the device in it. The slot is
@@ -33,11 +39,11 @@ export async function holdDevice<T extends AsyncDisposable>({
 }) {
   let hold: SlotHold<T> | undefined;
   let ending = false;
-  const end = async () => {
+  const end = async (outcome: HoldOutcome) => {
     ending = true;
-    await hold?.end();
+    await hold?.end({ outcome });
   };
-  const offSignals = endOnSignals(end);
+  const offSignals = endOnSignals((signal) => end(signalOutcome(signal)));
   const slot = await acquire({
     command,
     silenceMs: SILENCE_LIMIT_MS.e2e,
@@ -46,7 +52,9 @@ export async function holdDevice<T extends AsyncDisposable>({
       console.error(
         `${slotName}: ${describeLeaseEnd(owner, Temporal.Now.instant().epochMilliseconds)}. Ending this run with exit ${EXIT_LEASE_ENDED}.`,
       );
-      void end().finally(() => exitHold(EXIT_LEASE_ENDED));
+      void end({ kind: "lease-ended" }).finally(() =>
+        exitHold(EXIT_LEASE_ENDED),
+      );
     },
   }).catch((error: unknown) => {
     offSignals();

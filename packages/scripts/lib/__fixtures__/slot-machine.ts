@@ -68,7 +68,7 @@ interface Entry {
   pgid: number;
   alive: boolean;
   stubborn: boolean;
-  onExit: Set<() => void>;
+  onExit: Set<(code: number) => void>;
   onSignal: Set<(signal: NodeJS.Signals) => void>;
 }
 
@@ -276,7 +276,7 @@ export async function slotMachine(): Promise<SlotMachine> {
         },
         exit: (code) => {
           exits.set(pid, code);
-          for (const release of entry.onExit) release();
+          for (const release of entry.onExit) release(code);
           die(pid);
           throw new FakeExit(code);
         },

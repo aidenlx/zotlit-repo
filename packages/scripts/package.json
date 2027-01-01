@@ -56,6 +56,7 @@
     "#important-rules": "./lib/important-rules.ts",
     "#android-emulator": "./lib/android-emulator.ts",
     "#android-screen": "./lib/android-screen.ts",
+    "#device-history": "./lib/device-history.ts",
     "#device-slot": "./lib/device-slot.ts",
     "#kept-builds": "./lib/kept-builds.ts",
     "#drift-skip": "./lib/drift-skip.ts",

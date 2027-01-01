@@ -8,6 +8,7 @@ import type {
   SlotOwner,
   SlotRace,
 } from "#desktop-slot";
+import type { DeviceRun, LeaveOutcome } from "#device-history";
 import type { KeptBuildStatus } from "#kept-builds";
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -41,6 +42,12 @@ import {
   reportDesktopProgress,
   SLOT_HOST,
 } from "#desktop-slot";
+import {
+  HISTORY_FILE,
+  recordHold,
+  recordLeft,
+  shortCommand,
+} from "#device-history";
 import { isErrnoException } from "#errno";
 import {
   describeHoldTime,
@@ -261,6 +268,9 @@ export function deviceAdmission(
     givesNoticeByDefault: false,
     slotName: `Device Slot of ${name}`,
     queueName: "Device Queue",
+    onFree: (owner, freed) => {
+      recordHold(dir, owner, freed);
+    },
   };
 }
 
@@ -579,9 +589,36 @@ function label({ name, serial }: Pick<Device, "name" | "serial">): string {
   return `${name} (${serial})`;
 }
 
-async function holderPlace(): Promise<string> {
-  const worktree = await SLOT_HOST.worktree();
-  const session = process.env.CLAUDE_CODE_SESSION_ID;
+async function runOf(
+  devices: readonly Device[],
+  {
+    wish,
+    options,
+    offer,
+  }: {
+    wish: DeviceWish["kind"];
+    options: DesktopSlotOptions;
+    offer?: Offer;
+  },
+): Promise<DeviceRun> {
+  const host = options.host ?? SLOT_HOST;
+  const worktree = options.worktree ?? (await host.worktree());
+  return {
+    wish: { kind: wish, platform: devices[0]!.platform },
+    command: shortCommand(options.command ?? "a command with no name", {
+      worktree,
+      names: [
+        ...(offer ?? []),
+        ...devices.map(({ serial, name }) => [serial, name] as const),
+      ],
+    }),
+    worktree,
+    session: process.env.CLAUDE_CODE_SESSION_ID,
+    queuedAt: Temporal.Instant.fromEpochMilliseconds(host.now()).toString(),
+  };
+}
+
+function holderPlace({ worktree, session }: DeviceRun): string {
   return session ? `${worktree} (session ${session.slice(0, 8)})` : worktree;
 }
 
@@ -590,21 +627,27 @@ export async function acquireEmulatorSlot(
   options: DesktopSlotOptions,
   { dir = deviceStateDir() }: { dir?: string } = {},
 ): Promise<DesktopSlot> {
-  return await acquireDesktopSlot({
-    worktree: await holderPlace(),
-    ...options,
-    admission: emulatorAdmission(dir),
-  });
+  return await acquireVirtualSlot(EMULATOR, options, dir);
 }
 
 export async function acquireSimulatorSlot(
   options: DesktopSlotOptions,
 ): Promise<DesktopSlot> {
-  return await acquireDesktopSlot({
-    worktree: await holderPlace(),
-    ...options,
-    admission: simulatorAdmission(),
-  });
+  return await acquireVirtualSlot(IOS_SIMULATOR, options, deviceStateDir());
+}
+
+async function acquireVirtualSlot(
+  device: Device,
+  options: DesktopSlotOptions,
+  dir: string,
+): Promise<DesktopSlot> {
+  const run = await runOf([device], { wish: "exact", options });
+  const taken = await takeFirstFree(
+    [device],
+    { worktree: holderPlace(run), ...options },
+    { dir, run },
+  );
+  return taken.slot;
 }
 
 export async function startHeldEmulator(
@@ -647,6 +690,13 @@ const EMULATOR: Device = {
   link: "device",
 };
 
+const IOS_SIMULATOR: Device = {
+  serial: SIMULATOR,
+  platform: "ios",
+  name: SIMULATOR_NAME,
+  link: "device",
+};
+
 async function wishedByPreference(
   wish: DeviceWish,
   { measures, host }: { measures: boolean; host: DeviceHost },
@@ -686,9 +736,9 @@ function ipadBeforeIphone(a: Device, b: Device): number {
 }
 
 function admissionOf(device: Device, dir: string): Admission {
-  return device.serial === SERIAL
-    ? emulatorAdmission(dir)
-    : deviceAdmission(device, dir);
+  if (device.serial === SERIAL) return emulatorAdmission(dir);
+  if (device.serial === SIMULATOR) return simulatorAdmission(dir);
+  return deviceAdmission(device, dir);
 }
 
 async function heldByOuterRun(
@@ -713,9 +763,23 @@ interface TakenDevice {
 async function takeFirstFree(
   devices: readonly Device[],
   options: DesktopSlotOptions,
-  dir: string,
+  { dir, run }: { dir: string; run: DeviceRun },
 ): Promise<TakenDevice> {
   const race: SlotRace = { token: randomUUID(), won: new AbortController() };
+  const { now, onExit } = options.host ?? SLOT_HOST;
+  const leave = (outcome: LeaveOutcome) => {
+    if (race.won.signal.aborted) return;
+    recordLeft(dir, {
+      token: race.token,
+      ...run,
+      waitedFor: devices.map(({ name }) => name),
+      leftAt: Temporal.Instant.fromEpochMilliseconds(now()).toString(),
+      outcome,
+    });
+  };
+  const offExit = onExit((code) => {
+    leave({ kind: "exit", code });
+  });
   const tries: Promise<TakenDevice | { error: Error }>[] = [];
   for (const device of devices) {
     const waitsOrEnds = Promise.withResolvers<void>();
@@ -723,6 +787,7 @@ async function takeFirstFree(
       acquireDesktopSlot({
         ...options,
         race,
+        run: { ...run, device: device.name },
         admission: admissionOf(device, dir),
         whileWaiting: async () => {
           waitsOrEnds.resolve();
@@ -739,11 +804,16 @@ async function takeFirstFree(
     if (race.won.signal.aborted) break;
   }
   const ends = await Promise.all(tries);
+  offExit();
   const taken = ends.find((end) => "slot" in end);
   if (taken) return taken;
   const errors = ends.flatMap((end) => ("error" in end ? [end.error] : []));
+  const fault = errors.find(
+    (error) => !(error instanceof DesktopSlotBlockedError),
+  );
+  leave({ kind: fault ? "error" : "deadline" });
   throw (
-    errors.find((error) => !(error instanceof DesktopSlotBlockedError)) ??
+    fault ??
     new DesktopSlotBlockedError(errors.map(({ message }) => message).join("\n"))
   );
 }
@@ -757,12 +827,18 @@ export async function acquireDeviceSlot(
     dir = deviceStateDir(),
   }: { host?: DeviceHost; dir?: string } = {},
 ): Promise<DesktopSlot> {
-  const wished = await wishedByPreference(deviceWish(query), {
+  const wish = deviceWish(query);
+  const wished = await wishedByPreference(wish, {
     measures: !options.manual,
     host,
   });
   const outer = await heldByOuterRun(wished, options, dir);
-  const worktree = await holderPlace();
+  const run = await runOf(wished, {
+    wish: wish.kind,
+    options,
+    offer: await host.offered(),
+  });
+  const worktree = holderPlace(run);
   const deadline = SLOT_HOST.now() + (options.waitMs ?? admissionWaitMs());
   let { waitMs } = options;
   let left = outer ? [outer] : wished;
@@ -770,7 +846,7 @@ export async function acquireDeviceSlot(
     const { device, slot } = await takeFirstFree(
       left,
       { ...options, worktree, waitMs },
-      dir,
+      { dir, run },
     );
     try {
       if (canReattach(device))
@@ -779,6 +855,7 @@ export async function acquireDeviceSlot(
           device.serial,
         );
     } catch (error) {
+      slot.commandEnded({ kind: "unreachable" });
       slot.release();
       left = left.filter((each) => each !== device);
       if (left.length === 0) throw error;
@@ -808,8 +885,10 @@ export async function holdDevice(
   context: { host?: DeviceHost; dir?: string } = {},
 ): Promise<AsyncDisposable> {
   const slot = await acquireDeviceSlot(query, options, context);
+  slot.commandStarts();
   return {
     [Symbol.asyncDispose]: async () => {
+      slot.commandEnded({ kind: "released" });
       try {
         await endDeviceHold(slot, context.host);
       } finally {
@@ -833,7 +912,8 @@ export interface DeviceStatus {
 }
 
 async function usedSerials(dir: string): Promise<string[]> {
-  return await readdir(dir).catch(() => []);
+  const names = await readdir(dir).catch(() => []);
+  return names.filter((name) => !name.startsWith(HISTORY_FILE));
 }
 
 export async function readDeviceStatus({

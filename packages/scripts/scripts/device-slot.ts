@@ -16,6 +16,13 @@ import {
   parseDuration,
 } from "#desktop-slot";
 import {
+  describeHistory,
+  HISTORY_CAP_BYTES,
+  HISTORY_FILE,
+  readHistory,
+  reportHistory,
+} from "#device-history";
+import {
   acquireDeviceSlot,
   describeDevices,
   DEVICE_DIR_ENV,
@@ -72,6 +79,16 @@ At the end of a hold of a phone, the Device Slot leaves the phone as the hold fo
 A put of a plugin build (install.mjs put) lasts for its hold: after the command, by each end, and before the phone is free, the Device Slot puts back the old files of each put that its owner does not keep (install.mjs keep). The next hold of the phone does it at its start for a hold that ended with no time for it.
 
 Inside run, ANDROID_SERIAL names the held Android device and PYMOBILEDEVICE3_UDID the held iPhone or iPad, so plain adb and pymobiledevice3 calls reach it.
+
+The history has one line for each hold, and one for each run that left the queue with no device: who it was, its wait, the times of its hold, and how it ended. It names each device, and writes the name for each serial of a listed phone in a command. Only a run from a commit that has the history writes a line, and a waiting run that SIGKILL ended has none. The history is ${HISTORY_FILE} in the state directory: at ${HISTORY_CAP_BYTES / 1024 ** 2} MiB it becomes ${HISTORY_FILE}.1, in place of the one before it. A restart of the Mac can delete it.
+  pnpm device-slot history --since 12h --device ios
+Its columns: wait is from the first queue to the admission, prep from the admission to the start of the command, command until the command ends, and end until the next run can take the device. A "-" is a step that the hold did not reach or did not record. outcome is the exit code of the command, or:
+  lease-ended   the hold reached its cap, its notice ran out, or a --measure command was silent or too long.
+  evicted       pnpm device-slot evict ended it, or a waiting run ended it after its Lease.
+  released      code that holds the device with no command gave it back.
+  unreachable   the link of the device was down, and the run went on to the next device or ended with ${EXIT_DEVICE_UNREACHABLE}.
+  holder-gone   the process of the holder was gone before it could free the device. A "~" before the time of the end: it is the last time that the holder was alive, to about 2 s. The idle time until the next run is not in the hold.
+  left: …       the run got no device: its deadline came, or it exited with this code while it waited.
 
 Environment:
   ${DEVICE_SLOT_ENV}   the holder's token; inside the command, the scripts in .agents/skills/obsidian-debug-mobile/scripts find the device by it
@@ -177,6 +194,38 @@ await yargs(hideBin(process.argv))
           holdsEmulator(slot) ? await startHeldEmulator(signal) : undefined,
         settle: (slot) => endDeviceHold(slot),
       }).catch(failed);
+    },
+  )
+  .command(
+    "history",
+    "show each hold that ended and each run that left with no device, then for each device its busy share and waits, and which devices the runs with --device ios|android got",
+    (y) =>
+      y
+        .option("device", {
+          type: "string",
+          describe: "ios, android, or a part of the name of a device",
+        })
+        .option("since", {
+          type: "string",
+          default: "24h",
+          describe: "the runs that ended in this time until now",
+        })
+        .option("json", {
+          type: "boolean",
+          default: false,
+          describe: "print JSON",
+        }),
+    async ({ device, since, json }) => {
+      const report = reportHistory(await readHistory(deviceStateDir()), {
+        now: Temporal.Now.instant().epochMilliseconds,
+        sinceMs: duration(since),
+        device,
+      });
+      console.log(
+        json
+          ? JSON.stringify(report, null, 2)
+          : describeHistory(report, Temporal.Now.timeZoneId()),
+      );
     },
   )
   .command(

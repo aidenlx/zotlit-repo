@@ -1,4 +1,8 @@
-import type { DesktopSlot, DesktopSlotOptions } from "#desktop-slot";
+import type {
+  DesktopSlot,
+  DesktopSlotOptions,
+  HoldOutcome,
+} from "#desktop-slot";
 import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
 import { constants } from "node:os";
@@ -26,23 +30,31 @@ const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 export interface SlotHold<T extends AsyncDisposable> {
   /** The started device, or undefined when nothing starts. It rejects when the start fails or end() comes first. */
   readonly started: Promise<T | undefined>;
-  /** Ends the start or stops the device, waits until it is gone and `until` and then `settle` have settled, and then releases the slot. Each call gets the same promise. */
-  end(until?: Promise<unknown>): Promise<void>;
+  /** Ends the start or stops the device, waits until it is gone and `until` and then `settle` have settled, and then releases the slot. Each call gets the same promise. The slot records the outcome of the first call, by default that the hold gave the device back. */
+  end(options?: {
+    until?: Promise<unknown>;
+    outcome?: HoldOutcome;
+  }): Promise<void>;
 }
 
 /** Starts a device in a held slot, so that the slot is free only after the device has stopped and `settle` has run. */
 export function holdInSlot<T extends AsyncDisposable>(
-  slot: Pick<DesktopSlot, "release">,
+  slot: Pick<DesktopSlot, "release" | "commandStarts" | "commandEnded">,
   start?: (signal: AbortSignal) => Promise<T | undefined>,
   settle?: () => Promise<void>,
 ): SlotHold<T> {
   const abort = new AbortController();
-  const started = start ? start(abort.signal) : Promise.resolve(undefined);
+  const started = (async () => {
+    const device = await start?.(abort.signal);
+    if (!abort.signal.aborted) slot.commandStarts();
+    return device;
+  })();
   let ended: Promise<void> | undefined;
   return {
     started,
-    end: (until) =>
+    end: ({ until, outcome } = {}) =>
       (ended ??= (async () => {
+        slot.commandEnded(outcome ?? { kind: "released" });
         abort.abort();
         try {
           await Promise.all([
@@ -99,7 +111,20 @@ export function endOnSignals(
 export function exitHold(code: number): never {
   const ended = guardMessage(desktopStateDir(), process.pid);
   if (ended) console.error(ended);
-  return process.exit(ended ? EXIT_ADMISSION_BLOCKED : code);
+  return process.exit(exitCodeOf(code));
+}
+
+function exitCodeOf(code: number): number {
+  return guardMessage(desktopStateDir(), process.pid)
+    ? EXIT_ADMISSION_BLOCKED
+    : code;
+}
+
+export function signalOutcome(signal: NodeJS.Signals): HoldOutcome {
+  return {
+    kind: "exit",
+    code: exitCodeOf(runExitCode({ code: null, signal })),
+  };
 }
 
 export async function runHeld({
@@ -146,17 +171,23 @@ export async function runHeld({
       await delay(100);
     signalGroup("SIGKILL");
   }
-  function endGroupThenHold(signal: NodeJS.Signals = "SIGTERM"): Promise<void> {
+  function endGroupThenHold(
+    outcome: HoldOutcome,
+    signal: NodeJS.Signals = "SIGTERM",
+  ): Promise<void> {
     return (ending ??= (async () => {
       signalGroup(signal);
-      const group = groupGone();
-      await (hold ? hold.end(group) : group);
+      const until = groupGone();
+      await (hold ? hold.end({ until, outcome }) : until);
     })());
   }
-  function endWith(code: number, signal?: NodeJS.Signals) {
-    void endGroupThenHold(signal).finally(() => exitHold(code));
+  function endWith(
+    code: number,
+    outcome: HoldOutcome = { kind: "exit", code },
+  ) {
+    void endGroupThenHold(outcome).finally(() => exitHold(code));
   }
-  endOnSignals(endGroupThenHold);
+  endOnSignals((signal) => endGroupThenHold(signalOutcome(signal), signal));
   const slot = await acquire({
     command: command.join(" "),
     signals: false,
@@ -164,7 +195,7 @@ export async function runHeld({
       console.error(
         `${slotName}: ${describeLeaseEnd(owner, Temporal.Now.instant().epochMilliseconds)}; ending the command's process group (exit ${EXIT_LEASE_ENDED}).`,
       );
-      endWith(EXIT_LEASE_ENDED, "SIGTERM");
+      endWith(EXIT_LEASE_ENDED, { kind: "lease-ended" });
     },
   });
   if (ending !== undefined) return;
@@ -206,7 +237,7 @@ export async function runHeld({
     }
   } catch (error) {
     console.error(`${slotName}: ${(error as Error).message}`);
-    endWith(1, "SIGTERM");
+    endWith(1);
   }
 }
 
