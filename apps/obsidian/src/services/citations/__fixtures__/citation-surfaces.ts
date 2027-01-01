@@ -379,11 +379,17 @@ export async function openCitationVault({
   const state = () => registry.get(model.state);
   const copyOffered = () => state().copy.kind === "ready";
 
+  const source = (citekey: string) =>
+    draftBody.includes(`[@${citekey}]`) ? `[@${citekey}]` : `@${citekey}`;
+
   const showPopover = (citekey: string = CITATION_KEY): OpenPopover => {
+    const [indexedKey] = Object.entries(works).find(
+      ([, { work }]) => work.citationKey === citekey,
+    )!;
     const request = {
       sourcePath: DRAFT,
-      works: [{citekey, indexedKey: citekey === CITATION_KEY ? KEY_A : KEY_B}],
-      shown: {citation: {source: `@${citekey}`, keys: []}},
+      works: [{ citekey, indexedKey }],
+      shown: { citation: { source: source(citekey), keys: [] } },
     };
     let shown = "";
     const subscriptions = new DisposableStack();
@@ -434,7 +440,7 @@ export async function openCitationVault({
   return {
     async citationText(citekey = CITATION_KEY) {
       const text = await citationText.bridge.runPromise(citationText.read(harness.draft.path));
-      return firstText(text?.formatted.get(`@${citekey}`));
+      return firstText(text?.formatted.get(source(citekey)));
     },
     async documentCitations() {
       return citationText.bridge.runPromise(citationText.read(harness.draft.path));
