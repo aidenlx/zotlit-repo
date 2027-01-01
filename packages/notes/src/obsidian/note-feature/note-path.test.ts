@@ -69,6 +69,16 @@ describe("resolveRenderedNotePath", () => {
     }),
   );
 
+  it.effect("looks for a taken name in the folder that the vault holds", () =>
+    Effect.gen(function* () {
+      const vault = new MemoryVault();
+      vault.addFolder("Literatures");
+      vault.add("Literatures/smith2020.md");
+      const { path } = yield* resolveIn(vault, `smith2020${filenameSuffix(6)}`);
+      expect(path).toMatch(/^Literatures\/smith2020_[A-Za-z0-9]{6}\.md$/);
+    }),
+  );
+
   it.effect("counts a reserved path as taken", () =>
     Effect.gen(function* () {
       const { path } = yield* resolveIn(
@@ -88,7 +98,10 @@ describe("resolveRenderedNotePath", () => {
         .mockReturnValueOnce(FILE)
         .mockReturnValue(null);
       const { path } = yield* resolveIn(
-        MemoryVault.with({ getAbstractFileByPath: lookup }),
+        MemoryVault.with({
+          getAbstractFileByPath: lookup,
+          getAbstractFileByPathInsensitive: () => null,
+        }),
         `smith2020${filenameSuffix(6)}`,
       );
       expect(path).toMatch(/^literatures\/smith2020_[A-Za-z0-9]{6}\.md$/);
