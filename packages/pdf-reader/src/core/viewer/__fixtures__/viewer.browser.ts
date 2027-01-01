@@ -48,6 +48,14 @@ export interface ViewerReport {
     readonly settled: number;
     readonly zoomed: number;
   };
+  readonly pinch: {
+    readonly wheelZoomed: boolean;
+    readonly renderedAfterPan: boolean;
+    readonly pinchZoomed: boolean;
+    readonly renderedDuringPinch: boolean;
+    readonly renderedOnRelease: boolean;
+    readonly renderedAfterDraw: boolean;
+  };
   readonly posterPixels: number;
   readonly rendered: {
     readonly events: number;
@@ -216,6 +224,53 @@ async function rotated(engine: PdfEngine): Promise<ViewerReport["rotated"]> {
   );
   await within("rotated settled after zoom", reader.settled());
   return { settled, zoomed: reader.state.get().pageIndex };
+}
+
+async function pinch(engine: PdfEngine): Promise<ViewerReport["pinch"]> {
+  using mounted = mountFixture(engine, {
+    source: bytesSource("pinch.pdf", pagesPdf(1)),
+  });
+  const { reader } = mounted;
+  const page = (await within("pinch page", reader.whenRendered(0)))!;
+  await within("before pinch", reader.settled());
+  const target = reader.container;
+  const touch = (type: string, ...xs: number[]) => {
+    const touches = xs.map(
+      (x, identifier) =>
+        new Touch({ identifier, target, clientX: x, screenX: x, clientY: 200 }),
+    );
+    target.dispatchEvent(
+      new TouchEvent(type, {
+        touches,
+        changedTouches: touches,
+        cancelable: true,
+      }),
+    );
+  };
+  const start = reader.state.get().scale;
+  target.dispatchEvent(
+    new WheelEvent("wheel", { cancelable: true, ctrlKey: true, deltaY: -60 }),
+  );
+  const wheel = reader.state.get().scale;
+  touch("touchstart", 250, 350);
+  touch("touchmove", 230, 330);
+  touch("touchcancel");
+  const renderedAfterPan = page.rendered;
+  touch("touchstart", 250, 350);
+  touch("touchmove", 200, 400);
+  touch("touchmove", 150, 450);
+  const renderedDuringPinch = page.rendered;
+  touch("touchend");
+  const renderedOnRelease = page.rendered;
+  await within("pinch redraw", reader.whenRendered(0));
+  return {
+    wheelZoomed: wheel > start,
+    renderedAfterPan,
+    pinchZoomed: reader.state.get().scale > wheel,
+    renderedDuringPinch,
+    renderedOnRelease,
+    renderedAfterDraw: page.rendered,
+  };
 }
 
 /** pdf.js loads a page after it laid out the sheet of that page with the size of page 1. */
@@ -641,6 +696,7 @@ export async function run(): Promise<ViewerReport> {
     textLayer: await textLayer(engine),
     layers: await layers(engine),
     rotated: await rotated(engine),
+    pinch: await pinch(engine),
     posterPixels: await posterPixels(engine),
     rendered: await rendered(engine),
     causes: await causes(engine),

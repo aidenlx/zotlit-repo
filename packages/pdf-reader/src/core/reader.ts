@@ -739,6 +739,7 @@ class Reader<H> {
       now: () => performance.now(),
       scale: () => this.#navigation.scale(),
       zoom: (change) => this.#navigation.zoomBy(change),
+      finishZoom: () => this.#viewer.pdfViewer.finishZoom(),
       pan: (dx, dy) => this.#navigation.pan(dx, dy),
       pinchStart: () => this.#selection?.endGesture(),
     });
