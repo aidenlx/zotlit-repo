@@ -149,8 +149,15 @@ export const layerBibliographyRender = Layer.effect(
       withLogCategory("pandoc", "render-cache"),
     );
     const run = Effect.fn("BibliographyRender.run")(
-      function* ({ items, citations }: NoteRenderRequest, style: RenderStyle) {
-        if (items.length === 0)
+      function* (
+        { items, citations }: NoteRenderRequest,
+        style: RenderStyle,
+        includeBibliography: boolean,
+      ) {
+        if (
+          items.length === 0 ||
+          (citations?.length === 0 && !includeBibliography)
+        )
           return { citations: [], entries: [], hasEntryMarkers: false };
         const request = {
           items: prepareItems(
@@ -161,7 +168,11 @@ export const layerBibliographyRender = Layer.effect(
         };
         const result =
           citations !== undefined && citations.length > 0
-            ? yield* engine.citations({ ...request, citations })
+            ? yield* engine.citations({
+                ...request,
+                citations,
+                includeBibliography,
+              })
             : { citations: [], entries: yield* engine.bibliography(request) };
         const hasEntryMarkers =
           (style.kind === "installed" && styleHasEntryMarkers(style.xml)) ||
@@ -197,6 +208,9 @@ export const layerBibliographyRender = Layer.effect(
       ) {
         const prepared = yield* prepare(presentation);
         if (prepared === null) return null;
+        const includeBibliography =
+          request.citations === undefined ||
+          request.includeBibliography === true;
         return yield* queries.readFresh(
           [
             BIBLIOGRAPHY_RENDER,
@@ -204,8 +218,12 @@ export const layerBibliographyRender = Layer.effect(
             prepared.style,
             request.items,
             request.citations ?? [],
+            includeBibliography,
           ],
-          ({ signal }) => runPromise(run(request, prepared.style), { signal }),
+          ({ signal }) =>
+            runPromise(run(request, prepared.style, includeBibliography), {
+              signal,
+            }),
         );
       }),
     });

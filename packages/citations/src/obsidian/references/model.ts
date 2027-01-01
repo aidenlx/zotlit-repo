@@ -382,7 +382,9 @@ function loadReferences(
       };
     }
     const text = yield* CitationText;
-    const result = yield* text.read(document.path);
+    const result = yield* text.read(document.path, {
+      includeBibliography: true,
+    });
     if (!result) return minimal(true, null);
     const held = yield* text.peek(document.path);
     const failed = held?.status === "failed";

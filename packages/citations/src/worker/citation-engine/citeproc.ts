@@ -16,12 +16,13 @@ export type CiteprocAnswer =
 
 export interface Citeproc {
   bibliography(items: string, style: Text, locale: Text): CiteprocAnswer;
-  citations(
-    blocksJson: string,
-    items: string,
-    style: Text,
-    locale: Text,
-  ): CiteprocAnswer;
+  citations(request: {
+    blocksJson: string;
+    items: string;
+    style?: Text;
+    locale?: Text;
+    bibliography?: "entries" | "order";
+  }): CiteprocAnswer;
 }
 
 const NO_TEXT = -1;
@@ -47,9 +48,13 @@ export async function loadCiteproc(
     return [address, bytes.length];
   };
 
-  const call = (render: RenderExport, texts: readonly Text[]) => {
+  const call = (
+    render: RenderExport,
+    texts: readonly Text[],
+    ...flags: number[]
+  ) => {
     const slots = texts.map(put);
-    const answer = render(...slots.flat());
+    const answer = render(...slots.flat(), ...flags);
     for (const [address, length] of slots)
       if (length !== NO_TEXT) free(address);
     const header = new DataView(memory.buffer, answer, ANSWER_HEADER_BYTES);
@@ -69,6 +74,11 @@ export async function loadCiteproc(
 
   return {
     bibliography: (...texts) => call(renderBibliography, texts),
-    citations: (...texts) => call(renderCitations, texts),
+    citations: ({ blocksJson, items, style, locale, bibliography }) =>
+      call(
+        renderCitations,
+        [blocksJson, items, style, locale],
+        bibliography === "entries" ? 1 : bibliography === "order" ? 2 : 0,
+      ),
   };
 }

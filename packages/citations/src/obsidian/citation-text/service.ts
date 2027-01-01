@@ -90,7 +90,10 @@ export class CitationText extends Context.Service<
     readonly changes: Stream.Stream<CitationTextState>;
     readonly events: Stream.Stream<CitationTextEvent>;
     peek(path: string): Effect.Effect<Held<DocumentCitations> | null>;
-    read(path: string): Effect.Effect<DocumentCitations | null>;
+    read(
+      path: string,
+      options?: { includeBibliography?: boolean },
+    ): Effect.Effect<DocumentCitations | null>;
   }
 >()("zotlit/citation-text/CitationText") {}
 
@@ -185,11 +188,28 @@ export const layerCitationText = (open?: OpenDocuments) =>
         return yield* queries.peek<DocumentCitations>(documentKey(path));
       });
 
-      const read = Effect.fn("CitationText.read")(function* (path: string) {
+      const read = Effect.fn("CitationText.read")(function* (
+        path: string,
+        { includeBibliography = false }: { includeBibliography?: boolean } = {},
+      ) {
         if (stopped) return null;
-        const text = yield* queries.read(documentKey(path), ({ signal }) =>
-          bridge.runPromise(readPath(path), { signal }),
-        );
+        const key = documentKey(path);
+        const fetch = () =>
+          queries.read(key, ({ signal }) =>
+            bridge.runPromise(readPath(path, includeBibliography), { signal }),
+          );
+        let text = yield* fetch();
+        // A list reader can join an in-flight citation-only read.
+        if (includeBibliography && text && text.bibliography === undefined) {
+          const state = queries.client.getQueryState(key);
+          if (
+            state?.data === text &&
+            state.status === "success" &&
+            state.fetchStatus === "idle"
+          )
+            yield* queries.invalidate(key);
+          text = yield* fetch();
+        }
         if (stopped) return null;
         if ((yield* fileAt(path)) !== null) return text;
         drop(path);
@@ -271,11 +291,12 @@ export const layerCitationText = (open?: OpenDocuments) =>
 
       const readPath = Effect.fn("CitationText.readPath")(function* (
         path: string,
+        includeBibliography?: boolean,
       ) {
         const file = yield* fileAt(path);
         if (file === null)
           return yield* FileNotFound.make({ path, cause: undefined });
-        return yield* readDocument(file).pipe(
+        return yield* readDocument(file, includeBibliography ?? false).pipe(
           Effect.tapError((error) =>
             log("warn", "Cannot read the citations of a document", {
               path,
@@ -287,6 +308,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
 
       const readDocument = Effect.fn("CitationText.readDocument")(function* (
         file: TFile,
+        includeBibliography: boolean,
       ) {
         yield* notes.whenIndexed;
         const {
@@ -398,17 +420,19 @@ export const layerCitationText = (open?: OpenDocuments) =>
         const result =
           presented.kind === "read"
             ? yield* renders.read(
-                { citations: sources, items },
+                { citations: sources, items, includeBibliography },
                 { presentation: presented.presentation },
               )
             : null;
         const rendered = result?.citations;
         const entrySerials =
           rendered?.some(({ content }) => holds(content, "Note")) ?? false;
-        const serials =
+        const order =
           entrySerials && result
-            ? new Map(result.entries.map(({ id }, index) => [id, index + 1]))
+            ? (result.entryOrder ?? result.entries.map(({ id }) => id))
             : null;
+        const serials =
+          order && new Map(order.map((id, index) => [id, index + 1]));
 
         const formatted = new Map<string, FormattedOccurrence[]>();
         if (rendered?.length === citations.length) {
@@ -466,10 +490,14 @@ export const layerCitationText = (open?: OpenDocuments) =>
           ...(failure === undefined || failure.kind === "profiles-loading"
             ? {}
             : { presentationFailure: failure }),
-          bibliography: result && {
-            entries: result.entries,
-            hasEntryMarkers: result.hasEntryMarkers,
-          },
+          ...(includeBibliography
+            ? {
+                bibliography: result && {
+                  entries: result.entries,
+                  hasEntryMarkers: result.hasEntryMarkers,
+                },
+              }
+            : {}),
           formatted,
           reading,
           placement: readingSource(body, scanned, escapes),

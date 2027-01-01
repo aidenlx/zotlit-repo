@@ -810,6 +810,38 @@ describe("CitationText over wikilink Citations", () => {
 
 describe("CitationText staleness", () => {
   it.effect(
+    "gets the list when its reader joins an unfinished citation render",
+    () =>
+      Effect.promise(async () => {
+        const first = Promise.withResolvers<readonly RenderedCitation[]>();
+        const h = await makeHarness({
+          body: "[@alpha]",
+          formatCitations: () => first.promise,
+        });
+        try {
+          const { service } = h;
+          service.bridge.runSync(service.peek(NOTE.path));
+          await h.progress.until(() => h.citationRequests.length === 1);
+          const list = service.bridge.runPromise(
+            service.read(NOTE.path, { includeBibliography: true }),
+          );
+          first.resolve([rendered("Alpha")]);
+          expect((await list)?.bibliography?.entries).toHaveLength(1);
+          expect((await readText(service)).bibliography?.entries).toHaveLength(
+            1,
+          );
+          h.rendersInvalidated();
+          expect(
+            (await service.bridge.runPromise(service.read(NOTE.path)))
+              ?.bibliography,
+          ).toBeUndefined();
+        } finally {
+          await h.dispose();
+        }
+      }),
+  );
+
+  it.effect(
     "replaces a stale bibliography even when the in-text citation stays the same",
     () =>
       Effect.promise(async () => {
@@ -819,12 +851,14 @@ describe("CitationText staleness", () => {
           bibliography: (ids) => (included ? ids : []),
         });
         try {
-          expect(
-            (await readText(h.service)).bibliography?.entries,
-          ).toHaveLength(1);
+          const read = () =>
+            h.service.bridge.runPromise(
+              h.service.read(NOTE.path, { includeBibliography: true }),
+            );
+          expect((await read())?.bibliography?.entries).toHaveLength(1);
           included = false;
           h.rendersInvalidated();
-          expect((await readText(h.service)).bibliography?.entries).toEqual([]);
+          expect((await read())?.bibliography?.entries).toEqual([]);
         } finally {
           await h.dispose();
         }

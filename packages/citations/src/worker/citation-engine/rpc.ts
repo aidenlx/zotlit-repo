@@ -23,7 +23,11 @@ export const CitationEngineRpc = RpcGroup.make(
     error: CitationEngineError,
   }),
   Rpc.make("RenderCitations", {
-    payload: { blocksJson: Schema.String, ...texts },
+    payload: {
+      blocksJson: Schema.String,
+      bibliography: Schema.optionalKey(Schema.Literals(["entries", "order"])),
+      ...texts,
+    },
     success: Schema.String,
     error: CitationEngineError,
   }),

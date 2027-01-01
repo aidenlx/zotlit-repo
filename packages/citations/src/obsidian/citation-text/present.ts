@@ -75,7 +75,7 @@ export interface DocumentCitations {
   lookup: CitationLookupAnswer;
   presentationFailure?: ProfilePresentationFailure | ProfilesLoadFailure;
   formatted: ReadonlyMap<string, readonly FormattedOccurrence[]>;
-  bibliography: Pick<NoteRender, "entries" | "hasEntryMarkers"> | null;
+  bibliography?: Pick<NoteRender, "entries" | "hasEntryMarkers"> | null;
   entrySerials: boolean;
   summaries: ReadonlyMap<string, string>;
   literalWorks: ReadonlyMap<string, string>;

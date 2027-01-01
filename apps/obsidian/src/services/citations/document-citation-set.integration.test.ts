@@ -41,7 +41,6 @@ import {
 import type { ReferenceEntry } from "@zotlit/citations/obsidian/references/entries.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
-import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 
 const NUMERIC_STYLE = `<?xml version="1.0" encoding="utf-8"?>
 <style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
@@ -192,24 +191,11 @@ async function readText(
   service: CitationText,
   file: TFile,
 ): Promise<DocumentCitations> {
-  let held = service.bridge.runSync(service.peek(file.path));
-  if (held === null) {
-    await new Promise<void>((resolve) => {
-      const unsubscribe = subscribe(
-        service.runtime,
-        service.events.pipe(Stream.filter((event) => event.type === "settled")),
-        ({ path }) => {
-          if (path !== file.path) return;
-          unsubscribe();
-          resolve();
-        },
-      );
-    });
-    held = service.bridge.runSync(service.peek(file.path));
-  }
-  if (held === null) throw new Error("citation text missing");
-  await held.settled;
-  return service.bridge.runSync(service.peek(file.path))?.value ?? held.value;
+  const text = await service.bridge.runPromise(
+    service.read(file.path, { includeBibliography: true }),
+  );
+  if (!text) throw new Error("citation text missing");
+  return text;
 }
 
 async function addKeylessNote(
@@ -494,6 +480,9 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
         const { draft, index } = harness;
         await using engine = await openCitationEngine();
         await using text = openText(harness, engine, NOTE_STYLE);
+        const note = await text.bridge.runPromise(text.read(draft.path));
+        expect(note?.bibliography).toBeUndefined();
+        expect(serialsOf(note!, "[@doe2024; @roe2025]")).toEqual([[1, 2]]);
 
         const set = await index.bridge.runPromise(
           index.getDocumentCitationSet(draft),
@@ -738,10 +727,15 @@ function openText(
     citationLookup: lookup,
     noteIndex,
     bibliographyRender: {
-      read: ({ citations = [], items }) =>
+      read: ({ citations = [], items, includeBibliography = false }) =>
         Effect.suspend(() => {
           observeInput?.(citations.map((group) => JSON.stringify(group)));
-          return engine.citations({ citations, items, ...request });
+          return engine.citations({
+            citations,
+            items,
+            includeBibliography,
+            ...request,
+          });
         }).pipe(
           Effect.mapBoth({
             onSuccess: (result) => ({

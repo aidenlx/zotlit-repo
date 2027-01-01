@@ -95,3 +95,26 @@ it(
     }
   },
 );
+
+it(
+  "renders only citations until a popover needs the list with the sidebar closed",
+  { timeout: TIMEOUT },
+  async () => {
+    const entries: number[] = [];
+    await using vault = await openCitationVault({
+      styles: { "year-letters.csl": STYLE },
+      settings: { "citation.references-style": STYLE_ID },
+      works: { [FIRST.work.key]: FIRST, [SECOND.work.key]: SECOND },
+      draftBody: NOTE,
+      sidebarOpen: false,
+      onCitationEntries: (count) => entries.push(count),
+    });
+
+    expect(await vault.citationText("second")).toBe("Doe 2020a");
+    expect(entries).toEqual([0]);
+    expect(await vault.popoverText("second")).toContain(
+      "Doe 2020a Second article",
+    );
+    expect(entries).toEqual([0, 2]);
+  },
+);

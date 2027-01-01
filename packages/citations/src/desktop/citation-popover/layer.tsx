@@ -587,7 +587,9 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
     file,
     profileReaderOf(profiles, run),
   );
-  const documentText = yield* text.read(file.path);
+  const documentText = yield* text.read(file.path, {
+    includeBibliography: true,
+  });
   const entries = buildReferenceEntries(citations, {
     bibliography: documentText?.bibliography
       ? {

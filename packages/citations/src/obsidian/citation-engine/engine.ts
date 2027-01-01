@@ -17,6 +17,7 @@ import type {
 import { startCitationWorker } from "./worker-host.ts";
 
 import { citationBlock } from "#core/pandoc/citations.ts";
+import { styleUsesEntrySerials } from "#core/pandoc/csl-style.ts";
 import {
   bibliographyEntries,
   renderedCitations,
@@ -34,6 +35,7 @@ export interface FormatRequest {
 }
 
 export interface CitationsRequest extends FormatRequest {
+  readonly includeBibliography?: boolean;
   readonly citations: readonly CitationGroup[];
 }
 
@@ -44,6 +46,7 @@ export interface CitationEngineApi<E> {
   readonly citations: (request: CitationsRequest) => Effect.Effect<
     {
       readonly citations: readonly RenderedCitation[];
+      readonly entryOrder?: readonly string[];
       readonly entries: readonly BibliographyEntry[];
     },
     E | CitationEngineError
@@ -130,8 +133,15 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
       ),
     citations: Effect.fnUntraced(function* (request) {
       const { citations } = request;
+      const bibliography = request.includeBibliography
+        ? "entries"
+        : request.style.kind === "xml" &&
+            styleUsesEntrySerials(request.style.xml)
+          ? "order"
+          : undefined;
       const blocks = yield* blocksOf((worker) =>
         worker.RenderCitations({
+          ...(bibliography === undefined ? {} : { bibliography }),
           blocksJson: JSON.stringify(
             citations.map((group) => citationBlock(group)),
           ),
@@ -144,7 +154,14 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
           kind: "refused",
           message: `Pandoc formatted ${rendered.length} of ${citations.length} citations`,
         });
-      return { citations: rendered, entries: bibliographyEntries(blocks) };
+      const entries = bibliographyEntries(blocks);
+      return bibliography === "order"
+        ? {
+            citations: rendered,
+            entryOrder: entries.map(({ id }) => id),
+            entries: [],
+          }
+        : { citations: rendered, entries };
     }),
   };
 });

@@ -164,6 +164,8 @@ export interface CitationVaultOptions {
   works?: Record<string, CitedWork>;
   draftBody?: string;
   exportBody?: string;
+  sidebarOpen?: boolean;
+  onCitationEntries?: (count: number) => void;
 }
 
 export interface CitationVault extends AsyncDisposable {
@@ -204,6 +206,8 @@ export async function openCitationVault({
   works = { [KEY_A]: CITED_WORK, [KEY_B]: SECOND_CITED_WORK },
   draftBody = DRAFT_BODY,
   exportBody = EXPORT_BODY,
+  sidebarOpen = true,
+  onCitationEntries,
 }: CitationVaultOptions): Promise<CitationVault> {
   resetCitationSurfaceMocks();
   if (zoteroHoldsWork) {
@@ -283,7 +287,12 @@ export async function openCitationVault({
         vaultStyleId: defaultProfileStyle,
       },
       db: harness.db,
-      engine,
+      engine: {
+        ...engine,
+        citations: (request) => engine.citations(request).pipe(
+          Effect.tap(({ entries }) => Effect.sync(() => onCitationEntries?.(entries.length))),
+        ),
+      },
       zoteroPref: { dataDir, moves: Stream.empty },
       settings,
       queryClient: harness.queryClient,
@@ -364,8 +373,10 @@ export async function openCitationVault({
   const changed = (): Promise<void> =>
     new Promise((resolve) => waiters.push(resolve));
   const model = makeReferencesModel();
-  stack.defer(holdReferencesModel(registry, model));
-  stack.defer(registry.subscribe(model.state, notify));
+  if (sidebarOpen) {
+    stack.defer(holdReferencesModel(registry, model));
+    stack.defer(registry.subscribe(model.state, notify));
+  }
   stack.defer(
     subscribe(
       citationText.runtime,

@@ -72,7 +72,7 @@ export async function renderSlim(
     return [plainText(entry.content)];
   }
   const { citations, entries } = await Effect.runPromise(
-    engine.citations({ ...request, citations: writtenCitations(example) }),
+    engine.citations({ ...request, includeBibliography: target.kind !== "citation", citations: writtenCitations(example) }),
   );
   if (target.kind === "citation")
     return [plainText(citations[target.index]!.content)];

@@ -139,6 +139,11 @@ function parentIdOf(info: string): string | undefined {
   return undefined;
 }
 
+export function styleUsesEntrySerials(xml: string): boolean {
+  const root = STYLE_ROOT.exec(xml)?.[0];
+  return root !== undefined && /\sclass\s*=\s*["']note["']/.test(root);
+}
+
 export function defaultLocaleOf(xml: string): string | undefined {
   const root = STYLE_ROOT.exec(xml)?.[0];
   const locale = root && DEFAULT_LOCALE.exec(root)?.groups.locale.trim();

@@ -24,10 +24,12 @@ export interface RenderPresentation {
 }
 
 export interface NoteRenderRequest {
+  readonly includeBibliography?: boolean;
   readonly items: readonly CslItemData[];
   readonly citations?: readonly CitationGroup[];
 }
 export interface NoteRender {
+  readonly entryOrder?: readonly string[];
   readonly citations: readonly RenderedCitation[];
   readonly entries: readonly BibliographyEntry[];
   readonly hasEntryMarkers: boolean;
