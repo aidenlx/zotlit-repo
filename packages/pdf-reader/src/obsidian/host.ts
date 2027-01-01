@@ -162,12 +162,12 @@ export function obsidianHost(
             ),
         }
       : undefined,
-    ...(phone && hostBars(layer, view, lowerEdge)),
     platform: { phone, touchScreen: platform.isMobile },
     paneRect: () =>
       target.element
         .closest(".workspace-leaf-content > .view-content")
         ?.getBoundingClientRect(),
+    ...(phone && hostBars(layer, view, lowerEdge)),
     lowerEdge,
     holdBack: (onBack) => {
       if (!platform.isMobile) return () => {};

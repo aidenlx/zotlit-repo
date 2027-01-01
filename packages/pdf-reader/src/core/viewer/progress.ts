@@ -25,7 +25,10 @@ interface ProgressOptions {
   readonly pages: HTMLElement;
   readonly chaptersOf: (outline: ShownOutline) => Promise<readonly Chapter[]>;
   readonly cause: () => PageChangeCause;
-  readonly foldBar: Shell | null;
+  readonly foldBar: {
+    readonly shell: Shell;
+    readonly root: HTMLElement;
+  } | null;
 }
 
 export class Progress implements Disposable {
@@ -61,17 +64,32 @@ export class Progress implements Disposable {
     if (foldBar) {
       const controller = new AbortController();
       const passive = { signal: controller.signal, passive: true };
-      const reset = () => fold.reset();
+      let finger = false;
+      const reset = () => {
+        finger = false;
+        fold.reset();
+      };
+      foldBar.root.addEventListener(
+        "pointerdown",
+        (event) => {
+          reset();
+          finger =
+            event.isPrimary &&
+            event.pointerType === "touch" &&
+            scroller.contains(event.target as Node);
+        },
+        { ...passive, capture: true },
+      );
       scroller.addEventListener(
         "touchmove",
         (event) => {
-          if (event.touches.length === 1) fold.touch(event.timeStamp);
+          if (finger && event.touches.length === 1) fold.touch(event.timeStamp);
           else reset();
         },
         passive,
       );
-      for (const type of ["pointerdown", "wheel", "keydown"])
-        scroller.addEventListener(type, reset, passive);
+      for (const type of ["wheel", "keydown"])
+        foldBar.root.addEventListener(type, reset, passive);
       running.defer(() => controller.abort());
       running.defer(reset);
     }
@@ -82,17 +100,15 @@ export class Progress implements Disposable {
       const before = top;
       top = scroller.scrollTop;
       if (foldBar) {
-        if (!isOfUser || atoms.selected.get() !== null) {
-          fold.reset();
-          if (cause === "navigate" && foldBar.state.bar === "thin")
-            foldBar.send({ type: "touch-thin-line" });
-        } else {
-          const read = fold.scroll(
-            Math.max(0, top) - Math.max(0, before),
-            event.timeStamp,
-          );
-          if (read) foldBar.send(read);
-        }
+        const { shell } = foldBar;
+        const read = fold.scroll(
+          Math.max(0, top) - Math.max(0, before),
+          event.timeStamp,
+          atoms.selected.get() === null ? cause : "selection",
+        );
+        if (read) shell.send(read);
+        else if (cause === "navigate" && shell.state.bar === "thin")
+          shell.send({ type: "touch-thin-line" });
       }
       const shownIn = scroller.ownerDocument.defaultView;
       if (this.#cancelFrame || !shownIn) return;

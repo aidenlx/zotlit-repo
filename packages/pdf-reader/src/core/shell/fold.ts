@@ -1,3 +1,5 @@
+import type { PageChangeCause } from "#/core/types.ts";
+
 import type { ShellEvent } from "./machine.ts";
 
 export class Fold {
@@ -13,8 +15,16 @@ export class Fold {
     this.#distance = 0;
   }
 
-  scroll(by: number, now: number): ShellEvent | null {
-    if (now - this.#lastTouch > 2500 || Math.abs(by) > 400) {
+  scroll(
+    by: number,
+    now: number,
+    cause: PageChangeCause | "selection" = "user",
+  ): ShellEvent | null {
+    if (
+      cause !== "user" ||
+      now - this.#lastTouch > 2500 ||
+      Math.abs(by) > 400
+    ) {
       this.reset();
       return null;
     }

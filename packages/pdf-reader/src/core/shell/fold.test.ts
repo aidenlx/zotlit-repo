@@ -25,7 +25,18 @@ it("counts inertia only within 2.5 seconds of a finger move", () => {
   expect(fold.scroll(20, 2602)).toBeNull();
 });
 
-it("a wheel, chosen words or pulling the line ends a finger run", () => {
+it.each(["selection", "navigate", "restore"] as const)(
+  "%s interrupts a finger run",
+  (cause) => {
+    const fold = new Fold();
+    fold.touch(0);
+    fold.scroll(24, 5);
+    expect(fold.scroll(6, 6, cause)).toBeNull();
+    expect(fold.scroll(50, 7)).toBeNull();
+  },
+);
+
+it("a wheel or a press on the line ends a finger run", () => {
   const fold = new Fold();
   fold.touch(0);
   fold.scroll(24, 5);

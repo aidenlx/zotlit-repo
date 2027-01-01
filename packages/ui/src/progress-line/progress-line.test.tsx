@@ -39,7 +39,7 @@ function Line(props: { readonly orientation: Orientation }) {
         max={9}
         valueText="iii, Methods"
         {...(vertical && { thumb })}
-        onSlide={(progress) => seen.push(progress)}
+        onSlide={(progress, gesture) => seen.push(gesture, progress)}
         onStep={(step) => seen.push(step)}
         onHeldChange={(held) => seen.push(held ? "held" : "let go")}
       >
@@ -97,7 +97,7 @@ it("slides an upright line from the press on, and keeps the pointer at its place
   fireEvent.pointerMove(line(), at(16, 9000, 2));
   fireEvent.pointerUp(line(), at(16, 9000));
   fireEvent.pointerMove(line(), at(16, 300));
-  expect(seen).toEqual(["held", 0.25, 0.5, "let go"]);
+  expect(seen).toEqual(["held", "slide", 0.25, "slide", 0.5, "let go"]);
   expect(line().hasAttribute("data-dragging")).toBe(false);
 });
 
@@ -109,14 +109,14 @@ it("pulls a flat line only after a few pixels along it, and takes a tap for the 
   expect(seen).toEqual([]);
   fireEvent.pointerMove(line(), at(210, 20));
   fireEvent.pointerUp(line(), at(210, 20));
-  expect(seen).toEqual(["held", 0.5, "let go"]);
+  expect(seen).toEqual(["held", "slide", 0.5, "let go"]);
 
   seen = [];
   fireEvent.pointerDown(line(), at(310, 20));
   fireEvent.pointerUp(line(), at(310, 20));
   expect(seen).toEqual([]);
   fireEvent.click(line(), at(310, 20));
-  expect(seen).toEqual([0.75]);
+  expect(seen).toEqual(["tap", 0.75]);
 });
 
 it("goes nowhere for a press that the system takes", () => {
@@ -132,7 +132,7 @@ it("takes no swipe away from a flat line for a tap, also when the finger comes b
   fireEvent.pointerMove(line(), at(310, 12));
   fireEvent.pointerUp(line(), at(310, 12));
   fireEvent.click(line(), at(310, 12));
-  expect(seen).toEqual([0.75]);
+  expect(seen).toEqual(["tap", 0.75]);
 
   seen = [];
   for (const lift of [-280, 20]) {

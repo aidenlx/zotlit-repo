@@ -1,3 +1,13 @@
+.is-phone .zpr-phone-paper {
+  --view-top-spacing: var(--safe-area-inset-top, 0px);
+}
+
+@media (orientation: portrait) {
+  .is-ios.is-phone .zpr-phone-paper {
+    --view-top-spacing: max(20px, var(--safe-area-inset-top, 0px));
+  }
+}
+
 .zpr-lower-edge-probe {
   position: fixed;
   bottom: 0;

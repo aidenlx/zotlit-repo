@@ -35,7 +35,7 @@ export function hostBars(
   { app, platform }: ReaderLayer,
   view: ItemView | null | undefined,
   edge: ReaderHost["lowerEdge"],
-): Pick<ReaderHost, "hideBars"> {
+): Pick<ReaderHost, "hideBars" | "paneRect"> {
   if (!view) return {};
   const { contentEl } = view;
   const { doc } = contentEl;
@@ -43,8 +43,24 @@ export function hostBars(
   if (Math.min(screen.width, screen.height) >= 600) return {};
   const take = phoneBars(app.mobileNavbar, platform.isFoldable === true);
   if (!take) return {};
+  contentEl.addClass("zpr-phone-paper");
   const { workspace } = app;
   return {
+    paneRect() {
+      const box = contentEl.getBoundingClientRect();
+      if (doc.body.hasClass("is-hidden-nav")) return box;
+      const header = view.containerEl.querySelector(".view-header");
+      const native = getComputedStyle(contentEl).getPropertyValue(
+        "--native-header-bottom",
+      );
+      const nativeBottom = Number.parseFloat(native);
+      const top = Math.max(
+        box.top,
+        header?.getBoundingClientRect().bottom ?? 0,
+        Number.isFinite(nativeBottom) ? nativeBottom : 0,
+      );
+      return { left: box.left, top, right: box.right, bottom: box.bottom };
+    },
     hideBars() {
       using stack = new DisposableStack();
       const bars = stack.use(take());

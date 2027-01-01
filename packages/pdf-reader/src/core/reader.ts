@@ -359,7 +359,7 @@ class Reader<H> {
       pages: this.#chrome.viewer,
       chaptersOf: this.#chaptersOf,
       cause: () => this.#navigation.scrollCause(),
-      foldBar: this.#canFold ? this.#shell : null,
+      foldBar: this.#canFold ? { shell: this.#shell, root: this.#root } : null,
     });
     this.#bindInput();
     this.#selection = this.#host.ownTextSelection ? this.#ownSelection() : null;
