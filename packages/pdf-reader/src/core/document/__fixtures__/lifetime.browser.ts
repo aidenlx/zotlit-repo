@@ -97,42 +97,6 @@ function reloadingSource(
   };
 }
 
-function pdfPoint(
-  reader: PdfReader,
-  pageIndex: number,
-  point: readonly [number, number],
-): [number, number] {
-  const page = reader.pageAt(pageIndex)!;
-  const [x = 0, y = 0] = page.viewport.convertToViewportPoint(
-    point[0],
-    point[1],
-  ) as number[];
-  const box = page.div.getBoundingClientRect();
-  return [box.left + page.div.clientLeft + x, box.top + page.div.clientTop + y];
-}
-
-function press(reader: PdfReader, pageIndex: number): void {
-  const [clientX, clientY] = pdfPoint(reader, pageIndex, [150, 604]);
-  const target = document.elementFromPoint(clientX, clientY)!;
-  for (const type of ["pointerdown", "pointerup"]) {
-    target.dispatchEvent(
-      new PointerEvent(type, { bubbles: true, clientX, clientY, button: 0 }),
-    );
-  }
-}
-
-function resized(element: HTMLElement): Promise<void> {
-  const width = element.clientWidth;
-  const { promise, resolve } = Promise.withResolvers<void>();
-  const observer = new ResizeObserver(() => {
-    if (element.clientWidth === width) return;
-    observer.disconnect();
-    resolve();
-  });
-  observer.observe(element);
-  return promise;
-}
-
 async function waitersAt(
   engine: PdfEngine,
   end: WaiterEnd,

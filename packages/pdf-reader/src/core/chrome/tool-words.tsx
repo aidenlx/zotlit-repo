@@ -39,7 +39,7 @@ export function ToolWordsBox(props: {
     const own = element.current!;
     const tool = words && levelWith?.(words);
     if (!tool) return;
-    const place = () => {
+    const alignWithTool = () => {
       const { top, left, width, height } = tool.getBoundingClientRect();
       const around = own.parentElement!.getBoundingClientRect();
       const at = isUpright(side)
@@ -48,11 +48,10 @@ export function ToolWordsBox(props: {
       own.style.setProperty("--zpr-at", `${at * 100}%`);
     };
     const lifetime = new AbortController();
-    // The row sets the width of its tools after this effect, and slides later.
     const { ResizeObserver } = own.ownerDocument.defaultView!;
-    const observer = new ResizeObserver(place);
+    const observer = new ResizeObserver(alignWithTool);
     for (const element of [tool, own.parentElement!]) observer.observe(element);
-    tool.parentElement!.addEventListener("scroll", place, lifetime);
+    tool.parentElement!.addEventListener("scroll", alignWithTool, lifetime);
     return () => {
       observer.disconnect();
       lifetime.abort();

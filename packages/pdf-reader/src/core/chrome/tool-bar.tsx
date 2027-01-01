@@ -10,7 +10,7 @@ import { watchPull } from "@zotlit/ui/pull.ts";
 
 import {
   hideArrowsFromExtensions,
-  keepFocusInReader,
+  useKeepFocusInReader,
   useReturnFocusToTools,
 } from "./focus.ts";
 import { IconButton } from "./native/icon-button.tsx";
@@ -26,6 +26,7 @@ import {
   placeOn,
   sizeAt,
 } from "#/core/shell/edge.ts";
+import { clientFrame } from "#/core/viewer/client-frame.ts";
 
 const ON_EDGE: Readonly<
   Record<
@@ -75,7 +76,7 @@ const railOf = (layer: HTMLElement) =>
   layer.parentElement!.querySelector("[data-zpr-part='rail']")!;
 
 function measure(layer: HTMLElement, bar: HTMLElement): Measured {
-  const area = layer.getBoundingClientRect();
+  const { localX, localY } = clientFrame(layer);
   const { left, top, right, bottom } = railOf(layer).getBoundingClientRect();
   const { offsetWidth, offsetHeight } = bar;
   const lane = bar.querySelector("[role='toolbar'] > :first-child")!;
@@ -87,13 +88,13 @@ function measure(layer: HTMLElement, bar: HTMLElement): Measured {
       thickness: Math.min(offsetWidth, offsetHeight),
     },
     room: {
-      width: area.width,
-      height: area.height,
+      width: layer.clientWidth,
+      height: layer.clientHeight,
       rail: {
-        left: left - area.left,
-        top: top - area.top,
-        right: right - area.left,
-        bottom: bottom - area.top,
+        left: localX(left),
+        top: localY(top),
+        right: localX(right),
+        bottom: localY(bottom),
       },
     },
   };
@@ -102,11 +103,14 @@ function measure(layer: HTMLElement, bar: HTMLElement): Measured {
 function glide(bar: HTMLElement, from: DOMRect): void {
   const window = bar.ownerDocument.defaultView!;
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const now = bar.getBoundingClientRect();
+  const { bounds: now, scale } = clientFrame(bar);
   const dx = from.left + from.width / 2 - now.left - now.width / 2;
   const dy = from.top + from.height / 2 - now.top - now.height / 2;
   bar.animate(
-    [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+    [
+      { transform: `translate(${dx / scale}px, ${dy / scale}px)` },
+      { transform: "none" },
+    ],
     { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" },
   );
 }
@@ -136,11 +140,12 @@ function useEndPullWhenCancelled(
 export function MovableBar(props: {
   readonly toolbar: ToolbarParts;
 }): JSX.Element {
-  const { host, barPlace, barPull, registry, tools } = useChrome();
+  const { host, actions, barPlace, barPull, registry, tools } = useChrome();
   const place = useAtomValue(barPlace);
   const isPulled = useAtomValue(barPull) !== null;
   const layerRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const keepFocusInReader = useKeepFocusInReader();
   useReturnFocusToTools(barRef);
   const pullRef = useRef<Pull>(null);
   const [measured, setMeasured] = useState<Measured | null>(null);
@@ -150,14 +155,28 @@ export function MovableBar(props: {
   useLayoutEffect(() => {
     const layer = layerRef.current!;
     const bar = barRef.current!;
-    const look = () => setMeasured(measure(layer, bar));
+    const pane = layer.parentElement!;
+    const look = () => {
+      const paper = actions.paperInView();
+      const { localX, localY, scale } = clientFrame(pane);
+      Object.assign(layer.style, {
+        left: `${localX(paper.left)}px`,
+        top: `${localY(paper.top)}px`,
+        width: `${(paper.right - paper.left) / scale}px`,
+        height: `${(paper.bottom - paper.top) / scale}px`,
+      });
+      setMeasured(measure(layer, bar));
+    };
     const { ResizeObserver } = layer.ownerDocument.defaultView!;
     const observer = new ResizeObserver(look);
-    for (const element of [layer, bar, railOf(layer)])
-      observer.observe(element);
+    for (const element of [pane, bar, railOf(layer)]) observer.observe(element);
     look();
-    return () => observer.disconnect();
-  }, []);
+    const stop = host.lowerEdge.subscribe(look);
+    return () => {
+      observer.disconnect();
+      stop();
+    };
+  }, [actions, host]);
 
   useEffect(() => {
     const layer = layerRef.current!;
@@ -169,15 +188,15 @@ export function MovableBar(props: {
         !pressed.closest("button") ||
         pressed.closest("[data-zpr-part='tool-grip']") !== null,
       onPull: ({ clientX, clientY, fromPressX, fromPressY }) => {
-        const { left, top } = layer.getBoundingClientRect();
+        const { localX, localY, scale } = clientFrame(layer);
         const now = registry.get(barPull) ?? registry.get(barPlace);
         tools.setLanding(
           landingPlace(
-            { left: clientX - left, top: clientY - top },
+            { left: localX(clientX), top: localY(clientY) },
             { now: now.edge, ...measure(layer, bar) },
           ),
         );
-        bar.style.transform = `translate(${fromPressX}px, ${fromPressY}px)`;
+        bar.style.transform = `translate(${fromPressX / scale}px, ${fromPressY / scale}px)`;
       },
       onEnd: (outcome) => {
         const to = registry.get(barPull);
@@ -215,7 +234,7 @@ export function MovableBar(props: {
   return (
     <div
       ref={layerRef}
-      className="zpr:pointer-events-none zpr:absolute zpr:inset-0 zpr:z-10 zpr:mb-(--zpr-lower-room,0px)"
+      className="zpr:pointer-events-none zpr:absolute zpr:z-10"
     >
       {measured && <Landing {...measured} />}
       <div

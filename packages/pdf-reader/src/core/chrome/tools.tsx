@@ -4,7 +4,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { FunctionComponent, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
-import { keepFocusInReader, useReturnFocusToTools } from "./focus.ts";
+import { useKeepFocusInReader, useReturnFocusToTools } from "./focus.ts";
 import { ToolButton } from "./native/tool-button.tsx";
 import { MovableBar } from "./tool-bar.tsx";
 import type { ToolbarParts } from "./tool-lane.tsx";
@@ -27,6 +27,7 @@ function OfferedToolsButton(props: {
   const { next } = props;
   const state = useAtomValue(shell);
   const allRef = useRef<HTMLDivElement>(null);
+  const keepFocusInReader = useKeepFocusInReader();
   useReturnFocusToTools(allRef);
   const on = state.tool !== "off";
   const small = isSmall(state);

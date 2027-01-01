@@ -5,18 +5,20 @@ import type {
 } from "preact";
 import { useEffect, useLayoutEffect } from "preact/hooks";
 
+import { useChrome } from "./model.ts";
+
 const rootOf = (element: HTMLElement) =>
   element.closest("[data-zpr-part='root']")!;
 const partIn = (root: Element, part: string) =>
   root.querySelector<HTMLElement>(`[data-zpr-part='${part}']`);
 
-export function keepFocusInReader(
-  event: TargetedMouseEvent<HTMLElement>,
-): void {
-  event.preventDefault();
-  const root = rootOf(event.currentTarget);
-  if (!root.contains(root.ownerDocument.activeElement))
-    partIn(root, "scroller")?.focus({ preventScroll: true });
+export function useKeepFocusInReader() {
+  const { actions } = useChrome();
+  return (event: TargetedMouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    const root = rootOf(event.currentTarget);
+    if (!root.contains(root.ownerDocument.activeElement)) actions.focusPaper();
+  };
 }
 
 export function hideArrowsFromExtensions(
@@ -30,6 +32,7 @@ const readersAwaitingRowFocus = new WeakSet<Element>();
 export function useReturnFocusToTools(
   ref: RefObject<HTMLElement | null>,
 ): void {
+  const { actions } = useChrome();
   useLayoutEffect(() => {
     const all = ref.current!;
     const root = rootOf(all);
@@ -39,10 +42,13 @@ export function useReturnFocusToTools(
       queueMicrotask(() => {
         const button = partIn(root, "tools");
         if (wasButton && !button) readersAwaitingRowFocus.add(root);
-        (button ?? partIn(root, "scroller"))?.focus();
+        if (root.ownerDocument.activeElement !== root.ownerDocument.body)
+          return;
+        if (button) button.focus({ preventScroll: true });
+        else actions.focusPaper();
       });
     };
-  }, [ref]);
+  }, [ref, actions]);
 }
 
 export function useFocusHeldToolAfterButton(
@@ -51,6 +57,8 @@ export function useFocusHeldToolAfterButton(
   useEffect(() => {
     const row = ref.current!;
     if (readersAwaitingRowFocus.delete(rootOf(row)))
-      row.querySelector<HTMLElement>("[aria-pressed='true']")?.focus();
+      row
+        .querySelector<HTMLElement>("[aria-pressed='true']")
+        ?.focus({ preventScroll: true });
   }, [ref]);
 }

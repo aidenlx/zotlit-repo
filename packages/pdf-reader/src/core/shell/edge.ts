@@ -48,7 +48,7 @@ export function longestAt(edge: Edge, { width, height, rail }: BarRoom) {
   const end = isUpright(edge)
     ? height - INSET_PX
     : rail
-      ? rail.left - GAP_PX
+      ? Math.min(width - INSET_PX, rail.left - GAP_PX)
       : width - INSET_PX;
   return Math.max(0, end - INSET_PX);
 }
@@ -65,9 +65,9 @@ function cornersAtEnds(
   bar: Size,
   { width, height, rail }: BarRoom,
 ): readonly [FreeAreaPoint, FreeAreaPoint] {
-  const low = (rail?.bottom ?? height - INSET_PX) - bar.height;
-  const right = (rail?.right ?? width - INSET_PX) - bar.width;
-  const beside = rail ? rail.left - GAP_PX - bar.width : right;
+  const low = Math.min(height - INSET_PX, rail?.bottom ?? height) - bar.height;
+  const right = Math.min(width - INSET_PX, rail?.right ?? width) - bar.width;
+  const beside = rail ? Math.min(right, rail.left - GAP_PX - bar.width) : right;
   const over = rail ? rail.top - GAP_PX - bar.height : low;
   const fitsOver = over >= INSET_PX;
   const track = (

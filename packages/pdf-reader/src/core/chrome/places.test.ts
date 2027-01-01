@@ -56,8 +56,8 @@ it("gives the tools a button only while an extension has a tool", () => {
   const buttons = (value: Tools) => {
     const tools = [{ extension: null, contributionId: 1, order: 0, value }];
     const place = placeOf("view", "roomy", { ...none, tools });
-    return buttonsAt(place).map(({ id }) => id);
+    return buttonsAt(place).some(({ id }) => id === "tools");
   };
-  expect(buttons([])).toEqual([]);
-  expect(buttons([tool])).toEqual(["tools"]);
+  expect(buttons([])).toBe(false);
+  expect(buttons([tool])).toBe(true);
 });

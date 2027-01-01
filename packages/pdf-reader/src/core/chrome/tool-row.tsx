@@ -4,7 +4,7 @@ import { useRef } from "preact/hooks";
 
 import {
   hideArrowsFromExtensions,
-  keepFocusInReader,
+  useKeepFocusInReader,
   useFocusHeldToolAfterButton,
   useReturnFocusToTools,
 } from "./focus.ts";
@@ -15,6 +15,7 @@ export function ToolsInBar(props: {
   readonly toolbar: ToolbarParts;
 }): JSX.Element {
   const rowRef = useRef<HTMLDivElement>(null);
+  const keepFocusInReader = useKeepFocusInReader();
   useReturnFocusToTools(rowRef);
   useFocusHeldToolAfterButton(rowRef);
   return (

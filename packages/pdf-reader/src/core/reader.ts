@@ -499,6 +499,7 @@ class Reader<H> {
         slideTo: (progress) => this.#progress.slideTo(progress),
         turnWheel: (event) => turnWheelOn(this.#chrome.scroller, event),
         bindProgressVariable: (element) => this.#progress.bindVariable(element),
+        paperInView: () => this.#surroundings.paperInView(),
         focusPaper: () => this.#focusWithoutRing(),
         goToDestination: (dest) => this.#navigation.goToDestination(dest),
         openUrl: (url) => this.#host.openExternal(url),

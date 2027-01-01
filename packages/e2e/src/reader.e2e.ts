@@ -3780,9 +3780,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           };
 
           reader.focus();
+          const focused = document.activeElement;
           await key("1", ["alt"]);
           await page.until("the tool", () => page.toolInHand(view) === "probe");
-          const focusStays = document.activeElement === reader.container;
+          const focusStays = document.activeElement === focused;
           await key("Escape");
           await page.until("the bar to go", () => bar() === null);
 

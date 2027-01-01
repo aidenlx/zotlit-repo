@@ -14,6 +14,7 @@ import type { FixturePdf } from "#test/fixtures.ts";
 import type { TestHost } from "#test/host.ts";
 
 import { createPdfEngine, mountExtensible } from "#/core/index.ts";
+import { clientFrame } from "#/core/viewer/client-frame.ts";
 import { TEST_PLATFORM } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { testHost } from "#test/host.ts";
@@ -342,8 +343,8 @@ function pdfPoint(
     point[0],
     point[1],
   ) as number[];
-  const box = page.div.getBoundingClientRect();
-  return [box.left + page.div.clientLeft + x, box.top + page.div.clientTop + y];
+  const frame = clientFrame(page.div);
+  return [frame.clientX(x), frame.clientY(y)];
 }
 
 export function press(reader: PdfReader, pageIndex: number): void {

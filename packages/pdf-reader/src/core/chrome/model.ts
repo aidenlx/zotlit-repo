@@ -6,6 +6,7 @@ import type { Piece } from "#/core/find/page-text.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { SearchDisplay } from "#/core/persist/settings.ts";
 import type { BarPlace } from "#/core/shell/edge.ts";
+import type { Sides } from "#/core/shell/free-area.ts";
 import type { ShellEvent } from "#/core/shell/machine.ts";
 import type { ToolInHand } from "#/core/shell/removal.ts";
 import type { ShellState } from "#/core/shell/state.ts";
@@ -59,6 +60,7 @@ export interface ChromeActions extends SearchActions {
   slideTo(progress: number): void;
   turnWheel(event: WheelEvent): void;
   bindProgressVariable(element: HTMLElement): () => void;
+  paperInView(): Sides;
   focusPaper(): void;
   goToDestination(dest: string | readonly unknown[]): void;
   openUrl(url: string): void;

@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/electron-renderer";
+import { runInElectron } from "@zotlit/electron-renderer";
 
-import type { KeysReport } from "./keys.browser-test.ts";
+import type { KeysReport } from "./__fixtures__/keys.browser.ts";
 
 import {
   binaryAssets,
@@ -12,7 +12,7 @@ import {
   readerAlias,
 } from "#test/vite.ts";
 
-const entry = resolve(import.meta.dirname, "keys.browser-test.ts");
+const entry = resolve(import.meta.dirname, "__fixtures__/keys.browser.ts");
 
 let run: Promise<KeysReport> | null = null;
 
@@ -32,28 +32,20 @@ async function trial(): Promise<KeysReport> {
   return report;
 }
 
-it.skipIf(!testElectron)(
-  "makes the sidebar wider with an arrow key on its handle and stays on the page, and turns the page with the same key on the pages",
-  async () => {
-    const { arrowRight } = await trial();
-    expect(arrowRight).toEqual({
-      onSidebarHandle: { pageIndex: 0, sidebarGrew: true },
-      onPages: { pageIndex: 1 },
-    });
-  },
-  120_000,
-);
+it("makes the sidebar wider with an arrow key on its handle and stays on the page, and turns the page with the same key on the pages", async () => {
+  const { arrowRight } = await trial();
+  expect(arrowRight).toEqual({
+    onSidebarHandle: { pageIndex: 0, sidebarGrew: true },
+    onPages: { pageIndex: 1 },
+  });
+}, 120_000);
 
-it.skipIf(!testElectron)(
-  "takes a tool with Alt and its number, and says why a tool is blocked at each press until another key",
-  async () => {
-    const reason = "This library is read-only.";
-    const { altDigits } = await trial();
-    expect(altDigits).toEqual({
-      held: ["two taken"],
-      reasonAfterEachPress: [reason, reason, reason, reason],
-      reasonAfterAnotherKey: null,
-    });
-  },
-  120_000,
-);
+it("takes a tool with Alt and its number, and says why a tool is blocked at each press until another key", async () => {
+  const reason = "This library is read-only.";
+  const { altDigits } = await trial();
+  expect(altDigits).toEqual({
+    held: ["two taken"],
+    reasonAfterEachPress: [reason, reason, reason, reason],
+    reasonAfterAnotherKey: null,
+  });
+}, 120_000);

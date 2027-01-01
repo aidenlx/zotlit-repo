@@ -10,6 +10,7 @@ import {
   installStyles,
   mountFixture,
   observeFor,
+  pagesOf,
   part,
   press,
   testEngine,
@@ -24,8 +25,7 @@ interface Words {
 
 interface PlacedBar {
   readonly stored: unknown;
-  /** From each edge of the pane to the bar. */
-  readonly awayPx: Readonly<Record<Edge, number>>;
+  readonly insetPx: Readonly<Record<Edge, number>>;
 }
 
 export interface ToolsReport {
@@ -181,8 +181,7 @@ async function onAnnotation({
   return { cardWhenTaken, cardWhenLeft: card() };
 }
 
-/** A slow machine can take longer for one frame than a name stays. */
-function keepNames(): void {
+function deferToolNameExpiry(): void {
   const setTimer = window.setTimeout.bind(window);
   Object.assign(window, {
     setTimeout: (run: () => void, milliseconds: number) =>
@@ -287,7 +286,7 @@ function inScrolledNote({
   const before = window.scrollY;
   pointer("mousedown", part(reader, "tools"), {});
   const report = {
-    focusInReader: document.activeElement === reader.container,
+    focusInReader: document.activeElement === pagesOf(reader),
     noteMovedPx: window.scrollY - before,
   };
   restOfNote.remove();
@@ -317,7 +316,7 @@ async function placedBar({ reader, host }: Mounted): Promise<PlacedBar> {
   const { left, top, right, bottom } = await atRest(bar);
   return {
     stored: host.storage.get("tool-bar"),
-    awayPx: {
+    insetPx: {
       top: top - pane.top,
       bottom: pane.bottom - bottom,
       left: left - pane.left,
@@ -370,7 +369,7 @@ async function withPassageLine(
 
 export async function run(): Promise<ToolsReport> {
   installStyles();
-  keepNames();
+  deferToolNameExpiry();
   using engine = testEngine();
   const source = fixtureSource("pdf-reader/chrome.pdf");
 
