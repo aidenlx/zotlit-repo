@@ -26,7 +26,9 @@ reads `Books (V1StGXR8Z5jd)`. No note in `zotero_notes/` changes.
 
 ## Move a note that is in a subfolder
 
-The profile gives its two folders in another letter case than the vault.
+Use another fresh Fixture Vault with the `configured` Vault Case: the switch
+above leaves one more note under **Books**. In this section, the profile gives its
+two folders in another letter case than the vault.
 
 1. In `templates/zotlit-profile.books.md`, change `folder: books` to
    `folder: Books`, and add the line `importFolder: Imports` below it.
