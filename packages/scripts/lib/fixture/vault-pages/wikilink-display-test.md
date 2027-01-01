@@ -36,7 +36,7 @@ Expect `@xuNoCitationKeyProperty2019`.
 ## Fragment — locator
 
 Mutation details are on [[literatures/wangMutationalClinicalSpectrum2020a#cite:locator=7]].
-Expect `[@wangMutationalClinicalSpectrum2020a, p. 7]`.
+Expect `[@wangMutationalClinicalSpectrum2020a, 7]`.
 
 ## Fragment — label and locator
 
@@ -49,7 +49,7 @@ This has support ([[literatures/Hensher2011#cite:prefix=see]]).
 Expect `[see @Hensher2011]`.
 
 This has support ([[literatures/Hensher2011#cite:prefix=see%20also&locator=40]]).
-Expect `[see also @Hensher2011, p. 40]`.
+Expect `[see also @Hensher2011, 40]`.
 
 This has support ([[literatures/Hensher2011#cite:suffix=for%20context]]).
 Expect `[@Hensher2011, for context]`.
@@ -60,7 +60,7 @@ Expect `[see also @wallgren-petterssonDistalMyopathyCaused2007, chap. 3, for con
 ## Fragment — suppress-author
 
 The mutational spectrum is described ([[literatures/yinClinicopathologicalFeaturesMutational2021#cite:mode=suppress-author&locator=3]]).
-Expect `[-@yinClinicopathologicalFeaturesMutational2021, p. 3]`.
+Expect `[-@yinClinicopathologicalFeaturesMutational2021, 3]`.
 
 The same work again ([[literatures/yinClinicopathologicalFeaturesMutational2021#cite:mode=suppress-author]]).
 Expect `[-@yinClinicopathologicalFeaturesMutational2021]`.
@@ -68,13 +68,13 @@ Expect `[-@yinClinicopathologicalFeaturesMutational2021]`.
 ## Fragment — author-in-text
 
 [[literatures/Hensher2011#cite:mode=author-in-text&locator=62]] found that respondent answers are inconsistent.
-Expect `@Hensher2011 [p. 62]`.
+Expect `@Hensher2011 [62]`.
 
 [[literatures/Hensher2011#cite:mode=author-in-text]] used a stated-choice experiment.
 Expect `@Hensher2011`.
 
 [[literatures/Hensher2011#cite:mode=author-in-text&locator=62&suffix=for%20context]] reported the same effect.
-Expect `@Hensher2011 [p. 62, for context]`.
+Expect `@Hensher2011 [62, for context]`.
 
 ## Fragment — encoded and Unicode values
 
@@ -91,7 +91,7 @@ An equals sign inside a value belongs to the value ([[literatures/wittNebulinReg
 Expect `[@wittNebulinRegulatesThin2006, a=b]`.
 
 An explicit normal mode reads like the default ([[literatures/wittNebulinRegulatesThin2006#cite:mode=normal&locator=33]]).
-Expect `[@wittNebulinRegulatesThin2006, p. 33]`.
+Expect `[@wittNebulinRegulatesThin2006, 33]`.
 
 ## Malformed fragment — raw display
 
