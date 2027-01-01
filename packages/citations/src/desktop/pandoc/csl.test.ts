@@ -29,7 +29,7 @@ import { resolveInstalledStyle } from "./styles.ts";
 import { stubParseXml } from "#__fixtures__/pandoc/csl-xml.ts";
 import { CONTRACT_VERSION } from "#core/pandoc/contract.ts";
 
-const cslXml = stubParseXml();
+stubParseXml();
 const deniedReads = new Set<string>();
 
 const deniedFileSystem = Layer.effect(
@@ -181,7 +181,7 @@ describe("zotlit:csl", () => {
       yield* Effect.promise(() =>
         zotero.writeCsl(
           "broken.csl",
-          cslXml.parseAs(styleXml({ id: MISSING }), null),
+          `<?xml version="1.0"?><style xmlns="http://purl.org/net/xbiblio/csl" version="1.0"><info><id>${MISSING}</id></info><bibliography><layout><text value="x"/></bibliography></style>`,
         ),
       );
 
