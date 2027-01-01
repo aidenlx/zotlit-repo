@@ -46,16 +46,17 @@ page 1. In the cases, `<id>` is the long name that ZotLit gives the image.
 ## A link of a new note to itself
 
 Set **New link format** to **Shortest path when possible**. In
-`templates/zotlit-profile.books.md`, add this line above
+`templates/zotlit-profile.books.md`, add these lines above
 `Citation key: {{ zt.citationKey }}`:
 
 ```liquid
 This note: {{ zt.noteLink }}
+Its path: {{ zt.notePath }}
 ```
 
 To create the note, find "Alpha of the shared reading group" in the
 Library View, select **Create literature note**, and choose the **Books**
-profile. Delete each created note before the next case.
+profile. Delete the created note before you create the next one.
 
 | Action | Expected link after "This note:" |
 | --- | --- |
@@ -63,6 +64,7 @@ profile. Delete each created note before the next case.
 | Run **Update literature note** on it. | The same link. The update does not change the text of the note. |
 | Create a plain note `other/books-sharedReadingAlpha2023.md`, then create the literature note. | `[[books/books-sharedReadingAlpha2023]]`, because the name is not unique. |
 | Move the plain note to `books/books-sharedReadingAlpha2023.md`, then create the literature note. | The literature note takes the name `books-sharedReadingAlpha2023_XXXXXX`, with six random characters, and the link is `[[books-sharedReadingAlpha2023_XXXXXX]]`. |
+| Delete the plain note. Set **New link format** to **Path from current file**. In the template file, change `folder: books` to `folder: Books`. Create the literature note, then run **Update literature note** on it. | `[[books-sharedReadingAlpha2023]]`, and the path `books/books-sharedReadingAlpha2023.md`, because the vault holds the folder as `books`. The update does not change the text of the note. |
 
 The journey "creates durable image and ink excerpts with PDF views closed" in
 `annotations-excerpts.e2e.ts` checks the links of a new Literature Note and of
