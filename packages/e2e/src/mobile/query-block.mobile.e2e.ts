@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import type { ScreenElement } from "@zotlit/scripts/android-screen";
 import type { FakeLibrary } from "@zotlit/web-library/fake-zotero-api";
 import {
   FakeZoteroApi,
@@ -20,6 +21,7 @@ import {
   inObsidian,
   nativeElement,
   reverse,
+  runCommand,
   savedLogcat,
   screenshot,
   tap,
@@ -203,12 +205,29 @@ const showNote = (text: string) =>
     { path: NOTE, text },
   );
 
+const moveNoteToSidebar = () =>
+  inObsidian(
+    async ({ app }, { path }) => {
+      const { workspace } = app;
+      await workspace.getLeaf(false).setViewState({ type: "empty" });
+      const leaf = workspace.getRightLeaf(false)!;
+      await leaf.setViewState({
+        type: "markdown",
+        state: { file: path, mode: "preview" },
+        active: true,
+      });
+      await workspace.revealLeaf(leaf);
+    },
+    { path: NOTE },
+  );
+
+const sidebarOpen = () =>
+  inObsidian(({ app }) => !app.workspace.rightSplit.collapsed, undefined);
+
 async function tapOn(selector: string): Promise<void> {
   const { x, y } = await inObsidian(
-    (_, { selector }) => {
-      const target = Array.from(
-        document.querySelectorAll<HTMLElement>(selector),
-      ).find((el) => el.offsetParent !== null);
+    ({ all }, { selector }) => {
+      const target = all(selector).find((el) => el.offsetParent !== null);
       if (!target) throw new Error(`No ${selector} shows`);
       const { left, top, width, height } = target.getBoundingClientRect();
       return {
@@ -222,13 +241,11 @@ async function tapOn(selector: string): Promise<void> {
 }
 
 const displayPage = () =>
-  inObsidian(() => {
+  inObsidian(({ all }) => {
     const drawn = (selector: string) =>
-      Array.from(
-        document.querySelectorAll<HTMLElement>(
-          `.zt-sheet:not([data-detent="closed"]) ${selector}`,
-        ),
-      ).find((el) => el.checkVisibility());
+      all(`.zt-sheet:not([data-detent="closed"]) ${selector}`).find((el) =>
+        el.checkVisibility(),
+      );
     if (drawn("[data-query-display]")) return "root";
     return drawn("[data-query-popover]")?.dataset.queryPopover ?? null;
   }, undefined);
@@ -237,10 +254,8 @@ const settled = () =>
   waitForDevice(
     () =>
       inObsidian(
-        () =>
-          Array.from(document.querySelectorAll(".zt-sheet")).some(
-            (el) => el.getAnimations().length > 0,
-          ),
+        ({ all }) =>
+          all(".zt-sheet").some((el) => el.getAnimations().length > 0),
         undefined,
       ),
     { ready: (moving) => !moving, what: "the sheets to stop" },
@@ -343,10 +358,9 @@ async function pickOption(value: string): Promise<void> {
 const untilThere = (selector: string, what: string) =>
   waitForDevice(
     () =>
-      inObsidian(
-        (_, { selector }) => document.querySelector(selector) !== null,
-        { selector },
-      ),
+      inObsidian(({ all }, { selector }) => all(selector).length > 0, {
+        selector,
+      }),
     { ready: (there) => there, what },
   );
 
@@ -376,6 +390,7 @@ const noteText = () =>
 const SEARCH_FIELD = "[data-query-search] [data-search-field]";
 const VALUE_FIELD = '[data-filter-section="view"] [data-part="value"] input';
 const ADD_FORMULA = '[data-query-properties-action="add-formula"]';
+const FORMULA_NAME = "[data-query-formula-name]";
 const NEW_FORMULA_LINE = "[data-query-formula-page] .cm-line";
 const LONG_FORMULA_PAGE = '[data-query-property-more="formula.Age"]';
 const LONG_FORMULA_LINES = "[data-query-property-page] .cm-line";
@@ -385,8 +400,8 @@ const untilShown = (selector: string, what: string) =>
   waitForDevice(
     () =>
       inObsidian(
-        (_, { selector }) => {
-          const el = document.querySelector<HTMLElement>(selector);
+        ({ all }, { selector }) => {
+          const [el] = all(selector);
           el?.scrollIntoView({ block: "nearest" });
           return el?.checkVisibility() === true;
         },
@@ -397,7 +412,7 @@ const untilShown = (selector: string, what: string) =>
 
 const aboveKeyboard = (field: string) =>
   inObsidian(
-    (_, { field }) => {
+    ({ all }, { field }) => {
       const keyboard = Number.parseFloat(
         getComputedStyle(document.documentElement).getPropertyValue(
           "--keyboard-height",
@@ -405,7 +420,10 @@ const aboveKeyboard = (field: string) =>
       );
       const seen = (el: Element) => {
         const { left, top, bottom } = el.getBoundingClientRect();
-        const hit = document.elementFromPoint(left + 40, (top + bottom) / 2);
+        const hit = el.ownerDocument.elementFromPoint(
+          left + 40,
+          (top + bottom) / 2,
+        );
         return (
           top >= 0 &&
           bottom <= window.innerHeight - keyboard &&
@@ -413,8 +431,7 @@ const aboveKeyboard = (field: string) =>
           el.contains(hit)
         );
       };
-      const count = (selector: string) =>
-        Array.from(document.querySelectorAll(selector)).filter(seen).length;
+      const count = (selector: string) => all(selector).filter(seen).length;
       return {
         open: keyboard > 0,
         moving: document.body.hasClass("keyboard-animating"),
@@ -451,6 +468,59 @@ const untilKeyboardAway = (statusBarBefore: number) =>
       keyboard === 0 && !moving && statusBar === statusBarBefore,
     what: `the keyboard to slide out and the status bar to be ${statusBarBefore} px high again`,
   });
+
+const sidebarBar = () => nativeElement(NOTE.replace(".md", ""));
+
+async function untilSidebarBar(): Promise<ScreenElement> {
+  let last = "";
+  const bar = await waitForDevice(sidebarBar, {
+    ready: (button) => {
+      const before = last;
+      last = JSON.stringify(button);
+      return button !== undefined && last === before;
+    },
+    what: "the native bar of the sidebar to rest",
+  });
+  return bar!;
+}
+
+async function tapWhereBarStood(
+  { box: [left, top, right, bottom] }: ScreenElement,
+  selector: string,
+): Promise<void> {
+  const row = await inObsidian(
+    ({ all }, { selector }) => {
+      const el = all(selector)[0]!;
+      const { left, top, right, bottom } = el.getBoundingClientRect();
+      const px = devicePixelRatio;
+      return {
+        inSidebar: el.ownerDocument.body.hasClass("is-sidebar-web-view"),
+        left: left * px,
+        top: top * px,
+        right: right * px,
+        bottom: bottom * px,
+      };
+    },
+    { selector },
+  );
+  const shared = {
+    left: Math.max(left, row.left),
+    top: Math.max(top, row.top),
+    right: Math.min(right, row.right),
+    bottom: Math.min(bottom, row.bottom),
+  };
+  const place = JSON.stringify({ row, bar: [left, top, right, bottom] });
+  if (!row.inSidebar) throw new Error(`${selector} is in no sidebar: ${place}`);
+  if (shared.right - shared.left < 8 || shared.bottom - shared.top < 8)
+    throw new Error(`${selector} is not under the native bar: ${place}`);
+  await adb([
+    "shell",
+    "input",
+    "tap",
+    String(Math.round((shared.left + shared.right) / 2)),
+    String(Math.round((shared.top + shared.bottom) / 2)),
+  ]);
+}
 
 const windowWidth = () => inObsidian(() => innerWidth, undefined);
 
@@ -756,6 +826,78 @@ describe("A Query Block on Android", () => {
     await tapAboveSheet();
     await untilDisplayPage(null);
     expect(await focused(), "the focus is back on Display").toBe("display");
+  }, 300_000);
+
+  it("adds a formula from Display in a sidebar, where the sheet takes the place of the native bar over its lower rows and shows the line of the formula above the keyboard of a phone on its side, closes the sheet with Back while the sidebar stays open, and closes it with the sidebar", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(failed("sidebar"));
+    await showNote(WHOLE_LIBRARY_WITH_FORMULA);
+    const upright = await windowWidth();
+    await adb([
+      "shell",
+      "wm",
+      "size",
+      `${Math.round(667 * density)}x${Math.round(375 * density)}`,
+    ]);
+    try {
+      await untilWide(667);
+      await moveNoteToSidebar();
+      await untilThere("[data-query-table-row]", "the rows in the sidebar");
+      const bar = await untilSidebarBar();
+      const { statusBar: statusBarBefore } = await keyboardAndStatusBar();
+      await openDisplay("properties");
+      await settled();
+      await untilShown(ADD_FORMULA, "Add formula");
+      await capture("sidebar-properties");
+      await waitForDevice(sidebarBar, {
+        ready: (button) => button === undefined,
+        what: "Obsidian to take the native bar away from the sheet",
+      });
+      await tapWhereBarStood(bar, ADD_FORMULA);
+      await untilShown(NEW_FORMULA_LINE, "the editor of the new formula");
+      await settled();
+      await tapOn(NEW_FORMULA_LINE);
+      await untilAboveRestingKeyboard(
+        NEW_FORMULA_LINE,
+        "the only line of the formula",
+      );
+      await capture("sidebar-formula");
+      await adb(["shell", "input", "text", "1"]);
+      await back();
+      await untilKeyboardAway(statusBarBefore);
+      await untilShown(FORMULA_NAME, "the name of the formula");
+      await tapOn(FORMULA_NAME);
+      await waitForDevice(() => aboveKeyboard(FORMULA_NAME), {
+        ready: ({ open, field }) => open && field,
+        what: "the name to show above the keyboard",
+      });
+      await adb(["shell", "input", "text", "one"]);
+      await adb(["shell", "input", "keyevent", "KEYCODE_ENTER"]);
+      await waitForDevice(noteText, {
+        ready: (text) => /^ {2}one: /m.test(text),
+        what: "the new formula in the note",
+      });
+      await untilKeyboardAway(statusBarBefore);
+      await back();
+      await untilShown(ADD_FORMULA, "the properties again");
+      await closeDisplay();
+      expect(await sidebarOpen(), "Back leaves the sidebar open").toBe(true);
+      await untilSidebarBar();
+
+      await openDisplay();
+      await runCommand("app:toggle-right-sidebar");
+      await untilDisplayPage(null);
+      await runCommand("app:toggle-right-sidebar");
+      await untilSidebarBar();
+    } finally {
+      await inObsidian(
+        ({ app }) => app.workspace.rightSplit.collapse(),
+        undefined,
+      );
+      await adb(["shell", "wm", "size", "reset"]);
+    }
+    await untilWide(upright);
   }, 300_000);
 
   it("searches the online library in a block: the rows show their matched words, and the search key of the keyboard saves a longer search in the note", async ({
