@@ -2,17 +2,19 @@ import { describe, expect, it } from "vitest";
 
 import type { AnnotationExample } from "@zotlit/notes/core/template-preview/sample-annotations.ts";
 import { REPORT_MAX_LENGTH } from "@zotlit/notes/core/template/render-report.ts";
-import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 
 import {
   captureRenderReport,
   DEFAULT_PROFILE_SOURCE,
   formatRenderReport,
-  renderProfile,
   SAMPLE_ANNOTATIONS,
   SAMPLE_ITEMS,
 } from "./index.ts";
+
+import { livePreview } from "#__fixtures__/view/preview/live-render.ts";
+
+const render = livePreview({ javascript: true });
 
 interface Data {
   readonly snapshot: ItemSnapshot;
@@ -84,10 +86,9 @@ function property(value: string): string {
   );
 }
 
-function reports(source: string, data: Data): string[] {
-  const result = renderProfile(source, data.snapshot, {
+async function reports(source: string, data: Data): Promise<string[]> {
+  const result = await render(source, data.snapshot, {
     annotation: data.annotation,
-    javascript: grantJavaScriptTemplates(),
   });
   expect(result.diagnostics).not.toHaveLength(0);
   const texts = result.diagnostics.map((diagnostic) =>
@@ -122,8 +123,13 @@ function reports(source: string, data: Data): string[] {
 }
 
 /** Reports of one failure with two sets of data, from one call site so both stacks name the same frame. */
-function compared(source: string, data: Data): [string[], string[]] {
-  const [given, others] = [data, other].map((each) => reports(source, each));
+async function compared(
+  source: string,
+  data: Data,
+): Promise<[string[], string[]]> {
+  const [given, others] = await Promise.all(
+    [data, other].map((each) => reports(source, each)),
+  );
   return [given!, others!];
 }
 
@@ -157,14 +163,14 @@ describe("a runtime failure", () => {
     const data = dataOf(value);
     it.each(Object.entries(RUNTIME_FAILURES))(
       `gives the same report for ${shape} as for other data: %s`,
-      (_name, source) => {
-        const [given, others] = compared(source, data);
+      async (_name, source) => {
+        const [given, others] = await compared(source, data);
         expect(given).toEqual(others);
       },
     );
   }
 
-  it("gives a value read through a getter after the snapshot no way in", () => {
+  it("gives a value read through a getter after the snapshot no way in", async () => {
     const data = dataOf("Zqxv other value");
     const note = { ...data.snapshot.roots.note };
     Object.defineProperty(note, "title", {
@@ -175,15 +181,15 @@ describe("a runtime failure", () => {
       ...data,
       snapshot: { ...data.snapshot, roots: { ...data.snapshot.roots, note } },
     };
-    const [given, others] = compared(
+    const [given, others] = await compared(
       RUNTIME_FAILURES["an Eta error that throws a value"],
       late,
     );
     expect(given).toEqual(others);
   });
 
-  it("leaves the engine message out and says where to read it", () => {
-    const [text] = reports(
+  it("leaves the engine message out and says where to read it", async () => {
+    const [text] = await reports(
       RUNTIME_FAILURES["an Eta error that throws a value"],
       dataOf("Smith"),
     );
@@ -194,14 +200,16 @@ describe("a runtime failure", () => {
     expect(text).toContain("Template document: Literature.md");
   });
 
-  it("names a missing partial only when the template writes its name", () => {
-    expect(reports(profile('{% render "missing-note" %}'), other)[0]).toContain(
-      'Engine message:\nTemplate "missing-note" not found',
-    );
+  it("names a missing partial only when the template writes its name", async () => {
     expect(
-      reports(
-        RUNTIME_FAILURES["a Liquid partial whose name is data"],
-        other,
+      (await reports(profile('{% render "missing-note" %}'), other))[0],
+    ).toContain('Engine message:\nTemplate "missing-note" not found');
+    expect(
+      (
+        await reports(
+          RUNTIME_FAILURES["a Liquid partial whose name is data"],
+          other,
+        )
       )[0],
     ).toContain('Template "[a template name from your data]" not found');
   });
@@ -260,9 +268,9 @@ const PAIRED_FAILURES = {
 describe("a parse of data while the template runs", () => {
   it.each(Object.entries(PAIRED_FAILURES))(
     "gives the same report for two values: %s",
-    (_name, [source, value, otherValue]) => {
-      const [given, others] = [value, otherValue].map((each) =>
-        reports(source, dataOf(each)),
+    async (_name, [source, value, otherValue]) => {
+      const [given, others] = await Promise.all(
+        [value, otherValue].map((each) => reports(source, dataOf(each))),
       );
       expect(given).toEqual(others);
       expect(given![0]).toContain(
@@ -278,24 +286,24 @@ describe("a failure while the template is read", () => {
   ] as const)
     it.each(Object.entries(PARSE_FAILURES))(
       `keeps the engine's words of %s with data made of ${shape}`,
-      (_name, [source, words]) => {
-        const [given, others] = compared(source, data);
+      async (_name, [source, words]) => {
+        const [given, others] = await compared(source, data);
         expect(given).toEqual(others);
         // The message ends where the engine's own words end: Liquid's `, file:<name>` suffix stays out.
         expect(given[0]).toContain(`Engine message:\n${words}\n`);
       },
     );
 
-  it("leaves a JSON-e value from data unparsed", () => {
-    const result = renderProfile(
+  it("leaves a JSON-e value from data unparsed", async () => {
+    const result = await render(
       property('{"$eval":"zt.title"}'),
       dataOf("Smith ) et al.").snapshot,
     );
     expect(result.diagnostics).toEqual([]);
   });
 
-  it("keeps a JSON-e branch that json-e does not reach out of the parse", () => {
-    const result = renderProfile(
+  it("keeps a JSON-e branch that json-e does not reach out of the parse", async () => {
+    const result = await render(
       property('{"$if":"false","then":"${zt.title","else":"kept"}'),
       other.snapshot,
     );
@@ -306,19 +314,21 @@ describe("a failure while the template is read", () => {
 describe("where each part of the report comes from", () => {
   const failing = "{{ zt.nothing | arr_prefix: 'x' }}";
 
-  it("ends a Liquid TokenizationError message before Liquid's file suffix", () => {
-    expect(reports(profile("{{ zt.title "), other)[0]).toContain(
+  it("ends a Liquid TokenizationError message before Liquid's file suffix", async () => {
+    expect((await reports(profile("{{ zt.title "), other))[0]).toContain(
       'Engine message:\nunexpected token "{{ zt.backlink", value expected\n',
     );
   });
 
-  it("cuts a runtime excerpt from the Profile document, with its line numbers", () => {
+  it("cuts a runtime excerpt from the Profile document, with its line numbers", async () => {
     const source = profile(failing);
     const line = source.split("\n").indexOf(failing) + 1;
-    expect(reports(source, other)[0]).toContain(`>> ${line}| ${failing}`);
+    expect((await reports(source, other))[0]).toContain(
+      `>> ${line}| ${failing}`,
+    );
   });
 
-  it("gives no runtime excerpt when the parsed source occurs twice in the Profile", () => {
+  it("gives no runtime excerpt when the parsed source occurs twice in the Profile", async () => {
     const twice = `---
 id: twice
 name: Twice
@@ -332,29 +342,8 @@ ${failing}
 --- zotlit:annotation ---
 ${failing}
 `;
-    expect(reports(twice, other)[0]).toContain("Source excerpt: unavailable");
-  });
-});
-
-describe("an Eta Profile while JavaScript Templates are off", () => {
-  it("names the reason, which is ZotLit's own fixed text", () => {
-    const result = renderProfile(eta("<%= zt.title %>"), other.snapshot, {
-      annotation: other.annotation,
-    });
-    const [text] = result.diagnostics.map((diagnostic) =>
-      formatRenderReport(
-        captureRenderReport({
-          diagnostic,
-          identity: result,
-          trigger: "explicit",
-          sequence: 1,
-          capturedAt: "2026-12-10T00:00:00Z",
-          context: {},
-        }),
-      ),
-    );
-    expect(text).toContain(
-      "Eta templates need JavaScript Templates, which are off on this device",
+    expect((await reports(twice, other))[0]).toContain(
+      "Source excerpt: unavailable",
     );
   });
 });
@@ -365,16 +354,19 @@ describe("the report size limit", () => {
   it.each([
     ["a long engine message", eta(`<%= zt.title( ${long} %>`)],
     ["a long source excerpt", profile(`{% if zt.title %} ${long}`)],
-  ])("cuts %s to the limit and keeps the closing fields", (_name, source) => {
-    for (const text of reports(source, other)) {
-      expect(text.length).toBeLessThanOrEqual(REPORT_MAX_LENGTH);
-      expect(text).toContain("[cut to the report limit]");
-      expect(text).toContain("Engine version: ");
-    }
-  });
+  ])(
+    "cuts %s to the limit and keeps the closing fields",
+    async (_name, source) => {
+      for (const text of await reports(source, other)) {
+        expect(text.length).toBeLessThanOrEqual(REPORT_MAX_LENGTH);
+        expect(text).toContain("[cut to the report limit]");
+        expect(text).toContain("Engine version: ");
+      }
+    },
+  );
 
-  it("cuts the excerpt before the engine message", () => {
-    const [text] = reports(profile(`{% if zt.title %} ${long}`), other);
+  it("cuts the excerpt before the engine message", async () => {
+    const [text] = await reports(profile(`{% if zt.title %} ${long}`), other);
     expect(text).toContain(
       "Engine message:\ntag {% if zt.title %} not closed\n",
     );

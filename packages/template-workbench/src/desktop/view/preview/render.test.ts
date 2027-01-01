@@ -118,6 +118,7 @@ describe("Profile Preview rendering", () => {
     expect(result.diagnostics.map(({ code, part }) => [code, part])).toEqual([
       ["liquid-syntax-error", "filename"],
     ]);
+    expect(result.diagnostics[0]!.sourceSite).toBeUndefined();
   });
 
   it("keeps the note name when the note itself cannot render", async () => {

@@ -12,7 +12,7 @@ The Workbench core, host-free, in `core/`:
 - `data-tree/` — the tree model of the Template Data Explorer: the display tree of template data, its tree state, list items and snippets.
 - `filter-fields/` — the conditions a filter offers over a Query Dataset, which the Profile Match and the Query View's Filter both offer.
 - `document/` — the Profile document: the document controller and its slices, the manifest patches, the note regions and the document atoms.
-- `render/` — rendering a Profile against an Item Snapshot, and the render diagnostics, failure attribution and reports.
+- `render/` — the request and the result of a render, the Sample Items, and the render diagnostics, failure attribution and reports. `view/` renders the Profile.
 - `lint/` — the package's own oxlint plugin (`no-controller-source-slice`, `unit-order`), which `oxlint.config.ts` loads.
 
 The Obsidian layer: the component tree and the host and surfaces around it:

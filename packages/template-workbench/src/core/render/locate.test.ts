@@ -2,19 +2,23 @@ import { describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 
-import { renderProfile, SAMPLE_ITEMS } from "./index.ts";
+import { SAMPLE_ITEMS } from "./index.ts";
 import { currentCallSite, currentSliceSite } from "./locate.ts";
 import type { RenderDiagnostic } from "./result.ts";
 import { ANNOTATION_LIST_PROFILE_SOURCE } from "./test-profiles.ts";
 
+import { livePreview } from "#__fixtures__/view/preview/live-render.ts";
+
+const render = livePreview();
+
 describe("current repair call", () => {
-  it("locates an unchanged failed section after edits and rejects changed or repeated source", () => {
+  it("locates an unchanged failed section after edits and rejects changed or repeated source", async () => {
     const tag = "{% for annotation i zt.annotations %}";
     const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
       "{% for annotation in zt.annotations %}",
       tag,
     );
-    const failure = renderProfile(source, SAMPLE_ITEMS[0]!).diagnostics[0]!;
+    const failure = (await render(source, SAMPLE_ITEMS[0]!)).diagnostics[0]!;
     const moved = source.replace(
       "# {{ zt.title }}",
       "Extra line\n# {{ zt.title }}",
@@ -102,59 +106,62 @@ const ENTRIES = {
     merge: replace`,
 };
 
-function entryFailure(rows: string): {
+async function entryFailure(rows: string): Promise<{
   diagnostic: RenderDiagnostic;
   expression: string;
-} {
+}> {
   const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
     "---\n# {{ zt.title }}",
     `${rows}\n---\n# {{ zt.title }}`,
   );
-  const diagnostic = renderProfile(source, SAMPLE_ITEMS[0]!).diagnostics.find(
-    ({ code }) => code === "property-error",
-  )!;
+  const { diagnostics } = await render(source, SAMPLE_ITEMS[0]!);
+  const diagnostic = diagnostics.find(({ code }) => code === "property-error")!;
   const expression = regex("(?:value|expr): (?<held>.*)").exec(rows)!.groups
     .held;
   return { diagnostic, expression };
 }
 
 describe("current entry site", () => {
-  it("marks the argument of the one operator a rule stopped inside", () => {
-    const { diagnostic, expression } = entryFailure(ENTRIES.evalRule);
+  it("marks the argument of the one operator a rule stopped inside", async () => {
+    const { diagnostic, expression } = await entryFailure(ENTRIES.evalRule);
 
     const site = currentSliceSite(diagnostic, expression)!;
     expect(expression.slice(site.from, site.to)).toBe('"zt.nowhere.deep"');
   });
 
-  it("marks the produced key a spread failed on, not the whole rule", () => {
-    const { diagnostic, expression } = entryFailure(ENTRIES.spreadRule);
+  it("marks the produced key a spread failed on, not the whole rule", async () => {
+    const { diagnostic, expression } = await entryFailure(ENTRIES.spreadRule);
 
     const site = currentSliceSite(diagnostic, expression)!;
     expect(expression.slice(site.from, site.to)).toBe('"zt.nowhere.deep"');
   });
 
-  it("marks the key itself where JSON-e knows no operator by that name", () => {
-    const { diagnostic, expression } = entryFailure(ENTRIES.unknownOperator);
+  it("marks the key itself where JSON-e knows no operator by that name", async () => {
+    const { diagnostic, expression } = await entryFailure(
+      ENTRIES.unknownOperator,
+    );
 
     const site = currentSliceSite(diagnostic, expression)!;
     expect(expression.slice(site.from, site.to)).toBe('"$evl"');
   });
 
-  it("marks the token a Liquid expression stopped on", () => {
-    const { diagnostic, expression } = entryFailure(ENTRIES.liquidExpression);
+  it("marks the token a Liquid expression stopped on", async () => {
+    const { diagnostic, expression } = await entryFailure(
+      ENTRIES.liquidExpression,
+    );
 
     const site = currentSliceSite(diagnostic, expression)!;
     expect(expression.slice(site.from, site.to)).toBe("title");
   });
 
-  it("leaves an expression edited since the attempt unmarked", () => {
-    const { diagnostic } = entryFailure(ENTRIES.liquidExpression);
+  it("leaves an expression edited since the attempt unmarked", async () => {
+    const { diagnostic } = await entryFailure(ENTRIES.liquidExpression);
 
     expect(currentSliceSite(diagnostic, '"zt.title"')).toBeUndefined();
   });
 
-  it("keeps the whole rule where an operator is missing a clause", () => {
-    const { diagnostic, expression } = entryFailure(
+  it("keeps the whole rule where an operator is missing a clause", async () => {
+    const { diagnostic, expression } = await entryFailure(
       ENTRIES.operatorMissingClause,
     );
 
@@ -162,15 +169,17 @@ describe("current entry site", () => {
     expect(expression.slice(site.from, site.to)).toBe('{"$let": {}}');
   });
 
-  it("marks nothing where JSON-e reported a path through an operator", () => {
-    const { diagnostic, expression } = entryFailure(ENTRIES.operatorBranch);
+  it("marks nothing where JSON-e reported a path through an operator", async () => {
+    const { diagnostic, expression } = await entryFailure(
+      ENTRIES.operatorBranch,
+    );
 
     expect(diagnostic.sliceSite).toBeUndefined();
     expect(currentSliceSite(diagnostic, expression)).toBeUndefined();
   });
 
-  it("drops the mark once the expression it read has been repaired", () => {
-    const { diagnostic, expression } = entryFailure(ENTRIES.evalRule);
+  it("drops the mark once the expression it read has been repaired", async () => {
+    const { diagnostic, expression } = await entryFailure(ENTRIES.evalRule);
 
     expect(currentSliceSite(diagnostic, expression)).toBeDefined();
     expect(

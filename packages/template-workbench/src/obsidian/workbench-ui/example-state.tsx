@@ -144,7 +144,7 @@ export function useExampleState(surface: ExampleSurface): ExampleState {
     );
   }
   const blocking = result.diagnostics.filter(
-    ({ part }) => part === undefined || part === "render" || part === "profile",
+    ({ part }) => part === undefined || part === "render",
   );
   if (blocking.length === 0) return state("ready", null);
   return blocking.some(({ code }) => code === "render-error")
