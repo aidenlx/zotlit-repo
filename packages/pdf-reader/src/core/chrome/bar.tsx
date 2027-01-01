@@ -24,7 +24,7 @@ export function Bar(props: {
   return (
     <div
       data-zpr-part="bar"
-      className="zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-10 zpr:flex zpr:max-h-full zpr:flex-col zpr:border-t zpr:border-border zpr:bg-bar zpr:pb-(--zpr-lower-room,0px) zpr:portrait:pb-[max(var(--zpr-lower-room,0px),var(--zotlit-keyboard-button-height,0px))]"
+      className="zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-10 zpr:flex zpr:max-h-full zpr:flex-col zpr:border-t zpr:border-border zpr:bg-bar zpr:pb-(--zpr-bar-padding)"
     >
       {above.map(([thing, Above]) => (
         <div

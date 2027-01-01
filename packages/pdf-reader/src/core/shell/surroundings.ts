@@ -29,7 +29,6 @@ export class Surroundings implements Disposable {
   #input: InputKind;
   #turn: Turn | null = null;
   #edge: LowerEdge = { covered: 0, keyboard: 0 };
-  #lowerRoomInPadding = 0;
   #stop: (() => void) | null = null;
 
   constructor(options: SurroundingsOptions) {
@@ -101,18 +100,17 @@ export class Surroundings implements Disposable {
 
   paperInView(): Sides {
     this.#readEdge();
+    this.#keepClear();
     const { scroller } = this.#options;
     const { left, top, right, bottom } = scroller.getBoundingClientRect();
     const coveredRoom = Number.parseFloat(
       getComputedStyle(scroller).paddingBottom,
     );
-    const barRoom = coveredRoom - this.#lowerRoomInPadding;
-    const lowerRoom = this.#lowerRoomFor(this.#edge);
     return {
       left,
       top,
       right,
-      bottom: Math.max(top, bottom - lowerRoom - barRoom),
+      bottom: Math.max(top, bottom - coveredRoom),
     };
   }
 
@@ -121,28 +119,23 @@ export class Surroundings implements Disposable {
     this.#options.root.toggleAttribute("data-zpr-keyboard", edge.keyboard > 0);
   }
 
-  #keepClear(): void {
-    this.#lowerRoomInPadding = this.#lowerRoomFor(this.#edge);
-    this.#options.root.style.setProperty(
-      "--zpr-lower-room",
-      `${this.#lowerRoomInPadding}px`,
-    );
-  }
-
   /** Only a view keeps its place in the window: an embed scrolls with its note. */
-  #lowerRoomFor({ covered }: LowerEdge): number {
+  #keepClear(): void {
     const { kind, root } = this.#options;
-    if (kind !== "view") return 0;
+    if (kind !== "view") return;
     const paper = root.getBoundingClientRect();
     // An iPad that turns still has the old innerHeight here.
     const { clientWidth, clientHeight } = root.ownerDocument.documentElement;
     const free = freeArea({
       paper,
       window: { width: clientWidth, height: clientHeight },
-      covered: { ...NO_SIDES, bottom: covered },
+      covered: { ...NO_SIDES, bottom: this.#edge.covered },
       docked: NO_SIDES,
     });
-    return Math.max(0, paper.bottom - free.bottom);
+    root.style.setProperty(
+      "--zpr-lower-room",
+      `${Math.max(0, paper.bottom - free.bottom)}px`,
+    );
   }
 
   #pointed(type: "pointerdown" | "pointermove", event: PointerEvent): void {
