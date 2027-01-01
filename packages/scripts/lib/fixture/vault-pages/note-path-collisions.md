@@ -137,6 +137,25 @@ Expected: the import fails with "The profile files changed while this sheet
 was open; reopen the import to review the current files." Your file still
 holds only `Mine`.
 
+## Profile import takes a second name
+
+1. Outside Obsidian, create `templates/zotlit-profile.shared-partials.md` with
+   the text `Mine`. Wait until it shows in the file explorer.
+2. Run **Import profile…** and choose
+   `profile-examples/profile-import-partials.md`.
+3. Select **Import profile**.
+
+Expected: the sheet names
+`templates/zotlit-profile.shared-partials-ImportPart01.md`, and the import
+writes the Profile there. Your file still holds only `Mine`.
+
+## Profile import takes a second name beside a file that differs only in case
+
+Do the steps above, but in step 1 name the file
+`templates/zotlit-profile.Shared-partials.md`.
+
+Expected: the same as above.
+
 ## Cases this page does not run
 
 - **A previewed Literature Note path taken before the create.** When another
