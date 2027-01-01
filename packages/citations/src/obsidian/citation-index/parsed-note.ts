@@ -15,7 +15,8 @@ export function annotationCitations(
 ): CitationOccurrence[] {
   return (scan?.annotations ?? [])
     .filter(({ form }) => form === "citation")
-    .map(({ indexedKey, position, pageLabel }) => ({
+    .map(({ indexedKey, position, pageLabel, footnoteRef }) => ({
+      footnoteRef,
       kind: "annotation",
       raw: indexedKey,
       position,

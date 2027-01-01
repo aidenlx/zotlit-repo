@@ -49,7 +49,7 @@ export type Inline =
   | { t: "Note"; c: Block[] }
   | { t: "Cite"; items: CiteItem[]; raw: string; start: number; end: number }
   // What Pandoc decides at the end of the document (runF), when all definitions are known.
-  | { t: "NoteRef"; noteNum: number; ref: string }
+  | { t: "NoteRef"; start: number; noteNum: number; ref: string }
   | {
       t: "Ref";
       attr?: Attr;

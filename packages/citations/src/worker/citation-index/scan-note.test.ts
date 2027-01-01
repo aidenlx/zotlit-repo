@@ -40,6 +40,14 @@ const afterLink = (line: number, col: number, offset: number) => ({
   },
 });
 
+it("anchors footnote links without citekeys at the first reference", () => {
+  const text = `Body [^b] then [^a] and [^b].\n\n[^a]: [[Work]]\n\n[^b]: [](${uri})`;
+  const { wikilinks, annotations } = scanNote(text);
+  expect(wikilinks[0]?.footnoteRef).toBe(text.indexOf("[^a]"));
+  expect(annotations[0]?.footnoteRef).toBe(text.indexOf("[^b]"));
+  expect(annotations[0]?.position.start.offset).toBe(text.indexOf("[]("));
+});
+
 const conformance: {
   name: string;
   text: string;

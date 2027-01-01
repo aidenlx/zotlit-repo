@@ -59,6 +59,7 @@ export function readBlocks(text: string, ext: Extensions) {
 class Resolver {
   readonly resolved: Block[];
   readonly groups: Group[] = [];
+  readonly footnotes = new Map<number, { to: number; reference: number }>();
   readonly #parser: Parser;
   readonly #seen = new Set<number>();
   #number: number | undefined;
@@ -135,12 +136,16 @@ class Resolver {
         return;
       }
       case "NoteRef": {
-        const note = this.#inNote ? undefined : this.#parser.noteBlocks(x.ref);
+        const note = this.#inNote
+          ? undefined
+          : this.#parser.noteDefinition(x.ref);
         if (note === undefined) push(out, { t: "Str", c: `[^${x.ref}]` });
         else {
+          if (!this.footnotes.has(note.from))
+            this.footnotes.set(note.from, { to: note.to, reference: x.start });
           this.#number = x.noteNum;
           this.#inNote = true;
-          push(out, { t: "Note", c: this.#blocks(note) });
+          push(out, { t: "Note", c: this.#blocks(note.blocks) });
           this.#inNote = false;
           this.#number = undefined;
         }

@@ -3,7 +3,7 @@ import { openDB } from "idb";
 
 import type { NoteScanRecord } from "./scan-note.ts";
 
-export const SCANNER_REVISION = 2;
+export const SCANNER_REVISION = 3;
 
 export interface FileScan extends Pick<
   NoteScanRecord,

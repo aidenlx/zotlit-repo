@@ -50,6 +50,7 @@ import { readingSource } from "./reading-source.ts";
 import { mapsEqual } from "#core/citation-text/maps-equal.ts";
 import { namedCitations } from "#core/pandoc/citations.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
+import { compareCitationOrder } from "#obsidian/citation-index/scan.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import {
@@ -324,6 +325,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
           for (const occurrence of occurrences) {
             if (occurrence.kind !== "annotation") continue;
             written.push({
+              occurrence,
               works: [indexedKey],
               identity: body.slice(
                 occurrence.position.start.offset,
@@ -360,11 +362,11 @@ export const layerCitationText = (open?: OpenDocuments) =>
             placed.push({ ...citation, pandoc: groups[i]! }),
           );
         }
+        placed.sort((a, b) => compareCitationOrder(a.occurrence, b.occurrence));
         const citations = placed.flatMap((citation) => {
           const context = renderContextCitation(citation, works);
           return context === null ? [] : [context];
         });
-        if (mixed) citations.sort((a, b) => a.start - b.start);
         const sources = citations.map(({ renderSource }, index) =>
           mixed
             ? renderSource.map((item) => ({
@@ -553,6 +555,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
           for (const run of runs) {
             const citation = citationOfRun(run);
             citations.push({
+              occurrence: run[0]!.source,
               start: run[0]!.source.position.start.offset,
               source: citation.source,
               works: citation.works,
@@ -697,6 +700,7 @@ interface CitedItem {
 }
 
 interface PlacedCitation {
+  occurrence: CitationOccurrence;
   source: string;
   pandoc: CitationGroup;
   start: number;
@@ -733,10 +737,10 @@ function literalCitations({
   occurrences: readonly CitationOccurrence[];
   works: ReadonlyMap<string, string>;
 }): PlacedCitation[] {
-  const members = new Set(
+  const members = new Map(
     occurrences
       .filter((occurrence) => occurrence.kind === "citekey")
-      .map((occurrence) => occurrence.position.start.offset),
+      .map((occurrence) => [occurrence.position.start.offset, occurrence]),
   );
   return scanned
     .filter(({ keys }) => keys.every((key) => members.has(key.start)))
@@ -746,6 +750,7 @@ function literalCitations({
       return {
         start,
         source,
+        occurrence: members.get(keys[0]!.start)!,
         pandoc: parsed.pandoc,
         identity: citationKey({ source }),
         works: keys.map((key) => works.get(key.citekey) ?? null),

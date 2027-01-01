@@ -36,6 +36,7 @@ export interface SourcePosition {
 }
 
 export interface NoteCitationOccurrence {
+  footnoteRef?: number;
   kind: "citekey" | "wikilink";
   raw: string;
   fragment?: string;
@@ -43,6 +44,7 @@ export interface NoteCitationOccurrence {
 }
 
 export interface AnnotationOccurrence extends AnnotationLink {
+  footnoteRef?: number;
   text: string;
   position: SourcePosition;
 }
@@ -639,8 +641,11 @@ function readNote(text: string, projection?: Projection): NoteScanRecord {
     else if (visible[at] === "$")
       record.ranges.push({ kind: "text-dollar", from: at, to: at + 1 });
   }
-  if (!text.includes("@")) return record;
-  const { groups, resolved } = resolveCitations(
+  const hasFootnoteLinks =
+    text.includes("[^") &&
+    (record.wikilinks.length > 0 || record.annotations.length > 0);
+  if (!text.includes("@") && !hasFootnoteLinks) return record;
+  const { groups, resolved, footnotes } = resolveCitations(
     source,
     readerOptions,
     !!projection,
@@ -694,6 +699,26 @@ function readNote(text: string, projection?: Projection): NoteScanRecord {
         raw: item.citationKey,
         position: position(item.start, item.end),
       });
+  }
+  if (footnotes.size > 0) {
+    const occurrences = [
+      ...record.citekeys,
+      ...record.wikilinks,
+      ...record.annotations,
+    ].sort((a, b) => a.position.start.offset - b.position.start.offset);
+    let index = 0;
+    for (const [from, { to, reference }] of [...footnotes].sort(
+      ([a], [b]) => a - b,
+    )) {
+      while (
+        index < occurrences.length &&
+        occurrences[index]!.position.start.offset < to
+      ) {
+        const occurrence = occurrences[index++]!;
+        if (occurrence.position.start.offset >= from)
+          occurrence.footnoteRef = reference;
+      }
+    }
   }
   return record;
 }
