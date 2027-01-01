@@ -172,6 +172,26 @@ export const readNoteContext = Effect.fn("TemplateData.readNoteContext")(
   },
 );
 
+export const readFilenameContext = Effect.fn(
+  "TemplateData.readFilenameContext",
+)(function* (indexedKey: string) {
+  const selected = yield* readItemSource(indexedKey);
+  if (selected.kind !== "source") return selected;
+  const { source } = selected;
+  return {
+    kind: "data",
+    buildContext: () => {
+      const { itemTags, itemCollections } = itemFacets(source);
+      return buildFilenameContext({
+        item: source.item,
+        tags: itemTags,
+        collections: itemCollections,
+        authorsShort: creatorSummary,
+      });
+    },
+  } as const;
+});
+
 export const readTemplateData = Effect.fn("TemplateData.read")(function* (
   indexedKey: string,
   root: ContractRoot,
@@ -226,21 +246,9 @@ export const readTemplateData = Effect.fn("TemplateData.read")(function* (
     );
   }
 
-  const selected = yield* readItemSource(indexedKey);
-  if (selected.kind !== "source") return selected;
-  const { source } = selected;
-  const { itemTags, itemCollections } = itemFacets(source);
-  return {
-    kind: "data",
-    data: yield* build(() =>
-      buildFilenameContext({
-        item: source.item,
-        tags: itemTags,
-        collections: itemCollections,
-        authorsShort: creatorSummary,
-      }),
-    ),
-  };
+  const filename = yield* readFilenameContext(indexedKey);
+  if (filename.kind !== "data") return filename;
+  return { kind: "data", data: yield* build(filename.buildContext) };
 });
 
 export const readCitationData = Effect.fn("TemplateData.readCitation")(

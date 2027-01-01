@@ -268,7 +268,7 @@ name: Books
 version: 1.0.0
 contract: 5
 language: eta
-filename: Books
+filename: <%= zt.tags.reverse().map((tag) => tag.name).join(" ") %>
 ---
 <%= zt.tags.reverse().map((tag) => tag.name).join(" ") %>
 --- zotlit:annotation ---
@@ -436,6 +436,8 @@ describe("Profile source selection", () => {
           manifest: parsed.manifest,
           renderForCreate: (data) =>
             engine.renderLiteratureNoteTemplateForCreate(parsed, data),
+          renderFilename: (data) =>
+            engine.renderLiteratureNoteTemplateFilename(parsed, data),
         };
         deps.template = {
           ...makeTemplate(),
@@ -485,6 +487,8 @@ describe("Profile source selection", () => {
         const created = yield* preview.create;
         const { path } = createdFile(created);
 
+        expect(path).toMatch(/beta alpha\.md$/);
+        expect(preview.path).toBe(path);
         expect(preview.body).toContain("beta alpha");
         expect(
           `---\n${stringifyYaml(preview.properties)}---\n${preview.body}`,

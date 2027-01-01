@@ -39,7 +39,7 @@ import type {
 
 export interface ProfileCreationData {
   buildNote: () => NoteTemplateContext;
-  filename: object;
+  buildFilename: () => object;
 }
 export interface CreatedProfile {
   profile: LiteratureNoteProfile;
