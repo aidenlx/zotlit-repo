@@ -38,6 +38,7 @@ function open(
     save?: QueryFileStorage["write"];
     canSave?: QueryFileStorage["canWrite"];
     failsForGood?: boolean;
+    text?: QueryFileText;
   } = {},
   wanted: string | null = null,
 ) {
@@ -45,16 +46,19 @@ function open(
   const selected: string[] = [];
   const failed: boolean[] = [];
   let shows = 0;
+  const fileText =
+    host.text ??
+    new QueryFileText({
+      write: (next) => {
+        saved.push(next);
+        return host.save?.(next);
+      },
+      ...(host.canSave && { canWrite: host.canSave }),
+      failsForGood: host.failsForGood ?? false,
+    });
   const document = new QueryFileDocument(
     {
-      text: new QueryFileText({
-        write: (next) => {
-          saved.push(next);
-          return host.save?.(next);
-        },
-        ...(host.canSave && { canWrite: host.canSave }),
-        failsForGood: host.failsForGood ?? false,
-      }),
+      text: fileText,
       onSelectView: (name) => selected.push(name),
     },
     {
@@ -68,6 +72,7 @@ function open(
   if (text !== null) document.setText(text);
   return {
     document,
+    fileText,
     saved,
     selected,
     failed,
@@ -245,6 +250,34 @@ describe("the id of a view", () => {
     expect([Yellow, Everything, Blue]).not.toContain(after.Red);
   });
 
+  it.each([
+    [
+      "makes it the default view",
+      (document: QueryFileDocument) => document.moveView(1, 0),
+      ["Gold", "Yellow", "Blue"],
+    ],
+    [
+      "deletes the view before it",
+      (document: QueryFileDocument) => document.deleteView(0),
+      ["Gold", "Blue"],
+    ],
+  ])(
+    "stays with a view that another tab renames right before it %s",
+    (_, edit, left) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const opened = open(FILE);
+      const { Yellow, Everything, Blue } = idsOf(opened);
+      const { document } = open(null, { text: opened.fileText });
+      document.renameView(1, "Gold");
+      edit(document);
+      const ids: Record<string, unknown> = { Gold: Everything, Yellow, Blue };
+      expect(opened.names()).toEqual(left);
+      expect(idsOf(opened)).toEqual(
+        Object.fromEntries(left.map((name) => [name, ids[name]])),
+      );
+    },
+  );
+
   it("is new for each view of a file opened after the file is cleared", () => {
     const opened = open(FILE);
     const before = Object.values(idsOf(opened));
@@ -337,14 +370,14 @@ describe("saving an edit", () => {
     expect(saved).toHaveLength(2);
   });
 
-  it("saves a typed view name after the delay, and at once on flush", async () => {
+  it("saves typed text at once on flush, and only once", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { document, saved } = open(FILE);
-    document.renameView(0, "Yellow highlights");
+    document.editView({ limit: 5 }, { typed: true });
     expect(saved).toEqual([]);
     await document.flush();
     expect(saved).toHaveLength(1);
-    expect(saved[0]).toContain("name: Yellow highlights");
+    expect(saved[0]).toContain("    limit: 5\n");
     vi.advanceTimersByTime(SAVE_DELAY_MS);
     expect(saved).toHaveLength(1);
   });
