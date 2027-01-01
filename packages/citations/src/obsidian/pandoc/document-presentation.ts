@@ -1,8 +1,6 @@
-import type { Citation } from "#obsidian/citation-index/query.ts";
 import { Cause, Effect, Exit } from "effect";
 import type { MetadataCache, TFile } from "obsidian";
 
-import type { CslItemData } from "@zotlit/db";
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type {
   ProfileSelector,
@@ -62,7 +60,7 @@ export type DocumentPresentationFailure =
   | ProfileStylePresentationFailure;
 
 export function noteProfileFailure(
-  presented: DocumentCitationPresentation,
+  presented: DocumentPresentation,
 ): NoteProfileFailure | undefined {
   switch (presented.kind) {
     case "profiles-loading":
@@ -260,39 +258,6 @@ export function effectivePresentation(
   return {
     styleId: styleId === undefined ? vault.styleId : styleId,
     locale: locale === undefined ? vault.locale : locale,
-  };
-}
-
-interface CitedWork {
-  readonly csl: CslItemData;
-}
-
-export type DocumentCitationPresentation =
-  | DocumentPresentationFailure
-  | {
-      kind: "read";
-      presentation: EffectivePresentation;
-      items: readonly CslItemData[];
-    };
-
-export function documentCitationPresentation(
-  declared: DocumentPresentation,
-  vault: EffectivePresentation,
-  cited: {
-    citations: readonly Pick<Citation, "indexedKey">[];
-    works: ReadonlyMap<string, CitedWork>;
-  },
-): DocumentCitationPresentation {
-  if (declared.kind !== "read") return declared;
-  const items: CslItemData[] = [];
-  for (const { indexedKey } of cited.citations) {
-    const work = indexedKey === null ? undefined : cited.works.get(indexedKey);
-    if (work) items.push(work.csl);
-  }
-  return {
-    kind: "read",
-    presentation: effectivePresentation(declared.presentation, vault),
-    items,
   };
 }
 

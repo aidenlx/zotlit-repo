@@ -1,4 +1,3 @@
-import type { CitationGroup } from "#core/pandoc/citations.ts";
 import type { RenderedCitation } from "#core/pandoc/rendered.ts";
 // @vitest-environment happy-dom
 import type {
@@ -262,34 +261,29 @@ const makeHarness = Effect.fnUntraced(function* ({
           whenIndexed: Effect.void,
         },
         bibliographyRender: {
-          state: Effect.succeed({
-            vaultPresentation: { styleId: null, locale: null },
-            missingStyle: null,
-          }),
-          readCitations: (groups: readonly CitationGroup[]) =>
+          read: ({ citations: groups = [] }) =>
             Effect.tryPromise({
               try: async () => {
                 const citations = groups.map(groupLabel);
                 citationRequests.push({ citations });
-                return formatCitations
+                const formatted = formatCitations
                   ? await formatCitations(citations)
                   : formatting
                     ? citations.map((source, index) =>
                         rendered(render(source, index)),
                       )
                     : null;
+                return (
+                  formatted && {
+                    citations: formatted,
+                    entries: [],
+                    hasEntryMarkers: false,
+                  }
+                );
               },
               catch: renderFailure,
             }),
-          readBibliography: () =>
-            Effect.tryPromise({
-              try: async () => ({
-                entries: [],
-                hasEntryMarkers: false,
-              }),
-              catch: renderFailure,
-            }),
-          events: Stream.empty,
+          invalidated: Stream.empty,
         },
         queryClient,
       }),

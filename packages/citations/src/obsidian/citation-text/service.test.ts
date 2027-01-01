@@ -2,14 +2,12 @@ import type {
   CitationTextFixture as CitationText,
   CitationTextFixtureDeps as CitationTextDeps,
 } from "#__fixtures__/citation-text.ts";
-import type { CitationGroup } from "#core/pandoc/citations.ts";
 import type { RenderedCitation } from "#core/pandoc/rendered.ts";
 import type {
   Citation,
   CitationOccurrence,
   DocumentCitationSet,
 } from "#obsidian/citation-index/service.ts";
-import type { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
 import type { IndexAnswer } from "#worker/citation-index/index-store.ts";
 import { it } from "@effect/vitest";
 import { Context } from "effect";
@@ -79,7 +77,6 @@ const LIT_KEY = "BETA5678";
 interface Harness {
   service: CitationText;
   citationRequests: { citations: readonly string[] }[];
-  bibliographyRequests: string[][];
   progress: ReturnType<typeof changeSignal>;
   indexChanged: (path: string) => void;
   rendersInvalidated: () => void;
@@ -134,7 +131,6 @@ async function makeHarness({
 }): Promise<Harness> {
   const citationRequests: { citations: readonly string[] }[] = [];
   const progress = changeSignal();
-  const bibliographyRequests: string[][] = [];
   const listeners = new Map<string, (...args: unknown[]) => void>();
   const native = new Map<string, ReturnType<typeof testEvent<unknown>>>();
   const stream = <A>(key: string): Stream.Stream<A> => {
@@ -294,17 +290,7 @@ async function makeHarness({
         whenIndexed: Effect.void,
       },
       bibliographyRender: bibliographyRender ?? {
-        state: Effect.succeed({
-          vaultPresentation: { styleId: null, locale: null },
-          missingStyle: null,
-        }),
-        readCitations: (
-          groups: readonly CitationGroup[],
-          _items: unknown,
-          _options?: Parameters<
-            BibliographyRender["Service"]["readCitations"]
-          >[2],
-        ) =>
+        read: ({ citations: groups = [], items }) =>
           Effect.tryPromise({
             try: async (signal) => {
               const citations = groups.map(groupLabel);
@@ -315,20 +301,15 @@ async function makeHarness({
                   ? citations.map((source) => rendered(`«${source}»`))
                   : null;
               progress.notify();
-              return await answer;
-            },
-            catch: renderFailure,
-          }),
-        readBibliography: (items: readonly { id: string }[]) =>
-          Effect.tryPromise({
-            try: async () => {
+              const formatted = await answer;
+              if (!formatted) return null;
               const ids = items.map(({ id }) => id);
-              bibliographyRequests.push(ids);
               const entries = bibliography ? bibliography(ids) : ids;
               return Promise.resolve(
                 entries === null
                   ? null
                   : {
+                      citations: formatted,
                       entries: entries.map((id) => ({
                         id,
                         marker: undefined,
@@ -340,9 +321,7 @@ async function makeHarness({
             },
             catch: renderFailure,
           }),
-        events: stream("render:invalidated").pipe(
-          Stream.map(() => ({ _tag: "invalidated" as const })),
-        ),
+        invalidated: stream<void>("render:invalidated"),
       },
       profile: profileReader({ ...defaults, ...settings }, metadataCache),
       queryClient,
@@ -353,7 +332,6 @@ async function makeHarness({
   return {
     service,
     citationRequests,
-    bibliographyRequests,
     progress,
     indexChanged: (path) => fire("index:changed", path),
     rendersInvalidated: () => fire("render:invalidated"),
@@ -470,25 +448,15 @@ describe("CitationText", () => {
             profile: profileReader(),
             queryClient: h.queryClient,
             bibliographyRender: {
-              state: Effect.succeed({
-                vaultPresentation: { styleId: null, locale: null },
-                missingStyle: null,
-              }),
-              readCitations: (sources: readonly CitationGroup[]) =>
-                Effect.tryPromise({
-                  try: async () =>
-                    sources.map((source) => rendered(groupLabel(source))),
-                  catch: renderFailure,
+              read: ({ citations = [] }) =>
+                Effect.succeed({
+                  citations: citations.map((source) =>
+                    rendered(groupLabel(source)),
+                  ),
+                  entries: [],
+                  hasEntryMarkers: false,
                 }),
-              readBibliography: () =>
-                Effect.tryPromise({
-                  try: async () => ({
-                    entries: [],
-                    hasEntryMarkers: false,
-                  }),
-                  catch: renderFailure,
-                }),
-              events: Stream.empty,
+              invalidated: Stream.empty,
             } satisfies CitationTextDeps["bibliographyRender"],
           }),
         );
@@ -841,6 +809,28 @@ describe("CitationText over wikilink Citations", () => {
 });
 
 describe("CitationText staleness", () => {
+  it.effect(
+    "replaces a stale bibliography even when the in-text citation stays the same",
+    () =>
+      Effect.promise(async () => {
+        let included = true;
+        const h = await makeHarness({
+          body: "[@alpha]",
+          bibliography: (ids) => (included ? ids : []),
+        });
+        try {
+          expect(
+            (await readText(h.service)).bibliography?.entries,
+          ).toHaveLength(1);
+          included = false;
+          h.rendersInvalidated();
+          expect((await readText(h.service)).bibliography?.entries).toEqual([]);
+        } finally {
+          await h.dispose();
+        }
+      }),
+  );
+
   it.effect(
     "does not publish a generation superseded while its render was running",
     () =>
@@ -1318,7 +1308,7 @@ describe("CitationText Entry Serials", () => {
     "stands one serial per cited work in for the note a style writes",
     () =>
       Effect.promise(async () => {
-        const { service, bibliographyRequests, dispose } = await makeHarness({
+        const { service, citationRequests, dispose } = await makeHarness({
           body: `Both ${CLUSTER}.`,
           cited: TWO_WORKS,
           formatCitations: (sources) => Promise.resolve(sources.map(noted)),
@@ -1328,7 +1318,7 @@ describe("CitationText Entry Serials", () => {
 
         expect(entrySerials).toBe(true);
         expect(firstSerials(formatted.get(CLUSTER))).toEqual([1, 2]);
-        expect(bibliographyRequests).toHaveLength(1);
+        expect(citationRequests).toHaveLength(1);
         await dispose();
       }),
   );
@@ -1351,7 +1341,7 @@ describe("CitationText Entry Serials", () => {
 
   it.effect("keeps an in-text style's document off serials", () =>
     Effect.promise(async () => {
-      const { service, bibliographyRequests, dispose } = await makeHarness({
+      const { service, citationRequests, dispose } = await makeHarness({
         body: `Both ${CLUSTER}.`,
         cited: TWO_WORKS,
       });
@@ -1360,7 +1350,7 @@ describe("CitationText Entry Serials", () => {
 
       expect(entrySerials).toBe(false);
       expect(firstSerials(formatted.get(CLUSTER))).toEqual([]);
-      expect(bibliographyRequests).toEqual([]);
+      expect(citationRequests).toHaveLength(1);
       await dispose();
     }),
   );
@@ -1522,19 +1512,17 @@ describe("CitationText over the stored citation record", () => {
       queryClient: h.queryClient,
       openDocuments: new OpenDocumentsStub(),
       bibliographyRender: {
-        state: Effect.succeed({
-          vaultPresentation: { styleId: null, locale: null },
-          missingStyle: null,
-        }),
-        readCitations: (sources) =>
+        read: ({ citations = [] }) =>
           Effect.sync(() => {
-            const labels = sources.map(groupLabel);
+            const labels = citations.map(groupLabel);
             renders.push(labels);
-            return style(labels);
+            return {
+              citations: style(labels),
+              entries: [],
+              hasEntryMarkers: false,
+            };
           }),
-        readBibliography: () =>
-          Effect.succeed({ entries: [], hasEntryMarkers: false }),
-        events: Stream.empty,
+        invalidated: Stream.empty,
       } satisfies CitationTextDeps["bibliographyRender"],
     });
     const read = () => service.bridge.runPromise(service.read(h.draft.path));

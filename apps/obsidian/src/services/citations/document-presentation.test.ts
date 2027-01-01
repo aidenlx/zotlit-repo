@@ -3,7 +3,7 @@ import { TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 
 import {
-  documentCitationPresentation,
+  effectivePresentation,
   documentPresentation as readPresentation,
   samePresentation,
 } from "@zotlit/citations/obsidian/pandoc/document-presentation.ts";
@@ -313,46 +313,19 @@ describe("documentPresentation", () => {
   });
 });
 
-describe("documentCitationPresentation", () => {
-  const VAULT = {
+describe("effectivePresentation", () => {
+  const vault = {
     styleId: "http://www.zotero.org/styles/apa",
     locale: "en-US",
   };
-  const ALPHA = { id: "zotero://alpha", type: "book" };
-  const BETA = { id: "zotero://beta", type: "book" };
-  const cited = {
-    citations: [
-      { indexedKey: "1/ALPHA" },
-      { indexedKey: null },
-      { indexedKey: "1/BETA" },
-      { indexedKey: "1/GONE" },
-    ],
-    works: new Map([
-      ["1/BETA", { csl: BETA }],
-      ["1/ALPHA", { csl: ALPHA }],
-    ]),
-  };
-
-  it("names the style, the locale, and the cited works as one value", () => {
-    expect(
-      documentCitationPresentation(read({ lang: "de-DE" }), VAULT, cited),
-    ).toEqual({
-      kind: "read",
-      presentation: { styleId: VAULT.styleId, locale: "de-DE" },
-      items: [ALPHA, BETA],
+  it("inherits the vault style when a note overrides only the locale", () => {
+    expect(effectivePresentation({ locale: "de-DE" }, vault)).toEqual({
+      ...vault,
+      locale: "de-DE",
     });
   });
-
   it("inherits both vault selections where the note names neither", () => {
-    expect(
-      documentCitationPresentation(read(null), VAULT, cited),
-    ).toMatchObject({ presentation: VAULT });
-  });
-
-  it("leaves the vault selections out of a note that renders none", () => {
-    expect(
-      documentCitationPresentation(read({ "zotlit-csl": "" }), VAULT, cited),
-    ).toEqual({ kind: "unusable", property: "style" });
+    expect(effectivePresentation({}, vault)).toEqual(vault);
   });
 });
 

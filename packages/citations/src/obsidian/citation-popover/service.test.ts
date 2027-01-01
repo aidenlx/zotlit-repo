@@ -1,7 +1,10 @@
 import type { CitationPopoverFixtureDeps } from "#__fixtures__/citation-popover.ts";
 import type { CitationPopoverContentProps } from "#desktop/citation-popover/content.tsx";
-import type { DocumentCitations } from "#obsidian/citation-text/service.ts";
-import type { BibliographyRenderResult } from "#obsidian/pandoc/render-cache.ts";
+import type {
+  CitationTextEvent,
+  DocumentCitations,
+} from "#obsidian/citation-text/service.ts";
+import type { NoteRender } from "#obsidian/pandoc/render-cache.ts";
 import { Effect, Stream } from "effect";
 import type { HoverParent } from "obsidian";
 import type {
@@ -13,7 +16,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
-import { testEvents } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
+import {
+  testEvent,
+  testEvents,
+} from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import type { CapturedLogs } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
@@ -106,10 +112,10 @@ function sourceLessFixture(
   options: {
     works?: readonly SeededWork[];
     lookup?: CitationPopoverFixtureDeps["citationLookup"];
-    readBibliography?: (
+    read?: (
       items: unknown,
       options: { signal: AbortSignal },
-    ) => Promise<BibliographyRenderResult | null>;
+    ) => Promise<NoteRender | null>;
     openPopover?: HoverPopoverFactory;
   } = {},
 ) {
@@ -127,7 +133,7 @@ function sourceLessFixture(
       libraryScope: { current: [] },
       profile: profileReader(),
       bibliographyRender: {
-        readBibliography: options.readBibliography,
+        read: options.read,
         ...events,
       },
     },
@@ -156,7 +162,8 @@ function target(win: Window = {} as Window): HTMLElement {
 
 describe("source-less Citation Popover reads", () => {
   it("formats an exact Item and keeps its exact identity", async () => {
-    const readBibliography = vi.fn(async () => ({
+    const read = vi.fn(async () => ({
+      citations: [],
       entries: [
         {
           id: "ABCD2345",
@@ -168,7 +175,7 @@ describe("source-less Citation Popover reads", () => {
     }));
     await using run = sourceLessFixture({
       works: [{ itemID: 1, key: "ABCD2345", title: "Alpha kernels" }],
-      readBibliography,
+      read,
     }).fixture;
 
     const result = await run.readWork(
@@ -183,8 +190,8 @@ describe("source-less Citation Popover reads", () => {
         summary: "Alpha kernels",
       },
     ]);
-    expect(readBibliography).toHaveBeenCalledWith(
-      [expect.objectContaining({ title: "Alpha kernels" })],
+    expect(read).toHaveBeenCalledWith(
+      { items: [expect.objectContaining({ title: "Alpha kernels" })] },
       { signal: anyOf(AbortSignal) },
     );
   });
@@ -301,7 +308,7 @@ describe("source-less Citation Popover reads", () => {
     using logs = captureLogRecords("warning");
     await using run = sourceLessFixture({
       works: [{ itemID: 1, key: "ABCD2345", title: "Readable study" }],
-      readBibliography: async () => Promise.reject(new Error("Engine stopped")),
+      read: async () => Promise.reject(new Error("Engine stopped")),
     }).fixture;
 
     const result = await run.readWork(
@@ -360,10 +367,6 @@ describe("document Citation Popover reads", () => {
         libraryScope: harness.libraryScope,
         citationText: { read: () => Promise.resolve(null) },
         profile: profileReader(),
-        bibliographyRender: {
-          vaultPresentation: { styleId: null, locale: null },
-          render: () => Promise.resolve({ kind: "unavailable" }),
-        },
       });
 
       const result = await run.read({
@@ -407,10 +410,6 @@ describe("document Citation Popover reads", () => {
       libraryScope: harness.libraryScope,
       citationText: { read: () => settled.promise },
       profile: profileReader(),
-      bibliographyRender: {
-        vaultPresentation: { styleId: null, locale: null },
-        render: () => Promise.resolve({ kind: "unavailable" }),
-      },
     });
     const reading = run.read({
       sourcePath: harness.draft.path,
@@ -451,6 +450,7 @@ function noteText(note: string): DocumentCitations {
         ],
       ],
     ]),
+    bibliography: null,
     entrySerials: false,
     summaries: new Map(),
     lookup: lookupForWorks(new Map([["doe2024", "ABCD2345"]])),
@@ -621,9 +621,9 @@ describe("Citation Popover visit coordination", () => {
   it("keeps the newer work when the pointer moves before the first read settles", async () => {
     using logs = captureLogRecords("warning");
     const popovers: FakePopover[] = [];
-    const pending = Promise.withResolvers<BibliographyRenderResult | null>();
-    const readBibliography = vi
-      .fn<() => Promise<BibliographyRenderResult | null>>()
+    const pending = Promise.withResolvers<NoteRender | null>();
+    const read = vi
+      .fn<() => Promise<NoteRender | null>>()
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValue(null);
     const db = reads([
@@ -637,7 +637,7 @@ describe("Citation Popover visit coordination", () => {
         citationLookup: { status: "fresh" },
         libraryScope: { current: [] },
         profile: profileReader(),
-        bibliographyRender: { readBibliography },
+        bibliographyRender: { read },
       },
       {
         openPopover: (parent, targetEl) => {
@@ -655,7 +655,7 @@ describe("Citation Popover visit coordination", () => {
       targetEl: target(win),
     };
     const first = run.runtime.runPromise(run.service.showWork(firstRequest));
-    await vi.waitFor(() => expect(readBibliography).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
     const secondRequest = {
       ...workRequest({ kind: "item", indexedKey: "EFGH2345" }),
       hoverParent: parent,
@@ -685,9 +685,9 @@ describe("Citation Popover visit coordination", () => {
   it("keeps the corrected presentation when an older render settles later", async () => {
     const events = testEvents<Record<string, () => void>>(["invalidated"]);
     const popovers: FakePopover[] = [];
-    const pending = Promise.withResolvers<BibliographyRenderResult | null>();
-    const readBibliography = vi
-      .fn<() => Promise<BibliographyRenderResult | null>>()
+    const pending = Promise.withResolvers<NoteRender | null>();
+    const read = vi
+      .fn<() => Promise<NoteRender | null>>()
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValue(null);
     const db = reads([{ itemID: 1, key: "ABCD2345", title: "Old title" }]);
@@ -699,7 +699,7 @@ describe("Citation Popover visit coordination", () => {
         libraryScope: { current: [] },
         profile: profileReader(),
         bibliographyRender: {
-          readBibliography,
+          read,
           invalidated: events.streams.invalidated,
         },
       },
@@ -713,7 +713,7 @@ describe("Citation Popover visit coordination", () => {
     );
     const request = workRequest({ kind: "item", indexedKey: "ABCD2345" });
     const first = run.runtime.runPromise(run.service.showWork(request));
-    await vi.waitFor(() => expect(readBibliography).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
 
     db.holds([{ itemID: 1, key: "ABCD2345", title: "Corrected title" }]);
     events.emit("invalidated");
@@ -783,6 +783,74 @@ describe("Citation Popover visit coordination", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  it("redraws an open note popover when Citation Text replaces its bibliography", async () => {
+    await using harness = await createCitationIndexHarness(
+      { "draft.md": "[@doe2024]" },
+      { zoteroRows: annotationRows },
+    );
+    const changes = testEvent<CitationTextEvent>();
+    let title = "Original";
+    const popovers: FakePopover[] = [];
+    await using run = citationPopoverFixture(
+      {
+        host: harness.host,
+        db: harness.db,
+        services: {
+          citationIndex: harness.index,
+          citationLookup: harness.lookup,
+        },
+        libraryScope: harness.libraryScope,
+        citationText: {
+          events: changes.stream,
+          read: async () => ({
+            ...noteText("note"),
+            bibliography: {
+              hasEntryMarkers: false,
+              entries: [
+                {
+                  id: "ABCD2345",
+                  marker: undefined,
+                  content: [{ t: "Str", c: title }],
+                },
+              ],
+            },
+          }),
+        },
+        profile: profileReader(),
+      },
+      {
+        openPopover: (parent, targetEl) => {
+          const popover = new FakePopover(parent, targetEl);
+          popovers.push(popover);
+          return popover as FakePopover & CitationHoverPopover;
+        },
+      },
+    );
+    const parent: HoverParent = { hoverPopover: null };
+
+    await run.runtime.runPromise(
+      run.service.show({
+        event: {} as MouseEvent,
+        hoverParent: parent,
+        sourcePath: harness.draft.path,
+        targetEl: target(),
+        works: [{ citekey: "doe2024", indexedKey: "ABCD2345" }],
+        shown: undefined,
+        open: () => {},
+      }),
+    );
+    const expectTitle = (value: string) =>
+      vi.waitFor(() =>
+        expect(contentProps(popovers[0]!.draws.at(-1)).blocks).toMatchObject([
+          { kind: "entry", content: [{ t: "Str", c: value }] },
+        ]),
+      );
+    await expectTitle("Original");
+    title = "Revised";
+    changes.emit({ type: "changed", path: harness.draft.path });
+    await expectTitle("Revised");
+  });
+
   it("closes a document visit when its source is deleted", async () => {
     await using harness = await createCitationIndexHarness(
       { "draft.md": "[@doe2024]" },
@@ -800,10 +868,6 @@ describe("Citation Popover visit coordination", () => {
         libraryScope: harness.libraryScope,
         citationText: { read: () => Promise.resolve(null) },
         profile: profileReader(),
-        bibliographyRender: {
-          vaultPresentation: { styleId: null, locale: null },
-          render: () => Promise.resolve({ kind: "unavailable" }),
-        },
       },
       {
         openPopover: (parent, targetEl) => {

@@ -1,7 +1,7 @@
 import { stubParseXml } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { missingStyleChanges, renderInvalidated } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
+import { missingStyleChanges } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -401,8 +401,7 @@ export async function openCitationVault({
         notify();
       });
     };
-    subscriptions.defer(subscribe(viewRuntime, citationPopoverNoteChanges(viewRuntime.runSync(MetadataCache), DRAFT), refresh));
-    subscriptions.defer(subscribe(viewRuntime, renderInvalidated(cache.runtime.runSync(BibliographyRender)), refresh));
+    subscriptions.defer(subscribe(viewRuntime, citationPopoverNoteChanges(viewRuntime.runSync(CitationText), DRAFT), refresh));
     subscriptions.defer(() => stopRead?.());
     refresh();
     return {

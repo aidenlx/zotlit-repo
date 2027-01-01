@@ -96,7 +96,7 @@ describe("Profile Preview rendering", () => {
       expect(result.sourcePath).toBe("");
       expect(acquire).not.toHaveBeenCalled();
       expect(lookup).not.toHaveBeenCalled();
-      expect(fixture.renderCitations).not.toHaveBeenCalled();
+      expect(fixture.readNote).not.toHaveBeenCalled();
     },
   );
 
@@ -394,10 +394,14 @@ frontmatter: []
     expect(author.citations[0]?.text.content).toEqual([
       { t: "Str", c: "(Rougier 2014)" },
     ]);
-    expect(fixture.renderCitations).toHaveBeenLastCalledWith(
-      [[expect.objectContaining({ citationId: "MAIN2345" })]],
-      [expect.objectContaining({ id: "MAIN2345", title: "Better figures" })],
-      { styleId: "author-date", locale: null },
+    expect(fixture.readNote).toHaveBeenLastCalledWith(
+      {
+        citations: [[expect.objectContaining({ citationId: "MAIN2345" })]],
+        items: [
+          expect.objectContaining({ id: "MAIN2345", title: "Better figures" }),
+        ],
+      },
+      { presentation: { styleId: "author-date", locale: null } },
     );
     expect(fixture.vault.contents.get("notes/paper.md")).toBe(SAVED_NOTE);
   });
@@ -453,10 +457,12 @@ frontmatter: []
     });
     expect(result.diagnostics).toEqual([]);
     expect(parse(result.frontmatterBlock!)).not.toHaveProperty("zotlit-csl");
-    expect(fixture.renderCitations).toHaveBeenCalledWith(
-      [[expect.objectContaining({ citationId: "MAIN2345" })]],
-      expect.any(Array),
-      { styleId: "author-date", locale: null },
+    expect(fixture.readNote).toHaveBeenCalledWith(
+      {
+        citations: [[expect.objectContaining({ citationId: "MAIN2345" })]],
+        items: [expect.objectContaining({ id: "MAIN2345" })],
+      },
+      { presentation: { styleId: "author-date", locale: null } },
     );
   });
 
@@ -477,10 +483,12 @@ frontmatter: []
       mode: "update",
     });
     expect(result.diagnostics).toEqual([]);
-    expect(fixture.renderCitations).toHaveBeenCalledWith(
-      [[expect.objectContaining({ citationId: "MAIN2345" })]],
-      expect.any(Array),
-      { styleId: "numeric", locale: "de-DE" },
+    expect(fixture.readNote).toHaveBeenCalledWith(
+      {
+        citations: [[expect.objectContaining({ citationId: "MAIN2345" })]],
+        items: [expect.objectContaining({ id: "MAIN2345" })],
+      },
+      { presentation: { styleId: "numeric", locale: "de-DE" } },
     );
     await using invalid = await createRenderFixture({
       existing: SAVED_NOTE.replace(
@@ -499,7 +507,7 @@ frontmatter: []
         message: "This note's document language is invalid",
       }),
     );
-    expect(invalid.renderCitations).not.toHaveBeenCalled();
+    expect(invalid.readNote).not.toHaveBeenCalled();
   });
 
   it.each(["", "#cite:locator=3"])(
@@ -568,7 +576,7 @@ Body render <%= (globalThis.${BODY_RENDERS} = (globalThis.${BODY_RENDERS} ?? 0) 
       source,
       snapshot: fixture.snapshot,
     });
-    expect(fixture.renderCitations).not.toHaveBeenCalled();
+    expect(fixture.readNote).not.toHaveBeenCalled();
   });
 });
 

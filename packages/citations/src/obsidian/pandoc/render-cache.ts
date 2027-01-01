@@ -8,23 +8,12 @@ import { Context, Stream } from "effect";
 
 import type { CslItemData } from "@zotlit/db";
 import type { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
-import type {
-  Held,
-  HeldReadFailed,
-} from "@zotlit/plugin-services/core/query-client/service.ts";
+import type { HeldReadFailed } from "@zotlit/plugin-services/core/query-client/service.ts";
 
 import type { EffectivePresentation } from "./document-presentation.ts";
 
 export type RenderReadError = HeldReadFailed | AbortError;
 
-export type BibliographyRenderEvent =
-  | { readonly _tag: "changed"; readonly key: string }
-  | {
-      readonly _tag: "settled";
-      readonly key: string;
-      readonly held: Held<unknown> | null;
-    }
-  | { readonly _tag: "invalidated" };
 export interface BibliographyRenderState {
   readonly vaultPresentation: EffectivePresentation;
   readonly missingStyle: string | null;
@@ -34,48 +23,27 @@ export interface RenderPresentation {
   locale?: string | null;
 }
 
-export interface BibliographyRenderResult {
-  entries: readonly BibliographyEntry[];
-  hasEntryMarkers: boolean;
+export interface NoteRenderRequest {
+  readonly items: readonly CslItemData[];
+  readonly citations?: readonly CitationGroup[];
 }
-
-export type RenderUnavailableReason = "style-missing" | "failed";
-
-export type HeldRenderOutcome<T> =
-  | { kind: "unavailable"; reason: RenderUnavailableReason }
-  | { kind: "held"; key: string; record: Held<T> };
-
-export type BibliographyRenderOutcome =
-  HeldRenderOutcome<BibliographyRenderResult>;
-
-export type CitationRenderOutcome = HeldRenderOutcome<
-  readonly RenderedCitation[]
->;
+export interface NoteRender {
+  readonly citations: readonly RenderedCitation[];
+  readonly entries: readonly BibliographyEntry[];
+  readonly hasEntryMarkers: boolean;
+}
 
 export class BibliographyRender extends Context.Service<
   BibliographyRender,
   {
     readonly state: Effect.Effect<BibliographyRenderState>;
     readonly changes: Stream.Stream<BibliographyRenderState>;
-    readonly events: Stream.Stream<BibliographyRenderEvent>;
-    render(
-      items: readonly CslItemData[],
-      presentation?: RenderPresentation,
-    ): Effect.Effect<BibliographyRenderOutcome, never>;
-    renderCitations(
-      citations: readonly CitationGroup[],
-      items: readonly CslItemData[],
-      presentation?: RenderPresentation,
-    ): Effect.Effect<CitationRenderOutcome, never>;
-    readBibliography(
-      items: readonly CslItemData[],
+    readonly invalidated: Stream.Stream<void>;
+    styleAvailable(presentation: RenderPresentation): Effect.Effect<boolean>;
+    read(
+      request: NoteRenderRequest,
       options?: ReadOptions,
-    ): Effect.Effect<BibliographyRenderResult | null, RenderReadError>;
-    readCitations(
-      citations: readonly CitationGroup[],
-      items: readonly CslItemData[],
-      options?: ReadOptions,
-    ): Effect.Effect<readonly RenderedCitation[] | null, RenderReadError>;
+    ): Effect.Effect<NoteRender | null, RenderReadError>;
   }
 >()("zotlit/pandoc/BibliographyRender") {}
 
@@ -87,15 +55,6 @@ declare module "@zotlit/obsidian-kit/view-atoms.ts" {
 
 export interface ReadOptions {
   presentation?: RenderPresentation;
-}
-
-export function renderInvalidated(
-  render: Pick<BibliographyRender["Service"], "events">,
-): Stream.Stream<void> {
-  return render.events.pipe(
-    Stream.filter((event) => event._tag === "invalidated"),
-    Stream.map(() => undefined),
-  );
 }
 
 export function missingStyleChanges(

@@ -41,9 +41,13 @@ export interface CitationEngineApi<E> {
   readonly bibliography: (
     request: FormatRequest,
   ) => Effect.Effect<readonly BibliographyEntry[], E | CitationEngineError>;
-  readonly citations: (
-    request: CitationsRequest,
-  ) => Effect.Effect<readonly RenderedCitation[], E | CitationEngineError>;
+  readonly citations: (request: CitationsRequest) => Effect.Effect<
+    {
+      readonly citations: readonly RenderedCitation[];
+      readonly entries: readonly BibliographyEntry[];
+    },
+    E | CitationEngineError
+  >;
 }
 
 export interface CitationEngineOptions<E> extends Pick<
@@ -140,7 +144,7 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
           kind: "refused",
           message: `Pandoc formatted ${rendered.length} of ${citations.length} citations`,
         });
-      return rendered;
+      return { citations: rendered, entries: bibliographyEntries(blocks) };
     }),
   };
 });

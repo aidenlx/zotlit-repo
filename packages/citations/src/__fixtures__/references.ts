@@ -11,6 +11,7 @@ import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
+import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   ZoteroReadsEvent,
@@ -30,11 +31,6 @@ import type {
 import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
-import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
-import type {
-  BibliographyRenderOutcome,
-  BibliographyRenderEvent,
-} from "#obsidian/pandoc/render-cache.ts";
 import { profileReader } from "./profiles.ts";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
 
@@ -47,7 +43,7 @@ export interface ReferencesHostOptions {
   zoteroEvents?: Stream.Stream<ZoteroReadsEvent>;
   zoteroState?: ZoteroReadsState;
   getDocumentCitationSet?: CitationIndex["Service"]["getDocumentCitationSet"];
-  render?: BibliographyRender["Service"]["render"];
+  read?: CitationText["Service"]["read"];
   openIndexedKey?: CitekeyEditor["Service"]["openIndexedKey"];
 }
 
@@ -63,7 +59,6 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
     stopped: false,
   };
   const zotero = testEvent<ZoteroReadsEvent>();
-  const bibliography = testEvent<BibliographyRenderEvent>();
   const text =
     testEvent<
       import("#obsidian/citation-text/service.ts").CitationTextEvent
@@ -71,11 +66,11 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
   const index = testEvent<CitationIndexEvent>();
   const scans: (PromiseWithResolvers<DocumentCitationSet> & { file: TFile })[] =
     [];
-  const renders: PromiseWithResolvers<BibliographyRenderOutcome>[] = [];
+  const renders: PromiseWithResolvers<Held<DocumentCitations> | null>[] = [];
   const cancelled: string[] = [];
   const cancelledRenders: number[] = [];
   const changed = changeSignal();
-  let heldCitations: DocumentCitations | null = null;
+  let heldCitations: Held<DocumentCitations> | null = null;
   const scan = (file: TFile) =>
     Effect.tryPromise({
       try: (signal) => {
@@ -120,35 +115,21 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
       }),
       Layer.mock(CitationText, {
         events: text.stream,
-        peek: () =>
-          Effect.sync(() =>
-            heldCitations === null
-              ? null
-              : {
-                  value: heldCitations,
-                  status: "fresh",
-                  settled: Promise.resolve(heldCitations),
-                },
-          ),
-      }),
-      Layer.mock(BibliographyRender, {
-        state: Effect.succeed({
-          vaultPresentation: { styleId: null, locale: null },
-          missingStyle: null,
-        }),
-        events: bibliography.stream,
-        render:
-          options.render ??
+        peek: () => Effect.sync(() => heldCitations),
+        read:
+          options.read ??
           (() =>
-            Effect.promise((signal) => {
-              const render = Promise.withResolvers<BibliographyRenderOutcome>();
+            Effect.promise(async (signal) => {
+              const render =
+                Promise.withResolvers<Held<DocumentCitations> | null>();
               const number = renders.push(render);
               changed.notify();
               signal.addEventListener("abort", () => {
                 cancelledRenders.push(number);
                 changed.notify();
               });
-              return render.promise;
+              heldCitations = await render.promise;
+              return heldCitations?.value ?? null;
             })),
       }),
       Layer.mock(CitekeyEditor, {
@@ -187,7 +168,6 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
     changed,
     index,
     text,
-    bibliography,
     follow: (path: string | null) => {
       const file = path ? (vault.getFileByPath(path) ?? vault.add(path)) : null;
       if (file)
@@ -202,12 +182,8 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
       lookup = { ...lookup, status, revision };
       lookupEvents.emit(lookup);
     },
-    setCitationText: (path: string, value: DocumentCitations | null) => {
-      heldCitations = value;
-      text.emit({ type: "changed", path });
-    },
     changeZotero: () => zotero.emit({ _tag: "changed" }),
-    invalidate: () => bibliography.emit({ _tag: "invalidated" }),
+    invalidate: () => text.emit({ type: "invalidated" }),
     openSession: () => {
       const model = makeReferencesModel();
       const release = holdReferencesModel(registry, model);

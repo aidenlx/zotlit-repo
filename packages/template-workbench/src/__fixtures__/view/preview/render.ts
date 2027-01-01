@@ -44,12 +44,9 @@ interface PreviewHostDeps extends TemplateDataDeps {
   profile: Pick<Profile["Service"], "resolveProfile" | "getBuiltInSource" | "profiles">;
   citationParse: Pick<ParseClient, "parse">;
   citationLookup: { read(request: CitationLookupRequest): Promise<CitationLookupAnswer> };
-  bibliographyRender: Pick<PromiseMethods<BibliographyRender["Service"]>, "renderCitations" | "readCitations" | "readBibliography"> & {
+  bibliographyRender: Pick<PromiseMethods<BibliographyRender["Service"]>, "read"> & {
     readonly vaultPresentation: EffectivePresentation;
-    readonly changed: Stream.Stream<never>;
-    readonly settled: Stream.Stream<never>;
     readonly invalidated: Stream.Stream<void>;
-    readonly "style-missing": Stream.Stream<never>;
   };
 }
 import { Option, Queue, Stream } from "effect";
@@ -208,14 +205,10 @@ export async function createRenderFixture(options: { existing?: string; lateInde
       }),
     );
   const templates = await buildTemplate({ app, settings });
-    const renderCitations = vi.fn<PreviewHostDeps["bibliographyRender"]["renderCitations"]>(async (sources, _items, presentation) => {
+  const readNote = vi.fn<PreviewHostDeps["bibliographyRender"]["read"]>(async ({ citations: sources = [] }, { presentation } = {}) => {
     const content = presentation?.styleId === "numeric" ? "[1]" : "(Rougier 2014)";
-    const value: RenderedCitation[] = sources.map(() => ({ content: [{ t: "Str", c: content }], citations: [{ id: "MAIN2345", mode: "normal" }] }));
-    return { kind: "held", key: "fixture", record: { value, status: "fresh", settled: Promise.resolve(value) } };
-  });
-  const readCitations = vi.fn<PreviewHostDeps["bibliographyRender"]["readCitations"]>(async (sources, items, options) => {
-    const outcome = await renderCitations(sources, items, options?.presentation);
-    return outcome.kind === "held" ? outcome.record.value : null;
+    const citations: RenderedCitation[] = sources.map(() => ({ content: [{ t: "Str", c: content }], citations: [{ id: "MAIN2345", mode: "normal" }] }));
+    return { citations, entries: [], hasEntryMarkers: false };
   });
   const zoteroReads = inProcessReadsService(sharedClientOpener(client));
   await Effect.runPromise(zoteroReads.reads.Libraries({}));
@@ -247,7 +240,7 @@ export async function createRenderFixture(options: { existing?: string; lateInde
         Object.fromEntries(indexedKeys.map((key) => [key, key === "MAIN2345" ? "figures2014" : null])),
       ),
     },
-    bibliographyRender: { changed: Stream.empty, settled: Stream.empty, invalidated: Stream.empty, "style-missing": Stream.empty, renderCitations, readCitations, readBibliography: async (..._args: Parameters<PreviewHostDeps["bibliographyRender"]["readBibliography"]>) => null, vaultPresentation: { styleId: null, locale: null } },
+    bibliographyRender: { invalidated: Stream.empty, read: readNote, vaultPresentation: { styleId: null, locale: null } },
   } satisfies PreviewHostDeps;
   const cancelled: number[] = [];
   const cancels = Effect.runSync(Queue.unbounded<void>());
@@ -277,10 +270,8 @@ export async function createRenderFixture(options: { existing?: string; lateInde
     Layer.mock(CitationLookup, { read: (request) => Effect.promise(() => deps.citationLookup.read(request)) }),
     Layer.mock(BibliographyRender, {
       state: Effect.sync(() => ({ missingStyle: null, vaultPresentation: deps.bibliographyRender.vaultPresentation })),
-      events: Stream.unwrap(Effect.sync(() => Stream.map(deps.bibliographyRender.invalidated, () => ({ _tag: "invalidated" as const })))),
-      renderCitations: (...args) => Effect.promise(() => deps.bibliographyRender.renderCitations(...args)),
-      readCitations: (...args) => Effect.tryPromise({ try: () => deps.bibliographyRender.readCitations(...args), catch: heldReadFailed }),
-      readBibliography: (...args) => Effect.tryPromise({ try: () => deps.bibliographyRender.readBibliography(...args), catch: heldReadFailed }),
+      invalidated: deps.bibliographyRender.invalidated,
+      read: (...args) => Effect.tryPromise({ try: () => deps.bibliographyRender.read(...args), catch: heldReadFailed }),
     }),
   ), handles);
   const registry = makeViewRegistry(await runtime.context(), { idleTTL: 0 });
@@ -288,7 +279,7 @@ export async function createRenderFixture(options: { existing?: string; lateInde
   const previewDeps = Object.assign(deps, { registry });
   const writes = { create: vi.spyOn(vault, "create"), process: vi.spyOn(vault, "process"), modify: vi.spyOn(vault, "modifyFile") };
   const snapshot = exportItemSnapshot(client, { key: "MAIN2345", library: { type: "personal" } }, { provenance: { kind: "connected", installationId: "fixture", vault: "preview" }, revision: snapshotRevision });
-  return { cancelled, cancel: Queue.take(cancels), deps: previewDeps, settings, templates, client, snapshot, host, vault, zoteroReads, renderCitations, writes, async [Symbol.asyncDispose]() { await handles.disposeAsync(); await templates[Symbol.asyncDispose](); await settings[Symbol.asyncDispose](); await zoteroReads[Symbol.asyncDispose](); sqlite.close(); } };
+  return { cancelled, cancel: Queue.take(cancels), deps: previewDeps, settings, templates, client, snapshot, host, vault, zoteroReads, readNote, writes, async [Symbol.asyncDispose]() { await handles.disposeAsync(); await templates[Symbol.asyncDispose](); await settings[Symbol.asyncDispose](); await zoteroReads[Symbol.asyncDispose](); sqlite.close(); } };
 }
 
 const heldReadFailed = (cause: unknown) => HeldReadFailed.make({ message: String(cause), cause });

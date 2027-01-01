@@ -171,7 +171,7 @@ layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
       "gives each citation with the works that it cites",
       Effect.fnUntraced(function* () {
         const engine = yield* Engine;
-        const rendered = yield* engine.citations({
+        const { citations: rendered } = yield* engine.citations({
           citations: ["[see @zeta20, p. 3; -@adams18]", "@adams18"].map(
             (source) => scanNote(source).citations[0]?.pandoc ?? [],
           ),
@@ -206,8 +206,8 @@ layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
               style: selected,
             })
             .pipe(
-              Effect.map((rendered) =>
-                rendered.map(({ content }) => plainText(content)),
+              Effect.map(({ citations }) =>
+                citations.map(({ content }) => plainText(content)),
               ),
             );
         const numbered = yield* texts(NUMERIC);
@@ -221,7 +221,7 @@ layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
       "gives the note of a note style in the content of its citation",
       Effect.fnUntraced(function* () {
         const engine = yield* Engine;
-        const rendered = yield* engine.citations({
+        const { citations: rendered } = yield* engine.citations({
           citations: ["[@zeta20]", "@adams18"].map(
             (source) => scanNote(source).citations[0]?.pandoc ?? [],
           ),
@@ -242,7 +242,9 @@ layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
       "formats in the locale of the request",
       Effect.fnUntraced(function* () {
         const engine = yield* Engine;
-        const [rendered] = yield* engine.citations({
+        const {
+          citations: [rendered],
+        } = yield* engine.citations({
           citations: ["[@zeta20]"].map(
             (source) => scanNote(source).citations[0]?.pandoc ?? [],
           ),

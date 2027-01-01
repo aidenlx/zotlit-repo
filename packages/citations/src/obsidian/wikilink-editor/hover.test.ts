@@ -136,6 +136,7 @@ function harness(
 
   function citations(start = 0): DocumentCitations {
     return {
+      bibliography: null,
       entrySerials: false,
       formatted: new Map([
         heldText("[@example, 7]", [LITERATURE_NOTE.indexedKey], {

@@ -3,12 +3,12 @@ import type {
   CitationKeyResolution,
   DocumentCitationSet,
 } from "#obsidian/citation-index/service.ts";
-import type { BibliographyRenderOutcome } from "#obsidian/pandoc/render-cache.ts";
-import type { BibliographyRenderResult } from "#obsidian/pandoc/render-cache.ts";
+import type { DocumentCitations } from "#obsidian/citation-text/service.ts";
 import type { Inline, Inlines } from "#worker/citation-engine/ast.ts";
 import type { TFile } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import {
   inProcessReadsService,
@@ -24,11 +24,6 @@ import { makeReferencesHost } from "#__fixtures__/references.ts";
 import { citationOutcome } from "#obsidian/citation-index/outcome.ts";
 import { readReferenceSources } from "#obsidian/citation-index/sources.ts";
 
-type RenderedBibliography = Extract<
-  BibliographyRenderOutcome,
-  { kind: "held" }
->;
-
 const SEED = `
   insert into libraries (libraryID, type, version, clientVersion)
     values (1, 'user', 1, 1);
@@ -40,8 +35,6 @@ const SEED = `
   insert into itemDataValues (valueID, value) values (1, 'Field notes');
   insert into itemData (itemID, fieldID, valueID) values (1, 1, 1);
 `;
-
-const BOOK_CSL_ID = "http://zotero.org/users/1/items/BKRV2345";
 
 const citationSet: DocumentCitationSet = {
   sources: new Map(),
@@ -86,32 +79,31 @@ function words(text: string): Inlines {
     );
 }
 
-function renderedOutcome(): RenderedBibliography {
-  const value: BibliographyRenderResult = {
-    entries: [
-      {
-        id: BOOK_CSL_ID,
-        marker: words("[1]"),
-        content: words("Rivers, A. (2020). Field notes. Harbour Press."),
-      },
-    ],
-    hasEntryMarkers: true,
-  };
-  return {
-    kind: "held",
-    key: "test-render",
-    record: {
-      value,
-      status: "fresh",
-      settled: Promise.resolve(value),
+function renderedOutcome(): Held<DocumentCitations> {
+  const value: DocumentCitations = {
+    lookup: citationSet.lookup,
+    entrySerials: false,
+    formatted: new Map(),
+    summaries: new Map(),
+    literalWorks: new Map(),
+    bibliography: {
+      entries: [
+        {
+          id: "BKRV2345",
+          marker: words("[1]"),
+          content: words("Rivers, A. (2020). Field notes. Harbour Press."),
+        },
+      ],
+      hasEntryMarkers: true,
     },
   };
+  return { value, status: "fresh", settled: Promise.resolve(value) };
 }
 
 let model: ReferencesModel;
 let releaseModel: (() => void) | undefined;
-let renders: PromiseWithResolvers<BibliographyRenderOutcome>[] = [];
-let answered = new Set<PromiseWithResolvers<BibliographyRenderOutcome>>();
+let renders: PromiseWithResolvers<Held<DocumentCitations> | null>[] = [];
+let answered = new Set<PromiseWithResolvers<Held<DocumentCitations> | null>>();
 let scans: PromiseWithResolvers<DocumentCitationSet>[] = [];
 let activeFile: TFile;
 let otherFile: TFile;
@@ -130,7 +122,7 @@ function copyState() {
 }
 
 async function pendingRender(): Promise<
-  PromiseWithResolvers<BibliographyRenderOutcome>
+  PromiseWithResolvers<Held<DocumentCitations> | null>
 > {
   return await vi.waitFor(() => {
     const render = renders.at(-1);
@@ -141,7 +133,7 @@ async function pendingRender(): Promise<
 }
 
 async function finishRender(
-  outcome: RenderedBibliography = renderedOutcome(),
+  outcome: Held<DocumentCitations> = renderedOutcome(),
 ): Promise<void> {
   const render = await pendingRender();
   answered.add(render);

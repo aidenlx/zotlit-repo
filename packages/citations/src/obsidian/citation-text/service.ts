@@ -5,7 +5,6 @@ import type {
   CitationOccurrence,
   DocumentCitationSet,
 } from "#obsidian/citation-index/service.ts";
-import type { RenderPresentation } from "#obsidian/pandoc/render-cache.ts";
 import type { CitationShifts } from "#worker/citation-index/citation-anchors.ts";
 import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 import { QueryObserver } from "@tanstack/query-core";
@@ -54,7 +53,6 @@ import { compareCitationOrder } from "#obsidian/citation-index/scan.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import {
-  documentCitationPresentation,
   noteProfileFailure,
   documentPresentation,
 } from "#obsidian/pandoc/document-presentation.ts";
@@ -388,28 +386,28 @@ export const layerCitationText = (open?: OpenDocuments) =>
           cache?.frontmatter?.[FIELD_ZOTERO_NOTE_KEY] !== undefined
             ? yield* profiles.profileOf(file)
             : null;
-        const presented = documentCitationPresentation(
-          documentPresentation({ getFileCache: () => cache }, file, {
+        const presented = documentPresentation(
+          { getFileCache: () => cache },
+          file,
+          {
             outcome,
             profileOf: () => resolved!,
-          }),
-          (yield* renders.state).vaultPresentation,
-          { citations: set.citations, works },
+          },
         );
         const failure = noteProfileFailure(presented);
-        const presentation =
-          presented.kind === "read" ? presented.presentation : null;
-        const rendered =
-          presentation === null
-            ? null
-            : yield* renders.readCitations(sources, items, { presentation });
+        const result =
+          presented.kind === "read"
+            ? yield* renders.read(
+                { citations: sources, items },
+                { presentation: presented.presentation },
+              )
+            : null;
+        const rendered = result?.citations;
         const entrySerials =
           rendered?.some(({ content }) => holds(content, "Note")) ?? false;
         const serials =
-          presented.kind === "read" && entrySerials
-            ? yield* readSerials(presented.items, works, {
-                presentation: presented.presentation,
-              })
+          entrySerials && result
+            ? new Map(result.entries.map(({ id }, index) => [id, index + 1]))
             : null;
 
         const formatted = new Map<string, FormattedOccurrence[]>();
@@ -468,6 +466,10 @@ export const layerCitationText = (open?: OpenDocuments) =>
           ...(failure === undefined || failure.kind === "profiles-loading"
             ? {}
             : { presentationFailure: failure }),
+          bibliography: result && {
+            entries: result.entries,
+            hasEntryMarkers: result.hasEntryMarkers,
+          },
           formatted,
           reading,
           placement: readingSource(body, scanned, escapes),
@@ -481,29 +483,6 @@ export const layerCitationText = (open?: OpenDocuments) =>
           literalWorks: literal,
           lookup: set.lookup,
         };
-      });
-
-      const readSerials = Effect.fn("CitationText.readSerials")(function* (
-        items: readonly CslItemData[],
-        works: ReadonlyMap<string, CitedItem>,
-        { presentation }: { presentation: RenderPresentation },
-      ) {
-        const serials = new Map<string, number>();
-        const rendered = yield* renders.readBibliography(items, {
-          presentation,
-        });
-        if (rendered === null) {
-          yield* log("debug", "Cannot number the cited entries");
-          return serials;
-        }
-        const places = new Map(
-          rendered.entries.map(({ id }, index) => [id, index + 1]),
-        );
-        for (const [indexedKey, { csl }] of works) {
-          const serial = places.get(csl.id);
-          if (serial !== undefined) serials.set(indexedKey, serial);
-        }
-        return serials;
       });
 
       const wikilinkCitations = Effect.fn("CitationText.wikilinkCitations")(
@@ -632,9 +611,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
           revision = next.revision;
           return invalidate();
         });
-        yield* forkEach(renders.events, (event) => {
-          if (event._tag === "invalidated") return invalidate();
-        });
+        yield* forkEach(renders.invalidated, () => invalidate());
         yield* pinOpenDocuments();
       }).pipe(
         Scope.provide(scope),
@@ -782,6 +759,7 @@ function documentCitationsEqual(
   return (
     prev.lookup.revision === next.lookup.revision &&
     prev.entrySerials === next.entrySerials &&
+    JSON.stringify(prev.bibliography) === JSON.stringify(next.bibliography) &&
     profilePresentationFailuresEqual(
       prev.presentationFailure,
       next.presentationFailure,

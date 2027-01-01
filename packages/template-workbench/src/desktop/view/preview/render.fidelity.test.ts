@@ -132,10 +132,12 @@ describe("Note Preview fidelity against the real create and update paths", () =>
       "zotlit-csl": "author-date",
     });
     expect(draft.filename).toBe("Better figures");
-    expect(fixture.renderCitations).toHaveBeenCalledWith(
-      [[expect.objectContaining({ citationId: "MAIN2345" })]],
-      expect.any(Array),
-      { styleId: "author-date", locale: null },
+    expect(fixture.readNote).toHaveBeenCalledWith(
+      {
+        citations: [[expect.objectContaining({ citationId: "MAIN2345" })]],
+        items: [expect.objectContaining({ id: "MAIN2345" })],
+      },
+      { presentation: { styleId: "author-date", locale: null } },
     );
   });
 

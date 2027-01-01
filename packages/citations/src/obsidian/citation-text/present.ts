@@ -5,6 +5,7 @@ import type {
   ProfilesLoadFailure,
 } from "#obsidian/pandoc/document-presentation.ts";
 import type { InlineContentProps } from "#obsidian/pandoc/inline-content.tsx";
+import type { NoteRender } from "#obsidian/pandoc/render-cache.ts";
 
 import type { SectionRange } from "@zotlit/obsidian-kit/reading-view.ts";
 import type { CitationSource } from "@zotlit/plugin-kernel/citation-source.ts";
@@ -74,6 +75,7 @@ export interface DocumentCitations {
   lookup: CitationLookupAnswer;
   presentationFailure?: ProfilePresentationFailure | ProfilesLoadFailure;
   formatted: ReadonlyMap<string, readonly FormattedOccurrence[]>;
+  bibliography: Pick<NoteRender, "entries" | "hasEntryMarkers"> | null;
   entrySerials: boolean;
   summaries: ReadonlyMap<string, string>;
   literalWorks: ReadonlyMap<string, string>;

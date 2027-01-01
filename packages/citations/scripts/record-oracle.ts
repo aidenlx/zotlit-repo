@@ -40,7 +40,7 @@ function officialBlocks(oracleCase: OracleCase): OracleCase["blocks"] {
         : {
             from: MARKDOWN_READER,
             bibliography: ["bibliography.json"],
-            metadata: { "suppress-bibliography": true, ...lang },
+            metadata: lang,
           }),
     },
     stdin: markdown ?? items,

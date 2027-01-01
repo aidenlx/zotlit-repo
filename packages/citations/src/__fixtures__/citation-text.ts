@@ -106,7 +106,7 @@ export interface CitationTextFixtureDeps {
   profile: ProfileStyleReader;
   bibliographyRender: Pick<
     BibliographyRender["Service"],
-    "readCitations" | "readBibliography" | "state" | "events"
+    "read" | "invalidated"
   >;
   queryClient: Pick<
     QueryClients["Service"],
