@@ -38,6 +38,7 @@ import {
   showIcons,
 } from "#/core/annotations/annotations.ts";
 import { bindFocusRing } from "#/core/annotations/focus-ring.ts";
+import { clipLinksUnderMarks } from "#/core/annotations/links-under-marks.ts";
 import { DocumentLifetime } from "#/core/document/lifetime.ts";
 import { renderPage } from "#/core/engine/render.ts";
 import { Contributions } from "#/core/extensions/contributions.ts";
@@ -92,6 +93,8 @@ import { Progress } from "#/core/viewer/progress.ts";
 import { createViewer, hasStarted } from "#/core/viewer/viewer.ts";
 
 const CLICK_SLOP = 5;
+const DOUBLE_CLICK = { ms: 500, px: CLICK_SLOP };
+const DOUBLE_TAP = { ms: 300, px: 30 };
 
 interface NativeSelection {
   readonly text: string;
@@ -140,6 +143,17 @@ export interface ExtensibleReader<H> {
   readonly extensions: LiveExtensions<H>;
 }
 
+function isPressedAgain(before: PointerEvent, event: PointerEvent): boolean {
+  const { ms, px } = event.pointerType === "mouse" ? DOUBLE_CLICK : DOUBLE_TAP;
+  return (
+    event.timeStamp - before.timeStamp < ms &&
+    Math.hypot(
+      event.clientX - before.clientX,
+      event.clientY - before.clientY,
+    ) <= px
+  );
+}
+
 class Reader<H> {
   readonly handle: PdfReader;
   readonly live: LiveExtensions<H>;
@@ -177,6 +191,7 @@ class Reader<H> {
     readonly opener: HTMLElement | null;
   } | null = null;
   #press: AbortController | null = null;
+  #pressOnMark: PointerEvent | null = null;
   #resize: ResizeObserver | null = null;
   #pane = "";
   #window: Window | null;
@@ -358,7 +373,14 @@ class Reader<H> {
     });
     viewer.on<PageEvent>("annotationlayerrendered", (event) => {
       const view = pages.view(event.pageNumber - 1);
-      if (view) showIcons(view.div, (key, vars) => this.#host.t(key, vars));
+      if (!view) return;
+      void this.#annotations.of(view);
+      showIcons(view.div, (key, vars) => this.#host.t(key, vars));
+      clipLinksUnderMarks(view.div);
+    });
+    viewer.on<PageEvent>("linkannotationsadded", (event) => {
+      const view = pages.view(event.pageNumber - 1);
+      if (view) clipLinksUnderMarks(view.div);
     });
     viewer.on<{ readonly query: string | readonly string[] }>(
       "findfromurlhash",
@@ -459,6 +481,13 @@ class Reader<H> {
       (event) => this.#pointerDown(event),
       { signal },
     );
+    scroller.addEventListener(
+      "mousedown",
+      (event) => {
+        if (event.detail > 1 && this.#pressOnMark) event.preventDefault();
+      },
+      { signal },
+    );
     scroller.addEventListener("keydown", (event) => this.#keyDown(event), {
       signal,
     });
@@ -523,6 +552,8 @@ class Reader<H> {
     if (event.button !== 0 || event.ctrlKey) return;
     const target = event.target as Element | null;
     if (target?.closest("[data-zpr-part='annotation-popup']")) return;
+    if (this.#pressOnMark && isPressedAgain(this.#pressOnMark, event)) return;
+    this.#pressOnMark = this.#isOnTextMark(event) ? event : null;
     this.#shell.send({ type: "close-card" });
     this.#navigation.clearHighlight();
     this.#press?.abort();
@@ -534,9 +565,11 @@ class Reader<H> {
     const up = (released: PointerEvent) => {
       press.abort();
       if (
+        this.#selection?.pressTaken ||
         Math.hypot(released.clientX - clientX, released.clientY - clientY) >
-        CLICK_SLOP
+          CLICK_SLOP
       ) {
+        this.#pressOnMark = null;
         return;
       }
       this.#tap(target, {
@@ -546,10 +579,22 @@ class Reader<H> {
       });
     };
     document.addEventListener("pointerup", up, { capture: true, signal });
-    document.addEventListener("pointercancel", () => press.abort(), {
+    const cancel = () => {
+      press.abort();
+      this.#pressOnMark = null;
+    };
+    document.addEventListener("pointercancel", cancel, {
       capture: true,
       signal,
     });
+  }
+
+  #isOnTextMark({ target, clientX, clientY }: PointerEvent): boolean {
+    const view = this.#pageAt(target as Element | null);
+    return (
+      view !== null &&
+      this.#annotations.isTextMarkAt(view, pagePoint(view, clientX, clientY))
+    );
   }
 
   #pageAt(target: Element | null): PageView | null {

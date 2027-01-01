@@ -25,7 +25,7 @@ import {
   wordAt,
 } from "@zotlit/pdf-structure";
 
-import { pagePoint } from "#/core/annotations/annotations.ts";
+import { isTextMarkup, pagePoint } from "#/core/annotations/annotations.ts";
 import { forkIn, reportFailure } from "#/core/internal/scheduler.ts";
 import { renderBar } from "#/core/selection/bar.tsx";
 import {
@@ -115,7 +115,7 @@ export class ReaderSelection implements Disposable {
   #frame = 0;
   #barHiders = 0;
   #scrollLeft = 0;
-  #gestureSelected = false;
+  #pressTaken = false;
 
   constructor(deps: TextSelectionDeps) {
     this.#deps = deps;
@@ -148,7 +148,7 @@ export class ReaderSelection implements Disposable {
     // iOS can send the click of a long press to what the selection has opened
     // under the finger, such as the popup that makes a highlight.
     on("touchend", (event) => {
-      if (this.#gestureSelected && event.cancelable) event.preventDefault();
+      if (this.#pressTaken && event.cancelable) event.preventDefault();
     });
     this.#followPointers(scroller.ownerDocument, signal);
   }
@@ -183,6 +183,10 @@ export class ReaderSelection implements Disposable {
       case "selected":
         return state.span;
     }
+  }
+
+  get pressTaken(): boolean {
+    return this.#pressTaken;
   }
 
   clear(): boolean {
@@ -297,7 +301,7 @@ export class ReaderSelection implements Disposable {
   #down(event: PointerEvent): void {
     // iOS can end a touch with no event.
     this.endGesture();
-    this.#gestureSelected = false;
+    this.#pressTaken = false;
     if (event.button !== 0 || event.ctrlKey) return;
     const target = event.target as Element;
     const end = this.#overlay.handleAt(target);
@@ -351,7 +355,7 @@ export class ReaderSelection implements Disposable {
     // First: null makes the shell clear the selection, which would end this drag.
     this.#deps.setSelected(reported);
     this.#state = state;
-    this.#gestureSelected = true;
+    this.#pressTaken = true;
     this.draw();
   }
 
@@ -369,8 +373,9 @@ export class ReaderSelection implements Disposable {
       );
       const state = this.#state;
       if (state.kind !== "pressing" || state.press !== press) return;
+      this.#pressTaken = true;
       const touched =
-        annotation || press.defaultPrevented
+        (annotation && !isTextMarkup(annotation)) || press.defaultPrevented
           ? null
           : this.#charNear(view, point, WORD_REACH_PX);
       const word = touched && this.#wordOf(touched);
