@@ -8,7 +8,6 @@ import { openCitationEngine } from "#__fixtures__/citation-engine.ts";
 
 function normalize(text: string) {
   return text
-    .replaceAll(/<\/?[a-z][^>]*>/gi, "")
     .normalize("NFC")
     .replaceAll(/[\u200b-\u200d\u2060\ufeff]/g, "")
     .replaceAll(/\s+/g, " ")

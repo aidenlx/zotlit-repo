@@ -1,4 +1,9 @@
 {
+  "citeproc-4fa9bfb": {
+    "title": "Don’t add suffix when initializing names without romanesque characters",
+    "url": "https://github.com/jgm/citeproc/commit/4fa9bfb055bea6bb017f59e4a5e828a3e2f4a2cf",
+    "edition": "4fa9bfb055be"
+  },
   "cmos-shop-talk-6.119": {
     "title": "Section 6.119 in the Spotlight, CMOS Shop Talk",
     "url": "https://cmosshoptalk.com/2017/02/22/section-6-119-in-the-spotlight",

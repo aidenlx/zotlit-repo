@@ -89,8 +89,8 @@
       "basis": "Share of 1,500 random works of Crossref since 2000: reports"
     },
     "subtitle-capital": {
-      "weight": 26.7,
-      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: a colon in the title"
+      "weight": 6.8,
+      "basis": "Share of the 1,003 journal articles in 1,500 random works of Crossref since 2000: a colon with a small letter after it in the title"
     },
     "thesis": {
       "weight": 2,

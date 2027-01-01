@@ -10563,12 +10563,12 @@
       ],
       "ruling": "rule",
       "authority": {
-        "source": "csl-1.0.2",
-        "at": "Name",
+        "source": "citeproc-4fa9bfb",
+        "at": "Commit message",
         "form": "derived",
-        "quote": "always\" - name delimiter is always used"
+        "quote": "A word with no romanesque character is now kept whole without the suffix"
       },
-      "why": "The style sets delimiter-precedes-last=\"always\". The given name of one character stays whole."
+      "why": "CSL has rules for initials and none for a script without them. The author of citeproc wrote this rule. The comma before & follows delimiter-precedes-last=\"always\"."
     },
     {
       "id": "ieee-latin-author-cjk",
@@ -12655,16 +12655,17 @@
         "index": 0
       },
       "accept": [
-        "Ana Ruiz, “Who Owns the Past?,” History Journal 8, no. 1 (2012): 4."
+        "Ana Ruiz, “Who Owns the Past?,” History Journal 8, no. 1 (2012): 4.",
+        "Ana Ruiz, “Who Owns the Past?” History Journal 8, no. 1 (2012): 4."
       ],
-      "ruling": "rule",
+      "ruling": "choice",
       "authority": {
         "source": "cmos-shop-talk-6.119",
         "at": "Commas with question marks or exclamation points",
         "form": "derived",
         "quote": "In such cases, the comma should be used: “Are You a Doctor?,” the fifth story"
       },
-      "why": "The post rests on the 16th edition. The style puts the comma between the two elements too."
+      "why": "The post rests on the 16th edition, and the style follows the 18th, which was not read. CSL has no rule for a comma after a mark that ends a quotation."
     },
     {
       "id": "chiad-cite-suffix-name",
@@ -13105,7 +13106,9 @@
       },
       "accept": [
         "A. Ruiz, “The limits of ‘smart,’” Urban J., vol. 8, no. 2, pp. 11–20, 1997.",
-        "A. Ruiz, “The limits of ‘smart,’” Urban J., vol. 8, no. 2, pp. 11-20, 1997."
+        "A. Ruiz, “The limits of ‘smart,’” Urban J., vol. 8, no. 2, pp. 11-20, 1997.",
+        "A. Ruiz, “The limits of ‘smart’,” Urban J., vol. 8, no. 2, pp. 11–20, 1997.",
+        "A. Ruiz, “The limits of ‘smart’,” Urban J., vol. 8, no. 2, pp. 11-20, 1997."
       ],
       "ruling": "choice",
       "authority": {
@@ -13114,7 +13117,7 @@
         "form": "derived",
         "quote": "Punctuation always goes inside quotation marks, except for the colon and semicolon. Use single quotation marks around quotes within quotes."
       },
-      "why": "The guide settles the comma. The page dash stays open."
+      "why": "The manual puts the comma inside the quotation marks and does not say which of two closing marks. The style sets no page-range-format, so the dash stays open too."
     },
     {
       "id": "mla-title-hyphen",
