@@ -108,8 +108,13 @@ const plain = (text: string) =>
     .replaceAll(/[\p{M}\s\u00ad\u2010-]/gu, "")
     .toLowerCase();
 
-const isLetter = (text: string | undefined) =>
-  text !== undefined && /[\p{L}\p{N}]/u.test(text);
+const UNSPACED_SCRIPT =
+  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}ー\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
+
+const continuesWord = (text: string | undefined) =>
+  text !== undefined &&
+  /[\p{L}\p{N}]/u.test(text) &&
+  !UNSPACED_SCRIPT.test(text);
 
 export function sentencesWithAll(
   page: PageText,
@@ -126,9 +131,12 @@ export function sentencesWithAll(
   const found = matches.flatMap(([start, length], matchIndex) => {
     const range = inText(page, start, length);
     const word = plain(page.text.slice(range.start, range.end));
-    const isWhole =
-      !isLetter(page.text[range.start - 1]) && !isLetter(page.text[range.end]);
-    return word.length < SHORTEST_PART_OF_A_WORD && !isWhole
+    const partial =
+      word.length < SHORTEST_PART_OF_A_WORD &&
+      !UNSPACED_SCRIPT.test(word) &&
+      (continuesWord(page.text[range.start - 1]) ||
+        continuesWord(page.text[range.end]));
+    return partial
       ? []
       : [{ range, word, matchIndex, span: { pageIndex, start, length } }];
   });
