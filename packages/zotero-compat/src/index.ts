@@ -10,6 +10,10 @@ export { ZOTERO_LOCALES } from "./date-formats.ts";
 export { resolveZoteroLocale } from "./date-locale.ts";
 export { hyphenateIsbnField } from "./isbn.ts";
 export type { EdtfDate } from "./multipart-date.ts";
-export { parseCitationDate, strToMultipart } from "./multipart-date.ts";
+export {
+  parseCitationDate,
+  parseExtraDate,
+  strToMultipart,
+} from "./multipart-date.ts";
 export { cleanNoteText, noteToTitle, wrapNote } from "./note.ts";
 export { accessDateToSql, instantToSql, isoToSql } from "./sql-date.ts";

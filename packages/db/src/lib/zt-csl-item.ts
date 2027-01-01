@@ -1,8 +1,9 @@
 import type { ZoteroUserIdentity } from "#queries/account.ts";
 import type { Creator, Item } from "#queries/items.ts";
 
+import { regex } from "@zotlit/config/regex";
 import type { EdtfDate } from "@zotlit/zotero-compat";
-import { parseCitationDate } from "@zotlit/zotero-compat";
+import { parseCitationDate, parseExtraDate } from "@zotlit/zotero-compat";
 import { FIELD_ALIASES } from "@zotlit/zotero-types";
 import {
   CREATOR_TYPE_TO_CSL_NAME,
@@ -51,12 +52,15 @@ export function itemToCsl(
 ): CslItemData {
   const { itemType } = item.fields;
   const fields = itemFieldValues(item);
+  const text = textVariables(fields, itemType);
+  const dates = dateVariables(fields);
+  if (text.note) text.note = applyExtraDates(text.note, dates);
   return {
     id: itemUri(item.key, item.groupID, user) ?? item.indexedKey,
     type: cslItemType(itemType),
-    ...textVariables(fields, itemType),
+    ...text,
     ...nameVariables(item),
-    ...dateVariables(fields),
+    ...dates,
   };
 }
 
@@ -160,6 +164,35 @@ function dateVariables(
   return variables;
 }
 
+const EXTRA_DATE_VARIABLES = new Set([
+  "issued",
+  "event-date",
+  "original-date",
+  "publication-date",
+  "available-date",
+  "submitted",
+]);
+const EXTRA_FIELD_RE = regex("^([-_a-z]+|[A-Z]+):([^}]+)$");
+
+function applyExtraDates(note: string, dates: Record<string, CslDate>): string {
+  const lines = note.split("\n");
+  for (const [index, line] of lines.entries()) {
+    if (!line.trim()) continue;
+    const match = EXTRA_FIELD_RE.exec(line);
+    if (!match) {
+      if (index === 0) continue;
+      break;
+    }
+    const [, variable, value] = match;
+    if (!EXTRA_DATE_VARIABLES.has(variable)) continue;
+    const parsed = parseExtraDate(value);
+    if (parsed === false) continue;
+    dates[variable] = parsedCslDate(parsed);
+    lines[index] = "";
+  }
+  return lines.join("\n");
+}
+
 const SQL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function parseDateField(raw: string | undefined): ItemDate | null {
@@ -190,19 +223,23 @@ function cslDateParts({ year, month, day }: EdtfDate): CslDateParts {
   return day === undefined ? [year, month + 1] : [year, month + 1, day];
 }
 
+function parsedCslDate(
+  parsed: Exclude<ReturnType<typeof parseCitationDate>, false>,
+): CslDate {
+  if ("literal" in parsed) return parsed;
+  const begin = cslDateParts(parsed.begin);
+  return {
+    "date-parts": parsed.end ? [begin, cslDateParts(parsed.end)] : [begin],
+    ...(parsed.circa && { circa: true }),
+    ...(parsed.season && { season: parsed.season }),
+  };
+}
+
 function toCslDate(raw: string, field: string): CslDate | null {
   const prefix = isMultipartDate(raw) ? raw.slice(0, 10) : undefined;
   const text = prefix ? raw.slice(11) : raw;
   const parsed = field !== "accessDate" && parseCitationDate(text, prefix);
-  if (parsed !== false) {
-    if ("literal" in parsed) return parsed;
-    const begin = cslDateParts(parsed.begin);
-    return {
-      "date-parts": parsed.end ? [begin, cslDateParts(parsed.end)] : [begin],
-      ...(parsed.circa && { circa: true }),
-      ...(parsed.season && { season: parsed.season }),
-    };
-  }
+  if (parsed !== false) return parsedCslDate(parsed);
 
   const date =
     field === "originalDate"
