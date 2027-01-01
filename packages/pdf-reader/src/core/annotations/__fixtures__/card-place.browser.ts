@@ -290,11 +290,13 @@ export async function run(
 
   using pane = await open({ css: NARROW });
   await pane.press("left");
+  const clicked = pane.reader.root.querySelector(".highlightAnnotation")!;
+  await until("the clicked highlight in view", () => clicked.checkVisibility());
   pane.closeButton()?.focus();
   pane.closeButton()?.click();
   const byMouse = {
     closed: pane.card() === null,
-    markHasFocus: document.activeElement === pane.reader.root.querySelector(".highlightAnnotation"),
+    markHasFocus: document.activeElement === clicked,
   };
   pane.reader.focus();
   const section = () =>

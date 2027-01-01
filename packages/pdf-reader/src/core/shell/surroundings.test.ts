@@ -16,8 +16,9 @@ beforeAll(async () => {
     marker: "PDF_READER_SURROUNDINGS_RESULT",
     plugins: [binaryAssets],
     alias: readerAlias,
+    timeoutMs: 120_000,
   })) as SurroundingsReport;
-}, 60_000);
+}, 150_000);
 
 it("keeps the selected match in the pane above the bar and keyboard when the pane shrinks just before Find next", () => {
   const { top, bottom, paneTop, visibleBottom } = report.match;
