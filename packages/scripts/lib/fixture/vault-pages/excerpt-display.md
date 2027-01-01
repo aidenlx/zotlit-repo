@@ -18,7 +18,7 @@ and ink cards are the subjects of these checks.
 | Refresh, then disable ZotLit while a read is pending. Enable ZotLit and reopen the card. | The pending read stops at unload. The new card displays the current saved excerpt. |
 | Turn off ZotLit Reader in **Settings → Community plugins**, clear the excerpt cache, then close and reopen the Annotation View. | Each card displays the picture that Zotero saved for the annotation. |
 | Turn ZotLit Reader on again while the Annotation View is open. | Each card replaces Zotero's picture with the excerpt that ZotLit Reader draws. You do not need to refresh. |
-| Import the Literature Note with the image and ink excerpts, turn ZotLit Reader off, clear the excerpt cache, and reimport the note. Turn ZotLit Reader on and reimport again. | The note links the same excerpt files each time. No second copy of an excerpt appears in the attachment folder. |
+| Turn on **Settings → ZotLit → Imported notes → Render annotations from template**. Open `zotero_notes/NNNNAAAA.md` and run **Overwrite imported note**. Turn ZotLit Reader off, clear the excerpt cache, and overwrite the note again. Turn ZotLit Reader on and overwrite the note a third time. | The note links the same two excerpt files each time. No second copy of an excerpt appears in the attachment folder. |
 
 Saved edits require the disposable Fixture's Paired Zotero and editing permission.
 The deterministic unload checks also run in `display-lifecycle.test.ts`; the
