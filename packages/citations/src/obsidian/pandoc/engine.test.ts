@@ -5,6 +5,7 @@ import type { CslItemData } from "@zotlit/db";
 import type { ExportEngine, PrepareRequest, RenderRequest } from "./engine.ts";
 
 import { openExportEngine } from "#__fixtures__/pandoc/export-engine.ts";
+import { exportedText } from "#__fixtures__/pandoc/exported-text.ts";
 
 const TIMEOUT = 60_000;
 
@@ -122,6 +123,22 @@ describe("the export engine", { timeout: TIMEOUT }, () => {
 
     expect(html).toContain('lang="fr"');
     expect(html).toContain("éditeur");
+  });
+
+  it("keeps section distinct from part when the note selects Finnish", async () => {
+    const html = await renderDocument({
+      markdown:
+        "---\nlang: fi-FI\n---\n\n[[Zeta 2020#cite:label=section&locator=3]]",
+      resolveMap: RESOLVE_MAP,
+      format: "html",
+      bibliography: [ZETA],
+      locale: "de-DE",
+      styleXml: LOCALE_STYLE.replace(
+        '<text variable="citation-number"/>',
+        '<choose><if locator="section"><text value="section"/></if><else><text value="other"/></else></choose>',
+      ),
+    });
+    expect(exportedText(html).citations).toEqual(["section"]);
   });
 
   it("reads a document's own metadata as the document's, marker name and all", async () => {

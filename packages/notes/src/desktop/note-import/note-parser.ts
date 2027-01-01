@@ -23,6 +23,7 @@ import {
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { LOCATOR_LABEL_SHORT } from "@zotlit/templates/pandoc-citation";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
@@ -235,23 +236,8 @@ function resolveCitation(
   };
 }
 
-const PANDOC_LOCATOR_LABELS: Readonly<Record<string, string>> = {
-  book: "bk.",
-  chapter: "chap.",
-  column: "col.",
-  figure: "fig.",
-  folio: "fol.",
-  issue: "no.",
-  line: "l.",
-  note: "n.",
-  opus: "op.",
-  paragraph: "para.",
-  part: "pt.",
-  section: "sec.",
-  "sub-verbo": "s.v.",
-  verse: "v.",
-  volume: "vol.",
-};
+const PANDOC_LOCATOR_LABELS: Readonly<Record<string, string>> =
+  LOCATOR_LABEL_SHORT;
 
 function pandocLocatorLabel(label: string | undefined): string {
   if (label && Object.hasOwn(PANDOC_LOCATOR_LABELS, label)) {

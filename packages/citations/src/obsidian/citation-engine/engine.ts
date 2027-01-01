@@ -22,6 +22,7 @@ import {
   needsDirectCslDates,
 } from "#core/pandoc/citeproc-date.ts";
 import { styleUsesEntrySerials } from "#core/pandoc/csl-style.ts";
+import { citationJson } from "#core/pandoc/locator.ts";
 import {
   bibliographyEntries,
   renderedCitations,
@@ -164,13 +165,16 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
             styleUsesEntrySerials(request.style.xml)
           ? "order"
           : undefined;
+      const texts = textsOf(request);
       const blocks = yield* blocksOf((worker) =>
         worker.RenderCitations({
           ...(bibliography === undefined ? {} : { bibliography }),
-          blocksJson: JSON.stringify(
+          blocksJson: citationJson(
             citations.map((group) => citationBlock(group)),
+            texts.style,
+            texts.locale,
           ),
-          ...textsOf(request),
+          ...texts,
         }),
       );
       const rendered = renderedCitations(blocks);

@@ -1,22 +1,8 @@
+import { LOCATOR_LABEL_SHORT } from "@zotlit/templates/pandoc-citation";
+
 export type CitationMode = "normal" | "author-in-text" | "suppress-author";
 
-export type CitationLocatorLabel =
-  | "book"
-  | "chapter"
-  | "column"
-  | "figure"
-  | "folio"
-  | "issue"
-  | "line"
-  | "note"
-  | "opus"
-  | "page"
-  | "paragraph"
-  | "part"
-  | "section"
-  | "sub-verbo"
-  | "verse"
-  | "volume";
+export type CitationLocatorLabel = keyof typeof LOCATOR_LABEL_SHORT;
 
 export interface CitationFragment {
   mode: CitationMode;
@@ -260,25 +246,6 @@ function basenameWithoutExtension(path: string): string {
   const dot = file.lastIndexOf(".");
   return dot > 0 ? file.slice(0, dot) : file;
 }
-
-const LOCATOR_LABEL_SHORT: Readonly<Record<CitationLocatorLabel, string>> = {
-  book: "bk.",
-  chapter: "chap.",
-  column: "col.",
-  figure: "fig.",
-  folio: "fol.",
-  issue: "no.",
-  line: "l.",
-  note: "n.",
-  opus: "op.",
-  page: "p.",
-  paragraph: "para.",
-  part: "pt.",
-  section: "sec.",
-  "sub-verbo": "s.v.",
-  verse: "v.",
-  volume: "vol.",
-};
 
 const JOINS_RUN = /^[ \t]*;[ \t]*$/u;
 

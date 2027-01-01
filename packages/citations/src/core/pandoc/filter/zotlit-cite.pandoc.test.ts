@@ -677,6 +677,27 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
       );
     });
 
+    it("uses the style language for a chapter link and a generated citation in native Pandoc", async () => {
+      const style = join(cli.workspace, "chapter.csl");
+      await writeFile(
+        style,
+        CSL_PARENT_STYLE.replace(
+          'class="in-text"',
+          'class="in-text" default-locale="de-DE"',
+        ).replace(
+          '<text variable="citation-number" prefix="[" suffix="]"/>',
+          '<label variable="locator" suffix=" "/><text variable="locator"/>',
+        ),
+      );
+      await writeFile(cli.response, JSON.stringify(RESOLVE_MAP));
+      await writeFile(
+        join(cli.notes, "input.md"),
+        "[[Doe 2020#cite:label=chapter&locator=3]] and [@doe2020, {[chap.]{zotlit=chapter} 4}].\n",
+      );
+      const run = await runCli(cli, { csl: style });
+      expectRan(run, flatten(run.stdout), "Kapitel 3 and Kapitel 4.");
+    });
+
     it("cites a note without its own style with the vault style", async () => {
       await writeStyledInput(cli, ["title: Draft"]);
       const input = join(cli.notes, "input.md");

@@ -23,6 +23,7 @@ import {
 import { bibliographyHeadingFilter } from "#core/pandoc/bibliography-heading.ts";
 import { citeprocItemsJson } from "#core/pandoc/citeproc-date.ts";
 import { defaultLocaleOf } from "#core/pandoc/csl-style.ts";
+import { citationJson } from "#core/pandoc/locator.ts";
 
 export type DocumentFormat = "docx" | "html";
 
@@ -123,7 +124,7 @@ export class PandocExportEngine implements ExportEngine {
         "output-file": outputName,
         ...style.options,
       },
-      stdin: documentJson(document),
+      stdin: documentJson(document, styleXml, locale),
       files: {
         ...(locale === undefined
           ? {}
@@ -183,18 +184,22 @@ class PandocPreparedDocument implements PreparedDocument {
     );
   }
 
-  toJson(): string {
-    return JSON.stringify(this.#ast);
+  toJson(styleXml?: string, locale?: string): string {
+    return citationJson(this.#ast, styleXml, locale);
   }
 }
 
-function documentJson(document: PreparedDocument): string {
+function documentJson(
+  document: PreparedDocument,
+  styleXml?: string,
+  locale?: string,
+): string {
   if (!(document instanceof PandocPreparedDocument)) {
     throw ExportEngineError.make({
       message: "The document was prepared by no engine",
     });
   }
-  return document.toJson();
+  return document.toJson(styleXml, locale);
 }
 
 const NOCITE_WILDCARD = "*";

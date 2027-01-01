@@ -47,6 +47,10 @@ export const GENERATED_ARTIFACTS: readonly (readonly GeneratedArtifact[])[] = [
       paths: ["packages/item-query/src/regexp-unicode.json"],
     },
     {
+      task: "@zotlit/pandoc-pack#generate:locator-terms",
+      paths: ["apps/pandoc-pack/src/worker/filter/locator-terms.ts"],
+    },
+    {
       task: "@zotlit/search-tokenizer#generate:chinese-variants",
       paths: ["packages/search-tokenizer/src/chinese-variants.json"],
     },

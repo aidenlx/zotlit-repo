@@ -160,7 +160,9 @@ describe("formatPandocCitation", () => {
         ],
         "prefer-author-in-text",
       ),
-    ).toBe("@doe2024 [{chap. iv}, overview; compare @wang2025]");
+    ).toBe(
+      "@doe2024 [{[chap.]{zotlit=chapter} iv}, overview; compare @wang2025]",
+    );
   });
 
   it.each([
