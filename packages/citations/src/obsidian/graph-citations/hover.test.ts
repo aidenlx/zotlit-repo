@@ -35,8 +35,6 @@ function hoveredGraph(action: HoverAction) {
     containerEl: stubService<HTMLElement>("graph container", {
       win: stubService<Window & typeof globalThis>("graph window", {
         devicePixelRatio: 1,
-        setInterval: globalThis.setInterval,
-        clearInterval: globalThis.clearInterval,
       }),
       createDiv: () =>
         stubService<HTMLDivElement>("anchor", {
