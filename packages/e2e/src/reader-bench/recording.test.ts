@@ -103,7 +103,7 @@ describe("scrollSamples", () => {
     (_, vsync, scrollOverVsync) => {
       const gaps = [
         [vsync, 200, vsync, vsync],
-        [17, 20, 33, 100, 11],
+        [17, 24, 33, 100, 16],
         [vsync, 90, vsync, vsync],
       ].flat();
       const frames = gaps.reduce(
