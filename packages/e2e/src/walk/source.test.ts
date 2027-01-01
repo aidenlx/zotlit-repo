@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { containerCopyDigest } from "./__fixtures__/container-copy.ts";
 import {
   buildFiles,
   commitDigest,
@@ -37,16 +38,9 @@ beforeEach(async () => {
   await chmod(join(repo, "run.sh"), 0o755);
   await symlink("a.md", join(repo, "link.md"));
   git(repo, "add", ".");
-  git(
-    repo,
-    "-c",
-    "user.name=t",
-    "-c",
-    "user.email=t@t",
-    "commit",
-    "-qm",
-    "one",
-  );
+  git(repo, "config", "user.name", "t");
+  git(repo, "config", "user.email", "t@t");
+  git(repo, "commit", "-qm", "one");
 });
 
 afterEach(async () => {
@@ -70,6 +64,30 @@ async function copyOf(files: Record<string, string>) {
   git(copy, "add", "-f", ".");
   return copyDigest(copy);
 }
+
+describe("the Run Container source index", () => {
+  const config = "packages/dev-vault-build/turbo.json";
+
+  beforeEach(async () => {
+    await mkdir(join(repo, "packages/dev-vault-build"), { recursive: true });
+    await writeFile(join(repo, config), '{"extends":["//"]}\n');
+    git(repo, "add", config);
+    git(repo, "commit", "-qm", "config");
+  });
+
+  it("keeps the clean commit digest when the container overrides Turbo caching", async () => {
+    expect(await containerCopyDigest(repo, copy)).toBe(
+      commitDigest(repo, "HEAD"),
+    );
+  });
+
+  it("detects an unstaged edit to the tracked Turbo config even though the container replaces it", async () => {
+    await writeFile(join(repo, config), '{"extends":["//"],"tasks":{}}\n');
+    const digest = await containerCopyDigest(repo, copy);
+    expect(digest).not.toBe(commitDigest(repo, "HEAD"));
+    expect(digest).toBe(worktreeCopyDigest(repo));
+  });
+});
 
 describe("the digest of the copied files", () => {
   it("equals the digest of the commit when the copy has the same files, and skips the Tokenizer Build", async () => {
