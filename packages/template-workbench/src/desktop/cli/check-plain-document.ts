@@ -16,6 +16,7 @@ import {
 } from "@zotlit/notes/obsidian/template/data.ts";
 import type { TemplateFailure } from "@zotlit/notes/obsidian/template/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
+import type { PrintedFileRefusals } from "@zotlit/notes/obsidian/template/zotero-files.ts";
 import { parseProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { decodeJson } from "@zotlit/shared/json";
@@ -34,7 +35,10 @@ import { createInspectHandler, sourceRevision } from "./inspect.ts";
 import { TemplateDataRead } from "./template-data.ts";
 
 import { isCitationExampleId } from "#core/render/index.ts";
-import { checkDiagnostic } from "#obsidian/cli/check-profile.ts";
+import {
+  checkDiagnostic,
+  withRefusedFiles,
+} from "#obsidian/cli/check-profile.ts";
 
 export const RESERVED_PARTIAL_NAME =
   "RESERVED_PARTIAL_NAME" satisfies InspectDiagnosticCode;
@@ -57,6 +61,14 @@ export const attempt = <A>(evaluate: () => A) =>
     try: evaluate,
     catch: (cause) => CheckSourceThrew.make({ cause }),
   });
+
+export function templateDataRevision(
+  files: PrintedFileRefusals | undefined,
+  serialize: () => unknown,
+): string {
+  const read = () => sourceRevision(JSON.stringify(serialize()));
+  return files ? files.withoutPrinting(read) : read();
+}
 
 export type CheckFailure =
   | CheckSourceThrew
@@ -235,15 +247,14 @@ export const checkPlainDocument = Effect.fn(
       };
     const { citation: _citation, ...annotationDescriptors } =
       Object.getOwnPropertyDescriptors(loaded.data);
+    const files = "files" in loaded ? loaded.files : undefined;
     const dataRevision = yield* attempt(() =>
-      sourceRevision(
-        JSON.stringify(
-          serializeTemplateData(
-            root === "annotation"
-              ? Object.defineProperties({}, annotationDescriptors)
-              : loaded.data,
-            root as "note" | "annotation" | "citation",
-          ),
+      templateDataRevision(files, () =>
+        serializeTemplateData(
+          root === "annotation"
+            ? Object.defineProperties({}, annotationDescriptors)
+            : loaded.data,
+          root as "note" | "annotation" | "citation",
         ),
       ),
     );
@@ -259,11 +270,11 @@ export const checkPlainDocument = Effect.fn(
           })
     ).pipe(
       Effect.match({
-        onSuccess: (rendered): ProfileCheck => ({
-          status: "passed",
-          diagnostics: [],
-          output: rendered,
-        }),
+        onSuccess: (rendered): ProfileCheck =>
+          withRefusedFiles(
+            { status: "passed", diagnostics: [], output: rendered },
+            files,
+          ),
         onFailure: (error): ProfileCheck => ({
           status: "failed",
           diagnostics: [checkDiagnostic(plainTemplateError(error), caller)],

@@ -106,7 +106,12 @@ function makeHandlers(options?: {
         kind: "data",
         data: { title: "Paper" },
         ...(options?.refused
-          ? { files: { refused: () => options.refused } }
+          ? {
+              files: {
+                refused: () => options.refused,
+                withoutPrinting: <A>(read: () => A) => read(),
+              },
+            }
           : {}),
       } as const),
     templates: {

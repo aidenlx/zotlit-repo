@@ -21,16 +21,23 @@ export interface PrintedZoteroFiles {
     "filePath" | "fileLink" | "annotationImageLink"
   >;
   refused(): ZoteroFilesRefused | undefined;
+  withoutPrinting<A>(read: () => A): A;
 }
+
+export type PrintedFileRefusals = Pick<
+  PrintedZoteroFiles,
+  "refused" | "withoutPrinting"
+>;
 
 export function printedZoteroFiles(
   paths: AttachmentPathContext,
   images: Pick<PreparedExcerpts, "annotationImageLink" | "refusals">,
 ): PrintedZoteroFiles {
   const refusals = new Map<string, ZoteroFileRefusal>();
+  let printing = true;
   const printPath = (attachment: Attachment): string | null => {
     const path = attachmentAbsPath(attachment, paths);
-    if (path === null && namesLocalFile(attachment))
+    if (printing && path === null && namesLocalFile(attachment))
       refusals.set(attachment.indexedKey, {
         subject: {
           kind: "file",
@@ -53,6 +60,14 @@ export function printedZoteroFiles(
       annotationImageLink: images.annotationImageLink,
     },
     refused: () => refusalOf([...refusals.values(), ...images.refusals()]),
+    withoutPrinting(read) {
+      printing = false;
+      try {
+        return read();
+      } finally {
+        printing = true;
+      }
+    },
   };
 }
 
