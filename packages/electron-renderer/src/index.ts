@@ -74,7 +74,7 @@ export async function runElectronProcess(options: {
 /** What a script in the page cannot do: a key or a click that a script sends does not move the focus, and a script does not see what is painted. */
 export interface TestWindow {
   readonly pressKey: (
-    key: "Tab" | "PageDown",
+    key: "Tab" | "PageDown" | "Enter" | "Space",
     options?: { readonly shift?: boolean },
   ) => Promise<void>;
   readonly click: (x: number, y: number) => Promise<void>;
@@ -164,8 +164,8 @@ app.whenReady().then(async () => {
   const attached = async () => {
     const page = window.webContents.debugger;
     if (!page.isAttached()) {
-      // A hidden window gets no frame under Xvfb, and a picture and the scroll of a key wait for one.
-      if (process.platform === "linux") window.showInactive();
+      // A hidden window gets no frame under Xvfb or on Windows, and a picture and the scroll of a key wait for one.
+      if (process.platform !== "darwin") window.showInactive();
       page.attach();
       await page.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
     }
@@ -178,11 +178,17 @@ app.whenReady().then(async () => {
     const { data } = await page.sendCommand("Page.captureScreenshot", { clip: { x: 0, y: 0, width, height, scale: 1 } });
     return "data:image/png;base64," + data;
   });
-  ipcMain.handle("press-key", async (_event, name, { shift = false } = {}) => {
+  const keys = {
+    Tab: { key: "Tab", windowsVirtualKeyCode: 9 },
+    PageDown: { key: "PageDown", windowsVirtualKeyCode: 34 },
+    Enter: { key: "Enter", windowsVirtualKeyCode: 13, text: "\\r" },
+    Space: { key: " ", windowsVirtualKeyCode: 32, text: " " },
+  };
+  ipcMain.handle("press-key", async (_event, code, { shift = false } = {}) => {
     const page = await attached();
-    const windowsVirtualKeyCode = { Tab: 9, PageDown: 34 }[name];
-    const key = { key: name, code: name, windowsVirtualKeyCode, modifiers: shift ? 8 : 0 };
-    await page.sendCommand("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
+    const { text, ...named } = keys[code];
+    const key = { code, ...named, modifiers: shift ? 8 : 0 };
+    await page.sendCommand("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...key, text });
     await page.sendCommand("Input.dispatchKeyEvent", { type: "keyUp", ...key });
   });
   ipcMain.handle("click", async (_event, x, y) => {

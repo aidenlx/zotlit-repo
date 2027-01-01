@@ -1,4 +1,4 @@
-import type { PaintedPage, PressKey, PressTab } from "#test/reader.ts";
+import type { TestWindow } from "#test/reader.ts";
 
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
@@ -61,11 +61,9 @@ const focused = () => {
   return kind ?? activeElement?.tagName ?? "";
 };
 
-export async function run(
-  pressTab: PressTab,
-  _paintedPage: PaintedPage,
-  pressKey: PressKey,
-): Promise<OpenWithKeyReport> {
+export async function run({
+  pressKey,
+}: TestWindow): Promise<OpenWithKeyReport> {
   installStyles();
   using engine = testEngine();
   using mounted = mountFixture(engine, {
@@ -84,7 +82,7 @@ export async function run(
     );
   const tabTo = async (kind: string) => {
     for (let count = 0; count < 10 && focused() !== kind; count++)
-      await pressTab();
+      await pressKey("Tab");
   };
   const openCard = async (key: "Enter" | "Space") => {
     await pressKey(key);

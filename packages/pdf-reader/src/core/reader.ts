@@ -675,9 +675,12 @@ class Reader<H> {
     this.#popup = null;
     if (!popup) return;
     const { view, opener } = popup;
-    const { activeElement, body } = view.element.ownerDocument;
-    // pdf.js takes the card out of the page when it draws the page again, such as after a zoom, and the focus falls to the body.
-    if (activeElement === body || view.element.contains(activeElement))
+    const { activeElement } = view.element.ownerDocument;
+    // pdf.js takes the card out of the page when it draws the page again, such as after a zoom, and `keepFocusWhenLayerGoes` gives the focus to the viewer.
+    if (
+      activeElement === this.#chrome.viewer ||
+      view.element.contains(activeElement)
+    )
       opener?.focus({ preventScroll: true });
     view[Symbol.dispose]();
   }
