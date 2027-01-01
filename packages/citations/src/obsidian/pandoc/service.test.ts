@@ -2,12 +2,18 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect, vi } from "vitest";
 
+import manifest from "@zotlit/pandoc-pack/package.json" with { type: "json" };
 import {
   acceptedPins,
   packBinary,
   packDevice,
   packFile,
 } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
+import { packPrompt } from "@zotlit/plugin-services/obsidian/managed-binary/pack-prompt.ts";
+import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
+import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
+import { refusalStatus } from "@zotlit/resource-pack/status.ts";
+import { writePack } from "@zotlit/resource-pack/writer.ts";
 
 import { PANDOC_ENGINE } from "./service.ts";
 
@@ -33,6 +39,30 @@ const device = Effect.fnUntraced(function* (binary: Uint8Array<ArrayBuffer>) {
 });
 
 describe("Pandoc Engine", () => {
+  it("offers a pack update for the pack with upstream Pandoc 3.15", async () => {
+    const name = PANDOC_ENGINE.id;
+    const bytes = new TextEncoder().encode("upstream Pandoc 3.15");
+    const pack = await writePack({
+      entries: [
+        {
+          name,
+          bytes,
+          sha256: await sha256Hex(bytes),
+          upstreamVersion: "3.15",
+        },
+      ],
+    });
+    const read = await readPackEntry(bytesRange(pack), {
+      name,
+      ...manifest.packEntries["pandoc-engine"],
+    });
+    const status = read.ok ? null : refusalStatus(read.failure);
+    expect({
+      status: status?.kind,
+      action: packPrompt(status, "idle").button?.does,
+    }).toEqual({ status: "pack-outdated", action: "install" });
+  });
+
   it.effect(
     "reads a document with the binary of the pack",
     () =>
