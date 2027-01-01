@@ -2,7 +2,6 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { Component } from "preact";
 
-/** One way to the list: a button beside the paper of a wide pane, and Browse in the bar of a narrow one. */
 const STANDS_FOR: Readonly<Record<string, string>> = {
   browse: "list-button",
   "list-button": "browse",
@@ -10,8 +9,7 @@ const STANDS_FOR: Readonly<Record<string, string>> = {
 
 interface KeepFocusProps {
   readonly at: RefObject<HTMLElement | null>;
-  /** The header of the view, which stands outside the reader. */
-  readonly header: HTMLElement | undefined;
+  readonly listButtonPlace: HTMLElement | undefined;
   readonly edge: string | null;
   readonly children: ComponentChildren;
 }
@@ -46,8 +44,8 @@ export class KeepFocus extends Component<KeepFocusProps> {
   }
 
   #places(): readonly HTMLElement[] {
-    const { at, header } = this.props;
-    return [at.current, header].filter((place) => place != null);
+    const { at, listButtonPlace } = this.props;
+    return [at.current, listButtonPlace].filter((place) => place != null);
   }
 
   override render(): ComponentChildren {

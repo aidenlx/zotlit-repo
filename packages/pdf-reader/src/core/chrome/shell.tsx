@@ -39,7 +39,7 @@ export function Shell(props: {
       data-side-line={sideLine ? "" : undefined}
       className="zpr:relative zpr:flex zpr:min-h-0 zpr:flex-1"
     >
-      <KeepFocus at={content} header={listButtonPlace} edge={edge}>
+      <KeepFocus at={content} listButtonPlace={listButtonPlace} edge={edge}>
         <Sidebar />
         <div
           data-zpr-part="viewport"
