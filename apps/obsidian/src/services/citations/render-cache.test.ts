@@ -26,10 +26,8 @@ import { CitationEngine } from "@zotlit/citations/obsidian/citation-engine/servi
 import { layerBibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache-layer.ts";
 import {
   BibliographyRender,
-  renderInvalidated,
   missingStyleChanges,
 } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
-import type { CitationRenderOutcome } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import type { Inlines } from "@zotlit/citations/worker/citation-engine/ast.ts";
 import { CitationEngineError } from "@zotlit/citations/worker/citation-engine/rpc.ts";
 import { scanNote } from "@zotlit/citations/worker/citation-index/scan-note.ts";
@@ -46,14 +44,11 @@ import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { readyChanges } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
-import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__/zotero-pref.ts";
 import {
-  anyOf,
   notStringMatching,
-  objectContaining,
   stringContaining,
 } from "@zotlit/shared/__fixtures__/matchers";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -97,9 +92,9 @@ it.effect.each(["Profile", "preference override"] as const)(
         ),
       );
       const cache = Context.get(context, BibliographyRender);
-      const invalidated = yield* Queue.unbounded<string>();
-      yield* Stream.runForEach(cache.events, (event) =>
-        Queue.offer(invalidated, event._tag),
+      const invalidated = yield* Queue.unbounded<void>();
+      yield* Stream.runForEach(cache.invalidated, () =>
+        Queue.offer(invalidated, undefined),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       if (dependency === "Profile") {
         profile.bridge.runSync(
@@ -117,7 +112,7 @@ it.effect.each(["Profile", "preference override"] as const)(
         yield* pref.setDataDir(null);
       }
       const items = yield* Queue.takeN(invalidated, 2);
-      expect(items).toEqual(["invalidated", "invalidated"]);
+      expect(items).toHaveLength(2);
     }),
 );
 
@@ -166,7 +161,7 @@ it.effect.each(["share", "import"] as const)(
       );
       const items = [item("alpha")];
       const before = yield* Effect.promise(() =>
-        harness.cache.bridge.runPromise(harness.cache.readBibliography(items)),
+        harness.cache.bridge.runPromise(harness.cache.read({ items })),
       );
       const published = profile.bridge.runSync(profile.outcome);
       if (operation === "share") yield* profileService.prepareShare("default");
@@ -181,7 +176,7 @@ it.effect.each(["share", "import"] as const)(
       expect(changes).toEqual([]);
       expect(harness.invalidations).toEqual([]);
       const bibliography = yield* Effect.promise(() =>
-        harness.cache.bridge.runPromise(harness.cache.readBibliography(items)),
+        harness.cache.bridge.runPromise(harness.cache.read({ items })),
       );
       expect(bibliography).toBe(before);
       expect(harness.engine.requests).toHaveLength(1);
@@ -192,7 +187,7 @@ it.effect("a late native subscriber sees the unavailable selected style", () =>
   Effect.gen(function* () {
     const h = yield* harnessOf({ "citation.references-style": APA });
     yield* Effect.promise(() =>
-      h.cache.bridge.runPromise(h.cache.render([item("alpha")])),
+      h.cache.bridge.runPromise(h.cache.read({ items: [item("alpha")] })),
     );
     const service = yield* Effect.promise(() =>
       h.cache.runtime.runPromise(BibliographyRender),
@@ -211,13 +206,9 @@ it.effect("a read that waits after unload ends at once", () =>
   Effect.gen(function* () {
     const h = yield* harnessOf({ "citation.references-style": APA });
     yield* Effect.promise(() => h.cache.runtime.dispose());
-    const render = yield* Effect.promise(() =>
-      h.cache.bridge.runPromiseExit(h.cache.render([item("alpha")])),
-    );
     const read = yield* Effect.promise(() =>
-      h.cache.bridge.runPromiseExit(h.cache.readBibliography([item("alpha")])),
+      h.cache.bridge.runPromiseExit(h.cache.read({ items: [item("alpha")] })),
     );
-    expect(Exit.hasInterrupts(render)).toBe(true);
     expect(Exit.hasInterrupts(read)).toBe(true);
   }),
 );
@@ -246,7 +237,7 @@ it.effect(
         return "";
       };
       const pending = expect(
-        h.cache.bridge.runPromise(h.cache.readBibliography([item("alpha")])),
+        h.cache.bridge.runPromise(h.cache.read({ items: [item("alpha")] })),
       ).rejects.toMatchObject({ name: "AbortError" });
       yield* Effect.promise(() => started.promise);
       yield* Effect.promise(() => h.cache.runtime.dispose());
@@ -262,14 +253,8 @@ it.effect(
         last.vaultPresentation,
       );
       yield* Effect.promise(() =>
-        expect(h.cache.bridge.runPromise(h.cache.render([]))).resolves.toEqual({
-          kind: "unavailable",
-          reason: "failed",
-        }),
-      );
-      yield* Effect.promise(() =>
         expect(
-          h.cache.bridge.runPromise(h.cache.readCitations([], [])),
+          h.cache.bridge.runPromise(h.cache.read({ citations: [], items: [] })),
         ).rejects.toMatchObject({
           name: "AbortError",
         }),
@@ -293,7 +278,7 @@ it.effect(
       const harness = yield* harnessOf({}, undefined, profile);
       const items = [item("alpha")];
       yield* Effect.promise(() =>
-        harness.cache.bridge.runPromise(harness.cache.readBibliography(items)),
+        harness.cache.bridge.runPromise(harness.cache.read({ items })),
       );
       host.vault.modifyFile(path, "Updated summary");
       const preparing = yield* Effect.forkChild(
@@ -312,36 +297,9 @@ it.effect(
       yield* Queue.take(harness.invalidated);
       expect(harness.invalidations).toHaveLength(1);
       yield* Effect.promise(() =>
-        harness.cache.bridge.runPromise(harness.cache.readBibliography(items)),
+        harness.cache.bridge.runPromise(harness.cache.read({ items })),
       );
       expect(harness.engine.requests).toHaveLength(2);
-    }),
-);
-
-it.effect(
-  "releases a pending bibliography render when the runtime closes",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* harnessOf();
-      yield* Effect.promise(async () => {
-        const gate = Promise.withResolvers<void>();
-        const started = Promise.withResolvers<void>();
-        harness.engine.gate = gate;
-        harness.engine.stamp = () => {
-          started.resolve();
-          return "";
-        };
-        const rendering = harness.cache.bridge.runPromiseExit(
-          harness.cache.render([item("alpha")]),
-        );
-        await started.promise;
-        await harness[Symbol.asyncDispose]();
-        try {
-          expect(Exit.hasInterrupts(await rendering)).toBe(true);
-        } finally {
-          gate.resolve();
-        }
-      });
     }),
 );
 
@@ -360,7 +318,11 @@ class EngineStub {
       }),
     citations: (request) =>
       Effect.tryPromise({
-        try: () => this.renderCitations(request),
+        try: () =>
+          this.formatGroups(request).then((citations) => ({
+            citations,
+            entries: [],
+          })),
         catch: refused,
       }),
   };
@@ -385,7 +347,7 @@ class EngineStub {
       : Promise.resolve(entries());
   }
 
-  renderCitations(
+  formatGroups(
     request: CitationsRequest,
   ): Promise<readonly RenderedCitation[]> {
     this.citationRequests.push(request);
@@ -407,10 +369,6 @@ const refused = (error: unknown) =>
 
 function inlines(text: string): Inlines {
   return [{ t: "Str", c: text }];
-}
-
-function citationValue(outcome: CitationRenderOutcome) {
-  return outcome.kind === "held" ? outcome.record.value : null;
 }
 
 class DatabaseStub {
@@ -493,7 +451,7 @@ async function openHarness(
   );
 
   const invalidations: number[] = [];
-  subscribe(cache.runtime, renderInvalidated(cache), () => {
+  subscribe(cache.runtime, cache.invalidated, () => {
     invalidations.push(invalidations.length + 1);
     Queue.offerUnsafe(invalidated, undefined);
   });
@@ -617,40 +575,26 @@ describe("BibliographyRenderCache", () => {
 
         const [first, second] = yield* Effect.promise(() =>
           Promise.all([
-            cache.bridge.runPromise(cache.render(items)),
+            cache.bridge.runPromise(cache.read({ items })),
             cache.bridge.runPromise(
-              cache.render([item("alpha"), item("zebra")]),
+              cache.read({ items: [item("alpha"), item("zebra")] }),
             ),
           ]),
         );
         const third = yield* Effect.promise(() =>
-          cache.bridge.runPromise(cache.render([item("alpha"), item("zebra")])),
+          cache.bridge.runPromise(
+            cache.read({ items: [item("alpha"), item("zebra")] }),
+          ),
         );
 
         expect(engine.requests).toHaveLength(1);
         expect(first).toMatchObject({
-          kind: "held",
-          record: {
-            value: {
-              entries: [{ id: "alpha" }, { id: "zebra" }],
-              hasEntryMarkers: true,
-            },
-            status: "fresh",
-          },
+          citations: [],
+          entries: [{ id: "alpha" }, { id: "zebra" }],
+          hasEntryMarkers: true,
         });
-        expect([first.kind, second.kind, third.kind]).toEqual([
-          "held",
-          "held",
-          "held",
-        ]);
-        if (
-          first.kind !== "held" ||
-          second.kind !== "held" ||
-          third.kind !== "held"
-        )
-          return;
-        expect(first.record.value).toBe(second.record.value);
-        expect(first.record.value).toBe(third.record.value);
+        expect(second).toBe(first);
+        expect(third).toBe(first);
       }),
   );
 
@@ -660,13 +604,17 @@ describe("BibliographyRenderCache", () => {
       const { cache, engine } = harness;
 
       yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.render([item("alpha"), item("zebra")])),
+        cache.bridge.runPromise(
+          cache.read({ items: [item("alpha"), item("zebra")] }),
+        ),
       );
       yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.render([item("zebra"), item("alpha")])),
+        cache.bridge.runPromise(
+          cache.read({ items: [item("zebra"), item("alpha")] }),
+        ),
       );
       yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.render([item("alpha")])),
+        cache.bridge.runPromise(cache.read({ items: [item("alpha")] })),
       );
 
       expect(engine.requests).toHaveLength(3);
@@ -679,9 +627,13 @@ describe("BibliographyRenderCache", () => {
       const { cache, engine, db, invalidations } = harness;
       const items = [item("alpha")];
 
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
+      yield* Effect.promise(() =>
+        cache.bridge.runPromise(cache.read({ items })),
+      );
       db.notifyChanged();
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
+      yield* Effect.promise(() =>
+        cache.bridge.runPromise(cache.read({ items })),
+      );
 
       expect(invalidations).toHaveLength(1);
       expect(engine.requests).toHaveLength(2);
@@ -694,9 +646,13 @@ describe("BibliographyRenderCache", () => {
       const { cache, engine, zoteroPref, invalidations } = harness;
       const items = [item("alpha")];
 
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
+      yield* Effect.promise(() =>
+        cache.bridge.runPromise(cache.read({ items })),
+      );
       zoteroPref.resolvedChanged();
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
+      yield* Effect.promise(() =>
+        cache.bridge.runPromise(cache.read({ items })),
+      );
 
       expect(invalidations).toHaveLength(1);
       expect(engine.requests).toHaveLength(2);
@@ -712,7 +668,7 @@ describe("BibliographyRenderCache", () => {
         const items = [item("alpha")];
 
         yield* Effect.promise(() =>
-          cache.bridge.runPromise(cache.render(items)),
+          cache.bridge.runPromise(cache.read({ items })),
         );
         harness.bridge.runSync(
           updateDefaultLiteratureNoteProfileBindings(settings, {
@@ -720,7 +676,7 @@ describe("BibliographyRenderCache", () => {
           }),
         );
         const changed = yield* Effect.promise(() =>
-          cache.bridge.runPromise(cache.render(items)),
+          cache.bridge.runPromise(cache.read({ items })),
         );
         harness.bridge.runSync(
           updateDefaultLiteratureNoteProfileBindings(settings, {
@@ -729,10 +685,7 @@ describe("BibliographyRenderCache", () => {
         );
 
         expect(invalidations).toHaveLength(1);
-        expect(changed).toEqual({
-          kind: "unavailable",
-          reason: "style-missing",
-        });
+        expect(changed).toBeNull();
         expect(engine.requests).toHaveLength(1);
       }),
   );
@@ -745,7 +698,7 @@ describe("BibliographyRenderCache", () => {
         const { cache, invalidations } = harness;
 
         yield* Effect.promise(() =>
-          cache.bridge.runPromise(cache.render([item("alpha")])),
+          cache.bridge.runPromise(cache.read({ items: [item("alpha")] })),
         );
         harness.profileEvents.emit("changed");
 
@@ -759,14 +712,12 @@ describe("BibliographyRenderCache", () => {
       const { cache, engine } = harness;
 
       yield* Effect.promise(() =>
-        expect(cache.bridge.runPromise(cache.render([]))).resolves.toEqual({
-          kind: "held",
-          key: anyOf(String),
-          record: {
-            value: { entries: [], hasEntryMarkers: false },
-            status: "fresh",
-            settled: anyOf(Promise),
-          },
+        expect(
+          cache.bridge.runPromise(cache.read({ items: [] })),
+        ).resolves.toEqual({
+          citations: [],
+          entries: [],
+          hasEntryMarkers: false,
         }),
       );
       expect(engine.requests).toHaveLength(0);
@@ -788,17 +739,16 @@ describe("BibliographyRenderCache", () => {
 
         yield* Effect.promise(() =>
           expect(
-            cache.bridge.runPromise(cache.render([], { styleId: IEEE })),
-          ).resolves.toEqual({
-            kind: "unavailable",
-            reason: "style-missing",
-          }),
+            cache.bridge.runPromise(
+              cache.read({ items: [] }, { presentation: { styleId: IEEE } }),
+            ),
+          ).resolves.toBeNull(),
         );
         expect(missingStyles).toEqual([]);
       }),
   );
 
-  it.effect("serves a refused render until an invalidation rearms it", () =>
+  it.effect("clears a failed read on invalidation", () =>
     Effect.gen(function* () {
       const harness = yield* harnessOf();
       const { cache, engine, db } = harness;
@@ -806,27 +756,23 @@ describe("BibliographyRenderCache", () => {
 
       engine.fails = true;
       yield* Effect.promise(() =>
-        expect(cache.bridge.runPromise(cache.render(items))).resolves.toEqual({
-          kind: "unavailable",
-          reason: "failed",
-        }),
+        expect(cache.bridge.runPromise(cache.read({ items }))).rejects.toThrow(
+          "no",
+        ),
       );
       engine.fails = false;
       yield* Effect.promise(() =>
-        expect(cache.bridge.runPromise(cache.render(items))).resolves.toEqual({
-          kind: "unavailable",
-          reason: "failed",
-        }),
+        expect(cache.bridge.runPromise(cache.read({ items }))).rejects.toThrow(
+          "no",
+        ),
       );
       expect(engine.requests).toHaveLength(1);
 
       db.notifyChanged();
       yield* Effect.promise(() =>
         expect(
-          cache.bridge.runPromise(cache.render(items)),
-        ).resolves.toMatchObject({
-          kind: "held",
-        }),
+          cache.bridge.runPromise(cache.read({ items })),
+        ).resolves.toMatchObject({ entries: [{ id: "alpha" }] }),
       );
 
       expect(engine.requests).toHaveLength(2);
@@ -853,18 +799,23 @@ describe("BibliographyRenderCache", () => {
         h.engine.renderBibliography = async ({ items }) => [
           { id: "alpha", marker: undefined, content: await content(items) },
         ];
-        h.engine.renderCitations = async ({ items }) => [
+        h.engine.formatGroups = async ({ items }) => [
           { citations: [], content: await content(items) },
         ];
         const read = (title: string) => {
           const items = [{ ...item("alpha"), title }];
           return kind === "bibliography"
             ? h.cache.bridge
-                .runPromise(h.cache.readBibliography(items))
+                .runPromise(h.cache.read({ items }))
                 .then((value) => value?.entries)
-            : h.cache.bridge.runPromise(
-                h.cache.readCitations(["[@alpha]"].map(citationGroup), items),
-              );
+            : h.cache.bridge
+                .runPromise(
+                  h.cache.read({
+                    citations: ["[@alpha]"].map(citationGroup),
+                    items,
+                  }),
+                )
+                .then((value) => value?.citations);
         };
         const first = read("Old title");
         yield* Effect.promise(() => started.promise);
@@ -891,12 +842,13 @@ describe("BibliographyRenderCache", () => {
         const read = () =>
           kind === "bibliography"
             ? h.cache.bridge.runPromise(
-                h.cache.readBibliography([item("alpha")]),
+                h.cache.read({ items: [item("alpha")] }),
               )
             : h.cache.bridge.runPromise(
-                h.cache.readCitations(["[@alpha]"].map(citationGroup), [
-                  item("alpha"),
-                ]),
+                h.cache.read({
+                  citations: ["[@alpha]"].map(citationGroup),
+                  items: [item("alpha")],
+                }),
               );
         yield* Effect.promise(async () => await read());
         h.db.notifyChanged();
@@ -912,118 +864,35 @@ describe("BibliographyRenderCache", () => {
       }),
   );
 
-  it.effect("hands the settled render to the surfaces that hold it", () =>
-    Effect.gen(function* () {
-      const harness = yield* harnessOf();
-      const { cache } = harness;
-      const settlements: [string, Held<unknown> | null][] = [];
-      const delivered = yield* Queue.unbounded<void>();
-      subscribe(
-        cache.runtime,
-        cache.events.pipe(
-          Stream.filter(
-            (event): event is Extract<typeof event, { _tag: "settled" }> =>
-              event._tag === "settled",
-          ),
-          Stream.map((event) => [event.key, event.held] as const),
-        ),
-        (args) =>
-          ((key, held) => {
-            settlements.push([key, held]);
-            Queue.offerUnsafe(delivered, undefined);
-          })(...args),
-      );
-
-      yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.render([item("alpha")])),
-      );
-      yield* Queue.take(delivered);
-
-      expect(settlements).toEqual([
-        [
-          anyOf(String),
-          objectContaining({
-            value: {
-              entries: [
-                {
-                  id: "alpha",
-                  marker: inlines("1"),
-                  content: inlines("entry for alpha"),
-                },
-              ],
-              hasEntryMarkers: true,
-            },
-            status: "fresh",
-          }),
-        ],
-      ]);
-    }),
-  );
-
-  it.effect("keeps a failed replacement available to display reads", () =>
-    Effect.gen(function* () {
-      const harness = yield* harnessOf();
-      const { cache, engine, db } = harness;
-      const items = [item("alpha")];
-      yield* Effect.promise(() =>
-        expect(
-          cache.bridge.runPromise(cache.render(items)),
-        ).resolves.toMatchObject({
-          kind: "held",
-        }),
-      );
-
-      engine.fails = true;
-      db.notifyChanged();
-
-      const replacing = yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.render(items)),
-      );
-      expect(replacing.kind).toBe("held");
-      if (replacing.kind !== "held") return;
-      yield* Effect.promise(() => replacing.record.settled);
-      yield* Effect.promise(() =>
-        expect(
-          cache.bridge.runPromise(cache.render(items)),
-        ).resolves.toMatchObject({
-          kind: "held",
-          record: {
-            status: "failed",
-            value: { entries: [{ content: inlines("entry for alpha") }] },
-          },
-        }),
-      );
-      expect(engine.requests).toHaveLength(2);
-    }),
-  );
-
   it.effect("discards a render an invalidation landed on", () =>
     Effect.gen(function* () {
       const harness = yield* harnessOf();
       const { cache, engine, db } = harness;
       const items = [item("alpha")];
-      engine.stamp = () => ` #${engine.requests.length}`;
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
-
+      const started = Promise.withResolvers<void>();
       const gate = Promise.withResolvers<void>();
+      engine.stamp = () => {
+        if (engine.requests.length === 2) started.resolve();
+        return ` #${engine.requests.length}`;
+      };
+      const read = () => cache.bridge.runPromise(cache.read({ items }));
+      yield* Effect.promise(() => read());
+
       engine.gate = gate;
       db.notifyChanged();
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
+      const replacing = read();
+      yield* Effect.promise(() => started.promise);
       db.notifyChanged();
       gate.resolve();
 
       yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.readBibliography(items)),
+        expect(replacing).resolves.toMatchObject({
+          entries: [{ content: inlines("entry for alpha #3") }],
+        }),
       );
       yield* Effect.promise(() =>
-        expect(
-          cache.bridge.runPromise(cache.render(items)),
-        ).resolves.toMatchObject({
-          kind: "held",
-          record: {
-            value: { entries: [{ content: inlines("entry for alpha #3") }] },
-            status: "fresh",
-          },
+        expect(read()).resolves.toMatchObject({
+          entries: [{ content: inlines("entry for alpha #3") }],
         }),
       );
       expect(engine.requests).toHaveLength(3);
@@ -1041,23 +910,21 @@ describe("BibliographyRenderCache", () => {
 
         yield* Effect.promise(() =>
           expect(
-            cache.bridge.runPromise(cache.render([item("alpha")])),
-          ).resolves.toEqual({
-            kind: "unavailable",
-            reason: "style-missing",
-          }),
+            cache.bridge.runPromise(cache.read({ items: [item("alpha")] })),
+          ).resolves.toBeNull(),
         );
         yield* Effect.promise(() =>
           expect(
             cache.bridge.runPromise(
-              cache.renderCitations(["[@alpha]"].map(citationGroup), [
-                item("alpha"),
-              ]),
+              cache.read({
+                citations: ["[@alpha]"].map(citationGroup),
+                items: [item("alpha")],
+              }),
             ),
-          ).resolves.toEqual({ kind: "unavailable", reason: "style-missing" }),
+          ).resolves.toBeNull(),
         );
         yield* Effect.promise(() =>
-          cache.bridge.runPromise(cache.render([item("alpha")])),
+          cache.bridge.runPromise(cache.read({ items: [item("alpha")] })),
         );
 
         expect(engine.requests).toHaveLength(0);
@@ -1101,17 +968,21 @@ describe("BibliographyRenderCache", () => {
       const { cache, engine, settings, invalidations } = harness;
       const items = [item("alpha")];
 
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
+      yield* Effect.promise(() =>
+        cache.bridge.runPromise(cache.read({ items })),
+      );
       yield* Effect.promise(() =>
         cache.bridge.runPromise(
-          cache.renderCitations(["[@alpha]"].map(citationGroup), items),
+          cache.read({ citations: ["[@alpha]"].map(citationGroup), items }),
         ),
       );
       harness.bridge.runSync(settings.update({ "citation.locale": "de-DE" }));
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
+      yield* Effect.promise(() =>
+        cache.bridge.runPromise(cache.read({ items })),
+      );
       yield* Effect.promise(() =>
         cache.bridge.runPromise(
-          cache.renderCitations(["[@alpha]"].map(citationGroup), items),
+          cache.read({ citations: ["[@alpha]"].map(citationGroup), items }),
         ),
       );
       harness.bridge.runSync(settings.update({ "citation.locale": "de-DE" }));
@@ -1139,7 +1010,10 @@ describe("BibliographyRenderCache", () => {
 
         yield* Effect.promise(() =>
           cache.bridge.runPromise(
-            cache.render([item("alpha")], { styleId: null }),
+            cache.read(
+              { items: [item("alpha")] },
+              { presentation: { styleId: null } },
+            ),
           ),
         );
 
@@ -1161,9 +1035,13 @@ describe("BibliographyRenderCache", () => {
       const { cache, engine } = harness;
       const items = [item("alpha")];
 
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
+      yield* Effect.promise(() =>
+        cache.bridge.runPromise(cache.read({ items })),
+      );
       yield* Effect.promise(() => installed.pointAt(IEEE));
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
+      yield* Effect.promise(() =>
+        cache.bridge.runPromise(cache.read({ items })),
+      );
 
       expect(engine.requests).toMatchObject([
         { style: { xml: stringContaining(`<id>${APA}</id>`) } },
@@ -1184,11 +1062,15 @@ describe("BibliographyRenderCache", () => {
       const { cache, engine } = harness;
       const items = [item("alpha")];
 
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
+      yield* Effect.promise(() =>
+        cache.bridge.runPromise(cache.read({ items })),
+      );
       yield* Effect.promise(() =>
         installed.edit(0, independentXml(APA, "Edited in Zotero")),
       );
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
+      yield* Effect.promise(() =>
+        cache.bridge.runPromise(cache.read({ items })),
+      );
 
       expect(engine.requests).toMatchObject([
         { style: { xml: stringContaining("<title>Selected</title>") } },
@@ -1209,12 +1091,18 @@ describe("BibliographyRenderCache", () => {
       const { cache, engine } = harness;
       const items = [item("alpha")];
 
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
       yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.render(items, { locale: "de-DE" })),
+        cache.bridge.runPromise(cache.read({ items })),
       );
       yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.render(items, { locale: "de-DE" })),
+        cache.bridge.runPromise(
+          cache.read({ items }, { presentation: { locale: "de-DE" } }),
+        ),
+      );
+      yield* Effect.promise(() =>
+        cache.bridge.runPromise(
+          cache.read({ items }, { presentation: { locale: "de-DE" } }),
+        ),
       );
 
       expect(engine.requests).toMatchObject([
@@ -1238,9 +1126,12 @@ describe("BibliographyRenderCache", () => {
       yield* Effect.promise(() =>
         expect(
           cache.bridge.runPromise(
-            cache.render([item("alpha")], { styleId: IEEE }),
+            cache.read(
+              { items: [item("alpha")] },
+              { presentation: { styleId: IEEE } },
+            ),
           ),
-        ).resolves.toEqual({ kind: "unavailable", reason: "style-missing" }),
+        ).resolves.toBeNull(),
       );
 
       expect(missingStyles).toEqual([]);
@@ -1259,26 +1150,23 @@ describe("BibliographyRenderCache citations", () => {
       const [first, second] = yield* Effect.promise(() =>
         Promise.all([
           cache.bridge.runPromise(
-            cache.renderCitations(
-              ["[@alpha]", "@alpha"].map(citationGroup),
+            cache.read({
+              citations: ["[@alpha]", "@alpha"].map(citationGroup),
               items,
-            ),
+            }),
           ),
           cache.bridge.runPromise(
-            cache.renderCitations(
-              ["[@alpha]", "@alpha"].map(citationGroup),
+            cache.read({
+              citations: ["[@alpha]", "@alpha"].map(citationGroup),
               items,
-            ),
+            }),
           ),
         ]),
       );
 
       expect(engine.citationRequests).toHaveLength(1);
-      expect(first.kind).toBe("held");
-      expect(second.kind).toBe("held");
-      if (first.kind !== "held" || second.kind !== "held") return;
-      expect(first.record.value).toBe(second.record.value);
-      expect(first.record.value.map((citation) => citation.content)).toEqual([
+      expect(second).toBe(first);
+      expect(first?.citations.map((citation) => citation.content)).toEqual([
         inlines("cite for NormalCitation"),
         inlines("cite for AuthorInText"),
       ]);
@@ -1292,12 +1180,12 @@ describe("BibliographyRenderCache citations", () => {
 
       yield* Effect.promise(() =>
         cache.bridge.runPromise(
-          cache.renderCitations(["[@alpha]"].map(citationGroup), items),
+          cache.read({ citations: ["[@alpha]"].map(citationGroup), items }),
         ),
       );
       yield* Effect.promise(() =>
         cache.bridge.runPromise(
-          cache.renderCitations(["@alpha"].map(citationGroup), items),
+          cache.read({ citations: ["@alpha"].map(citationGroup), items }),
         ),
       );
 
@@ -1312,7 +1200,7 @@ describe("BibliographyRenderCache citations", () => {
 
       yield* Effect.promise(() =>
         cache.bridge.runPromise(
-          cache.renderCitations(["[@alpha]"].map(citationGroup), items),
+          cache.read({ citations: ["[@alpha]"].map(citationGroup), items }),
         ),
       );
       harness.bridge.runSync(
@@ -1322,14 +1210,11 @@ describe("BibliographyRenderCache citations", () => {
       );
       const changed = yield* Effect.promise(() =>
         cache.bridge.runPromise(
-          cache.renderCitations(["[@alpha]"].map(citationGroup), items),
+          cache.read({ citations: ["[@alpha]"].map(citationGroup), items }),
         ),
       );
 
-      expect(changed).toEqual({
-        kind: "unavailable",
-        reason: "style-missing",
-      });
+      expect(changed).toBeNull();
       expect(engine.citationRequests).toHaveLength(1);
     }),
   );
@@ -1339,40 +1224,11 @@ describe("BibliographyRenderCache citations", () => {
       const harness = yield* harnessOf();
       const { cache, engine } = harness;
 
-      const renderCitationsResult = yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.renderCitations([], [])),
+      const result = yield* Effect.promise(() =>
+        cache.bridge.runPromise(cache.read({ citations: [], items: [] })),
       );
-      expect(citationValue(renderCitationsResult)).toEqual([]);
+      expect(result?.citations).toEqual([]);
       expect(engine.citationRequests).toHaveLength(0);
-    }),
-  );
-
-  it.effect("serves a refused render until an invalidation rearms it", () =>
-    Effect.gen(function* () {
-      const harness = yield* harnessOf();
-      const { cache, engine, db } = harness;
-
-      engine.fails = true;
-      yield* Effect.promise(() =>
-        expect(
-          cache.bridge.runPromise(
-            cache.renderCitations(["[@alpha]"].map(citationGroup), items),
-          ),
-        ).resolves.toEqual({
-          kind: "unavailable",
-          reason: "failed",
-        }),
-      );
-      engine.fails = false;
-      db.notifyChanged();
-      const renderCitationsResult = yield* Effect.promise(() =>
-        cache.bridge.runPromise(
-          cache.renderCitations(["[@alpha]"].map(citationGroup), items),
-        ),
-      );
-      expect(citationValue(renderCitationsResult)).not.toBeNull();
-
-      expect(engine.citationRequests).toHaveLength(2);
     }),
   );
 });

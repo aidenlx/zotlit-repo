@@ -198,18 +198,17 @@ export const renderDraftCitations = Effect.fn(
     namedCitations(x.pandoc ?? groups[next++]!, x.works, i + 1),
   );
   const presentation = { styleId: input.styleId, locale: input.locale };
-  const outcome = yield* bibliographyRender.renderCitations(
-    sources,
-    [...items.values()],
-    presentation,
-  );
-  const formatted =
-    outcome.kind === "held"
-      ? yield* bibliographyRender
-          .readCitations(sources, [...items.values()], { presentation })
-          .pipe(Effect.orElseSucceed(() => null))
-      : null;
-  if (formatted === null)
+  const cited = new Set(complete.flatMap(({ works }) => works));
+  const result = yield* bibliographyRender
+    .read(
+      {
+        citations: sources,
+        items: [...items.values()].filter(({ id }) => cited.has(id)),
+      },
+      { presentation },
+    )
+    .pipe(Effect.orElseSucceed(() => undefined));
+  if (!result)
     return {
       citations: [],
       diagnostics: [
@@ -217,23 +216,17 @@ export const renderDraftCitations = Effect.fn(
           code: "citation-style-error",
           part: "render",
           message:
-            outcome.kind === "unavailable" && outcome.reason === "style-missing"
+            result === null
               ? m.profile_preview_citation_style_missing()
               : m.profile_preview_citation_failed(),
         },
       ],
     };
-  const serials = new Map<string, number>();
-  if (formatted.some(({ content }) => holds(content, "Note"))) {
-    const bibliography = yield* bibliographyRender
-      .readBibliography([...items.values()], { presentation })
-      .pipe(Effect.orElseSucceed(() => null));
-    bibliography?.entries.forEach(({ id }, index) =>
-      serials.set(id, index + 1),
-    );
-  }
+  const serials = new Map(
+    result.entries.map(({ id }, index) => [id, index + 1]),
+  );
   return {
-    citations: formatted.map((text, index) => ({
+    citations: result.citations.map((text, index) => ({
       source: complete[index]!.source,
       keys: complete[index]!.keys,
       display: complete[index]!.display,

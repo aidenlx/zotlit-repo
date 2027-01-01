@@ -34,7 +34,7 @@ it("refreshes an Annotation Citation's parent in References after a database cha
       ),
     ),
     zoteroEvents: Stream.map(db.changed, () => ({ _tag: "changed" as const })),
-    render: () => Effect.succeed({ kind: "unavailable", reason: "failed" }),
+    read: () => Effect.succeed(null),
   });
   harness.workspace.open(draft);
   const model = makeReferencesModel();

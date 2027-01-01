@@ -125,6 +125,7 @@ function citationsOf(starts: readonly number[]): DocumentCitations {
         })),
       ],
     ]),
+    bibliography: null,
     entrySerials: false,
     summaries: new Map(),
     literalWorks: new Map(),

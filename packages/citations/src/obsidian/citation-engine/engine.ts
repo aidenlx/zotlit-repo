@@ -17,6 +17,7 @@ import type {
 import { startCitationWorker } from "./worker-host.ts";
 
 import { citationBlock } from "#core/pandoc/citations.ts";
+import { styleUsesEntrySerials } from "#core/pandoc/csl-style.ts";
 import {
   bibliographyEntries,
   renderedCitations,
@@ -34,6 +35,8 @@ export interface FormatRequest {
 }
 
 export interface CitationsRequest extends FormatRequest {
+  readonly includeBibliography?: boolean;
+  readonly hasEntryOrder?: boolean;
   readonly citations: readonly CitationGroup[];
 }
 
@@ -41,9 +44,14 @@ export interface CitationEngineApi<E> {
   readonly bibliography: (
     request: FormatRequest,
   ) => Effect.Effect<readonly BibliographyEntry[], E | CitationEngineError>;
-  readonly citations: (
-    request: CitationsRequest,
-  ) => Effect.Effect<readonly RenderedCitation[], E | CitationEngineError>;
+  readonly citations: (request: CitationsRequest) => Effect.Effect<
+    {
+      readonly citations: readonly RenderedCitation[];
+      readonly entryOrder?: readonly string[];
+      readonly entries: readonly BibliographyEntry[];
+    },
+    E | CitationEngineError
+  >;
 }
 
 export interface CitationEngineOptions<E> extends Pick<
@@ -126,8 +134,16 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
       ),
     citations: Effect.fnUntraced(function* (request) {
       const { citations } = request;
+      const bibliography = request.includeBibliography
+        ? "entries"
+        : !request.hasEntryOrder &&
+            request.style.kind === "xml" &&
+            styleUsesEntrySerials(request.style.xml)
+          ? "order"
+          : undefined;
       const blocks = yield* blocksOf((worker) =>
         worker.RenderCitations({
+          ...(bibliography === undefined ? {} : { bibliography }),
           blocksJson: JSON.stringify(
             citations.map((group) => citationBlock(group)),
           ),
@@ -140,7 +156,14 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
           kind: "refused",
           message: `Pandoc formatted ${rendered.length} of ${citations.length} citations`,
         });
-      return rendered;
+      const entries = bibliographyEntries(blocks);
+      return bibliography === "order"
+        ? {
+            citations: rendered,
+            entryOrder: entries.map(({ id }) => id),
+            entries: [],
+          }
+        : { citations: rendered, entries };
     }),
   };
 });

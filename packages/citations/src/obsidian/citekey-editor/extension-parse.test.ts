@@ -103,6 +103,7 @@ it.each([
           [{ start: 6, text: rendered("Doe (2024)"), serials: [] }],
         ],
       ]),
+      bibliography: null,
       entrySerials: false,
       summaries: new Map([["DOE22345", "Doe (2024)"]]),
       lookup: lookupForWorks(new Map([["doe2024", "DOE22345"]])),

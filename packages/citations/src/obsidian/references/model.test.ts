@@ -3,10 +3,7 @@ import type {
   DocumentCitationSet,
   ReferenceSource,
 } from "#obsidian/citation-index/service.ts";
-import type {
-  BibliographyRenderOutcome,
-  BibliographyRenderResult,
-} from "#obsidian/pandoc/render-cache.ts";
+import type { DocumentCitations } from "#obsidian/citation-text/service.ts";
 import { it } from "@effect/vitest";
 import { Cause, Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -14,6 +11,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { expect } from "vitest";
 
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { activeNoteAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
@@ -60,20 +58,23 @@ const set: DocumentCitationSet = {
     },
   ],
 };
-const renderValue: BibliographyRenderResult = {
-  entries: [
-    { id: "ref-book", marker: undefined, content: [{ t: "Str", c: "Book" }] },
-  ],
-  hasEntryMarkers: false,
-};
-const outcome: BibliographyRenderOutcome = {
-  kind: "held",
-  key: "book-render",
-  record: {
-    status: "fresh",
-    value: renderValue,
-    settled: Promise.resolve(renderValue),
+const renderValue: DocumentCitations = {
+  lookup: set.lookup,
+  entrySerials: false,
+  formatted: new Map(),
+  summaries: new Map(),
+  literalWorks: new Map(),
+  bibliography: {
+    entries: [
+      { id: "BOOK0001", marker: undefined, content: [{ t: "Str", c: "Book" }] },
+    ],
+    hasEntryMarkers: false,
   },
+};
+const outcome: Held<DocumentCitations> = {
+  status: "fresh",
+  value: renderValue,
+  settled: Promise.resolve(renderValue),
 };
 const hostEffect = () =>
   Effect.acquireRelease(
@@ -110,7 +111,7 @@ async function finishScan(host: ReferencesHost, session: Session) {
 async function finishRender(
   host: ReferencesHost,
   session: Session,
-  result: BibliographyRenderOutcome = outcome,
+  result: Held<DocumentCitations> = outcome,
 ) {
   await host.changed.until(() => host.renders.length > 0);
   host.renders.at(-1)!.resolve(result);
@@ -341,6 +342,38 @@ it.effect(
 );
 
 it.effect(
+  "hides the old bibliography while the note’s new style or language is loading",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      const file = host.follow("draft.md")!;
+      const session = yield* open(host);
+      yield* ready(host, session);
+
+      const style = { "zotlit-csl": "http://www.zotero.org/styles/apa" };
+      for (const frontmatter of [style, { ...style, lang: "de-DE" }]) {
+        const scans = host.scans.length;
+        const renders = host.renders.length;
+        host.metadataCache.change(file, { frontmatter });
+        yield* until(host.changed, () =>
+          expect(host.scans).toHaveLength(scans + 1),
+        );
+        host.scans.at(-1)!.resolve(set);
+        yield* until(host.changed, () =>
+          expect(host.renders).toHaveLength(renders + 1),
+        );
+        expect(session.state().content).toBe("loading");
+        expect(session.state().copy).toEqual({
+          kind: "blocked",
+          reason: "pending",
+        });
+        yield* Effect.promise(() => finishRender(host, session));
+        expect(session.state().content).toBe("list");
+      }
+    }),
+);
+
+it.effect(
   "reloads on a Zotero change and keeps formatted entries while the read runs",
   () =>
     Effect.gen(function* () {
@@ -361,35 +394,42 @@ it.effect(
     }),
 );
 
-it.effect("updates entry serials from the followed note's citation text", () =>
-  Effect.gen(function* () {
-    const host = yield* hostEffect();
-    host.follow("draft.md");
-    const session = yield* open(host);
-    yield* ready(host, session);
-    yield* host.text.awaitSubscribers((count) => count > 0);
-    host.setCitationText("draft.md", {
-      lookup: set.lookup,
-      entrySerials: true,
-      formatted: new Map(),
-      summaries: new Map(),
-      literalWorks: new Map(),
-    });
-    yield* Effect.promise(() =>
-      settled(
-        host,
-        session.model.state,
-        (state) =>
-          state.listMode.kind === "bibliography" && state.listMode.entrySerials,
-      ),
-    );
-    expect(session.state().listMode).toEqual({
-      kind: "bibliography",
-      hasEntryMarkers: false,
-      entrySerials: true,
-    });
-    expect(host.renders).toHaveLength(1);
-  }),
+it.effect(
+  "reloads the followed note’s serials on change and keeps entries after a failed refresh",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow("draft.md");
+      const session = yield* open(host);
+      yield* ready(host, session);
+      yield* host.text.awaitSubscribers((count) => count > 0);
+      host.text.emit({ type: "changed", path: "draft.md" });
+      yield* until(host.changed, () => expect(host.renders).toHaveLength(2));
+      const value = { ...renderValue, entrySerials: true };
+      yield* Effect.promise(() =>
+        finishRender(host, session, {
+          status: "fresh",
+          value,
+          settled: Promise.resolve(value),
+        }),
+      );
+      expect(session.state().listMode).toEqual({
+        kind: "bibliography",
+        hasEntryMarkers: false,
+        entrySerials: true,
+      });
+      host.text.emit({ type: "settled", path: "draft.md", held: outcome });
+      yield* until(host.changed, () => expect(host.renders).toHaveLength(3));
+      yield* Effect.promise(() =>
+        finishRender(host, session, { ...outcome, status: "failed" }),
+      );
+      expect(session.state().formattingFailed).toBe(true);
+      expect(session.state().entries[0]?.kind).toBe("rendered");
+      expect(session.state().copy).toEqual({
+        kind: "blocked",
+        reason: "failed",
+      });
+    }),
 );
 
 it.effect(

@@ -1,24 +1,15 @@
-import type { CitationGroup } from "#core/pandoc/citations.ts";
-import type {
-  CslStyleRequest,
-  ResolvedCslStyle,
-} from "#core/pandoc/csl-style.ts";
+import type { ResolvedCslStyle } from "#core/pandoc/csl-style.ts";
 import type { FormatRequest } from "#obsidian/citation-engine/engine.ts";
-import type { QueryFunction } from "@tanstack/query-core";
-import { hashKey } from "@tanstack/query-core";
 import {
   Cause,
   Effect,
-  Fiber,
   Layer,
   Option,
   PubSub,
-  Scope,
   Stream,
   SubscriptionRef,
 } from "effect";
 
-import type { CslItemData } from "@zotlit/db";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
@@ -32,8 +23,9 @@ import {
 } from "./document-presentation.ts";
 import { ProfileStyles } from "./profile-styles.ts";
 import type {
-  BibliographyRenderEvent,
   BibliographyRenderState,
+  NoteRender,
+  NoteRenderRequest,
   ReadOptions,
   RenderPresentation,
 } from "./render-cache.ts";
@@ -44,8 +36,6 @@ import { prepareItems } from "#core/pandoc/prepare-items.ts";
 import { CitationEngine } from "#obsidian/citation-engine/service.ts";
 
 const BIBLIOGRAPHY_RENDER = "bibliography-render";
-
-const CITATION_RENDER = "citation-render";
 
 type RenderStyle = Exclude<ResolvedCslStyle, { kind: "failed" }>;
 
@@ -58,7 +48,6 @@ export const layerBibliographyRender = Layer.effect(
     const settings = yield* PluginSettings;
     const profile = yield* ProfileStyles;
     const queries = yield* QueryClients;
-    const scope = yield* Scope.Scope;
     const { runPromise } = yield* scopedBridge;
     let closed = false;
     const current = yield* settings.current;
@@ -66,8 +55,8 @@ export const layerBibliographyRender = Layer.effect(
       vaultPresentation: vaultPresentation(current, profile),
       missingStyle: null,
     });
-    const events = yield* Effect.acquireRelease(
-      PubSub.unbounded<BibliographyRenderEvent>(),
+    const invalidated = yield* Effect.acquireRelease(
+      PubSub.unbounded<void>(),
       (pubsub) => PubSub.shutdown(pubsub),
     );
     const recover = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -81,9 +70,8 @@ export const layerBibliographyRender = Layer.effect(
     const invalidate = Effect.fn("BibliographyRender.invalidate")(function* () {
       if (closed) return;
       yield* Effect.logDebug("Bibliography renders went stale");
-      for (const prefix of [BIBLIOGRAPHY_RENDER, CITATION_RENDER])
-        yield* queries.invalidate([prefix]);
-      yield* PubSub.publish(events, { _tag: "invalidated" });
+      yield* queries.invalidate([BIBLIOGRAPHY_RENDER]);
+      yield* PubSub.publish(invalidated, undefined);
     });
     const listen = <A>(
       stream: Stream.Stream<A>,
@@ -123,24 +111,6 @@ export const layerBibliographyRender = Layer.effect(
         yield* invalidate();
       }),
     );
-    yield* listen(
-      queries.changes,
-      Effect.fn("BibliographyRender.settled")(function* (change) {
-        if (
-          change.key[0] !== BIBLIOGRAPHY_RENDER &&
-          change.key[0] !== CITATION_RENDER
-        )
-          return;
-        const key = renderKeyOf(change.key);
-        if (change.changed)
-          yield* PubSub.publish(events, { _tag: "changed", key });
-        yield* PubSub.publish(events, {
-          _tag: "settled",
-          key,
-          held: change.held,
-        });
-      }),
-    );
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
         closed = true;
@@ -175,134 +145,116 @@ export const layerBibliographyRender = Layer.effect(
             ? Option.some({ ...before, missingStyle: style.styleId })
             : Option.none(),
         );
-        return { reason: "style-missing" } as const;
+        return null;
       },
       withLogCategory("pandoc", "render-cache"),
     );
-    const runBibliography = Effect.fn("BibliographyRender.runBibliography")(
-      function* (items: readonly CslItemData[], style: RenderStyle) {
-        if (items.length === 0) return { entries: [], hasEntryMarkers: false };
-        const entries = yield* engine.bibliography({
+    const run = Effect.fn("BibliographyRender.run")(
+      function* (
+        { items, citations }: NoteRenderRequest,
+        style: RenderStyle,
+        {
+          includeBibliography,
+          listKey,
+        }: { includeBibliography: boolean; listKey: readonly unknown[] },
+      ) {
+        if (
+          items.length === 0 ||
+          (citations?.length === 0 && !includeBibliography)
+        )
+          return { citations: [], entries: [], hasEntryMarkers: false };
+        const request = {
           items: prepareItems(
             items,
             style.kind === "installed" ? style.xml : undefined,
           ),
           ...engineStyle(style),
-        });
+        };
+        const cached =
+          queries.client.getQueryState<Omit<NoteRender, "citations">>(listKey);
+        const held = cached?.isInvalidated ? undefined : cached?.data;
+        const reuse =
+          held && (!includeBibliography || held.entryOrder === undefined);
+        const result: Omit<NoteRender, "hasEntryMarkers"> =
+          citations !== undefined && citations.length > 0
+            ? yield* engine.citations({
+                ...request,
+                citations,
+                includeBibliography: includeBibliography && !reuse,
+                hasEntryOrder: reuse === true,
+              })
+            : { citations: [], entries: yield* engine.bibliography(request) };
+        if (held && reuse) return { ...held, citations: result.citations };
         const hasEntryMarkers =
           (style.kind === "installed" && styleHasEntryMarkers(style.xml)) ||
-          entries.some((entry) => entry.marker !== undefined);
-        yield* Effect.logDebug("Bibliography rendered").pipe(
-          Effect.annotateLogs({ count: entries.length, hasEntryMarkers }),
+          result.entries.some((entry) => entry.marker !== undefined);
+        yield* Effect.logDebug("References rendered").pipe(
+          Effect.annotateLogs({
+            citations: result.citations.length,
+            entries: result.entries.length,
+            hasEntryMarkers,
+          }),
         );
-        return { entries, hasEntryMarkers };
+        if (
+          citations !== undefined &&
+          citations.length > 0 &&
+          (includeBibliography || result.entryOrder)
+        ) {
+          queries.client.setQueryData(listKey, {
+            entries: result.entries,
+            entryOrder: result.entryOrder,
+            hasEntryMarkers,
+          });
+        }
+        return { ...result, hasEntryMarkers };
       },
       Effect.tapError((error) =>
-        Effect.logWarning("Cannot format the bibliography").pipe(
+        Effect.logWarning("Cannot format references").pipe(
           Effect.annotateLogs({ error }),
         ),
       ),
     );
-    const runCitations = Effect.fn("BibliographyRender.runCitations")(
-      function* (
-        citations: readonly CitationGroup[],
-        items: readonly CslItemData[],
-        style: RenderStyle,
-      ) {
-        if (citations.length === 0) return [];
-        const rendered = yield* engine.citations({
-          citations,
-          items: prepareItems(
-            items,
-            style.kind === "installed" ? style.xml : undefined,
-          ),
-          ...engineStyle(style),
-        });
-        yield* Effect.logDebug("Citations rendered").pipe(
-          Effect.annotateLogs({ count: rendered.length }),
-        );
-        return rendered;
-      },
-      Effect.tapError((error) =>
-        Effect.logWarning("Cannot format the citations").pipe(
-          Effect.annotateLogs({ error }),
-        ),
-      ),
-    );
-    const askThenPeek = Effect.fn("BibliographyRender.askThenPeek")(function* <
-      T,
-    >(key: readonly string[], render: QueryFunction<T>) {
-      if (closed) return null;
-      const asking = yield* Effect.forkIn(queries.ask(key, render), scope, {
-        startImmediately: true,
-      });
-      const held = yield* queries.peek<T>(key);
-      if (held !== null) return held;
-      yield* Fiber.join(asking);
-      return yield* queries.peek<T>(key);
-    });
     return BibliographyRender.of({
       state: SubscriptionRef.get(state),
       changes: SubscriptionRef.changes(state),
-      events: Stream.fromPubSub(events),
-      render: Effect.fn("BibliographyRender.render")(
-        function* (items, presentation) {
+      invalidated: Stream.fromPubSub(invalidated),
+      styleAvailable: Effect.fn("BibliographyRender.styleAvailable")(
+        function* (presentation) {
           const prepared = yield* prepare(presentation);
-          if (prepared.reason !== undefined)
-            return { kind: "unavailable", reason: prepared.reason };
-          const key = renderKey({ ...prepared, items });
-          const record = yield* askThenPeek(
-            [BIBLIOGRAPHY_RENDER, key],
-            ({ signal }) =>
-              runPromise(runBibliography(items, prepared.style), { signal }),
-          );
-          return record === null
-            ? { kind: "unavailable", reason: "failed" }
-            : { kind: "held", key, record };
+          return prepared !== null;
         },
       ),
-      renderCitations: Effect.fn("BibliographyRender.renderCitations")(
-        function* (citations, items, presentation) {
-          const prepared = yield* prepare(presentation);
-          if (prepared.reason !== undefined)
-            return { kind: "unavailable", reason: prepared.reason };
-          const key = renderKey({ ...prepared, items, citations });
-          const record = yield* askThenPeek(
-            [CITATION_RENDER, key],
-            ({ signal }) =>
-              runPromise(runCitations(citations, items, prepared.style), {
-                signal,
-              }),
-          );
-          return record === null
-            ? { kind: "unavailable", reason: "failed" }
-            : { kind: "held", key, record };
-        },
-      ),
-      readBibliography: Effect.fn("BibliographyRender.readBibliography")(
-        function* (items, { presentation }: ReadOptions = {}) {
-          const prepared = yield* prepare(presentation);
-          if (prepared.reason !== undefined) return null;
-          return yield* queries.readFresh(
-            [BIBLIOGRAPHY_RENDER, renderKey({ ...prepared, items })],
-            ({ signal }) =>
-              runPromise(runBibliography(items, prepared.style), { signal }),
-          );
-        },
-      ),
-      readCitations: Effect.fn("BibliographyRender.readCitations")(function* (
-        citations,
-        items,
+      read: Effect.fn("BibliographyRender.read")(function* (
+        request,
         { presentation }: ReadOptions = {},
       ) {
         const prepared = yield* prepare(presentation);
-        if (prepared.reason !== undefined) return null;
+        if (prepared === null) return null;
+        const includeBibliography =
+          request.citations === undefined ||
+          request.includeBibliography === true;
+        const listKey = [
+          BIBLIOGRAPHY_RENDER,
+          prepared.request,
+          prepared.style,
+          request.items,
+          [
+            ...new Set(
+              request.citations?.flatMap((group) =>
+                group.map((item) => item.citationId),
+              ),
+            ),
+          ],
+        ];
         return yield* queries.readFresh(
-          [CITATION_RENDER, renderKey({ ...prepared, items, citations })],
+          [...listKey, request.citations ?? [], includeBibliography],
           ({ signal }) =>
-            runPromise(runCitations(citations, items, prepared.style), {
-              signal,
-            }),
+            runPromise(
+              run(request, prepared.style, { includeBibliography, listKey }),
+              {
+                signal,
+              },
+            ),
         );
       }),
     });
@@ -315,29 +267,4 @@ export function engineStyle(
   return style.kind === "installed"
     ? { style: { kind: "xml", xml: style.xml } }
     : { style: { kind: "default" }, locale: style.locale };
-}
-
-function renderKey({
-  request,
-  style,
-  items,
-  citations = [],
-}: {
-  request: CslStyleRequest;
-  style: RenderStyle;
-  items: readonly CslItemData[];
-  citations?: readonly CitationGroup[];
-}): string {
-  return hashKey([
-    request.styleId ?? "",
-    style.kind === "installed" ? (style.parentId ?? "") : "",
-    request.locale ?? "",
-    style.kind === "installed" ? style.xml : "",
-    items,
-    citations,
-  ]);
-}
-
-function renderKeyOf(key: readonly unknown[]): string {
-  return String(key[1]);
 }

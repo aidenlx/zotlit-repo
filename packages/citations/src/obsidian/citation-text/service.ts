@@ -5,7 +5,6 @@ import type {
   CitationOccurrence,
   DocumentCitationSet,
 } from "#obsidian/citation-index/service.ts";
-import type { RenderPresentation } from "#obsidian/pandoc/render-cache.ts";
 import type { CitationShifts } from "#worker/citation-index/citation-anchors.ts";
 import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 import { QueryObserver } from "@tanstack/query-core";
@@ -54,7 +53,6 @@ import { compareCitationOrder } from "#obsidian/citation-index/scan.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import {
-  documentCitationPresentation,
   noteProfileFailure,
   documentPresentation,
 } from "#obsidian/pandoc/document-presentation.ts";
@@ -85,14 +83,25 @@ export interface CitationTextState {
   readonly stopped: boolean;
 }
 
+interface CitationReadOptions {
+  includeBibliography?: boolean;
+}
+
 export class CitationText extends Context.Service<
   CitationText,
   {
     readonly current: Effect.Effect<CitationTextState>;
     readonly changes: Stream.Stream<CitationTextState>;
     readonly events: Stream.Stream<CitationTextEvent>;
-    peek(path: string): Effect.Effect<Held<DocumentCitations> | null>;
-    read(path: string): Effect.Effect<DocumentCitations | null>;
+    holdList(path: string): Effect.Effect<void, never, Scope.Scope>;
+    peek(
+      path: string,
+      options?: CitationReadOptions,
+    ): Effect.Effect<Held<DocumentCitations> | null>;
+    read(
+      path: string,
+      options?: CitationReadOptions,
+    ): Effect.Effect<DocumentCitations | null>;
   }
 >()("zotlit/citation-text/CitationText") {}
 
@@ -171,27 +180,72 @@ export const layerCitationText = (open?: OpenDocuments) =>
         ),
       );
 
-      const peek = Effect.fn("CitationText.peek")(function* (path: string) {
+      const readers = new Map<string, number>();
+      const fetchDocument =
+        (path: string) =>
+        ({ signal }: { signal: AbortSignal }) =>
+          bridge.runPromise(readPath(path, readers.has(path)), { signal });
+
+      const holdList = Effect.fn("CitationText.holdList")(function* (
+        path: string,
+      ) {
+        if (stopped) return;
+        const first = yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            const count = readers.get(path) ?? 0;
+            readers.set(path, count + 1);
+            return count === 0;
+          }),
+          () =>
+            Effect.sync(() => {
+              const remaining = readers.get(path)! - 1;
+              if (remaining === 0) readers.delete(path);
+              else readers.set(path, remaining);
+            }),
+        );
+        if (!first) return;
+        const key = documentKey(path);
+        const current = queries.client.getQueryState<DocumentCitations>(key);
+        if (
+          !current ||
+          (current.fetchStatus === "idle" &&
+            (!current.data || current.data.bibliography !== undefined))
+        )
+          return;
+        yield* queries.invalidate(key);
+        yield* Effect.forkIn(queries.ask(key, fetchDocument(path)), scope, {
+          startImmediately: true,
+        });
+      });
+
+      const query = (path: string, options?: CitationReadOptions) => {
+        const answer = queries.read(documentKey(path), fetchDocument(path));
+        return options?.includeBibliography
+          ? Effect.scoped(Effect.andThen(holdList(path), answer))
+          : answer;
+      };
+
+      const peek = Effect.fn("CitationText.peek")(function* (
+        path: string,
+        options?: CitationReadOptions,
+      ) {
         if (stopped) return null;
         if ((yield* fileAt(path)) === null) {
           drop(path);
           return null;
         }
-        yield* Effect.forkIn(
-          queries.ask(documentKey(path), ({ signal }) =>
-            bridge.runPromise(readPath(path), { signal }),
-          ),
-          scope,
-          { startImmediately: true },
-        );
+        yield* Effect.forkIn(query(path, options), scope, {
+          startImmediately: true,
+        });
         return yield* queries.peek<DocumentCitations>(documentKey(path));
       });
 
-      const read = Effect.fn("CitationText.read")(function* (path: string) {
+      const read = Effect.fn("CitationText.read")(function* (
+        path: string,
+        options?: CitationReadOptions,
+      ) {
         if (stopped) return null;
-        const text = yield* queries.read(documentKey(path), ({ signal }) =>
-          bridge.runPromise(readPath(path), { signal }),
-        );
+        const text = yield* query(path, options);
         if (stopped) return null;
         if ((yield* fileAt(path)) !== null) return text;
         drop(path);
@@ -220,9 +274,10 @@ export const layerCitationText = (open?: OpenDocuments) =>
         shifts: CitationShifts,
       ) {
         if (stopped) return;
-        const queryKey = documentKey(path);
-        const state = queries.client.getQueryState<DocumentCitations>(queryKey);
-        if (state === undefined) return;
+        const key = documentKey(path);
+        const state = queries.client.getQueryState<DocumentCitations>(key);
+        if (!state || (state.isInvalidated && state.fetchStatus === "idle"))
+          return;
         const moved =
           state.fetchStatus === "idle" &&
           state.data !== undefined &&
@@ -231,7 +286,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
             : null;
         if (moved === null) return yield* invalidate(path);
         anchorsOf.set(path, shifts.to);
-        queries.client.setQueryData(queryKey, moved);
+        queries.client.setQueryData(key, moved);
       });
 
       function frontmatterChanged(path: string, cache: CachedMetadata) {
@@ -273,11 +328,12 @@ export const layerCitationText = (open?: OpenDocuments) =>
 
       const readPath = Effect.fn("CitationText.readPath")(function* (
         path: string,
+        includeBibliography: boolean,
       ) {
         const file = yield* fileAt(path);
         if (file === null)
           return yield* FileNotFound.make({ path, cause: undefined });
-        return yield* readDocument(file).pipe(
+        return yield* readDocument(file, includeBibliography).pipe(
           Effect.tapError((error) =>
             log("warn", "Cannot read the citations of a document", {
               path,
@@ -289,6 +345,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
 
       const readDocument = Effect.fn("CitationText.readDocument")(function* (
         file: TFile,
+        includeBibliography: boolean,
       ) {
         yield* notes.whenIndexed;
         const {
@@ -388,29 +445,31 @@ export const layerCitationText = (open?: OpenDocuments) =>
           cache?.frontmatter?.[FIELD_ZOTERO_NOTE_KEY] !== undefined
             ? yield* profiles.profileOf(file)
             : null;
-        const presented = documentCitationPresentation(
-          documentPresentation({ getFileCache: () => cache }, file, {
+        const presented = documentPresentation(
+          { getFileCache: () => cache },
+          file,
+          {
             outcome,
             profileOf: () => resolved!,
-          }),
-          (yield* renders.state).vaultPresentation,
-          { citations: set.citations, works },
+          },
         );
         const failure = noteProfileFailure(presented);
-        const presentation =
-          presented.kind === "read" ? presented.presentation : null;
-        const rendered =
-          presentation === null
-            ? null
-            : yield* renders.readCitations(sources, items, { presentation });
+        const result =
+          presented.kind === "read"
+            ? yield* renders.read(
+                { citations: sources, items, includeBibliography },
+                { presentation: presented.presentation },
+              )
+            : null;
+        const rendered = result?.citations;
         const entrySerials =
           rendered?.some(({ content }) => holds(content, "Note")) ?? false;
-        const serials =
-          presented.kind === "read" && entrySerials
-            ? yield* readSerials(presented.items, works, {
-                presentation: presented.presentation,
-              })
+        const order =
+          entrySerials && result
+            ? (result.entryOrder ?? result.entries.map(({ id }) => id))
             : null;
+        const serials =
+          order && new Map(order.map((id, index) => [id, index + 1]));
 
         const formatted = new Map<string, FormattedOccurrence[]>();
         if (rendered?.length === citations.length) {
@@ -468,6 +527,14 @@ export const layerCitationText = (open?: OpenDocuments) =>
           ...(failure === undefined || failure.kind === "profiles-loading"
             ? {}
             : { presentationFailure: failure }),
+          ...(includeBibliography
+            ? {
+                bibliography: result && {
+                  entries: result.entries,
+                  hasEntryMarkers: result.hasEntryMarkers,
+                },
+              }
+            : {}),
           formatted,
           reading,
           placement: readingSource(body, scanned, escapes),
@@ -481,29 +548,6 @@ export const layerCitationText = (open?: OpenDocuments) =>
           literalWorks: literal,
           lookup: set.lookup,
         };
-      });
-
-      const readSerials = Effect.fn("CitationText.readSerials")(function* (
-        items: readonly CslItemData[],
-        works: ReadonlyMap<string, CitedItem>,
-        { presentation }: { presentation: RenderPresentation },
-      ) {
-        const serials = new Map<string, number>();
-        const rendered = yield* renders.readBibliography(items, {
-          presentation,
-        });
-        if (rendered === null) {
-          yield* log("debug", "Cannot number the cited entries");
-          return serials;
-        }
-        const places = new Map(
-          rendered.entries.map(({ id }, index) => [id, index + 1]),
-        );
-        for (const [indexedKey, { csl }] of works) {
-          const serial = places.get(csl.id);
-          if (serial !== undefined) serials.set(indexedKey, serial);
-        }
-        return serials;
       });
 
       const wikilinkCitations = Effect.fn("CitationText.wikilinkCitations")(
@@ -632,9 +676,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
           revision = next.revision;
           return invalidate();
         });
-        yield* forkEach(renders.events, (event) => {
-          if (event._tag === "invalidated") return invalidate();
-        });
+        yield* forkEach(renders.invalidated, () => invalidate());
         yield* pinOpenDocuments();
       }).pipe(
         Scope.provide(scope),
@@ -659,6 +701,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
           Stream.takeUntil((value) => value.stopped),
         ),
         events: Stream.fromPubSub(bus),
+        holdList,
         peek,
         read,
       };
@@ -686,7 +729,7 @@ function shiftedCitations(
   return { ...held, formatted };
 }
 
-function documentKey(path: string): [string, string] {
+function documentKey(path: string) {
   return [CITATION_TEXT, path];
 }
 
@@ -782,6 +825,7 @@ function documentCitationsEqual(
   return (
     prev.lookup.revision === next.lookup.revision &&
     prev.entrySerials === next.entrySerials &&
+    JSON.stringify(prev.bibliography) === JSON.stringify(next.bibliography) &&
     profilePresentationFailuresEqual(
       prev.presentationFailure,
       next.presentationFailure,

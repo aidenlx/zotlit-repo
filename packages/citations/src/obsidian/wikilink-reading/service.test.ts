@@ -486,6 +486,7 @@ describe("WikilinkReading refresh", () => {
 
 interface HeldText {
   formatted: Map<string, FormattedOccurrence[]>;
+  bibliography: null;
   entrySerials: boolean;
   summaries: Map<string, string>;
   presentationFailure?: ProfilePresentationFailure;
@@ -558,6 +559,7 @@ class CitationTextStub {
     }
     return {
       formatted,
+      bibliography: null,
       entrySerials: false,
       summaries: new Map(),
       lookup: lookupAnswer(

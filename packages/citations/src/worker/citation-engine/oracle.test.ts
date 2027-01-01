@@ -16,7 +16,7 @@ const citeproc = await loadCiteproc(
   new Blob([await readFile(CITEPROC_PATH)]).stream(),
 );
 
-describe("the citation module beside the official Pandoc 3.15", () => {
+describe("the citation module beside the ZotLit build of Pandoc 3.15", () => {
   it.each(oracle.cases)("answers $name with the same blocks", (oracleCase) => {
     const { items, style, locale } = oracleTexts(oracle, oracleCase);
     const input =
@@ -37,7 +37,13 @@ describe("the citation module beside the official Pandoc 3.15", () => {
     const answer =
       input === undefined
         ? citeproc.bibliography(items, style, locale)
-        : citeproc.citations(JSON.stringify(input), items, style, locale);
+        : citeproc.citations({
+            blocksJson: JSON.stringify(input),
+            items,
+            style,
+            locale,
+            bibliography: "entries",
+          });
     const blocks =
       answer.kind === "answer"
         ? (JSON.parse(answer.json) as Pandoc).blocks

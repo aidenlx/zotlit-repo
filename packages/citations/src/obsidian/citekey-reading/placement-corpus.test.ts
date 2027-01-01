@@ -1,5 +1,4 @@
 import type { PlacementElement } from "#__fixtures__/placement/corpus.ts";
-import type { CitationGroup } from "#core/pandoc/citations.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect, Layer, Option, Stream } from "effect";
@@ -146,18 +145,16 @@ const openNote = Effect.fnUntraced(function* (
         },
         noteIndex: { changes: Stream.empty, whenIndexed: Effect.void },
         bibliographyRender: {
-          state: Effect.succeed({
-            vaultPresentation: { styleId: null, locale: null },
-            missingStyle: null,
-          }),
-          readCitations: (groups: readonly CitationGroup[]) =>
+          read: ({ citations: groups = [] }) =>
             Effect.sync(() => {
               expect(groups).toHaveLength(labels.length);
-              return labels.map(rendered);
+              return {
+                citations: labels.map(rendered),
+                entries: [],
+                hasEntryMarkers: false,
+              };
             }),
-          readBibliography: () =>
-            Effect.succeed({ entries: [], hasEntryMarkers: false }),
-          events: Stream.empty,
+          invalidated: Stream.empty,
         },
         queryClient,
       }),

@@ -44,6 +44,7 @@ function citedDocument(
   const entries = Object.entries(works);
   return {
     formatted: new Map(),
+    bibliography: null,
     entrySerials: false,
     summaries: new Map(
       entries.map(([, { indexedKey, summary }]) => [indexedKey, summary]),
@@ -219,6 +220,7 @@ describe("citationContent", () => {
         ],
       ],
     ]),
+    bibliography: null,
     entrySerials: false,
     summaries: new Map([["ALPHA234", "Zeta (2020)"]]),
     lookup: lookupForWorks(new Map([["a", "ALPHA234"]])),
@@ -233,6 +235,7 @@ describe("citationContent", () => {
         expect(
           citationContent(citation("[see @a, p. 3]"), {
             formatted: new Map(),
+            bibliography: null,
             entrySerials: false,
             summaries: new Map([["ALPHA234", "Zeta (2020)"]]),
             lookup: lookupForWorks(new Map([["a", "ALPHA234"]])),

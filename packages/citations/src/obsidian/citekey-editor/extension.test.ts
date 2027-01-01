@@ -245,6 +245,7 @@ describe("citekeyEditorExtension citation widgets", () => {
     editorMode.livePreview = true;
     const held = heldRead({
       formatted,
+      bibliography: null,
       entrySerials: false,
       summaries: new Map([[DOE_KEY, "Doe (2024)"]]),
       lookup: lookupForWorks(new Map([["doe2024", DOE_KEY]])),
@@ -350,6 +351,7 @@ describe("citekeyEditorExtension citation widgets", () => {
             ),
           ],
         ]),
+        bibliography: null,
         entrySerials: false,
         summaries: new Map([[DOE_KEY, text]]),
         lookup: lookupForWorks(new Map([["doe2024", DOE_KEY]])),
@@ -410,6 +412,7 @@ describe("citekeyEditorExtension citation widgets", () => {
         formatted: new Map([
           ["[@doe2024]", occurrences(rendered("Doe (2024)"))],
         ]),
+        bibliography: null,
         entrySerials: false,
         summaries: new Map([[DOE_KEY, "Doe (2024)"]]),
         lookup: lookupForWorks(new Map([["doe2024", DOE_KEY]])),
