@@ -251,6 +251,9 @@ target is 36 px high, because its room comes from the reading area.
 - The text at the upper edge of the view stays there when the layout changes:
   the pane, the zoom, the spread or the size of a page. The reader keeps the
   place as a point of the PDF (`src/core/viewer/place.ts`), not as an offset.
+- A zoom with the wheel or with two fingers keeps the text under the cursor or
+  between the fingers, as far as the page can scroll. It uses the same rule as
+  the place at the upper edge.
 - The reader decides which page is the current one, not pdf.js. The page number
   and the fit follow it. In one column it is the page with the largest part of
   its height in view, also when it is wider than the pane. In a spread it is

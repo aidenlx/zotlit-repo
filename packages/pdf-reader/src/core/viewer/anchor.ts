@@ -93,7 +93,7 @@ function cornerOffset(
   return { left: across === "edge" ? 0 : left, top: down === "edge" ? 0 : top };
 }
 
-function inside(value: number, size: number): number {
+export function inside(value: number, size: number): number {
   return Math.min(Math.max(value, 0), size - 1);
 }
 

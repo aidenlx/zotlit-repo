@@ -76,7 +76,6 @@ export interface ReaderViewer extends Disposable {
   loadPage(view: PageView): void;
   pageCount(): number;
   visiblePages(): readonly PageView[];
-  refreshLocation(): void;
   renderView(view: PageView): void;
   findMatches(pageIndex: number): FindMatches;
   selectMatch(
@@ -246,10 +245,6 @@ export function createViewer(options: {
     pageCount: () => pdfViewer.pagesCount,
     visiblePages: () =>
       pdfViewer._getVisiblePages().views.map(({ view }) => view),
-    refreshLocation: () => {
-      const { first } = pdfViewer._getVisiblePages();
-      if (first) pdfViewer._updateLocation(first);
-    },
     renderView: (view) => {
       pdfViewer.renderingQueue?.renderView(view as never);
     },
