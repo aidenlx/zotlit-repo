@@ -10,6 +10,7 @@ import * as http from "node:http";
 import * as https from "node:https";
 import * as tls from "node:tls";
 
+import { FileTransfer } from "@zotlit/plugin-kernel/file-transfer.ts";
 import { webResponse } from "@zotlit/plugin-kernel/worker/web-response.ts";
 
 import type { ProxyChoice } from "./proxy.ts";
@@ -157,12 +158,26 @@ export const layerNodeHttpClient = (
         request: HttpClientRequest.HttpClientRequest,
       ) {
         const way = yield* wayOf(ports, request);
+        const transfer = yield* FileTransfer;
+        if (transfer?.kind === "probe") transfer.route(way.by === "node");
+        if (way.by === "requestUrl" && transfer?.kind === "stream")
+          return yield* new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({
+              request,
+              description: "This proxy requires a buffered download",
+            }),
+          });
         if (way.by === "requestUrl")
           return yield* ports.requestUrl.execute(request);
         const client = yield* clientThrough(way.proxy);
         const response = yield* client.execute(
-          HttpClientRequest.setHeader(request, "accept-encoding", "gzip"),
+          HttpClientRequest.setHeader(
+            request,
+            "accept-encoding",
+            transfer ? "identity" : "gzip",
+          ),
         );
+        if (transfer) return response;
         return yield* unpacked(response);
       });
       return HttpClient.followRedirects(

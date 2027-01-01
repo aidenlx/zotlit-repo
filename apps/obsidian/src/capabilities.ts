@@ -47,7 +47,7 @@ import {
 import { workerClient } from "./services/zotero-reads/worker-client.ts";
 
 const online = onlineLibraryCapabilities(
-  fileSources({ fileAddressClient: (client) => client, streaming: true }),
+  fileSources({ fileAddressClient: (client) => client, probeStreaming: true }),
 );
 
 export const desktopCapabilities = extendFeature(online, {

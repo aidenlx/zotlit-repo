@@ -6,7 +6,7 @@ import type {
 import type { FileOwner } from "#worker/attachment-file/store.ts";
 import { Effect, Option } from "effect";
 
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+import { isItemKey } from "@zotlit/zotero-types/keys";
 
 import { FileSync } from "./file-sync.ts";
 
@@ -30,15 +30,16 @@ const noRange = Effect.fail(
 
 export const openOnlineFile = Effect.fn("FileSync.openOnlineFile")(function* ({
   owner,
+  groupID,
   named,
 }: {
   readonly owner: FileOwner;
+  readonly groupID: number | null;
   readonly named: { readonly md5: Md5; readonly size: number | null } | null;
 }) {
   if (!named)
     return { kind: "unavailable", reason: { kind: "no-version" } } as const;
-  const ref = parseIndexedKey(owner.attachmentKey);
-  if (!ref)
+  if (!isItemKey(owner.attachmentKey) || !isItemKey(owner.itemKey))
     return { kind: "unavailable", reason: { kind: "not-in-source" } } as const;
   const store = yield* AttachmentStore;
   const pin = (file: FileIdentity) =>
@@ -60,14 +61,15 @@ export const openOnlineFile = Effect.fn("FileSync.openOnlineFile")(function* ({
     }
   }
   const sync = yield* FileSync;
-  const choice = yield* sync.resolve(
-    ref.groupID === null ? "my-library" : "group",
-  );
+  const choice = yield* sync.resolve(groupID === null ? "my-library" : "group");
   if (choice.kind !== "source")
     return { kind: "unavailable", reason: choice } as const;
   const need = yield* choice.source.need;
   if (need) return { kind: "unavailable", reason: need } as const;
-  const found = yield* choice.source.locate(ref);
+  const found = yield* choice.source.locate({
+    key: owner.attachmentKey,
+    groupID,
+  });
   if (found.kind === "unavailable") return found;
   const { source } = found;
   if (!matchesLibrary(source, named))

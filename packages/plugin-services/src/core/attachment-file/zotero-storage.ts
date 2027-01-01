@@ -7,6 +7,7 @@ import { Clock, Effect, Redacted, Ref, Stream } from "effect";
 import type { HttpClientError } from "effect/http";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import { FileTransfer } from "@zotlit/plugin-kernel/file-transfer.ts";
 import type { RetryDelay } from "@zotlit/shared/retry-delay";
 import {
   decodeRetryResponse,
@@ -60,7 +61,7 @@ export type ZoteroStorageReason = Extract<
 export interface ZoteroStorageTransport {
   readonly webApi: HttpClient.HttpClient;
   readonly files: HttpClient.HttpClient;
-  readonly streaming?: boolean;
+  readonly probeStreaming?: boolean;
 }
 
 export interface ZoteroStorage {
@@ -139,9 +140,7 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
   transport: ZoteroStorageTransport,
 ) {
   const { files } = transport;
-  const limit = transport.streaming
-    ? Number.MAX_SAFE_INTEGER
-    : WHOLE_FILE_LIMIT;
+
   const pausedUntil = yield* Ref.make(0);
   const pauseFor = (delay: RetryDelay) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -251,8 +250,18 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
 
   const sizeAt = Effect.fnUntraced(function* (
     url: FileAddress,
-  ): Effect.fn.Return<number | null | "offline", SourceReadFailed> {
+  ): Effect.fn.Return<
+    { size: number | null; streams: boolean } | "offline",
+    SourceReadFailed
+  > {
+    let streams = false;
     const sent = yield* files.execute(HttpClientRequest.head(url)).pipe(
+      Effect.provideService(FileTransfer, {
+        kind: "probe",
+        route: (value) => {
+          streams = value;
+        },
+      }),
       Effect.mapError((error) =>
         failureWithoutAddress(error, "The size request"),
       ),
@@ -269,9 +278,12 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         `The file host answered ${response.status} to the size request`,
       );
     const header = response.headers["content-length"];
-    if (header === undefined || !/^\d+$/.test(header)) return null;
-    const length = Number(header);
-    return Number.isSafeInteger(length) && length > 0 ? length : null;
+    const length =
+      header !== undefined && /^\d+$/.test(header) ? Number(header) : 0;
+    return {
+      size: Number.isSafeInteger(length) && length > 0 ? length : null,
+      streams,
+    };
   });
 
   const locate: ZoteroStorage["locate"] = Effect.fnUntraced(
@@ -283,20 +295,29 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         !STORED_FILE_LINK_MODES.has(attachment.linkMode)
       )
         return { kind: "unavailable", reason: { kind: "not-in-source" } };
-      if (file.size !== null && file.size > limit)
+      if (
+        !transport.probeStreaming &&
+        file.size !== null &&
+        file.size > WHOLE_FILE_LIMIT
+      )
         return {
           kind: "unavailable",
           reason: {
             kind: "over-size-limit",
             size: file.size,
-            limit,
+            limit: WHOLE_FILE_LIMIT,
           },
         };
       const located = yield* addressOf(access, attachment);
       if (located.kind === "unavailable") return located;
-      const size = yield* sizeAt(located.url);
-      if (size === "offline")
+      const measured = yield* sizeAt(located.url);
+      if (measured === "offline")
         return { kind: "unavailable", reason: { kind: "offline" } };
+      const { size, streams } = measured;
+      const limit =
+        transport.probeStreaming && streams
+          ? Number.MAX_SAFE_INTEGER
+          : WHOLE_FILE_LIMIT;
       if (size === null || size > limit)
         return {
           kind: "unavailable",
@@ -306,6 +327,10 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         files
           .execute(HttpClientRequest.get(url))
           .pipe(
+            Effect.provideService(
+              FileTransfer,
+              size > WHOLE_FILE_LIMIT ? { kind: "stream" } : undefined,
+            ),
             Effect.mapError(
               downloadFailed("The file host could not be reached"),
             ),
@@ -320,9 +345,9 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         const sizeNow = yield* sizeAt(again.url);
         if (sizeNow === "offline")
           return yield* failed("offline", "The file host could not be reached");
-        if (sizeNow === null)
+        if (sizeNow.size === null)
           return yield* failed("failed", "The file host gave no size");
-        if (sizeNow !== size)
+        if (sizeNow.size !== size)
           return yield* failed("changed", "The file changed in Zotero storage");
         return yield* get(again.url);
       });

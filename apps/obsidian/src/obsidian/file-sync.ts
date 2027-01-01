@@ -169,12 +169,12 @@ export const webDavSource = (
 
 export const fileSources = Effect.fnUntraced(function* ({
   fileAddressClient,
-  streaming,
+  probeStreaming,
 }: {
   readonly fileAddressClient: (
     client: HttpClient.HttpClient,
   ) => HttpClient.HttpClient;
-  readonly streaming: boolean;
+  readonly probeStreaming: boolean;
 }) {
   const cloud = yield* CloudFiles;
   const plan = yield* AccountPlan;
@@ -187,7 +187,7 @@ export const fileSources = Effect.fnUntraced(function* ({
   const storage = yield* makeZoteroStorage({
     webApi: fileAddressClient(fetchHttp),
     files: http,
-    streaming,
+    probeStreaming,
   });
   const zotero = zoteroStorageSource(library, storage);
   const account = yield* WebDavAccount;

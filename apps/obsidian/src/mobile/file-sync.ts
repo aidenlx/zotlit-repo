@@ -21,5 +21,5 @@ const fileAddressClient = (fetchHttp: HttpClient.HttpClient) =>
 
 export const mobileFileSources = fileSources({
   fileAddressClient,
-  streaming: false,
+  probeStreaming: false,
 });

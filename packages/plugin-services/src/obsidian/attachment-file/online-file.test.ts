@@ -6,7 +6,7 @@ import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 
-import { layerFileSync } from "./file-sync.ts";
+import { FileSync, layerFileSync } from "./file-sync.ts";
 import { openOnlineFile } from "./online-file.ts";
 
 import { fileFor } from "#__fixtures__/attachment-file.ts";
@@ -19,14 +19,15 @@ const owner = { attachmentKey: "ABCD2345", itemKey: "WXYZ6789", name: "A.pdf" };
 const bytes = Uint8Array.of(1, 2, 3, 4, 5);
 const file = fileFor(bytes);
 const other = fileFor(Uint8Array.of(6, 7, 8, 9, 0));
-const withSource = (source: FileSyncSource) =>
-  layerFileSync(Effect.succeed([source])).pipe(
+const withSource = (...sources: FileSyncSource[]) =>
+  layerFileSync(Effect.succeed(sources)).pipe(
     Layer.provide([
       testNotifier().layer,
       layerDeviceStorageFrom(new MemoryDeviceStorage()),
     ]),
   );
-const open = (named: typeof file | null) => openOnlineFile({ owner, named });
+const open = (named: typeof file | null) =>
+  openOnlineFile({ owner, groupID: null, named });
 
 it.effect(
   "reuses a verified whole file offline, and refuses a stale or unnamed version",
@@ -120,5 +121,52 @@ it.effect(
           [2, 3],
         ],
       });
+    }),
+);
+
+it.effect(
+  "uses Zotero Storage for a group even when My Library uses WebDAV",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* makeFileStore(memoryStoreFolder());
+      const calls: unknown[] = [];
+      const provider = (id: "zotero-storage" | "webdav"): FileSyncSource => ({
+        id,
+        shape: "whole",
+        need: Effect.succeed(null),
+        locate: (ref) =>
+          Effect.sync(() => {
+            calls.push({ id, ...ref });
+            return {
+              kind: "file" as const,
+              name: owner.name,
+              source: {
+                ...file,
+                kind: "whole" as const,
+                download: downloadOfBytes(Effect.succeed(bytes)),
+              },
+            };
+          }),
+      });
+      const data = yield* Effect.gen(function* () {
+        yield* (yield* FileSync).choose("webdav");
+        const answer = yield* openOnlineFile({
+          owner,
+          groupID: 42,
+          named: file,
+        });
+        if (answer.kind !== "file")
+          return expect.fail("group file unavailable");
+        return yield* answer.source.read(0, bytes.length);
+      }).pipe(
+        Effect.provideService(AttachmentStore, store),
+        Effect.provide(
+          withSource(provider("webdav"), provider("zotero-storage")),
+        ),
+      );
+      expect(data).toEqual(bytes);
+      expect(calls).toEqual([
+        { id: "zotero-storage", key: owner.attachmentKey, groupID: 42 },
+      ]);
     }),
 );
