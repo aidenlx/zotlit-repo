@@ -31,8 +31,13 @@ const unavailable = (cause: unknown) =>
     cause,
   });
 
+export type NoteNameDocument = Pick<
+  ResolvedLiteratureNoteTemplate,
+  "renderFilename"
+>;
+
 export const renderDocumentFilename = (
-  document: Pick<ResolvedLiteratureNoteTemplate, "renderFilename">,
+  document: NoteNameDocument,
   data: object,
 ) =>
   Effect.try({ try: () => document.renderFilename(data), catch: unavailable });
@@ -69,7 +74,7 @@ export const resolveNotePath = Effect.fnUntraced(function* (
     itemTags: readonly ItemTag[];
     itemCollections: readonly TemplateCollection[];
     settings: ProfileBindingSettings;
-    document?: Pick<ResolvedLiteratureNoteTemplate, "renderFilename">;
+    document?: NoteNameDocument;
     reservedPaths?: ReadonlySet<string>;
   },
 ) {

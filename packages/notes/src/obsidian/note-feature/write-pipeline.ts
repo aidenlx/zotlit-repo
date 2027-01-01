@@ -276,6 +276,7 @@ const writeNewNote = Effect.fnUntraced(function* <E>(
         path,
         newNoteKey: item.indexedKey,
         settings,
+        document: options.document,
         outcomes,
       });
       const template = yield* syncTemplate;
@@ -390,6 +391,7 @@ export const updateNote = Effect.fnUntraced(function* (
         indexedKey,
         reads,
         settings: profile.settings,
+        document,
         outcomes,
       });
       return yield* applyManagedUpdate(ctx, file, {
@@ -456,6 +458,7 @@ const readReplacedKeys = Effect.fnUntraced(function* (
         indexedKey,
         reads,
         settings: profile.settings,
+        document,
       });
       const now = yield* DateTime.now;
       const evaluation = evalManagedFrontmatterEntries(
@@ -658,6 +661,7 @@ export const writeNoteUpdate = Effect.fnUntraced(function* (
         reads: options.reads,
         path: file.path,
         settings: profile.settings,
+        document,
         previousNote: file,
         outcomes,
       });
@@ -792,6 +796,7 @@ export const overwriteNote = Effect.fnUntraced(function* (
         indexedKey,
         reads,
         settings: profile.settings,
+        document,
         outcomes,
       });
       const { buildContext, files, images } = note;
@@ -851,10 +856,11 @@ const contextForIndexedKey = Effect.fnUntraced(function* (
     indexedKey: string;
     reads: ZoteroReadsApi;
     settings: Readonly<Settings>;
+    document: ResolvedLiteratureNoteTemplate | undefined;
     outcomes?: ExcerptOutcomeScope;
   },
 ) {
-  const { reads, indexedKey, settings, outcomes } = options;
+  const { reads, indexedKey, settings, document, outcomes } = options;
   const item = yield* readItem(reads, indexedKey);
   const source = item && (yield* readNoteSource(reads, item.itemID));
   if (!source)
@@ -867,6 +873,7 @@ const contextForIndexedKey = Effect.fnUntraced(function* (
     reads,
     path: file.path,
     settings,
+    document,
     previousNote: file,
     outcomes,
   });

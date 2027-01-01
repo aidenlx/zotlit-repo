@@ -459,6 +459,7 @@ const prepareProfileNote = Effect.fnUntraced(function* (
   );
   const loaded = yield* readTemplateData(indexedKey, "note", {
     newNotePath: preparedPath.path,
+    document,
   }).pipe(withSettings(profile.settings));
   const notFound = () =>
     ItemNotFound.make({

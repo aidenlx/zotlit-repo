@@ -264,7 +264,7 @@ export const checkProfileDocument = Effect.fn(
     const readNote = yield* NoteContextRead;
     const [note, filename] = yield* Effect.all(
       [
-        readNote(params.key, { newNotePath }).pipe(
+        readNote(params.key, { newNotePath, document }).pipe(
           withSettings(profile.settings),
           selectedNote,
         ),

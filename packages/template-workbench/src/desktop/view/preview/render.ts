@@ -527,6 +527,7 @@ const renderPreviewProfileEffect = Effect.fn(
         } as const)
       : yield* readNoteContext(indexedKey, {
           newNotePath: plannedNotePath(profile, noteName),
+          document,
         }).pipe(withSettings(profile.settings));
     if (note.kind !== "data") return yield* itemUnavailable;
     const { buildContext } = note;
