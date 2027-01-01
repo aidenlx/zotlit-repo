@@ -96,6 +96,7 @@ export function firstWords(text: string): string {
 }
 
 const SHORTEST_PART_OF_A_WORD = 3;
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 export function wordsOf(query: string): readonly string[] | null {
   const words = [...new Set(query.split(/\s+/).filter(Boolean))];
@@ -130,15 +131,21 @@ export function sentencesWithAll(
   const wanted = words.map((word) => plain(word));
   const found = matches.flatMap(([start, length], matchIndex) => {
     const range = inText(page, start, length);
-    const word = plain(page.text.slice(range.start, range.end));
+    const text = page.text.slice(range.start, range.end);
     const partial =
-      word.length < SHORTEST_PART_OF_A_WORD &&
-      !UNSPACED_SCRIPT.test(word) &&
+      !UNSPACED_SCRIPT.test(text) &&
       (continuesWord(page.text[range.start - 1]) ||
-        continuesWord(page.text[range.end]));
-    return partial
-      ? []
-      : [{ range, word, matchIndex, span: { pageIndex, start, length } }];
+        continuesWord(page.text[range.end])) &&
+      Array.from(graphemes.segment(text)).length < SHORTEST_PART_OF_A_WORD;
+    if (partial) return [];
+    return [
+      {
+        range,
+        word: plain(text),
+        matchIndex,
+        span: { pageIndex, start, length },
+      },
+    ];
   });
   const hits: Hit[] = [];
   for (const { start, end } of found.length < wanted.length
