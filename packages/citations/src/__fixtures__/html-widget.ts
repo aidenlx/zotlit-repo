@@ -1,4 +1,4 @@
-import { StreamLanguage } from "@codemirror/language";
+import { StreamLanguage, forceParsing } from "@codemirror/language";
 import { StateEffect } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { WidgetType } from "@codemirror/view";
@@ -34,4 +34,5 @@ export function completeSyntaxTree(view: EditorView): void {
     },
   });
   view.dispatch({ effects: StateEffect.appendConfig.of(text) });
+  forceParsing(view, view.state.doc.length, Infinity);
 }
