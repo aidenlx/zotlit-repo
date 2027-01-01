@@ -45,6 +45,11 @@ import { Emitter } from "#/core/extensions/events.ts";
 import { Fence } from "#/core/extensions/fence.ts";
 import { ExtensionHost } from "#/core/extensions/host.ts";
 import { FindSession } from "#/core/find/find.ts";
+import { keepFocusWhenLayerGoes } from "#/core/input/page-focus.ts";
+import {
+  limitTabToAnnotationsInView,
+  letClickFocusPages,
+} from "#/core/input/tab-stops.ts";
 import { bindZoomInput } from "#/core/input/zoom.ts";
 import { logNow } from "#/core/internal/log.ts";
 import { forkIn, joinIn, reportFailure } from "#/core/internal/scheduler.ts";
@@ -331,9 +336,10 @@ class Reader<H> {
         );
       pages.painted(event);
     });
-    viewer.on<PageEvent>("textlayerrendered", (event) =>
-      pages.textPainted(event),
-    );
+    viewer.on<PageEvent>("textlayerrendered", (event) => {
+      letClickFocusPages(pages.view(event.pageNumber - 1)?.textLayer?.div);
+      pages.textPainted(event);
+    });
     viewer.on<ScaleEvent>("scalechanging", (event) => {
       this.#atoms.update((state) =>
         scaled(state, event.scale, zoomOf(event.presetValue, event.scale)),
@@ -412,8 +418,10 @@ class Reader<H> {
   }
 
   #bindInput(): void {
-    const { scroller } = this.#chrome;
+    const { scroller, viewer } = this.#chrome;
     const { signal } = this.#viewer;
+    limitTabToAnnotationsInView({ root: this.#root, scroller, signal });
+    keepFocusWhenLayerGoes({ viewer, signal });
     bindZoomInput({
       container: scroller,
       signal,
@@ -445,6 +453,10 @@ class Reader<H> {
         capture: true,
       },
     );
+  }
+
+  #focusWithoutRing(): void {
+    if (!this.#disposed) this.#chrome.viewer.focus({ preventScroll: true });
   }
 
   #nativeSelection(): NativeSelection | null {
@@ -663,9 +675,12 @@ class Reader<H> {
     this.#popup = null;
     if (!popup) return;
     const { view, opener } = popup;
-    const { activeElement, body } = view.element.ownerDocument;
-    // pdf.js takes the card out of the page when it draws the page again, such as after a zoom, and the focus falls to the body.
-    if (activeElement === body || view.element.contains(activeElement))
+    const { activeElement } = view.element.ownerDocument;
+    // pdf.js takes the card out of the page when it draws the page again, such as after a zoom, and `keepFocusWhenLayerGoes` gives the focus to the viewer.
+    if (
+      activeElement === this.#chrome.viewer ||
+      view.element.contains(activeElement)
+    )
       opener?.focus({ preventScroll: true });
     view[Symbol.dispose]();
   }
@@ -1159,9 +1174,7 @@ class Reader<H> {
           place: this.#navigation.kept(),
         };
       },
-      focus: () => {
-        if (!this.#disposed) this.#chrome.scroller.focus();
-      },
+      focus: () => this.#focusWithoutRing(),
       windowMigrated: () => this.#windowMigrated(),
       on: (event, listener) => this.#emitter.on(event, listener),
       [Symbol.dispose]: () => this.#dispose(),

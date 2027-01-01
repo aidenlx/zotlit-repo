@@ -19,12 +19,13 @@ it("follows the size and the place of the pane, what covers its lower end, the p
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   });
   expect(report).toEqual({
-    wide: { form: "wide", lowerRoomPx: 30 },
-    narrow: { form: "narrow", lowerRoomPx: 74 },
-    inAnotherPlace: { form: "wide", lowerRoomPx: 0 },
-    phone: { form: "phone", lowerRoomPx: 74 },
-    onItsSide: { form: "side", lowerRoomPx: 74 },
-    embed: { form: "wide", lowerRoomPx: 0 },
+    wide: { form: "wide", coveredPx: 30 },
+    narrow: { form: "narrow", coveredPx: 75 },
+    inAnotherPlace: { form: "wide", coveredPx: 0 },
+    phone: { form: "phone", coveredPx: 75 },
+    onItsSide: { form: "side", coveredPx: 75 },
+    withKeyboard: { form: "phone", coveredPx: 325 },
+    embed: { form: "wide", coveredPx: 0 },
     input: { finger: "finger", mouseAtOnce: "finger", mouseLater: "mouse" },
     rootSaysTouch: { desktop: false, phone: true },
     link: {

@@ -1,6 +1,7 @@
 import type { LowerEdge, Observable } from "#/core/index.ts";
 
 import { TOUCH_ECHO_MS } from "#/core/shell/input-kind.ts";
+import { paperInView } from "#/core/shell/paper-in-view.ts";
 import { cell } from "#test/contributions.ts";
 import { testHost } from "#test/host.ts";
 import {
@@ -16,7 +17,7 @@ import {
 
 interface Seen {
   readonly form: string | undefined;
-  readonly lowerRoomPx: number;
+  readonly coveredPx: number;
 }
 
 export interface SurroundingsReport {
@@ -25,6 +26,7 @@ export interface SurroundingsReport {
   readonly inAnotherPlace: Seen;
   readonly phone: Seen;
   readonly onItsSide: Seen;
+  readonly withKeyboard: Seen;
   readonly embed: Seen;
   readonly input: {
     readonly finger: string | undefined;
@@ -79,9 +81,9 @@ export async function run(): Promise<SurroundingsReport> {
       await frame();
       return {
         form: reader.root.dataset.zprForm,
-        lowerRoomPx: Number.parseFloat(
-          getComputedStyle(reader.container).paddingBottom,
-        ),
+        coveredPx:
+          reader.container.getBoundingClientRect().bottom -
+          paperInView(reader.container).bottom,
       };
     };
   const press = (
@@ -139,12 +141,18 @@ export async function run(): Promise<SurroundingsReport> {
   using embed = mount({ kind: "embed" });
   const hasTouch = ({ reader }: ReturnType<typeof mount>) =>
     "zprTouch" in reader.root.dataset;
+  const onPhoneUpright = await onPhone("inset: 0 auto 0 0; width: 390px;");
+  const onItsSide = await onPhone("inset: auto 0 0; height: 300px;");
+  edge.set({ covered: 280, keyboard: 280 });
+  const withKeyboard = await onPhone("inset: 0 auto 0 0; width: 390px;");
+  edge.set({ covered: 30, keyboard: 0 });
   return {
     wide,
     narrow,
     inAnotherPlace,
-    phone: await onPhone("inset: 0 auto 0 0; width: 390px;"),
-    onItsSide: await onPhone("inset: auto 0 0; height: 300px;"),
+    phone: onPhoneUpright,
+    onItsSide,
+    withKeyboard,
     embed: await seenIn(embed)("inset: 0;"),
     input: { finger, mouseAtOnce, mouseLater },
     rootSaysTouch: { desktop: hasTouch(desktop), phone: hasTouch(phone) },
