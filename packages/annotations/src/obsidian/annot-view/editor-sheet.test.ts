@@ -13,11 +13,12 @@ import { externalTextChange } from "./field-editor.ts";
 import { stateEditor } from "#__fixtures__/annot-view/editor.ts";
 
 /** `tokenClassNodeProp` stands only in the `@codemirror/language` that Obsidian ships. */
-const withoutObsidianExports: Plugin = {
-  name: "without-obsidian-exports",
-  config: () => ({
-    build: { rolldownOptions: { shimMissingExports: true } },
-  }),
+const obsidianLanguage: Plugin = {
+  name: "obsidian-language",
+  transform: (code, id) =>
+    id.includes("/@codemirror/language/")
+      ? `${code}\nexport const tokenClassNodeProp = undefined;`
+      : null,
 };
 
 it("saves on leaving only while the save is automatic and the editor writes", async () => {
@@ -29,7 +30,7 @@ it("saves on leaving only while the save is automatic and the editor writes", as
     entry,
     name: "editorSheetTrial",
     marker: "EDITOR_SHEET_RESULT",
-    plugins: [obsidianSetup(entry), withoutObsidianExports],
+    plugins: [obsidianSetup(entry), obsidianLanguage],
     alias: obsidianStandIn,
     focused: true,
   });

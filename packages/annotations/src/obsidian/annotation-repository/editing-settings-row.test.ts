@@ -144,7 +144,7 @@ it.effect("keeps the check running when it is pressed again", () =>
   }),
 );
 
-it("starts the work of each button of the row", async () => {
+it("starts the check and forgets the key from the buttons of the row", async () => {
   const entry = resolve(
     import.meta.dirname,
     "__fixtures__/editing-settings-row.browser.ts",
@@ -159,7 +159,6 @@ it("starts the work of each button of the row", async () => {
 
   expect(report).toEqual({
     check: ["check"],
-    enable: ["enable"],
     forget: ["forget"],
   } satisfies EditingRowPresses);
 }, 60_000);

@@ -14,7 +14,7 @@ import { zoteroEditingRow } from "#obsidian/annotation-repository/editing-settin
 import { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 
-type Work = "check" | "enable" | "forget";
+type Work = "check" | "forget";
 
 export type EditingRowPresses = Readonly<Record<Work, readonly Work[]>>;
 
@@ -25,7 +25,10 @@ export async function run(): Promise<EditingRowPresses> {
   const services = Context.make(
     AnnotationRepository,
     stubService<AnnotationRepository["Service"]>("AnnotationRepository", {
-      capability: Effect.succeed({ kind: "writable" }),
+      capability: Effect.succeed({
+        kind: "read-only",
+        reason: "local-api-disabled",
+      }),
       probe: starts("check").pipe(
         Effect.andThen(Effect.sync(() => opened.resolve())),
       ),
@@ -41,9 +44,7 @@ export async function run(): Promise<EditingRowPresses> {
     ),
     Context.add(
       CapabilityNotices,
-      stubService<CapabilityNotices["Service"]>("CapabilityNotices", {
-        allowEditing: () => starts("enable"),
-      }),
+      stubService<CapabilityNotices["Service"]>("CapabilityNotices", {}),
     ),
   ) as Context.Context<SettingTabEnv>;
   let pressed = Promise.resolve();
@@ -78,7 +79,6 @@ export async function run(): Promise<EditingRowPresses> {
   };
   return {
     check: await press(m.settings_zotero_editing_check()),
-    enable: await press(m.settings_zotero_editing_enable()),
     forget: await press(m.settings_zotero_editing_forget()),
   };
 }
