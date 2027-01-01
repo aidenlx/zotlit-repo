@@ -25,6 +25,7 @@ declare module "obsidian" {
     getConfig(key: "readableLineLength"): boolean;
     /** The setting "Default location for new attachments": "/", "./", "./<folder>" or a folder path. */
     getConfig(key: "attachmentFolderPath"): string;
+    getConfig(key: "newLinkFormat"): "shortest" | "relative" | "absolute";
     /** Tries the exact path first, as the native folder creation does. */
     getAbstractFileByPathInsensitive(path: string): TAbstractFile | null;
   }

@@ -15,6 +15,7 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-file-manager.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
+import { obsidianLinks } from "@zotlit/obsidian-kit/__fixtures__/obsidian-links.ts";
 import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -148,6 +149,7 @@ const preparationOver = (
                   null,
               }),
               fileManager: Object.assign(new MemoryFileManager(), {
+                generateMarkdownLink: obsidianLinks(vault).generateMarkdownLink,
                 trashFile: async (file: TAbstractFile) => {
                   vault.remove(file.path);
                   return true;
@@ -666,6 +668,22 @@ it.effect(
       const kept = yield* updateNote({ vault, text, source: "web-api" });
 
       expect(kept.text).toContain(path);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "links a new picture by its name alone when Obsidian makes the shortest links",
+  () =>
+    Effect.gen(function* () {
+      const { vault } = yield* vaultOnDisk;
+      vault.attachmentFolderPath = "assets";
+      vault.newLinkFormat = "shortest";
+
+      const { text } = yield* updateNote({ vault, text: "", source: "file" });
+
+      const [picture] = pictures(vault);
+      expect(picture).toMatch(/^assets\//);
+      expect(text).toBe(`![[${basename(picture!)}]]`);
     }).pipe(Effect.scoped),
 );
 

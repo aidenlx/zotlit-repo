@@ -1,6 +1,12 @@
+import { Effect } from "effect";
 import { TFile } from "obsidian";
 
 import type { TemplateLink } from "@zotlit/db";
+import { markdownLinker } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import type { MarkdownLinker } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import { basename } from "@zotlit/plugin-kernel/vault-path.ts";
 
 const WINDOWS_ROOT = /^(?:[A-Za-z]:[\\/]|\\\\)/;
 /** What Node's `pathToFileURL` escapes and the URL parser keeps, drops or reads as syntax. */
@@ -31,6 +37,34 @@ export function fileUrlLink(
   return (alias = defaultAlias, subpath = defaultSubpath) =>
     `[${alias}](${href}${subpath})`;
 }
+
+export const vaultPathLinker = Effect.gen(function* () {
+  const link = yield* markdownLinker;
+  const context = yield* Effect.context<MetadataCache | Vault>();
+  const run = Effect.runSyncWith(context);
+  const fileAt = Effect.fnUntraced(function* (path: string) {
+    const vault = yield* Vault;
+    const heldPath = yield* vault.underHeldParent(path);
+    const held = yield* vault.getFileByPath(heldPath);
+    return held ?? (yield* fileToCome(heldPath));
+  });
+  return (
+    path: string,
+    ...rest: [sourcePath: string, options?: Parameters<MarkdownLinker>[2]]
+  ): string => link(run(fileAt(path)), ...rest);
+});
+
+/**
+ * In the format "shortest", Obsidian gives the name alone only for the file
+ * object that its vault holds. It writes any other object by its path.
+ */
+const fileToCome = Effect.fnUntraced(function* (path: string) {
+  const format = yield* (yield* Vault).newLinkFormat;
+  if (format !== "shortest") return syntheticFile(path);
+  const name = basename(path);
+  const otherFile = yield* (yield* MetadataCache).firstLinkpathDest(name, "");
+  return syntheticFile(otherFile ? path : name);
+});
 
 /**
  * A path-only file, to generate a link to an attachment before the vault indexes

@@ -1,0 +1,48 @@
+---
+title: Link format
+---
+# Link format
+
+This page checks that a link that ZotLit writes to an image follows the
+Obsidian setting **New link format**. Use the `all` Scope Case, start from a
+fresh Fixture Vault (`pnpm fixture open --purge`), and run the cases in order.
+Read each link in source mode.
+
+Before the first case, open **Settings → Files and links**:
+
+- Set **Default location for new attachments** to **In subfolder under current
+  folder**, and **Subfolder name** to `images`.
+- Keep **New link format** at **Shortest path when possible**.
+
+To overwrite the imported note, open `zotero_notes/NNNNAAAA.md`, run **Overwrite
+imported note**, and select **Overwrite**.
+
+## Imported images
+
+| Action | Expected links in the note |
+| --- | --- |
+| Overwrite the imported note. ZotLit writes the note before it copies the images. | `![[SNAP2345-snapshot.png]]`, `![[SNAP3456-snapshot.png]]` and `![[FRZN2345-snapshot.png]]`. Each image shows. |
+| Overwrite it again. The images are in the vault now. | The same three links. |
+| Outside Obsidian, copy `zotero_notes/images/SNAP3456-snapshot.png` to a new folder `copies` in the vault. Wait until the copy shows in the file explorer, then overwrite the note. | `![[zotero_notes/images/SNAP3456-snapshot.png]]`, because the name is not unique. The other two links stay names alone. |
+| Delete all images in `zotero_notes/images`, keep the copy in `copies`, then overwrite the note. | The same links as in the case before. ZotLit looks for the other file before its own copy is there. |
+| Set **New link format** to **Path from current file**, then overwrite the note. | `![[images/SNAP2345-snapshot.png]]`, and the same form for the other two. |
+| Set **New link format** to **Path from vault folder**, then overwrite the note. | `![[zotero_notes/images/SNAP2345-snapshot.png]]`, and the same form for the other two. |
+
+## Excerpt images
+
+Set **New link format** to **Shortest path when possible** again. Open
+`literatures/rougierTenSimpleRules2014.md`, and put the note that gets the card
+beside it in a split. Run **Open Zotero annotations**, and select the
+literature note to show its cards. Drag the second card, the orange ink mark on
+page 1. In the cases, `<id>` is the long name that ZotLit gives the image.
+
+| Action | Expected links in the note |
+| --- | --- |
+| Create the note `drafts/First.md`, and drag the card into it. | `![[zotlit-excerpt-<id>.webp]]`. The image is in `drafts/images` and shows in the note. |
+| Create the note `other/Second.md`, and drag the same card into it. | `![[other/images/zotlit-excerpt-<id>.webp]]`, because the name is not unique now. The link in `First.md` does not change and its image still shows. |
+| Turn on **Settings → ZotLit → Imported notes → Render annotations from template**, then overwrite the imported note. | Two links `![[zotlit-excerpt-<id>.webp]]`, for two other annotations than the dragged one, and `![[FRZN2345-snapshot.png]]`. |
+| Set **New link format** to **Path from current file**, then overwrite the imported note. | The two excerpt links do not change, because a note keeps the link that it has to an excerpt image. The third link is `![[images/FRZN2345-snapshot.png]]`. |
+
+The journey "creates durable image and ink excerpts with PDF views closed" in
+`annotations-excerpts.e2e.ts` checks the links of a new Literature Note and of
+an imported note, and `markdown-link.test.ts` checks each link format.

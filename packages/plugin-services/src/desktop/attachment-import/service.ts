@@ -38,8 +38,8 @@ import {
 } from "@zotlit/obsidian-kit/ensure-folder.ts";
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { markdownLinker } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import type { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import type { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { ensureVaultFolder } from "@zotlit/obsidian-kit/vault-folder.ts";
@@ -70,7 +70,7 @@ import {
 } from "#obsidian/attachment-import/approved-folders.ts";
 import {
   fileUrlLink,
-  syntheticFile,
+  vaultPathLinker,
 } from "#obsidian/attachment-import/markdown-link.ts";
 import {
   AttachmentCopyError,
@@ -87,6 +87,7 @@ export type AttachmentImportServices =
   | PluginSettings
   | ZoteroPref
   | FileManager
+  | MetadataCache
   | Vault
   | ObsidianEnv
   | VaultDisk
@@ -127,7 +128,7 @@ export const layerAttachmentImport: Layer.Layer<
       saveApprovedFolders(folders).pipe(
         Effect.provideService(DeviceStorage, storage),
       );
-    const link = yield* markdownLinker;
+    const link = yield* vaultPathLinker;
 
     const load = yield* startAfterGraph(
       loadApprovedFolders.pipe(
@@ -288,7 +289,6 @@ export const layerAttachmentImport: Layer.Layer<
           }
           const safeName = normalizeFilename(vaultName);
           const vaultPath = normalizePath(joinFolderPath(folderPath, safeName));
-          const file = syntheticFile(vaultPath);
           let queued = false;
           return (alias, subpath) => {
             if (!queued) {
@@ -300,7 +300,7 @@ export const layerAttachmentImport: Layer.Layer<
                 dest: absoluteVaultPath(basePath, vaultPath, folderPath),
               });
             }
-            return link(file, notePath, {
+            return link(vaultPath, notePath, {
               ...(subpath === undefined ? {} : { subpath }),
               ...(alias === undefined ? {} : { alias }),
             });

@@ -2,7 +2,7 @@ import { dirname } from "node:path/posix";
 import { TFile, TFolder } from "obsidian";
 import type { DataWriteOptions, EventRef, TAbstractFile } from "obsidian";
 
-import type { VaultSource } from "#obsidian-vault.ts";
+import type { LinkFormat, VaultSource } from "#obsidian-vault.ts";
 
 type Callback = (...args: unknown[]) => unknown;
 
@@ -20,14 +20,19 @@ export class MemoryVault implements VaultSource {
   readonly folders = new Map<string, TFolder>();
   readonly trashed: TAbstractFile[] = [];
   attachmentFolderPath = "/";
+  newLinkFormat: LinkFormat = "absolute";
   readonly #listeners = new Map<string, Set<Callback>>();
 
   static with<Stub extends object>(stub: Stub): MemoryVault & Stub {
     return Object.assign(new MemoryVault(), stub);
   }
 
-  getConfig(_key: "attachmentFolderPath"): string {
-    return this.attachmentFolderPath;
+  getConfig(key: "attachmentFolderPath"): string;
+  getConfig(key: "newLinkFormat"): LinkFormat;
+  getConfig(key: "attachmentFolderPath" | "newLinkFormat"): string {
+    return key === "newLinkFormat"
+      ? this.newLinkFormat
+      : this.attachmentFolderPath;
   }
 
   getFileByPath(path: string): TFile | null {

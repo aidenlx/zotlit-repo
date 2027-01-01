@@ -15,7 +15,10 @@ import type { Library, LibraryCitekey } from "@zotlit/db";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import type { MetadataCacheSource } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import type { VaultSource } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import type {
+  LinkFormat,
+  VaultSource,
+} from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import {
@@ -190,8 +193,10 @@ export class MockVault implements VaultSource {
     metadataCache.vault = this;
   }
 
-  getConfig(_key: "attachmentFolderPath"): string {
-    return "/";
+  getConfig(key: "attachmentFolderPath"): string;
+  getConfig(key: "newLinkFormat"): LinkFormat;
+  getConfig(key: "attachmentFolderPath" | "newLinkFormat"): string {
+    return key === "newLinkFormat" ? "absolute" : "/";
   }
 
   getMarkdownFiles(): TFile[] {

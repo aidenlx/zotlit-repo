@@ -49,6 +49,8 @@ export type VaultEvent =
     }
   | { readonly _tag: "delete"; readonly file: TAbstractFile };
 
+export type LinkFormat = "shortest" | "relative" | "absolute";
+
 export type VaultSource = Pick<
   ObsidianVault,
   | "read"
@@ -66,6 +68,7 @@ export type VaultSource = Pick<
 > & {
   readonly adapter: Pick<DataAdapter, "read">;
   getConfig(key: "attachmentFolderPath"): string;
+  getConfig(key: "newLinkFormat"): LinkFormat;
 } & ObsidianEventEmitter;
 
 export interface VaultShape {
@@ -117,6 +120,7 @@ export interface VaultShape {
   readonly getMarkdownFiles: Effect.Effect<TFile[]>;
   /** The setting "Default location for new attachments": "/", "./", "./<folder>" or a folder path. */
   readonly attachmentLocation: Effect.Effect<string>;
+  readonly newLinkFormat: Effect.Effect<LinkFormat>;
   readonly changes: Stream.Stream<VaultEvent>;
 }
 
@@ -252,6 +256,7 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
     attachmentLocation: Effect.sync(() =>
       source.getConfig("attachmentFolderPath"),
     ),
+    newLinkFormat: Effect.sync(() => source.getConfig("newLinkFormat")),
     changes: events.stream,
   });
 });
