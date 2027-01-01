@@ -50,6 +50,7 @@ import {
   limitTabToAnnotationsInView,
   letClickFocusPages,
 } from "#/core/input/tab-stops.ts";
+import { turnWheelOn } from "#/core/input/wheel.ts";
 import { bindZoomInput } from "#/core/input/zoom.ts";
 import { logNow } from "#/core/internal/log.ts";
 import { forkIn, joinIn, reportFailure } from "#/core/internal/scheduler.ts";
@@ -87,6 +88,7 @@ import { placeLink, quotedLayers, quotedRects } from "#/core/subpath/quoted.ts";
 import { plainPage, readPaper, samePageTheme } from "#/core/theme/theme.ts";
 import { Navigation } from "#/core/viewer/navigation.ts";
 import { PageRegistry } from "#/core/viewer/pages.ts";
+import { Progress } from "#/core/viewer/progress.ts";
 import { createViewer, hasStarted } from "#/core/viewer/viewer.ts";
 
 const CLICK_SLOP = 5;
@@ -166,6 +168,7 @@ class Reader<H> {
   readonly #find: FindSession;
   readonly #lifetime: DocumentLifetime<ReaderPlace>;
   readonly #navigation: Navigation;
+  readonly #progress: Progress;
   readonly #annotations = new PageAnnotations();
   readonly #selection: ReaderSelection | null;
   #popup: {
@@ -256,6 +259,14 @@ class Reader<H> {
         this.#shell.send({ type: "host-moved" });
       },
       moved: () => this.#keep(),
+    });
+    this.#progress = new Progress({
+      atoms: this.#atoms,
+      viewer: this.#viewer,
+      scroller: this.#chrome.scroller,
+      pages: this.#chrome.viewer,
+      resolve: (dest) => this.#navigation.destination(dest),
+      cause: () => this.#navigation.scrollCause(),
     });
     this.#bindInput();
     this.#selection = this.#host.ownTextSelection ? this.#ownSelection() : null;
@@ -389,12 +400,16 @@ class Reader<H> {
       reveal: atoms.revealAtom,
       pageTheme: atoms.pageThemeAtom,
       passage: atoms.passageAtom,
+      progress: atoms.progressAtom,
       actions: {
         set: (intent) => this.#set(intent),
         command: (command) => void this.#command(command),
-        goToPage: (pageIndex) => {
-          if (!this.#disposed) void this.#navigation.navigate({ pageIndex });
-        },
+        goToPage: (pageIndex) => this.#navigation.goToPage(pageIndex),
+        stepPage: (direction) => void this.#navigation.step(direction),
+        slideTo: (progress) => this.#progress.slideTo(progress),
+        turnWheel: (event) => turnWheelOn(this.#chrome.scroller, event),
+        bindProgressVariable: (element) => this.#progress.bindVariable(element),
+        focusPaper: () => this.#focusWithoutRing(),
         goToDestination: (dest) => this.#navigation.goToDestination(dest),
         openUrl: (url) => this.#host.openExternal(url),
         runAction: (action) => this.#navigation.runAction(action),
@@ -940,6 +955,7 @@ class Reader<H> {
 
   #closing(): void {
     this.#navigation.closing();
+    this.#progress.stop();
     this.#shell.send({ type: "card-goes" });
     this.#annotations.clear();
     this.#selection?.reset();
@@ -973,6 +989,7 @@ class Reader<H> {
     this.#selection?.draw();
     this.#extensions.drawPage(page);
     this.#emitter.emit("page-rendered", { page });
+    if (this.#options.kind !== "static") this.#progress.start();
     this.#lifetime.rendered(page);
   }
 
@@ -1112,6 +1129,7 @@ class Reader<H> {
     this.#stopWatch();
     this.#stopTheme();
     this.#resize?.disconnect();
+    this.#progress[Symbol.dispose]();
     this.#surroundings[Symbol.dispose]();
     this.#selection?.[Symbol.dispose]();
     this.#chrome[Symbol.dispose]();

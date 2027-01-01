@@ -10,6 +10,7 @@ import type {
   ReaderState,
   TextSelectionState,
 } from "#/core/types.ts";
+import type { PaperProgress } from "#/core/viewer/progress.ts";
 import { Equal } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -79,6 +80,7 @@ export interface ReaderAtoms extends Disposable {
   readonly revealAtom: Atom.Writable<boolean>;
   readonly pageThemeAtom: Atom.Writable<PageTheme>;
   readonly passageAtom: Atom.Writable<PassageNotice | null>;
+  readonly progressAtom: Atom.Writable<PaperProgress | null>;
   readonly contributedAtom: Atom.Writable<Contributed>;
   write<A>(atom: Atom.Writable<A>, value: A): void;
   readonly state: Observable<ReaderState>;
@@ -157,6 +159,7 @@ export function makeReaderAtoms(
   const revealAtom = Atom.make(false);
   const pageThemeAtom = Atom.make<PageTheme>(plainPage);
   const passageAtom = Atom.make<PassageNotice | null>(null);
+  const progressAtom = Atom.make<PaperProgress | null>(null);
   const contributedAtom = Atom.make(nothingContributed);
   const held = [
     registry.mount(keptAtom),
@@ -169,6 +172,7 @@ export function makeReaderAtoms(
     registry.mount(revealAtom),
     registry.mount(pageThemeAtom),
     registry.mount(passageAtom),
+    registry.mount(progressAtom),
     registry.mount(contributedAtom),
   ];
   let live = true;
@@ -199,6 +203,7 @@ export function makeReaderAtoms(
     revealAtom,
     pageThemeAtom,
     passageAtom,
+    progressAtom,
     contributedAtom,
     write: (atom, value) => {
       if (live && registry.get(atom) !== value) registry.set(atom, value);

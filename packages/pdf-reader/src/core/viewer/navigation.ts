@@ -285,6 +285,20 @@ export class Navigation {
     );
   }
 
+  goToPage(pageIndex: number): void {
+    const held = this.#held;
+    if (!held) return;
+    void settleIn<NavigateOutcome>(
+      held.scope,
+      this.#run(held, this.#applyTarget(held, { pageIndex }, "navigate")),
+      { interrupted: "no-document" },
+    );
+  }
+
+  scrollCause(): PageChangeCause {
+    return this.#place.cause();
+  }
+
   runAction(action: string): void {
     if (this.#held) this.#options.viewer.linkService.executeNamedAction(action);
   }

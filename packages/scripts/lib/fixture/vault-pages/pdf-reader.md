@@ -17,7 +17,7 @@ a wrong password, **Cancel** and the comparison of the two views stay manual.
 | Action | Expected result |
 | --- | --- |
 | With the setting off, open `chrome.pdf` from the file explorer. | It opens in Obsidian's own PDF view, with the toolbar of Obsidian. |
-| Turn the setting on, then open `chrome.pdf` from the file explorer again. | It opens in the ZotLit PDF reader: the pages fill the tab, with **Display** at the lower right. |
+| Turn the setting on, then open `chrome.pdf` from the file explorer again. | It opens in the ZotLit PDF reader: the pages fill the tab, with **Display** and the page number at the lower right and a line at the right edge. |
 | Open [[pdf-reader-embeds]]. | Its embeds, its hover preview and its canvas card show the ZotLit PDF reader (see that page). |
 | Turn the setting off. | PDFs that you open next open in Obsidian's own PDF view. A ZotLit PDF reader tab that is still open stays as it is. |
 
@@ -42,6 +42,23 @@ Open [[chrome.pdf]].
 | --- | --- |
 | In **More options** of the tab, select **Fit width**, **Whole page**, **Fit height**, **Two-page (odd)**, **Two-page (even)** and **Single page**. | The pages fit the width, then the whole page, then the height, then show two by two, starting with page 1 and then with page 2, then one by one. |
 | In the light theme, select **Adapt to theme** there. | The menu item has a check mark. Open the PDF in another tab: the item is still checked. |
+
+## The page and the progress
+
+Open [[chrome.pdf]]. Its pages have the labels `i`, `1` and `2`, and its
+outline has the chapters Introduction and Methods.
+
+| Action | Expected result |
+| --- | --- |
+| Look at the lower right corner, then scroll. | A card shows `i`. While you scroll it also shows the page of the file, such as `1 (2 / 3)`, and a second later only the label. |
+| Look at the right edge. | The line shows how much of the PDF you see, with a dash at the start of each chapter. The scrollbar is gone. |
+| Drag the line down to its end. | The pages follow the pointer, the name of the chapter stands beside it, and the last page shows. |
+| Select the page card. | A panel opens with the focus in the page number. It shows the chapter and the page of the file. |
+| Type `1` and press Enter. | The reader goes to the second page, label `1`, and the panel closes. |
+| Select the card again, type `99` and press Enter. | The panel says "There is no page 99" and stays open. The page does not change. |
+| Select **Previous page** and **Next page** in the panel, then **Link to this page**. | The page changes and the panel stays open. The menu copies a link with `#page=`. |
+| Make the pane narrower than 500 pixels. | The page stands in the bar below the pages. Select it: the page number, **Go** and **Close** take the bar. |
+| Open the PDF on a phone or a tablet. | The line lies below the pages with the page number before it. Drag it with a finger, or select the page number. A tap on the line goes to that place. A tap just above the line is for the page under it. |
 
 ## Context menus and PDF annotations
 

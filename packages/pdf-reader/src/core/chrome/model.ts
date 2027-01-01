@@ -13,6 +13,7 @@ import type {
   ReaderState,
   SurfaceKind,
 } from "#/core/types.ts";
+import type { PaperProgress } from "#/core/viewer/progress.ts";
 import type * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type * as Redacted from "effect/Redacted";
@@ -33,6 +34,11 @@ export interface ChromeActions {
   set(intent: ReaderIntent): void;
   command(command: ReaderCommand): void;
   goToPage(pageIndex: number): void;
+  stepPage(direction: "next" | "previous"): void;
+  slideTo(progress: number): void;
+  turnWheel(event: WheelEvent): void;
+  bindProgressVariable(element: HTMLElement): () => void;
+  focusPaper(): void;
   goToDestination(dest: string | readonly unknown[]): void;
   openUrl(url: string): void;
   runAction(action: string): void;
@@ -66,6 +72,7 @@ export interface ChromeModel {
   readonly reveal: Atom.Writable<boolean>;
   readonly pageTheme: Atom.Atom<PageTheme>;
   readonly passage: Atom.Atom<PassageNotice | null>;
+  readonly progress: Atom.Atom<PaperProgress | null>;
   readonly actions: ChromeActions;
 }
 

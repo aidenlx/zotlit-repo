@@ -1344,31 +1344,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             ))
               leaf.detach();
           });
-          const paneWidth = () =>
-            document.querySelector<HTMLElement>(".workspace-split.mod-root")!
-              .offsetWidth;
-          const widthBefore = paneWidth();
-          cleanup.defer(async () => {
-            await page.until(
-              "the panes at their width again",
-              () => paneWidth() === widthBefore,
-            );
-          });
-          for (const side of [
-            app.workspace.leftSplit,
-            app.workspace.rightSplit,
-          ]) {
-            if (side.collapsed) continue;
-            side.collapse();
-            cleanup.defer(() => side.expand());
-          }
-          await page.until("the sidebars to be folded", () =>
-            [
-              ...document.querySelectorAll<HTMLElement>(
-                ".is-sidedock-collapsed",
-              ),
-            ].every(({ offsetWidth }) => offsetWidth === 0),
-          );
+          await page.hideSidebars(cleanup);
           const file = app.vault.getFileByPath(path)!;
           await page.reader.open(file, { pane: "tab" });
           const view = page.reader.views().find((v) => v.file === file)!;
@@ -1415,6 +1391,74 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         { timeoutMs: 60_000 },
       );
       expect(display).toEqual({ stayed: true, escape: true, sameButton: true });
+    });
+
+    it("goes to a page by its number and to the end with the line at the side, in the main window and in a pop-out window (E-2)", async () => {
+      await raiseWindow(vaultId);
+      const places = await obRun(
+        vaultId,
+        async ({ app, page }, { path }) => {
+          await using cleanup = new AsyncDisposableStack();
+          page.reader.keepPositions(cleanup);
+          await page.hideSidebars(cleanup);
+          const view = await page.reader.openNew(
+            cleanup,
+            app.vault.getFileByPath(path)!,
+            { pane: "tab" },
+          );
+          const reader = await page.until("the reader", () => view.reader);
+          await reader.whenReady();
+          await reader.settled();
+          const find = <T extends HTMLElement>(part: string) =>
+            page.until(part, () =>
+              reader.root.doc.querySelector<T>(`[data-zpr-part="${part}"]`),
+            );
+          const arrival = (pageIndex: number) =>
+            page.until(
+              `page ${pageIndex + 1}`,
+              () => reader.state.get().pageIndex === pageIndex,
+            );
+          const goThrough = async () => {
+            const keys = page.trusted(reader.root.win);
+            await keys.click(await find("page-number"));
+            const field = await find<HTMLInputElement>("page-field");
+            await page.until(
+              "the focus in the field",
+              () => field.doc.activeElement === field,
+            );
+            page.input.insertText(field.doc, "1");
+            await keys.key("Enter");
+            await arrival(1);
+            await reader.settled();
+
+            const line = await find("side-line");
+            const { left, top, bottom, width } = line.getBoundingClientRect();
+            const x = left + width / 2;
+            const { scrollTop, clientHeight, scrollHeight } = reader.container;
+            const middle = (scrollTop + clientHeight / 2) / scrollHeight;
+            await keys.drag(
+              { x, y: top + (bottom - top) * middle },
+              { x, y: bottom - 2 },
+            );
+            await arrival(2);
+          };
+          await goThrough();
+          const ready = new Promise<void>((resolve) => {
+            cleanup.defer(reader.on("ready", () => resolve()));
+          });
+          app.workspace.moveLeafToPopout(view.leaf);
+          await ready;
+          await reader.settled();
+          await goThrough();
+          return {
+            inAPopout: reader.root.win !== window,
+            pageIndex: reader.state.get().pageIndex,
+          };
+        },
+        { path: CHROME_PDF },
+        { timeoutMs: 30_000 },
+      );
+      expect(places).toEqual({ inAPopout: true, pageIndex: 2 });
     });
 
     it("zooms at the cursor with Ctrl or Command and the wheel and with a pinch, pages with the arrow keys only in a fit mode, keeps one reader for a later link, takes Fit height from the view menu, and takes a highlight away with Escape (E-7)", async () => {
@@ -2685,18 +2729,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             "![[rougier-2014.pdf#page=2]]",
           );
           cleanup.defer(() => app.vault.delete(paper));
-          const { leftSplit, rightSplit } = app.workspace;
-          for (const side of [leftSplit, rightSplit]) {
-            if (side.collapsed) continue;
-            side.collapse();
-            cleanup.defer(() => side.expand());
-          }
-          await page.until("the collapsed sidebars", () =>
-            [leftSplit, rightSplit].every(
-              (side) =>
-                (side as typeof side & Pane).containerEl.offsetWidth === 0,
-            ),
-          );
+          await page.hideSidebars(cleanup);
           const narrowLeaf = app.workspace.getLeaf("split", "vertical");
           leaves.add(narrowLeaf);
           interface Pane {

@@ -13,10 +13,15 @@ import {
   within,
 } from "#test/reader.ts";
 
-export interface SpaceUnderClose {
+interface SpaceUnderClose {
   readonly noKeyboard: number;
   readonly iphoneKeyboard: number;
   readonly androidKeyboard: number;
+}
+
+export interface SpacesUnderClose {
+  readonly passage: SpaceUnderClose;
+  readonly pageRow: SpaceUnderClose;
 }
 
 /** What Obsidian 1.16.2 sets while the keyboard is open, read on an iPhone SE and a Pixel 7a. */
@@ -39,7 +44,7 @@ const PHONES = {
   },
 };
 
-export async function run(): Promise<SpaceUnderClose> {
+export async function run(): Promise<SpacesUnderClose> {
   installStyles();
   const style = document.createElement("style");
   style.textContent = coveredBottomCss;
@@ -65,30 +70,38 @@ export async function run(): Promise<SpaceUnderClose> {
     "position: fixed; inset: 0 0 var(--keyboard-height, 0px);";
   await within("ready", reader.whenReady());
   await within("settled", reader.settled());
-  const space = async () => {
+  const space = async (close: string) => {
     await frame();
     await frame();
     return (
       part(reader, "viewport").getBoundingClientRect().bottom -
-      part(reader, "passage-close").getBoundingClientRect().bottom
+      part(reader, close).getBoundingClientRect().bottom
     );
   };
-  const spaceOn = async ({
-    platform,
-    variables,
-  }: (typeof PHONES)[keyof typeof PHONES]) => {
+  const spaceOn = async (
+    close: string,
+    { platform, variables }: (typeof PHONES)[keyof typeof PHONES],
+  ) => {
     const { body } = document;
     body.className = `${platform} is-phone is-floating-nav has-native-chrome`;
     for (const [name, value] of Object.entries(variables))
       body.style.setProperty(name, value);
-    const measured = await space();
+    const measured = await space(close);
     body.className = "";
     body.removeAttribute("style");
     return measured;
   };
-  return {
-    noKeyboard: await space(),
-    iphoneKeyboard: await spaceOn(PHONES.iphoneKeyboard),
-    androidKeyboard: await spaceOn(PHONES.androidKeyboard),
-  };
+  const spaces = async (close: string): Promise<SpaceUnderClose> => ({
+    noKeyboard: await space(close),
+    iphoneKeyboard: await spaceOn(close, PHONES.iphoneKeyboard),
+    androidKeyboard: await spaceOn(close, PHONES.androidKeyboard),
+  });
+  const passage = await spaces("passage-close");
+  part(reader, "passage-close").click();
+  const shown = (name: string) => () =>
+    reader.root.querySelector(`[data-zpr-part="${name}"]`) !== null;
+  await until("the page number", shown("page-number"));
+  part(reader, "page-number").click();
+  await until("the page row", shown("page-close"));
+  return { passage, pageRow: await spaces("page-close") };
 }

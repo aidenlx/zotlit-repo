@@ -6,6 +6,7 @@ import type { FunctionComponent } from "preact";
 
 import { Display } from "./display.tsx";
 import { More } from "./more.tsx";
+import { PageRow } from "./page-panel.tsx";
 
 import { isSmall, openThings } from "#/core/shell/state.ts";
 
@@ -51,7 +52,9 @@ const BUTTONS: readonly ShellButton[] = [
 ];
 
 /** What draws a thing of the shell while it is open. */
-const OPEN: Partial<Record<Thing, OpenParts>> = {};
+const OPEN: Partial<Record<Thing, OpenParts>> = {
+  pages: { Row: PageRow },
+};
 
 export function buttonsAt(place: ShellPlace): readonly ShellButton[] {
   const { kind, contributed } = place;
@@ -62,12 +65,11 @@ export function buttonsAt(place: ShellPlace): readonly ShellButton[] {
   return BUTTONS.filter((button) => button.stands(place));
 }
 
-/** A hover preview has a bar or a rail only for a command or a tool. */
 export function edgeAt(place: ShellPlace): "bar" | "rail" | null {
   const { kind, state } = place;
   if (kind === "static") return null;
-  if (kind === "hover" && buttonsAt(place).length === 0) return null;
-  return isSmall(state) ? "bar" : "rail";
+  if (!isSmall(state)) return "rail";
+  return kind === "hover" && buttonsAt(place).length === 0 ? "rail" : "bar";
 }
 
 export function openAt(

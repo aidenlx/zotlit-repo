@@ -167,3 +167,36 @@
   outline: 2px solid var(--zpr-accent);
   pointer-events: none;
 }
+
+.zpr-root [data-zpr-part="content"]:is([data-bar], [data-foot]) {
+  --zpr-bar-room: calc(
+    var(--zpr-row-room, 0px) + var(--zpr-foot-room, 0px) + 1px
+  );
+}
+
+.zpr-root [data-zpr-part="content"][data-bar] {
+  --zpr-row-room: var(--zpr-bar-height);
+}
+
+.zpr-root [data-zpr-part="content"][data-foot] {
+  --zpr-foot-room: var(--zpr-foot-height);
+}
+
+/* Chromium ignores ::-webkit-scrollbar while scrollbar-color or scrollbar-width is not auto. */
+.zpr-root [data-side-line] [data-zpr-part="scroller"] {
+  --scrollbar-native-width: auto;
+  scrollbar-color: auto;
+  scrollbar-gutter: auto;
+}
+
+.zpr-root [data-side-line] [data-zpr-part="scroller"]::-webkit-scrollbar {
+  width: 0;
+  height: var(--scrollbar-height, 12px);
+  background: transparent;
+}
+
+.zpr-root [data-side-line] [data-zpr-part="scroller"]::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: var(--scrollbar-thumb-bg) padding-box;
+}

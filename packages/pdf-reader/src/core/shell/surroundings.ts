@@ -54,9 +54,9 @@ export class Surroundings implements Disposable {
     if (!Observer) return;
     const observer = new Observer(() => this.measure());
     observer.observe(root);
-    this.#edge = host.lowerEdge.get();
+    this.#readEdge(host.lowerEdge.get());
     const stopEdge = host.lowerEdge.subscribe((edge) => {
-      this.#edge = edge;
+      this.#readEdge(edge);
       this.measure();
       this.#options.edgeChanged();
     });
@@ -95,6 +95,11 @@ export class Surroundings implements Disposable {
 
   [Symbol.dispose](): void {
     this.#stop?.();
+  }
+
+  #readEdge(edge: LowerEdge): void {
+    this.#edge = edge;
+    this.#options.root.toggleAttribute("data-zpr-keyboard", edge.keyboard > 0);
   }
 
   /** Only a view keeps its place in the window: an embed scrolls with its note. */

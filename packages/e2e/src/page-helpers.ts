@@ -238,6 +238,30 @@ export function createPageHelpers(
     fire("click", x, y, node);
     return node;
   }
+  async function hideSidebars(cleanup: AsyncDisposableStack) {
+    const sides = [app.workspace.leftSplit, app.workspace.rightSplit].filter(
+      (side) => !side.collapsed,
+    ) as (import("obsidian").WorkspaceSidedock & {
+      containerEl: HTMLElement;
+    })[];
+    const panes = document.querySelector<HTMLElement>(
+      ".workspace-split.mod-root",
+    )!;
+    const width = panes.offsetWidth;
+    cleanup.defer(async () => {
+      await until(
+        "the panes at their width again",
+        () => panes.offsetWidth === width,
+      );
+    });
+    for (const side of sides) {
+      side.collapse();
+      cleanup.defer(() => side.expand());
+    }
+    await until("the sidebars to give their room to the panes", () =>
+      sides.every(({ containerEl }) => containerEl.offsetWidth === 0),
+    );
+  }
   function trusted(win: Window) {
     const contents = (
       win as Window & {
@@ -310,7 +334,8 @@ export function createPageHelpers(
           y: Math.round(y * zoom),
         });
         const button = { button: "left", clickCount: 1 };
-        const up = delivered("mouseup");
+        // A page that prevents the default of a pointerdown gets no mouseup.
+        const up = delivered("pointerup");
         contents.sendInputEvent({
           type: "mouseDown",
           ...point(from),
@@ -1322,6 +1347,7 @@ export function createPageHelpers(
     pick,
     fire,
     tap,
+    hideSidebars,
     trusted,
     openToolbarPopover,
     closeToolbarPopover,

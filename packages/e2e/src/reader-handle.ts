@@ -33,6 +33,8 @@ export interface ReaderHandle {
   };
   loadDocument: ReaderApi["loadDocument"];
   stored(key: string): unknown;
+  /** The Reader writes a position when a tab closes, so call this before a tab opens. */
+  keepPositions(cleanup: AsyncDisposableStack): void;
 }
 
 export function createReaderHandle(
@@ -126,6 +128,11 @@ export function createReaderHandle(
           value?: unknown;
         } | null
       )?.value,
+    keepPositions: (cleanup) => {
+      const key = `${api().viewType}:positions`;
+      const before = app.loadLocalStorage(key) ?? null;
+      cleanup.defer(() => app.saveLocalStorage(key, before));
+    },
   };
   return handle;
 }
