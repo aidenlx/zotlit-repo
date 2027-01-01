@@ -657,6 +657,7 @@ const NOOP_DEMAND: ExcerptDisplayDemand = {
   release: () => {},
   subscribe: () => () => {},
   snapshot: () => NOOP_DISPLAY,
+  runReaderAction: () => {},
 };
 
 export const NOOP_ACTIONS: AnnotActions = {

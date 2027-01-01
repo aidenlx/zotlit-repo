@@ -1,7 +1,10 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import type { AvailableExcerpt } from "#obsidian/excerpt-image/service.ts";
-import type { ReaderStatus } from "#obsidian/reader-connection/status.ts";
+import type {
+  ReaderStatus,
+  ReaderStatusAction,
+} from "#obsidian/reader-connection/status.ts";
 import type { QueryKey } from "@tanstack/query-core";
 import { hashKey } from "@tanstack/query-core";
 import {
@@ -15,6 +18,7 @@ import {
   Stream,
 } from "effect";
 
+import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
@@ -26,7 +30,10 @@ import {
 } from "#obsidian/excerpt-image/contract.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import { supersedes } from "#obsidian/excerpt-image/service.ts";
-import { readerStatusChanges } from "#obsidian/reader-connection/status.ts";
+import {
+  readerStatusChanges,
+  runReaderAction,
+} from "#obsidian/reader-connection/status.ts";
 
 export const EXCERPT_DISPLAY = "excerpt-image-display";
 
@@ -46,6 +53,7 @@ export interface ExcerptDisplayDemand {
   readonly release: () => void;
   readonly subscribe: (onChange: () => void) => () => void;
   readonly snapshot: () => ExcerptImageDisplay;
+  readonly runReaderAction: (action: ReaderStatusAction) => void;
 }
 
 interface Slot {
@@ -112,6 +120,7 @@ export const layerExcerptDisplays = Layer.effect(
   Effect.gen(function* () {
     const images = yield* ExcerptImageService;
     const queries = yield* QueryClients;
+    const app = yield* ObsidianApp;
     const jobs = yield* FiberSet.make<void, never>();
     const bridge = yield* scopedBridge;
     const slots = yield* Ref.make<ReadonlyMap<string, Slot>>(new Map());
@@ -436,6 +445,8 @@ export const layerExcerptDisplays = Layer.effect(
               );
           },
           snapshot: () => bridge.runSync(current(card)),
+          runReaderAction: (action) =>
+            bridge.runAndForget(runReaderAction(app, action)),
         };
       }).pipe(Effect.withSpan("ExcerptDisplays.open")),
       clear,

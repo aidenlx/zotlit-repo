@@ -154,7 +154,7 @@ export function ExcerptPicture({
           type="button"
           onClick={(event) => {
             event.stopPropagation();
-            window.open(action.url);
+            demand.runReaderAction(action);
           }}
         >
           {action.label}

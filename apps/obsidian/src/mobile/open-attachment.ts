@@ -35,11 +35,15 @@ import {
   ReaderConnection,
   whileConnected,
 } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
-import type { ReaderStatus } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
+import type {
+  ReaderStatus,
+  ReaderStatusAction,
+} from "@zotlit/annotations/obsidian/reader-connection/status.ts";
 import {
   readerInstalled,
   readerStatus,
   readerStatusCopy,
+  runReaderAction,
 } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
 import type { Attachment } from "@zotlit/db";
 import { itemWebUrl } from "@zotlit/db";
@@ -217,6 +221,7 @@ export interface RefusalActions {
   readonly cloud: boolean;
   readonly signIn: () => void;
   readonly open: (url: string) => void;
+  readonly runReaderAction: (action: ReaderStatusAction) => void;
 }
 
 export const ZOTERO_KEYS_URL = "https://www.zotero.org/settings/keys";
@@ -363,7 +368,12 @@ export function refusalNotice(
         actions:
           action === null
             ? []
-            : [{ label: action.label, run: () => actions.open(action.url) }],
+            : [
+                {
+                  label: action.label,
+                  run: () => actions.runReaderAction(action),
+                },
+              ],
       };
     }
   }
@@ -476,6 +486,7 @@ const NO_ACTIONS: RefusalActions = {
   cloud: false,
   signIn: () => {},
   open: () => {},
+  runReaderAction: () => {},
 };
 
 interface OpenRequest {
@@ -1058,6 +1069,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
         open: (url) => {
           window.open(url);
         },
+        runReaderAction: (action) =>
+          bridge.runAndForget(runReaderAction(app, action)),
       });
       yield* notifier.show(notice);
     });

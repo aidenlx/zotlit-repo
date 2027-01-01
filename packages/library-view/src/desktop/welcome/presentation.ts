@@ -4,7 +4,10 @@ import {
   readerStatusCopy,
   readerStatusDetail,
 } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
-import type { ReaderStatus } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
+import type {
+  ReaderStatus,
+  ReaderStatusAction,
+} from "@zotlit/annotations/obsidian/reader-connection/status.ts";
 import type { LiteratureNoteTemplateMigrationResult } from "@zotlit/notes/desktop/template/migration.ts";
 import { companionDocsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -54,11 +57,7 @@ export type WelcomeStepAction =
   | { readonly kind: "locate-zotero"; readonly label: string }
   | { readonly kind: "pick-folder"; readonly label: string }
   | { readonly kind: "search-library"; readonly label: string }
-  | {
-      readonly kind: "open-external";
-      readonly label: string;
-      readonly url: string;
-    };
+  | ReaderStatusAction;
 
 export interface WelcomeStep {
   readonly id: "connect" | "folder" | "library" | "companion" | "reader";
@@ -129,7 +128,6 @@ export function welcomeSteps(
   const { connection } = state;
   const connected = connection.status === "connected";
   const readerConnected = state.readerStatus === "connected";
-  const readerCopy = readerStatusCopy(state.readerStatus);
   const steps: Omit<WelcomeStep, "open">[] = [];
   if (connect) {
     steps.push({
@@ -203,13 +201,7 @@ export function welcomeSteps(
       ? m.welcome_step_reader_connected()
       : m.welcome_step_reader_recommended(),
     body: readerStatusDetail(state.readerStatus),
-    action: readerCopy.action
-      ? {
-          kind: "open-external",
-          label: readerCopy.action.label,
-          url: readerCopy.action.url,
-        }
-      : undefined,
+    action: readerStatusCopy(state.readerStatus).action ?? undefined,
   });
   const next = steps.findIndex((step) => step.state !== "done");
   return steps.map((step, index) => ({ ...step, open: index === next }));

@@ -83,6 +83,7 @@ export const mobileHostBase = (
           installPlugin: () => Promise.resolve(false),
           disablePlugin: () => Promise.resolve(),
           enablePlugin: () => Promise.resolve(true),
+          enablePluginAndSave: () => Promise.resolve(true),
         }),
         secretStorage: stubService<SecretStorage>("SecretStorage", {
           getSecret: () => null,

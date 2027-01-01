@@ -1,5 +1,6 @@
+import type { ReaderStatus } from "#obsidian/reader-connection/status.ts";
 import { expect, it } from "@effect/vitest";
-import { Effect, Layer, Option, Stream } from "effect";
+import { Effect, Layer, Queue, Stream } from "effect";
 import type { App, PluginManifest } from "obsidian";
 import { Events } from "obsidian";
 
@@ -23,7 +24,7 @@ function readerApi(): ReaderApi {
   });
 }
 
-const statusPresentation = Effect.fnUntraced(function* (options: {
+const statuses = Effect.fnUntraced(function* (options: {
   readonly installed: boolean;
   readonly answer?: (events: Events) => void;
 }) {
@@ -32,6 +33,7 @@ const statusPresentation = Effect.fnUntraced(function* (options: {
   const manifests: Record<string, PluginManifest> = options.installed
     ? { "zotlit-reader": stubService<PluginManifest>("PluginManifest", {}) }
     : {};
+  const pluginEvents = new Events();
   const services = yield* Layer.build(
     Layer.merge(
       layerReaderConnection(readerHandshake({ workspace: events }, "zotlit")),
@@ -41,16 +43,30 @@ const statusPresentation = Effect.fnUntraced(function* (options: {
           plugins: stubService<App["plugins"]>("App.plugins", {
             plugins: {},
             manifests,
+            on: (name, callback) => pluginEvents.on(name, callback),
+            offref: (ref) => pluginEvents.offref(ref),
           }),
         }),
       ),
     ),
   );
-  const head = yield* Stream.runHead(Stream.unwrap(readerStatusChanges)).pipe(
+  const shown = yield* Queue.unbounded<ReaderStatus>();
+  yield* Stream.unwrap(readerStatusChanges).pipe(
+    Stream.runForEach((status) => Queue.offer(shown, status)),
     Effect.provideContext(services),
+    Effect.forkScoped,
   );
-  return Option.getOrThrow(head);
+  return {
+    next: Queue.take(shown),
+    uninstall: () => {
+      delete manifests["zotlit-reader"];
+      pluginEvents.trigger("changed");
+    },
+  };
 });
+
+const statusPresentation = (options: Parameters<typeof statuses>[0]) =>
+  Effect.flatMap(statuses(options), ({ next }) => next);
 
 it.effect(
   "asks to install ZotLit Reader when Obsidian lists no such plugin",
@@ -70,6 +86,19 @@ it.effect("asks to turn on ZotLit Reader when it is installed but off", () =>
     });
     expect(statusPresentationResult).toBe("turn-on");
   }),
+);
+
+it.effect(
+  "asks to install ZotLit Reader once the researcher uninstalls it while it is off",
+  () =>
+    Effect.gen(function* () {
+      const reader = yield* statuses({ installed: true });
+      const before = yield* reader.next;
+      expect(before).toBe("turn-on");
+      reader.uninstall();
+      const after = yield* reader.next;
+      expect(after).toBe("install");
+    }),
 );
 
 it.effect(
