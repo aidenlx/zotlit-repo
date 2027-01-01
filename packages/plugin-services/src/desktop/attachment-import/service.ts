@@ -5,6 +5,10 @@ import type {
   ZoteroFileSubject,
 } from "#core/zotero-files/refusal.ts";
 import type {
+  ObtainedZoteroFile,
+  WantedZoteroFile,
+} from "#desktop/zotero-files/obtain.ts";
+import type {
   AttachmentImportBatch,
   CanonicalRoots,
   NoteImageSource,
@@ -63,11 +67,14 @@ import {
 import { refusalOf } from "#core/zotero-files/refusal.ts";
 import { resolvedChanged, ZoteroPref } from "#core/zotero-pref/service.ts";
 import { NativeAddon } from "#desktop/native-addon/service.ts";
+import { ZoteroFileDownload } from "#desktop/zotero-files/download.ts";
+import { obtainZoteroFiles } from "#desktop/zotero-files/obtain.ts";
 import {
   loadApprovedFolders,
   saveApprovedFolders,
 } from "#obsidian/attachment-import/approved-folders.ts";
 import {
+  fileUrl,
   fileUrlLink,
   vaultPathLinker,
 } from "#obsidian/attachment-import/markdown-link.ts";
@@ -77,7 +84,6 @@ import {
 } from "#obsidian/attachment-import/tag.ts";
 import { libraryFilePaths } from "#obsidian/library-source/paths.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
-import { fileProblem } from "#obsidian/zotero-files/file-record.ts";
 
 const logged = withLogCategory("attachment-import");
 
@@ -92,6 +98,7 @@ export type AttachmentImportServices =
   | DeviceStorage
   | FileSystem.FileSystem
   | NativeAddon
+  | ZoteroFileDownload
   | GraphBuilt;
 
 interface CopyTarget {
@@ -118,7 +125,27 @@ export const layerAttachmentImport: Layer.Layer<
       saveApprovedFolders(folders).pipe(
         Effect.provideService(DeviceStorage, storage),
       );
+    const download = yield* ZoteroFileDownload;
     const link = yield* vaultPathLinker;
+
+    const obtain = Effect.fnUntraced(
+      function* (
+        images: Iterable<NoteImageSource>,
+        mayDownload: (source: NoteImageSource) => Effect.Effect<boolean>,
+      ) {
+        const wanted = new Map<string, WantedZoteroFile>();
+        for (const source of images)
+          wanted.set(source.subject.key, {
+            ...source,
+            mayDownload: yield* mayDownload(source),
+          });
+        return yield* obtainZoteroFiles(wanted);
+      },
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(ZoteroFileDownload, download),
+      Effect.provideService(DeviceStorage, storage),
+      Effect.interruptible,
+    );
 
     const load = yield* startAfterGraph(
       loadApprovedFolders.pipe(
@@ -172,8 +199,10 @@ export const layerAttachmentImport: Layer.Layer<
       ).pipe(Effect.andThen(rebuildRoots)),
     );
 
-    const locateSource = Effect.fnUntraced(function* (source: NoteImageSource) {
-      const { path, origin, record } = source;
+    const locateSource = Effect.fnUntraced(function* (
+      { path, problem }: ObtainedZoteroFile,
+      origin: SourceOrigin,
+    ) {
       if (path === null) return yield* unlocated;
       const rootsNow = yield* SubscriptionRef.get(roots);
       const root = yield* trustedRootOnDisk(path, origin, rootsNow);
@@ -183,7 +212,6 @@ export const layerAttachmentImport: Layer.Layer<
         rootsNow.caseInsensitive,
       );
       if (found.status === "refused") return outsideTrustedRoots(path, origin);
-      const problem = fileProblem(record, found.status === "confirmed");
       if (problem) return problem;
       return found.status === "confirmed" ? found.source : MISSING;
     });
@@ -217,16 +245,21 @@ export const layerAttachmentImport: Layer.Layer<
             const copies: (AttachmentCopyItem & {
               subject: ZoteroFileSubject;
             })[] = [];
-            for (const [source, target] of images) {
-              const { subject } = source;
-              const located = yield* locateSource(source);
+            const files = yield* obtain(images.keys(), (source) =>
+              existsInVault(images.get(source)!).pipe(
+                Effect.map((exists) => !exists),
+              ),
+            );
+            for (const [{ subject, origin }, target] of images) {
+              const file = files.get(subject.key)!;
+              const located = yield* locateSource(file, origin);
               if ("kind" in located)
                 copies.push({ subject, source: located, dest: target.dest });
               else if (!(yield* existsInVault(target)))
                 refusals.push({ subject, problem: located });
             }
             yield* refuse(refusals);
-            if (copies.length === 0) return;
+            if (copies.length === 0) return NO_NEW_URLS;
             yield* ensureVaultFolder(folderPath).pipe(
               Effect.provideService(Vault, vault),
             );
@@ -240,6 +273,7 @@ export const layerAttachmentImport: Layer.Layer<
               if (outcome === "missing")
                 yield* refuse([{ subject, problem: MISSING }]);
             }
+            return NO_NEW_URLS;
           },
           Effect.scoped,
           Effect.provideService(FileSystem.FileSystem, fs),
@@ -250,6 +284,10 @@ export const layerAttachmentImport: Layer.Layer<
 
     const linkBatch = (): AttachmentImportBatch => {
       const images = new Set<NoteImageSource>();
+      const isPresent = ({ path }: NoteImageSource) =>
+        path === null
+          ? Effect.succeed(false)
+          : fs.exists(path).pipe(Effect.orElseSucceed(() => false));
       return {
         link: (source) => {
           const fileLink =
@@ -263,17 +301,20 @@ export const layerAttachmentImport: Layer.Layer<
         },
         commit: Effect.fn("AttachmentImport.commit")(function* (others = []) {
           const refusals = [...others];
-          for (const { subject, path, record } of images) {
-            const present =
-              path !== null &&
-              (yield* fs.exists(path).pipe(Effect.orElseSucceed(() => false)));
-            const problem =
-              path === null
-                ? yield* unlocated
-                : fileProblem({ ...record, downloadPending: false }, present);
+          const absent = yield* Effect.filter(images, (source) =>
+            isPresent(source).pipe(Effect.map((present) => !present)),
+          );
+          const files = yield* obtain(absent, () => Effect.succeed(true));
+          const newUrls = new Map<string, string>();
+          for (const { subject, path } of absent) {
+            const file = files.get(subject.key)!;
+            const problem = path === null ? yield* unlocated : file.problem;
             if (problem) refusals.push({ subject, problem });
+            else if (path !== null && file.path !== null && file.path !== path)
+              newUrls.set(fileUrl(path), fileUrl(file.path));
           }
           yield* refuse(refusals);
+          return newUrls;
         }, logged),
       };
     };
@@ -354,6 +395,7 @@ export const layerAttachmentImport: Layer.Layer<
   }),
 );
 
+const NO_NEW_URLS: ReadonlyMap<string, string> = new Map();
 const MISSING: ZoteroFileProblem = { reason: "missing" };
 
 function refuse(refusals: readonly ZoteroFileRefusal[]) {

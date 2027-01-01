@@ -1,6 +1,6 @@
 import type {
   ZoteroFileRefusal,
-  ZoteroFilesRefused,
+  ZoteroFilesError,
   ZoteroFileSubject,
 } from "#core/zotero-files/refusal.ts";
 import type { ZoteroFileRecord } from "#obsidian/zotero-files/file-record.ts";
@@ -53,9 +53,13 @@ export type AttachmentFlushError =
 
 export interface AttachmentImportBatch {
   link(source: NoteImageSource): TemplateLink;
+  /** Gives the new URL for each one in a link whose file Zotero renamed. */
   commit(
     others?: readonly ZoteroFileRefusal[],
-  ): Effect.Effect<void, ZoteroFilesRefused | AttachmentFlushError>;
+  ): Effect.Effect<
+    ReadonlyMap<string, string>,
+    ZoteroFilesError | AttachmentFlushError
+  >;
 }
 
 export interface PrepareOptions {

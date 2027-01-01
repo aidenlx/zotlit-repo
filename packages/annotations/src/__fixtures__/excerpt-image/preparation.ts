@@ -32,6 +32,7 @@ export const noExcerpts = (): PreparedExcerpts => ({
   prepare: Effect.void,
   refusals: () => [],
   plannedImages: () => [],
+  fileNameAfterDownload: () => undefined,
   replaceOldImages: Effect.void,
 });
 
@@ -40,6 +41,7 @@ const noCardExcerpt: PreparedCardExcerpt = {
   hasDraft: () => false,
   prepare: Effect.void,
   refusals: () => [],
+  fileNameAfterDownload: () => undefined,
 };
 
 export const layerNoExcerpts = Layer.mock(ExcerptPreparation, {

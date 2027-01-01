@@ -40,7 +40,11 @@ function makeAttachment(overrides: Partial<Attachment> = {}): Attachment {
   };
 }
 
-const NO_IMAGES = { annotationImageLink: () => null, refusals: () => [] };
+const NO_IMAGES = {
+  annotationImageLink: () => null,
+  fileNameAfterDownload: () => undefined,
+  refusals: () => [],
+};
 const PAPER = "file:///data/storage/ATCH2345/paper.pdf";
 
 const onComputer = () =>
@@ -68,6 +72,22 @@ describe("the link to an attachment file", () => {
     });
     expect(link()).toBe(`[paper.pdf](${PAPER}#page=3&zt-annotation=ANNX2345)`);
     expect(files.refused()).toBeUndefined();
+  });
+
+  it("takes the name that Zotero shortened while it downloaded the file", () => {
+    const { resolvers } = printedZoteroFiles(
+      { dataDir: "/data", baseAttachmentPath: "/base" },
+      {
+        ...NO_IMAGES,
+        fileNameAfterDownload: (key) =>
+          key === "ATCH2345" ? "pap.pdf" : undefined,
+      },
+    );
+    const shortened = "/data/storage/ATCH2345/pap.pdf";
+    expect(resolvers.filePath(makeAttachment())).toBe(shortened);
+    expect(resolvers.fileLink(makeAttachment())()).toBe(
+      `[pap.pdf](file://${shortened})`,
+    );
   });
 
   it("overrides the display text and subpath when given", () => {

@@ -8,6 +8,7 @@ import type { AnnotationResolvers, TemplateLink } from "@zotlit/db";
 import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type {
+  ZoteroDownloadCancelled,
   ZoteroFileRefusal,
   ZoteroImageSubject,
 } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
@@ -27,12 +28,18 @@ export type ExcerptPrepareError =
   | Effect.Error<
       ReturnType<ExcerptPreparationReads[keyof ExcerptPreparationReads]>
     >
-  | VaultError;
+  | VaultError
+  | ZoteroDownloadCancelled;
 
 export interface ExcerptDrafts<E = never> {
   hasDraft(): boolean;
   readonly prepare: Effect.Effect<void, E>;
   refusals(): readonly ZoteroFileRefusal[];
+  /**
+   * Zotero can shorten the name of a file while it downloads the file for these
+   * drafts. The data of the text is from before that.
+   */
+  fileNameAfterDownload(attachmentKey: string): string | undefined;
 }
 
 export const renderUntilNoDrafts = Effect.fnUntraced(function* <A, E, R, E2>(
@@ -75,7 +82,7 @@ export interface CardExcerptOptions {
   valid: Effect.Effect<boolean>;
 }
 
-export interface PreparedCardExcerpt extends ExcerptDrafts {
+export interface PreparedCardExcerpt extends ExcerptDrafts<ZoteroDownloadCancelled> {
   helper: TemplateLink | null;
 }
 

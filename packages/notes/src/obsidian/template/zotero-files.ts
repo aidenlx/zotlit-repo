@@ -63,12 +63,21 @@ export function previewFileDiagnostics(
 
 export function printedZoteroFiles(
   paths: AttachmentPathContext,
-  images: Pick<PreparedExcerpts, "annotationImageLink" | "refusals">,
+  images: Pick<
+    PreparedExcerpts,
+    "annotationImageLink" | "fileNameAfterDownload" | "refusals"
+  >,
 ): PrintedZoteroFiles {
   const refusals = new Map<string, ZoteroFileRefusal>();
   let printing = true;
   const printPath = (attachment: Attachment): string | null => {
-    const path = attachmentAbsPath(attachment, paths);
+    const name = images.fileNameAfterDownload(attachment.indexedKey);
+    const path = attachmentAbsPath(
+      name === undefined
+        ? attachment
+        : { ...attachment, path: `storage:${name}` },
+      paths,
+    );
     if (printing && path === null && namesLocalFile(attachment))
       refusals.set(attachment.indexedKey, {
         subject: {

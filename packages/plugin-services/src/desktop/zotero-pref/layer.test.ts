@@ -1,9 +1,12 @@
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
 import {
   Deferred,
   Effect,
   Exit,
   Fiber,
+  FileSystem,
+  Layer,
   PlatformError,
   Queue,
   Stream,
@@ -16,6 +19,7 @@ import { expect } from "vitest";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import { zoteroPrefFixture } from "./__fixtures__/zotero-pref.ts";
+import { layerZoteroPrefFiles, ZoteroPrefFiles } from "./layer.ts";
 import { PREFS_FILENAME } from "./prefs-file.ts";
 
 const prefsOf = (dir: string) => join(dir, PREFS_FILENAME);
@@ -190,8 +194,8 @@ it.effect("keeps the latest profile and interrupts reads on scope close", () =>
     expect(nextStart).toBe(prefsOf("/new-profile"));
     yield* TestClock.adjust("1 second");
     yield* Queue.take(stopped);
-    const getResult = yield* f.pref.get("baseAttachmentPath");
-    expect(getResult).toBe(prefsOf("/new-profile"));
+    const { baseAttachmentPath } = yield* f.pref.current;
+    expect(baseAttachmentPath).toBe(prefsOf("/new-profile"));
     yield* TestClock.adjust("1 second");
     yield* Queue.take(stopped);
     expect((yield* f.pref.current).resolvedProfileDir).toBe("/new-profile");
@@ -256,6 +260,127 @@ it.effect(
       const companionInstalled = yield* f.pref.companionInstalled;
       expect(companionInstalled).toBe(false);
     }),
+);
+
+it.effect("reads the preferences again only after the file changed", () =>
+  Effect.gen(function* () {
+    let syncsFiles = true;
+    let version = "1";
+    let reads = 0;
+    const f = yield* zoteroPrefFixture(
+      () =>
+        Effect.sync(() => {
+          reads += 1;
+          return `user_pref("extensions.zotero.sync.storage.enabled", ${syncsFiles});`;
+        }),
+      undefined,
+      { version: () => version },
+    );
+    yield* Stream.runHead(
+      Stream.filter(f.pref.changes, (s) => s.state === "ready"),
+    );
+    const before = yield* f.pref.current;
+    const unchanged = yield* f.pref.get("sync.storage.enabled");
+    expect({ unchanged, reads }).toEqual({ unchanged: true, reads: 1 });
+
+    syncsFiles = false;
+    version = "2";
+    const changed = yield* f.pref.get("sync.storage.enabled");
+    expect({ changed, reads }).toEqual({ changed: false, reads: 2 });
+    const again = yield* f.pref.get("sync.storage.enabled");
+    expect({ again, reads }).toEqual({ again: false, reads: 2 });
+    const after = yield* f.pref.current;
+    expect(after).toBe(before);
+  }),
+);
+
+it.effect("keeps the last read preferences while the file is unreadable", () =>
+  Effect.gen(function* () {
+    let syncsFiles = false;
+    let version = "1";
+    let readable = true;
+    const f = yield* zoteroPrefFixture(
+      (path) =>
+        Effect.suspend(() =>
+          readable
+            ? Effect.succeed(
+                `user_pref("extensions.zotero.sync.storage.enabled", ${syncsFiles});`,
+              )
+            : Effect.fail(unreadable(path)),
+        ),
+      undefined,
+      { version: () => version },
+    );
+    syncsFiles = true;
+    version = "2";
+    const last = yield* f.pref.get("sync.storage.enabled");
+    expect(last).toBe(true);
+
+    version = "3";
+    readable = false;
+    const kept = yield* f.pref.get("sync.storage.enabled");
+    expect(kept).toBe(true);
+
+    syncsFiles = false;
+    readable = true;
+    const now = yield* f.pref.get("sync.storage.enabled");
+    expect(now).toBe(false);
+  }),
+);
+
+it.effect("reads a changed file one time for two callers", () =>
+  Effect.gen(function* () {
+    let version = "1";
+    let reads = 0;
+    const finish = yield* Deferred.make<void>();
+    const f = yield* zoteroPrefFixture(
+      () =>
+        Effect.gen(function* () {
+          reads += 1;
+          if (version === "2") yield* Deferred.await(finish);
+          return `user_pref("extensions.zotero.fontSize", ${version});`;
+        }),
+      undefined,
+      { version: () => version },
+    );
+    version = "2";
+    const stopped = yield* Effect.forkChild(f.pref.get("fontSize"), {
+      startImmediately: true,
+    });
+    const waiting = yield* Effect.forkChild(f.pref.get("fontSize"), {
+      startImmediately: true,
+    });
+    yield* Fiber.interrupt(stopped);
+    yield* Deferred.succeed(finish, undefined);
+    const value = yield* Fiber.join(waiting);
+    expect({ value, reads }).toEqual({ value: 2, reads: 2 });
+  }),
+);
+
+it.effect("gives a preference file another version after a change", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const folder = yield* fs.makeTempDirectoryScoped();
+    const path = prefsOf(folder);
+    const files = yield* ZoteroPrefFiles;
+    yield* fs.writeFileString(path, "true ");
+    yield* fs.utimes(path, 0, 1);
+    const before = yield* files.version(path);
+    const unchanged = yield* files.version(path);
+    expect(unchanged).toBe(before);
+
+    yield* fs.writeFileString(path, "false");
+    yield* fs.utimes(path, 0, 2);
+    const later = yield* files.version(path);
+    yield* fs.writeFileString(path, "longer");
+    yield* fs.utimes(path, 0, 2);
+    const longer = yield* files.version(path);
+    expect(new Set([before, later, longer]).size).toBe(3);
+  }).pipe(
+    Effect.provide(
+      layerZoteroPrefFiles.pipe(Layer.provideMerge(NodeFileSystem.layer)),
+    ),
+  ),
 );
 
 it.effect("ends its changes Stream when the layer scope closes", () =>

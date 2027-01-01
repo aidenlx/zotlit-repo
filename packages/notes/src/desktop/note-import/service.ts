@@ -51,7 +51,7 @@ import type {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   ZoteroFileRefusal,
-  ZoteroFilesRefused,
+  ZoteroFilesError,
 } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
@@ -130,7 +130,7 @@ export type NoteImportError =
   | VaultFolderBlockedError
   | ExcerptPrepareError
   | AttachmentFlushError
-  | ZoteroFilesRefused
+  | ZoteroFilesError
   | NoteImportParseError
   | Effect.Error<ReturnType<typeof readDisplayRef>>
   | ProfileOperationError
@@ -391,7 +391,8 @@ const writeNote = Effect.fnUntraced(function* (
 
   const parser = yield* NoteParser;
   let body = "";
-  let commitImages: ReturnType<AttachmentImportBatch["commit"]> = Effect.void;
+  let commitImages: ReturnType<AttachmentImportBatch["commit"]> =
+    Effect.succeed(new Map());
   let replaceOldImages: PreparedExcerpts["replaceOldImages"] = Effect.void;
   if (note.note) {
     const html = note.note;
@@ -481,7 +482,7 @@ const writeNote = Effect.fnUntraced(function* (
   frontmatter[FIELD_ZOTERO_LASTMOD] = stringifyInstant(note.dateModified);
   if (run.profile.stamp !== undefined)
     frontmatter[FIELD_LITERATURE_NOTE_PROFILE] = run.profile.stamp;
-  const content = `---\n${stringifyYaml(frontmatter)}---\n${body}`;
+  const head = `---\n${stringifyYaml(frontmatter)}---\n`;
 
   const vault = yield* Vault;
   const alreadyExists = Effect.logWarning(
@@ -491,7 +492,13 @@ const writeNote = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       if (mode.action === "create" && (yield* vault.getFileByPath(path)))
         return yield* alreadyExists;
-      yield* commitImages;
+      const newUrls = yield* commitImages;
+      const content =
+        head +
+        Array.from(newUrls).reduce(
+          (text, [before, now]) => text.replaceAll(before, () => now),
+          body,
+        );
       let outcome: WriteOutcome;
       if (mode.action === "create") {
         outcome = yield* vault.create(mode.path, content).pipe(
@@ -599,7 +606,10 @@ const readParseInputs = Effect.fnUntraced(function* (
   );
   const inputs: ParseInputs = {
     citedItems,
-    records: yield* zoteroFileRecords(reads, attachments),
+    records: yield* zoteroFileRecords(
+      reads,
+      attachments.map(({ indexedKey }) => indexedKey),
+    ),
     attachments: new Map(attachments.map((a) => [a.key, a])),
     ...(annotations && { annotations }),
   };

@@ -1,7 +1,7 @@
-import type { ZoteroFileProblem } from "#core/zotero-files/refusal.ts";
+import type { DownloadAnswer } from "#__fixtures__/zotero-file-download.ts";
+import type { ZoteroFileProblem, ZoteroFilesRefused } from "#core/zotero-files/refusal.ts";
 import type { ZoteroPrefSnapshot } from "#core/zotero-pref/service.ts";
 import type {
-  AttachmentFlushError,
   AttachmentImportBatch,
   NoteImageSource,
 } from "#obsidian/attachment-import/tag.ts";
@@ -25,6 +25,7 @@ import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 
 import { layerAttachmentImport } from "#desktop/attachment-import/service.ts";
 
+import { layerZoteroDownloads } from "#__fixtures__/zotero-file-download.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { NativeAddon } from "#desktop/native-addon/service.ts";
 import { AttachmentImport } from "#obsidian/attachment-import/tag.ts";
@@ -34,23 +35,30 @@ import { UNRECORDED_ZOTERO_FILE } from "#obsidian/zotero-files/file-record.ts";
 export function noteImage(
   path: string | null,
   options: Partial<
-    Pick<NoteImageSource, "origin" | "vaultName" | "record">
+    Pick<NoteImageSource, "origin" | "vaultName" | "record"> & { key: string }
   > = {},
 ): NoteImageSource {
-  const { vaultName = path === null ? "image.png" : basename(path) } = options;
+  const {
+    key = "IMG12345",
+    vaultName = path === null ? "image.png" : basename(path),
+    ...rest
+  } = options;
   return {
-    subject: { kind: "file", key: "IMG12345", name: vaultName },
+    subject: { kind: "file", key, name: vaultName },
     path,
     origin: "storage",
     record: UNRECORDED_ZOTERO_FILE,
-    ...options,
+    ...rest,
     vaultName,
   };
 }
 
 export const refusedProblems = (
   batch: AttachmentImportBatch,
-): Effect.Effect<readonly ZoteroFileProblem[], AttachmentFlushError> =>
+): Effect.Effect<
+  readonly ZoteroFileProblem[],
+  Exclude<Effect.Error<ReturnType<AttachmentImportBatch["commit"]>>, ZoteroFilesRefused>
+> =>
   batch.commit().pipe(
     Effect.as([]),
     Effect.catchTag("ZoteroFilesRefused", ({ refusals }) =>
@@ -91,6 +99,7 @@ export function layerAttachmentImportOver(options: {
   readonly clone?: CloneMethod;
   readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
   readonly graph?: Layer.Layer<GraphBuilt>;
+  readonly downloadAnswer?: DownloadAnswer | undefined;
 }): Layer.Layer<AttachmentImport> {
   return layerAttachmentImport.pipe(
     Layer.provide(
@@ -108,6 +117,7 @@ export function layerAttachmentImportOver(options: {
         }),
         options.fileSystem ?? NodeFileSystem.layer,
         options.graph ?? layerBuiltGraph,
+        layerZoteroDownloads(options.downloadAnswer),
       ),
     ),
   );
@@ -122,6 +132,7 @@ export interface AttachmentImportFixtureOptions extends ZoteroLocation {
   readonly clone?: CloneMethod;
   readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
   readonly graph?: Layer.Layer<GraphBuilt>;
+  readonly downloadAnswer?: DownloadAnswer;
 }
 
 export const attachmentImportFixture = Effect.fn("attachmentImportFixture")(
@@ -153,6 +164,9 @@ export const attachmentImportFixture = Effect.fn("attachmentImportFixture")(
         ...(options.clone ? { clone: options.clone } : {}),
         ...(options.fileSystem ? { fileSystem: options.fileSystem } : {}),
         ...(options.graph ? { graph: options.graph } : {}),
+        ...(options.downloadAnswer
+          ? { downloadAnswer: options.downloadAnswer }
+          : {}),
       }),
     );
     return {

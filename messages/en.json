@@ -25,6 +25,17 @@
   "zotero_file_refused_no_zotero_image": "Zotero has not saved an image of these annotations. Open the PDF in Zotero, then try again:",
   "zotero_file_refused_not_saved": "ZotLit could not save these images in the attachment folder. Check the folder and the free space, then try again:",
   "zotero_images_unchecked": "The preview did not try to draw or save these images. ZotLit may still be unable to write the note. {images}",
+  "zotero_file_download_waiting": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Zotero is downloading a file for this note…",
+        "category=*": "Zotero is downloading {count} files for this note…"
+      }
+    }
+  ],
+  "zotero_file_download_cancelled": "You cancelled the download of the files, so ZotLit did not write to the note.",
   "zotero_file_subject_page": "Image on page {page}",
   "zotero_file_subject_annotation": "Image annotation {key}",
   "zotero_file_subject_in_folder": "{name} (in {folder})",
