@@ -39,7 +39,6 @@ export interface Citeproc {
 
 const NO_TEXT = -1;
 const ANSWER_HEADER_BYTES = 8;
-const REPLAY_LOCATORS = 2;
 
 export async function loadCiteproc(
   content: ReadableStream<Uint8Array<ArrayBuffer>>,
@@ -121,7 +120,7 @@ export async function loadCiteproc(
       call(openSession, [blocksJson, items, style, locale]),
     editSession: ({ at, remove, blocksJson }) =>
       call(
-        (...slots) => editSession(REPLAY_LOCATORS, at, remove, ...slots, 0),
+        (...slots) => editSession(at, remove, ...slots, 0),
         [blocksJson, undefined],
       ),
   };
