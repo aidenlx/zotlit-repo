@@ -209,12 +209,12 @@ describe("the HTML document of a Zotero note", () => {
   it.each([
     ["prose precedes it", "leadIn", "an invented lead-in before"],
     ["another element joins its paragraph", "aside", "_hand-written aside_"],
-    ["a list holds its paragraph", "inList", "trailing comment"],
+    ["a list holds its paragraph", "inList", /^- .*trailing comment/m],
   ] as const)("keeps an annotation inline when %s", (_, name, prose) => {
     expect(notes[name].annotationKeys).toEqual([]);
     expect(notes[name].renderedKeys).toEqual([]);
     expect(notes[name].markdown).toContain("<mark");
-    expect(notes[name].markdown).toContain(prose);
+    expect(notes[name].markdown).toMatch(prose);
   });
 
   it("asks no template for a paragraph that holds only a citation", () => {

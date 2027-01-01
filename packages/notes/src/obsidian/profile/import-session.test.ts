@@ -8,8 +8,10 @@ import { Effect } from "effect";
 import { expect, it, vi } from "vitest";
 
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
+import { ImportProfileModal } from "./import-profile-modal.ts";
 import type { ProfileImportPorts } from "./import-session.ts";
 import { ProfileImportSession } from "./import-session.ts";
 
@@ -160,6 +162,23 @@ it("keeps the answer of the last edit when an earlier check ends after it", asyn
   });
 });
 
+it("warns about a missing file in the preview and still imports the Profile", async () => {
+  const { session, previewNote } = fixture();
+  const refused = ZoteroFilesRefused.make({
+    refusals: [
+      {
+        subject: { kind: "file", key: "IMAGE123", name: "Figure.png" },
+        problem: { reason: "missing" },
+      },
+    ],
+  });
+  previewNote.mockResolvedValueOnce(draft({ refused }));
+  await session.check();
+  expect(session.problem).toBe(refused.message);
+  expect(session.canImport).toBe(true);
+  await expect(session.save()).resolves.toMatchObject({ id });
+});
+
 it("refuses the import that has no preview, and names the problem", async () => {
   const { session, previewNote, save } = fixture();
   previewNote.mockRejectedValueOnce(new Error("The Profile cannot render"));
@@ -241,6 +260,7 @@ async function realImportFixture({
   return {
     ...f,
     session,
+    prepareImport,
     [Symbol.asyncDispose]: () => cleanup.disposeAsync(),
   };
 }
@@ -277,6 +297,29 @@ it("retains unchecked consent when a fresh ID becomes Replace", async () => {
   expect(f.vault.contents.get(importedPath)).toBe(
     incomingPrefix + incomingSuffix,
   );
+});
+
+it("leaves the local Profile untouched when the reader cancels Replace", async () => {
+  await using f = await realImportFixture({ held: false });
+  f.vault.createFile(importedPath, incoming.replace("2.0.0", "1.0.0"));
+  await f.session.includeMatch(false);
+  const { state } = f.session;
+  if (state.kind !== "replace") throw new Error("Expected Replace");
+  const before = new Map(f.vault.contents);
+  using write = vi.spyOn(state.plan, "import");
+  const modal = new ImportProfileModal(
+    {
+      app: f.app,
+      base: profileReader().resolveProfile("default")!,
+      prepareImport: f.prepareImport,
+    },
+    { source: incoming, plan: state.plan, styles: [] },
+  );
+  modal.contentEl.empty = () => {};
+  modal.onClose();
+  await expect(modal.result).resolves.toBeUndefined();
+  expect(write).not.toHaveBeenCalled();
+  expect(f.vault.contents).toEqual(before);
 });
 
 it("refuses to replace a Profile that changed after the reader saw it, also after an edit", async () => {
