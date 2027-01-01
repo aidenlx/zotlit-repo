@@ -7,7 +7,7 @@ import type { TextUnderMarksReport } from "./__fixtures__/text-under-marks.brows
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
-it("selects the text under a highlight and an underline of the PDF with a drag that starts on it, and opens only its card with a click, also over a link", async () => {
+it("selects the text under a highlight and an underline of the PDF with a drag that starts on it, and plain text with a drag that ends on a link, and opens only the card of a mark with a click, also over a link", async () => {
   const report = (await runInElectron({
     entry: resolve(
       import.meta.dirname,
@@ -37,6 +37,7 @@ it("selects the text under a highlight and an underline of the PDF with a drag t
     line("An underline with a comment", true),
     line("A highlight over a longer link", true),
     line("See https://example.com/web", true),
+    line("A plain line that ends on https://example.org/end", false),
   ]);
   expect(report.linksClickedBesideMark).toBe(1);
   expect(report.doubleClick).toEqual({
