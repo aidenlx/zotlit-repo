@@ -215,14 +215,11 @@ Obsidian on Linux, macOS and Windows.
 
 The configured Fixture keeps these source documents in `profile-examples/`, outside the template folder. You can select them with **Choose file…** without adding them to the installed Profiles:
 
-| File                                  | Purpose                                                                                                                                                                                                      |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `profile-import-replacement-v1.md`    | First version of a Profile import example.                                                                                                                                                                   |
-| `profile-import-replacement-v2.md`    | Second version of the same Profile. It has the same ID and a later version, for replacement checks.                                                                                                          |
-| `profile-import-unavailable-style.md` | Profile import example that declares an unavailable citation style.                                                                                                                                          |
-| `profile-import-partials.md`          | Profile import example that bundles two Shared Partials. `book-details` is the name the vault already holds under different text, so import asks keep or replace. `reading-log` is new, so import writes it. |
-| `profile-zotero-images.md`            | Profile that prints the image of each image and ink annotation, for `zotero-images-in-notes.md`.                                                                                                             |
-| `profile-zotero-file-links.md`        | Profile that prints the link and the path of each attachment file, for `zotero-images-in-notes.md`.                                                                                                          |
+| File                           | Purpose                                                                                                                                                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `profile-import-partials.md`   | Profile import example that bundles two Shared Partials. `book-details` is the name the vault already holds under different text, so import asks keep or replace. `reading-log` is new, so import writes it. |
+| `profile-zotero-images.md`     | Profile that prints the image of each image and ink annotation, for `zotero-images-in-notes.md`.                                                                                                             |
+| `profile-zotero-file-links.md` | Profile that prints the link and the path of each attachment file, for `zotero-images-in-notes.md`.                                                                                                          |
 
 Each build writes a minimal saved layout. The first open shows the file explorer and search on the left. The right sidebar shows the Annotations, References, and Notes that cite this tabs, then the Obsidian backlinks and outgoing links tabs. The ZotLit tabs are in this layout only when the build installs the plugin bundle. Obsidian writes its own layout to `workspace.json` while a session runs, so a rebuild is necessary to restore this preset.
 
