@@ -17,7 +17,7 @@ export interface NoteInput {
   readonly calloutByAnnotationKey?: Readonly<Record<string, string>>;
 }
 
-export interface NoteReport {
+interface NoteReport {
   readonly schema:
     | { readonly supported: true; readonly version: number }
     | {

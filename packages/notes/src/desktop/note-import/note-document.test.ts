@@ -6,10 +6,7 @@ import { buildConstants } from "@zotlit/config/vitest";
 import { runInElectron } from "@zotlit/electron-renderer";
 import { getPackageRoot } from "@zotlit/scripts/package-roots";
 
-import type {
-  NoteInput,
-  NoteReport,
-} from "./__fixtures__/note-document.browser.ts";
+import type { NoteInput, run } from "./__fixtures__/note-document.browser.ts";
 
 const ITEMS = "http://zotero.org/users/local/XmplLib8/items";
 const GROUP_ITEMS = "http://zotero.org/groups/9/items";
@@ -131,7 +128,7 @@ const INPUTS = {
 } satisfies Record<string, NoteInput>;
 
 describe("the HTML document of a Zotero note", () => {
-  let notes: Record<keyof typeof INPUTS, NoteReport>;
+  let notes: Pick<ReturnType<typeof run>, keyof typeof INPUTS>;
 
   beforeAll(async () => {
     notes = (await runInElectron({
