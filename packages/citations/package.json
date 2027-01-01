@@ -50,6 +50,7 @@
     "entities": "catalog:",
     "idb": "catalog:",
     "monkey-around": "catalog:",
+    "parse-entities": "catalog:",
     "preact": "catalog:"
   },
   "devDependencies": {
