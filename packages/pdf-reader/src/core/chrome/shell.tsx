@@ -28,7 +28,7 @@ export function Shell(props: {
     <div
       data-zpr-part="content"
       data-bar={edge === "bar" ? "" : undefined}
-      className="zpr:relative zpr:flex zpr:min-h-0 zpr:flex-1 zpr:data-bar:[--zpr-bar-room:var(--zpr-bar-height)]"
+      className="zpr:relative zpr:flex zpr:min-h-0 zpr:flex-1 zpr:[--zpr-covered-room:calc(var(--zpr-lower-room,0px)_+_var(--zpr-bar-room,0px))] zpr:data-bar:[--zpr-bar-room:calc(var(--zpr-bar-height)_+_1px)]"
     >
       <Sidebar />
       <div

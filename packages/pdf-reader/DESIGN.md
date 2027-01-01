@@ -266,8 +266,9 @@ target is 36 px high, because it stands in the reading area.
   around it unmarked. The `obsidian-css` skill has the general rule.
 - Room at the lower edge comes from the shell, as `--zpr-lower-room` for what
   covers the window there (`ReaderHost.lowerEdge`: a bar of Obsidian, the safe
-  area, the keyboard) and `--zpr-bar-room` for the reader's own bar. The pages
-  end above both. **Whole page** and **Fit height** end there too: a fit
+  area, the keyboard) and `--zpr-bar-room` for the reader's own bar.
+  `--zpr-covered-room` is the sum: CSS reads it, and code asks `paperInView()`
+  for the part of the pages that the user sees. The pages end above both. **Whole page** and **Fit height** end there too: a fit
   leaves out the padding of the scroller, so a new room counts once it is part
   of that padding. While the keyboard is open, the page keeps its size, and a
   fit follows the pane again when the keyboard closes. An embed is as high as

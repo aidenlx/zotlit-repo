@@ -164,14 +164,14 @@ app.whenReady().then(async () => {
   const attached = async () => {
     const page = window.webContents.debugger;
     if (!page.isAttached()) {
+      // A hidden window gets no frame under Xvfb, and a picture and the scroll of a key wait for one.
+      if (process.platform === "linux") window.showInactive();
       page.attach();
       await page.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
     }
     return page;
   };
   ipcMain.handle("painted-page", async () => {
-    // A hidden window gives no frame under Xvfb, and the picture waits for one.
-    if (process.platform === "linux") window.showInactive();
     const page = await attached();
     const { cssLayoutViewport } = await page.sendCommand("Page.getLayoutMetrics");
     const { clientWidth: width, clientHeight: height } = cssLayoutViewport;

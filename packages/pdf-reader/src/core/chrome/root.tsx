@@ -25,7 +25,7 @@ function FocusRingAbovePages(): JSX.Element {
   return (
     <div
       data-zpr-part="page-ring"
-      className="zpr:pointer-events-none zpr:absolute zpr:inset-px zpr:bottom-[calc(1px+var(--zpr-lower-room,0px)+var(--zpr-bar-room,0px))] zpr:z-10 zpr:-outline-offset-2 zpr:outline-accent zpr:peer-focus-visible:outline-2"
+      className="zpr:pointer-events-none zpr:absolute zpr:inset-0 zpr:bottom-(--zpr-covered-room) zpr:z-10 zpr:-outline-offset-2 zpr:outline-accent zpr:peer-focus-visible:outline-2"
     />
   );
 }
@@ -43,7 +43,7 @@ export function renderChrome(
             data-zpr-part="scroller"
             tabIndex={0}
             style={{ position: "absolute" }}
-            className="zpr:absolute zpr:inset-0 zpr:overflow-auto zpr:pb-[calc(var(--zpr-lower-room,0px)+var(--zpr-bar-room,0px))] zpr:[scrollbar-gutter:stable] zpr:bg-desk zpr:outline-none zpr:peer"
+            className="zpr:absolute zpr:inset-0 zpr:overflow-auto zpr:pb-(--zpr-covered-room) zpr:[scrollbar-gutter:stable] zpr:bg-desk zpr:outline-none zpr:peer"
             ref={(element) => {
               if (element) found.scroller = element;
             }}

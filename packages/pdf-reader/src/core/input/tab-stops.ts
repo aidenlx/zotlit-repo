@@ -1,13 +1,14 @@
+import { paperInView } from "#/core/shell/paper-in-view.ts";
+
 const ANNOTATION_STOPS = ".annotationLayer :is(a[href], [tabindex])";
 
-const RING_AND_BAR_BORDER = 3;
+const RING_PX = 2;
 
-function inView(stop: Element, scroller: Element): boolean {
+function inView(stop: Element, scroller: HTMLElement): boolean {
   const box = stop.getBoundingClientRect();
-  const view = scroller.getBoundingClientRect();
-  const covered = Number.parseFloat(getComputedStyle(scroller).paddingBottom);
-  const top = view.top + RING_AND_BAR_BORDER;
-  const bottom = view.bottom - covered - RING_AND_BAR_BORDER;
+  const view = paperInView(scroller);
+  const top = view.top + RING_PX;
+  const bottom = view.bottom - RING_PX;
   const isWhole = box.top >= top && box.bottom <= bottom;
   const isTallerThanView = box.height > bottom - top;
   return (
