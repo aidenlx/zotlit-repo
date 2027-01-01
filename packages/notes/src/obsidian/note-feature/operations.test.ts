@@ -1461,17 +1461,21 @@ describe("createNote", () => {
     },
   );
 
-  it("links a new note to itself at the suffixed path that it takes", async () => {
-    const { file, body, later } = await createSelfLinkedNote(
-      "shortest",
-      ["Literature/Root.md"],
-      { filename: `Root${filenameSuffix()}` },
-    );
+  it.each(["Literature", "literature"])(
+    "links a new note to itself at the suffixed path that it takes in the held folder %s",
+    async (folder) => {
+      const { file, body, later } = await createSelfLinkedNote(
+        "shortest",
+        [`${folder}/Root.md`],
+        { filename: `Root${filenameSuffix()}` },
+      );
 
-    expect(file.path).toMatch(/^Literature\/Root_[\w-]{6}\.md$/);
-    expect(body).toContain(`[[${file.basename}]]`);
-    expect(body).toContain(later);
-  });
+      expect(file.path).toBe(`${folder}/${file.name}`);
+      expect(file.basename).toMatch(/^Root_[\w-]{6}$/);
+      expect(body).toContain(`[[${file.basename}]]`);
+      expect(body).toContain(later);
+    },
+  );
 
   it("links a new note to itself in a folder that the vault holds in another letter case", async () => {
     const { file, body, later } = await createSelfLinkedNote("relative", [

@@ -45,18 +45,20 @@ export const resolveRenderedNotePath = Effect.fnUntraced(function* (
   const vault = yield* Vault;
   const name = (resolve: () => string) =>
     Effect.try({ try: resolve, catch: unavailable });
-  const taken = (rel: string) => {
-    const path = joinNotePath(folder, rel);
-    return reserved?.has(path) === true
+  const pathOf = (rel: string) =>
+    vault.underHeldParent(joinNotePath(folder, rel));
+  const taken = (path: string) =>
+    reserved?.has(path) === true
       ? Effect.succeed(true)
       : Effect.map(vault.getAbstractFileByPath(path), (file) => file !== null);
-  };
   const base = yield* name(() => baseNoteName(rendered));
-  if (!hasSuffixMarker(rendered) || !(yield* taken(base)))
-    return { path: joinNotePath(folder, base) };
+  const path = yield* pathOf(base);
+  if (!hasSuffixMarker(rendered) || !(yield* taken(path))) return { path };
   for (let attempt = 0; attempt < MAX_SUFFIX_ATTEMPTS; attempt++) {
-    const rel = yield* name(() => suffixedNoteName(rendered));
-    if (!(yield* taken(rel))) return { path: joinNotePath(folder, rel) };
+    const suffixed = yield* name(() => suffixedNoteName(rendered)).pipe(
+      Effect.flatMap((rel) => pathOf(rel)),
+    );
+    if (!(yield* taken(suffixed))) return { path: suffixed };
   }
   return yield* unavailable(noFreeName(base));
 });
