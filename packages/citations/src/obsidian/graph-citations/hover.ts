@@ -228,6 +228,10 @@ class NodeStand implements Disposable {
   }
 
   release(): void {
+    const { engine } = this.#members;
+    // Obsidian takes the shown popover for the preview of `lastHoverLink`.
+    if (this.#standing && engine.hoverPopover?.targetEl === this.#standing)
+      engine.lastHoverLink = null;
     this.#standing = null;
   }
 
