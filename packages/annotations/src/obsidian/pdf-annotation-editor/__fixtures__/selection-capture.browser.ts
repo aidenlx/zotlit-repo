@@ -1,8 +1,8 @@
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import type { OverlayPageView } from "./render.ts";
-import type { ClientBox } from "./selection-capture.ts";
-import { selectionPagesOf } from "./selection-capture.ts";
+import type { OverlayPageView } from "#obsidian/pdf-annotation-editor/render.ts";
+import type { ClientBox } from "#obsidian/pdf-annotation-editor/selection-capture.ts";
+import { selectionPagesOf } from "#obsidian/pdf-annotation-editor/selection-capture.ts";
 
 interface SelectedPage {
   readonly pageIndex: number;

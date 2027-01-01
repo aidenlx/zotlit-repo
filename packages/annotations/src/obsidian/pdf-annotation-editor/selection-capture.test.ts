@@ -1,10 +1,10 @@
 import { resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/electron-renderer";
+import { runInElectron } from "@zotlit/electron-renderer";
 import { obsidianSetup, obsidianStandIn } from "@zotlit/pdf-reader/test/vite";
 
-import type { SelectionCaptureReport } from "./selection-capture.browser-test.ts";
+import type { SelectionCaptureReport } from "./__fixtures__/selection-capture.browser.ts";
 import type { ClientBox } from "./selection-capture.ts";
 import { pdfRectsOf } from "./selection-capture.ts";
 
@@ -74,36 +74,32 @@ it("reads a turned page whose box has an origin of its own through the same inve
   ]);
 });
 
-it.skipIf(!testElectron)(
-  "reads a native selection of the text layers of two pages",
-  async () => {
-    const entry = resolve(
-      import.meta.dirname,
-      "selection-capture.browser-test.ts",
-    );
-    const report = (await runInElectron({
-      entry,
-      name: "selectionCaptureTrial",
-      marker: "SELECTION_CAPTURE_RESULT",
-      plugins: [obsidianSetup(entry)],
-      alias: obsidianStandIn,
-    })) as SelectionCaptureReport;
-    onTestFailed(() => {
-      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-    });
+it("reads a native selection of the text layers of two pages", async () => {
+  const entry = resolve(
+    import.meta.dirname,
+    "__fixtures__/selection-capture.browser.ts",
+  );
+  const report = (await runInElectron({
+    entry,
+    name: "selectionCaptureTrial",
+    marker: "SELECTION_CAPTURE_RESULT",
+    plugins: [obsidianSetup(entry)],
+    alias: obsidianStandIn,
+  })) as SelectionCaptureReport;
+  onTestFailed(() => {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  });
 
-    expect(report.onePage).toEqual([
-      { pageIndex: 0, start: 4, end: 17, chosen: "ntific visual" },
-    ]);
-    expect(report.twoPages).toEqual([
-      { pageIndex: 1, start: null, end: 11 },
-      { pageIndex: 0, start: 2, end: null },
-    ]);
-    expect(report.boxes).toHaveLength(1);
-    expect(report.boxes[0]).toEqual(report.textBox);
-    expect(report.wholePageBoxes).toEqual(report.spanTextBoxes);
-    expect(report.pageBox).toEqual(report.insideBorder);
-    expect(report.withNoTextLayer).toEqual([]);
-  },
-  60_000,
-);
+  expect(report.onePage).toEqual([
+    { pageIndex: 0, start: 4, end: 17, chosen: "ntific visual" },
+  ]);
+  expect(report.twoPages).toEqual([
+    { pageIndex: 1, start: null, end: 11 },
+    { pageIndex: 0, start: 2, end: null },
+  ]);
+  expect(report.boxes).toHaveLength(1);
+  expect(report.boxes[0]).toEqual(report.textBox);
+  expect(report.wholePageBoxes).toEqual(report.spanTextBoxes);
+  expect(report.pageBox).toEqual(report.insideBorder);
+  expect(report.withNoTextLayer).toEqual([]);
+}, 60_000);
