@@ -60,6 +60,7 @@ class Resolver {
   readonly resolved: Block[];
   readonly groups: Group[] = [];
   readonly footnotes = new Map<number, { to: number; reference: number }>();
+  readonly unusedFootnotes = new Map<number, number>();
   readonly #parser: Parser;
   readonly #seen = new Set<number>();
   #number: number | undefined;
@@ -68,6 +69,8 @@ class Resolver {
 
   constructor(parser: Parser, blocks: Block[]) {
     this.#parser = parser;
+    for (let note = parser.st.notes; note; note = note.next)
+      this.unusedFootnotes.set(note.value.from, note.value.to);
     this.resolved = this.#blocks(blocks);
   }
   #blocks(blocks: Block[]): Block[] {
@@ -143,6 +146,7 @@ class Resolver {
         else {
           if (!this.footnotes.has(note.from))
             this.footnotes.set(note.from, { to: note.to, reference: x.start });
+          this.unusedFootnotes.delete(note.from);
           this.#number = x.noteNum;
           this.#inNote = true;
           push(out, { t: "Note", c: this.#blocks(note.blocks) });

@@ -121,7 +121,7 @@ const markdown = parser.configure({
         const end = line.text.indexOf("]", line.pos + 2);
         if (end < 0 || line.text[end + 1] !== ":") return false;
         const from = cx.lineStart + line.pos;
-        cx.startComposite("FootnoteDefinition", from, line.indent + 4);
+        cx.startComposite("FootnoteDefinition", line.pos, line.indent + 4);
         line.addMarker(cx.elt("FootnoteMark", from, cx.lineStart + end + 2));
         line.moveBase(end + 2);
         return null;
@@ -422,7 +422,7 @@ export function scanNote(text: string): NoteScanRecord {
   return readNote(text);
 }
 export function scanForRendering(text: string): NoteScanRecord {
-  const record = scanNote(text);
+  const record = readNote(text, { rendering: true });
   if (!text.includes("@")) return record;
   for (const match of text.matchAll(MARKDOWN_ESCAPE_OR_REFERENCE)) {
     const value = match[1] ?? decodeHTMLStrict(match[0]);
@@ -435,7 +435,13 @@ export function scanForRendering(text: string): NoteScanRecord {
   }
   return record;
 }
-function readNote(text: string, projection?: Projection): NoteScanRecord {
+function readNote(
+  text: string,
+  {
+    projection,
+    rendering,
+  }: { projection?: Projection; rendering?: boolean } = {},
+): NoteScanRecord {
   const record: NoteScanRecord = {
     ranges: [],
     links: [],
@@ -645,11 +651,24 @@ function readNote(text: string, projection?: Projection): NoteScanRecord {
     text.includes("[^") &&
     (record.wikilinks.length > 0 || record.annotations.length > 0);
   if (!text.includes("@") && !hasFootnoteLinks) return record;
-  const { groups, resolved, footnotes } = resolveCitations(
+  const { groups, resolved, footnotes, unusedFootnotes } = resolveCitations(
     source,
     readerOptions,
     !!projection,
   );
+  if (rendering && hasFootnoteLinks && unusedFootnotes.size > 0) {
+    const ranges = [...unusedFootnotes].sort(([a], [b]) => a - b);
+    function included<T extends { position: SourcePosition }>(links: T[]) {
+      let index = 0;
+      return links.filter(({ position }) => {
+        const offset = position.start.offset;
+        while (index < ranges.length && ranges[index]![1] <= offset) index++;
+        return index === ranges.length || offset < ranges[index]![0];
+      });
+    }
+    record.wikilinks = included(record.wikilinks);
+    record.annotations = included(record.annotations);
+  }
   const displays = new Map(
     groups.map((group) => [group.start, visibleGroup(group, text, projection)]),
   );
@@ -1039,7 +1058,7 @@ export function scanElement({
     starts: new Map(),
     keyOffsets: new Map(),
   };
-  const record = readNote(text, visible ? projection : undefined);
+  const record = readNote(text, visible ? { projection } : {});
   const body = visible && align(projection.body, visible.body);
   const notes = visible && align(projection.notes, visible.notes);
   const found: ElementCitation[] = [];
