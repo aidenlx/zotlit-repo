@@ -28,7 +28,7 @@ it("goes through the paper with the line at the side and at the foot, and to a p
       end: "Page 2, Methods",
       ring: "2px solid",
       keys: [0, 1, 2, 1, 2],
-      wheel: { moved: -100, zoomTakesCtrl: true },
+      wheel: { moved: -100, zoomTakesCtrl: true, scale: 1.1 },
     },
     panel: {
       fieldHasFocus: true,

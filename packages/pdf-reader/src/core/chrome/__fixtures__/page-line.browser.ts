@@ -45,7 +45,11 @@ export interface PageLineReport {
     readonly end: string | null;
     readonly ring: string;
     readonly keys: readonly number[];
-    readonly wheel: { readonly moved: number; readonly zoomTakesCtrl: boolean };
+    readonly wheel: {
+      readonly moved: number;
+      readonly zoomTakesCtrl: boolean;
+      readonly scale: number;
+    };
   };
   readonly panel: {
     readonly fieldHasFocus: boolean;
@@ -251,15 +255,14 @@ async function side(engine: PdfEngine): Promise<PageLineReport["side"]> {
         cancelable: true,
       }),
     );
+  reader.set({ zoom: 1 });
+  await within("100% zoom", reader.settled());
+  const zoomTakesCtrl = !turn(-30, true);
+  await within("one wheel step", reader.settled());
+  const { scale } = reader.state.get();
   const { scrollTop } = reader.container;
   turn(-100, false);
   const moved = reader.container.scrollTop - scrollTop;
-  let zoomTakesCtrl = false;
-  reader.container.addEventListener(
-    "wheel",
-    (event) => (zoomTakesCtrl = event.defaultPrevented),
-  );
-  turn(-100, true);
   return {
     start,
     ring: ringOf(line),
@@ -267,7 +270,7 @@ async function side(engine: PdfEngine): Promise<PageLineReport["side"]> {
     pulledToEnd,
     end,
     keys,
-    wheel: { moved, zoomTakesCtrl },
+    wheel: { moved, zoomTakesCtrl, scale },
   };
 }
 
