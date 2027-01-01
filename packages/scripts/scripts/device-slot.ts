@@ -21,12 +21,14 @@ import {
   DEVICE_DIR_ENV,
   DEVICE_SLOT_ENV,
   deviceStateDir,
+  deviceWish,
   endDeviceHold,
   DeviceUnreachableError,
   EMULATOR_DEVICE,
   MANUAL_HOLD_CAP_MS,
   evictDeviceSlot,
   EXIT_DEVICE_UNREACHABLE,
+  holdsEmulator,
   isEmulatorQuery,
   linkProblem,
   MEASURE_SILENCE_MS,
@@ -43,7 +45,10 @@ const EXIT_USAGE = 2;
 
 const epilogue = `A phone or an emulator runs one Obsidian, with one open vault and one set of plugin builds. One task holds the device from its first write to its last read, and every other session on this Mac waits in that device's queue, in first-in, first-out order. A waiting run never shortens the hold before it, unless it has --give-notice.
 
-Device: a part of the name (pixel, iphone, ipad), a serial that status prints, or ${EMULATOR_DEVICE}. The Device Slot holds only a phone that ${testDevicesFile()} lists, as {"<serial>": "<name>"}, and finds it by that name. Only the owner of a phone adds it there: a phone that the list does not name, such as the owner's own phone, is not for tests.
+Device: ios or android for the first free device of that platform, a part of the name (pixel, iphone, ipad), a serial that status prints, or ${EMULATOR_DEVICE}. The Device Slot holds only a phone that ${testDevicesFile()} lists, as {"<serial>": "<name>"}, and finds it by that name. Only the owner of a phone adds it there: a phone that the list does not name, such as the owner's own phone, is not for tests.
+
+Name one device only when the job needs that device: a run with --device ios starts at once on the iPad while another session holds the iPhone. The run waits in the queue of each device that it can use, takes the first one that is free and leaves the other queues. Of two free devices it takes the iPad before the iPhone, and a phone before the emulator. android can take the Emulator Slot, but not with --measure: a number that the emulator gives does not count.
+  pnpm device-slot run --device ios -- node .scratch/check.mjs
 
 The device ${EMULATOR_DEVICE} is the Emulator Slot: the Android emulator ${SERIAL} of an AVD ${AVD}-<key>, which pnpm e2e:mobile also takes. Each Ready Snapshot has its own AVD, so a worktree with another APK, emulator or recipe keeps its snapshot. It runs only inside a hold: run --device ${EMULATOR_DEVICE} passes the Memory Gate, boots it, runs the command, then stops it and waits until it is gone before the next holder gets the slot. Do not start an emulator of a ZotLit AVD outside this command.
   pnpm device-slot run --device ${EMULATOR_DEVICE} -- adb shell getprop ro.build.version.sdk
@@ -129,7 +134,8 @@ await yargs(hideBin(process.argv))
         .option("device", {
           type: "string",
           demandOption: true,
-          describe: "a part of the name, or the serial",
+          describe:
+            "ios or android for the first free device of the platform, a part of the name, or the serial",
         })
         .option("measure", {
           type: "boolean",
@@ -149,11 +155,14 @@ await yargs(hideBin(process.argv))
     async (argv) => {
       const command = ((argv["--"] as unknown[] | undefined) ?? []).map(String);
       if (command.length === 0) usage("name the command after --.");
+      if (argv.giveNotice && deviceWish(argv.device).kind === "class")
+        usage("--give-notice ends the hold of one device: name that device.");
       const waitMs = argv.wait === undefined ? undefined : duration(argv.wait);
-      const emulator = isEmulatorQuery(argv.device);
       await runHeld({
         command,
-        slotName: emulator ? "Emulator Slot" : "Device Slot",
+        slotName: isEmulatorQuery(argv.device)
+          ? "Emulator Slot"
+          : "Device Slot",
         outputRenews: argv.measure,
         acquire: (hold) =>
           acquireDeviceSlot(argv.device, {
@@ -164,9 +173,9 @@ await yargs(hideBin(process.argv))
               ? { silenceMs: MEASURE_SILENCE_MS }
               : { manual: true, capMs: MANUAL_HOLD_CAP_MS }),
           }),
-        ...(emulator
-          ? { start: (signal) => startHeldEmulator(signal) }
-          : { settle: (slot) => endDeviceHold(slot) }),
+        start: async (signal, slot) =>
+          holdsEmulator(slot) ? await startHeldEmulator(signal) : undefined,
+        settle: (slot) => endDeviceHold(slot),
       }).catch(failed);
     },
   )

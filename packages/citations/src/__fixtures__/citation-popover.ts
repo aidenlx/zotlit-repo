@@ -24,13 +24,8 @@ import { CitationIndex } from "#obsidian/citation-index/service.ts";
 import type { DocumentCitationSet } from "#obsidian/citation-index/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import type { DocumentCitations } from "#obsidian/citation-text/service.ts";
-import type { EffectivePresentation } from "#obsidian/pandoc/document-presentation.ts";
 import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
-import type {
-  BibliographyRenderOutcome,
-  BibliographyRenderResult,
-  RenderPresentation,
-} from "#obsidian/pandoc/render-cache.ts";
+import type { NoteRender } from "#obsidian/pandoc/render-cache.ts";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
 import type { ProfileStyleReader } from "#obsidian/pandoc/profile-styles.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
@@ -84,6 +79,7 @@ export interface CitationPopoverFixtureDeps {
   libraryScope: { current: unknown };
   showInLibrary?: (indexedKey: string) => void;
   citationText?: {
+    events?: CitationText["Service"]["events"];
     read(
       path: string,
       options: { signal: AbortSignal },
@@ -91,18 +87,10 @@ export interface CitationPopoverFixtureDeps {
   };
   profile: ProfileStyleReader;
   bibliographyRender?: {
-    changed?: Stream.Stream<unknown>;
-    settled?: Stream.Stream<unknown>;
-    "style-missing"?: Stream.Stream<string>;
-    vaultPresentation?: EffectivePresentation;
-    render?(
-      items: Parameters<BibliographyRender["Service"]["render"]>[0],
-      presentation?: RenderPresentation,
-    ): Promise<unknown>;
-    readBibliography?(
-      items: Parameters<BibliographyRender["Service"]["readBibliography"]>[0],
+    read?(
+      request: Parameters<BibliographyRender["Service"]["read"]>[0],
       options: { signal: AbortSignal },
-    ): Promise<unknown>;
+    ): Promise<NoteRender | null>;
     invalidated?: Stream.Stream<void>;
   };
 }
@@ -220,6 +208,7 @@ export function citationPopoverFixture(
           CitationText,
           deps.services?.citationText ??
             stubService<CitationText["Service"]>("CitationText", {
+              events: deps.citationText?.events ?? Stream.empty,
               read: (path) =>
                 Effect.promise((signal) =>
                   deps.citationText
@@ -232,36 +221,12 @@ export function citationPopoverFixture(
           BibliographyRender,
           deps.services?.bibliographyRender ??
             stubService<BibliographyRender["Service"]>("BibliographyRender", {
-              state: Effect.sync(() => ({
-                vaultPresentation: bibliographyRender.vaultPresentation ?? {
-                  styleId: null,
-                  locale: null,
-                },
-                missingStyle: null,
-              })),
-              events: (bibliographyRender.invalidated ?? Stream.empty).pipe(
-                Stream.map(() => ({ _tag: "invalidated" as const })),
-              ),
-              render: (items, presentation) =>
-                Effect.promise(() =>
-                  bibliographyRender.render
-                    ? bibliographyRender.render(items, presentation)
-                    : Promise.resolve({
-                        kind: "unavailable",
-                        reason: "failed",
-                      } as const),
-                ).pipe(
-                  Effect.map((value) => value as BibliographyRenderOutcome),
-                ),
-              readBibliography: (items) =>
+              invalidated: bibliographyRender.invalidated ?? Stream.empty,
+              read: (request) =>
                 Effect.promise((signal) =>
-                  bibliographyRender.readBibliography
-                    ? bibliographyRender.readBibliography(items, { signal })
+                  bibliographyRender.read
+                    ? bibliographyRender.read(request, { signal })
                     : Promise.resolve(null),
-                ).pipe(
-                  Effect.map(
-                    (value) => value as BibliographyRenderResult | null,
-                  ),
                 ),
             }),
         ),

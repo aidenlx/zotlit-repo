@@ -5,26 +5,21 @@ import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
 
 import { CitationText } from "./service.ts";
 
-export const entrySerialsAtom = Atom.family((path: string) =>
+export const citationTextRevisionAtom = Atom.family((path: string) =>
   held(
     Stream.unwrap(
-      Effect.gen(function* () {
-        const text = yield* CitationText;
-        return Stream.merge(
-          Stream.make(undefined),
-          text.events.pipe(
-            Stream.filter(
-              (event) => event.type === "changed" && event.path === path,
-            ),
-            Stream.map(() => undefined),
+      Effect.map(CitationText, (text) =>
+        text.events.pipe(
+          Stream.filter(
+            (event) => event.type === "invalidated" || event.path === path,
           ),
-        ).pipe(
-          Stream.mapEffect(() => text.peek(path)),
-          Stream.map((record) => record?.value.entrySerials ?? false),
-          Stream.changes,
-        );
-      }),
+          Stream.scan(
+            () => 0,
+            (revision) => revision + 1,
+          ),
+        ),
+      ),
     ),
-    false,
+    0,
   ),
 );

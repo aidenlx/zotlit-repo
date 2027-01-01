@@ -42,10 +42,7 @@ export interface BibliographyRenderFixtureOptions {
     readonly moves: Stream.Stream<void>;
   };
   settings: Pick<PluginSettings["Service"], "current" | "changes">;
-  queryClient?: Pick<
-    QueryClients["Service"],
-    "changes" | "ask" | "readFresh" | "peek" | "invalidate" | "watch"
-  >;
+  queryClient?: Pick<QueryClients["Service"], "readFresh" | "invalidate">;
 }
 
 export async function bibliographyRenderFixture(

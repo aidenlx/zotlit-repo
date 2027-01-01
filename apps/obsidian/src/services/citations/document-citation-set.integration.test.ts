@@ -27,22 +27,20 @@ import type { CitationTextFixture as CitationText } from "@zotlit/citations/__fi
 import { OpenDocumentsStub } from "@zotlit/citations/__fixtures__/citation-text/open-documents.ts";
 import { renderFailure } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
 import type { CitationEngineApi } from "@zotlit/citations/obsidian/citation-engine/engine.ts";
-import { citationOutcome } from "@zotlit/citations/obsidian/citation-index/outcome.ts";
-import type {
-  Citation,
-  ReferenceSource,
-} from "@zotlit/citations/obsidian/citation-index/service.ts";
+import type { Citation } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { citationKey } from "@zotlit/citations/obsidian/citation-text/present.ts";
 import type { DocumentCitations } from "@zotlit/citations/obsidian/citation-text/present.ts";
 import {
   inlineText,
   noteContent,
 } from "@zotlit/citations/obsidian/pandoc/inline-content.tsx";
-import { buildReferenceEntries } from "@zotlit/citations/obsidian/references/entries.ts";
+import {
+  buildReferenceEntries,
+  renderedEntries,
+} from "@zotlit/citations/obsidian/references/entries.ts";
 import type { ReferenceEntry } from "@zotlit/citations/obsidian/references/entries.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
-import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 
 const NUMERIC_STYLE = `<?xml version="1.0" encoding="utf-8"?>
 <style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
@@ -193,24 +191,11 @@ async function readText(
   service: CitationText,
   file: TFile,
 ): Promise<DocumentCitations> {
-  let held = service.bridge.runSync(service.peek(file.path));
-  if (held === null) {
-    await new Promise<void>((resolve) => {
-      const unsubscribe = subscribe(
-        service.runtime,
-        service.events.pipe(Stream.filter((event) => event.type === "settled")),
-        ({ path }) => {
-          if (path !== file.path) return;
-          unsubscribe();
-          resolve();
-        },
-      );
-    });
-    held = service.bridge.runSync(service.peek(file.path));
-  }
-  if (held === null) throw new Error("citation text missing");
-  await held.settled;
-  return service.bridge.runSync(service.peek(file.path))?.value ?? held.value;
+  const text = await service.bridge.runPromise(
+    service.read(file.path, { includeBibliography: true }),
+  );
+  if (!text) throw new Error("citation text missing");
+  return text;
 }
 
 async function addKeylessNote(
@@ -257,7 +242,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
           [KEY_B, 2],
         ]);
         expect(firstText(rendered.formatted.get("@roe2025"))).toBe("[2]");
-        expect(markers(await sidebarEntries(engine, set.citations))).toEqual([
+        expect(markers(sidebarEntries(rendered, set.citations))).toEqual([
           "[1]",
           "[2]",
         ]);
@@ -369,7 +354,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
       );
       const rendered = await readText(text, harness.draft);
       expect(firstText(rendered.formatted.get("@roe2025"))).toBe("[2]");
-      expect(markers(await sidebarEntries(engine, set.citations))).toEqual([
+      expect(markers(sidebarEntries(rendered, set.citations))).toEqual([
         "[1]",
         "[2]",
       ]);
@@ -423,8 +408,8 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
           index.getDocumentCitationSet(draft),
         );
         const includedText = await readText(text, draft);
-        const includedEntries = await sidebarEntries(
-          engine,
+        const includedEntries = sidebarEntries(
+          includedText,
           includedSet.citations,
         );
 
@@ -459,8 +444,8 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
           index.getDocumentCitationSet(draft),
         );
         const excludedText = await readText(text, draft);
-        const excludedEntries = await sidebarEntries(
-          engine,
+        const excludedEntries = sidebarEntries(
+          excludedText,
           excludedSet.citations,
         );
 
@@ -495,12 +480,15 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
         const { draft, index } = harness;
         await using engine = await openCitationEngine();
         await using text = openText(harness, engine, NOTE_STYLE);
+        const note = await text.bridge.runPromise(text.read(draft.path));
+        expect(note?.bibliography).toBeUndefined();
+        expect(serialsOf(note!, "[@doe2024; @roe2025]")).toEqual([[1, 2]]);
 
         const set = await index.bridge.runPromise(
           index.getDocumentCitationSet(draft),
         );
         const rendered = await readText(text, draft);
-        const entries = await sidebarEntries(engine, set.citations, NOTE_STYLE);
+        const entries = sidebarEntries(rendered, set.citations);
 
         expect(rendered.entrySerials).toBe(true);
         expect(serialsOf(rendered, "[@doe2024; @roe2025]")).toEqual([[1, 2]]);
@@ -514,7 +502,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
           entries.map((entry) =>
             entry.kind === "rendered" ? inlineText(entry.content) : undefined,
           ),
-        ).toEqual(["Doe. Doe study.", "Roe. Roe study."]);
+        ).toEqual(["Ann Zeta. A study of nothing.", "Bea Roe. Roe study."]);
       }),
   );
 
@@ -590,7 +578,7 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
           index.getDocumentCitationSet(draft),
         );
         const rendered = await readText(text, draft);
-        const entries = await sidebarEntries(engine, set.citations);
+        const entries = sidebarEntries(rendered, set.citations);
 
         expect(rendered.formatted.has("[@doe2024; @ghost]")).toBe(false);
         expect(firstText(rendered.formatted.get("@roe2025"))).toBe("[2]");
@@ -739,95 +727,41 @@ function openText(
     citationLookup: lookup,
     noteIndex,
     bibliographyRender: {
-      state: Effect.succeed({
-        vaultPresentation: { styleId: null, locale: null },
-        missingStyle: null,
-      }),
-      readCitations: (citations, items) =>
+      read: ({ citations = [], items, includeBibliography = false }) =>
         Effect.suspend(() => {
           observeInput?.(citations.map((group) => JSON.stringify(group)));
-          return engine.citations({ citations, items, ...request });
-        }).pipe(Effect.mapError((error) => renderFailure(error))),
-      readBibliography: (items) =>
-        engine.bibliography({ items, ...request }).pipe(
+          return engine.citations({
+            citations,
+            items,
+            includeBibliography,
+            ...request,
+          });
+        }).pipe(
           Effect.mapBoth({
-            onSuccess: (entries) => ({
-              entries,
-              hasEntryMarkers: entries.some(
+            onSuccess: (result) => ({
+              ...result,
+              hasEntryMarkers: result.entries.some(
                 ({ marker }) => marker !== undefined,
               ),
             }),
-            onFailure: (error) => renderFailure(error),
+            onFailure: renderFailure,
           }),
         ),
-      events: Stream.empty,
+      invalidated: Stream.empty,
     },
     queryClient,
   });
 }
 
-async function sidebarEntries(
-  engine: CitationEngineApi<never>,
+function sidebarEntries(
+  { bibliography }: DocumentCitations,
   citations: readonly Citation[],
-  styleXml: string = NUMERIC_STYLE,
-): Promise<ReferenceEntry[]> {
-  const sources = referenceSources();
-  const items = citations.flatMap(({ indexedKey }) => {
-    const source = indexedKey ? sources.get(indexedKey) : undefined;
-    return source ? [source.csl] : [];
+): ReferenceEntry[] {
+  return buildReferenceEntries(citations, {
+    bibliography: bibliography
+      ? { complete: true, entries: renderedEntries(bibliography.entries) }
+      : undefined,
   });
-  const bibliography = await Effect.runPromise(
-    engine.bibliography({ items, style: { kind: "xml", xml: styleXml } }),
-  );
-  return buildReferenceEntries(
-    citations.map((c) => ({
-      ...c,
-      outcome: citationOutcome(c, {
-        sources,
-        presentKeys: new Set(sources.keys()),
-        database: "ready",
-      }),
-    })),
-    {
-      bibliography: {
-        complete: true,
-        entries: new Map(
-          bibliography.map(({ id, marker, content }) => [
-            id,
-            { marker, content },
-          ]),
-        ),
-      },
-    },
-  );
-}
-
-function referenceSources(): ReadonlyMap<string, ReferenceSource> {
-  const source = (
-    id: string,
-    itemID: number,
-    family: string,
-  ): ReferenceSource => ({
-    csl: {
-      id,
-      type: "book",
-      title: `${family} study`,
-      author: [{ family }],
-      issued: { "date-parts": [[2020 + itemID]] },
-    },
-    summary: `${family} (${2020 + itemID})`,
-    citationSummary: `${family} (${2020 + itemID})`,
-    itemKey: id,
-    itemID,
-    groupID: null,
-    citekey: id,
-    linkpath: `notes/${id}`,
-    attachments: [],
-  });
-  return new Map([
-    [KEY_A, source("doe2024", 1, "Doe")],
-    [KEY_B, { ...source("roe2025", 2, "Roe"), groupID: 7 }],
-  ]);
 }
 
 const serialsOf = ({ formatted }: DocumentCitations, source: string) =>

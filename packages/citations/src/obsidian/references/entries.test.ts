@@ -111,8 +111,8 @@ describe("buildReferenceEntries", () => {
     const zebra = rendered("Zebra", "[2]");
     const bibliography = completed(
       new Map([
-        ["ref-alpha", alpha],
-        ["ref-zebra", zebra],
+        ["ALPHA002", alpha],
+        ["ZEBRA001", zebra],
       ]),
     );
 
@@ -155,7 +155,7 @@ describe("buildReferenceEntries", () => {
       ["BOOK0003", source("BOOK0003", "ref-three")],
     ]);
     const bibliography = completed(
-      new Map([["ref-three", rendered("Three", "[1]")]]),
+      new Map([["BOOK0003", rendered("Three", "[1]")]]),
     );
 
     expect(
@@ -181,8 +181,8 @@ describe("buildReferenceEntries", () => {
     ]);
     const bibliography = completed(
       new Map([
-        ["ref-three", rendered("Three")],
-        ["ref-two", rendered("Two")],
+        ["BOOK0003", rendered("Three")],
+        ["BOOK0002", rendered("Two")],
       ]),
     );
 
@@ -216,7 +216,7 @@ describe("buildReferenceEntries", () => {
       ["BOOK0002", source("BOOK0002", "ref-two")],
     ]);
     const bibliography: ReferenceBibliography = {
-      entries: new Map([["ref-one", rendered("One")]]),
+      entries: new Map([["BOOK0001", rendered("One")]]),
       complete: false,
     };
 
@@ -233,7 +233,7 @@ describe("buildReferenceEntries", () => {
       ["BOOK0001", source("BOOK0001", "ref-one")],
       ["BOOK0002", source("BOOK0002", "ref-two")],
     ]);
-    const bibliography = completed(new Map([["ref-one", rendered("One")]]));
+    const bibliography = completed(new Map([["BOOK0001", rendered("One")]]));
 
     expect(
       buildReferenceEntries(citations, sources, { bibliography }).map(
@@ -322,7 +322,7 @@ describe("buildReferenceEntries", () => {
     const citations = [unresolved("typo2024", 1), citation("BOOK0002", 2)];
     const sources = new Map([["BOOK0002", source("BOOK0002", "ref-two")]]);
     const bibliography = completed(
-      new Map([["ref-two", rendered("Two", "[1]")]]),
+      new Map([["BOOK0002", rendered("Two", "[1]")]]),
     );
 
     expect(
@@ -357,7 +357,7 @@ describe("buildReferenceEntries", () => {
       const citations = [unresolved("doe2024", 1), citation("BOOK0002", 2)];
       const sources = new Map([["BOOK0002", source("BOOK0002", "ref-two")]]);
       const bibliography = completed(
-        new Map([["ref-two", rendered("Two", "[1]")]]),
+        new Map([["BOOK0002", rendered("Two", "[1]")]]),
       );
 
       expect(

@@ -65,6 +65,7 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "@zotlit/electron-renderer": "workspace:*",
+    "@zotlit/pandoc": "catalog:",
     "@zotlit/remark-obsidian-parity": "catalog:",
     "fake-indexeddb": "6.2.5",
     "fflate": "catalog:",

@@ -20,6 +20,7 @@ import { readingSource } from "#obsidian/citation-text/reading-source.ts";
 
 const unread = {
   lookup: lookupForWorks(new Map()),
+  bibliography: null,
   entrySerials: false,
   summaries: new Map<string, string>(),
   literalWorks: new Map<string, string>(),

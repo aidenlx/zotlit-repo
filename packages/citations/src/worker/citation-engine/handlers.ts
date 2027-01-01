@@ -53,10 +53,8 @@ export const layerCitationEngineHandlers = (load = loadCiteproc) =>
       return CitationEngineRpc.of({
         RenderBibliography: ({ items, style, locale }) =>
           render((citeproc) => citeproc.bibliography(items, style, locale)),
-        RenderCitations: ({ blocksJson, items, style, locale }) =>
-          render((citeproc) =>
-            citeproc.citations(blocksJson, items, style, locale),
-          ),
+        RenderCitations: (request) =>
+          render((citeproc) => citeproc.citations(request)),
       });
     }),
   );

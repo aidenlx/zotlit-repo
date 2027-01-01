@@ -1,4 +1,3 @@
-import type { BibliographyEntry } from "#core/pandoc/rendered.ts";
 import type { CitationPopoverBlock } from "#obsidian/citation-popover/blocks.ts";
 import type {
   CitationPopoverShape,
@@ -11,7 +10,6 @@ import type {
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
 import type { NoteProfileFailure } from "#obsidian/pandoc/document-presentation.ts";
 import type { NoteLinks } from "#obsidian/pandoc/inline-content.tsx";
-import type { RenderedReference } from "#obsidian/references/entries.ts";
 import type { Inlines } from "#worker/citation-engine/ast.ts";
 import {
   Cause,
@@ -74,18 +72,17 @@ import { HoverVisits } from "#obsidian/citation-popover/visits.ts";
 import { shownCitationContent } from "#obsidian/citation-text/present.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import {
-  documentCitationPresentation,
   noteProfileFailure,
   documentPresentation,
   profileReaderOf,
 } from "#obsidian/pandoc/document-presentation.ts";
 import { noteContent } from "#obsidian/pandoc/inline-content.tsx";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
+import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
 import {
-  BibliographyRender,
-  renderInvalidated,
-} from "#obsidian/pandoc/render-cache.ts";
-import { buildReferenceEntries } from "#obsidian/references/entries.ts";
+  buildReferenceEntries,
+  renderedEntries,
+} from "#obsidian/references/entries.ts";
 
 type PopoverServices =
   | Vault
@@ -158,6 +155,7 @@ export const layerCitationPopover: Layer.Layer<
     const metadata = yield* MetadataCache;
     const lookup = yield* CitationLookup;
     const render = yield* BibliographyRender;
+    const text = yield* CitationText;
     const showInLibrary = yield* ShowInLibrary;
     const notifier = yield* Notifier;
     const bridge = yield* scopedBridge;
@@ -253,7 +251,8 @@ export const layerCitationPopover: Layer.Layer<
       const draw = (): void => {
         bridge.runSync(read);
       };
-      subscriptions.defer(bridge.subscribe(renderInvalidated(render), draw));
+      if ("work" in request)
+        subscriptions.defer(bridge.subscribe(render.invalidated, draw));
       if (!("work" in request) || request.work.kind !== "item") {
         subscriptions.defer(bridge.subscribe(lookupChanged(lookup), draw));
         let freshness = (yield* lookup.current).status;
@@ -277,7 +276,7 @@ export const layerCitationPopover: Layer.Layer<
         );
         subscriptions.defer(
           bridge.subscribe(
-            citationPopoverNoteChanges(metadata, request.sourcePath),
+            citationPopoverNoteChanges(text, request.sourcePath),
             draw,
           ),
         );
@@ -495,7 +494,7 @@ const readWork = Effect.fn("CitationPopover.readWork")(function* (
   if (!source && work.kind === "annotation") return empty;
   if (!source) return { ...empty, unavailable: "item" };
   const bibliography = yield* render
-    .readBibliography([source.csl])
+    .read({ items: [source.csl] })
     .pipe(
       recover(
         (cause) =>
@@ -537,11 +536,15 @@ export const readCitationPopoverWork = Effect.fn(
 );
 
 export function citationPopoverNoteChanges(
-  metadata: MetadataCache["Service"],
+  text: CitationText["Service"],
   sourcePath: string,
 ) {
-  return filterTag(metadata.changes, "changed").pipe(
-    Stream.filter(({ file }) => file.path === sourcePath),
+  return text.events.pipe(
+    Stream.filter(
+      (event) =>
+        event.type === "invalidated" ||
+        (event.type === "changed" && event.path === sourcePath),
+    ),
   );
 }
 
@@ -556,7 +559,6 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
   const metadata = yield* MetadataCache;
   const index = yield* CitationIndex;
   const lookupService = yield* CitationLookup;
-  const render = yield* BibliographyRender;
   const text = yield* CitationText;
   const libraryScope = yield* LibraryScope;
   const profiles = yield* ProfileStyles;
@@ -580,29 +582,22 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
   const pending = (yield* lookupService.current).status === "pending";
   const context = yield* Effect.context<never>();
   const run = Effect.runSyncWith(context);
-  const presented = documentCitationPresentation(
-    documentPresentation(
-      { getFileCache: (target) => run(metadata.fileCache(target)) },
-      file,
-      profileReaderOf(profiles, run),
-    ),
-    (yield* render.state).vaultPresentation,
-    { citations, works: sources },
+  const presented = documentPresentation(
+    { getFileCache: (target) => run(metadata.fileCache(target)) },
+    file,
+    profileReaderOf(profiles, run),
   );
-  const outcome =
-    presented.kind === "read"
-      ? yield* render.render(presented.items, presented.presentation)
-      : null;
-  const entries = buildReferenceEntries(citations, {
-    bibliography:
-      outcome?.kind === "held"
-        ? {
-            entries: renderedEntries(outcome.record.value.entries),
-            complete: true,
-          }
-        : undefined,
+  const documentText = yield* text.read(file.path, {
+    includeBibliography: true,
   });
-  const documentText = yield* text.read(file.path);
+  const entries = buildReferenceEntries(citations, {
+    bibliography: documentText?.bibliography
+      ? {
+          entries: renderedEntries(documentText.bibliography.entries),
+          complete: true,
+        }
+      : undefined,
+  });
   const libraries = new Map(
     ((yield* libraryScope.current)?.available ?? []).map((library) => [
       library.libraryID,
@@ -631,14 +626,6 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
 });
 
 export { readBlocks as readCitationPopover };
-
-function renderedEntries(
-  entries: readonly BibliographyEntry[],
-): Map<string, RenderedReference> {
-  return new Map(
-    entries.map(({ id, marker, content }) => [id, { marker, content }]),
-  );
-}
 
 function paint(visit: PopoverVisit, reference: ReactNode): boolean {
   visit.state.painted = reference;

@@ -1,3 +1,4 @@
+import type { BibliographyEntry } from "#core/pandoc/rendered.ts";
 import type { AmbiguousCandidate } from "#obsidian/citation-index/ambiguity.ts";
 import type {
   Citation,
@@ -119,7 +120,7 @@ export function buildReferenceEntries(
     }
     const source = outcome.source;
     const resolvedBase = { ...base, linkpath };
-    const entry = bibliography?.entries.get(source.csl.id);
+    const entry = bibliography?.entries.get(base.id);
     if (!entry) {
       trailing.push({
         ...resolvedBase,
@@ -128,7 +129,7 @@ export function buildReferenceEntries(
       });
       continue;
     }
-    placed.set(source.csl.id, {
+    placed.set(base.id, {
       ...resolvedBase,
       kind: "rendered",
       source,
@@ -155,4 +156,12 @@ export function buildReferenceEntries(
     if (entry) ordered.push({ ...entry, serial: ordered.length + 1 });
   }
   return [...ordered, ...trailing];
+}
+
+export function renderedEntries(
+  entries: readonly BibliographyEntry[],
+): Map<string, RenderedReference> {
+  return new Map(
+    entries.map(({ id, marker, content }) => [id, { marker, content }]),
+  );
 }

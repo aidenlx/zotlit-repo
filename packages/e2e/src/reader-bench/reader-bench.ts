@@ -24,10 +24,12 @@ import { buildOf, CHANGED, digestOf, trunkOf } from "./builds.ts";
 import type { LoadGate } from "./load-gate.ts";
 import { loadGateOf } from "./load-gate.ts";
 import { ENOUGH_RUNS } from "./noise.ts";
-import type { DeviceName, Hold, ScenarioName } from "./plan.ts";
+import type { DeviceChoice, Hold, ScenarioName } from "./plan.ts";
 import {
+  ANY_IOS,
   cellName,
   cellsOf,
+  deviceNameOf,
   DEVICES,
   holdsOf,
   PAPERS,
@@ -56,9 +58,9 @@ const options = await yargs(hideBin(process.argv))
     "$0 --device <device>\n\nMeasure zoom, scroll, opening and memory of ZotLit Reader on a real device, with two production builds in turns, and compare them with each other and with the stored budgets.",
   )
   .option("device", {
-    choices: Object.keys(DEVICES) as DeviceName[],
+    choices: [ANY_IOS, ...Object.keys(DEVICES)] as DeviceChoice[],
     demandOption: true,
-    describe: "a phone or iPad of the Device Slot, or an Obsidian on this Mac",
+    describe: `a phone or iPad of the Device Slot, or an Obsidian on this Mac; ${ANY_IOS} is the first free one of the iphone and the ipad`,
   })
   .option("scenario", {
     type: "array",
@@ -130,6 +132,10 @@ const options = await yargs(hideBin(process.argv))
       "new build, and the other way round. The two visits of trunk are the control",
       "case: when they differ by more than the noise, the cell is not usable.",
       "",
+      `Take --device ${ANY_IOS} for a question that both the iphone and the ipad can judge. The`,
+      "first hold takes the one that is free first, each later hold stays on it, and the",
+      "report names it. To run again after a verdict that you doubt, name that device.",
+      "",
       `The budget counts from ${ENOUGH_RUNS} stored runs of the present reader on; the report`,
       "says when to store a new one. A single page draw in a pinch fails where trunk",
       `had none in ${RUNS_OF_NEVER} stored runs or more: on the ipad and pixel. On the iphone trunk`,
@@ -172,6 +178,13 @@ const options = await yargs(hideBin(process.argv))
   .parse();
 
 const { device } = options;
+if (
+  device === ANY_IOS &&
+  (options.store || options.baselined || options.floors)
+)
+  throw new Error(
+    "--store, --baselined and --floors need one device: name iphone or ipad",
+  );
 const readBaselines = async () =>
   JSON.parse(await readFile(BASELINE, "utf8")) as Baseline[];
 const known = (await readBaselines()).filter((each) => each.device === device);
@@ -214,12 +227,16 @@ const started = Temporal.Now.instant().toString().slice(0, 19);
 const out = join(scratch, "runs", `${started.replaceAll(":", "-")}-${device}`);
 await mkdir(out, { recursive: true });
 
+let pinnedDevice: string = device;
+
 async function hold(index: number, { cells: held, order }: Hold) {
   const job: Job = {
     device,
     cells: held,
     order,
-    coolMs: known.at(-1)?.loopMs,
+    coolMsByDevice: Object.fromEntries(
+      (await readBaselines()).map((each) => [each.device, each.loopMs]),
+    ),
     builds: { base: trunk, new: fresh },
     papers: files,
     maxLoad: options.maxLoad,
@@ -240,7 +257,7 @@ async function hold(index: number, { cells: held, order }: Hold) {
     "run",
     "--measure",
     "--device",
-    device,
+    pinnedDevice,
     "--wait",
     options.wait,
     "--",
@@ -286,6 +303,7 @@ for (const [index, held] of holds.entries()) {
   if (kept !== null) {
     const result = JSON.parse(kept) as SessionResult;
     ({ version } = result);
+    if (device === ANY_IOS) pinnedDevice = result.iosSerial ?? device;
     for (const { cell, visits: seen } of result.cells)
       visits.set(cell, [...(visits.get(cell) ?? []), ...seen]);
   }
@@ -298,7 +316,7 @@ const results = [...visits].map(([cell, seen]): CellResult => ({
 }));
 if (version) {
   const today = started.slice(0, 10);
-  const where = { device, ...version };
+  const where = { device: deviceNameOf(device, version.model), ...version };
   // A run on another device can store its cells at the same time.
   const baselines = await readBaselines();
   const stored = baselines.find((each) => sameDevice(each, where));
@@ -313,7 +331,7 @@ if (version) {
   });
   const report = reportOf(
     {
-      device,
+      device: where.device,
       version,
       base: reader,
       fresh: fresh.commit,

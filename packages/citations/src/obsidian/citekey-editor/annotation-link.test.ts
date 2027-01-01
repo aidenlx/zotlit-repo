@@ -83,6 +83,7 @@ function citationsOf(
         })),
       ]),
     ),
+    bibliography: null,
     entrySerials: false,
     summaries: new Map(),
     literalWorks: new Map(),

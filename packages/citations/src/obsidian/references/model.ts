@@ -35,18 +35,18 @@ import {
   citationsEqual,
   documentCitationErrorsEqual,
 } from "#obsidian/citation-index/service.ts";
-import { entrySerialsAtom } from "#obsidian/citation-text/atoms.ts";
-import { bibliographyRevisionsAtom } from "#obsidian/pandoc/atoms.ts";
-import {
-  documentCitationPresentation,
-  samePresentation,
-} from "#obsidian/pandoc/document-presentation.ts";
+import { citationTextRevisionAtom } from "#obsidian/citation-text/atoms.ts";
+import { CitationText } from "#obsidian/citation-text/service.ts";
+import { samePresentation } from "#obsidian/pandoc/document-presentation.ts";
 import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
 import {
   noteMetadataRevisionAtom,
   referencesSelectionAtom,
 } from "#obsidian/references/atoms.ts";
-import { buildReferenceEntries } from "#obsidian/references/entries.ts";
+import {
+  buildReferenceEntries,
+  renderedEntries,
+} from "#obsidian/references/entries.ts";
 import {
   minimalReferencesState,
   referencesContent,
@@ -63,7 +63,7 @@ interface FollowedReferences extends ReferencesDocument {
 interface ReferencesRender {
   readonly document: ReferencesDocument | null;
   readonly generation: number;
-  readonly key: string | null;
+  readonly entrySerials: boolean;
   readonly entries: readonly ReferenceEntry[];
   readonly rendered: ReadonlyMap<string, RenderedReference>;
   readonly entryMarkers: boolean | null;
@@ -74,7 +74,7 @@ interface ReferencesRender {
 const EMPTY_RENDER: ReferencesRender = {
   document: null,
   generation: 0,
-  key: null,
+  entrySerials: false,
   entries: [],
   rendered: new Map(),
   entryMarkers: null,
@@ -106,18 +106,24 @@ export function makeReferencesModel() {
     const followed: Stream.Stream<
       FollowedReferences | null,
       unknown,
-      CitationIndex
+      CitationIndex | CitationText
     > = !selection.ready
       ? Stream.make(null)
       : file
         ? Stream.unwrap(
-            Effect.map(CitationIndex, (index) =>
-              Stream.map(index.followDocument(file), ({ set, shifts }) => ({
-                ...selection,
-                set,
-                shifts,
-              })),
-            ),
+            Effect.gen(function* () {
+              const index = yield* CitationIndex;
+              const text = yield* CitationText;
+              yield* text.holdList(file.path);
+              return Stream.map(
+                index.followDocument(file),
+                ({ set, shifts }) => ({
+                  ...selection,
+                  set,
+                  shifts,
+                }),
+              );
+            }),
           )
         : Stream.make({ ...selection, set: null, shifts: [] });
     return followed.pipe(
@@ -151,15 +157,9 @@ export function makeReferencesModel() {
     const next = Option.getOrElse(AsyncResult.value(result), () => previous);
     return sameDocument(previous, next) ? previous : next;
   });
-  const renderKey = Atom.make<string | null>(null);
-  const revision = Atom.make((get) => {
-    const key = get(renderKey);
-    const revisions = get(bibliographyRevisionsAtom);
-    return `${revisions["*"] ?? 0}:${key ? (revisions[key] ?? 0) : 0}`;
-  });
   const loaded = viewRuntime.atom((get) => {
     const current = get(document);
-    get(revision);
+    if (current?.path) get(citationTextRevisionAtom(current.path));
     get(zoteroRevisionAtom);
     const previous = get.self<AsyncResult.AsyncResult<ReferencesRender>>().pipe(
       Option.flatMap((result) => AsyncResult.value(result)),
@@ -208,7 +208,7 @@ export function makeReferencesModel() {
           : {
               kind: "bibliography",
               hasEntryMarkers: render.entryMarkers,
-              entrySerials: path ? get(entrySerialsAtom(path)) : false,
+              entrySerials: render.entrySerials,
             },
       formattingFailed:
         AsyncResult.isFailure(result) || render.formattingFailed,
@@ -238,7 +238,7 @@ export function makeReferencesModel() {
         }
       : null;
   });
-  return { cursors, scanned, shifts, loaded, state, snapshot, renderKey };
+  return { cursors, scanned, shifts, loaded, state, snapshot };
 }
 export type ReferencesModel = ReturnType<typeof makeReferencesModel>;
 
@@ -246,23 +246,7 @@ export function holdReferencesModel(
   registry: AtomRegistry.AtomRegistry,
   model: ReferencesModel,
 ): () => void {
-  const releases = [
-    registry.mount(model.cursors),
-    registry.mount(model.renderKey),
-    registry.mount(model.state),
-  ];
-  releases.push(
-    registry.subscribe(
-      model.loaded,
-      (result) => {
-        if (AsyncResult.isFailure(result)) return;
-        const render = Option.getOrNull(AsyncResult.value(result));
-        if (render && registry.get(model.renderKey) !== render.key)
-          registry.set(model.renderKey, render.key);
-      },
-      { immediate: true },
-    ),
-  );
+  const releases = [registry.mount(model.cursors), registry.mount(model.state)];
   return () => {
     for (const release of releases) release();
   };
@@ -318,51 +302,35 @@ function loadReferences(
 ) {
   const citations = document?.set?.citations ?? [];
   const errors = document?.set?.errors ?? [];
-  const restyled =
-    !!document &&
-    !!previous.document &&
-    !samePresentation(document.presentation, previous.document.presentation);
-  const rendered = restyled
-    ? new Map<string, RenderedReference>()
-    : previous.rendered;
+  const heldRender =
+    previous.document &&
+    document &&
+    previous.document.path === document.path &&
+    samePresentation(previous.document.presentation, document.presentation)
+      ? previous
+      : EMPTY_RENDER;
   const first: ReferencesRender = {
-    ...previous,
+    ...heldRender,
     document,
     generation: previous.generation + 1,
-    rendered,
-    key: restyled ? null : previous.key,
-    entryMarkers: restyled ? null : previous.entryMarkers,
-    formattingFailed: restyled ? false : previous.formattingFailed,
-    documentPresentationError: restyled
-      ? null
-      : previous.documentPresentationError,
     entries: buildReferenceEntries(citations, {
-      bibliography: { entries: rendered, complete: false },
+      bibliography: { entries: heldRender.rendered, complete: false },
       errors,
     }),
     formatting: "pending",
   };
   const read = Effect.gen(function* () {
-    if (!document?.set)
+    if (!document?.set || !document.path)
       return {
         ...first,
-        key: null,
+        entrySerials: false,
         rendered: new Map(),
         entryMarkers: null,
         formatting: "unavailable" as const,
         formattingFailed: false,
         documentPresentationError: null,
       };
-    const renders = yield* BibliographyRender;
     const declared = document.presentation;
-    const presented = documentCitationPresentation(
-      declared,
-      (yield* renders.state).vaultPresentation,
-      {
-        citations,
-        works: document.set.sources,
-      },
-    );
     const minimal = (
       failed: boolean,
       error: DocumentPresentationFailure | null,
@@ -375,63 +343,78 @@ function loadReferences(
       }).entries,
       rendered: new Map(),
       entryMarkers: null,
-      key: null,
+      entrySerials: false,
       formatting: failed ? "failed" : "unavailable",
       formattingFailed: failed,
       documentPresentationError: error,
     });
-    if (presented.kind !== "read") return minimal(false, presented);
-    const outcome = yield* renders.render(
-      presented.items,
-      presented.presentation,
-    );
-    if (outcome.kind === "unavailable") {
-      const error: DocumentPresentationFailure | null =
-        outcome.reason === "style-missing" &&
-        declared.kind === "read" &&
-        typeof declared.presentation.styleId === "string"
-          ? declared.profileStyle
-            ? {
-                kind: "unusable",
-                property: "profile-style",
-                styleId: declared.presentation.styleId,
-                ...declared.profileStyle,
-              }
-            : { kind: "unusable", property: "style" }
-          : null;
-      return minimal(outcome.reason === "failed", error);
+    if (declared.kind !== "read") return minimal(false, declared);
+    const { styleId } = declared.presentation;
+    const missingStyle = (): DocumentPresentationFailure | null =>
+      typeof styleId !== "string"
+        ? null
+        : declared.profileStyle
+          ? {
+              kind: "unusable",
+              property: "profile-style",
+              styleId,
+              ...declared.profileStyle,
+            }
+          : { kind: "unusable", property: "style" };
+    const { database, sources } = document.set;
+    if (
+      database === "unreadable" ||
+      !citations.some(
+        ({ indexedKey }) => indexedKey !== null && sources.has(indexedKey),
+      )
+    ) {
+      if (typeof styleId === "string") {
+        const renders = yield* BibliographyRender;
+        if (!(yield* renders.styleAvailable(declared.presentation)))
+          return minimal(false, missingStyle());
+      }
+      return {
+        ...first,
+        rendered: new Map(),
+        entries: buildReferenceEntries(citations, {
+          errors,
+          bibliography: { entries: new Map(), complete: true },
+        }),
+        entryMarkers: false,
+        entrySerials: false,
+        formatting: "complete" as const,
+        formattingFailed: false,
+        documentPresentationError: null,
+      };
     }
-    const { record, key } = outcome;
-    const formatted = new Map(
-      record.value.entries.map(({ id, marker, content }) => [
-        id,
-        { marker, content },
-      ]),
-    );
+    const text = yield* CitationText;
+    const result = yield* text.read(document.path, {
+      includeBibliography: true,
+    });
+    if (!result) return minimal(true, null);
+    const held = yield* text.peek(document.path, { includeBibliography: true });
+    const failed = held?.status === "failed";
+    if (!result.bibliography) return minimal(failed, missingStyle());
+    const formatted = renderedEntries(result.bibliography.entries);
     return {
       ...first,
-      key,
+      entrySerials: result.entrySerials,
       rendered: formatted,
       entries: buildReferenceEntries(citations, {
         bibliography: { entries: formatted, complete: true },
         errors,
       }),
-      entryMarkers: record.value.hasEntryMarkers,
-      formattingFailed: record.status === "failed",
+      entryMarkers: result.bibliography.hasEntryMarkers,
+      formattingFailed: failed,
       formatting:
-        record.status === "revalidating"
+        held?.status === "revalidating"
           ? "pending"
-          : record.status === "failed"
+          : failed
             ? "failed"
             : "complete",
       documentPresentationError: null,
     } satisfies ReferencesRender;
-  }).pipe(
-    Effect.tapError((error) =>
-      Effect.logWarning("References bibliography render failed", { error }),
-    ),
-    withLogCategory("references"),
-  );
+  }).pipe(withLogCategory("references"));
   return Stream.concat(Stream.make(first), Stream.fromEffect(read));
 }
 

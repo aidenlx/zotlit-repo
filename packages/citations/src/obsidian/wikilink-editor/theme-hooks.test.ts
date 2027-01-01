@@ -110,6 +110,7 @@ function viewOf(
   } = {},
 ) {
   const value: DocumentCitations = {
+    bibliography: null,
     entrySerials: false,
     formatted: new Map([
       [

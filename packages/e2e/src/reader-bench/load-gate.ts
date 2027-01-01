@@ -1,5 +1,5 @@
-import type { DeviceName } from "./plan.ts";
-import { DEVICES } from "./plan.ts";
+import type { DeviceChoice } from "./plan.ts";
+import { ANY_IOS, DEVICES } from "./plan.ts";
 
 import { BUSY_LOAD_LIMIT, busyReason } from "#startup-record.ts";
 
@@ -12,10 +12,10 @@ export function loadGateOf({
   device,
   maxLoad,
 }: {
-  readonly device: DeviceName;
+  readonly device: DeviceChoice;
   readonly maxLoad: number;
 }): LoadGate | undefined {
-  if (!DEVICES[device].onThisMac) return undefined;
+  if (device === ANY_IOS || !DEVICES[device].onThisMac) return undefined;
   return {
     givesNoVerdict: maxLoad > BUSY_LOAD_LIMIT,
     refusal(load) {

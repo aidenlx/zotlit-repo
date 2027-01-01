@@ -65,20 +65,16 @@ export async function renderSlim(
     items: prepareItems(items, xml),
     style: { kind: "xml" as const, xml: withDefaultLocale(xml, locale) },
   };
-  const lines: string[] = [];
-  if (target.kind !== "entry") {
-    const rendered = await Effect.runPromise(
-      engine.citations({ ...request, citations: writtenCitations(example) }),
-    );
-    if (target.kind === "citation")
-      return [plainText(rendered[target.index]!.content)];
-    for (const citation of rendered) lines.push(plainText(citation.content));
-  }
-  const entries = await Effect.runPromise(engine.bibliography(request));
   if (target.kind === "entry") {
+    const entries = await Effect.runPromise(engine.bibliography(request));
     const entry = entries.find(({ id }) => id === target.id);
     if (!entry) throw new Error(`No bibliography entry for ${target.id}`);
     return [plainText(entry.content)];
   }
-  return [...lines, ...entries.map(({ content }) => plainText(content))];
+  const { citations, entries } = await Effect.runPromise(
+    engine.citations({ ...request, includeBibliography: target.kind !== "citation", citations: writtenCitations(example) }),
+  );
+  if (target.kind === "citation")
+    return [plainText(citations[target.index]!.content)];
+  return [...citations, ...entries].map(({ content }) => plainText(content));
 }

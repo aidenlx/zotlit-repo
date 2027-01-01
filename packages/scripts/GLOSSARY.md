@@ -121,7 +121,9 @@ _Avoid_: preemption warning, grace period
 The place to drive the one Obsidian of a phone or an emulator, shared across
 every clone, worktree, and session of the user on this machine. Each device has
 one slot and one **Device Queue**. A task holds the slot from its first write to
-its last read. A device that the Mac cannot reach is unreachable, not in use.
+its last read. A task that can use any device of a platform waits in the Device
+Queue of each one, and takes the first that is free. A device that the Mac
+cannot reach is unreachable, not in use.
 _Avoid_: phone lock, device lock
 
 **Paint Check**:

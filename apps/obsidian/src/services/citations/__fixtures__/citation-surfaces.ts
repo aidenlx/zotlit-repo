@@ -1,7 +1,7 @@
 import { stubParseXml } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { missingStyleChanges, renderInvalidated } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
+import { missingStyleChanges } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -164,9 +164,14 @@ export interface CitationVaultOptions {
   works?: Record<string, CitedWork>;
   draftBody?: string;
   exportBody?: string;
+  sidebarOpen?: boolean;
+  onMode?: (mode: number) => void;
+  onCitationEntries?: (count: number) => void;
 }
 
 export interface CitationVault extends AsyncDisposable {
+  editDraft(body: string): Promise<void>;
+  snapshot(source: string): Promise<{ citation: string | undefined; entries: string[] }>;
   citationText(citekey?: string): Promise<string | undefined>;
   documentCitations(): Promise<DocumentCitations | null>;
   sidebarText(): Promise<string>;
@@ -204,6 +209,9 @@ export async function openCitationVault({
   works = { [KEY_A]: CITED_WORK, [KEY_B]: SECOND_CITED_WORK },
   draftBody = DRAFT_BODY,
   exportBody = EXPORT_BODY,
+  sidebarOpen = true,
+  onMode,
+  onCitationEntries,
 }: CitationVaultOptions): Promise<CitationVault> {
   resetCitationSurfaceMocks();
   if (zoteroHoldsWork) {
@@ -283,7 +291,15 @@ export async function openCitationVault({
         vaultStyleId: defaultProfileStyle,
       },
       db: harness.db,
-      engine,
+      engine: {
+        ...engine,
+        citations: (request) => engine.citations(request).pipe(
+          Effect.tap(({ entries, entryOrder }) => Effect.sync(() => {
+            onCitationEntries?.(entries.length);
+            onMode?.(request.includeBibliography ? 1 : entryOrder ? 2 : 0);
+          })),
+        ),
+      },
       zoteroPref: { dataDir, moves: Stream.empty },
       settings,
       queryClient: harness.queryClient,
@@ -364,8 +380,10 @@ export async function openCitationVault({
   const changed = (): Promise<void> =>
     new Promise((resolve) => waiters.push(resolve));
   const model = makeReferencesModel();
-  stack.defer(holdReferencesModel(registry, model));
-  stack.defer(registry.subscribe(model.state, notify));
+  if (sidebarOpen) {
+    stack.defer(holdReferencesModel(registry, model));
+    stack.defer(registry.subscribe(model.state, notify));
+  }
   stack.defer(
     subscribe(
       citationText.runtime,
@@ -379,11 +397,17 @@ export async function openCitationVault({
   const state = () => registry.get(model.state);
   const copyOffered = () => state().copy.kind === "ready";
 
+  const source = (citekey: string) =>
+    draftBody.includes(`[@${citekey}]`) ? `[@${citekey}]` : `@${citekey}`;
+
   const showPopover = (citekey: string = CITATION_KEY): OpenPopover => {
+    const [indexedKey] = Object.entries(works).find(
+      ([, { work }]) => work.citationKey === citekey,
+    )!;
     const request = {
       sourcePath: DRAFT,
-      works: [{citekey, indexedKey: citekey === CITATION_KEY ? KEY_A : KEY_B}],
-      shown: {citation: {source: `@${citekey}`, keys: []}},
+      works: [{ citekey, indexedKey }],
+      shown: { citation: { source: source(citekey), keys: [] } },
     };
     let shown = "";
     const subscriptions = new DisposableStack();
@@ -395,8 +419,7 @@ export async function openCitationVault({
         notify();
       });
     };
-    subscriptions.defer(subscribe(viewRuntime, citationPopoverNoteChanges(viewRuntime.runSync(MetadataCache), DRAFT), refresh));
-    subscriptions.defer(subscribe(viewRuntime, renderInvalidated(cache.runtime.runSync(BibliographyRender)), refresh));
+    subscriptions.defer(subscribe(viewRuntime, citationPopoverNoteChanges(viewRuntime.runSync(CitationText), DRAFT), refresh));
     subscriptions.defer(() => stopRead?.());
     refresh();
     return {
@@ -432,9 +455,31 @@ export async function openCitationVault({
   let exportAttempts = 0;
   const held = stack.move();
   return {
+    async editDraft(body) {
+      const invalidated = Promise.withResolvers<void>();
+      const stop = subscribe(citationText.runtime, citationText.runtime.runSync(CitationText).events, (event) => {
+        if (event.type === "changed" && event.path === DRAFT) invalidated.resolve();
+      });
+      try {
+        harness.metadataCache.change(harness.draft, body);
+        await invalidated.promise;
+      } finally {
+        stop();
+      }
+    },
+    async snapshot(source) {
+      return citationText.bridge.runPromise(Effect.gen(function* () {
+        const list = yield* citationText.read(DRAFT, { includeBibliography: true });
+        const text = yield* citationText.peek(DRAFT);
+        return {
+          citation: firstText(text?.value.formatted.get(source)),
+          entries: list?.bibliography?.entries.map(entry => inlineText(entry.content)) ?? [],
+        };
+      }));
+    },
     async citationText(citekey = CITATION_KEY) {
       const text = await citationText.bridge.runPromise(citationText.read(harness.draft.path));
-      return firstText(text?.formatted.get(`@${citekey}`));
+      return firstText(text?.formatted.get(source(citekey)));
     },
     async documentCitations() {
       return citationText.bridge.runPromise(citationText.read(harness.draft.path));
