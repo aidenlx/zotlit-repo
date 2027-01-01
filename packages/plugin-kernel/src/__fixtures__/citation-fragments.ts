@@ -6,14 +6,12 @@ export interface CitationFragmentFixture {
   details?: CitationFragment;
   error?: string;
   plain?: string;
-  display?: string;
 }
 
 export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
   {
     name: "no fragment",
     fragment: null,
-    display: "@doe2020",
   },
   {
     name: "locator",
@@ -26,7 +24,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: null,
     },
     plain: "(Doe 2020, 33)",
-    display: "[@doe2020, p. 33]",
   },
   {
     name: "label and locator",
@@ -39,7 +36,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: null,
     },
     plain: "(Doe 2020, chap. 3)",
-    display: "[@doe2020, chap. 3]",
   },
   {
     name: "prefix, locator and suffix",
@@ -53,7 +49,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "for context",
     },
     plain: "(see also Doe 2020, chap. 3, for context)",
-    display: "[see also @doe2020, chap. 3, for context]",
   },
   {
     name: "suppress-author",
@@ -66,7 +61,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: null,
     },
     plain: "(2020, 7)",
-    display: "[-@doe2020, p. 7]",
   },
   {
     name: "author-in-text",
@@ -79,7 +73,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: null,
     },
     plain: "Doe (2020, 33)",
-    display: "@doe2020 [p. 33]",
   },
   {
     name: "author-in-text without locator",
@@ -92,7 +85,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: null,
     },
     plain: "Doe (2020)",
-    display: "@doe2020",
   },
   {
     name: "explicit normal mode",
@@ -105,7 +97,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: null,
     },
     plain: "(Doe 2020, 33)",
-    display: "[@doe2020, p. 33]",
   },
   {
     name: "percent-encoded locator",
@@ -118,7 +109,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: null,
     },
     plain: "(Doe 2020, 6/7)",
-    display: "[@doe2020, p. 6/7]",
   },
   {
     name: "equals inside a value",
@@ -131,7 +121,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "a=b",
     },
     plain: "(Doe 2020, a=b)",
-    display: "[@doe2020, a=b]",
   },
   {
     name: "suffix only",
@@ -144,7 +133,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "for context",
     },
     plain: "(Doe 2020, for context)",
-    display: "[@doe2020, for context]",
   },
   {
     name: "prefix only",
@@ -157,7 +145,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: null,
     },
     plain: "(see Doe 2020)",
-    display: "[see @doe2020]",
   },
   {
     name: "prefix and locator",
@@ -170,7 +157,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: null,
     },
     plain: "(see also Doe 2020, 40)",
-    display: "[see also @doe2020, p. 40]",
   },
   {
     name: "suppress-author without locator",
@@ -183,7 +169,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: null,
     },
     plain: "(2020)",
-    display: "[-@doe2020]",
   },
   {
     name: "author-in-text locator and suffix",
@@ -196,7 +181,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "for context",
     },
     plain: "Doe (2020, 62, for context)",
-    display: "@doe2020 [p. 62, for context]",
   },
   {
     name: "suppress-author suffix only",
@@ -209,7 +193,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "for context",
     },
     plain: "(2020, for context)",
-    display: "[-@doe2020, for context]",
   },
   {
     name: "accented locator",
@@ -222,7 +205,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: null,
     },
     plain: "(Doe 2020, é)",
-    display: "[@doe2020, p. é]",
   },
   {
     name: "cyrillic locator",
@@ -235,7 +217,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: null,
     },
     plain: "(Doe 2020, п)",
-    display: "[@doe2020, p. п]",
   },
   {
     name: "euro sign in a locator",
@@ -248,7 +229,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: null,
     },
     plain: "(Doe 2020, €)",
-    display: "[@doe2020, p. €]",
   },
   {
     name: "ideographic space alone is edge whitespace",
@@ -266,7 +246,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "研究",
     },
     plain: "(Doe 2020, 研究)",
-    display: "[@doe2020, 研究]",
   },
   {
     name: "percent-encoded Chinese text in a suffix",
@@ -279,7 +258,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "研究",
     },
     plain: "(Doe 2020, 研究)",
-    display: "[@doe2020, 研究]",
   },
   {
     name: "single raw accented letter in a suffix",
@@ -292,7 +270,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "à",
     },
     plain: "(Doe 2020, à)",
-    display: "[@doe2020, à]",
   },
   {
     name: "raw accented letter before another letter",
@@ -305,7 +282,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "àx",
     },
     plain: "(Doe 2020, àx)",
-    display: "[@doe2020, àx]",
   },
   {
     name: "interior ideographic space in a suffix",
@@ -318,7 +294,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "a\u3000b",
     },
     plain: "(Doe 2020, a b)",
-    display: "[@doe2020, a\u3000b]",
   },
   {
     name: "interior non-breaking space in a suffix",
@@ -331,7 +306,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "a\u00A0b",
     },
     plain: "(Doe 2020, a b)",
-    display: "[@doe2020, a\u00A0b]",
   },
   {
     name: "leading byte order mark is kept in a suffix",
@@ -344,7 +318,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "\uFEFFtext",
     },
     plain: "(Doe 2020, text)",
-    display: "[@doe2020, \uFEFFtext]",
   },
   {
     name: "empty fragment",
@@ -468,7 +441,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "voilà",
     },
     plain: "(Doe 2020, voilà)",
-    display: "[@doe2020, voilà]",
   },
   {
     name: "dagger at the end of a suffix",
@@ -481,7 +453,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
       suffix: "x†",
     },
     plain: "(Doe 2020, x†)",
-    display: "[@doe2020, x†]",
   },
   {
     name: "next line alone is edge whitespace",
