@@ -1,4 +1,4 @@
-import type { Box, Point, Span } from "./gestures.ts";
+import type { Box, Pane, Point, Span } from "./gestures.ts";
 import type { MemorySample } from "./memory.ts";
 
 export interface BuildFolder {
@@ -20,7 +20,7 @@ export interface Stage {
   load(build: BuildFolder): Promise<void>;
   version(): Promise<DeviceVersion>;
   eval<T>(code: string): Promise<T>;
-  touchable(scroller: Box): Promise<Box>;
+  touchable(pane: Pane): Box;
   pinch(at: Point, span: Span): Promise<void>;
   readonly strokes: Record<1 | -1, number>;
   flick(

@@ -5,7 +5,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import type { Finger } from "./gestures.ts";
-import { flickFingers, flickThenPinch, pinchFingers } from "./gestures.ts";
+import {
+  flickFingers,
+  flickThenPinch,
+  touchableArea,
+  pinchFingers,
+} from "./gestures.ts";
 import type { MemorySample } from "./memory.ts";
 import { epochMs, parseAndroidSample, parseIosSample } from "./memory.ts";
 import type { MemoryMonitor, Stage } from "./stage.ts";
@@ -24,7 +29,6 @@ interface Phone {
 const LIVE = ".agents/skills/obsidian-debug-mobile/scripts/live.mjs";
 const READY =
   "app.vault.getName() === 'ZotLitTest' && app.workspace.layoutReady && !!app.plugins.manifests['zotlit-reader']";
-const EDGE = { top: 20, systemZone: 50, nativeBar: 110 };
 /** iOS takes five contacts in one call. */
 const IOS_STROKES = 5;
 /** Up to 4000 px each on an iPad: a scroll up must see where it is before it can reach the top. */
@@ -112,17 +116,7 @@ export async function phoneStage(
         "(async () => { const { model, osVersion, webViewVersion } = await window.Capacitor.Plugins.Device.getInfo(); return { model, os: osVersion, webView: webViewVersion }; })()",
       ),
     eval: (code) => phone.eval(code),
-    async touchable([left, top, right, bottom]) {
-      const bars = await phone.eval<boolean>(
-        "app.nativeChrome?.isShown?.() ?? false",
-      );
-      return [
-        left,
-        top + EDGE.top,
-        right,
-        bottom - (bars ? EDGE.nativeBar : EDGE.systemZone),
-      ];
-    },
+    touchable: touchableArea,
     pinch: (at, span) => phone.touch(...pinchFingers(at, span)),
     // A fling of Android goes farther with each stroke, so each one up is sent alone there.
     strokes: { 1: IOS_STROKES, [-1]: android ? 1 : IOS_STROKES_UP },

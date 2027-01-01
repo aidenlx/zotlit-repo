@@ -6,6 +6,11 @@ export type Box = readonly [
   bottom: number,
 ];
 export type Span = readonly [from: number, to: number];
+export interface Pane {
+  readonly box: Box;
+  readonly paddingBottom: number;
+  readonly windowHeight: number;
+}
 export type Finger = readonly (readonly [ms: number, x: number, y: number])[];
 
 export const PINCH_RATIO = 3.3;
@@ -16,6 +21,11 @@ const LIFT_MS = 20;
 const STROKE_EVERY_MS = 330;
 const STROKE_MS = 78;
 const STROKE_SHARE = 0.45;
+const EDGE = { page: 20, nativeBar: 110 };
+
+export const touchableArea = ({
+  box: [left, top, right, bottom],
+}: Pane): Box => [left, top + EDGE.page, right, bottom - EDGE.nativeBar];
 
 export const centerOf = ([left, top, right, bottom]: Box): Point => [
   (left + right) / 2,

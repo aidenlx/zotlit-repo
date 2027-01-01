@@ -3,7 +3,7 @@ import type { App } from "obsidian";
 import type { PdfReader } from "@zotlit/pdf-reader";
 import type { PdfReaderView } from "@zotlit/pdf-reader/obsidian";
 
-import type { Box } from "./gestures.ts";
+import type { Pane } from "./gestures.ts";
 import type {
   AuditRecording,
   PinchRecording,
@@ -11,8 +11,7 @@ import type {
 } from "./recording.ts";
 
 export type GestureMode = "pinch" | "audit" | "scroll";
-export interface Opened {
-  readonly box: Box;
+export interface Opened extends Pane {
   readonly pages: number;
   readonly ms: number;
   readonly page: number;
@@ -405,6 +404,10 @@ export function installPageProbe(): true {
       const box = boxOf(scroller);
       return {
         box: [box.left, box.top, box.right, box.bottom],
+        paddingBottom: Number.parseFloat(
+          getComputedStyle(scroller).paddingBottom,
+        ),
+        windowHeight: innerHeight,
         pages: pages.length,
         ms,
         page: reader.state.get().pageIndex + 1,

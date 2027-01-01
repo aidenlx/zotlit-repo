@@ -101,7 +101,7 @@ export async function desktopStage(
       webView: await evaluate<string>("process.versions.chrome"),
     }),
     eval: evaluate,
-    touchable: async (scroller) => scroller,
+    touchable: ({ box }) => box,
     async pinch(at, [from, to]) {
       const turns = Math.round(PINCH_MS / FRAME_MS);
       const deltaY = (-100 * Math.log(to / from)) / turns;

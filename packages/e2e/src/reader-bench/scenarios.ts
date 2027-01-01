@@ -90,7 +90,7 @@ async function openPaper({ stage, cell }: Ground): Promise<{
   const opened = await probe<Opened>(stage, "open", file);
   await probe(stage, "goTo", page);
   if (cell.marks > 0) await probe(stage, "marks", page, cell.marks);
-  const box = await stage.touchable(opened.box);
+  const box = stage.touchable(opened);
   const { near, far } = pinchSpan(box);
   return {
     at: centerOf(box),
