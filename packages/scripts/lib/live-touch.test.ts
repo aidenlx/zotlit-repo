@@ -10,6 +10,8 @@ import { pathToFileURL } from "node:url";
 import { createContext, runInContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { androidScreenDump } from "./__fixtures__/android-screen-dump.ts";
+
 const MOBILE = join(
   import.meta.dirname,
   "../../../.agents/skills/obsidian-debug-mobile/scripts",
@@ -145,15 +147,7 @@ async function fakeAndroid(front: keyof typeof APPS) {
     join(dir.path, name),
   );
   writeFileSync(log!, "");
-  writeFileSync(
-    windows!,
-    `Window #1 Window{a1 u0 front}:
-    mOwnerUid=1 package=${APPS[front]} appop=NONE
-  mCurrentFocus=Window{a1 u0 front}
-  InsetsSource id=1 type=navigationBars frame=[0,2274][1080,2400] visible=true flags= sideHint=BOTTOM
-  mDisplayFrame=Rect(0, 0 - 1080, 2400)
-`,
-  );
+  writeFileSync(windows!, androidScreenDump(APPS[front]));
   writeFileSync(
     elements!,
     `<hierarchy><node text="Home" class="android.view.View" bounds="[400,2280][600,2400]" /><node text="Search" class="android.view.View" bounds="[400,1000][600,1100]" /></hierarchy>`,
