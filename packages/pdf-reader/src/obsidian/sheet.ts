@@ -9,6 +9,7 @@ import {
   dragSheet,
   hideNavbar,
   holdFocusAndKeys,
+  keepFocusAboveKeyboard,
   watchSidebars,
 } from "@zotlit/obsidian-kit/sheet-host.ts";
 import type { Detent } from "@zotlit/ui/sheet-drag.ts";
@@ -47,7 +48,8 @@ export function showSheet(
   });
   strip.createDiv("menu-grabber");
   if (header) strip.append(header);
-  sheet.createDiv("zpr-sheet-body").append(body);
+  const scroller = sheet.createDiv("zpr-sheet-body");
+  scroller.append(body);
 
   const moveTo = (next: Detent) => {
     detent = next;
@@ -77,6 +79,7 @@ export function showSheet(
   const releases = [
     holdFocusAndKeys(app, sheet, requestClose),
     watchSidebars(app, () => requestClose("sidebar")),
+    keepFocusAboveKeyboard(scroller),
     ...(modal ? [] : [hideNavbar(app)]),
   ];
   strip.addEventListener("pointerdown", (press) => {

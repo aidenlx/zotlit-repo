@@ -62,6 +62,26 @@ const block = (lines: readonly string[]) =>
 const TABLE = ["  - type: table", "    name: Papers", "    from: items"];
 const FIRST_FIFTY = block(["views:", ...TABLE, "    limit: 50"]);
 const WHOLE_LIBRARY = block(["views:", ...TABLE]);
+const LONG_FORMULA = [
+  "if(",
+  "  date.year > 2000,",
+  '  "new",',
+  "  if(date.year > 1950,",
+  '    "middle",',
+  "    if(date.year > 1900,",
+  '      "old",',
+  '      "very old")))',
+];
+const WHOLE_LIBRARY_WITH_FORMULA = block([
+  "formulas:",
+  "  Age: |-",
+  ...LONG_FORMULA.map((line) => `    ${line}`),
+  "views:",
+  ...TABLE,
+  "    order:",
+  "      - title",
+  "      - formula.Age",
+]);
 const ANNOTATION = "ANNPHN22";
 const ANNOTATIONS = block([
   "views:",
@@ -355,6 +375,25 @@ const noteText = () =>
 
 const SEARCH_FIELD = "[data-query-search] [data-search-field]";
 const VALUE_FIELD = '[data-filter-section="view"] [data-part="value"] input';
+const ADD_FORMULA = '[data-query-properties-action="add-formula"]';
+const NEW_FORMULA_LINE = "[data-query-formula-page] .cm-line";
+const LONG_FORMULA_PAGE = '[data-query-property-more="formula.Age"]';
+const LONG_FORMULA_LINES = "[data-query-property-page] .cm-line";
+const SIXTH_FORMULA_LINE = `${LONG_FORMULA_LINES}:nth-of-type(6)`;
+
+const untilShown = (selector: string, what: string) =>
+  waitForDevice(
+    () =>
+      inObsidian(
+        (_, { selector }) => {
+          const el = document.querySelector<HTMLElement>(selector);
+          el?.scrollIntoView({ block: "nearest" });
+          return el?.checkVisibility() === true;
+        },
+        { selector },
+      ),
+    { ready: (shown) => shown, what },
+  );
 
 const aboveKeyboard = (field: string) =>
   inObsidian(
@@ -378,12 +417,40 @@ const aboveKeyboard = (field: string) =>
         Array.from(document.querySelectorAll(selector)).filter(seen).length;
       return {
         open: keyboard > 0,
+        moving: document.body.hasClass("keyboard-animating"),
+        keyboardTop: window.innerHeight - keyboard,
         field: count(field) > 0,
         rows: count("[data-query-table-row]"),
       };
     },
     { field },
   );
+
+const untilAboveRestingKeyboard = (line: string, what: string) =>
+  waitForDevice(() => aboveKeyboard(line), {
+    ready: ({ open, moving, field }) => open && !moving && field,
+    what: `${what} to show between the header and the keyboard at rest`,
+  });
+
+const keyboardAndStatusBar = () =>
+  inObsidian(() => {
+    const style = getComputedStyle(document.body);
+    const height = (name: string) =>
+      Number.parseFloat(style.getPropertyValue(name));
+    return {
+      keyboard: height("--keyboard-height"),
+      moving: document.body.hasClass("keyboard-animating"),
+      statusBar: height("--safe-area-inset-top"),
+    };
+  }, undefined);
+
+/** Obsidian sets --keyboard-height to 0 while the Android keyboard still slides out, and the keyboard can take a tap in that time. */
+const untilKeyboardAway = (statusBarBefore: number) =>
+  waitForDevice(keyboardAndStatusBar, {
+    ready: ({ keyboard, moving, statusBar }) =>
+      keyboard === 0 && !moving && statusBar === statusBarBefore,
+    what: `the keyboard to slide out and the status bar to be ${statusBarBefore} px high again`,
+  });
 
 const windowWidth = () => inObsidian(() => innerWidth, undefined);
 
@@ -538,11 +605,11 @@ describe("A Query Block on Android", () => {
     expect(cards).toEqual([ANNOTATION]);
   }, 300_000);
 
-  it("sorts and filters a block through Display, keeps a condition with no value while the sheet is closed, the view gets a new name and the phone turns to its side, shows the value field above the keyboard there, adds two tags with Enter, closes from a tap above the sheet, and saves each condition in the note", async ({
+  it("sorts and filters a block through Display, keeps a condition with no value while the sheet is closed, the view gets a new name and the phone turns to its side, shows the value field and the line of a new formula and the tapped line of a long one above the keyboard there, adds two tags with Enter, closes from a tap above the sheet, and saves each condition in the note", async ({
     onTestFailed,
   }) => {
     onTestFailed(failed("display"));
-    await showNote(WHOLE_LIBRARY);
+    await showNote(WHOLE_LIBRARY_WITH_FORMULA);
     await waitForDevice(blockState, {
       ready: ({ rows }) => rows > 0,
       what: "the block over the whole library to show rows",
@@ -580,6 +647,7 @@ describe("A Query Block on Android", () => {
       await untilWide(667);
       await openDisplay("filter");
       await settled();
+      const { statusBar: statusBarBefore } = await keyboardAndStatusBar();
       await tapOn(VALUE_FIELD);
       await waitForDevice(() => aboveKeyboard(VALUE_FIELD), {
         ready: ({ open, field }) => open && field,
@@ -598,6 +666,54 @@ describe("A Query Block on Android", () => {
         ready: ({ matched }) => matched === String(PAPERS_OF_2023),
         what: "Display to count the papers of 2023",
       });
+
+      await untilKeyboardAway(statusBarBefore);
+      await settled();
+      await tapOn('[data-query-display="properties"]');
+      await untilDisplayPage("properties");
+      await settled();
+      await untilShown(ADD_FORMULA, "Add formula");
+      await tapOn(ADD_FORMULA);
+      await untilShown(NEW_FORMULA_LINE, "the editor of the new formula");
+      await settled();
+      await tapOn(NEW_FORMULA_LINE);
+      const { keyboardTop } = await untilAboveRestingKeyboard(
+        NEW_FORMULA_LINE,
+        "the only line of the formula",
+      );
+      await capture("side-new-formula");
+      await back();
+      await untilKeyboardAway(statusBarBefore);
+      await tapOn("[data-sheet-back]");
+      await untilShown(LONG_FORMULA_PAGE, "the long formula in the properties");
+      await settled();
+      await tapOn(LONG_FORMULA_PAGE);
+      await untilShown(SIXTH_FORMULA_LINE, "the sixth line of the formula");
+      await settled();
+      await waitForDevice(
+        () =>
+          inObsidian(
+            (_, { lines, sixth }) => ({
+              lines: document.querySelectorAll(lines).length,
+              top: document.querySelector(sixth)!.getBoundingClientRect().top,
+            }),
+            { lines: LONG_FORMULA_LINES, sixth: SIXTH_FORMULA_LINE },
+          ),
+        {
+          ready: ({ lines, top }) =>
+            lines === LONG_FORMULA.length && top > keyboardTop,
+          what: "eight lines, with the sixth where the keyboard opens",
+          timeoutMs: 5_000,
+        },
+      );
+      await tapOn(SIXTH_FORMULA_LINE);
+      await untilAboveRestingKeyboard(
+        SIXTH_FORMULA_LINE,
+        "the sixth line of the formula",
+      );
+      await capture("side-formula");
+      await tapOn("[data-sheet-back]");
+      await untilShown(ADD_FORMULA, "the properties again");
       await closeDisplay();
     } finally {
       await adb(["shell", "wm", "size", "reset"]);
