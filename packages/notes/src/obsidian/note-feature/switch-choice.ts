@@ -9,5 +9,6 @@ export function importedNotesChoice(
   importedNotes: PreparedProfileSwitch["importedNotes"],
 ): ImportedNotesChoice {
   if (importedNotes === null) return { kind: "unavailable" };
+  if (importedNotes.length === 0) return { kind: "none" };
   return { kind: "offer", count: importedNotes.length };
 }

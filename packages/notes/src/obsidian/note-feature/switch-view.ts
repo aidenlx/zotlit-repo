@@ -160,7 +160,7 @@ export function awaitProfileSwitchConsent(
     modal.setTitle(m.modal_profile_switch_title({ label: options.requested }));
     const content = `${m.modal_profile_switch_desc(options)} ${options.imported ? m.modal_profile_switch_imported_effects() : m.modal_profile_switch_effects()}`;
     modal.setContent(
-      !options.imported && options.importedNotes.kind === "unavailable"
+      options.importedNotes.kind === "unavailable"
         ? `${content}\n\n${m.modal_profile_switch_imported_unavailable()}`
         : content,
     );
@@ -175,7 +175,7 @@ export function awaitProfileSwitchConsent(
         },
       );
     }
-    if (!options.imported && options.importedNotes.kind === "offer")
+    if (options.importedNotes.kind === "offer")
       modal.addCheckbox(
         m.modal_profile_switch_imported_notes({
           count: options.importedNotes.count,
