@@ -4,7 +4,7 @@ import { loadGateOf } from "./load-gate.ts";
 
 import { BUSY_LOAD_LIMIT } from "#startup-record.ts";
 
-const PHONES = ["iphone", "ipad", "pixel"] as const;
+const PHONES = ["ios", "iphone", "ipad", "pixel"] as const;
 
 describe("loadGateOf", () => {
   it.each(PHONES)("starts a run on the %s at a load of 13.8", (device) => {
@@ -25,6 +25,7 @@ describe("loadGateOf", () => {
       loadGateOf({ device, maxLoad: 20 })?.givesNoVerdict ?? false;
     expect([givesNoVerdict("desktop"), ...PHONES.map(givesNoVerdict)]).toEqual([
       true,
+      false,
       false,
       false,
       false,

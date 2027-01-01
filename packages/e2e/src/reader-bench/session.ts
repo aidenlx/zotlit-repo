@@ -16,19 +16,24 @@ import { desktopStage } from "./desktop-stage.ts";
 import { loadGateOf } from "./load-gate.ts";
 import { installPageProbe } from "./page-probe.ts";
 import { phoneStage } from "./phone-stage.ts";
-import type { Cell, DeviceName, Side } from "./plan.ts";
-import { cellName, COOL_SECONDS, DEVICES, PAPERS } from "./plan.ts";
+import type { Cell, DeviceChoice, DeviceName, Side } from "./plan.ts";
+import {
+  cellName,
+  COOL_SECONDS,
+  DEVICES,
+  deviceNameOf,
+  PAPERS,
+} from "./plan.ts";
 import type { Ground, Measured } from "./scenarios.ts";
 import { probe, RUN } from "./scenarios.ts";
 import type { BuildFolder, DeviceVersion, Stage } from "./stage.ts";
 import type { CellResult, Visit } from "./verdict.ts";
 
 export interface Job {
-  readonly device: DeviceName;
+  readonly device: DeviceChoice;
   readonly cells: readonly Cell[];
   readonly order: readonly Side[];
-  /** The fixed CPU loop on the cool device, when a stored run knows it. */
-  readonly coolMs: number | undefined;
+  readonly coolMsByDevice: Readonly<Partial<Record<DeviceName, number>>>;
   readonly builds: Record<Side, BuildFolder>;
   readonly papers: readonly string[];
   readonly maxLoad: number;
@@ -37,6 +42,7 @@ export interface Job {
 }
 
 export interface SessionResult {
+  readonly iosSerial: string | undefined;
   readonly version: DeviceVersion;
   readonly cells: readonly CellResult[];
 }
@@ -98,9 +104,9 @@ async function visit(
 }
 
 async function run(job: Job): Promise<void> {
-  const { device, cells, order, builds, papers, scratch } = job;
+  const { cells, order, builds, papers, scratch } = job;
   using _slot =
-    device === "desktop"
+    job.device === "desktop"
       ? await acquireDesktopSlotOrExit({
           cwd: await getWorkspaceRoot(import.meta.dirname),
           command: "reader-bench",
@@ -117,22 +123,24 @@ async function run(job: Job): Promise<void> {
   const files = papers.filter((paper) => used.has(basename(paper)));
   await using held = new AsyncDisposableStack();
   const stage: Stage =
-    device === "desktop"
+    job.device === "desktop"
       ? held.use(await desktopStage(scratch, files))
       : await phoneStage(await getWorkspaceRoot(import.meta.dirname), files);
 
   const visits = new Map<string, Visit[]>();
   let version: DeviceVersion | undefined;
-  let { coolMs } = job;
+  let coolMs: number | undefined;
   for (const side of order) {
     await stage.load(builds[side]);
     version ??= await stage.version();
+    const device = deviceNameOf(job.device, version.model);
     say(`${side} build ${builds[side].commit} is ready`);
     await stage.eval(`(${installPageProbe.toString()})()`);
     const hz =
       DEVICES[device].hz ??
       Math.round(1000 / (await probe<number>(stage, "frameMs")));
-    coolMs ??= await probe<number>(stage, "loopMs");
+    coolMs ??=
+      job.coolMsByDevice[device] ?? (await probe<number>(stage, "loopMs"));
     for (const cell of cells) {
       const name = cellName(cell);
       const { loops, cool } = coolDown(stage, coolMs);
@@ -144,6 +152,7 @@ async function run(job: Job): Promise<void> {
         JSON.stringify(raw),
       );
       const result: SessionResult = {
+        iosSerial: process.env.PYMOBILEDEVICE3_UDID,
         version,
         cells: [...visits].map(([each, kept]) => ({
           cell: each,
