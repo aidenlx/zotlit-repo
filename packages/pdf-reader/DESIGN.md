@@ -264,6 +264,9 @@ target is 36 px high, because its room comes from the reading area.
   keeps no touch. Obsidian does not read a `touch-action` that a class sets.
   Mark the handle or the strip that the user drags, and leave the content
   around it unmarked. The `obsidian-css` skill has the general rule.
+- Two fingers zoom the page also when one is on the bar or the rail, so a
+  listener for two fingers goes on the `viewport` part, which holds the
+  scroller, the bar and the rail.
 - Room at the lower edge comes from the shell, as `--zpr-lower-room` for what
   covers the window there (`ReaderHost.lowerEdge`: a bar of Obsidian, the safe
   area, the keyboard) and `--zpr-bar-room` for the reader's own bar
@@ -277,8 +280,9 @@ target is 36 px high, because its room comes from the reading area.
   page.
 
 **Held by:** `zotlit-css/no-raw-inset` and `pnpm lint:styles` for the safe
-areas, `src/core/shell/surroundings.test.ts` for the root attributes, and
-`src/core/viewer/place.test.ts` for the current page and the place.
+areas, `src/core/shell/surroundings.test.ts` for the root attributes,
+`src/core/viewer/place.test.ts` for the current page and the place, and
+`src/core/input/zoom.test.ts` for the two fingers.
 Review holds the rest.
 
 ## Reach

@@ -85,6 +85,7 @@ export interface TextSelectionDeps {
   readonly host: ReaderHost;
   readonly viewer: ReaderViewer;
   readonly pages: PageRegistry;
+  readonly viewport: HTMLElement;
   readonly scroller: HTMLElement;
   readonly viewerEl: HTMLElement;
   held(): Held | null;
@@ -119,7 +120,7 @@ export class ReaderSelection implements Disposable {
 
   constructor(deps: TextSelectionDeps) {
     this.#deps = deps;
-    const { scroller, viewerEl, viewer, pages, host } = deps;
+    const { viewport, scroller, viewerEl, viewer, pages, host } = deps;
     const systemEdge = host.systemEdge ?? 0;
     this.#window = scroller.ownerDocument.defaultView!;
     this.#overlay = new SelectionOverlay(scroller, viewerEl, {
@@ -135,9 +136,13 @@ export class ReaderSelection implements Disposable {
       listener: (event: HTMLElementEventMap[K]) => void,
     ) => scroller.addEventListener(type, listener, { signal, passive: false });
     on("pointerdown", (event) => this.#down(event));
-    on("touchstart", (event) => {
-      if (event.touches.length > 1) this.#endGesture();
-    });
+    viewport.addEventListener(
+      "touchstart",
+      (event) => {
+        if (event.touches.length > 1) this.#endGesture();
+      },
+      { signal },
+    );
     on("touchmove", (event) => {
       if (this.#state.kind === "dragging" && event.cancelable)
         event.preventDefault();

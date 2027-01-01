@@ -433,12 +433,12 @@ class Reader<H> {
   }
 
   #bindInput(): void {
-    const { scroller, viewer } = this.#chrome;
+    const { viewport, scroller, viewer } = this.#chrome;
     const { signal } = this.#viewer;
     limitTabToAnnotationsInView({ root: this.#root, scroller, signal });
     keepFocusWhenLayerGoes({ viewer, signal });
     bindZoomInput({
-      container: scroller,
+      container: viewport,
       signal,
       enabled: () => this.#navigation.shown && !this.#disposed,
       now: () => performance.now(),
@@ -501,6 +501,7 @@ class Reader<H> {
       host: this.#host,
       viewer: this.#viewer,
       pages: this.#pages,
+      viewport: this.#chrome.viewport,
       scroller: this.#chrome.scroller,
       viewerEl: this.#chrome.viewer,
       held: () => this.#lifetime.current,
