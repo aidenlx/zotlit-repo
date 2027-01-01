@@ -74,10 +74,13 @@ export const PROVENANCE = {
     ],
     test: "isbn.test.ts",
   },
-  parseEdtf: {
+  parseCitationDate: {
     reproduces:
-      "`Zotero.Date.parseEDTF` for dates and closed intervals, with a circa flag for an approximate or uncertain date",
-    client: ["chrome/content/zotero/xpcom/utilities/date.js (`parseEDTF`)"],
+      "the quoted date, EDTF and era rules of `Zotero.Utilities.Item.itemToCSLJSON`",
+    client: [
+      "chrome/content/zotero/xpcom/utilities/utilities_item.js:320",
+      "chrome/content/zotero/xpcom/utilities/date.js (`parseEDTF`, `looksLikeEDTF`, `strToDate`, `parseEraYear`)",
+    ],
     cases: "hand-derived",
     test: "multipart-date.test.ts",
   },

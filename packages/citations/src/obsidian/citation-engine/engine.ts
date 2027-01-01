@@ -17,6 +17,10 @@ import type {
 import { startCitationWorker } from "./worker-host.ts";
 
 import { citationBlock } from "#core/pandoc/citations.ts";
+import {
+  citeprocItemsJson,
+  needsDirectCslDates,
+} from "#core/pandoc/citeproc-date.ts";
 import { styleUsesEntrySerials } from "#core/pandoc/csl-style.ts";
 import {
   bibliographyEntries,
@@ -66,7 +70,7 @@ export interface CitationEngineOptions<E> extends Pick<
 const CALL_LIMIT = Duration.seconds(10);
 
 const textsOf = ({ items, style, locale }: FormatRequest) => ({
-  items: JSON.stringify(items),
+  items: citeprocItemsJson(items),
   style: style.kind === "xml" ? style.xml : undefined,
   locale,
 });
@@ -129,9 +133,28 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
     );
   return {
     bibliography: (request) =>
-      blocksOf((worker) => worker.RenderBibliography(textsOf(request))).pipe(
-        Effect.map((blocks) => bibliographyEntries(blocks)),
-      ),
+      blocksOf((worker) => {
+        const texts = textsOf(request);
+        if (!request.items.some(needsDirectCslDates))
+          return worker.RenderBibliography(texts);
+        const blocks = request.items.map(({ id }) =>
+          citationBlock([
+            {
+              citationId: id,
+              citationPrefix: [],
+              citationSuffix: [],
+              citationMode: { t: "NormalCitation" },
+              citationNoteNum: 0,
+              citationHash: 0,
+            },
+          ]),
+        );
+        return worker.RenderCitations({
+          ...texts,
+          blocksJson: JSON.stringify(blocks),
+          bibliography: "entries",
+        });
+      }).pipe(Effect.map((blocks) => bibliographyEntries(blocks))),
     citations: Effect.fnUntraced(function* (request) {
       const { citations } = request;
       const bibliography = request.includeBibliography

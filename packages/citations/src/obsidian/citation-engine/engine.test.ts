@@ -13,7 +13,6 @@ import {
   spawnInProcess,
   spawnWithHandlers,
 } from "#__fixtures__/citation-engine.ts";
-import { prepareItems } from "#core/pandoc/prepare-items.ts";
 import { layerCitationEngineHandlers } from "#worker/citation-engine/handlers.ts";
 import { CitationEngineRpc } from "#worker/citation-engine/rpc.ts";
 import { scanNote } from "#worker/citation-index/scan-note.ts";
@@ -146,7 +145,7 @@ layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
       Effect.fnUntraced(function* ({ issued, expected }) {
         const engine = yield* Engine;
         const request = {
-          items: prepareItems([{ ...ZETA, issued }], undefined),
+          items: [{ ...ZETA, issued }],
           style: DATES,
         };
         const { citations, entries } = yield* engine.citations({

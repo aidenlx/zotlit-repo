@@ -21,6 +21,7 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import { bibliographyHeadingFilter } from "#core/pandoc/bibliography-heading.ts";
+import { citeprocItemsJson } from "#core/pandoc/citeproc-date.ts";
 import { defaultLocaleOf } from "#core/pandoc/csl-style.ts";
 
 export type DocumentFormat = "docx" | "html";
@@ -130,7 +131,7 @@ export class PandocExportEngine implements ExportEngine {
         [HEADING_FILTER_FILE]: bibliographyHeadingFilter(
           styleXml === undefined ? undefined : defaultLocaleOf(styleXml),
         ),
-        [BIBLIOGRAPHY_FILE]: JSON.stringify(bibliography),
+        [BIBLIOGRAPHY_FILE]: citeprocItemsJson(bibliography),
         ...style.files,
       },
     });

@@ -2,7 +2,7 @@ import type { ZoteroUserIdentity } from "#queries/account.ts";
 import type { Creator, Item } from "#queries/items.ts";
 
 import type { EdtfDate } from "@zotlit/zotero-compat";
-import { parseEdtf } from "@zotlit/zotero-compat";
+import { parseCitationDate } from "@zotlit/zotero-compat";
 import { FIELD_ALIASES } from "@zotlit/zotero-types";
 import {
   CREATOR_TYPE_TO_CSL_NAME,
@@ -192,12 +192,14 @@ function cslDateParts({ year, month, day }: EdtfDate): CslDateParts {
 
 function toCslDate(raw: string, field: string): CslDate | null {
   const text = isMultipartDate(raw) ? raw.slice(11) : raw;
-  const edtf = field !== "accessDate" && parseEdtf(text);
-  if (edtf !== false) {
-    const begin = cslDateParts(edtf.begin);
+  const parsed = field !== "accessDate" && parseCitationDate(text);
+  if (parsed !== false) {
+    if ("literal" in parsed) return parsed;
+    const begin = cslDateParts(parsed.begin);
     return {
-      "date-parts": edtf.end ? [begin, cslDateParts(edtf.end)] : [begin],
-      ...(edtf.circa && { circa: true }),
+      "date-parts": parsed.end ? [begin, cslDateParts(parsed.end)] : [begin],
+      ...(parsed.circa && { circa: true }),
+      ...(parsed.season && { season: parsed.season }),
     };
   }
 
