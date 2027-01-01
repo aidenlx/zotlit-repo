@@ -181,52 +181,71 @@ export const layerCitationText = (open?: OpenDocuments) =>
       );
 
       const readers = new Map<string, number>();
-      const holdList = Effect.fn("CitationText.holdList")((path: string) =>
-        Effect.acquireRelease(
+      const fetchDocument =
+        (path: string) =>
+        ({ signal }: { signal: AbortSignal }) =>
+          bridge.runPromise(readPath(path, readers.has(path)), { signal });
+
+      const holdList = Effect.fn("CitationText.holdList")(function* (
+        path: string,
+      ) {
+        if (stopped) return;
+        const first = yield* Effect.acquireRelease(
           Effect.sync(() => {
-            readers.set(path, (readers.get(path) ?? 0) + 1);
+            const count = readers.get(path) ?? 0;
+            readers.set(path, count + 1);
+            return count === 0;
           }),
           () =>
             Effect.sync(() => {
-              const remaining = (readers.get(path) ?? 1) - 1;
+              const remaining = readers.get(path)! - 1;
               if (remaining === 0) readers.delete(path);
               else readers.set(path, remaining);
             }),
-        ),
-      );
+        );
+        if (!first) return;
+        const key = documentKey(path);
+        const current = queries.client.getQueryState<DocumentCitations>(key);
+        if (
+          !current ||
+          (current.fetchStatus === "idle" &&
+            (!current.data || current.data.bibliography !== undefined))
+        )
+          return;
+        yield* queries.invalidate(key);
+        yield* Effect.forkIn(queries.ask(key, fetchDocument(path)), scope, {
+          startImmediately: true,
+        });
+      });
+
+      const query = (path: string, options?: CitationReadOptions) => {
+        const answer = queries.read(documentKey(path), fetchDocument(path));
+        return options?.includeBibliography
+          ? Effect.scoped(Effect.andThen(holdList(path), answer))
+          : answer;
+      };
 
       const peek = Effect.fn("CitationText.peek")(function* (
         path: string,
-        { includeBibliography: requested = false }: CitationReadOptions = {},
+        options?: CitationReadOptions,
       ) {
         if (stopped) return null;
-        const includeBibliography = requested || readers.has(path);
         if ((yield* fileAt(path)) === null) {
           drop(path);
           return null;
         }
-        const key = documentKey(path, includeBibliography);
-        yield* Effect.forkIn(
-          queries.ask(key, ({ signal }) =>
-            bridge.runPromise(readPath(path, includeBibliography), { signal }),
-          ),
-          scope,
-          { startImmediately: true },
-        );
-        return yield* queries.peek<DocumentCitations>(key);
+        yield* Effect.forkIn(query(path, options), scope, {
+          startImmediately: true,
+        });
+        return yield* queries.peek<DocumentCitations>(documentKey(path));
       });
 
       const read = Effect.fn("CitationText.read")(function* (
         path: string,
-        { includeBibliography: requested = false }: CitationReadOptions = {},
+        options?: CitationReadOptions,
       ) {
         if (stopped) return null;
-        const includeBibliography = requested || readers.has(path);
-        const text = yield* queries.read(
-          documentKey(path, includeBibliography),
-          ({ signal }) =>
-            bridge.runPromise(readPath(path, includeBibliography), { signal }),
-        );
+        const text = yield* query(path, options);
         if (stopped) return null;
         if ((yield* fileAt(path)) !== null) return text;
         drop(path);
@@ -241,8 +260,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
           path === undefined ? [CITATION_TEXT] : documentKey(path);
         if (
           path !== undefined &&
-          queries.client.getQueryCache().find({ queryKey, exact: false }) ===
-            undefined
+          queries.client.getQueryState(queryKey) === undefined
         ) {
           return;
         }
@@ -256,25 +274,19 @@ export const layerCitationText = (open?: OpenDocuments) =>
         shifts: CitationShifts,
       ) {
         if (stopped) return;
-        const updates = [];
-        for (const queryKey of [documentKey(path), documentKey(path, true)]) {
-          const state =
-            queries.client.getQueryState<DocumentCitations>(queryKey);
-          if (!state || (state.isInvalidated && state.fetchStatus === "idle"))
-            continue;
-          const moved =
-            state.fetchStatus === "idle" &&
-            state.data !== undefined &&
-            anchorsOf.get(path) === shifts.from
-              ? shiftedCitations(state.data, shifts.runs)
-              : null;
-          if (moved === null) return yield* invalidate(path);
-          updates.push({ queryKey, moved });
-        }
-        if (updates.length === 0) return;
+        const key = documentKey(path);
+        const state = queries.client.getQueryState<DocumentCitations>(key);
+        if (!state || (state.isInvalidated && state.fetchStatus === "idle"))
+          return;
+        const moved =
+          state.fetchStatus === "idle" &&
+          state.data !== undefined &&
+          anchorsOf.get(path) === shifts.from
+            ? shiftedCitations(state.data, shifts.runs)
+            : null;
+        if (moved === null) return yield* invalidate(path);
         anchorsOf.set(path, shifts.to);
-        for (const { queryKey, moved } of updates)
-          queries.client.setQueryData(queryKey, moved);
+        queries.client.setQueryData(key, moved);
       });
 
       function frontmatterChanged(path: string, cache: CachedMetadata) {
@@ -717,10 +729,8 @@ function shiftedCitations(
   return { ...held, formatted };
 }
 
-function documentKey(path: string, includeBibliography = false) {
-  return includeBibliography
-    ? [CITATION_TEXT, path, "bibliography"]
-    : [CITATION_TEXT, path];
+function documentKey(path: string) {
+  return [CITATION_TEXT, path];
 }
 
 function pathOf(key: readonly unknown[]): string {
