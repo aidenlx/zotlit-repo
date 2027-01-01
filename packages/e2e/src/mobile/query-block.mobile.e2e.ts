@@ -412,31 +412,17 @@ describe("A Query Block on Android", () => {
     );
   };
 
-  it("shows the first rows of a block over the whole library of 9,237 papers", async ({
-    onTestFailed,
-  }) => {
-    onTestFailed(failed("whole-library"));
-    await showNote(WHOLE_LIBRARY);
-    const state = await waitForDevice(blockState, {
-      ready: ({ rows, failures, cut }) => failures > 0 || (rows > 0 && cut),
-      what: "the block over the whole library to show rows or a failure",
-      timeoutMs: 120_000,
-    });
-    await capture("whole-library");
-    expect(state.failures).toBe(0);
-    expect(state.rows).toBeGreaterThan(0);
-  }, 300_000);
-
   it("exports every paper of the block over the whole library as CSV, not only the first rows", async ({
     onTestFailed,
   }) => {
     onTestFailed(failed("export"));
     await showNote(WHOLE_LIBRARY);
-    await waitForDevice(blockState, {
-      ready: ({ rows, cut }) => rows > 0 && cut,
-      what: "the block over the whole library to show its first rows",
+    const { failures } = await waitForDevice(blockState, {
+      ready: ({ rows, failures, cut }) => failures > 0 || (rows > 0 && cut),
+      what: "the block over the whole library to show its first rows or a failure",
       timeoutMs: 120_000,
     });
+    expect(failures).toBe(0);
     await openDisplay("results");
     await settled();
     const obsidian = await topActivity();
