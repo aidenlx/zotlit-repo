@@ -764,6 +764,21 @@ const refusedFor = (reason: ZoteroFileProblem["reason"]) => [
 
 const TO_DOWNLOAD = "update itemAttachments set syncState = 1;";
 
+it.effect("refuses a new picture below a file in both preview and update", () =>
+  Effect.gen(function* () {
+    const { root, vault } = yield* vaultOnDisk;
+    yield* Effect.promise(() => writeFile(join(root, "paper.pdf"), "occupied"));
+    vault.attachmentFolderPath = "paper.pdf/images";
+    const note = { vault, text: "" };
+
+    const preview = yield* updateNote({ ...note, preview: true });
+    const written = yield* updateNote(note);
+
+    expect(written.refusals).toEqual(refusedFor("not-saved"));
+    expect(preview.refusals).toEqual(written.refusals);
+  }).pipe(Effect.scoped),
+);
+
 it.effect.each<{
   state: string;
   reason: ZoteroFileProblem["reason"];
