@@ -151,7 +151,7 @@ export const layerBibliographyRender = Layer.effect(
     );
     const run = Effect.fn("BibliographyRender.run")(
       function* (
-        { items, citations }: NoteRenderRequest,
+        { notePath, items, citations }: NoteRenderRequest,
         style: RenderStyle,
         {
           includeBibliography,
@@ -179,6 +179,7 @@ export const layerBibliographyRender = Layer.effect(
           citations !== undefined && citations.length > 0
             ? yield* engine.citations({
                 ...request,
+                notePath,
                 citations,
                 includeBibliography: includeBibliography && !reuse,
                 hasEntryOrder: reuse === true,
@@ -247,7 +248,12 @@ export const layerBibliographyRender = Layer.effect(
           ],
         ];
         return yield* queries.readFresh(
-          [...listKey, request.citations ?? [], includeBibliography],
+          [
+            ...listKey,
+            request.notePath,
+            request.citations ?? [],
+            includeBibliography,
+          ],
           ({ signal }) =>
             runPromise(
               run(request, prepared.style, { includeBibliography, listKey }),

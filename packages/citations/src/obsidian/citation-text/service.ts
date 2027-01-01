@@ -457,7 +457,12 @@ export const layerCitationText = (open?: OpenDocuments) =>
         const result =
           presented.kind === "read"
             ? yield* renders.read(
-                { citations: sources, items, includeBibliography },
+                {
+                  notePath: file.path,
+                  citations: sources,
+                  items,
+                  includeBibliography,
+                },
                 { presentation: presented.presentation },
               )
             : null;
