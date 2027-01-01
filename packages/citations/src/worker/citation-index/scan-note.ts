@@ -41,12 +41,14 @@ export interface NoteCitationOccurrence {
   raw: string;
   fragment?: string;
   position: SourcePosition;
+  unusedFootnote?: true;
 }
 
 export interface AnnotationOccurrence extends AnnotationLink {
   footnoteRef?: number;
   text: string;
   position: SourcePosition;
+  unusedFootnote?: true;
 }
 
 export interface NoteScanRecord {
@@ -121,7 +123,7 @@ const markdown = parser.configure({
         const end = line.text.indexOf("]", line.pos + 2);
         if (end < 0 || line.text[end + 1] !== ":") return false;
         const from = cx.lineStart + line.pos;
-        cx.startComposite("FootnoteDefinition", from, line.indent + 4);
+        cx.startComposite("FootnoteDefinition", line.pos, line.indent + 4);
         line.addMarker(cx.elt("FootnoteMark", from, cx.lineStart + end + 2));
         line.moveBase(end + 2);
         return null;
@@ -422,7 +424,7 @@ export function scanNote(text: string): NoteScanRecord {
   return readNote(text);
 }
 export function scanForRendering(text: string): NoteScanRecord {
-  const record = scanNote(text);
+  const record = readNote(text, { rendering: true });
   if (!text.includes("@")) return record;
   for (const match of text.matchAll(MARKDOWN_ESCAPE_OR_REFERENCE)) {
     const value = match[1] ?? decodeHTMLStrict(match[0]);
@@ -435,7 +437,13 @@ export function scanForRendering(text: string): NoteScanRecord {
   }
   return record;
 }
-function readNote(text: string, projection?: Projection): NoteScanRecord {
+function readNote(
+  text: string,
+  {
+    projection,
+    rendering,
+  }: { projection?: Projection; rendering?: boolean } = {},
+): NoteScanRecord {
   const record: NoteScanRecord = {
     ranges: [],
     links: [],
@@ -715,8 +723,9 @@ function readNote(text: string, projection?: Projection): NoteScanRecord {
         occurrences[index]!.position.start.offset < to
       ) {
         const occurrence = occurrences[index++]!;
-        if (occurrence.position.start.offset >= from)
-          occurrence.footnoteRef = reference;
+        if (occurrence.position.start.offset < from) continue;
+        if (reference !== undefined) occurrence.footnoteRef = reference;
+        else if (rendering) occurrence.unusedFootnote = true;
       }
     }
   }
@@ -1039,7 +1048,7 @@ export function scanElement({
     starts: new Map(),
     keyOffsets: new Map(),
   };
-  const record = readNote(text, visible ? projection : undefined);
+  const record = readNote(text, visible ? { projection } : {});
   const body = visible && align(projection.body, visible.body);
   const notes = visible && align(projection.notes, visible.notes);
   const found: ElementCitation[] = [];

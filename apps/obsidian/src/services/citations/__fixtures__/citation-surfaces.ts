@@ -241,6 +241,9 @@ export async function openCitationVault({
   harness.metadataCache.fileCache.set(EXPORT_NOTE, {
     links: exportBody.includes(LINKPATH) ? [link(LINKPATH)] : [],
   });
+  if (draftBody.includes(LINKPATH)) {
+    harness.metadataCache.fileCache.set(DRAFT, { links: [link(LINKPATH)] });
+  }
   const declared: { style: unknown; language: unknown } = {
     style: documentStyle,
     language: documentLanguage,

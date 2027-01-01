@@ -76,6 +76,27 @@ function resetIndex(runtime: CitationIndexHarness["runtime"]): Promise<void> {
 }
 
 describe("CitationIndex", () => {
+  it.effect(
+    "keeps Cited By and annotation uses in an unreferenced footnote",
+    () =>
+      Effect.promise(async () => {
+        const uri = "zotero://open/library/items/ABCD2345?annotation=EFGH6789";
+        const { index, workspace } = await makeHarness(
+          {
+            "draft.md": `Claim.\n\n[^n]: See [[Doe 2024]] and [my highlight](${uri}).`,
+          },
+          { settings: { "citation.wikilink-citations": true } },
+        );
+        workspace.layoutReady();
+        await index.bridge.runPromise(index.whenIndexed);
+        const cited = await index.bridge.runPromise(index.getCitedBy(KEY_A));
+        const uses = await index.bridge.runPromise(
+          index.getAnnotationUses("EFGH6789"),
+        );
+        expect([cited.groups.length, uses.length]).toEqual([1, 1]);
+      }),
+  );
+
   it.effect.each([
     ["[[Doe\u00a02024]]", undefined],
     ["[[Doe 2024\\]]", undefined],

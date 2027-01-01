@@ -3,7 +3,7 @@ import type { Inline } from "#worker/citation-reader/ast.ts";
 import { expect, it } from "vitest";
 
 import type { NoteScanRecord } from "./scan-note.ts";
-import { scanNote } from "./scan-note.ts";
+import { scanForRendering, scanNote } from "./scan-note.ts";
 
 import { Parser } from "#worker/citation-reader/parser.ts";
 import { noteSource } from "#worker/citation-reader/source.ts";
@@ -933,4 +933,19 @@ it("bounds retries for unclosed spans before and beyond the nesting limit", () =
       expect(citekeys.at(-1)?.raw).toBe("after");
     }
   }
+});
+
+it("marks unused footnote links without citekeys and ignores references in code", () => {
+  const record = scanForRendering(
+    `[^unused]: [[Unused]] [](${uri})\n\nSee [^used] and \`[^unused]\`.\n\n[^used]: [[Used]] [](${uri})`,
+  );
+  expect(
+    record.wikilinks.map(({ raw, unusedFootnote }) => [raw, unusedFootnote]),
+  ).toEqual([
+    ["Unused", true],
+    ["Used", undefined],
+  ]);
+  expect(
+    record.annotations.map(({ unusedFootnote }) => unusedFootnote),
+  ).toEqual([true, undefined]);
 });
