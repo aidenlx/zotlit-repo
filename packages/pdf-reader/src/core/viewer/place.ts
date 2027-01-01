@@ -203,11 +203,7 @@ export class ReadingPlace {
       const view = viewer.pageView(index)!;
       const setPdfPage = view.setPdfPage.bind(view);
       view.setPdfPage = (page) => {
-        this.#unsized.set(view, () => {
-          setPdfPage(page);
-          // pdf.js limits the pixels of a canvas in `update`, which ran with the size of page 1.
-          view.update({});
-        });
+        this.#unsized.set(view, () => setPdfPage(page));
         if (this.#allLoaded) this.#size([view]);
       };
     }
