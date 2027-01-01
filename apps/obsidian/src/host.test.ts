@@ -4,8 +4,10 @@ import { onTestFinished } from "vitest";
 
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
+import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { layerLanguagePack } from "@zotlit/plugin-services/obsidian/language-pack.ts";
 import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
+import { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 
 import { host } from "./host.ts";
 import { mobileHost } from "./mobile/host.ts";
@@ -43,4 +45,14 @@ it("gives a desktop no Download full PDF, Remove from this device or Keep on thi
     desktop: { service: false, paneMenu: false, fileMenu: false },
     phone: { service: true, paneMenu: true, fileMenu: true },
   });
+});
+
+it("offers online sources and a vault file store on desktop and mobile", () => {
+  for (const { features } of [host, mobileHost]) {
+    const provided = features.flatMap(({ services }) =>
+      services.flatMap(({ provides }) => provides),
+    );
+    expect(provided).toContain(FileSync);
+    expect(provided).toContain(AttachmentStore);
+  }
 });

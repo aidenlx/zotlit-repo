@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
+import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { ITEMS, NOTES } from "@zotlit/scripts/fixture";
@@ -632,6 +633,29 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         "the online library to ask for the sign-in",
       );
       expect(await replicaPoolFiles(vaultId)).toBeNull();
+
+      await pickRowOption(vaultId, {
+        name: m.settings_file_sync_name(),
+        value: "webdav",
+      });
+      await obRunUntil(
+        vaultId,
+        ({ app }, key) => app.loadLocalStorage(key) === "webdav",
+        FILE_SYNC_SOURCE_KEY,
+        {
+          ready: (saved) => saved,
+          what: "the attachment source to be saved on this device",
+        },
+      );
+      await reloadWindow(vaultId);
+      expect(
+        await obRun(
+          vaultId,
+          ({ app }, key) => app.loadLocalStorage(key) === "webdav",
+          FILE_SYNC_SOURCE_KEY,
+        ),
+      ).toBe(true);
+      await openZoteroPage();
 
       const asked = await obRunUntil(
         vaultId,

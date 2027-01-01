@@ -3,12 +3,11 @@ import type {
   Md5,
   WholeSource,
 } from "#worker/attachment-file/source.ts";
-import { md5 } from "@noble/hashes/legacy.js";
-import { Clock, Effect, Redacted, Ref } from "effect";
-import { Hex } from "effect/encoding";
+import { Clock, Effect, Redacted, Ref, Stream } from "effect";
 import type { HttpClientError } from "effect/http";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import { FileTransfer } from "@zotlit/plugin-kernel/file-transfer.ts";
 import type { RetryDelay } from "@zotlit/shared/retry-delay";
 import {
   decodeRetryResponse,
@@ -18,11 +17,9 @@ import {
 import { makeClient, ZoteroWebApi } from "@zotlit/zotero-api";
 
 import type { SourceReason } from "./file-sync.ts";
+import { verifiedOutput } from "./verified-output.ts";
 
-import {
-  downloadOfBytes,
-  SourceReadFailed,
-} from "#worker/attachment-file/source.ts";
+import { SourceReadFailed } from "#worker/attachment-file/source.ts";
 
 /**
  * The largest file that a whole source downloads (decision 5 of the
@@ -64,6 +61,7 @@ export type ZoteroStorageReason = Extract<
 export interface ZoteroStorageTransport {
   readonly webApi: HttpClient.HttpClient;
   readonly files: HttpClient.HttpClient;
+  readonly probeStreaming?: boolean;
 }
 
 export interface ZoteroStorage {
@@ -134,7 +132,7 @@ type Located =
  * Zotero storage as a whole source. The Web API key goes only to the Web
  * API, with `redirect: "manual"`; the file host gets the signed address with
  * no key. The size comes from the file host before any download, and a file
- * over `WHOLE_FILE_LIMIT` is never downloaded. Backoff on any answer, a 429,
+ * over the transport limit is never downloaded. Backoff on any answer, a 429,
  * and a 503 with Retry-After pause the source: while the pause holds, it
  * answers `rate-limited` with no request, as an open does not wait minutes.
  */
@@ -142,6 +140,7 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
   transport: ZoteroStorageTransport,
 ) {
   const { files } = transport;
+
   const pausedUntil = yield* Ref.make(0);
   const pauseFor = (delay: RetryDelay) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -251,8 +250,18 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
 
   const sizeAt = Effect.fnUntraced(function* (
     url: FileAddress,
-  ): Effect.fn.Return<number | null | "offline", SourceReadFailed> {
+  ): Effect.fn.Return<
+    { size: number | null; streams: boolean } | "offline",
+    SourceReadFailed
+  > {
+    let streams = false;
     const sent = yield* files.execute(HttpClientRequest.head(url)).pipe(
+      Effect.provideService(FileTransfer, {
+        kind: "probe",
+        route: (value) => {
+          streams = value;
+        },
+      }),
       Effect.mapError((error) =>
         failureWithoutAddress(error, "The size request"),
       ),
@@ -269,9 +278,12 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         `The file host answered ${response.status} to the size request`,
       );
     const header = response.headers["content-length"];
-    if (header === undefined || !/^\d+$/.test(header)) return null;
-    const length = Number(header);
-    return Number.isSafeInteger(length) && length > 0 ? length : null;
+    const length =
+      header !== undefined && /^\d+$/.test(header) ? Number(header) : 0;
+    return {
+      size: Number.isSafeInteger(length) && length > 0 ? length : null,
+      streams,
+    };
   });
 
   const locate: ZoteroStorage["locate"] = Effect.fnUntraced(
@@ -283,7 +295,11 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         !STORED_FILE_LINK_MODES.has(attachment.linkMode)
       )
         return { kind: "unavailable", reason: { kind: "not-in-source" } };
-      if (file.size !== null && file.size > WHOLE_FILE_LIMIT)
+      if (
+        !transport.probeStreaming &&
+        file.size !== null &&
+        file.size > WHOLE_FILE_LIMIT
+      )
         return {
           kind: "unavailable",
           reason: {
@@ -294,18 +310,27 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         };
       const located = yield* addressOf(access, attachment);
       if (located.kind === "unavailable") return located;
-      const size = yield* sizeAt(located.url);
-      if (size === "offline")
+      const measured = yield* sizeAt(located.url);
+      if (measured === "offline")
         return { kind: "unavailable", reason: { kind: "offline" } };
-      if (size === null || size > WHOLE_FILE_LIMIT)
+      const { size, streams } = measured;
+      const limit =
+        transport.probeStreaming && streams
+          ? Number.MAX_SAFE_INTEGER
+          : WHOLE_FILE_LIMIT;
+      if (size === null || size > limit)
         return {
           kind: "unavailable",
-          reason: { kind: "over-size-limit", size, limit: WHOLE_FILE_LIMIT },
+          reason: { kind: "over-size-limit", size, limit },
         };
       const get = (url: FileAddress) =>
         files
           .execute(HttpClientRequest.get(url))
           .pipe(
+            Effect.provideService(
+              FileTransfer,
+              size > WHOLE_FILE_LIMIT ? { kind: "stream" } : undefined,
+            ),
             Effect.mapError(
               downloadFailed("The file host could not be reached"),
             ),
@@ -320,9 +345,9 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         const sizeNow = yield* sizeAt(again.url);
         if (sizeNow === "offline")
           return yield* failed("offline", "The file host could not be reached");
-        if (sizeNow === null)
+        if (sizeNow.size === null)
           return yield* failed("failed", "The file host gave no size");
-        if (sizeNow !== size)
+        if (sizeNow.size !== size)
           return yield* failed("changed", "The file changed in Zotero storage");
         return yield* get(again.url);
       });
@@ -335,23 +360,27 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
             "failed",
             `The file host answered ${response.status} to the download`,
           );
-        const buffer = yield* response.arrayBuffer.pipe(
-          Effect.mapError(downloadFailed("The download stopped")),
-        );
-        const bytes = new Uint8Array(buffer);
-        if (bytes.byteLength !== size || Hex.encode(md5(bytes)) !== file.md5)
-          return yield* failed(
-            "changed",
-            "The downloaded file is not the file that the library names",
-          );
-        return bytes;
+        return response;
       });
 
       const source: WholeSource = {
         kind: "whole",
         md5: file.md5,
         size,
-        download: downloadOfBytes(download),
+        download: (write) =>
+          Effect.gen(function* () {
+            const response = yield* download;
+            const out = verifiedOutput(
+              { size, md5: file.md5 },
+              "changed",
+              write,
+            );
+            yield* response.stream.pipe(
+              Stream.mapError(downloadFailed("The download stopped")),
+              Stream.runForEach((bytes) => out.push(bytes)),
+            );
+            yield* out.end;
+          }),
       };
       return { kind: "file", source, name: attachment.name };
     },

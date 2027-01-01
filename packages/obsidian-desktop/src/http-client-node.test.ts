@@ -1,3 +1,4 @@
+import { it } from "@effect/vitest";
 import { Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
 import type { HttpClientError, HttpMethod } from "effect/http";
 import { HttpBody, HttpClient, HttpClientRequest } from "effect/http";
@@ -5,10 +6,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, vi } from "vitest";
 
 import { fakeFetchClient } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
 import { runtimeServices } from "@zotlit/plugin-kernel/effect-services.ts";
+import { FileTransfer } from "@zotlit/plugin-kernel/file-transfer.ts";
 import {
   layerZoteroHttp,
   ZoteroHttp,
@@ -363,6 +365,54 @@ describe("the way of a request", () => {
     serve((request, response) => {
       response.end(`node ${request.url}`);
     });
+
+  it.effect(
+    "reports the Node route and never follows a streaming GET into a buffered proxy",
+    () =>
+      Effect.gen(function* () {
+        const encodings: string[] = [];
+        const server = yield* Effect.acquireDisposable(
+          Effect.promise(() =>
+            serve((request, response) => {
+              encodings.push(String(request.headers["accept-encoding"]));
+              if (request.method === "GET")
+                response.writeHead(302, { location: REMOTE });
+              response.end();
+            }),
+          ),
+        );
+        let buffered = 0;
+        const node = layerNodeHttpClient({
+          proxy: Effect.succeed("system"),
+          resolveProxy: async () => "SOCKS5 127.0.0.1:1080",
+          requestUrl: fakeFetchClient(async () => {
+            buffered++;
+            return new Response("unexpected");
+          }),
+        });
+        const routes: boolean[] = [];
+        const result = yield* Effect.gen(function* () {
+          const http = yield* HttpClient.HttpClient;
+          yield* http.head(server.origin).pipe(
+            Effect.provideService(FileTransfer, {
+              kind: "probe",
+              route: (value) => {
+                routes.push(value);
+              },
+            }),
+          );
+          return yield* Effect.exit(
+            http
+              .get(server.origin)
+              .pipe(Effect.provideService(FileTransfer, { kind: "stream" })),
+          );
+        }).pipe(Effect.provide(node));
+        expect(routes).toEqual([true]);
+        expect(encodings).toEqual(["identity", "identity"]);
+        expect(Exit.isFailure(result)).toBe(true);
+        expect(buffered).toBe(0);
+      }),
+  );
 
   it("goes through the system proxy", async () => {
     await using proxy = await echo();

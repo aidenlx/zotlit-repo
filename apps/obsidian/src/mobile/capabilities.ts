@@ -1,9 +1,7 @@
 import { Effect, FileSystem, Layer } from "effect";
 import { HttpClient } from "effect/http";
-import attachmentStoreWorker from "virtual:attachment-store-worker";
 import citationEngineWorker from "virtual:citation-engine-worker";
 
-import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
@@ -32,7 +30,6 @@ import { layerProfileActions } from "@zotlit/notes/obsidian/profile/actions.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
-import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
@@ -41,20 +38,11 @@ import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
-import { layerAttachmentStore } from "@zotlit/plugin-services/obsidian/attachment-file/service.ts";
-import {
-  attachmentSpaceItems,
-  fileSyncItems,
-  webDavControl,
-} from "@zotlit/plugin-services/obsidian/attachment-file/settings-rows.ts";
+import { attachmentSpaceItems } from "@zotlit/plugin-services/obsidian/attachment-file/settings-rows.ts";
 import {
   AttachmentSpace,
   layerAttachmentSpace,
 } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
-import {
-  layerWebDavAccount,
-  WebDavAccount,
-} from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import {
   layerWebLibrarySource,
@@ -79,7 +67,7 @@ import { layerLiteratureNoteNavigation } from "@zotlit/query-views/obsidian/quer
 import { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { layerMobileFileSync } from "./file-sync.ts";
+import { mobileFileSources } from "./file-sync.ts";
 import {
   KeepOnDevice,
   keepFileMenu,
@@ -99,7 +87,9 @@ import { onlineLibraryCapabilities } from "#obsidian/online-library.ts";
 import { layerWebReplicaRoot } from "#obsidian/zotero-reads/library-source-web.ts";
 import { ZoteroReadsWebWorker } from "#obsidian/zotero-reads/web-worker-client.ts";
 
-export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
+const online = onlineLibraryCapabilities(mobileFileSources);
+
+export const mobileCapabilities = extendFeature(online, {
   services: [
     serviceGroup("HostFiles", { provides: [HostFiles] }, layerShareSheet),
     serviceGroup(
@@ -162,11 +152,6 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       layerDefaultCitationStyle,
     ),
     serviceGroup(
-      "AttachmentStore",
-      { provides: [AttachmentStore], requires: [ResourcePackPlatform] },
-      layerAttachmentStore(attachmentStoreWorker),
-    ),
-    serviceGroup(
       "AttachmentSpace",
       { provides: [AttachmentSpace], requires: [AttachmentStore] },
       layerAttachmentSpace(
@@ -174,25 +159,6 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
           Effect.map(workspace.leaves, (leaves) => openAttachmentKeys(leaves)),
         ),
       ),
-    ),
-    serviceGroup(
-      "WebDavAccount",
-      { provides: [WebDavAccount], requires: [] },
-      layerWebDavAccount,
-    ),
-    serviceGroup(
-      "FileSync",
-      {
-        provides: [FileSync],
-        requires: [
-          CloudFiles,
-          AccountPlan,
-          LibrarySource,
-          WebDavAccount,
-          HttpClient.HttpClient,
-        ],
-      },
-      layerMobileFileSync,
     ),
     serviceGroup(
       "TargetOpener",
@@ -264,10 +230,8 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
   ],
   settingTab: {
     slots: {
-      [zoteroPageSlots.source]: (ctx) => fileSyncItems(ctx),
       [zoteroPageSlots.sync]: (ctx) => attachmentSpaceItems(ctx),
     },
-    controls: [webDavControl],
   },
   onload: ({ plugin, app, bridge, read }) => {
     const updateNote = bindUpdateNote(

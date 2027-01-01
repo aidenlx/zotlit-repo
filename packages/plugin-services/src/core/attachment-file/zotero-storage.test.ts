@@ -4,8 +4,10 @@ import { HttpClient, HttpClientError } from "effect/http";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
 
+import { layerNodeHttpClient } from "@zotlit/obsidian-desktop/http-client-node.ts";
 import { fakeFetchClient } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import { FileTransfer } from "@zotlit/plugin-kernel/file-transfer.ts";
 import { RATE_LIMIT_DELAYS_SECONDS } from "@zotlit/web-library";
 import {
   FAKE_FILE_HOST,
@@ -39,7 +41,7 @@ interface Stored {
 
 function standOf(
   files: readonly Stored[],
-  options: { offline?: boolean } = {},
+  options: { offline?: boolean; probeStreaming?: boolean } = {},
 ) {
   const api = new FakeZoteroApi({ userID: USER_ID, username: "reader" });
   api.addKey(KEY, READ_ALL_ACCESS);
@@ -78,7 +80,16 @@ function standOf(
     return api.handle(new Request(location, { ...init, redirect: "manual" }));
   };
   const http = fakeFetchClient(fetch);
-  const make = makeZoteroStorage({ webApi: http, files: http });
+  const make = makeZoteroStorage({
+    webApi: http,
+    files: HttpClient.tap(http, () =>
+      Effect.gen(function* () {
+        const transfer = yield* FileTransfer;
+        if (transfer?.kind === "probe") transfer.route(true);
+      }),
+    ),
+    probeStreaming: options.probeStreaming ?? false,
+  });
   const access = { apiKey: Redacted.make(KEY), baseUrl: api.baseUrl };
   const sent = () =>
     api.requests.map(({ host, method, path, key }) => ({
@@ -196,6 +207,50 @@ it.effect(
         },
         overLimitSent: [ADDRESS, HEAD],
       });
+    }),
+);
+
+it.effect(
+  "streams a desktop PDF above 20 MiB in bounded pieces and withholds the final piece on a wrong hash",
+  () =>
+    Effect.gen(function* () {
+      const bytes = new Uint8Array(WHOLE_FILE_LIMIT + 1);
+      bytes.set(PDF);
+      const stand = standOf([{ key: "LARGE234", bytes }], {
+        probeStreaming: true,
+      });
+      const storage = yield* stand.make;
+      const download = Effect.fnUntraced(function* (
+        file: ZoteroStorageAttachment["file"],
+      ) {
+        const answer = yield* storage.locate(
+          stand.access,
+          attachment("LARGE234", { file }),
+        );
+        if (answer.kind !== "file" || answer.source.kind !== "whole")
+          return expect.fail("desktop refused a large file");
+        const pieces: number[] = [];
+        const hash = createHash("md5");
+        const result = yield* Effect.exit(
+          answer.source.download((chunk) =>
+            Effect.sync(() => {
+              pieces.push(chunk.length);
+              hash.update(chunk);
+            }),
+          ),
+        );
+        return { pieces, result, digest: hash.digest("hex") };
+      });
+      const md5 = md5Of(bytes);
+      const ok = yield* download({ md5, size: bytes.length });
+      expect(Exit.isSuccess(ok.result)).toBe(true);
+      expect(ok.digest).toBe(md5);
+      expect(Math.max(...ok.pieces)).toBeLessThanOrEqual(2 * 1024 * 1024);
+      const wrong = yield* download({ md5: md5Of(PDF), size: null });
+      expect(Exit.isFailure(wrong.result)).toBe(true);
+      expect(wrong.pieces.reduce((sum, n) => sum + n, 0)).toBeLessThan(
+        bytes.length,
+      );
     }),
 );
 
@@ -748,5 +803,44 @@ it.effect(
         host: all.includes("files.zotero.net"),
         signed: all.includes("signed-"),
       }).toEqual({ failed: true, key: false, host: false, signed: false });
+    }),
+);
+
+it.effect.each(["SOCKS5 127.0.0.1:1080", "PROXY proxy.example:8080;DIRECT"])(
+  "keeps the whole-file limit when %s uses the buffered client",
+  (system) =>
+    Effect.gen(function* () {
+      const size = WHOLE_FILE_LIMIT + 1;
+      const calls: string[] = [];
+      const node = layerNodeHttpClient({
+        proxy: Effect.succeed("system"),
+        resolveProxy: async () => system,
+        requestUrl: fakeFetchClient(async (input, init) => {
+          const request = new Request(input, init);
+          calls.push(request.method);
+          return new Response(null, {
+            headers: { "content-length": String(size) },
+          });
+        }),
+      });
+      return yield* Effect.gen(function* () {
+        const storage = yield* makeZoteroStorage({
+          webApi: fakeFetchClient(
+            async () => new Response("https://example.test/file"),
+          ),
+          files: yield* HttpClient.HttpClient,
+          probeStreaming: true,
+        });
+        const answer = yield* storage.locate(
+          { apiKey: Redacted.make(KEY), baseUrl: "https://example.test" },
+          attachment("ABCD2345", { file: { md5: md5Of(PDF), size } }),
+        );
+        expect(answer.kind === "unavailable" && answer.reason).toEqual({
+          kind: "over-size-limit",
+          size,
+          limit: WHOLE_FILE_LIMIT,
+        });
+        expect(calls).toEqual(["HEAD"]);
+      }).pipe(Effect.provide(node));
     }),
 );

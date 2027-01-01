@@ -3,9 +3,8 @@ import type {
   WholeSource,
 } from "#worker/attachment-file/source.ts";
 import type { ByteRange } from "#worker/attachment-file/store.ts";
-import { md5 } from "@noble/hashes/legacy.js";
 import { Effect, Fiber, Redacted, Result, Schema } from "effect";
-import { Base64, Hex } from "effect/encoding";
+import { Base64 } from "effect/encoding";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
@@ -13,15 +12,12 @@ import { storageOrigins } from "@zotlit/cloud-contract/lines";
 import { regex } from "@zotlit/config/regex";
 
 import type { SourceReason } from "./file-sync.ts";
+import { verifiedOutput } from "./verified-output.ts";
 import type { ZipPlan } from "./webdav-zip.ts";
 import { entryReader, zipPlanOf } from "./webdav-zip.ts";
 import { WHOLE_FILE_LIMIT } from "./zotero-storage.ts";
 
-import {
-  Md5,
-  SourceReadFailed,
-  WHOLE_PIECE_BYTES,
-} from "#worker/attachment-file/source.ts";
+import { Md5, SourceReadFailed } from "#worker/attachment-file/source.ts";
 
 /**
  * The most bytes that one request for a part of a ZIP asks for. A phone
@@ -263,60 +259,6 @@ export function stepsOf(range: ByteRange, step: number): readonly ByteRange[] {
   return steps;
 }
 
-function outputOf<E>(
-  size: number,
-  expected: Md5,
-  write: (bytes: Uint8Array) => Effect.Effect<void, E>,
-) {
-  const hash = md5.create();
-  let total = 0;
-  let written = 0;
-  let piece = new Uint8Array(Math.min(WHOLE_PIECE_BYTES, size));
-  let filled = 0;
-  const push = (chunk: Uint8Array): Effect.Effect<void, SourceReadFailed | E> =>
-    Effect.gen(function* () {
-      if (total + chunk.byteLength > size)
-        return yield* failed(
-          "unreadable",
-          "The entry holds more bytes than its directory states",
-        );
-      total += chunk.byteLength;
-      hash.update(chunk);
-      let at = 0;
-      while (at < chunk.byteLength) {
-        if (filled === piece.byteLength) {
-          yield* write(piece);
-          written += piece.byteLength;
-          piece = new Uint8Array(Math.min(WHOLE_PIECE_BYTES, size - written));
-          filled = 0;
-        }
-        const count = Math.min(
-          piece.byteLength - filled,
-          chunk.byteLength - at,
-        );
-        piece.set(chunk.subarray(at, at + count), filled);
-        filled += count;
-        at += count;
-      }
-    });
-  const end: Effect.Effect<void, SourceReadFailed | E> = Effect.gen(
-    function* () {
-      if (total !== size)
-        return yield* failed(
-          "unreadable",
-          "The entry holds fewer bytes than its directory states",
-        );
-      if (Hex.encode(hash.digest()) !== expected)
-        return yield* failed(
-          "changed",
-          "The file on the WebDAV server is not the file that the library names",
-        );
-      if (filled > 0) yield* write(piece);
-    },
-  );
-  return { push, end };
-}
-
 const inflaterOf = Effect.fnUntraced(function* <E>(
   onOutput: (chunk: Uint8Array) => Effect.Effect<void, SourceReadFailed | E>,
 ) {
@@ -501,7 +443,11 @@ export function makeWebDav(
         Effect.gen(function* () {
           const { entry, span } = plan;
           const data = entryReader(plan);
-          const out = outputOf(entry.size, expected, write);
+          const out = verifiedOutput(
+            { size: entry.size, md5: expected },
+            "unreadable",
+            write,
+          );
           const inflater =
             entry.method === "deflate" ? yield* inflaterOf(out.push) : null;
           const feed = Effect.fnUntraced(function* (bytes: Bytes) {

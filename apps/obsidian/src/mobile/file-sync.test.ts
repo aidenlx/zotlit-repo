@@ -9,7 +9,7 @@ import type {
 import { viewOf } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 
-import { zoteroStorageSource } from "./file-sync.ts";
+import { zoteroStorageSource } from "#obsidian/file-sync.ts";
 
 const OLD = Redacted.make("the-old-key");
 const NEW = Redacted.make("the-new-key");
