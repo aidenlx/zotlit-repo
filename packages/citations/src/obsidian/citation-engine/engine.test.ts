@@ -5,7 +5,13 @@ import { TestClock } from "effect/testing";
 
 import type { CslItemData } from "@zotlit/db";
 
-import type { CitationEngineApi, CitationStyle } from "./engine.ts";
+import type {
+  CitationEngineApi,
+  CitationStyle,
+  CitationsRequest,
+} from "./engine.ts";
+import { makeNoteSession } from "./session.ts";
+import { startCitationWorker } from "./worker-host.ts";
 
 import {
   makeInProcessCitationEngine,
@@ -13,6 +19,7 @@ import {
   spawnInProcess,
   spawnWithHandlers,
 } from "#__fixtures__/citation-engine.ts";
+import { loadCiteproc } from "#worker/citation-engine/citeproc.ts";
 import { layerCitationEngineHandlers } from "#worker/citation-engine/handlers.ts";
 import { CitationEngineRpc } from "#worker/citation-engine/rpc.ts";
 import { scanNote } from "#worker/citation-index/scan-note.ts";
@@ -299,6 +306,8 @@ layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
               layerCitationEngineHandlers(async () => ({
                 bibliography: () => ({ kind: "answer", json: '{"blocks":[]}' }),
                 citations: () => ({ kind: "answer", json: '{"blocks":[]}' }),
+                openSession: () => ({ kind: "answer", json: "{}" }),
+                editSession: () => ({ kind: "answer", json: "[]" }),
               })),
             ),
         });
@@ -319,6 +328,150 @@ layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
     );
   },
 );
+
+describe("note citation sessions", () => {
+  const note = (
+    sources: string[],
+    style: CitationStyle = DEFAULT,
+  ): CitationsRequest => ({
+    notePath: "chapter.md",
+    items: ITEMS,
+    citations: scanNote(sources.join("\n\n")).citations.map(
+      ({ pandoc }) => pandoc,
+    ),
+    style,
+    hasEntryOrder: true,
+  });
+  const session = Effect.gen(function* () {
+    const calls = { opens: 0, lastEdit: "" };
+    const engine = yield* makeInProcessCitationEngine({
+      idleTimeToLive: "1 minute",
+      spawn: () =>
+        spawnWithHandlers(
+          layerCitationEngineHandlers(async (stream) => {
+            const module = await loadCiteproc(stream);
+            return {
+              ...module,
+              openSession(request) {
+                calls.opens++;
+                return module.openSession(request);
+              },
+              editSession(request) {
+                if (request.blocksJson) calls.lastEdit = request.blocksJson;
+                return module.editSession(request);
+              },
+            };
+          }),
+        ),
+    });
+    const check = Effect.fnUntraced(function* ({
+      notePath,
+      ...request
+    }: CitationsRequest) {
+      const actual = yield* engine.citations({ notePath, ...request });
+      const full = yield* engine.citations(request);
+      expect(actual).toEqual(full);
+    });
+    return { check, calls };
+  });
+
+  it.effect(
+    "matches full renders after random edits, repeats, insertions and deletions",
+    Effect.fnUntraced(function* () {
+      const { check, calls } = yield* session;
+      let seed = 914203;
+      const pick = (length: number) => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed % length;
+      };
+      for (const style of [DEFAULT, NUMERIC, NOTE]) {
+        const sources = ["[@zeta20, p. 3]", "[@adams18]", "[@zeta20]"];
+        yield* check(note(sources, style));
+        sources[0] = "[@zeta20, p. 4]";
+        yield* check(note(sources, style));
+        expect(JSON.parse(calls.lastEdit)).toHaveLength(1);
+        sources[0] = "[@zeta20, {[sec.]{zotlit=section} 4}]";
+        yield* check(note(sources, style));
+        for (let step = 0; step < 32; step++) {
+          const at = pick(sources.length);
+          const next = [
+            "[@zeta20]",
+            "[@adams18]",
+            "@zeta20",
+            "[see @adams18; -@zeta20]",
+            `[@zeta20, p. ${pick(100)}]`,
+          ];
+          const operation = pick(5);
+          if (operation === 0 && sources.length > 1) sources.splice(at, 1);
+          else if (operation === 1)
+            sources.splice(at, 0, sources[pick(sources.length)]!);
+          else if (operation !== 2) sources[at] = next[pick(next.length)]!;
+          yield* check(note(sources, style));
+        }
+      }
+      expect(calls.opens).toBe(3);
+    }),
+  );
+
+  it.effect(
+    "reopens after the Worker has advanced past the caller's revision",
+    Effect.fnUntraced(function* () {
+      const worker = yield* startCitationWorker({
+        source: "",
+        packedModule: yield* packedCiteproc,
+        spawn: spawnInProcess,
+      });
+      const render = makeNoteSession(worker);
+      const input = {
+        notePath: "chapter.md",
+        citations: note(["[@zeta20]", "[@adams18]"]).citations,
+        items: JSON.stringify(ITEMS),
+        style: undefined,
+        locale: undefined,
+      };
+      const expected = yield* render(input);
+      yield* makeNoteSession(worker)({
+        ...input,
+        items: JSON.stringify([
+          { ...ZETA, author: [BOB] },
+          { ...ADAMS, author: [ANN] },
+        ]),
+      });
+      const reopened = yield* render(input);
+      expect(reopened).toEqual(expected);
+    }),
+  );
+
+  it.effect(
+    "opens the current note after idle disposal",
+    Effect.fnUntraced(function* () {
+      const { check, calls } = yield* session;
+      yield* check(note(["[@adams18]"]));
+      yield* TestClock.adjust("1 minute");
+      yield* check(note(["[@zeta20]", "[@adams18]"]));
+      expect(calls.opens).toBe(2);
+    }),
+  );
+
+  it.effect(
+    "reopens for a different style, locale, item version or note",
+    Effect.fnUntraced(function* () {
+      const { check, calls } = yield* session;
+      const request = note(["[@zeta20]", "[@adams18]"]);
+      yield* check({ ...request, style: NUMERIC });
+      yield* check(request);
+      const translated = { ...request, locale: "de-DE" };
+      yield* check(translated);
+      const updated = {
+        ...translated,
+        items: [{ ...ZETA, author: [BOB] }, ADAMS],
+      };
+      yield* check(updated);
+      yield* check({ ...updated, notePath: "appendix.md" });
+      expect(calls.opens).toBe(5);
+    }),
+  );
+});
 
 describe("the worker of the citation engine", () => {
   const logStartAndStop = (log: string[], worker: Worker) => {
@@ -408,6 +561,8 @@ describe("the worker of the citation engine", () => {
       const handlers = layerCitationEngineHandlers(async () => ({
         bibliography: invalid,
         citations: invalid,
+        openSession: invalid,
+        editSession: invalid,
       }));
       let started = 0;
       const engine = yield* makeInProcessCitationEngine({
@@ -434,6 +589,8 @@ describe("the worker of the citation engine", () => {
       const never = () =>
         Effect.andThen(Deferred.succeed(asked, undefined), Effect.never);
       const silent = CitationEngineRpc.toLayer({
+        OpenSession: never,
+        EditSession: never,
         RenderBibliography: never,
         RenderCitations: never,
       });

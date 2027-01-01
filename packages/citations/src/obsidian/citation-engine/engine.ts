@@ -3,13 +3,14 @@ import type {
   BibliographyEntry,
   RenderedCitation,
 } from "#core/pandoc/rendered.ts";
-import type { Pandoc } from "#worker/citation-engine/ast.ts";
+import type { Blocks, Pandoc } from "#worker/citation-engine/ast.ts";
 import type { Scope } from "effect";
 import { Duration, Effect, RcRef, Semaphore } from "effect";
 import type { RpcClientError } from "effect/rpc";
 
 import type { CslItemData } from "@zotlit/db";
 
+import { makeNoteSession } from "./session.ts";
 import type {
   CitationWorkerClient,
   CitationWorkerOptions,
@@ -40,6 +41,7 @@ export interface FormatRequest {
 }
 
 export interface CitationsRequest extends FormatRequest {
+  readonly notePath?: string | undefined;
   readonly includeBibliography?: boolean;
   readonly hasEntryOrder?: boolean;
   readonly citations: readonly CitationGroup[];
@@ -89,11 +91,12 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
   const workers = yield* RcRef.make({
     acquire: Effect.gen(function* () {
       const source = yield* workerSource;
-      return yield* startCitationWorker({
+      const worker = yield* startCitationWorker({
         source,
         packedModule: yield* packedModule,
         spawn,
       });
+      return { worker, session: makeNoteSession(worker) };
     }),
     idleTimeToLive,
   });
@@ -101,14 +104,15 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
   const blocksOf = (
     call: (
       worker: CitationWorkerClient,
+      session: ReturnType<typeof makeNoteSession>,
     ) => Effect.Effect<
-      string,
+      string | Blocks,
       CitationEngineError | RpcClientError.RpcClientError
     >,
   ) =>
     RcRef.get(workers).pipe(
-      Effect.flatMap((worker) =>
-        call(worker).pipe(
+      Effect.flatMap(({ worker, session }) =>
+        call(worker, session).pipe(
           Effect.timeoutOrElse({
             duration: CALL_LIMIT,
             orElse: () =>
@@ -130,7 +134,11 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
       ),
       Effect.scoped,
       queue.withPermits(1),
-      Effect.map((json) => (JSON.parse(json) as Pandoc).blocks),
+      Effect.map((answer) =>
+        typeof answer === "string"
+          ? (JSON.parse(answer) as Pandoc).blocks
+          : answer,
+      ),
     );
   return {
     bibliography: (request) =>
@@ -157,7 +165,7 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
         });
       }).pipe(Effect.map((blocks) => bibliographyEntries(blocks))),
     citations: Effect.fnUntraced(function* (request) {
-      const { citations } = request;
+      const { citations, notePath } = request;
       const bibliography = request.includeBibliography
         ? "entries"
         : !request.hasEntryOrder &&
@@ -166,16 +174,20 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
           ? "order"
           : undefined;
       const texts = textsOf(request);
-      const blocks = yield* blocksOf((worker) =>
-        worker.RenderCitations({
-          ...(bibliography === undefined ? {} : { bibliography }),
-          blocksJson: citationJson(
-            citations.map((group) => citationBlock(group)),
-            texts.style,
-            texts.locale,
-          ),
-          ...texts,
-        }),
+      const blocks = yield* blocksOf((worker, session) =>
+        notePath !== undefined &&
+        bibliography === undefined &&
+        citations.length > 0
+          ? session({ notePath, ...texts, citations })
+          : worker.RenderCitations({
+              ...(bibliography === undefined ? {} : { bibliography }),
+              blocksJson: citationJson(
+                citations.map((group) => citationBlock(group)),
+                texts.style,
+                texts.locale,
+              ),
+              ...texts,
+            }),
       );
       const rendered = renderedCitations(blocks);
       if (rendered.length !== citations.length)

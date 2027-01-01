@@ -24,6 +24,7 @@ export interface RenderPresentation {
 }
 
 export interface NoteRenderRequest {
+  readonly notePath?: string | undefined;
   readonly includeBibliography?: boolean;
   readonly items: readonly CslItemData[];
   readonly citations?: readonly CitationGroup[];
