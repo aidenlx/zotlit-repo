@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { LIBRARIES } from "@zotlit/scripts/fixture";
 
 import {
+  annotationItem,
+  attachmentAnnotations,
   booksProfile,
   booksProfileTargetItem,
   createTargetItem,
@@ -2472,8 +2474,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
   });
 
-  it("reveals the call from the Preview's Show problem in a narrow and a wide leaf, keeping the Preview in place", async () => {
+  it("finds and fixes the problems of a Profile, from the Preview in a narrow and a wide leaf and from the Annotation tab", async () => {
     const path = `templates/${booksProfile.document}`;
+    const partialPath = "templates/zotlit-partial.venue-line.md";
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(() =>
       obRun(run.vaultId, ({ app }) =>
@@ -2482,6 +2485,29 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     await suite.restoreWorkbenchDocument(cleanup, path);
     await suite.wideWindow(cleanup);
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app }, { partialPath }) => {
+          const partial = app.vault.getFileByPath(partialPath);
+          if (partial) await app.vault.delete(partial);
+        },
+        { partialPath },
+      ),
+    );
+    await obRun(
+      run.vaultId,
+      async ({ app, zotlit }, { partialPath }) => {
+        await app.vault.create(
+          partialPath,
+          '---\nlanguage: liquid\n---\n{{ "x" | pandoc_cite }}\n',
+        );
+        await zotlit.services.bridge.runPromise(
+          zotlit.services.template.refresh,
+        );
+      },
+      { partialPath },
+    );
     const call = '{% render "missing-partial" %}';
     const panels = {
       fields: { pinned: false, hidden: false, width: 320 },
@@ -2513,7 +2539,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               child === leaf || child === leaf.parent ? share : 100 - share,
             );
         },
-        { path, key: targetItem.key, panels, share },
+        { path, key: annotationItem.key, panels, share },
       );
       await withWorkbenchSurfaces(
         run.vaultId,
@@ -2611,6 +2637,138 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       selected: call,
       problems: true,
       saved: panels,
+    });
+
+    const { text: quote } = attachmentAnnotations.find(({ text }) => text)!;
+    const repaired = JSON.parse(
+      await obRun(
+        run.vaultId,
+        async ({ page }, { path, call, quote, labels }) => {
+          const { until } = page;
+          const view = page.workbench({ path })!;
+          const el = view.contentEl;
+          const pane = () =>
+            el.querySelector<HTMLElement>(
+              '[role="tabpanel"][data-state="active"]',
+            );
+          const editor = () =>
+            pane()?.querySelector<CodeMirrorElement>(".cm-content")?.cmTile
+              ?.root.view;
+          const openTab = async (label: string) => {
+            const tab = Array.from(
+              el.querySelectorAll<HTMLElement>("[role=tab]"),
+            ).find((button) => button.textContent.trim() === label);
+            page.press(tab, label);
+            await until(
+              `the ${label} tab`,
+              () => tab!.getAttribute("aria-selected") === "true",
+            );
+          };
+          const edit = async (find: string, insert: string) => {
+            const open = await until("the editor", editor);
+            const from = open.state.doc.toString().indexOf(find);
+            if (from < 0) throw new Error(`Missing in the editor: ${find}`);
+            const rendered = () =>
+              view.registry.get(view.workbench.scheduler.state);
+            const before = rendered().result?.sourceRevision;
+            open.dispatch({
+              changes: { from, to: from + find.length, insert },
+              userEvent: "input.type",
+            });
+            return until(
+              `the Preview with ${insert}`,
+              () => {
+                const { result, busy, staleReason } = rendered();
+                const shown = page
+                  .previewPanel(view)!
+                  .querySelector<HTMLElement>("[data-zotlit-preview-result]");
+                return (
+                  !busy &&
+                  staleReason === null &&
+                  result?.sourceRevision !== before &&
+                  shown?.dataset.zotlitPreviewResult ===
+                    result?.sourceRevision &&
+                  result
+                );
+              },
+              10000,
+            );
+          };
+          const goToSelectedProblem = async (call: string) => {
+            page.press(
+              el.querySelector<HTMLElement>('[data-part="problems-open"]'),
+              `the way to the selected problem, ${call}`,
+            );
+            await until(`${call} selected in the editor`, () => {
+              const state = editor()?.state;
+              if (!state) return false;
+              const { from, to } = state.selection.main;
+              return state.sliceDoc(from, to) === call;
+            });
+          };
+
+          const failingCall = '{% render "venue-line" %}';
+          await edit(call, failingCall);
+          page.press(
+            el.querySelector<HTMLElement>('[data-part="problems-next"]'),
+            "Next problem",
+          );
+          await until("the problem of the failing partial", () =>
+            el.querySelector('[data-part="problems-open"]'),
+          );
+          await edit(
+            "# Book profile",
+            "Read before the seminar.\n\n# Book profile",
+          );
+          await goToSelectedProblem(failingCall);
+          const note = await edit(
+            failingCall,
+            "{% for annotation in zt.annotations %}{% render_annotation annotation %}{% endfor %}",
+          );
+
+          const missingCall = '{% render "absent" %}';
+          await openTab(labels.annotation);
+          await edit("{{ zt.text }}", missingCall);
+          await openTab(labels.properties);
+          const propertiesOfFailedNote = pane()!.querySelector<HTMLElement>(
+            '[data-part="actions"] [data-part="empty"]',
+          )?.dataset.state;
+          await openTab(labels.annotation);
+          page.press(
+            pane()!.querySelector<HTMLElement>('[data-part="problem-open"]'),
+            "Show problem of the Annotation tab",
+          );
+          await until("the problem of the annotation format", () =>
+            el.querySelector('[data-part="problems-open"]'),
+          );
+          await goToSelectedProblem(missingCall);
+          const annotation = await edit(missingCall, "{{ zt.text }}");
+          return JSON.stringify({
+            afterNoteRepair: note.diagnostics.map(({ code }) => code),
+            propertiesOfFailedNote,
+            afterAnnotationRepair: annotation.diagnostics.map(
+              ({ code }) => code,
+            ),
+            noteListsAnnotations: annotation.creationBody?.includes(quote),
+          });
+        },
+        {
+          path,
+          call,
+          quote: quote!,
+          labels: {
+            annotation: run.m.workbench_tab_annotation(),
+            properties: run.m.workbench_tab_properties(),
+          },
+        },
+        { timeoutMs: 60000 },
+      ),
+    ) as Record<string, unknown>;
+    expect(repaired).toEqual({
+      afterNoteRepair: [],
+      propertiesOfFailedNote: "unavailable",
+      afterAnnotationRepair: [],
+      noteListsAnnotations: true,
     });
   });
 });
