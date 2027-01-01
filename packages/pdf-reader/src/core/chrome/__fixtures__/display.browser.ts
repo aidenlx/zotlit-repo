@@ -8,6 +8,7 @@ import { testHost } from "#test/host.ts";
 import {
   addStyle,
   fixtureSource,
+  frame,
   installStyles,
   mountFixture,
   observeFor,
@@ -185,7 +186,10 @@ async function closedByATransform(engine: PdfEngine): Promise<boolean> {
   const { hidden } = await openDisplay(mounted);
   await observeFor(100, "a panel at rest stays open");
   if (panel() === null) return false;
-  mounted.element.style.transform = "translate(0, -40px)";
+  for (let step = 1; step <= 20; step++) {
+    mounted.element.style.transform = `translate(0, ${-2 * step}px)`;
+    await frame();
+  }
   await within("the move closes the panel", hidden);
   return panel() === null;
 }
