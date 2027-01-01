@@ -71,8 +71,11 @@ interface Match {
 
 const findMatch = "obsidian-search-match-highlight";
 
-function livePreview(setting: () => string, matches: Match[] = []) {
-  let highlights = matches;
+function livePreview(
+  setting: () => string,
+  { found = [], vimFound = [] }: { found?: Match[]; vimFound?: Match[] } = {},
+) {
+  let highlights = found;
   let blocks: LivePreviewBlock[] = [
     new TableBlock(setting),
     new CalloutBlock(setting()),
@@ -86,27 +89,32 @@ function livePreview(setting: () => string, matches: Match[] = []) {
         : block,
     );
   };
-  const decorations: Extension = EditorView.decorations.of(() =>
-    Decoration.set(
-      [
-        ...highlights.map(({ from, to }) =>
-          Decoration.mark({ class: findMatch }).range(from, to),
-        ),
-        ...blocks.flatMap((widget, line) =>
-          highlights.some(({ from }) => from === line)
-            ? []
-            : [Decoration.widget({ widget }).range(line)],
-        ),
-      ],
-      true,
-    ),
-  );
+  const marks = (matches: Match[]) =>
+    matches.map(({ from, to }) =>
+      Decoration.mark({ class: findMatch }).range(from, to),
+    );
+  const widgets = () =>
+    blocks.flatMap((widget, line) =>
+      highlights.some(({ from }) => from === line)
+        ? []
+        : [Decoration.widget({ widget }).range(line)],
+    );
+  const decorations = (): Extension => [
+    EditorView.decorations.of(Decoration.set(marks(highlights))),
+    EditorView.decorations.of(Decoration.set(widgets())),
+    EditorView.decorations.of(() => Decoration.set(marks(vimFound))),
+  ];
   const view = Object.assign(
     new MarkdownView(stubService<WorkspaceLeaf>("WorkspaceLeaf", {})),
     {
       editor: {
         cm: {
-          state: EditorState.create({ doc: "tce", extensions: decorations }),
+          get state() {
+            return EditorState.create({
+              doc: "tce",
+              extensions: decorations(),
+            });
+          },
         },
         offsetToPos: (ch: number) => ({ line: 0, ch }),
         addHighlights: (
@@ -154,7 +162,9 @@ it("draws a table and a callout again that hold a match of the open find bar, an
     { from: 0, to: 1 },
     { from: 1, to: 2 },
   ];
-  const { view, matches, drawnWith } = livePreview(() => setting, found);
+  const { view, matches, drawnWith } = livePreview(() => setting, {
+    found,
+  });
 
   setting = "source";
   rerenderReadingViews([view]);
@@ -168,4 +178,14 @@ it("draws a table and a callout again that hold a match of the open find bar, an
     "source",
   ]);
   expect(matches()).toEqual(found);
+});
+
+it("keeps the matches of a Vim search out of the find bar", () => {
+  const { view, matches } = livePreview(() => "formatted", {
+    vimFound: [{ from: 0, to: 1 }],
+  });
+
+  rerenderReadingViews([view]);
+
+  expect(matches()).toEqual([]);
 });
