@@ -42,9 +42,6 @@ export async function shownPart(
   return partsIn(root, name)[0]!;
 }
 
-export const textOf = (root: ParentNode, name: string) =>
-  partsIn(root, name)[0]?.textContent ?? null;
-
 export async function frames(count: number): Promise<void> {
   for (let at = 0; at < count; at++) await frame();
 }

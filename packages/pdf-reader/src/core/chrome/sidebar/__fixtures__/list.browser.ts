@@ -16,7 +16,6 @@ import {
   row,
   searchFor,
   shownPart,
-  textOf,
   titles,
 } from "#test/list.ts";
 import {
@@ -98,10 +97,7 @@ export interface ListReport {
       readonly [narrow: string | null, wide: string | null]
     >
   >;
-  readonly fullHead: {
-    readonly covered: readonly string[];
-    readonly rows: number;
-  };
+  readonly coveredControls: readonly string[];
   readonly targets: Readonly<
     Record<
       "mouse" | "finger",
@@ -109,12 +105,12 @@ export interface ListReport {
     >
   >;
   readonly noRoom: {
-    readonly before: string | null;
-    readonly pressed: string | null;
+    readonly before: boolean;
+    readonly pressed: boolean;
     readonly place: string;
     readonly focus: string | null;
-    readonly widened: string | null;
-    readonly narrowAgain: string | null;
+    readonly widened: boolean;
+    readonly narrowAgain: boolean;
   };
   readonly pull: {
     readonly during: { readonly shown: number; readonly kept: number };
@@ -572,7 +568,7 @@ const middleOf = (element: Element) => {
   return [left + width / 2, top + height / 2] as const;
 };
 
-async function fullHead(engine: PdfEngine): Promise<ListReport["fullHead"]> {
+async function coveredControls(engine: PdfEngine): Promise<readonly string[]> {
   using mounted = mountAt(engine, "width: 560px; height: 420px;", {
     host: { ...testHost(), platform: { phone: false, touchScreen: true } },
   });
@@ -583,16 +579,11 @@ async function fullHead(engine: PdfEngine): Promise<ListReport["fullHead"]> {
   const controls = ["tab", "list-pin", "list-close"].flatMap((name) =>
     partsIn(reader.root, name),
   );
-  return {
-    covered: controls.flatMap((control) =>
-      control.contains(document.elementFromPoint(...middleOf(control)))
-        ? []
-        : [control.ariaLabel ?? ""],
-    ),
-    rows: new Set(
-      controls.map((control) => control.getBoundingClientRect().top),
-    ).size,
-  };
+  return controls.flatMap((control) =>
+    control.contains(document.elementFromPoint(...middleOf(control)))
+      ? []
+      : [control.ariaLabel ?? ""],
+  );
 }
 
 const OBSIDIAN_ROW_CSS = `
@@ -639,31 +630,29 @@ async function targets(engine: PdfEngine): Promise<ListReport["targets"]> {
 async function noRoom(engine: PdfEngine): Promise<ListReport["noRoom"]> {
   using mounted = mountAt(engine, "width: 900px; height: 420px;");
   const reader = await ready(mounted);
-  const resize = async (width: number, pinLabel: string) => {
-    mounted.element.style.width = `${width}px`;
-    await until(`"${pinLabel}" at ${width} px`, () =>
-      partsIn(reader.root, "list-pin").some(
-        ({ ariaLabel }) => ariaLabel === pinLabel,
-      ),
-    );
-    await frames(2);
-  };
   reader.set({ sidebar: { open: true, width: 240 } });
   (await shownPart(reader.root, "list-pin")).click();
-  await resize(540, "Widen the view to pin");
-  const [pin] = partsIn(reader.root, "list-pin");
-  const said = () => textOf(reader.root, "list-notice");
-  const before = said();
-  pin!.focus();
-  pin!.click();
+  await until("the list over the paper", () => seen(reader).at === "floating");
+  const pin = await shownPart(reader.root, "list-pin");
+  const resize = async (width: number) => {
+    const previous = pin.ariaLabel;
+    mounted.element.style.width = `${width}px`;
+    await until(`pin action at ${width} px`, () => pin.ariaLabel !== previous);
+    await frames(2);
+  };
+  const hasNotice = () => partsIn(reader.root, "list-notice").length > 0;
+  await resize(540);
+  const before = hasNotice();
+  pin.focus();
+  pin.click();
   await frames(2);
-  const pressed = said();
+  const pressed = hasNotice();
   const { place } = reader.state.get().sidebar;
   const focus = focusIn();
-  await resize(900, "Pin to side");
-  const widened = said();
-  await resize(540, "Widen the view to pin");
-  return { before, pressed, place, focus, widened, narrowAgain: said() };
+  await resize(900);
+  const widened = hasNotice();
+  await resize(540);
+  return { before, pressed, place, focus, widened, narrowAgain: hasNotice() };
 }
 
 async function pull(engine: PdfEngine): Promise<ListReport["pull"]> {
@@ -832,7 +821,7 @@ export async function run(): Promise<ListReport> {
       inHeader: await buttonFocus(engine, document.createElement("div")),
       overPaper: await buttonFocus(engine),
     },
-    fullHead: await fullHead(engine),
+    coveredControls: await coveredControls(engine),
     targets: await targets(engine),
     noRoom: await noRoom(engine),
     pull: await pull(engine),

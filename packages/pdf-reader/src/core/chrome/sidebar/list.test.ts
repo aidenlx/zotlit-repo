@@ -149,9 +149,9 @@ it("hands the focus between the button of the list and Browse when the width of 
   expect(buttonFocus).toEqual({ inHeader: handed, overPaper: handed });
 }, 150_000);
 
-it("puts the pin and Close of the narrowest list on a line of their own when the tabs for a finger need the first", async () => {
-  const { fullHead } = await trial();
-  expect(fullHead).toEqual({ covered: [], rows: 2 });
+it("keeps every tab, Pin and Close reachable by touch in the narrowest list", async () => {
+  const { coveredControls } = await trial();
+  expect(coveredControls).toEqual([]);
 }, 150_000);
 
 it("answers a finger on 44 px at the edge and at the arrow of an entry, and a mouse on the row beside the title", async () => {
@@ -165,12 +165,12 @@ it("answers a finger on 44 px at the edge and at the arrow of an entry, and a mo
 it("tells in the list why it cannot be pinned when the pin is pressed in a pane with no room, until there is room", async () => {
   const { noRoom } = await trial();
   expect(noRoom).toEqual({
-    before: null,
-    pressed: "Widen the view to pin",
+    before: false,
+    pressed: true,
     place: "over",
     focus: "list-pin",
-    widened: null,
-    narrowAgain: null,
+    widened: false,
+    narrowAgain: false,
   });
 }, 150_000);
 

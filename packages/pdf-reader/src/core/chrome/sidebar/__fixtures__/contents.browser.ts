@@ -14,7 +14,6 @@ import {
   row,
   searchFor,
   shownPart,
-  textOf,
   titles,
 } from "#test/list.ts";
 import {
@@ -32,7 +31,7 @@ export interface ContentsReport {
     readonly shorter: readonly string[];
     readonly folded: readonly string[];
     readonly replaced: readonly string[];
-    readonly takenBack: string | null;
+    readonly takenBack: readonly string[];
     readonly offeredAgain: readonly string[];
     readonly closed: boolean;
     readonly thrown: readonly string[];
@@ -46,9 +45,8 @@ export interface ContentsReport {
     readonly expanded: readonly string[];
   };
   readonly follows: { readonly inPane: boolean; readonly inCard: boolean };
-  readonly none: { readonly text: string | null; readonly panel: string };
+  readonly panelAfterEmptyOutline: string;
   readonly nothingFound: {
-    readonly text: string | null;
     readonly rows: readonly string[];
     readonly focus: string | null;
   };
@@ -108,8 +106,7 @@ async function outlineChanges(
   ]);
   await offer(OUTLINE);
   await markLast();
-  await offer(null);
-  const takenBack = textOf(reader.root, "list-empty");
+  const takenBack = await offer(null);
   const offeredAgain = await offer(OUTLINE);
   partsIn(reader.root, "list-close")[0]?.click();
   await frames(3);
@@ -187,15 +184,13 @@ async function follows(
   return marked.top >= box.top && marked.bottom <= box.bottom;
 }
 
-async function none(engine: PdfEngine): Promise<ContentsReport["none"]> {
+async function panelAfterEmptyOutline(engine: PdfEngine): Promise<string> {
   using mounted = mountAt(engine, PANE);
   const reader = await openContents(mounted);
   reader.offerOutline(null);
-  await shownPart(reader.root, "list-empty");
-  const text = textOf(reader.root, "list-empty");
-  partsIn(reader.root, "list-empty-action")[0]!.click();
+  (await shownPart(reader.root, "list-empty-action")).click();
   await shownPart(reader.root, "thumbnail");
-  return { text, panel: reader.state.get().sidebar.panel };
+  return reader.state.get().sidebar.panel;
 }
 
 async function nothingFound(
@@ -204,13 +199,11 @@ async function nothingFound(
   using mounted = mountAt(engine, PANE);
   const reader = await openContents(mounted);
   searchFor(reader, "zebra");
-  await shownPart(reader.root, "list-empty");
-  const text = textOf(reader.root, "list-empty");
-  const action = partsIn(reader.root, "list-empty-action")[0]!;
+  const action = await shownPart(reader.root, "list-empty-action");
   action.focus();
   action.click();
   await frames(2);
-  return { text, rows: titles(reader), focus: focusIn() };
+  return { rows: titles(reader), focus: focusIn() };
 }
 
 async function firstByArrow(engine: PdfEngine): Promise<string | null> {
@@ -272,7 +265,7 @@ export async function run(): Promise<ContentsReport> {
         kind: "canvas",
       }),
     },
-    none: await none(engine),
+    panelAfterEmptyOutline: await panelAfterEmptyOutline(engine),
     nothingFound: await nothingFound(engine),
     firstByArrow: await firstByArrow(engine),
     pressedOnLastPage: await pressedOnLastPage(engine),

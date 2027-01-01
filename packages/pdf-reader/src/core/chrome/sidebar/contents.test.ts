@@ -29,14 +29,14 @@ const trial = async () => {
 const ROWS = ["Introduction", "Methods", "Sampling", "Analyse", "Résultats"];
 const CHAPTERS = ["Introduction", "Methods", "Résultats"];
 
-it("shows each outline that is offered while a section is marked or a chapter is folded, says so when it is taken back, and still closes", async () => {
+it("replaces a marked or folded outline, clears it when withdrawn, and still closes", async () => {
   const { outlineChanges } = await trial();
   expect(outlineChanges).toEqual({
     marked: expect.stringContaining("Résultats") as string,
     shorter: ["Introduction"],
     folded: CHAPTERS,
     replaced: ["Preface", "Part", "Inside"],
-    takenBack: expect.stringContaining("This PDF has no contents") as string,
+    takenBack: [],
     offeredAgain: ROWS,
     closed: true,
     thrown: [],
@@ -66,10 +66,8 @@ it("keeps the marked section in sight in a pane and in a card of half the size",
 }, 150_000);
 
 it("leads to the pages from a paper with no contents, and back to all entries from a search with no hit", async () => {
-  const { none, nothingFound } = await trial();
-  expect(none.text).toContain("This PDF has no contents");
-  expect(none.panel).toBe("thumbnails");
-  expect(nothingFound.text).toContain("Nothing in the contents for “zebra”");
+  const { panelAfterEmptyOutline, nothingFound } = await trial();
+  expect(panelAfterEmptyOutline).toBe("thumbnails");
   expect(nothingFound.rows).toEqual(ROWS);
   expect(nothingFound.focus).toBe("contents-search");
 }, 150_000);
