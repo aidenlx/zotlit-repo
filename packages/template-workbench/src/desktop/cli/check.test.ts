@@ -61,6 +61,7 @@ import {
   PARTS_THAT_AN_UPDATE_SKIPS,
   realCreate,
   realUpdate,
+  RELATED_PATHS_PARTIAL,
   RELATED_PATHS_SOURCE,
   reversingSource,
   SECOND_QUOTE,
@@ -205,7 +206,7 @@ async function fixture(
           forNote: () => Effect.sync(excerptImages),
         }),
       ),
-      Context.make(TemplateDataRead, (key, root) => templateData(key, root)),
+      Context.make(TemplateDataRead, (...args) => templateData(...args)),
       Context.make(NoteContextRead, (...args) => noteContext(...args)),
       Context.make(
         ZoteroPref,
@@ -1481,6 +1482,34 @@ My conclusion.
 
         expect(result.ok, JSON.stringify(result)).toBe(true);
         expect(result.outputs.body).toContain("Drafts/Paper RELP2345.md");
+      }),
+  );
+
+  it.effect(
+    "gives a related item in a Shared Partial the file name of the selected Profile",
+    () =>
+      Effect.gen(function* () {
+        templateData.mockImplementation(readTemplateData);
+        const real = yield* Effect.acquireDisposable(
+          Effect.promise(() => twoAnnotations()),
+        );
+        seedRelatedPaper(real);
+        const f = yield* scopedFixture(RELATED_PATHS_SOURCE, {}, real.client);
+        const draft = yield* f.draft(
+          `---\nlanguage: liquid\n---\n${RELATED_PATHS_PARTIAL}`,
+        );
+
+        const result = yield* f.check({
+          document: "partial:new",
+          draft,
+          profile: "Paper",
+          root: "note",
+          key: "MAIN2345",
+          output: "all",
+        });
+
+        expect(result.ok, JSON.stringify(result)).toBe(true);
+        expect(result.outputs.partial).toBe("Drafts/Paper RELP2345.md");
       }),
   );
 

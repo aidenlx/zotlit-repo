@@ -241,6 +241,9 @@ export const RELATED_PATHS_SOURCE = PROFILE_SOURCE.replace(
   "{% managed %}{% for item in zt.relatedItems %}{{ item.notePath }}{% endfor %} ",
 );
 
+export const RELATED_PATHS_PARTIAL =
+  "{% for item in zt.relatedItems %}{{ item.notePath }}{% endfor %}";
+
 export function seedRelatedPaper({
   client,
 }: Pick<Awaited<ReturnType<typeof createRenderFixture>>, "client">) {
