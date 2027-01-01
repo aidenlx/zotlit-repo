@@ -40,11 +40,11 @@ describe("the citation gold set", () => {
     expect(results.map(({ example }) => example.id)).toEqual(
       dev.map(({ id }) => id),
     );
-    for (const { slim, zotero } of results) {
-      for (const result of [slim, zotero]) {
-        expect(result.output ?? result.error).toBeTypeOf("string");
-        expect(result.passed).toBeTypeOf("boolean");
-      }
+    for (const { example, slim, zotero } of results) {
+      expect(slim.output, `${example.id}: ${slim.error}`).toBeTypeOf("string");
+      expect(zotero.output, `${example.id}: ${zotero.error}`).toBeTypeOf(
+        "string",
+      );
     }
   });
 });
