@@ -336,7 +336,12 @@ async function gestures() {
     (identifier) => new Touch({ identifier, target, clientX: 9, clientY: 9 }),
   );
   target.dispatchEvent(
-    new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches }),
+    new TouchEvent("touchstart", {
+      bubbles: true,
+      cancelable: true,
+      touches,
+      changedTouches: touches,
+    }),
   );
   await observeFor(700, "a second finger ends the long press");
   target.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));

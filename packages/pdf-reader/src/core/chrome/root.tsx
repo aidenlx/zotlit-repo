@@ -7,6 +7,7 @@ import { ChromeProvider } from "./provider.tsx";
 import { Shell } from "./shell.tsx";
 
 export interface ChromeElements {
+  readonly viewport: HTMLElement;
   readonly scroller: HTMLDivElement;
   readonly viewer: HTMLDivElement;
 }
@@ -63,10 +64,12 @@ export function renderChrome(
     root,
   );
   const { scroller, viewer } = found;
-  if (!scroller || !viewer) {
+  const viewport = scroller?.closest<HTMLElement>("[data-zpr-part='viewport']");
+  if (!viewport || !scroller || !viewer) {
     throw new Error("The reader chrome did not render its elements");
   }
   return {
+    viewport,
     scroller,
     viewer,
     [Symbol.dispose]: () => {
