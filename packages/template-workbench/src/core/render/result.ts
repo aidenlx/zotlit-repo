@@ -157,6 +157,17 @@ export function retainOutputs<R extends TemplateRenderResult>(
   return Object.assign({ ...result }, ...surfaces) as R;
 }
 
+/** The faults that leave an example with no output. In a note that failed, a fault of the annotation section is one of them. */
+export function blockingDiagnostics({
+  creationBody,
+  diagnostics,
+}: TemplateRenderResult): readonly RenderDiagnostic[] {
+  return diagnostics.filter(
+    ({ part }) =>
+      creationBody === null || part === undefined || part === "render",
+  );
+}
+
 export function renderFailed(result: TemplateRenderResult): boolean {
   return (
     result.diagnostics.length > 0 &&

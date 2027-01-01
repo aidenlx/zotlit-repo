@@ -4,6 +4,7 @@ import { matching } from "#__fixtures__/matching.ts";
 import { livePreview } from "#__fixtures__/view/preview/live-render.ts";
 import { WorkbenchDocumentController } from "#core/document/index.ts";
 import {
+  blockingDiagnostics,
   currentSliceSite,
   DEFAULT_PROFILE_SOURCE,
   SAMPLE_ANNOTATIONS,
@@ -81,6 +82,18 @@ describe("a Profile over the Sample Items", () => {
       expect(diagnostics).toMatchObject([{ code, part: "annotation" }]);
     },
   );
+
+  it("blocks the examples of a note that a fault of the annotation section stopped", async () => {
+    const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
+      "{{ zt.imgLink | embed }}{{ zt.text }}",
+      '{% render "absent" %}',
+    );
+    const result = await render(source, SAMPLE_ITEMS[1]!);
+    expect(result.properties).toEqual([]);
+    expect(blockingDiagnostics(result)).toMatchObject([
+      { code: "missing-partial" },
+    ]);
+  });
 
   it("places a removed field at the expression that reads it", async () => {
     const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
