@@ -3,6 +3,7 @@ import type { PressTab } from "#test/reader.ts";
 
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
+  addStyle,
   installStyles,
   mountFixture,
   observeFor,
@@ -23,7 +24,11 @@ export interface TabStopsReport {
   readonly textLayersAtPage20: readonly number[];
   readonly forward: readonly Stop[];
   readonly back: readonly Stop[];
-  readonly ring: { readonly opened: string; readonly tabbed: string };
+  readonly ring: {
+    readonly opened: string;
+    readonly tabbed: string;
+    readonly pxAboveBar: number;
+  };
   readonly secondPage: readonly Stop[];
 }
 
@@ -71,7 +76,7 @@ export async function run(pressTab: PressTab): Promise<TabStopsReport> {
       }),
     ),
   });
-  const { reader } = mounted;
+  const { reader, element } = mounted;
   await within("ready", reader.whenReady());
 
   const links = (pageIndex: number) =>
@@ -109,8 +114,17 @@ export async function run(pressTab: PressTab): Promise<TabStopsReport> {
   const opened = ringOf(reader);
   const forward = await press(2);
   const back = await press(2, true);
-  const ring = { opened, tabbed: ringOf(reader) };
+  const tabbed = ringOf(reader);
   await read(1, 1);
   const secondPage = await press(2);
+  addStyle(element, "width: 330px;");
+  await until(
+    "the lower bar",
+    () => reader.root.querySelector('[data-zpr-part="bar"]') !== null,
+  );
+  const pxAboveBar =
+    part(reader, "bar").getBoundingClientRect().top -
+    part(reader, "page-ring").getBoundingClientRect().bottom;
+  const ring = { opened, tabbed, pxAboveBar };
   return { textLayersAtPage20, forward, back, ring, secondPage };
 }

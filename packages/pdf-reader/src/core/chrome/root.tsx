@@ -50,7 +50,7 @@ export function renderChrome(
           {/* The pages would cover a ring of the scroller itself. */}
           <div
             data-zpr-part="page-ring"
-            className="zpr:pointer-events-none zpr:absolute zpr:inset-0 zpr:bottom-[calc(var(--zpr-lower-room,0px)+var(--zpr-bar-room,0px))] zpr:z-10 zpr:-outline-offset-2 zpr:outline-accent zpr:peer-focus-visible:outline-2"
+            className="zpr:pointer-events-none zpr:absolute zpr:inset-px zpr:bottom-[calc(1px+var(--zpr-lower-room,0px)+var(--zpr-bar-room,0px))] zpr:z-10 zpr:-outline-offset-2 zpr:outline-accent zpr:peer-focus-visible:outline-2"
           />
         </Frozen>
       </Shell>
