@@ -84,7 +84,7 @@ it("answers the waiters of a document that becomes ready, fails, is disposed or 
   ]);
   expect(report.reload).toEqual(["read", "released", "read"]);
   expect(report.disposal).toEqual({ loaded: 2, ready: [1], closed: [1, 2] });
-  expect(report.popup).toEqual({ shown: true, linked: 0, reports: [] });
+  expect(report.popup).toEqual({ linked: 0, reports: [] });
   expect(report.hiddenThumbnails.tasks.length).toBeGreaterThan(0);
   expect(new Set(report.hiddenThumbnails.tasks)).toEqual(
     new Set(["RenderingCancelledException"]),
