@@ -10,8 +10,10 @@ import {
   PARTS_THAT_AN_UPDATE_SKIPS,
   realCreate,
   realUpdate,
+  RELATED_PATHS_SOURCE,
   reversingSource,
   SECOND_QUOTE,
+  seedRelatedPaper,
   SOURCE_WITHOUT_FRONTMATTER_KEY,
   splitNote,
   STAMPED_NOTE,
@@ -48,6 +50,21 @@ describe("Note Preview fidelity against the real create and update paths", () =>
     const note = splitNote(written!.content);
     expect(note.block).toBe(EXPECTED_BLOCK);
     expect(preview.frontmatterBlock).toBe(note.block);
+    expect(preview.creationBody).toBe(note.body);
+  });
+
+  it("shows the path that the created note gives a related item without a note", async () => {
+    await using fixture = await createRenderFixture();
+    seedRelatedPaper(fixture);
+    const preview = await renderPreviewProfile(fixture.deps, {
+      source: RELATED_PATHS_SOURCE,
+      snapshot: fixture.snapshot,
+      mode: "create",
+    });
+    const { written } = await realCreate(fixture, RELATED_PATHS_SOURCE);
+    const note = splitNote(written!.content);
+
+    expect(note.body).toContain("Drafts/Paper RELP2345.md");
     expect(preview.creationBody).toBe(note.body);
   });
 

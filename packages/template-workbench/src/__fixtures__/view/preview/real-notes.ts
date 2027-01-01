@@ -69,7 +69,8 @@ function realNotes(
       );
     },
     getLiteratureNoteTemplate: () => document,
-    renderFilename: (data: object) => document.renderFilename(data),
+    renderFilename: (data: object) =>
+      fixture.deps.bridge.runSync(fixture.deps.templates.renderFilename(data)),
     render: (name: string, data: object) =>
       fixture.deps.bridge.runSync(
         fixture.deps.templates.render(name as "note", data),
@@ -227,6 +228,29 @@ export async function twoAnnotations(
     insert into collectionItems (collectionID, itemID) values (2, 1);
   `);
   return fixture;
+}
+
+export const RELATED_PATHS_SOURCE = PROFILE_SOURCE.replace(
+  "id: paper",
+  "id: PaperProfile",
+).replace(
+  "filename: '{{ zt.title }}'",
+  "folder: Drafts\nfilename: 'Paper {{ zt.key }}'",
+).replace(
+  "{% managed %}",
+  "{% managed %}{% for item in zt.relatedItems %}{{ item.notePath }}{% endfor %} ",
+);
+
+export function seedRelatedPaper({
+  client,
+}: Pick<Awaited<ReturnType<typeof createRenderFixture>>, "client">) {
+  client.sqlite.exec(`
+    insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+      (9, 1, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'RELP2345');
+    insert or ignore into relationPredicates (predicateID, predicate) values (1, 'dc:relation');
+    insert into itemRelations (itemID, predicateID, object)
+      values (1, 1, 'http://zotero.org/users/local/AAAAAAAA/items/RELP2345');
+  `);
 }
 
 export function splitNote(content: string): { block: string; body: string } {
