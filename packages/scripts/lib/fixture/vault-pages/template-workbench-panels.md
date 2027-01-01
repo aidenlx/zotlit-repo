@@ -951,6 +951,33 @@ Expected:
 - After step 6, it reads "Updated note", with the text of the note. After step 7,
   it reads "New note", with no **Run** or **Reload preview data**.
 
+## `zotlit:template-check` of an update checks what the update writes
+
+The notes are those of "The preview of an updated note shows what an update
+writes": `BBBB2222` is "Within-library duplicate, first item", with a managed
+block, and `AAAAAAAA` is "Alpha of the personal library", with none. Run each
+command from the repository root with the
+Obsidian CLI client, `node packages/scripts/scripts/obsidian-cli.ts vault=<vault
+name> zotlit:template-check profile=Books mode=update output=all key=<key>`.
+
+1. In the note body of the Books Profile, add the line
+   `{{ "x" | pandoc_cite }}` above `{% managed %}`. Run the command with
+   `BBBB2222`.
+2. Move the line under `{% managed %}`. Run the command with `AAAAAAAA`, then
+   with `BBBB2222`.
+
+The steps change `templates/zotlit-profile.books.md`. Run `pnpm fixture`
+afterwards to get the Books Profile back.
+
+Expected:
+
+- In step 1, the answer has `"ok": true`, and `outputs.body` holds the text of
+  the note with a new managed block, as an update does not write the line.
+- In step 2, the answer for `AAAAAAAA` has `"ok": true`, `outputs.managed` is
+  `null` and `outputs.body` is the text of the note. The answer for `BBBB2222`
+  has `"ok": false`. `checks.body` and `checks.managed` hold the problem, and
+  there is no `outputs.body`.
+
 ## A problem reaches the editor
 
 1. Show the Preview, and choose "Alpha of the personal library".
