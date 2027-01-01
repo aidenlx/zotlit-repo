@@ -92,7 +92,7 @@ export class PdfEmbed extends Component {
     this.register(
       containerEl.onWindowMigrated(() => this.reader?.windowMigrated()),
     );
-    this.#bindSearchKeys(reader);
+    this.#bindKeys(reader);
     if (this.kind === "embed") {
       reader.root.addClass("interactive-child");
       this.#contributeCommands(reader);
@@ -114,19 +114,27 @@ export class PdfEmbed extends Component {
     mounted?.[Symbol.dispose]();
   }
 
-  #bindSearchKeys(reader: PdfReader): void {
+  #bindKeys(reader: PdfReader): void {
     const { app, containerEl } = this.#context;
     const searching = () => reader.state.get().find.open;
     const scope = new Scope((app.workspace as ScopedWorkspace).scope);
-    bindReaderKeys(scope, () => (searching() ? this.reader : null));
+    const cardOpen = () =>
+      reader.container.querySelector("[data-zpr-part='annotation-popup']") !==
+      null;
+    bindReaderKeys(scope, (event) =>
+      searching() || (event.key === "Escape" && cardOpen())
+        ? this.reader
+        : null,
+    );
     const hold = holdScopeWhileFocused(containerEl, scope, {
       keymap: app.keymap,
       when: () => {
         const focused = containerEl.doc.activeElement;
         return (
-          searching() &&
-          (reader.container.contains(focused) ||
-            focused?.closest("[data-zpr-part^='search']") != null)
+          cardOpen() ||
+          (searching() &&
+            (reader.container.contains(focused) ||
+              focused?.closest("[data-zpr-part^='search']") != null))
         );
       },
     });

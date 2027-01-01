@@ -47,10 +47,10 @@ function commandOf(
 
 export function bindReaderKeys(
   scope: Scope,
-  reader: () => PdfReader | null,
+  reader: (event: KeyboardEvent) => PdfReader | null,
 ): void {
   scope.register(null, null, (event) => {
-    const current = reader();
+    const current = reader(event);
     if (!current) return;
     const command = commandOf(event, current.state.get());
     if (command && current.command(command)) return false;

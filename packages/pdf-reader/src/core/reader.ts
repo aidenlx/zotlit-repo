@@ -803,13 +803,16 @@ class Reader<H> {
     const held = this.#lifetime.current;
     const view = this.#pageAt(target);
     if (!held || !view) return;
+    const focused = view.div.ownerDocument.activeElement;
     const flow = Effect.gen({ self: this }, function* () {
       const annotation = yield* Effect.promise(() =>
         this.#annotationAt(view, clientX, clientY),
       );
-      if (annotation)
-        yield* this.#openCard(held, { view, annotation, opener: null });
-      else this.#tapPaper(touch);
+      if (!annotation) return this.#tapPaper(touch);
+      const opener = view.div.querySelector<HTMLElement>(
+        `.annotationLayer > section[data-annotation-id="${CSS.escape(annotation.id)}"]`,
+      );
+      yield* this.#openCard(held, { view, annotation, opener, focused });
     });
     this.#forkCard(held, flow);
   }
@@ -833,7 +836,12 @@ class Reader<H> {
         ({ id }) => id === target.dataset.annotationId,
       );
       if (annotation)
-        yield* this.#openCard(held, { view, annotation, opener: target });
+        yield* this.#openCard(held, {
+          view,
+          annotation,
+          opener: target,
+          focused: target,
+        });
     });
     this.#forkCard(held, flow);
   }
@@ -853,6 +861,7 @@ class Reader<H> {
       readonly view: PageView;
       readonly annotation: PdfAnnotation;
       readonly opener: HTMLElement | null;
+      readonly focused: Element | null;
     },
   ): Effect.Effect<void> {
     const { view, annotation, opener } = card;
@@ -903,7 +912,7 @@ class Reader<H> {
         ]),
       });
       this.#popup = { id: annotation.id, view: popup, opener };
-      if (opener?.matches(":focus")) {
+      if (popup.element.ownerDocument.activeElement === card.focused) {
         popup.element.tabIndex = -1;
         popup.element.focus({ preventScroll: true });
       }
