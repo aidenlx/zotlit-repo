@@ -44,6 +44,7 @@
 
 @import "tailwindcss/utilities.css" layer(utilities) prefix(zpr) source(none);
 @custom-variant finger (&:is([data-zpr-input="finger"] *));
+@custom-variant keyboard (&:is([data-zpr-keyboard] *));
 @source "../**/*.{ts,tsx}";
 @source not "../**/*.test.{ts,tsx}";
 @source not "../**/__fixtures__";
@@ -109,6 +110,7 @@
     --zpr-popup-width: var(--pdf-popup-width, 280px);
     --zpr-thumbnail-width: 98px;
     --zpr-bar-height: 44px;
+    --zpr-foot-height: 36px;
     --zpr-popover-room: var(--zt-popover-room, calc(100vh - 16px));
   }
 

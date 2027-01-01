@@ -225,11 +225,11 @@ outside `src/core/`, which no stylesheet reads. The reader has no token for
 These are three facts. Read the one that you need, from the root of the
 reader:
 
-| Fact         | Comes from                                             | Decides                                                      | Root attribute   |
-| ------------ | ------------------------------------------------------ | ------------------------------------------------------------ | ---------------- |
-| Form         | The width of the reading area, and the turn of a phone | Which layout stands: one bar, or the rail and the sidebar    | `data-zpr-form`  |
-| Input kind   | The last pointer: a finger or a mouse                  | The density: the size of targets and the space between them  | `data-zpr-input` |
-| Touch screen | The device                                             | Where the progress is: on the foot line, or on the scrollbar | `data-zpr-touch` |
+| Fact         | Comes from                                             | Decides                                                             | Root attribute   |
+| ------------ | ------------------------------------------------------ | ------------------------------------------------------------------- | ---------------- |
+| Form         | The width of the reading area, and the turn of a phone | Which layout stands: one bar, or the rail and the sidebar           | `data-zpr-form`  |
+| Input kind   | The last pointer: a finger or a mouse                  | The density: the size of targets and the space between them         | `data-zpr-input` |
+| Touch screen | The device                                             | Where the progress is: on the foot line, or on the line at the side | `data-zpr-touch` |
 
 An iPad with a trackpad shows why they differ. The trackpad changes the
 density, and the progress stays on the foot line.
@@ -238,7 +238,7 @@ density, and the progress stays on the foot line.
 
 A control that a finger presses is at least 44 px in each direction, and one
 for a mouse at least 32 px. The progress line is the one exception: its
-target is 36 px high, because it stands in the reading area.
+target is 36 px high, because its room comes from the reading area.
 
 ### What stays in place
 
@@ -266,7 +266,8 @@ target is 36 px high, because it stands in the reading area.
   around it unmarked. The `obsidian-css` skill has the general rule.
 - Room at the lower edge comes from the shell, as `--zpr-lower-room` for what
   covers the window there (`ReaderHost.lowerEdge`: a bar of Obsidian, the safe
-  area, the keyboard) and `--zpr-bar-room` for the reader's own bar.
+  area, the keyboard) and `--zpr-bar-room` for the reader's own bar
+  and foot line.
   `--zpr-covered-room` is the sum: CSS reads it, and code asks `paperInView()`
   for the part of the pages that the user sees. The pages end above both. **Whole page** and **Fit height** end there too: a fit
   leaves out the padding of the scroller, so a new room counts once it is part
@@ -300,7 +301,8 @@ that adds a control.
   stands over the bar and is never wider than its pane.
 - `src/core/chrome/panel.tsx` frames both: the name, the visible Close, the free
   height, and the hide before the content goes, which lets the host give the
-  focus back. A panel closes when its reader moves in the window, as a canvas
+  focus back. Escape in the page panel gives it to the paper, as **Go** does, so
+  the reading keys work at once. A panel closes when its reader moves in the window, as a canvas
   that pans moves it. It follows its button when only that moves in the reader.
 - A menu is Obsidian's `Menu`, through `ReaderHost.menu`. A dialog is
   Obsidian's `Modal`, which the host opens.

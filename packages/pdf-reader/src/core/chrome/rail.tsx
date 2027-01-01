@@ -2,14 +2,18 @@
 
 import type { JSX } from "preact";
 
+import { PageCard } from "./page-card.tsx";
 import type { ShellPlace } from "./places.tsx";
 import { buttonsAt, openAt } from "./places.tsx";
 
-export function Rail(props: { readonly place: ShellPlace }): JSX.Element {
-  const { place } = props;
+export function Rail(props: {
+  readonly place: ShellPlace;
+  readonly hasPage: boolean;
+}): JSX.Element {
+  const { place, hasPage } = props;
   const buttons = buttonsAt(place);
   return (
-    <div className="zpr:pointer-events-none zpr:absolute zpr:inset-x-4 zpr:inset-y-3 zpr:z-10 zpr:mb-(--zpr-lower-room,0px) zpr:flex zpr:items-end zpr:justify-end zpr:gap-2 zpr:*:max-h-full">
+    <div className="zpr:pointer-events-none zpr:absolute zpr:inset-x-4 zpr:inset-y-3 zpr:z-10 zpr:mb-[calc(var(--zpr-lower-room,0px)+var(--zpr-foot-room,0px))] zpr:flex zpr:items-end zpr:justify-end zpr:gap-2 zpr:*:max-h-full">
       {openAt(place, "Beside").map(([thing, Beside]) => (
         <div
           key={thing}
@@ -32,6 +36,7 @@ export function Rail(props: { readonly place: ShellPlace }): JSX.Element {
             ))}
           </div>
         )}
+        {hasPage && <PageCard place={place} />}
       </div>
     </div>
   );

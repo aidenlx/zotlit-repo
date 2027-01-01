@@ -15,7 +15,7 @@ export function Button(props: {
       type="button"
       data-zpr-part={props.part}
       onClick={(event) => props.onClick(event.currentTarget)}
-      className="zpr:shrink-0 zpr:gap-1 zpr:finger:min-h-11"
+      className="zpr:shrink-0 zpr:gap-1 zpr:finger:min-h-11 zpr:finger:min-w-11"
     >
       {props.icon !== undefined && <Icon name={props.icon} />}
       {props.label}

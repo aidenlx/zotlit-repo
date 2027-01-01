@@ -25,7 +25,7 @@ it.each([
   ["view", "rail", "bar"],
   ["embed", "rail", "bar"],
   ["canvas", "rail", "bar"],
-  ["hover", null, null],
+  ["hover", "rail", "rail"],
   ["static", null, null],
 ] as const)(
   "keeps the edge of a reader of the kind %s with no command: %s on a wide pane, %s on a narrow one",
@@ -35,7 +35,7 @@ it.each([
   },
 );
 
-it("gives a hover preview its edge for a command, and a static page none", () => {
+it("gives a narrow hover preview a bar for a command, and a static page none", () => {
   const { length } = buttonsAt(placeOf("hover", "narrow", withCommand));
   expect(length).toBe(1);
   expect(edgeAt(placeOf("hover", "narrow", withCommand))).toBe("bar");

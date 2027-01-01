@@ -21,6 +21,8 @@ export interface PanelRequest {
   readonly part: string;
   readonly label: string;
   readonly place?: PopoverPlace;
+  /** With none, the focus goes back to the owner. */
+  readonly onEscape?: () => void;
   readonly content: JSX.Element;
 }
 
@@ -94,7 +96,7 @@ export function openPopover(
   model: ChromeModel,
   request: PanelRequest,
 ): Disposable {
-  const { owner, part, label, place, content } = request;
+  const { owner, part, label, place, onEscape, content } = request;
   const { ownerDocument } = owner;
   const pane = owner.closest<HTMLElement>("[data-zpr-part='root']")!;
   const body = surfaceRoot(request);
@@ -122,7 +124,10 @@ export function openPopover(
     }),
     body,
     initialFocus: true,
-    onCloseRequest: askShell(model),
+    onCloseRequest: (reason) => {
+      if (reason === "escape") onEscape?.();
+      return askShell(model)(reason);
+    },
     onHidden: () => lifetime.dispose(),
   });
   let stood = pane.getBoundingClientRect();
