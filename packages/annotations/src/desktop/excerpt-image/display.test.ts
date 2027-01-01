@@ -11,6 +11,7 @@ import type {
 } from "#obsidian/excerpt-image/display.ts";
 import type { ExcerptRendererDiagnosticSnapshot } from "#obsidian/excerpt-image/renderer.ts";
 import type {
+  AvailableExcerpt,
   ExcerptEntry,
   ExcerptIdentity,
   ExcerptRequest,
@@ -465,6 +466,20 @@ describe("Excerpt Image live display", () => {
     expect(shown.image?.bytes).toEqual(new Uint8Array([8]));
   });
 
+  it("names the missing ZotLit Reader on a cleared card once the Reader turns off", async () => {
+    await using live = readerOffDisplay();
+    live.reader.turnOn();
+    const card = live.card();
+    card.demand(request("#ff0000"));
+    await live.drawn(card, 7);
+
+    live.display.clear();
+    live.reader.turnOff();
+    expect(
+      await settledDisplay(card, (shown) => shown.status === "failed"),
+    ).toMatchObject({ image: null, missingReader: "install" });
+  });
+
   it("keeps painting the previous image while a saved edit replaces it", async () => {
     await using live = harness();
     const card = live.card();
@@ -747,6 +762,64 @@ describe("Excerpt Image live display", () => {
     live.finish(1, 2);
     const repainted = await settledDisplay(one, painted);
     expect(repainted.image?.bytes).toEqual(new Uint8Array([2]));
+  });
+
+  it.each<[string, (live: Live) => void]>([
+    ["the Refresh gesture", (live) => live.display.refresh()],
+    ["a new demand", (live) => live.card().demand(request("#ff0000"))],
+  ])("draws every cleared card again for %s", async (_, ask) => {
+    await using live = harness();
+    const one = live.card();
+    const two = live.card();
+    one.demand(request("#ff0000"));
+    two.demand(request("#ff0000"));
+    await live.started(0);
+    live.finish(0, 1);
+    await Promise.all([
+      settledDisplay(one, painted),
+      settledDisplay(two, painted),
+    ]);
+
+    live.display.clear();
+    live.replacePdf();
+    ask(live);
+    expect(one.snapshot().status).toBe("reading");
+    await live.started(1);
+    live.finish(1, 2);
+
+    const redrawn = await Promise.all([
+      settledDisplay(one, painted),
+      settledDisplay(two, painted),
+    ]);
+    expect(redrawn.map(({ image }) => image?.bytes)).toEqual([
+      new Uint8Array([2]),
+      new Uint8Array([2]),
+    ]);
+    expect(live.renders).toHaveLength(2);
+  });
+
+  it("keeps a card cleared when a stored image arrives after the clear", async () => {
+    await using queries = queryClientsFixture();
+    const stored = Promise.withResolvers<AvailableExcerpt | null>();
+    await using display = new ExcerptDisplayFixture({
+      queries,
+      resolve: () => new Promise<never>(() => {}),
+      stored: () => stored.promise,
+    });
+    const card = display.open();
+    card.demand(request("#ff0000"));
+    display.refresh();
+
+    display.clear();
+    stored.resolve({
+      kind: "available",
+      provenance: "cache",
+      freshness: "unchecked",
+      identity: { key: "stored", fingerprint: "stored", pdf: null },
+      ...image(1),
+    });
+    await display.settled();
+    expect(card.snapshot()).toMatchObject({ image: null, status: "cleared" });
   });
 
   it("resolves a captured note request from its own pixels, never from the display", async () => {
