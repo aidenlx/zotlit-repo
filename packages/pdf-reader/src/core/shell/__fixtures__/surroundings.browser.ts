@@ -3,6 +3,7 @@ import type { LowerEdge, Observable, PdfReader } from "#/core/index.ts";
 import { TOUCH_ECHO_MS } from "#/core/shell/input-kind.ts";
 import { cell } from "#test/contributions.ts";
 import { testHost } from "#test/host.ts";
+import { bytesSource, linesPdf } from "#test/pdf.ts";
 import {
   fixtureSource,
   frame,
@@ -12,6 +13,7 @@ import {
   observeFor,
   part,
   testEngine,
+  until,
   within,
 } from "#test/reader.ts";
 
@@ -28,6 +30,12 @@ export interface SurroundingsReport {
   readonly onItsSide: Seen;
   readonly withKeyboard: Seen;
   readonly searchClearsKeyboard: boolean;
+  readonly match: {
+    readonly top: number;
+    readonly bottom: number;
+    readonly paneTop: number;
+    readonly visibleBottom: number;
+  };
   readonly paneJustEndsAboveKeyboard: Seen;
   readonly withKeyboardButton: Seen;
   readonly embed: Seen;
@@ -65,7 +73,9 @@ export async function run(): Promise<SurroundingsReport> {
     readonly kind?: "embed";
   }) =>
     mountFixture(engine, {
-      source: fixtureSource("pdf-reader/chrome.pdf"),
+      source: options.phone
+        ? bytesSource("search.pdf", linesPdf([[{ text: "Needle", size: 12 }]]))
+        : fixtureSource("pdf-reader/chrome.pdf"),
       kind: options.kind ?? "view",
       host: {
         ...testHost(),
@@ -164,6 +174,29 @@ export async function run(): Promise<SurroundingsReport> {
   const searchClearsKeyboard = controls.every(
     (name) => part(phone.reader, name).getBoundingClientRect().bottom <= keyboardTop,
   );
+  const reader = phone.reader;
+  phone.element.style.setProperty("--zotlit-keyboard-button-height", "52px");
+  reader.set({ zoom: 2, find: { query: "Needle" } });
+  await until(
+    "drawn match",
+    () => reader.container.querySelector(".textLayer .highlight") !== null,
+  );
+  await within("settled search", reader.settled());
+  phone.element.style.bottom = "280px";
+  reader.command("find-next");
+  await within("settled match", reader.settled());
+  const { top, bottom } = reader.container
+    .querySelector(".highlight.selected")!
+    .getBoundingClientRect();
+  const match = {
+    top,
+    bottom,
+    paneTop: reader.container.getBoundingClientRect().top,
+    visibleBottom: Math.min(
+      keyboardTop,
+      part(reader, "bar").getBoundingClientRect().top,
+    ),
+  };
   edge.set({ covered: 30, keyboard: 0 });
   return {
     wide,
@@ -173,6 +206,7 @@ export async function run(): Promise<SurroundingsReport> {
     onItsSide,
     withKeyboard,
     searchClearsKeyboard,
+    match,
     paneJustEndsAboveKeyboard,
     withKeyboardButton,
     embed: await seenIn(embed)("inset: 0;"),
