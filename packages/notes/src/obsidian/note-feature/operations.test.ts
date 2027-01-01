@@ -73,6 +73,7 @@ import type {
   AttachmentSource,
   SourceOrigin,
 } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
+import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
@@ -103,6 +104,10 @@ import {
   sharedClientOpener,
   worksSql,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
+import {
+  MY_LIBRARY_SCOPE,
+  resolveLibraryScope,
+} from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { ItemFields } from "@zotlit/zotero-types";
 
@@ -112,10 +117,16 @@ import type { UpdateScope } from "./types.ts";
 import type { NoteFeaturePayloads, WriteNoteUpdateOptions } from "./types.ts";
 
 import { hostAppParts } from "#__fixtures__/host-app.ts";
-import { noteFeatureHandle } from "#__fixtures__/note-feature/note-feature.ts";
+import {
+  noteFeatureHandle,
+  noteFeatureServices,
+} from "#__fixtures__/note-feature/note-feature.ts";
+import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults as settingsDefaults } from "#__fixtures__/settings.ts";
 import { InertTemplateError } from "#core/template/errors.ts";
+import { previewData, previewNote } from "#obsidian/profile/dialogs.ts";
+import { Template } from "#obsidian/template/service.ts";
 type TestDeps = Omit<NoteFeatureSources, "profile" | "zoteroReads"> & {
   bridge?: {
     runSync: typeof Effect.runSync;
@@ -251,6 +262,18 @@ const blockedAttachmentImport: NoteFeatureSources["attachmentImport"] = {
     }),
 };
 
+const REVERSING_PROFILE = `---
+id: books
+name: Books
+version: 1.0.0
+contract: 5
+language: eta
+filename: <%= zt.tags.reverse().map((tag) => tag.name).join(" ") %>
+---
+<%= zt.tags.reverse().map((tag) => tag.name).join(" ") %>
+--- zotlit:annotation ---
+`;
+
 describe("Profile source selection", () => {
   it.effect(
     "reserves batch filename suffixes before creation so two rows have distinct exact paths",
@@ -380,6 +403,96 @@ describe("Profile source selection", () => {
         const file = createdFile(createResult);
         expect(file.path).toBe(preview.path);
         expect(app.vault.contents.get("Reading/Paper.md")).toBe("Occupied");
+      }),
+  );
+
+  it.effect.each([
+    { when: "first shows", draws: 1, selected: "ABC23456" },
+    { when: "draws again", draws: 2, selected: "ABC23456" },
+    { when: "has no selected item and draws again", draws: 2 },
+  ])(
+    "shows the note that a create writes when the create dialog $when a template that reverses a list in place",
+    ({ draws, selected }) =>
+      Effect.gen(function* () {
+        const id = "Bk3Qn7XvT2Lp" as ProfileId;
+        const { deps } = makeUpdateHarness({
+          content: "",
+          settings: {
+            profiles: [{ id, label: "Reading", document: "reading.md" }],
+          },
+        });
+        const app = makeApp();
+        deps.app = app;
+        deps.db.client.sqlite.exec(`
+          insert into tags (tagID, name) values (1, 'alpha'), (2, 'beta');
+          insert into itemTags (itemID, tagID, type) values (1, 1, 0), (1, 2, 0);
+        `);
+        const engine = new TemplateFacade({
+          javascript: grantJavaScriptTemplates(),
+        });
+        const parsed = engine.parseLiteratureNoteTemplate(REVERSING_PROFILE);
+        const document: ResolvedLiteratureNoteTemplate = {
+          ...makeDocumentTemplate(),
+          manifest: parsed.manifest,
+          renderForCreate: (data) =>
+            engine.renderLiteratureNoteTemplateForCreate(parsed, data),
+          renderFilename: (data) =>
+            engine.renderLiteratureNoteTemplateFilename(parsed, data),
+        };
+        deps.template = {
+          ...makeTemplate(),
+          frontmatterFields: compileFrontmatterFields(
+            [
+              {
+                key: "topic",
+                expr: "zt.tags[0].name",
+                merge: "replace",
+                language: "liquid",
+              },
+            ],
+            {
+              liquid: createLiquidEngine(),
+              javascript: grantJavaScriptTemplates(),
+            },
+          ).compiled,
+          getLiteratureNoteTemplate: () => document,
+        };
+        const settings = yield* deps.settings.current;
+        const profile = profileReader(settings);
+        const feature = createNoteFeature(deps);
+        const preview = yield* Effect.gen(function* () {
+          const data = yield* previewData(selected);
+          const previews = yield* Effect.replicateEffect(
+            previewNote(data!, profile.resolveProfile(id)!, REVERSING_PROFILE),
+            draws,
+          );
+          return previews.at(-1)!;
+        }).pipe(
+          Effect.provide([
+            unimplementedProfileDialogServices,
+            noteFeatureServices({ ...deps, profile }),
+            Layer.mock(Template)({
+              prepareLiteratureNoteTemplateSource: () =>
+                Effect.succeed(document),
+            }),
+            Layer.mock(LibraryScope)({
+              resolveLibraries: (libraries) =>
+                Effect.sync(() =>
+                  resolveLibraryScope(libraries, MY_LIBRARY_SCOPE),
+                ),
+            }),
+            Layer.succeed(NoteFeature, feature.service),
+          ]),
+        );
+        const created = yield* preview.create;
+        const { path } = createdFile(created);
+
+        expect(path).toMatch(/beta alpha\.md$/);
+        expect(preview.path).toBe(path);
+        expect(preview.body).toContain("beta alpha");
+        expect(
+          `---\n${stringifyYaml(preview.properties)}---\n${preview.body}`,
+        ).toBe(app.host.text(path));
       }),
   );
 
