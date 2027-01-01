@@ -298,22 +298,4 @@ describe("Note Preview fidelity against the real create and update paths", () =>
     expect(result.sourcePath).toBe("notes/paper.md");
     expect(result.creationBody).toContain("Personal introduction.");
   });
-
-  it.each(["create", "update"] as const)(
-    "marks each annotation of the %s preview when the template reverses lists in place",
-    async (mode) => {
-      await using fixture = await twoAnnotations();
-      const preview = await renderPreviewProfile(fixture.deps, {
-        source: reversingSource(),
-        snapshot: fixture.snapshot,
-        mode,
-      });
-
-      expect(
-        preview.annotationRanges.map(({ from, to }) =>
-          preview.creationBody!.slice(from, to),
-        ),
-      ).toEqual([SECOND_QUOTE, FIRST_QUOTE]);
-    },
-  );
 });

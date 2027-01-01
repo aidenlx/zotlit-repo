@@ -70,13 +70,7 @@ export interface TemplateRenderResult extends RenderIdentity {
   readonly annotationCitation: string | null;
   readonly citation: string | null;
   readonly partial: string | null;
-  readonly annotationRanges: readonly RenderedRange[];
   readonly diagnostics: readonly RenderDiagnostic[];
-}
-
-export interface RenderedRange {
-  readonly from: number;
-  readonly to: number;
 }
 
 export function emptyRender(identity: RenderIdentity): TemplateRenderResult {
@@ -93,7 +87,6 @@ export function emptyRender(identity: RenderIdentity): TemplateRenderResult {
     annotationCitation: null,
     citation: null,
     partial: null,
-    annotationRanges: [],
     diagnostics: [],
   };
 }
@@ -137,7 +130,6 @@ export function retainOutputs<R extends TemplateRenderResult>(
           frontmatterBlock: kept.frontmatterBlock,
           creationBody: kept.creationBody,
           managedRegion: kept.managedRegion,
-          annotationRanges: kept.annotationRanges,
         }
       : null,
     result.annotation === null && kept.annotation !== null

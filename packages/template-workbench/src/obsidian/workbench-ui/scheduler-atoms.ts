@@ -339,7 +339,6 @@ export function makeRenderSchedulerAtoms<
           frontmatterBlock: null,
           creationBody: null,
           managedRegion: null,
-          annotationRanges: [],
         } as R)
       : result;
     const keeps = !renderFailed(forRetention);

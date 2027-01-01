@@ -242,13 +242,6 @@ frontmatter:
     expect(result.creationBody).toContain("# Better figures");
     expect(result.managedRegion).toContain("Managed Better figures.");
     expect(result.annotation).toBe("> [!quote]\n> Use readable figures.\n");
-    expect(result.annotationRanges).toHaveLength(1);
-    expect(
-      result.creationBody!.slice(
-        result.annotationRanges[0]!.from,
-        result.annotationRanges[0]!.to,
-      ),
-    ).toBe(result.annotation);
     expect(result.properties).toEqual([
       { key: "title", value: "Better figures", position: 1, missing: false },
       { key: "tags", value: ["review"], position: 2, missing: false },

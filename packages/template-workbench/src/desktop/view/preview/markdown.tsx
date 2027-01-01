@@ -1,4 +1,4 @@
-import type { RenderedProperty, RenderedRange } from "#core/render/index.ts";
+import type { RenderedProperty } from "#core/render/index.ts";
 import type { PreviewCitation } from "#obsidian/view/preview/citations.ts";
 import type { WorkbenchMarkdownProps } from "#obsidian/workbench-ui/index.tsx";
 import type { App } from "obsidian";
@@ -42,7 +42,6 @@ export function PreviewMarkdown({
   markdown: string;
   surface?: WorkbenchMarkdownProps["surface"];
   result: PreviewRenderResult | null;
-  marks?: readonly RenderedRange[];
   properties?: readonly RenderedProperty[];
   frontmatterBlock?: string | null;
   showMarkdown?: boolean;
