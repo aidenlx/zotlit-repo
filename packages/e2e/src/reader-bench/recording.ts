@@ -30,6 +30,7 @@ export interface ScrollRecording {
 
 /** WebKit rounds its clock to 1 ms, so an even frame reads up to 1 ms long. */
 const CLOCK_STEP_MS = 1;
+const LATE_FRAME_VSYNCS = 1.5;
 const LEAST_SCROLL_HEIGHTS = 4;
 const VISIBLE_SHARE = 0.01;
 const WHOLE_SHARE = 0.95;
@@ -126,6 +127,8 @@ export function scrollSamples(
   if (Math.abs(tops[to]! - tops[from]!) < LEAST_SCROLL_HEIGHTS * height)
     return null;
   const gaps = gapsOf(frames.slice(from, to + 1));
+  const still = [...gapsOf(frames.slice(0, from)), ...gapsOf(frames.slice(to))];
+  const vsync = still.length > 0 ? median(still) : undefined;
   const moving = <T>(values: readonly T[]) => values.slice(from, to + 1);
   const sum = (values: readonly number[]) =>
     values.reduce((total, value) => total + value, 0);
@@ -135,6 +138,12 @@ export function scrollSamples(
     (100 * moving(empty).filter(matches).length) / count;
   return {
     scrollGap: median(gaps),
+    ...(vsync !== undefined && {
+      scrollOverVsync:
+        (100 * gaps.filter((gap) => gap > LATE_FRAME_VSYNCS * vsync).length) /
+        gaps.length,
+      vsync,
+    }),
     scrollGapP95: percentile(gaps, 0.95),
     scrollGapMax: Math.max(...gaps),
     emptyArea: (100 * sum(moving(empty))) / sum(visible),

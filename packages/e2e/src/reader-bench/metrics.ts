@@ -1,13 +1,18 @@
-export interface Metric {
+interface Measure {
   readonly label: string;
   readonly unit: string;
   readonly better: "lower" | "higher";
   readonly floor: number;
   readonly target?: string;
-  readonly shownOnly?: true;
   /** It must not happen at all, so one case counts and a median would hide it. */
   readonly event?: true;
 }
+
+export type Metric = Measure &
+  (
+    | { readonly shownOnly?: never; readonly hasTrialBand?: never }
+    | { readonly shownOnly: true; readonly hasTrialBand?: true }
+  );
 
 type Direction = readonly [suffix: string, label: string];
 
@@ -101,6 +106,18 @@ export const METRICS: Record<string, Metric> = {
     ],
     {
       scrollGap: { label: "median frame gap", ...ms, floor: 2 },
+      scrollOverVsync: {
+        label: "frames over one vsync",
+        ...percent,
+        shownOnly: true,
+        hasTrialBand: true,
+      },
+      vsync: {
+        label: "one vsync, the median frame gap while the page is still",
+        ...ms,
+        floor: 1,
+        shownOnly: true,
+      },
       scrollGapP95: { label: "95 % of frame gaps", ...ms, floor: 5 },
       scrollGapMax: {
         label: "longest frame gap",

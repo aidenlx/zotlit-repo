@@ -84,6 +84,8 @@ describe("scrollSamples", () => {
   it("measures from the first touch to the last movement", () => {
     expect(scrollSamples(scroll)).toEqual({
       scrollGap: 16,
+      scrollOverVsync: 0,
+      vsync: 16,
       scrollGapP95: 16,
       scrollGapMax: 16,
       emptyArea: expect.closeTo(37.5, 9) as number,
@@ -92,6 +94,40 @@ describe("scrollSamples", () => {
       blankFrames: 25,
     });
   });
+
+  it.each([
+    ["at 60 Hz", 17, 40],
+    ["at 90 Hz", 11, 80],
+  ])(
+    "counts the frames over one vsync of the display %s",
+    (_, vsync, scrollOverVsync) => {
+      const gaps = [
+        [vsync, 200, vsync, vsync],
+        [17, 20, 33, 100, 11],
+        [vsync, 90, vsync, vsync],
+      ].flat();
+      const frames = gaps.reduce(
+        (all, gap) => [...all, all.at(-1)! + gap],
+        [0],
+      );
+      const none = frames.map(() => 0);
+      const recording: ScrollRecording = {
+        frames,
+        firstTouch: frames[4]!,
+        tops: frames.map(
+          (_at, index) => 1000 * Math.min(5, Math.max(0, index - 4)),
+        ),
+        seen: frames.map(() => 1),
+        empty: none,
+        soft: none,
+        height: 500,
+      };
+      expect(scrollSamples(recording)).toMatchObject({
+        vsync,
+        scrollOverVsync,
+      });
+    },
+  );
 
   it("gives nothing for strokes that moved the page less than four screens", () => {
     expect(scrollSamples({ ...scroll, height: 1000 })).toBeNull();

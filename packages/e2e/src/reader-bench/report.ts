@@ -4,6 +4,7 @@ import { METRICS } from "./metrics.ts";
 import type { Limit } from "./noise.ts";
 import {
   BLIND_SHARE,
+  boundsWith,
   ENOUGH_RUNS,
   isBlind,
   limitOf,
@@ -39,10 +40,15 @@ const cellTable = (rows: readonly Row[]): string[] => [
   "| Metric | Trunk | New | Budget | Band | Target | Result |",
   "|---|---|---|---|---|---|---|",
   ...rows.map(({ metric, base, new: fresh, bounds, note }) => {
-    const { label, unit, target } = METRICS[metric]!;
+    const { label, unit, target, hasTrialBand } = METRICS[metric]!;
+    const band = (hasTrialBand ? boundsWith(metric, undefined, base) : bounds)
+      ?.band;
+    const result = hasTrialBand
+      ? "not judged, band of this run alone"
+      : NOTES[note];
     const value = (each: number | undefined) =>
       each === undefined ? "-" : showEach(metric, each);
-    return `| ${label} | ${showSamples(metric, base, unit)} | ${showSamples(metric, fresh, unit)} | ${value(bounds?.budget?.value)} | ${value(bounds?.band)} | ${target ?? ""} | ${bounds || note === "shown only" ? NOTES[note] : ""} |`;
+    return `| ${label} | ${showSamples(metric, base, unit)} | ${showSamples(metric, fresh, unit)} | ${value(bounds?.budget?.value)} | ${value(band)} | ${target ?? ""} | ${bounds || note === "shown only" ? result : ""} |`;
   }),
 ];
 
