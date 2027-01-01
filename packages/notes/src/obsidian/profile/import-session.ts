@@ -161,7 +161,7 @@ export class ProfileImportSession {
         plan.previewSource({ replacePartials: [...this.#replacePartials] }),
       );
       if (isStale()) return;
-      this.#problem = "";
+      this.#problem = preview.refused?.message ?? "";
       this.#set({ kind: "ready", plan, preview });
     } catch (cause) {
       Effect.runSyncWith(logServices)(
