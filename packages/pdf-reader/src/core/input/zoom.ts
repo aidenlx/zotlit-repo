@@ -6,7 +6,6 @@ const PIXELS_PER_TICK = 30;
 const LOCKOUT_MS = 1000;
 const ZOOM_DELAY_MS = 400;
 const DOM_DELTA_PIXEL = 0;
-/** In a pinch, the thumb moves less than the index finger. */
 const CHROME_SLOP = 4;
 /** iOS starts a scroll here, and no later `preventDefault()` stops it. */
 const PAGE_SLOP = 10;
