@@ -334,6 +334,10 @@ const HOT_RELOAD: readonly PinnedFile[] = [
     sha256: "23e5b301a8ae0c06d620300be95451ca283570be9ee7a03d32ca76a27c3bc3f0",
   },
 ];
+export const FIXTURE_DOWNLOADS: readonly PinnedFile[] = [
+  ...HOT_RELOAD,
+  ...INSTALLED_STYLES,
+];
 
 function attachmentDatabasePath(
   attachment: FixtureAttachment,

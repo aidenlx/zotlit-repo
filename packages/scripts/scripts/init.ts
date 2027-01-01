@@ -40,6 +40,13 @@ if (citationGold.exitCode !== 0)
     "warning: the citation gold set will download its styles, locales and citeproc-js when it runs.",
   );
 
+const fixtureDownloads =
+  await $`node packages/scripts/scripts/fixture-downloads.ts`.nothrow();
+if (fixtureDownloads.exitCode !== 0)
+  console.warn(
+    "warning: the Fixture will download its style and Hot Reload when it is built.",
+  );
+
 if (process.env.GITHUB_ACTIONS !== "true") {
   const electron =
     await $`node packages/electron-renderer/node_modules/electron/install.js`.nothrow();
