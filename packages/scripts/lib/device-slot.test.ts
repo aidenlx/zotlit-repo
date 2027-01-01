@@ -37,6 +37,8 @@ import {
   readDesktopSlotStatus,
   SLOT_HOST,
 } from "./desktop-slot.ts";
+import type { HoldLine } from "./device-history.ts";
+import { HISTORY_FILE, readHistory, reportHistory } from "./device-history.ts";
 import type { Device, DeviceHost, Offer } from "./device-slot.ts";
 import {
   acquireDeviceSlot,
@@ -996,6 +998,7 @@ describe("a run for any device of a platform", () => {
     using _ipad = await hold(dir, IPAD, "iPad 10");
     const mac = bothIos();
     const own = options();
+    const asked = SLOT_HOST.now();
     const waiter = acquireDeviceSlot("ios", own, { host: mac, dir });
     await expect
       .poll(() => queues(dir), PATIENT)
@@ -1017,6 +1020,26 @@ describe("a run for any device of a platform", () => {
     expect(mac.calls.filter((call) => call.startsWith("handover"))).toEqual([
       `handover begin ${holders[0]!.token}`,
     ]);
+    slot.release();
+    expect(await readHistory(dir)).toEqual([
+      expect.objectContaining({
+        event: "hold",
+        token: holders[0]!.token,
+        device: "iPhone SE",
+        wish: { kind: "class", platform: "ios" },
+        command: "any device",
+        admittedAt: holders[0]!.admittedAt,
+        outcome: { kind: "released" },
+      }),
+    ]);
+    const inOrder = [
+      Temporal.Instant.fromEpochMilliseconds(asked).toString(),
+      (await readHistory(dir))[0]!.queuedAt,
+      holders[0]!.enqueuedAt,
+    ];
+    expect(inOrder.toSorted((a, b) => Temporal.Instant.compare(a, b))).toEqual(
+      inOrder,
+    );
   });
 
   it("gives two runs a device each when both devices free at once, and leaves no ticket", async () => {
@@ -1046,6 +1069,13 @@ describe("a run for any device of a platform", () => {
       { holders: 0, waiters: 0 },
       { holders: 0, waiters: 0 },
     ]);
+    expect(
+      (await readHistory(dir)).map((line) => "device" in line && line.device),
+    ).toEqual(
+      taken.map((slot) =>
+        slot.dir === join(dir, IPAD) ? "iPad 10" : "iPhone SE",
+      ),
+    );
   });
 
   it("gives a second device back when it claims both at once", async () => {
@@ -1074,6 +1104,7 @@ describe("a run for any device of a platform", () => {
     ]);
     expect(calls).toEqual({ tries: 1, leaves: 1 });
     expect(env).toEqual({});
+    expect(await readHistory(dir)).toEqual([]);
   });
 
   it("uses the device of the hold that it runs inside", async () => {
@@ -1094,7 +1125,11 @@ describe("a run for any device of a platform", () => {
     const dir = await tempDir();
     using _ipad = await hold(dir, IPAD, "iPad 10");
     const mac = fakeMac({ mux: muxEntry(IPAD, "USB"), offer });
-    const waiter = acquireDeviceSlot("ios", options(), { host: mac, dir });
+    const waiter = acquireDeviceSlot(
+      "ios",
+      { ...options(), command: `check --phone ${IPHONE}` },
+      { host: mac, dir },
+    );
     await expect
       .poll(() => mac.calls, PATIENT)
       .toContain(`reenumerate ${IPHONE_PORT}`);
@@ -1102,6 +1137,15 @@ describe("a run for any device of a platform", () => {
     using slot = await waiter;
     expect(slot.dir).toBe(join(dir, IPAD));
     expect((await queues(dir))[0]).toEqual({ holders: 0, waiters: 0 });
+    slot.release();
+    const lines = await readHistory(dir);
+    expect(lines).toMatchObject([
+      { device: "iPhone SE", outcome: { kind: "unreachable" } },
+      { device: "iPad 10", outcome: { kind: "released" } },
+    ]);
+    expect(lines[1]!.queuedAt).toBe(lines[0]!.queuedAt);
+    const text = await readFile(join(dir, HISTORY_FILE), "utf8");
+    for (const serial of [IPHONE, IPAD]) expect(text).not.toContain(serial);
   });
 
   it("takes the emulator for a manual hold while the Pixel is busy, and the Pixel first", async () => {
@@ -1167,6 +1211,17 @@ describe("a run for any device of a platform", () => {
     await expect(waiter).rejects.toThrow(
       /Device Slot of iPad 10: not admitted[^]*Device Slot of iPhone SE: not admitted/,
     );
+    const [line, ...others] = await readHistory(dir);
+    expect(others).toEqual([]);
+    expect(line).toMatchObject({
+      event: "left",
+      waitedFor: ["iPad 10", "iPhone SE"],
+      wish: { kind: "class", platform: "ios" },
+      outcome: { kind: "deadline" },
+    });
+    expect(
+      reportHistory([line!], { now: SLOT_HOST.now(), sinceMs: 60_000 }),
+    ).toMatchObject({ classes: [{ runs: 1, leftWithNoDevice: 1, got: {} }] });
   });
 
   it("does not take a device that its owner did not offer", async () => {
@@ -1523,6 +1578,84 @@ esac
     );
     expect(await held.code()).toBe(7);
     expect(held.output()).toContain("serial emulator-5999\n1\n");
+    const [line] = await readHistory(dir);
+    expect(line).toMatchObject({
+      event: "hold",
+      device: "Android emulator",
+      wish: { kind: "exact", platform: "android" },
+      outcome: { kind: "exit", code: 7 },
+    });
+    const { queuedAt, admittedAt, readyAt, endedAt, releasedAt } =
+      line as HoldLine;
+    const steps = [queuedAt, admittedAt, readyAt!, endedAt!, releasedAt];
+    expect(steps.toSorted((a, b) => Temporal.Instant.compare(a, b))).toEqual(
+      steps,
+    );
+  });
+
+  const owner = async (dir: string) =>
+    JSON.parse(
+      await readFile(
+        join(dir, "emulator-5999/slot-0/owner.json"),
+        "utf8",
+      ).catch(() => "{}"),
+    ) as Partial<SlotOwner>;
+
+  it.each(["SIGTERM", "SIGINT"] as const)(
+    "keeps the line of a hold whose holder %s ends",
+    async (signal) => {
+      const { dir, env } = await macWithEmulator();
+      const held = await start(run("--", "sleep", "30"), env);
+      await expect
+        .poll(async () => (await owner(dir)).readyAt, { timeout: 20_000 })
+        .toBeDefined();
+      held.child.kill(signal);
+      const code = 128 + constants.signals[signal];
+      expect(await held.code()).toBe(code);
+      expect(await readHistory(dir)).toMatchObject([
+        {
+          event: "hold",
+          device: "Android emulator",
+          endedAt: expect.any(String) as string,
+          outcome: { kind: "exit", code },
+        },
+      ]);
+    },
+  );
+
+  it("keeps the line of a hold whose holder was killed when the next run takes the device", async () => {
+    const { dir, env } = await macWithEmulator();
+    const killed = await start(run("--", "sleep", "30"), env);
+    await expect
+      .poll(async () => (await owner(dir)).readyAt, { timeout: 20_000 })
+      .toBeDefined();
+    killed.child.kill("SIGKILL");
+    await killed.code();
+    const next = await start(run("--", "true"), env);
+    expect(await next.code()).toBe(0);
+    expect((await readHistory(dir)).map(({ outcome }) => outcome)).toEqual([
+      { kind: "holder-gone" },
+      { kind: "exit", code: 0 },
+    ]);
+  });
+
+  it("keeps the command's own exit code, and prints the history of a class of devices", async () => {
+    const { dir, env } = await macWithEmulator();
+    const ran = await start(run("--", "true"), env);
+    expect(await ran.code()).toBe(0);
+    const shown = async (...args: string[]) => {
+      const printed = await start([SCRIPT, "history", ...args], env);
+      expect(await printed.code()).toBe(0);
+      return printed.output();
+    };
+    expect(await shown("--device", "android")).toContain(
+      "Android emulator: busy ",
+    );
+    expect(await shown("--device", "ios")).toContain("no run ended");
+    const report = JSON.parse(await shown("--json", "--since", "1h")) as {
+      runs: unknown[];
+    };
+    expect(report.runs).toEqual(await readHistory(dir));
   });
 
   it("puts back the builds that the hold put after its command ends and before the phone is free", async () => {
@@ -2271,6 +2404,9 @@ esac
     const evicted = await start([SCRIPT, "evict", owner.token], env);
     expect(await evicted.code()).toBe(0);
     expect(await held.code()).toBe(143);
+    expect(await readHistory(dir)).toMatchObject([
+      { token: owner.token, outcome: { kind: "evicted" } },
+    ]);
   });
 
   it.each(["SIGTERM", "SIGINT"] as const)(
@@ -2300,6 +2436,13 @@ esac
       waiting.child.kill(signal);
       expect(await waiting.code()).toBe(128 + constants.signals[signal]);
       expect(await tickets()).toEqual([0, 0]);
+      expect(await readHistory(dir)).toMatchObject([
+        {
+          event: "left",
+          waitedFor: ["Android emulator", "Android emulator"],
+          outcome: { kind: "exit", code: 128 + constants.signals[signal] },
+        },
+      ]);
     },
   );
 

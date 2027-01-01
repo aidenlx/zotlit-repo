@@ -26,10 +26,16 @@ function stoppable(events: string[], name: string) {
   };
 }
 
+const slotOf = (events: string[]) => ({
+  release: () => events.push("released"),
+  commandStarts: () => undefined,
+  commandEnded: () => undefined,
+});
+
 describe("a device held in a slot", () => {
   it("releases the slot after the device has stopped", async () => {
     const events: string[] = [];
-    const hold = holdInSlot({ release: () => events.push("released") }, () =>
+    const hold = holdInSlot(slotOf(events), () =>
       Promise.resolve(stoppable(events, "device")),
     );
     await hold.started;
@@ -40,7 +46,7 @@ describe("a device held in a slot", () => {
   it("ends a start that is still running, and releases the slot after it", async () => {
     const events: string[] = [];
     const hold = holdInSlot(
-      { release: () => events.push("released") },
+      slotOf(events),
       (signal) =>
         new Promise<AsyncDisposable>((_done, fail) => {
           signal.addEventListener("abort", () => {
@@ -63,15 +69,11 @@ describe("a device held in a slot", () => {
         done();
       };
     });
-    const hold = holdInSlot(
-      { release: () => events.push("released") },
-      undefined,
-      () => {
-        events.push("settled");
-        return Promise.resolve();
-      },
-    );
-    const ended = hold.end(commandGone);
+    const hold = holdInSlot(slotOf(events), undefined, () => {
+      events.push("settled");
+      return Promise.resolve();
+    });
+    const ended = hold.end({ until: commandGone });
     endCommand();
     await ended;
     expect(events).toEqual(["command gone", "settled", "released"]);
@@ -79,7 +81,7 @@ describe("a device held in a slot", () => {
 
   it("releases the slot when the start fails", async () => {
     const events: string[] = [];
-    const hold = holdInSlot({ release: () => events.push("released") }, () =>
+    const hold = holdInSlot(slotOf(events), () =>
       Promise.reject(new Error("no boot")),
     );
     await expect(hold.started).rejects.toThrow("no boot");

@@ -1,4 +1,5 @@
 import type { PaintHost } from "#desktop-paint";
+import type { QueuedRun } from "#device-history";
 import { Effect } from "effect";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -67,6 +68,7 @@ export interface Admission {
   givesNoticeByDefault: boolean;
   slotName: string;
   queueName: string;
+  onFree?: (owner: SlotOwner, freed: HoldEnd) => void;
 }
 
 export const EXIT_LEASE_ENDED = 76;
@@ -155,7 +157,7 @@ export interface SlotHost {
     deadline: number;
     log: (message: string) => void;
   }) => GateTicket;
-  onExit: (release: () => void) => () => void;
+  onExit: (release: (code: number) => void) => () => void;
   onSignal: (handler: (signal: NodeJS.Signals) => void) => () => void;
   exit: (code: number) => never;
 }
@@ -176,6 +178,20 @@ export interface QueueTicket {
   deadline: string;
   exclusive?: boolean;
   atMemoryGate?: true;
+  run?: QueuedRun;
+}
+
+export type HoldOutcome =
+  | { kind: "exit"; code: number }
+  | { kind: "lease-ended" }
+  | { kind: "evicted" }
+  | { kind: "released" }
+  | { kind: "unreachable" }
+  | { kind: "holder-gone" };
+
+export interface HoldEnd {
+  at: string;
+  outcome: HoldOutcome;
 }
 
 export interface SlotOwner extends Omit<QueueTicket, "seq" | "atMemoryGate"> {
@@ -190,6 +206,8 @@ export interface SlotOwner extends Omit<QueueTicket, "seq" | "atMemoryGate"> {
   manual?: boolean;
   /** The latest end of a manual hold, whether or not a run waits. */
   capEndsAt?: string;
+  readyAt?: string;
+  ended?: HoldEnd;
 }
 
 interface HoldNotice {
@@ -227,6 +245,7 @@ export interface SlotRace {
 
 export type DesktopSlotOptions = HoldKind & {
   race?: SlotRace;
+  run?: QueuedRun;
   admission?: Admission;
   dir?: string;
   cwd?: string;
@@ -252,6 +271,8 @@ export interface DesktopSlot extends Disposable {
   readonly reused: boolean;
   release(): void;
   progress(what: string): void;
+  commandStarts(): void;
+  commandEnded(outcome: HoldOutcome): void;
 }
 
 export async function acquireDesktopSlot(
@@ -281,6 +302,7 @@ export async function acquireDesktopSlot(
     log,
     slotName,
     onEnd: options.onLeaseEnd ?? leaseEnded(log, slotName, host),
+    onFree: admission.onFree,
   };
 
   const inherited = host.env[admission.tokenEnv];
@@ -320,6 +342,7 @@ export async function acquireDesktopSlot(
     enqueuedAt: isoOf(start),
     deadline: isoOf(deadline),
     ...(admission.display ? { exclusive: true } : {}),
+    ...(options.run ? { run: options.run } : {}),
   });
   const { seq: _seq, ...record } = ticket;
   const dropTicket = () => rmSync(ticketPath(dir, ticket), { force: true });
@@ -443,12 +466,16 @@ export async function acquireDesktopSlot(
             killAfterMs,
             log,
           });
-          await takeOver(dir, host, holder);
+          await takeOver(dir, host, { seen: holder, onFree: admission.onFree });
         }
         for (const { holder, signal } of plan.evict) {
           if (signal === "SIGTERM") {
             log(
               `${slotName}: the Lease of pid ${holder.pid} (${holder.command}) ended at ${holder.leaseEndsAt}, and the holder is still running ${formatDuration(graceMs)} later; evicting pid ${holder.pid}.`,
+            );
+            recordEnd(
+              { dir, host, log, slotName },
+              { token: holder.token, outcome: { kind: "evicted" } },
             );
           }
           await signalHolder(holder, signal, { host, ownPgid: self.pgid });
@@ -661,6 +688,10 @@ export async function evictDesktopSlot(options: {
     ["SIGKILL", 5 * SECOND],
   ] as const) {
     if (!(await holds())) break;
+    recordEnd(
+      { dir, host, log, slotName },
+      { token: owner.token, outcome: { kind: "evicted" } },
+    );
     await signalHolder(await currentHolder(), signal, {
       host,
       ownPgid: self.pgid,
@@ -675,7 +706,7 @@ export async function evictDesktopSlot(options: {
     log,
   });
   await options.beforeFree?.(owner);
-  await takeOver(dir, host, owner);
+  await takeOver(dir, host, { seen: owner, onFree: admission.onFree });
   return owner;
 }
 
@@ -1130,7 +1161,7 @@ function updateOwnerSync(
   } catch {
     return undefined;
   }
-  using _lock = lockOwner(dir);
+  using _lock = lockSync(join(dir, OWNER_LOCK));
   const slots = slotIndices(names).filter(
     (index) => readOwnerSync(dir, index)?.token === token,
   );
@@ -1156,8 +1187,7 @@ function updateOwnerSync(
   return written ? next : undefined;
 }
 
-function lockOwner(dir: string): Disposable {
-  const path = join(dir, OWNER_LOCK);
+export function lockSync(path: string): Disposable {
   for (;;) {
     try {
       mkdirSync(path);
@@ -1399,17 +1429,21 @@ async function endOrphanGroup(
 async function takeOver(
   dir: string,
   host: SlotHost,
-  seen: SlotOwner,
+  { seen, onFree }: { seen: SlotOwner; onFree: Admission["onFree"] },
 ): Promise<void> {
   for (const index of seen.slots) {
-    await takeOverSlot(dir, host, { index, token: seen.token });
+    await takeOverSlot(dir, host, { index, token: seen.token, onFree });
   }
 }
 
 async function takeOverSlot(
   dir: string,
   host: SlotHost,
-  { index, token }: { index: number; token?: string },
+  {
+    index,
+    token,
+    onFree,
+  }: { index: number; token?: string; onFree?: Admission["onFree"] },
 ): Promise<void> {
   const path = slotPath(dir, index);
   const lock = `${path}.takeover`;
@@ -1429,13 +1463,23 @@ async function takeOverSlot(
     const unchanged = token
       ? current?.token === token
       : !current && (await age(path, host)) > ORPHAN_MS;
-    if (unchanged) await rm(path, { recursive: true, force: true });
+    if (!unchanged) return;
+    if (current)
+      onFree?.(current, {
+        at: isoOf(host.now()),
+        outcome: { kind: "holder-gone" },
+      });
+    await rm(path, { recursive: true, force: true });
   } finally {
     await rm(lock, { recursive: true, force: true });
   }
 }
 
-function releaseIfHeld(dir: string, token: string): void {
+function releaseIfHeld(
+  dir: string,
+  token: string,
+  beforeFree?: (owner: SlotOwner) => void,
+): void {
   let names: string[];
   try {
     names = readdirSync(dir);
@@ -1443,7 +1487,9 @@ function releaseIfHeld(dir: string, token: string): void {
     return;
   }
   for (const index of slotIndices(names)) {
-    if (readOwnerSync(dir, index)?.token === token) {
+    const owner = readOwnerSync(dir, index);
+    if (owner?.token === token) {
+      beforeFree?.(owner);
       rmSync(slotPath(dir, index), { recursive: true, force: true });
     }
   }
@@ -1456,6 +1502,7 @@ interface LeaseWatch {
   log: (message: string) => void;
   slotName: string;
   onEnd: (owner: SlotOwner) => void;
+  onFree: Admission["onFree"];
 }
 
 function watchLease(
@@ -1524,6 +1571,8 @@ function reusedSlot(watch: LeaseWatch, owner: SlotOwner): DesktopSlot {
     progress: (what) => {
       renew(watch, owner.token, what);
     },
+    commandStarts: () => undefined,
+    commandEnded: () => undefined,
     [Symbol.dispose]: stop,
   };
 }
@@ -1549,7 +1598,8 @@ function heldSlot(
   let released = false;
   const stopLease = watchLease(watch, owner, { reused: false });
   const awake = display ? holdDisplayAwake(paintHost) : undefined;
-  function release() {
+  const release = () => free({ kind: "released" });
+  function free(outcome: HoldOutcome) {
     if (released) return;
     released = true;
     stopLease();
@@ -1558,10 +1608,16 @@ function heldSlot(
     offSignal?.();
     if (host.env[tokenEnv] === owner.token) delete host.env[tokenEnv];
     if (gateAdmitted) delete host.env[MEMORY_GATE_ADMITTED_ENV];
-    releaseIfHeld(dir, owner.token);
+    releaseIfHeld(dir, owner.token, (held) =>
+      watch.onFree?.(held, { at: isoOf(host.now()), outcome }),
+    );
   }
-  const offExit = host.onExit(release);
-  const offSignal = signals ? host.onSignal(release) : undefined;
+  const offExit = host.onExit((code) => free({ kind: "exit", code }));
+  const offSignal = signals
+    ? host.onSignal((signal) =>
+        free({ kind: "exit", code: runExitCode({ code: null, signal }) }),
+      )
+    : undefined;
   host.env[tokenEnv] = owner.token;
   if (gateAdmitted) host.env[MEMORY_GATE_ADMITTED_ENV] = "1";
   return {
@@ -1572,6 +1628,15 @@ function heldSlot(
     progress: (what) => {
       if (!released) renew(watch, owner.token, what);
     },
+    commandStarts: () => {
+      recordStep(watch, owner.token, (held) => ({
+        ...held,
+        readyAt: isoOf(host.now()),
+      }));
+    },
+    commandEnded: (outcome) => {
+      recordEnd(watch, { token: owner.token, outcome });
+    },
     [Symbol.dispose]: release,
   };
 }
@@ -1579,5 +1644,32 @@ function heldSlot(
 function renew(watch: LeaseWatch, token: string, what: string): void {
   updateOwnerSync(watch.dir, token, (owner) =>
     renewLease(owner, what, watch.host.now()),
+  );
+}
+
+type StepLog = Pick<LeaseWatch, "dir" | "host" | "log" | "slotName">;
+
+function recordStep(
+  { dir, log, slotName }: StepLog,
+  token: string,
+  update: (owner: SlotOwner) => SlotOwner | undefined,
+): void {
+  try {
+    updateOwnerSync(dir, token, update);
+  } catch (error) {
+    log(
+      `${slotName}: the slot has no record of a step of this hold: ${(error as Error).message}.`,
+    );
+  }
+}
+
+function recordEnd(
+  to: StepLog,
+  { token, outcome }: { token: string; outcome: HoldOutcome },
+): void {
+  recordStep(to, token, (owner) =>
+    owner.ended
+      ? undefined
+      : { ...owner, ended: { at: isoOf(to.host.now()), outcome } },
   );
 }
