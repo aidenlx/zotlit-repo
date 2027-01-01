@@ -20,26 +20,28 @@ it("opens the comment of the highlight, the underline or the note that Tab reach
     timeoutMs: 60_000,
   })) as OpenWithKeyReport;
 
-  const shown = { cardHasFocus: true, scrolled: 0, closed: true };
+  const shown = {
+    isCardOfFocused: true,
+    cardHasFocus: true,
+    scrolled: 0,
+    closed: true,
+  };
   expect(report.cards).toEqual([
     {
       key: "Enter",
       focused: "highlightAnnotation",
-      comment: "On a highlight",
       ...shown,
       focusedAfter: "highlightAnnotation",
     },
     {
       key: "Space",
       focused: "underlineAnnotation",
-      comment: "On an underline",
       ...shown,
       focusedAfter: "underlineAnnotation",
     },
     {
       key: "Enter",
       focused: "textAnnotation",
-      comment: "A note",
       ...shown,
       focusedAfter: "textAnnotation",
     },

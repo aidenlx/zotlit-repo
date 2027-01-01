@@ -14,7 +14,7 @@ export interface OpenWithKeyReport {
   readonly cards: readonly {
     readonly key: string;
     readonly focused: string;
-    readonly comment: string | null;
+    readonly isCardOfFocused: boolean;
     readonly cardHasFocus: boolean;
     readonly scrolled: number;
     readonly closed: boolean;
@@ -55,7 +55,10 @@ const ANNOTATIONS = [
 const focused = () => {
   const { activeElement } = document;
   const section = activeElement?.closest(".annotationLayer > section");
-  return section?.classList[0] ?? activeElement?.tagName ?? "";
+  const kind = Array.from(section?.classList ?? []).find((name) =>
+    name.endsWith("Annotation"),
+  );
+  return kind ?? activeElement?.tagName ?? "";
 };
 
 export async function run(
@@ -110,13 +113,12 @@ export async function run(
   ] as const) {
     await tabTo(kind);
     const before = focused();
+    const { annotationId } = (document.activeElement as HTMLElement).dataset;
     const { scrollTop } = reader.container;
     await openCard(key);
     const shown = card();
     const opened = {
-      comment:
-        shown?.querySelector("[data-zpr-part='annotation-contents']")
-          ?.textContent ?? null,
+      isCardOfFocused: shown?.dataset.annotationId === annotationId,
       cardHasFocus: shown?.contains(document.activeElement) ?? false,
       scrolled: reader.container.scrollTop - scrollTop,
     };

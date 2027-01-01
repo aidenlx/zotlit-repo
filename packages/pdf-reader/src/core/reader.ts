@@ -163,7 +163,11 @@ class Reader<H> {
   readonly #navigation: Navigation;
   readonly #annotations = new PageAnnotations();
   readonly #selection: ReaderSelection | null;
-  #popup: { readonly id: string; readonly view: Disposable } | null = null;
+  #popup: {
+    readonly id: string;
+    readonly view: ReturnType<typeof showPopup>;
+    readonly opener: HTMLElement | null;
+  } | null = null;
   #press: AbortController | null = null;
   #resize: ResizeObserver | null = null;
   #pane = "";
@@ -430,6 +434,9 @@ class Reader<H> {
       (event) => this.#pointerDown(event),
       { signal },
     );
+    scroller.addEventListener("keydown", (event) => this.#keyDown(event), {
+      signal,
+    });
     scroller.addEventListener(
       "copy",
       (event) => this.#replaceTextLayerCopy(event),
@@ -547,9 +554,57 @@ class Reader<H> {
       const annotation = yield* Effect.promise(() =>
         this.#annotationAt(view, clientX, clientY),
       );
-      if (!annotation) this.#tapPaper(touch);
+      if (annotation)
+        yield* this.#openCard(held, { view, annotation, opener: null });
+      else this.#tapPaper(touch);
+    });
+    this.#forkCard(held, flow);
+  }
+
+  #keyDown(event: KeyboardEvent): void {
+    const { key, altKey, ctrlKey, metaKey, shiftKey } = event;
+    if (key !== "Enter" && key !== " ") return;
+    if (altKey || ctrlKey || metaKey || shiftKey) return;
+    const target = event.target as HTMLElement;
+    if (!target.matches(".annotationLayer > section")) return;
+    const held = this.#lifetime.current;
+    const view = this.#pageAt(target);
+    if (!held || !view) return;
+    event.preventDefault();
+    this.#shell.send({ type: "close-card" });
+    const flow = Effect.gen({ self: this }, function* () {
+      const annotations = yield* Effect.promise(() =>
+        this.#annotations.of(view),
+      );
+      const annotation = annotations.find(
+        ({ id }) => id === target.dataset.annotationId,
+      );
+      if (annotation)
+        yield* this.#openCard(held, { view, annotation, opener: target });
+    });
+    this.#forkCard(held, flow);
+  }
+
+  #forkCard(held: Held, flow: Effect.Effect<void>): void {
+    forkIn(
+      held.scope,
+      reportFailure(flow, (error) =>
+        this.#host.report(error, { phase: "popup" }),
+      ),
+    );
+  }
+
+  #openCard(
+    held: Held,
+    card: {
+      readonly view: PageView;
+      readonly annotation: PdfAnnotation;
+      readonly opener: HTMLElement | null;
+    },
+  ): Effect.Effect<void> {
+    const { view, annotation, opener } = card;
+    return Effect.gen({ self: this }, function* () {
       if (
-        !annotation ||
         annotation.subtype === "Widget" ||
         annotation.subtype === "Link" ||
         this.#popup?.id === annotation.id
@@ -579,6 +634,9 @@ class Reader<H> {
         host: this.#host,
         content: {
           id: annotation.id,
+          label: this.#host.t("pdf_reader_annotation_type", {
+            type: annotation.subtype,
+          }),
           contents,
           title: annotation.titleObj?.str ?? "",
           date: annotationDate(annotation, this.#host),
@@ -591,21 +649,25 @@ class Reader<H> {
           annotation.rect[3] ?? 0,
         ]),
       });
-      this.#popup = { id: annotation.id, view: popup };
+      this.#popup = { id: annotation.id, view: popup, opener };
+      if (opener?.matches(":focus")) {
+        popup.element.tabIndex = -1;
+        popup.element.focus({ preventScroll: true });
+      }
       scrollNearest(this.#chrome.scroller, popup.element, "smooth");
     });
-    forkIn(
-      held.scope,
-      reportFailure(flow, (error) =>
-        this.#host.report(error, { phase: "popup" }),
-      ),
-    );
   }
 
   #closePopup(): void {
     const popup = this.#popup;
     this.#popup = null;
-    popup?.view[Symbol.dispose]();
+    if (!popup) return;
+    const { view, opener } = popup;
+    const { activeElement, body } = view.element.ownerDocument;
+    // pdf.js takes the card out of the page when it draws the page again, such as after a zoom, and the focus falls to the body.
+    if (activeElement === body || view.element.contains(activeElement))
+      opener?.focus({ preventScroll: true });
+    view[Symbol.dispose]();
   }
 
   #tapPaper(touch: boolean): void {
