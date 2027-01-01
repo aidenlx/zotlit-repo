@@ -20,12 +20,12 @@ import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import type {
   App,
+  HistoryEntry,
   PaneType,
   PluginManifest,
   RequestUrlParam,
   RequestUrlResponse,
   View,
-  ViewState,
   WorkspaceLeaf,
 } from "obsidian";
 import { afterEach, vi } from "vitest";
@@ -407,10 +407,7 @@ interface Stand {
 
 type Origin = "library-view" | "note" | "another-pdf";
 
-interface Shown {
-  readonly state: ViewState;
-  readonly eState: unknown;
-}
+type Shown = Pick<HistoryEntry, "state" | "eState">;
 
 const SOURCE_VIEW = "zotlit-pdf-source";
 
@@ -595,13 +592,19 @@ function standOf(stand: Stand) {
       view: viewOfTab(),
       asking: new AbortController(),
     };
+    const entryOfTab = (): HistoryEntry => ({
+      title: now.state.type,
+      icon: "file",
+      state: now.state,
+      eState: now.eState,
+    });
     const history = {
-      backHistory: [] as Shown[],
-      forwardHistory: [] as Shown[],
+      backHistory: [] as HistoryEntry[],
+      forwardHistory: [] as HistoryEntry[],
       back: async () => {
         const entry = history.backHistory.pop();
         if (entry === undefined) return;
-        history.forwardHistory.push({ state: now.state, eState: now.eState });
+        history.forwardHistory.push(entryOfTab());
         show(entry);
       },
     };
@@ -617,7 +620,7 @@ function standOf(stand: Stand) {
     };
     const navigate = (next: Shown) => {
       if (VIEWS_IN_TAB_HISTORY.has(now.state.type)) {
-        history.backHistory.push({ state: now.state, eState: now.eState });
+        history.backHistory.push(entryOfTab());
         history.forwardHistory = [];
       }
       return show(next);
@@ -626,14 +629,14 @@ function standOf(stand: Stand) {
       get view() {
         return now.view;
       },
-      history,
+      history: stubService<WorkspaceLeaf["history"]>("history", history),
       isDeferred: false,
       getViewState: () => now.state,
       getEphemeralState: () => now.eState,
-      setEphemeralState: (eState: unknown) => {
+      setEphemeralState: (eState: Shown["eState"]) => {
         now.eState = eState;
       },
-      setViewState: async ({ popstate, ...state }, eState: unknown) => {
+      setViewState: async ({ popstate, ...state }, eState: Shown["eState"]) => {
         const next = { state, eState };
         const shown =
           popstate || state.type === NEW_TAB.state.type

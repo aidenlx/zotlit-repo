@@ -5,7 +5,7 @@ import type {
   ReaderHost,
 } from "#/core/index.ts";
 import type { ReaderLayer } from "#/obsidian/layer.ts";
-import type { ElectronWindow, PluginApp } from "#/obsidian/private.ts";
+import type { ElectronWindow } from "#/obsidian/private.ts";
 import type { App, ItemView } from "obsidian";
 import { Menu, setIcon, TExternalFile } from "obsidian";
 
@@ -95,7 +95,7 @@ function showPopover(
 
 /** The Android WebView has no dictionary of Chinese words, and this plugin can have one. */
 function hanCutter(app: App): WordCutter | undefined {
-  const patch = (app as PluginApp).plugins.plugins["cm-chs-patch"] as
+  const patch = app.plugins.plugins["cm-chs-patch"] as
     | { cut?: WordCutter }
     | undefined;
   return patch?.cut && ((text) => patch.cut!(text));
