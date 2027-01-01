@@ -83,9 +83,11 @@ export async function waitForBetterBibtex(
   );
 }
 
+/** Zotero 9 has no local API that writes, so it has no id: the answer is empty. */
 export async function readServerID(baseUrl: string): Promise<string> {
   const reply = await zoteroFetch(baseUrl, "");
   const id = reply.headers.get("Zotero-Server-ID");
+  if (!id && reply.headers.get("X-Zotero-Version")?.startsWith("9.")) return "";
   if (!id) throw new Error("Zotero answered no Zotero-Server-ID");
   return id;
 }
