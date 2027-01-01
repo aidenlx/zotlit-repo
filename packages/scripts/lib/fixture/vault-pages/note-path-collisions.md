@@ -87,12 +87,18 @@ Expected: ZotLit writes the new Profile to
 
 ## New Profile beside a file that differs only in case
 
-Do the steps above, but in step 1 name the file
-`templates/zotlit-profile.Fieldwork.md`.
+1. Outside Obsidian, create `templates/zotlit-profile.Fieldwork.md` with
+   the text `Mine`.
+2. In the debugger, set a breakpoint on `await draft.create()` in
+   `profile-destination-modal.ts`.
+3. In **Settings → ZotLit → Literature note profiles**, select **Add
+   profile**, enter `Fieldwork`, and create it.
+4. At the breakpoint, record `draft.profile.document`. Resume execution
+   and compare the new file name in `templates` with the name you recorded.
 
-Expected: the same as above. ZotLit writes the new Profile to
-`templates/zotlit-profile.fieldwork-<id>.md`, and your file still holds only
-`Mine`.
+Expected: the draft and the new file have the same name,
+`zotlit-profile.fieldwork-<id>.md`, including the same 12-character Profile
+ID. Your original file still holds only `Mine`.
 
 ## Profile import keeps a partial that appeared during the import
 

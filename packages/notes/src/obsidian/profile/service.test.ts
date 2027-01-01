@@ -1021,6 +1021,30 @@ describe("Profile", () => {
   );
 
   it.effect(
+    "draft names the file creation writes when another file differs only in case",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const { profileService } = yield* Effect.acquireDisposable(
+          Effect.promise(() =>
+            harness(
+              { "templates/zotlit-profile.Reading.md": "User file" },
+              undefined,
+              context,
+            ),
+          ),
+        );
+        const draft = yield* profileService.prepareCreate({ label: "Reading" });
+        const pending = yield* Effect.forkChild(draft.create(), {
+          startImmediately: true,
+        });
+        yield* TestClock.adjust(500);
+        const created = yield* Fiber.join(pending);
+        expect(draft.profile.document).toBe(created.document);
+      }),
+  );
+
+  it.effect(
     "creates a Profile from a copied look identical to Default without its source Profile's bindings",
     () =>
       Effect.gen(function* () {
