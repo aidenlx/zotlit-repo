@@ -40,6 +40,7 @@ export interface MarkPopupHostReport {
     readonly markIsAboveBarAfter: boolean;
     readonly scrollOfTheUserStays: boolean;
     readonly keepsTheOpenField: boolean;
+    readonly drawsAChangeAtTheLowerEdge: boolean;
     readonly openAfterItCloses: boolean;
   };
 }
@@ -258,6 +259,9 @@ async function underTheKeyboard() {
   const scrollOfTheUserStays = scrolled > 7 && reader.pages.scrollTop === 7;
   reader.leaveView();
   reader.host.sync();
+  const drawn = reader.drawn();
+  reader.go(ingestRecords([{ ...WORD, comment: "saved" }]));
+  const drawsAChangeAtTheLowerEdge = reader.drawn() > drawn;
   const keepsTheOpenField = popup !== null && reader.popup() === popup;
   setKeyboard(0);
   reader.host.sync();
@@ -267,6 +271,7 @@ async function underTheKeyboard() {
     markIsAboveBarAfter: top >= PAGES_TOP && bottom <= keyboardTop - BAR,
     scrollOfTheUserStays,
     keepsTheOpenField,
+    drawsAChangeAtTheLowerEdge,
     openAfterItCloses: reader.popup() !== null,
   };
 }

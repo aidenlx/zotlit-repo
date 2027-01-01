@@ -50,6 +50,7 @@ it("keeps one popup at the mark through a covered tab, a mark that leaves the vi
       markIsAboveBarAfter: true,
       scrollOfTheUserStays: true,
       keepsTheOpenField: true,
+      drawsAChangeAtTheLowerEdge: true,
       openAfterItCloses: false,
     },
   } satisfies MarkPopupHostReport);
