@@ -1446,6 +1446,48 @@ describe("createNote", () => {
   });
 
   it.each([
+    "Literature/Related.md",
+    "literature/Related.md",
+    "Literature/related.md",
+  ])(
+    "gives no link to a related item without a note where %s is another note",
+    async (occupied) => {
+      const root = makeItem({
+        itemID: 1,
+        key: "RTKEY234",
+        indexedKey: "RTKEY234",
+        title: "Root",
+        citationKey: null,
+      });
+      const related = makeItem({
+        itemID: 2,
+        key: "RELFALL2",
+        indexedKey: "RELFALL2",
+        title: "Related",
+        citationKey: null,
+      });
+      const app = makeApp({ [occupied]: "Mine" });
+      const deps: TestDeps = {
+        app,
+        template: makeTemplate(),
+        ...makeDbDeps(),
+        noteIndex: {
+          getImportedNoteByNoteKey: () => [],
+          whenIndexed: async () => {},
+          getNotesByItemKey: () => [],
+        },
+        zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
+        settings: makeSettings(),
+      };
+      seedRelatedItems(deps.db.client, root.itemID, [related]);
+
+      const file = createdFile(await createNoteFeature(deps).createNote(root));
+
+      expect(app.vault.contents.get(file.path)).toContain("Related:null|null");
+    },
+  );
+
+  it.each([
     { format: "shortest", others: [], link: "Root" },
     { format: "shortest", others: ["Other/Root.md"], link: "Literature/Root" },
     { format: "relative", others: [], link: "Root" },
