@@ -54,12 +54,27 @@ interface Slot {
   readonly state: Ref.Ref<SlotState>;
 }
 
+type SlotRead =
+  | {
+      readonly kind: "running";
+      readonly excerpt: string;
+      readonly fiber: Fiber.Fiber<void>;
+    }
+  | { readonly kind: "ended" }
+  | { readonly kind: "cleared" };
+
+const ENDED: SlotRead = { kind: "ended" };
+const CLEARED: SlotRead = { kind: "cleared" };
+
+const withoutImage = {
+  running: "reading",
+  ended: "failed",
+  cleared: "cleared",
+} as const satisfies Record<SlotRead["kind"], ExcerptImageDisplay["status"]>;
+
 interface SlotState {
   readonly latest: ExcerptRequest;
-  readonly read: {
-    readonly excerpt: string;
-    readonly fiber: Fiber.Fiber<void>;
-  } | null;
+  readonly read: SlotRead;
   readonly cards: ReadonlySet<Card>;
 }
 
@@ -104,7 +119,6 @@ export const layerExcerptDisplays = Layer.effect(
       new Map(),
     );
     const reader = yield* Ref.make<ReaderStatus>("connected");
-    const detached = yield* Ref.make<ReadonlySet<Card>>(new Set());
 
     const peek = (slot: Slot) => queries.peek<AvailableExcerpt>(slot.key);
     const snapshot = Effect.fnUntraced(function* (
@@ -117,18 +131,19 @@ export const layerExcerptDisplays = Layer.effect(
         return {
           image: null,
           current: false,
-          status: card.demand ? "cleared" : card.stated ? "absent" : "reading",
-          missingReader: card.demand ? null : missingReader,
+          status: card.stated ? "absent" : "reading",
+          missingReader,
         };
       const held = yield* peek(slot);
-      if (!held)
+      if (!held) {
+        const { kind } = (yield* Ref.get(slot.state)).read;
         return {
           image: null,
           current: false,
-          status:
-            (yield* Ref.get(slot.state)).read === null ? "failed" : "reading",
-          missingReader,
+          status: withoutImage[kind],
+          missingReader: kind === "cleared" ? null : missingReader,
         };
+      }
       return {
         missingReader,
         image: held.value,
@@ -162,10 +177,10 @@ export const layerExcerptDisplays = Layer.effect(
     const drop = Effect.fnUntraced(function* (slot: Slot) {
       const reading = yield* Ref.modify(slot.state, (state) => [
         state.read,
-        { ...state, read: null },
+        { ...state, read: CLEARED },
       ]);
       queries.client.removeQueries({ queryKey: slot.key });
-      if (reading) yield* Fiber.interrupt(reading.fiber);
+      if (reading.kind === "running") yield* Fiber.interrupt(reading.fiber);
     });
     const leave = Effect.fnUntraced(function* (card: Card) {
       const slot = (yield* Ref.get(card)).slot;
@@ -211,12 +226,13 @@ export const layerExcerptDisplays = Layer.effect(
     const start = Effect.fnUntraced(function* (slot: Slot) {
       const previous = yield* Ref.modify(slot.state, (state) => [
         state,
-        { ...state, read: null },
+        { ...state, read: ENDED },
       ]);
       const request = previous.latest;
       const excerpt = images.key(request);
       yield* queries.invalidate(slot.key);
-      if (previous.read) yield* Fiber.interrupt(previous.read.fiber);
+      if (previous.read.kind === "running")
+        yield* Fiber.interrupt(previous.read.fiber);
 
       const work: Effect.Effect<void> = Effect.all(
         [
@@ -231,7 +247,7 @@ export const layerExcerptDisplays = Layer.effect(
           Effect.gen(function* () {
             const finished = yield* Ref.modify(slot.state, (state) =>
               state.read === reading
-                ? [true, { ...state, read: null }]
+                ? [true, { ...state, read: ENDED }]
                 : [false, state],
             );
             if (finished) yield* notify(slot);
@@ -239,13 +255,13 @@ export const layerExcerptDisplays = Layer.effect(
         ),
       );
       const fiber = yield* FiberSet.run(jobs, work);
-      const reading = { excerpt, fiber };
+      const reading: SlotRead = { kind: "running", excerpt, fiber };
       yield* Ref.update(slot.state, (state) => ({ ...state, read: reading }));
     });
     const read = Effect.fnUntraced(function* (slot: Slot) {
       const state = yield* Ref.get(slot.state);
       const wanted = images.key(state.latest);
-      const running = state.read?.excerpt ?? null;
+      const running = state.read.kind === "running" ? state.read.excerpt : null;
       if (running === wanted) return;
       if (
         running === null &&
@@ -291,7 +307,7 @@ export const layerExcerptDisplays = Layer.effect(
             key,
             state: yield* Ref.make<SlotState>({
               latest: request,
-              read: null,
+              read: ENDED,
               cards: new Set(),
             }),
           };
@@ -346,13 +362,8 @@ export const layerExcerptDisplays = Layer.effect(
       );
     });
     const clear = Effect.gen(function* () {
-      const cleared = yield* Ref.getAndSet(slots, new Map());
-      for (const slot of cleared.values()) {
+      for (const slot of (yield* Ref.get(slots)).values()) {
         yield* drop(slot);
-        const { cards } = yield* Ref.get(slot.state);
-        for (const card of cards)
-          yield* Ref.update(card, (state) => ({ ...state, slot: null }));
-        yield* Ref.update(detached, (held) => new Set([...held, ...cards]));
         yield* notify(slot);
       }
       yield* Fiber.interruptAll((yield* Ref.get(refreshes)).values());
@@ -375,13 +386,13 @@ export const layerExcerptDisplays = Layer.effect(
       Effect.gen(function* () {
         yield* Ref.set(reader, status);
         for (const slot of (yield* Ref.get(slots)).values()) {
-          if (status === "connected" && !(yield* holdsReaderImage(slot)))
+          const { kind } = (yield* Ref.get(slot.state)).read;
+          if (
+            kind === "cleared" ||
+            (status === "connected" && !(yield* holdsReaderImage(slot)))
+          )
             yield* start(slot);
           yield* notify(slot);
-        }
-        for (const card of yield* Ref.getAndSet(detached, new Set())) {
-          const state = yield* Ref.get(card);
-          if (!state.slot && state.demand) yield* demand(card, state.demand);
         }
       }),
     );
