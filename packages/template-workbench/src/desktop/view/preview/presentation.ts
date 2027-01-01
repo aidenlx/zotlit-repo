@@ -1,5 +1,6 @@
 import type { RenderedProperty } from "#core/render/index.ts";
 import type { WorkbenchMarkdownProps } from "#obsidian/workbench-ui/index.tsx";
+import type { PreviewMode } from "#obsidian/workbench-ui/model.ts";
 import { Effect } from "effect";
 
 import type { ElementInput } from "@zotlit/citations/worker/citation-index/scan-note.ts";
@@ -43,6 +44,16 @@ export function previewMarkdownContext(
     citations,
     ...(result?.parseElements && { parseElements: result.parseElements }),
   };
+}
+
+export function previewedMode(
+  mode: PreviewMode,
+  shown: PreviewRenderResult | null,
+): PreviewMode {
+  if (shown === null) return mode;
+  const updatesExistingNote =
+    shown.previewMode === "update" && shown.sourcePath !== "";
+  return updatesExistingNote ? "update" : "create";
 }
 
 export function previewMarkdownSource(

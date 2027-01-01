@@ -97,6 +97,7 @@ export type { WorkbenchMarkdownProps } from "./host.tsx";
 export {
   PreviewFilenameLabel,
   previewFilename,
+  shownRender,
   ResultBody,
 } from "./result-column.tsx";
 export type { ResultMode } from "./result-column.tsx";

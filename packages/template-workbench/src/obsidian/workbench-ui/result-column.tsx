@@ -74,18 +74,21 @@ export interface ResultBodyProps {
   busy?: boolean;
 }
 
-type ResultReading = Pick<
-  ResultBodyProps,
-  "result" | "annotationResult" | "retained" | "mode" | "staleReason"
->;
+interface ResultReading<
+  R extends TemplateRenderResult = TemplateRenderResult,
+> extends Pick<ResultBodyProps, "mode" | "staleReason"> {
+  result: R | null;
+  annotationResult?: R | null;
+  retained?: R | null;
+}
 
-function readResult({
+function readResult<R extends TemplateRenderResult>({
   result,
   annotationResult,
   retained = null,
   mode,
   staleReason,
-}: ResultReading) {
+}: ResultReading<R>) {
   const showAnnotation = mode === "annotation";
   const showNote = mode === "note";
   const showCitation = mode === "citation";
@@ -128,6 +131,13 @@ function readResult({
     shown,
     annotationShown: kept ?? annotationResult ?? null,
   };
+}
+
+export function shownRender<R extends TemplateRenderResult>(
+  reading: ResultReading<R>,
+): R | null {
+  const { failed, kept, shown } = readResult(reading);
+  return failed ? kept : shown;
 }
 
 export function previewFilename(reading: ResultReading): string | null {

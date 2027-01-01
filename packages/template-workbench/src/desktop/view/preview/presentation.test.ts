@@ -1,12 +1,15 @@
+import type { PreviewMode } from "#obsidian/workbench-ui/model.ts";
 import { expect, it } from "vitest";
 
 import {
+  previewedMode,
   previewSheet,
   previewMarkdownContext,
   previewMarkdownSource,
 } from "./presentation.ts";
 
 import { emptyRender } from "#core/render/index.ts";
+import { shownRender } from "#obsidian/workbench-ui/result-column.tsx";
 
 it.each([
   ["note", "notes/current.md"],
@@ -29,6 +32,43 @@ it.each([
     );
   },
 );
+
+it("names the note whose text the Preview shows", () => {
+  const rendered = (previewMode: PreviewMode, sourcePath: string) => ({
+    ...emptyRender({
+      previewMode,
+      sourceRevision: "first",
+      snapshotRevision: "paper",
+    }),
+    creationBody: "# A study",
+    sourcePath,
+    citations: [],
+    annotationCitations: [],
+  });
+  type Render = ReturnType<typeof rendered>;
+  const label = (
+    mode: PreviewMode,
+    result: Render | null,
+    retained: Render | null = null,
+  ) =>
+    previewedMode(
+      mode,
+      shownRender({ result, retained, mode: "note", staleReason: null }),
+    );
+  const updated = rendered("update", "notes/study.md");
+  const noNote = rendered("update", "");
+  const refused = {
+    ...updated,
+    diagnostics: [{ code: "property-error" as const, message: "Refused" }],
+  };
+  expect(label("update", updated)).toBe("update");
+  expect(label("update", noNote)).toBe("create");
+  expect(label("update", refused, noNote)).toBe("create");
+  expect(label("create", refused)).toBe("create");
+  expect(label("update", null)).toBe("update");
+  expect(label("update", rendered("create", "notes/study.md"))).toBe("create");
+  expect(label("create", updated)).toBe("update");
+});
 
 it("shows the render's frontmatter above its Markdown, including when the body is empty", () => {
   expect(previewMarkdownSource("# A study\n", "title: A study\n")).toBe(
