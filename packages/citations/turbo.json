@@ -2,6 +2,19 @@
   "$schema": "https://turborepo.dev/schema.json",
   "extends": ["//"],
   "tasks": {
+    "record-oracle": {
+      "inputs": [
+        "scripts/record-oracle.ts",
+        "src/__fixtures__/oracle/**",
+        "src/core/pandoc/csl-style.ts",
+        "src/worker/reader.ts",
+        "$TURBO_ROOT$/apps/pandoc-pack/src/worker/runtime.ts",
+        "$TURBO_ROOT$/packages/config/src/worker/regex.ts",
+        "$TURBO_ROOT$/pnpm-lock.yaml"
+      ],
+      "outputs": ["src/__fixtures__/oracle/pandoc-3.15.json.br"],
+      "outputLogs": "errors-only"
+    },
     "test": {
       "tags": ["ci-shard-5"],
       "dependsOn": [
