@@ -136,6 +136,40 @@ describe("a Profile over the Sample Items", () => {
     expect(empty.notePath).toBeNull();
   });
 
+  it("renders fixed property text without YAML quoting and restores its field with undo", async () => {
+    const controller = new WorkbenchDocumentController(
+      ANNOTATION_LIST_PROFILE_SOURCE,
+    );
+    const text = 'To read: John\'s "paper"';
+    controller.editManagedEntry({
+      action: "language",
+      position: 1,
+      language: "value",
+      text,
+    });
+    const result = await render(controller.source, SAMPLE_ITEMS[0]!);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.fold.find(({ key }) => key === "title")?.value).toBe(text);
+    controller.editManagedEntry({
+      action: "language",
+      position: 1,
+      language: "value",
+    });
+    expect(
+      (await render(controller.source, SAMPLE_ITEMS[0]!)).fold.find(
+        ({ key }) => key === "title",
+      )?.value,
+    ).toBe("Why Most Published Research Findings Are False");
+    controller.undo();
+    expect(
+      (await render(controller.source, SAMPLE_ITEMS[0]!)).fold.find(
+        ({ key }) => key === "title",
+      )?.value,
+    ).toBe(text);
+    controller.undo();
+    expect(controller.source).toBe(ANNOTATION_LIST_PROFILE_SOURCE);
+  });
+
   it("keeps a selected problem after an edit above the failing call", async () => {
     const call = "{% render 'venue-line' %}";
     const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
@@ -158,6 +192,20 @@ describe("a Profile over the Sample Items", () => {
     expect(
       workbenchDiagnoses([], after.diagnostics).map(({ id }) => id),
     ).toEqual([selected!.id]);
+  });
+
+  it("keeps the note preview when a broken format is never called", async () => {
+    const silent = ANNOTATION_LIST_PROFILE_SOURCE.replace(
+      "{% render_annotation annotation %}\n",
+      "",
+    ).replace("{{ zt.imgLink | embed }}{{ zt.text }}", "{% if zt.text %}");
+    const result = await render(silent, SAMPLE_ITEMS[1]!, {
+      annotation: SAMPLE_ANNOTATIONS[0]!,
+    });
+
+    expect(result.creationBody).toContain("## Annotations");
+    expect(result.annotation).toBeNull();
+    expect(result.diagnostics.map(({ part }) => part)).toEqual(["annotation"]);
   });
 
   it("keeps successful note output and its marks when only the selected example fails", async () => {
