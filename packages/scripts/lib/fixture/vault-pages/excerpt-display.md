@@ -20,7 +20,7 @@ and ink cards are the subjects of these checks.
 | Refresh, then disable ZotLit while a read is pending. Enable ZotLit and reopen the card. | The pending read stops at unload. The new card displays the current saved excerpt. |
 | Turn off ZotLit Reader in **Settings → Community plugins**, clear the excerpt cache, then close and reopen the Annotation View. | Each card displays the picture that Zotero saved for the annotation. |
 | With ZotLit Reader still off, move `zotero-data/cache/library/4PE492KU.png` of the Fixture to another folder. Clear the excerpt cache, then close and reopen the Annotation View. Put the file back after the check. | The orange ink card says "ZotLit Reader shows this image." beside a **Turn on** button. The other image and ink cards display Zotero's picture. |
-| Turn ZotLit Reader on again while the Annotation View is open. | Each card replaces Zotero's picture with the excerpt that ZotLit Reader draws. You do not need to refresh. |
+| Turn ZotLit Reader on again while the Annotation View is open. | Each card displays the excerpt that ZotLit Reader draws, in place of Zotero's picture or the prompt. You do not need to refresh. |
 | Turn on **Settings → ZotLit → Imported notes → Render annotations from template**. Open `zotero_notes/NNNNAAAA.md` and run **Overwrite imported note**. Turn ZotLit Reader off, clear the excerpt cache, and overwrite the note again. Turn ZotLit Reader on and overwrite the note a third time. | The note links the same two excerpt files each time. No second copy of an excerpt appears in the attachment folder. |
 
 Saved edits require the disposable Fixture's Paired Zotero and editing permission.
