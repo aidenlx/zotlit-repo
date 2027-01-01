@@ -16,6 +16,7 @@ import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/serve
 
 import {
   adb,
+  focusedPackage,
   inObsidian,
   nativeElement,
   reverse,
@@ -446,25 +447,23 @@ describe("A Query Block on Android", () => {
       timeoutMs: 120_000,
     });
     expect(lines, "a header line and one line for each paper").toBe(PAPERS + 1);
-    await waitForDevice(topActivity, {
-      ready: (activity) => activity !== obsidian,
-      what: "the share sheet over Obsidian",
-    });
     // Android drops a Back that comes before the share sheet takes input.
     await waitForDevice(
-      async () => {
-        const activity = await topActivity();
-        if (activity !== obsidian) {
-          await back();
-          await delay(1_000);
-        }
-        return activity;
-      },
+      async () => ({
+        activity: await topActivity(),
+        keys: await focusedPackage(),
+      }),
       {
-        ready: (activity) => activity === obsidian,
-        what: "Obsidian to come back from the share sheet",
+        ready: ({ activity, keys }) =>
+          activity !== obsidian && activity.startsWith(`${keys}/`),
+        what: "the share sheet over Obsidian to take the keys",
       },
     );
+    await back();
+    await waitForDevice(topActivity, {
+      ready: (activity) => activity === obsidian,
+      what: "Obsidian to come back from the share sheet",
+    });
   }, 300_000);
 
   it("shows the rows of a block with a mistyped key, with a warning", async ({

@@ -17,6 +17,10 @@ import {
 import type { ScreenElement } from "@zotlit/scripts/android-screen";
 import { middleOf, readAndroidScreen } from "@zotlit/scripts/android-screen";
 import { QUERY_ALL_WINDOWS } from "@zotlit/scripts/obsidian-windows";
+import {
+  ANDROID_SCREEN_COMMAND,
+  androidScreen,
+} from "@zotlit/scripts/system-zones";
 
 export { adb } from "@zotlit/scripts/android-emulator";
 
@@ -59,6 +63,10 @@ export async function topActivity(): Promise<string> {
     regex("topResumedActivity=.* (\\S+/\\S+) ").exec(await activities())?.[1] ??
     ""
   );
+}
+
+export async function focusedPackage(): Promise<string> {
+  return androidScreen(await adb(["shell", ANDROID_SCREEN_COMMAND])).front;
 }
 
 export async function activityStack(): Promise<{
@@ -398,12 +406,22 @@ export const tapAt = async (x: number, y: number) => {
   await adb(["shell", "input", "tap", ...(await devicePoint(x, y))]);
 };
 
+interface TapProbe {
+  zotlitTapProbe: {
+    lifted: readonly [x: number, y: number] | null;
+    listening: AbortController;
+  };
+}
+
 const tapLandsWhereAimed = async () => {
   const [x, y] = await inObsidian(() => {
-    const pressed: (readonly [number, number])[] = [];
+    const probe: TapProbe["zotlitTapProbe"] = {
+      lifted: null,
+      listening: new AbortController(),
+    };
     const swallow = (event: Event) => {
-      if (event instanceof PointerEvent && event.type === "pointerdown")
-        pressed.push([event.clientX, event.clientY]);
+      if (event instanceof PointerEvent && event.type === "pointerup")
+        probe.lifted = [event.clientX, event.clientY];
       event.stopImmediatePropagation();
       if (event.cancelable) event.preventDefault();
     };
@@ -416,46 +434,37 @@ const tapLandsWhereAimed = async () => {
       "mouseup",
       "click",
     ])
-      addEventListener(type, swallow, { capture: true, passive: false });
-    Object.assign(window, { zotlitTapProbe: { pressed, swallow } });
+      addEventListener(type, swallow, {
+        capture: true,
+        passive: false,
+        signal: probe.listening.signal,
+      });
+    Object.assign(window, { zotlitTapProbe: probe });
     return [Math.round(innerWidth / 2), Math.round(innerHeight / 2)] as const;
   }, undefined);
   try {
     await tapAt(x, y);
-    const [pressedX, pressedY] = await waitForDevice(
+    return await waitForDevice(
       () =>
         inObsidian(
-          () =>
-            (
-              Reflect.get(window, "zotlitTapProbe") as {
-                pressed: (readonly [number, number])[];
-              }
-            ).pressed[0] ?? null,
-          undefined,
+          (_context, { x, y }) => {
+            const { lifted } = (window as typeof window & TapProbe)
+              .zotlitTapProbe;
+            return (
+              lifted !== null && Math.hypot(lifted[0] - x, lifted[1] - y) <= 2
+            );
+          },
+          { x, y },
         ),
       {
-        ready: (pressed) => pressed !== null,
-        what: "the probe tap to reach the page",
+        ready: (landed) => landed,
+        what: "the probe tap to reach the page where it is aimed",
         timeoutMs: 2000,
       },
-    ).then((pressed) => pressed ?? [Number.NaN, Number.NaN]);
-    return Math.abs(pressedX - x) <= 2 && Math.abs(pressedY - y) <= 2;
+    );
   } finally {
     await inObsidian(() => {
-      const { swallow } = Reflect.get(window, "zotlitTapProbe") as {
-        swallow: (event: Event) => void;
-      };
-      for (const type of [
-        "pointerdown",
-        "pointerup",
-        "touchstart",
-        "touchend",
-        "mousedown",
-        "mouseup",
-        "click",
-      ])
-        removeEventListener(type, swallow, { capture: true });
-      Reflect.deleteProperty(window, "zotlitTapProbe");
+      (window as typeof window & TapProbe).zotlitTapProbe.listening.abort();
     }, undefined);
   }
 };
