@@ -14,7 +14,6 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
-// @vitest-environment happy-dom
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { setFlagsFromString } from "node:v8";
@@ -126,6 +125,8 @@ import {
 } from "./open-attachment.ts";
 import type { OpenState } from "./open-progress.ts";
 import { PassageDialog } from "./passage-view.ts";
+
+import { stubBrowserWindow } from "#__fixtures__/browser-window.ts";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type PdfReader = NonNullable<ReturnType<ReaderApi["readerOf"]>>;
@@ -1231,18 +1232,19 @@ it.effect(
     Effect.gen(function* () {
       Modal.instances.length = 0;
       servePdf();
-      const written = vi
-        .spyOn(navigator.clipboard, "writeText")
-        .mockResolvedValue();
+      const written = vi.fn(async () => {});
+      vi.stubGlobal("navigator", { clipboard: { writeText: written } });
       const missing = yield* openWith(HIT, { replicaFile: null });
       const [shown] = passagesShown();
-      shown?.copyLink();
+      if (!shown) return expect.fail("no passage shows");
+      Object.assign(shown.modalEl, { win: window });
+      shown.copyLink();
       expect({
         outcome: missing.outcome,
         requests: missing.locates.length + missing.zotero.length,
         opened: missing.opened.length,
         titles: missing.titles,
-        view: shown?.view,
+        view: shown.view,
         copied: written.mock.calls,
       }).toEqual({
         outcome: { kind: "passage" },
@@ -1678,7 +1680,7 @@ it.effect(
   "shows the reason ZotLit Cloud gives, with the zotero.org page of the item where the reason keeps it, and asks it for no file that is not a PDF",
   () =>
     Effect.gen(function* () {
-      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      const { open } = stubBrowserWindow();
       const answer = (kind: "not-in-source" | "several-files" | "offline") =>
         openWith(ANNOTATION, {
           locate: () =>

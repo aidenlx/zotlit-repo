@@ -30,16 +30,18 @@ import { mobileHostBase } from "./__fixtures__/host-base.ts";
 import { mobileCapabilities } from "./capabilities.ts";
 import { mobileFeatures } from "./features.ts";
 
+import { stubBrowserWindow } from "#__fixtures__/browser-window.ts";
+
 const base = mobileHostBase(mobileFeatures);
 
 beforeAll(() => {
-  vi.stubGlobal("localStorage", {});
+  stubBrowserWindow();
 });
 afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-it("runs ZotLit Query view jobs of the online library on the Mobile host, and answers an export as unavailable", async () => {
+it("lists the items and the annotations of the online library for a query view on the Mobile host, and answers an export as unavailable", async () => {
   await using stack = new AsyncDisposableStack();
   const scenario = stack.use(openScenarioApi());
   const { reads } = stack.use(
@@ -88,18 +90,17 @@ it("runs ZotLit Query view jobs of the online library on the Mobile host, and an
   await runtime.context();
   const service = runtime.runSync(QueryService);
 
-  const outcome = await runtime.runPromise(
-    service.run({
-      from: "items",
-      fields: ["title"],
-      libraries: { mode: "all" },
-    }),
-  );
-  if (outcome.kind !== "result") throw new Error(outcome.kind);
-  expect((outcome.result.rows ?? []).length).toBeGreaterThan(0);
-  expect(jobs.map(({ vault }) => vault)).toEqual([
-    { name: "Phone vault", path: "" },
-  ]);
+  const rowsOf = async (from: "items" | "annotations") => {
+    const outcome = await runtime.runPromise(
+      service.run({ from, fields: [], libraries: { mode: "all" } }),
+    );
+    if (outcome.kind !== "result") throw new Error(outcome.kind);
+    return (outcome.result.rows ?? []).map(({ indexedKey }) => indexedKey);
+  };
+  expect(await rowsOf("items")).toContain("ART2FULL");
+  expect(await rowsOf("annotations")).toContain("ANN2HGHT");
+  const vault = { name: "Phone vault", path: "" };
+  expect(jobs.map((job) => job.vault)).toEqual([vault, vault]);
 
   expect(
     JSON.parse(

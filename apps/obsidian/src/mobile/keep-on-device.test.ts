@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import {
   Deferred,
@@ -12,7 +11,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 
 import { lineOrigins } from "@zotlit/cloud-contract/lines";
 import { noticeContentOf } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -103,11 +102,16 @@ import type { KeepOnDeviceShape } from "./keep-on-device.ts";
 import { keepFileMenu, keepStopOf } from "./keep-on-device.ts";
 import { stopNotice } from "./stop-notice.ts";
 
+import { stubBrowserWindow } from "#__fixtures__/browser-window.ts";
+
 const KEPT_OLD = bytesOf(40, 9);
 const OLD_MD5 = Schema.decodeSync(Md5)(
   createHash("md5").update(KEPT_OLD).digest("hex"),
 );
 
+beforeEach(() => {
+  stubBrowserWindow();
+});
 afterEach(() => {
   vi.unstubAllGlobals();
 });

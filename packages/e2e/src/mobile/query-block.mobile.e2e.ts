@@ -3,11 +3,15 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import type { FakeLibrary } from "@zotlit/web-library/fake-zotero-api";
 import {
   FakeZoteroApi,
   READ_ALL_ACCESS,
 } from "@zotlit/web-library/fake-zotero-api";
-import { seedLibrary } from "@zotlit/web-library/fake-zotero-api/seed";
+import {
+  seedItemKey,
+  seedLibrary,
+} from "@zotlit/web-library/fake-zotero-api/seed";
 import type { FakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
 import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
 
@@ -53,6 +57,13 @@ const block = (lines: readonly string[]) =>
 const TABLE = ["  - type: table", "    name: Papers", "    from: items"];
 const FIRST_FIFTY = block(["views:", ...TABLE, "    limit: 50"]);
 const WHOLE_LIBRARY = block(["views:", ...TABLE]);
+const ANNOTATION = "ANNPHN22";
+const ANNOTATIONS = block([
+  "views:",
+  "  - type: annotations",
+  "    name: Annotations",
+  "    from: annotations",
+]);
 const FIELD_DOWN_TO_KEYBOARD = "A line of my reading notes.\n\n".repeat(6);
 const SEARCHED = (search: string) =>
   block([
@@ -87,6 +98,46 @@ const sharedCsvLineCount = () =>
     },
     { name: EXPORT },
   );
+
+function annotateFirstPaper(library: FakeLibrary): void {
+  const added = "2026-12-01T10:00:00Z";
+  const pdf = "PDFPHN22";
+  library.putItem({
+    key: pdf,
+    itemType: "attachment",
+    parentItem: seedItemKey(0),
+    linkMode: "imported_file",
+    title: "Full Text PDF",
+    contentType: "application/pdf",
+    charset: "",
+    filename: "Seeded study.pdf",
+    md5: null,
+    mtime: null,
+    tags: [],
+    relations: {},
+    dateAdded: added,
+    dateModified: added,
+  });
+  library.putItem({
+    key: ANNOTATION,
+    itemType: "annotation",
+    parentItem: pdf,
+    annotationType: "highlight",
+    annotationText: "Readers mark the lines that they want to find again.",
+    annotationComment: "",
+    annotationColor: "#ffd400",
+    annotationPageLabel: "4",
+    annotationSortIndex: "00003|000120|00200",
+    annotationPosition: JSON.stringify({
+      pageIndex: 3,
+      rects: [[100, 200, 300, 212]],
+    }),
+    tags: [],
+    relations: {},
+    dateAdded: added,
+    dateModified: added,
+  });
+}
 
 const capture = (name: string) =>
   screenshot(join(e2eResultsDir(), `query-block-${name}.png`));
@@ -302,6 +353,7 @@ describe("A Query Block on Android", () => {
     const api = new FakeZoteroApi(ZOTERO);
     api.addKey(ZOTERO_KEY, READ_ALL_ACCESS);
     seedLibrary(api.user, { items: PAPERS });
+    annotateFirstPaper(api.user);
     zotero = await startFakeZoteroServer(api);
     await reverse(zotero.port);
     density =
@@ -466,6 +518,36 @@ describe("A Query Block on Android", () => {
     expect(state.textWarnings[0]!.bottom).toBeLessThanOrEqual(
       state.tableTop ?? 0,
     );
+  }, 300_000);
+
+  it("lists the annotations of the online library in a block", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(failed("annotations"));
+    await showNote(ANNOTATIONS);
+    const cards = await waitForDevice(
+      () =>
+        inObsidian(
+          () =>
+            Array.from(
+              document.querySelectorAll<HTMLElement>(
+                "[data-zotero-annotation-key]",
+              ),
+            ).flatMap((card) =>
+              card.offsetParent === null
+                ? []
+                : [card.dataset.zoteroAnnotationKey],
+            ),
+          undefined,
+        ),
+      {
+        ready: (keys) => keys.length > 0,
+        what: "the block to list the annotation of the online library",
+        timeoutMs: 120_000,
+      },
+    );
+    await capture("annotations");
+    expect(cards).toEqual([ANNOTATION]);
   }, 300_000);
 
   it("sorts and filters a block through Display, keeps a condition with no value while the sheet is closed and the phone turns to its side, shows the value field above the keyboard there, and saves both in the note", async ({

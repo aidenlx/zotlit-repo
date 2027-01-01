@@ -1,7 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import type { Context } from "effect";
 import { Effect, Layer, Option, Stream } from "effect";
-// @vitest-environment happy-dom
 
 import {
   ExcerptPreparation,

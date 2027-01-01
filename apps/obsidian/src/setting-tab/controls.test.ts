@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Context, Effect, Layer, Stream } from "effect";
 import type { Plugin } from "obsidian";

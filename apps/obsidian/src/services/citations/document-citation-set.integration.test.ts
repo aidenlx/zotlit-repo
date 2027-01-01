@@ -32,14 +32,8 @@ import type {
   Citation,
   ReferenceSource,
 } from "@zotlit/citations/obsidian/citation-index/service.ts";
-import {
-  citationElement,
-  citationKey,
-} from "@zotlit/citations/obsidian/citation-text/present.ts";
-import type {
-  DocumentCitations,
-  FormattedOccurrence,
-} from "@zotlit/citations/obsidian/citation-text/present.ts";
+import { citationKey } from "@zotlit/citations/obsidian/citation-text/present.ts";
+import type { DocumentCitations } from "@zotlit/citations/obsidian/citation-text/present.ts";
 import {
   inlineText,
   noteContent,
@@ -49,7 +43,6 @@ import type { ReferenceEntry } from "@zotlit/citations/obsidian/references/entri
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
-import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 
 const NUMERIC_STYLE = `<?xml version="1.0" encoding="utf-8"?>
 <style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
@@ -474,10 +467,8 @@ describe("Document Citation Set integration", { timeout: 60_000 }, () => {
         const entries = await sidebarEntries(engine, set.citations, NOTE_STYLE);
 
         expect(rendered.entrySerials).toBe(true);
-        expect(
-          serialRuns(rendered.formatted.get("[@doe2024; @roe2025]")),
-        ).toEqual(["1,2"]);
-        expect(serialRuns(rendered.formatted.get("@roe2025"))).toEqual(["2"]);
+        expect(serialsOf(rendered, "[@doe2024; @roe2025]")).toEqual([[1, 2]]);
+        expect(serialsOf(rendered, "@roe2025")).toEqual([[2]]);
         expect(
           entries.map((entry) =>
             entry.kind === "rendered" ? entry.serial : undefined,
@@ -803,16 +794,8 @@ function referenceSources(): ReadonlyMap<string, ReferenceSource> {
   ]);
 }
 
-function serialRuns(
-  held: readonly FormattedOccurrence[] = [],
-): (string | undefined)[] {
-  return held.map(
-    (occurrence) =>
-      citationElement(document, occurrence).querySelector(
-        `.${themeHook.entrySerial}`,
-      )?.textContent ?? undefined,
-  );
-}
+const serialsOf = ({ formatted }: DocumentCitations, source: string) =>
+  formatted.get(source)?.map(({ serials }) => serials);
 
 function markers(entries: readonly ReferenceEntry[]): (string | undefined)[] {
   return entries.map((entry) =>
