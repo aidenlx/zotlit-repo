@@ -53,9 +53,9 @@ const KEEP_MS = 2000;
 const TOP_SCREENS = 13;
 
 export const probe = <T>(
-  stage: Stage,
+  stage: Pick<Stage, "eval">,
   member: keyof PageProbe,
-  ...args: readonly (string | number)[]
+  ...args: readonly (string | number | readonly Point[])[]
 ): Promise<T> =>
   stage.eval<T>(
     `globalThis.__readerBench.${member}(${args.map((arg) => JSON.stringify(arg)).join(", ")})`,
@@ -90,7 +90,7 @@ async function openPaper({ stage, cell }: Ground): Promise<{
   const opened = await probe<Opened>(stage, "open", file);
   await probe(stage, "goTo", page);
   if (cell.marks > 0) await probe(stage, "marks", page, cell.marks);
-  const box = await stage.touchable(opened.box);
+  const box = stage.touchable(opened);
   const { near, far } = pinchSpan(box);
   return {
     at: centerOf(box),

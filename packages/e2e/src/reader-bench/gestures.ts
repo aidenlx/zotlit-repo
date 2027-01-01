@@ -6,6 +6,11 @@ export type Box = readonly [
   bottom: number,
 ];
 export type Span = readonly [from: number, to: number];
+export interface Pane {
+  readonly box: Box;
+  readonly paddingBottom: number;
+  readonly windowHeight: number;
+}
 export type Finger = readonly (readonly [ms: number, x: number, y: number])[];
 
 export const PINCH_RATIO = 3.3;
@@ -16,6 +21,18 @@ const LIFT_MS = 20;
 const STROKE_EVERY_MS = 330;
 const STROKE_MS = 78;
 const STROKE_SHARE = 0.45;
+const EDGE = { page: 20, systemZone: 50 };
+
+export const touchableArea = ({
+  box: [left, top, right, bottom],
+  paddingBottom,
+  windowHeight,
+}: Pane): Box => [
+  left,
+  top + EDGE.page,
+  right,
+  Math.min(bottom - paddingBottom - EDGE.page, windowHeight - EDGE.systemZone),
+];
 
 export const centerOf = ([left, top, right, bottom]: Box): Point => [
   (left + right) / 2,
@@ -69,3 +86,25 @@ export const flickThenPinch = (
   ...flickFingers(at, height, { strokes: 1, way: 1 }),
   ...pinchFingers(at, [near, far], { start: 13 + STROKE_MS + 150, ms: 500 }),
 ];
+
+export async function touchPage(
+  fingers: readonly Finger[],
+  {
+    coversAt,
+    send,
+  }: {
+    coversAt: (points: readonly Point[]) => Promise<readonly (string | null)[]>;
+    send: () => Promise<void>;
+  },
+): Promise<void> {
+  const points = fingers.flatMap((finger) =>
+    [finger[0]!, finger.at(-1)!].map(([, x, y]): Point => [x, y]),
+  );
+  const covers = await coversAt(points);
+  for (const [index, cover] of covers.entries())
+    if (cover !== null)
+      throw new Error(
+        `a finger at ${points[index]!.map(Math.round).join(", ")} is not on the page but on ${cover}: nothing was sent to the screen`,
+      );
+  await send();
+}
