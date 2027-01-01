@@ -1894,16 +1894,89 @@ My conclusion.
           );
           const unchecked = { code: "excerpt-images-unchecked" };
           expect(result).toMatchObject({
-            ok: false,
+            ok: true,
+            operation: { outcome: "previewed" },
             checks: {
-              body: { status: "not-checked", diagnostics: [unchecked] },
+              body: {
+                status: "not-checked",
+                diagnostics: [],
+                warnings: [
+                  {
+                    ...unchecked,
+                    message: matching(expect.stringContaining("page 3")),
+                  },
+                ],
+              },
               annotations: {
                 status: "not-checked",
-                diagnostics: [
+                diagnostics: [],
+                warnings: [
                   { ...unchecked, annotation: { key: "ANNA2345" } },
                   { ...unchecked, annotation: { key: "ANNB2345" } },
                 ],
               },
+            },
+          });
+        }),
+    );
+
+    it.effect(
+      "warns about image and ink annotations without failing Default",
+      () =>
+        Effect.gen(function* () {
+          const real = yield* unavailable;
+          real.client.sqlite.exec(
+            "update itemAnnotations set type = case pageLabel when '2' then 3 else 4 end",
+          );
+          excerptImages.mockImplementation(plannedExcerpts);
+          const f = yield* scopedFixture(SOURCE, {}, real.client);
+          const result = yield* f.check({
+            profile: "default",
+            mode: "update",
+            key: "MAIN2345",
+          });
+
+          expect(result).toMatchObject({
+            ok: true,
+            operation: { outcome: "previewed" },
+            checks: {
+              body: { status: "passed" },
+              annotations: {
+                status: "not-checked",
+                warnings: [
+                  { message: matching(expect.stringContaining("page 2")) },
+                  { message: matching(expect.stringContaining("page 3")) },
+                ],
+              },
+            },
+          });
+        }),
+    );
+
+    it.effect(
+      "previews an unchecked property image when only standalone annotations fail",
+      () =>
+        Effect.gen(function* () {
+          const real = yield* unavailable;
+          real.client.sqlite.exec("update itemAnnotations set type = 3");
+          excerptImages.mockImplementation(plannedExcerpts);
+          const source = reversingSource("zt.annotations[0].imgLink()")
+            .replace("on <%= zt.text %>", "on <%= zt.fileLink() %>")
+            .replace(
+              /(?<=\{% managed %\}).*(?=\{% endmanaged %\})/,
+              "<%= zt.title %>",
+            );
+          const result = yield* checked(real, source, "update");
+
+          expect(result).toMatchObject({
+            ok: false,
+            operation: { outcome: "previewed" },
+            checks: {
+              body: {
+                status: "not-checked",
+                warnings: [{ code: "excerpt-images-unchecked" }],
+              },
+              annotations: { status: "failed" },
             },
           });
         }),

@@ -132,12 +132,15 @@ describe("preview render commands", () => {
             mode: "update",
           }),
         );
-      expect((yield* preview("Personal space.")).diagnostics).toEqual([]);
+      const unused = yield* preview("Personal space.");
+      expect(unused.diagnostics).toEqual([]);
+      expect(unused).not.toHaveProperty("warnings.0");
       const updated = yield* preview("Managed {{ zt.title }}.");
       expect(updated.creationBody).toContain("![[Images/ANNA2345.webp]]");
-      expect(updated.diagnostics).toMatchObject([
-        { code: "excerpt-images-unchecked", part: "render" },
-      ]);
+      expect(updated).toMatchObject({
+        diagnostics: [],
+        warnings: [{ code: "excerpt-images-unchecked", part: "render" }],
+      });
     }),
   );
 
