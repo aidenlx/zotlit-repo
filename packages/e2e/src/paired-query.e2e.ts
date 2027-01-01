@@ -85,11 +85,13 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         const placeWhen = (papers: number, scrollTop?: number) =>
           obRunUntil(
             vaultId!,
-            ({ app }, { path, key }: { path: string; key: string }) => {
-              const el = app.workspace
+            async ({ app }, { path, key }: { path: string; key: string }) => {
+              const view = app.workspace
                 .getLeavesOfType("zotlit-query-file")
                 .map((leaf) => leaf.view as QueryFileView)
-                .find((view) => view.file?.path === path)!.contentEl;
+                .find((view) => view.file?.path === path)!;
+              await view.query.drawn();
+              const el = view.contentEl;
               const box = el.querySelector(".zt-table-scroller")!;
               const row = el.querySelector(`[data-query-key="${key}"]`);
               return {
