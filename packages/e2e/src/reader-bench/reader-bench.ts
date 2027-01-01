@@ -39,7 +39,14 @@ import { median } from "./recording.ts";
 import { floorReport, reportOf } from "./report.ts";
 import type { Job, SessionResult } from "./session.ts";
 import type { CellResult, Verdict, Visit } from "./verdict.ts";
-import { brokenBy, judge, onBusyMac, overall } from "./verdict.ts";
+import {
+  brokenBy,
+  HEAT_LIMITS,
+  judge,
+  onBusyMac,
+  overall,
+  slowerBy,
+} from "./verdict.ts";
 
 import { BUSY_LOAD_LIMIT } from "#startup-record.ts";
 
@@ -163,6 +170,14 @@ const options = await yargs(hideBin(process.argv))
       `Exits: ${EXIT_ADMISSION_BLOCKED} another session kept the device for --wait, or a desktop run found`,
       "the load too high for --settle; 1 a build got worse or is over a budget; 3 a",
       "cell gives no verdict.",
+      "",
+      "Heat shows in a fixed CPU loop, compared inside a cell. Not usable:",
+      `  scroll and open: a run starts more than ${slowerBy(HEAT_LIMITS.rested)} than another. The`,
+      "    loop runs after the rest before each scroll down, and one time before the",
+      "    opens of a visit. Heat that is gone at the next start, or that slows each",
+      "    start alike, is not seen.",
+      `  other cells: both ends of a visit are more than ${slowerBy(HEAT_LIMITS.warm)} than another.`,
+      "The report prints these times and the heat.",
       "",
       'After "not usable", let the device rest and run again. Extra script heats the',
       "iphone, so a real loss can end that way too: take two in a row after a change",

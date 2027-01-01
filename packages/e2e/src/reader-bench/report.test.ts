@@ -70,7 +70,8 @@ const reportOfPhone = (
         ...(more[index] && { scrollOverVsyncDown: more[index] }),
       },
       load,
-      loopMs: [100, 100],
+      loopMs: [100, 121],
+      startLoopMs: [101, 104],
       lost: 0,
       gestures: 4,
       reloaded: false,
@@ -113,6 +114,12 @@ it("gives a phone run its verdict at a high load of the Mac and shows that load"
   const report = reportOfPhone([13.8, 12.1]);
   expect(report).toContain("scroll/text/0: pass");
   expect(report).toContain("load of the Mac 12.1-13.8");
+});
+
+it("prints the clock at the start of the runs of each visit, and its judgment of heat", () => {
+  expect(reportOfPhone([2, 3])).toContain(
+    "fixed CPU loop 100-121 ms before and after a visit; at the start of a run base 101-104, new 101-104, new 101-104, base 101-104 ms; heat: none, the slowest is 3 % slower than the fastest, and the limit is 10 % slower.",
+  );
 });
 
 it("shows the share of frames over one vsync with its noise, and never judges it", () => {
