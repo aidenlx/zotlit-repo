@@ -14,6 +14,15 @@
     "build:dev": {
       "env": ["MIN_APP_VERSION", "ZT_VAULT_CASE"]
     },
+    "generate:locator-terms": {
+      "inputs": [
+        "scripts/locator-terms.ts",
+        "$TURBO_ROOT$/packages/config/oxfmt.base.ts",
+        "$TURBO_ROOT$/packages/config/src/worker/regex.ts"
+      ],
+      "outputs": ["src/worker/filter/locator-terms.ts"],
+      "outputLogs": "errors-only"
+    },
     "test": {
       "tags": ["ci-shard-3"]
     }
