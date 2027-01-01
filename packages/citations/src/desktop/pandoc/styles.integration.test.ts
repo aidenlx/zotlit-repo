@@ -13,11 +13,11 @@ import type { CslItemData } from "@zotlit/db";
 import { resolveInstalledStyle as resolveStyleEffect } from "./styles.ts";
 
 import { openCitationEngine } from "#__fixtures__/citation-engine.ts";
-import { stubParseXmlAsStandalone } from "#__fixtures__/pandoc/csl-xml.ts";
+import { stubParseXml } from "#__fixtures__/pandoc/csl-xml.ts";
 import { inlineText } from "#obsidian/pandoc/inline-content.tsx";
 import { engineStyle } from "#obsidian/pandoc/render-cache-layer.ts";
 
-stubParseXmlAsStandalone();
+stubParseXml();
 
 const PARENT = "http://www.zotero.org/styles/journal";
 const DEPENDENT = "http://www.zotero.org/styles/journal-german";

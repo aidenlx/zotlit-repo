@@ -18,13 +18,10 @@ import {
   resolveInstalledStyle as resolveStyleEffect,
 } from "./styles.ts";
 
-import {
-  stubParseXmlAsStandalone,
-  xmlElement,
-} from "#__fixtures__/pandoc/csl-xml.ts";
+import { stubParseXml } from "#__fixtures__/pandoc/csl-xml.ts";
 import { styleHasEntryMarkers } from "#core/pandoc/csl-style.ts";
 
-const cslXml = stubParseXmlAsStandalone();
+stubParseXml();
 
 let allowedReads = Number.POSITIVE_INFINITY;
 
@@ -757,19 +754,18 @@ describe("resolveInstalledStyle", () => {
     }),
   );
 
-  effectIt.effect("reports a requested file that is no CSL style", () =>
+  const DEPENDENT_INFO = `<info><id>${NATURE_NEUROSCIENCE}</id><link href="${NATURE}" rel="independent-parent"/></info>`;
+
+  effectIt.effect.each([
+    ["has another root", DEPENDENT_INFO],
+    ["is cut short", `<style version="1.0">${DEPENDENT_INFO}`],
+  ] as const)("reports a requested file that %s", ([, xml]) =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
       );
       yield* Effect.promise(() =>
-        library.writeCsl(
-          "nature-neuroscience.csl",
-          cslXml.parseAs(
-            styleXml({ id: NATURE_NEUROSCIENCE, parentId: NATURE }),
-            null,
-          ),
-        ),
+        library.writeCsl("nature-neuroscience.csl", xml),
       );
       yield* Effect.promise(() =>
         library.writeStyle("nature.csl", { id: NATURE, hidden: true }),
@@ -795,7 +791,7 @@ describe("resolveInstalledStyle", () => {
       yield* Effect.promise(() =>
         library.writeCsl(
           "ieee.csl",
-          cslXml.parseAs(styleXml({ id: IEEE }), xmlElement("style")),
+          `<style version="1.0"><info><id>${IEEE}</id></info></style>`,
         ),
       );
 

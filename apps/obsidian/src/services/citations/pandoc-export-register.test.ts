@@ -31,6 +31,7 @@ import {
   vi,
 } from "vitest";
 
+import { stubParseXml } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
 import { nodeFileSystem } from "@zotlit/citations/__fixtures__/pandoc/file-effects.ts";
 import { openPandocExportModal } from "@zotlit/citations/desktop/pandoc-export/modal.ts";
 import {
@@ -93,8 +94,6 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-
-import { stubEveryStyleStandalone } from "./__fixtures__/style-parser.ts";
 
 import { defaults } from "#obsidian/settings/schema.ts";
 
@@ -398,7 +397,6 @@ afterEach(async () => {
 });
 
 beforeAll(async () => {
-  stubEveryStyleStandalone();
   dataDir = await mkdtemp(join(tmpdir(), "zotlit-export-styles-"));
   await mkdir(join(dataDir, "styles"));
   await Promise.all(
@@ -408,11 +406,11 @@ beforeAll(async () => {
   );
 });
 afterAll(async () => {
-  vi.unstubAllGlobals();
   await rm(dataDir, { recursive: true, force: true });
 });
 
 beforeEach(() => {
+  stubParseXml();
   Modal.instances.length = 0;
   exportRun.unload = false;
 });
