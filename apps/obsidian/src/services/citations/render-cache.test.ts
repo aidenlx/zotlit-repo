@@ -7,8 +7,9 @@ import { TestClock } from "effect/testing";
 import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeAll, describe, expect } from "vitest";
+import { describe, expect } from "vitest";
 
+import { stubParseXmlAsStandalone } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
 import { bibliographyRenderFixture } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
 import type { BibliographyRenderFixtureOptions } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
 import type {
@@ -57,11 +58,9 @@ import {
 } from "@zotlit/shared/__fixtures__/matchers";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { stubEveryStyleStandalone } from "./__fixtures__/style-parser.ts";
-
 import { buildSeededSettings } from "#obsidian/settings/__fixtures__/settings.ts";
 
-beforeAll(stubEveryStyleStandalone);
+stubParseXmlAsStandalone();
 
 const APA = "http://www.zotero.org/styles/apa";
 const IEEE = "http://www.zotero.org/styles/ieee";
