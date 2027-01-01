@@ -23,7 +23,6 @@ import {
 export interface ChromeReport {
   readonly password: {
     readonly asked: Pick<ReaderState, "status" | "passwordRetry">;
-    readonly promptShown: boolean;
     readonly focused: boolean;
     readonly wrong: Pick<ReaderState, "status" | "passwordRetry">;
     readonly right: Pick<ReaderState, "status" | "pageCount">;
@@ -64,8 +63,6 @@ async function password(engine: PdfEngine): Promise<ChromeReport["password"]> {
     () => reader.root.querySelector("[data-zpr-part='password']") !== null,
   );
   await frame();
-  const promptShown =
-    reader.root.querySelector("[data-zpr-part='password']") !== null;
   const focused = document.activeElement === part(reader, "password-input");
   submit(reader, "not the password");
   const wrong = await within(
@@ -134,7 +131,6 @@ async function password(engine: PdfEngine): Promise<ChromeReport["password"]> {
   );
   return {
     asked: { status: asked.status, passwordRetry: asked.passwordRetry },
-    promptShown,
     focused,
     wrong: { status: wrong.status, passwordRetry: wrong.passwordRetry },
     right: { status: right.status, pageCount: right.pageCount },

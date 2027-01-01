@@ -47,7 +47,6 @@ export interface LifetimeReport {
     readonly closed: readonly number[];
   };
   readonly popup: {
-    readonly shown: boolean;
     readonly linked: number;
     readonly reports: readonly string[];
   };
@@ -294,15 +293,16 @@ async function popupAfterReload(
   };
   using mounted = mountFixture(engine, { source, host });
   const { reader } = mounted;
-  const popup = () =>
-    reader.root.querySelector("[data-zpr-part='annotation-popup']") !== null;
   await within("ready", reader.whenReady());
   await reader.navigate({ pageIndex: 1 });
   await within("page 1", reader.whenRendered(1));
   await within("settled", reader.settled());
   press(reader, 1);
-  await until("the popup", popup);
-  const shown = popup();
+  await until(
+    "the popup",
+    () =>
+      reader.root.querySelector("[data-zpr-part='annotation-popup']") !== null,
+  );
   reader.command("escape");
   const document = reader.document.get()!;
   const { textContent } = document;
@@ -317,7 +317,6 @@ async function popupAfterReload(
   await within("the reload", reopened);
   await within("settled after the reload", reader.settled());
   return {
-    shown,
     linked: links - before,
     reports: host.reports.map((report) => report.phase),
   };

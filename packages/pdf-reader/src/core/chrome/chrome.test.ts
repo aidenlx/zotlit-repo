@@ -23,7 +23,6 @@ it("asks for a password in the reader, offers Load anyway for a PDF too large to
   const anyString: unknown = expect.any(String);
   expect(report.password).toEqual({
     asked: { status: "password", passwordRetry: false },
-    promptShown: true,
     focused: true,
     wrong: { status: "password", passwordRetry: true },
     right: { status: "ready", pageCount: 1 },
