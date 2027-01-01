@@ -90,25 +90,6 @@ export class Surroundings implements Disposable {
     });
   }
 
-  freePaper(): Sides {
-    const { scroller } = this.#options;
-    const { left, top, bottom, width } = scroller.getBoundingClientRect();
-    // A canvas draws its cards at a scale.
-    const scale = width / scroller.offsetWidth;
-    const { paddingBottom } = getComputedStyle(scroller);
-    const { clientWidth, clientHeight } =
-      scroller.ownerDocument.documentElement;
-    return freeArea({
-      paper: { left, top, right: left + scroller.clientWidth * scale, bottom },
-      window: { width: clientWidth, height: clientHeight },
-      covered: { ...NO_SIDES, bottom: this.#edge.covered },
-      docked: {
-        ...NO_SIDES,
-        bottom: Number.parseFloat(paddingBottom) * scale,
-      },
-    });
-  }
-
   stepped(): void {
     const { root, shell } = this.#options;
     root.dataset.zprForm = shell.state.form;
@@ -122,19 +103,24 @@ export class Surroundings implements Disposable {
     this.#readEdge();
     this.#keepClear();
     const { scroller } = this.#options;
-    const {
-      bounds: { left, top, right, bottom },
-      scale,
-    } = clientFrame(scroller);
-    const coveredRoom = Number.parseFloat(
-      getComputedStyle(scroller).paddingBottom,
-    );
-    return {
-      left,
-      top,
-      right,
-      bottom: Math.max(top, bottom - coveredRoom * scale),
-    };
+    const { bounds, clientX, clientY, scale } = clientFrame(scroller);
+    const { paddingBottom } = getComputedStyle(scroller);
+    const { clientWidth, clientHeight } =
+      scroller.ownerDocument.documentElement;
+    return freeArea({
+      paper: {
+        left: clientX(0),
+        top: clientY(0),
+        right: clientX(scroller.clientWidth),
+        bottom: bounds.bottom,
+      },
+      window: { width: clientWidth, height: clientHeight },
+      covered: { ...NO_SIDES, bottom: this.#edge.covered },
+      docked: {
+        ...NO_SIDES,
+        bottom: Number.parseFloat(paddingBottom) * scale,
+      },
+    });
   }
 
   #readEdge(edge = this.#options.host.lowerEdge.get()): void {

@@ -39,7 +39,7 @@ it("follows the size and the place of the pane, what covers its lower end, the p
     searchClearsKeyboard: true,
     paneJustEndsAboveKeyboard: { form: "phone", coveredPx: 81 },
     withKeyboardButton: { form: "phone", coveredPx: 133 },
-    embed: { form: "wide", coveredPx: 0 },
+    embed: { form: "wide", coveredPx: 30 },
     input: { finger: "finger", mouseAtOnce: "finger", mouseLater: "mouse" },
     rootSaysTouch: { desktop: false, phone: true },
     link: {

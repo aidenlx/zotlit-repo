@@ -246,7 +246,7 @@ target is 36 px high, because its room comes from the reading area.
   is kept for it, or in a line of its own.
 - An open card or panel fits in the free area, also with the keyboard open.
   Its body scrolls, and its Close and its row of actions stay in view. A card
-  takes that area from `Surroundings.freePaper` and its place from `byMark` and
+  takes that area from `Surroundings.paperInView` and its place from `byMark` and
   `withinPane` (`src/core/chrome/panel-place.ts`).
 - The text at the upper edge of the view stays there when the layout changes:
   the pane, the zoom, the spread or the size of a page. The reader keeps the

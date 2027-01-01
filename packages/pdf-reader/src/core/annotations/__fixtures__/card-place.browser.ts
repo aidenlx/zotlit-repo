@@ -1,5 +1,5 @@
 import type { LowerEdge } from "#/core/index.ts";
-import type { PaintedPage, PressKey, PressTab } from "#test/reader.ts";
+import type { TestWindow } from "#test/reader.ts";
 
 import { cell } from "#test/contributions.ts";
 import { testHost } from "#test/host.ts";
@@ -55,9 +55,7 @@ const PDF = pagesPdf(1, {
 });
 
 export async function run(
-  pressTab: PressTab,
-  _paintedPage: PaintedPage,
-  pressKey: PressKey,
+  { pressKey }: TestWindow,
 ): Promise<CardPlaceReport> {
   installStyles();
   using engine = testEngine();
@@ -301,7 +299,7 @@ export async function run(
   pane.reader.focus();
   const section = () =>
     document.activeElement?.closest(".annotationLayer > section");
-  for (let count = 0; count < 10 && !section(); count++) await pressTab();
+  for (let count = 0; count < 10 && !section(); count++) await pressKey("Tab");
   await pressKey("Enter");
   await until("the card of Enter", () => pane.card() !== null);
   for (
@@ -309,7 +307,7 @@ export async function run(
     count < 5 && document.activeElement !== pane.closeButton();
     count++
   )
-    await pressTab();
+    await pressKey("Tab");
   if (document.activeElement === pane.closeButton()) await pressKey("Enter");
   return {
     places,

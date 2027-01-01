@@ -878,7 +878,7 @@ class Reader<H> {
       const popup = showPopup(page.layer("zpr-annotation-popup"), {
         model: this.#model,
         scroller: this.#chrome.scroller,
-        free: () => this.#surroundings.freePaper(),
+        free: () => this.#surroundings.paperInView(),
         content: {
           id: annotation.id,
           label: this.#host.t("pdf_reader_annotation_type", {

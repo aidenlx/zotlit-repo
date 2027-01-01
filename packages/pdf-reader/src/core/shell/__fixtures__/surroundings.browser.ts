@@ -212,7 +212,7 @@ export async function run(): Promise<SurroundingsReport> {
   const scrollbar = embed.reader.paperInView().right;
   using card = mount({ kind: "canvas" });
   card.reader.container.style.overflowY = "scroll";
-  await seenIn(card)(`${box  }transform-origin: top left; transform: scale(0.5);`);
+  await seenIn(card)(`${box} transform-origin: top left; transform: scale(0.5);`);
   const canvas = card.reader.paperInView().right;
   await inEmbed("inset: 0 0 -100px;");
   const clipped = embed.reader.paperInView().bottom;
