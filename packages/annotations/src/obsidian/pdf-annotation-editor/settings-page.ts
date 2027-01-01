@@ -1,4 +1,5 @@
 import type { ReaderConnection } from "#obsidian/reader-connection/service.ts";
+import type { ReaderStatusAction } from "#obsidian/reader-connection/status.ts";
 import { Stream } from "effect";
 import type {
   ButtonComponent,
@@ -19,6 +20,7 @@ import {
   readerStatusChanges,
   readerStatusCopy,
   readerStatusDetail,
+  runReaderAction,
 } from "#obsidian/reader-connection/status.ts";
 
 export function readerStatusRow(
@@ -40,19 +42,19 @@ function renderReaderStatus(
   desc.append(statusEl);
   setting.setDesc(desc);
   let actionButton: ButtonComponent | undefined;
-  let actionUrl: string | null = null;
+  let action: ReaderStatusAction | null = null;
   setting.addButton((button) => {
     actionButton = button.setCta().onClick(() => {
-      if (actionUrl) window.open(actionUrl);
+      if (action) void ctx.tab.run(runReaderAction(ctx.app, action));
     });
   });
   return ctx.tab.mount(
     paintEach(Stream.unwrap(readerStatusChanges), (status) => {
       const copy = readerStatusCopy(status);
       statusEl.setText(readerStatusDetail(status));
-      actionUrl = copy.action?.url ?? null;
-      if (copy.action) actionButton?.setButtonText(copy.action.label);
-      actionButton?.buttonEl.toggle(copy.action !== null);
+      action = copy.action;
+      if (action) actionButton?.setButtonText(action.label);
+      actionButton?.buttonEl.toggle(action !== null);
     }),
   );
 }

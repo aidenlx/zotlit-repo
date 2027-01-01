@@ -1,11 +1,14 @@
 import { it } from "@effect/vitest";
-import { Effect, Exit, Layer, Queue, Scope } from "effect";
-import type { App, ViewState } from "obsidian";
+import { Context, Effect, Exit, Layer, Queue, Scope } from "effect";
+import type { App, PluginManifest, ViewState } from "obsidian";
 import { TFile, WorkspaceLeaf } from "obsidian";
 import type { MockInstance } from "vitest";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import {
+  noticeContentOf,
+  testNotifier,
+} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
@@ -18,7 +21,7 @@ import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-
 import type { ConnectHandlers, ReaderApi } from "@zotlit/reader-api";
 
 import { ATTACHMENT_SOURCE_OWNER } from "./attachment-source.ts";
-import { layerZotlitPdfReader } from "./service.ts";
+import { layerZotlitPdfReader, ZotlitPdfReader } from "./service.ts";
 
 import { OPENER_ROWS, VAULT } from "#__fixtures__/attachment-open.ts";
 import {
@@ -42,6 +45,12 @@ afterEach(() => {
 const fileAt = (path: string): TFile =>
   Object.assign(new TFile(), { path, extension: "pdf" });
 
+class LeafWorkspace extends MemoryWorkspace {
+  override getLeaf(): WorkspaceLeaf {
+    return new WorkspaceLeaf();
+  }
+}
+
 const readerOver = Effect.fnUntraced(function* (prime: boolean) {
   const harness = yield* resolverFixture({
     rows: OPENER_ROWS,
@@ -53,7 +62,30 @@ const readerOver = Effect.fnUntraced(function* (prime: boolean) {
   const rounds = yield* Queue.unbounded<string>();
   const routes = new Set<Parameters<ReaderApi["routeEmbeds"]>[0]>();
   const addresses = new Set<Parameters<ReaderApi["addressLinks"]>[0]>();
-  yield* Layer.build(
+  const openInReader = vi.fn<ReaderApi["open"]>(async () => "opened");
+  const notifier = testNotifier();
+  const accept = () => {
+    handlers!.onAccept(
+      stubService<ReaderApi>("ReaderApi", {
+        viewType: READER,
+        open: openInReader,
+        onClose: () => () => {},
+        routeEmbeds: (route) => {
+          routes.add(route);
+          return () => {
+            routes.delete(route);
+          };
+        },
+        addressLinks: (address) => {
+          addresses.add(address);
+          return () => {
+            addresses.delete(address);
+          };
+        },
+      }),
+    );
+  };
+  const context = yield* Layer.build(
     layerZotlitPdfReader.pipe(
       Layer.provideMerge(
         layerReaderConnection((next) => {
@@ -63,16 +95,25 @@ const readerOver = Effect.fnUntraced(function* (prime: boolean) {
           };
         }),
       ),
-      Layer.provideMerge(layerWorkspaceFrom(new MemoryWorkspace())),
+      Layer.provideMerge(layerWorkspaceFrom(new LeafWorkspace())),
       Layer.provideMerge(layerDeviceStorageFrom(new MemoryDeviceStorage())),
-      Layer.provideMerge(testNotifier().layer),
+      Layer.provideMerge(notifier.layer),
       Layer.provideMerge(
         Layer.succeed(
           ObsidianApp,
           stubService<App>("App", {
             plugins: stubService<App["plugins"]>("App.plugins", {
               plugins: {},
-              manifests: {},
+              manifests: {
+                "zotlit-reader": stubService<PluginManifest>(
+                  "PluginManifest",
+                  {},
+                ),
+              },
+              enablePluginAndSave: async (id) => {
+                if (id === "zotlit-reader") accept();
+                return true;
+              },
             }),
           }),
         ),
@@ -90,30 +131,20 @@ const readerOver = Effect.fnUntraced(function* (prime: boolean) {
       ),
     ),
   ).pipe(Effect.provideService(Scope.Scope, scope));
-  const connect = Effect.fnUntraced(function* () {
-    handlers!.onAccept(
-      stubService<ReaderApi>("ReaderApi", {
-        viewType: READER,
-        onClose: () => () => {},
-        routeEmbeds: (route) => {
-          routes.add(route);
-          return () => {
-            routes.delete(route);
-          };
-        },
-        addressLinks: (address) => {
-          addresses.add(address);
-          return () => {
-            addresses.delete(address);
-          };
-        },
-      }),
-    );
-    yield* Queue.take(rounds).pipe(
-      Effect.repeat({ until: (status) => status === "connected" }),
-    );
-  });
-  return { connect, routes, addresses, close: Scope.close(scope, Exit.void) };
+  const connected = Queue.take(rounds).pipe(
+    Effect.repeat({ until: (status) => status === "connected" }),
+  );
+  const connect = () => Effect.andThen(Effect.sync(accept), connected);
+  return {
+    connect,
+    connected,
+    routes,
+    addresses,
+    openInReader,
+    notices: notifier.notices,
+    pdfReader: Context.get(context, ZotlitPdfReader),
+    close: Scope.close(scope, Exit.void),
+  };
 });
 
 const shownAs = (file: string) =>
@@ -202,5 +233,26 @@ it.effect(
 
       yield* reader.close;
       expect(reader.addresses.size).toBe(0);
+    }),
+);
+
+it.effect(
+  "turns ZotLit Reader on from the notice, so that the next PDF opens in it",
+  () =>
+    Effect.gen(function* () {
+      const reader = yield* readerOver(true);
+      const open = reader.pdfReader.open(fileAt(ZOTERO_PDF), {
+        subpath: "",
+        pane: "tab",
+      });
+      yield* open;
+      expect(reader.openInReader).not.toHaveBeenCalled();
+
+      noticeContentOf(reader.notices[0]?.messages[0]).actions?.[0]?.run();
+      yield* reader.connected;
+      yield* open;
+
+      expect(reader.openInReader).toHaveBeenCalledOnce();
+      expect(reader.notices).toHaveLength(1);
     }),
 );

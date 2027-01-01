@@ -44,6 +44,7 @@ import {
   ConnectionRounds,
   ReaderConnection,
 } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
+import type { ReaderStatusAction } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
 import { lineOrigins } from "@zotlit/cloud-contract/lines";
 import type { Attachment, Item } from "@zotlit/db";
 import { formatAnnotationSubpath } from "@zotlit/db";
@@ -64,7 +65,6 @@ import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
-import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -173,7 +173,13 @@ afterEach(() => {
 it("offers zotero.org only where the library has a page for the attachment", () => {
   const notice = refusalNotice(
     { kind: "not-in-source", source: "zotlit-cloud" },
-    { web: null, cloud: false, signIn: () => {}, open: () => {} },
+    {
+      web: null,
+      cloud: false,
+      signIn: () => {},
+      open: () => {},
+      runReaderAction: () => {},
+    },
   );
   expect(notice.actions).toEqual([]);
 });
@@ -194,6 +200,7 @@ it.each([
       cloud: true,
       signIn: () => {},
       open: () => {},
+      runReaderAction: () => {},
     });
     expect(lines !== undefined).toBe(offered);
   },
@@ -201,6 +208,7 @@ it.each([
 
 it("sends each action of a notice where it names", () => {
   const opened: string[] = [];
+  const readerActions: string[] = [];
   let signIns = 0;
   const actions = {
     web: WEB,
@@ -211,20 +219,21 @@ it("sends each action of a notice where it names", () => {
     open: (url: string) => {
       opened.push(url);
     },
+    runReaderAction: ({ kind }: ReaderStatusAction) => {
+      readerActions.push(kind);
+    },
   };
   for (const refusal of [
     { kind: "not-in-source", source: "zotlit-cloud" },
     { kind: "plan-required" },
     { kind: "signed-out" },
     { kind: "reader", status: "install" },
+    { kind: "reader", status: "turn-on" },
   ] as const)
     refusalNotice(refusal, actions).actions?.[0]?.run();
-  expect({ opened, signIns }).toEqual({
-    opened: [
-      WEB,
-      lineOrigins("beta").pricingUrl,
-      showPluginPage("zotlit-reader"),
-    ],
+  expect({ opened, readerActions, signIns }).toEqual({
+    opened: [WEB, lineOrigins("beta").pricingUrl],
+    readerActions: ["open-external", "turn-on-reader"],
     signIns: 1,
   });
 });
@@ -1026,6 +1035,7 @@ const refusalTitle = (refusal: OpenRefusal) =>
     cloud: false,
     signIn: () => {},
     open: () => {},
+    runReaderAction: () => {},
   }).title;
 
 const titlesOf = (notifier: ReturnType<typeof testNotifier>) =>

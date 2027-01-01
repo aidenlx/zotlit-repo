@@ -246,7 +246,9 @@ function Checklist({ connect }: { connect: boolean }) {
             ? actions.pickFolder
             : action.kind === "search-library"
               ? actions.searchLibrary
-              : () => actions.openExternal(action.url);
+              : action.kind === "turn-on-reader"
+                ? actions.turnOnReader
+                : () => actions.openExternal(action.url);
     const icon: IconName =
       action.kind === "open-settings"
         ? "settings"
@@ -256,7 +258,9 @@ function Checklist({ connect }: { connect: boolean }) {
             ? "folder"
             : action.kind === "search-library"
               ? "search"
-              : "external-link";
+              : action.kind === "turn-on-reader"
+                ? "power"
+                : "external-link";
     return (
       <Button icon={icon} onClick={onClick}>
         {action.label}

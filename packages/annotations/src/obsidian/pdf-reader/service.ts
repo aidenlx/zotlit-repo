@@ -32,6 +32,7 @@ import {
 import {
   readerInstalled,
   readerStatus,
+  runReaderAction,
 } from "#obsidian/reader-connection/status.ts";
 
 const SETTLE_WAIT = "2 seconds";
@@ -171,7 +172,9 @@ export const layerZotlitPdfReader: Layer.Layer<
           });
           const status = readerStatus(state, readerInstalled(app));
           if (status !== "connected")
-            yield* fallbackNotice(status).pipe(
+            yield* fallbackNotice(status, (action) =>
+              bridge.runAndForget(runReaderAction(app, action)),
+            ).pipe(
               Effect.provideService(DeviceStorage, storage),
               Effect.provideService(Notifier, notifier),
               Effect.tapError((error) =>

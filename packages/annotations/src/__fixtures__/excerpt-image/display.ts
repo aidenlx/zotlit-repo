@@ -1,4 +1,5 @@
 import { Effect, Layer } from "effect";
+import type { EventRef } from "obsidian";
 
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
@@ -15,8 +16,20 @@ import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import type { AvailableExcerpt, ExcerptOutcome } from "#obsidian/excerpt-image/service.ts";
 
-export const layerDisplayReaderHost = (reader: Layer.Layer<ReaderConnection> = layerReaderRefusingLoads) =>
-  Layer.merge(reader, Layer.succeed(ObsidianApp, stubService<ObsidianApp["Service"]>("App", { plugins: stubService<ObsidianApp["Service"]["plugins"]>("Plugins", { manifests: {} }) })));
+type Plugins = ObsidianApp["Service"]["plugins"];
+
+export const layerDisplayReaderHost = (
+  reader: Layer.Layer<ReaderConnection> = layerReaderRefusingLoads,
+  enablePluginAndSave: Plugins["enablePluginAndSave"] = async () => false,
+) => {
+  const plugins = stubService<Plugins>("Plugins", {
+    manifests: {},
+    on: () => stubService<EventRef>("EventRef", {}),
+    offref: () => {},
+    enablePluginAndSave,
+  });
+  return Layer.merge(reader, Layer.succeed(ObsidianApp, stubService<ObsidianApp["Service"]>("App", { plugins })));
+};
 
 export class ExcerptDisplayFixture implements AsyncDisposable {
   readonly #stack = new AsyncDisposableStack();
@@ -29,6 +42,7 @@ export class ExcerptDisplayFixture implements AsyncDisposable {
     resolve: (request: ExcerptRequest, signal?: AbortSignal) => Promise<ExcerptOutcome>;
     stored: (request: ExcerptRequest) => Promise<AvailableExcerpt | null>;
     reader?: Layer.Layer<ReaderConnection>;
+    enablePluginAndSave?: Plugins["enablePluginAndSave"];
   }) {
     const images = Layer.mock(ExcerptImageService, {
       rendererDiagnostics: undefined,
@@ -39,7 +53,7 @@ export class ExcerptDisplayFixture implements AsyncDisposable {
     });
     const runtime = buildRuntime(layerExcerptDisplays.pipe(Layer.provide(Layer.mergeAll(
       Layer.mock(QueryClients, deps.queries),
-      images.pipe(Layer.provideMerge(layerDisplayReaderHost(deps.reader))),
+      images.pipe(Layer.provideMerge(layerDisplayReaderHost(deps.reader, deps.enablePluginAndSave))),
     ))), this.#stack);
     this.#bridge = effectBridge(runtime);
     this.service = runtime.runSync(ExcerptDisplays);

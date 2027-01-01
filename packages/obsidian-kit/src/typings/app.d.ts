@@ -34,6 +34,8 @@ declare module "obsidian" {
       ): Promise<boolean>;
       disablePlugin(id: string): Promise<void>;
       enablePlugin(id: string): Promise<boolean>;
+      /** Keeps the plugin on after a restart. False when Obsidian could not turn it on. */
+      enablePluginAndSave(id: string): Promise<boolean>;
       on(name: "changed", callback: () => unknown): EventRef;
       offref(ref: EventRef): void;
     };

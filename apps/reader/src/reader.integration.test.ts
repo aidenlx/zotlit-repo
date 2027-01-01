@@ -107,6 +107,7 @@ async function startReader(options: {
       installPlugin: () => Promise.resolve(false),
       disablePlugin: () => Promise.resolve(),
       enablePlugin: () => Promise.resolve(true),
+      enablePluginAndSave: () => Promise.resolve(true),
     }),
     ...(options.pack
       ? {

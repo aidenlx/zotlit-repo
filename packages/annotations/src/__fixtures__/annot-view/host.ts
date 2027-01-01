@@ -74,6 +74,7 @@ export function layerAnnotServices<R = never>(
           release: () => {},
           subscribe: () => () => {},
           snapshot: () => absentImage,
+          runReaderAction: () => {},
         }),
         refresh: Effect.void,
         ...options.display,

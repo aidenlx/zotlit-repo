@@ -9,8 +9,9 @@ import {
   reachable,
 } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
-import { cli, obRun } from "./obsidian-cli.ts";
+import { cli, obRun, obRunUntil } from "./obsidian-cli.ts";
 import { READER_VIEW_TYPE } from "./reader-handle.ts";
+import { pressPackNotice } from "./resource-pack.ts";
 import { reloadWindow } from "./window-reload.ts";
 
 const FALLBACK_NOTICE_KEY = "zotlit-reader-fallback-notices";
@@ -1065,6 +1066,68 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         remembered: ["turn-on"],
         errors: [],
       });
+    }, 180_000);
+
+    it("turns ZotLit Reader on from the notice, and opens the next PDF in it (Z-3)", async () => {
+      const args = {
+        path: annotationAttachment.path!,
+        noticeKey: FALLBACK_NOTICE_KEY,
+      };
+      const open = () =>
+        obRun(
+          run.vaultId,
+          async ({ app, zotlit }, { path }) => {
+            const s = zotlit.services;
+            await s.bridge.runPromise(
+              s.pdfReader.open(app.vault.getFileByPath(path)!, {
+                subpath: "",
+                pane: "tab",
+              }),
+            );
+            return app.workspace.activeLeaf!.view.getViewType();
+          },
+          args,
+        );
+      const before = await obRun(
+        run.vaultId,
+        ({ app }, { noticeKey }) => {
+          const notices = app.loadLocalStorage(noticeKey) as string[] | null;
+          app.saveLocalStorage(noticeKey, null);
+          return {
+            notices,
+            leaves: ["pdf", "zotlit-pdf"].flatMap((type) =>
+              app.workspace.getLeavesOfType(type).map((leaf) => leaf.id),
+            ),
+          };
+        },
+        args,
+      );
+      try {
+        expect(await open()).toBe("pdf");
+        await pressPackNotice(run.vaultId, {
+          text: run.m.settings_reader_status_turn_on(),
+          button: run.m.settings_reader_status_turn_on_action(),
+        });
+        await obRunUntil(
+          run.vaultId,
+          ({ app }) => app.plugins.plugins["zotlit-reader"] !== undefined,
+          undefined,
+          { what: "ZotLit Reader is on" },
+        );
+        expect(await open()).toBe(READER_VIEW_TYPE);
+      } finally {
+        await obRun(
+          run.vaultId,
+          ({ app }, { noticeKey, before }) => {
+            app.saveLocalStorage(noticeKey, before.notices);
+            for (const type of ["pdf", "zotlit-pdf"])
+              for (const leaf of app.workspace.getLeavesOfType(type))
+                if (!before.leaves.includes(leaf.id)) leaf.detach();
+            return true;
+          },
+          { ...args, before },
+        );
+      }
     }, 180_000);
   });
 });

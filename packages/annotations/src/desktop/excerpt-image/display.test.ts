@@ -43,6 +43,7 @@ import {
   excerptAnnotationRecord,
   excerptFingerprint,
 } from "#obsidian/excerpt-image/service.ts";
+import { readerStatusCopy } from "#obsidian/reader-connection/status.ts";
 
 const open = vi.fn<OpenExcerptFile>();
 
@@ -353,6 +354,10 @@ function readerOffDisplay(read?: () => Promise<Uint8Array>) {
         service.resolve(resolveRequest, signal),
       stored: (storedRequest) => service.stored(storedRequest),
       reader: reader.layer,
+      enablePluginAndSave: async (id) => {
+        if (id === "zotlit-reader") reader.turnOn();
+        return true;
+      },
     }),
   );
   return {
@@ -411,6 +416,18 @@ describe("Excerpt Image live display", () => {
     live.reader.turnOn();
     const shown = await live.drawn(card, 7);
     expect(shown).toMatchObject({ missingReader: null });
+    expect(shown.image?.bytes).toEqual(new Uint8Array([7]));
+  });
+
+  it("turns ZotLit Reader on from a card, and draws the image", async () => {
+    await using live = readerOffDisplay();
+    const card = live.card();
+    card.demand(request("#ff0000"));
+    await settledDisplay(card, (shown) => shown.status === "failed");
+
+    card.runReaderAction(readerStatusCopy("turn-on").action!);
+
+    const shown = await live.drawn(card, 7);
     expect(shown.image?.bytes).toEqual(new Uint8Array([7]));
   });
 

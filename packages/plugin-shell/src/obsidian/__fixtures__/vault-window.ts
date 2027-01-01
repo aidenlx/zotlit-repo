@@ -139,6 +139,8 @@ export function vaultWindow(download: Download) {
       lastStart = started;
       return track(started);
     },
+    enablePluginAndSave: (id: string): Promise<boolean> =>
+      appPlugins.enablePlugin(id),
   });
   const setting: App["setting"] = stubService<App["setting"]>("SettingsModal", {
     isOpen: false,

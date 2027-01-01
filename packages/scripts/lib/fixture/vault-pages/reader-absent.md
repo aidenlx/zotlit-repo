@@ -16,11 +16,14 @@ developer console.
 | Action | Expected result |
 | --- | --- |
 | Open **Settings → ZotLit → Reader** with ZotLit Reader on. | The first row, **ZotLit Reader**, says it is connected and has no button. |
-| Turn ZotLit Reader off, then open **Settings → ZotLit → Reader**. | The row asks you to turn on ZotLit Reader. **Turn on** opens ZotLit Reader's page in the community plugin browser. |
+| Turn ZotLit Reader off, then open **Settings → ZotLit → Reader**. | The row asks you to turn on ZotLit Reader. Select **Turn on**: ZotLit Reader turns on, the row says it is connected, and the button goes away. ZotLit Reader is still on after you reload Obsidian. |
 | Remove ZotLit Reader, then open **Settings → ZotLit → Reader**. | The row asks you to install ZotLit Reader. **Install** opens ZotLit Reader's page in the community plugin browser. |
 | With a ZotLit Reader that does not support this ZotLit's contract version, open **Settings → ZotLit → Reader**. | The row says the two versions do not work together and names the plugin to update; **Update** opens that plugin's page. |
-| With ZotLit Reader off, select **Open PDF** on the Rougier paper in the Library View. | The PDF opens in Obsidian's own PDF view. One notice says the PDF opened in Obsidian's PDF view, with a **Turn on** button. No error shows in the developer console. |
-| Select **Open PDF** again. | The PDF opens in Obsidian's PDF view, and no notice shows. |
+| With ZotLit Reader off, select **Open PDF** on the Rougier paper in the Library View. | The PDF opens in Obsidian's own PDF view. One notice says the PDF opened in Obsidian's PDF view, with a **Turn on** button. No error shows in the developer console. Select **Turn on**: ZotLit Reader turns on, and the next **Open PDF** opens the PDF in it. |
+| Turn ZotLit Reader off, then select **Open PDF** again. | The PDF opens in Obsidian's PDF view, and no notice shows. |
 | Open the Annotation View and click the page chip of the image Annotation on page 2 of the Rougier paper (`attachments/rougier-2014.pdf`). | The PDF opens in Obsidian's PDF view on page 2. |
 | With ZotLit Reader on, open that Annotation, then turn ZotLit Reader off with the tab open. Click the page chip again. | ZotLit logs no error. The PDF opens in Obsidian's PDF view on page 2, and the notice shows if it did not show for "turned off" before. |
-| Open the Welcome View (**Welcome & help**) with ZotLit Reader off. | The setup steps end with **ZotLit Reader**, which says to turn it on and has a **Turn on** button. With ZotLit Reader on, the step is done and says **Connected**. |
+| Open the Welcome View (**Welcome & help**) with ZotLit Reader off. | The setup steps end with **ZotLit Reader**, which says to turn it on and has a **Turn on** button. Select **Turn on**: ZotLit Reader turns on, and the step is done and says **Connected**. |
+| With ZotLit Reader off, show an image Annotation that has no picture yet in the Annotation View. | The card says that the image needs ZotLit Reader and has a **Turn on** button. Select it: ZotLit Reader turns on, and the card shows the image. |
+| With that card in view and ZotLit Reader off, uninstall ZotLit Reader in **Settings → Community plugins**. | The button of the card changes from **Turn on** to **Install**. |
+| Replace the text of `main.js` of ZotLit Reader with `throw new Error("broken")` while it is off, then select **Turn on**. | Obsidian says that it could not load the plugin. The **Turn on** button stays. |

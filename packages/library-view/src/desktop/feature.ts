@@ -50,6 +50,7 @@ export const libraryView = extendFeature(obsidianLibraryView, {
                     setupActions: createSetupActions({
                       app,
                       registry,
+                      run,
                       pluginId: manifest.id,
                     }),
                   },
