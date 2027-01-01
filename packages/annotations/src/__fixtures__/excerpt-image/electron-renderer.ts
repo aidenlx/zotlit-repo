@@ -6,8 +6,6 @@ import { effectEntry } from "@zotlit/plugin-kernel/vite";
 import { runInElectron as runBundleInElectron } from "@zotlit/electron-renderer";
 import { getPackageRoot } from "@zotlit/scripts/package-roots";
 
-export { testElectron } from "@zotlit/electron-renderer";
-
 export function runInElectron(options: {
   entry: string;
   name: string;

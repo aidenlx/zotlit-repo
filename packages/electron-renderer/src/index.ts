@@ -35,7 +35,7 @@ export function electronBinary(
   }
 }
 
-export const testElectron = electronBinary(
+const testElectron = electronBinary(
   process.env,
   dirname(createRequire(import.meta.url).resolve("electron/package.json")),
 );
