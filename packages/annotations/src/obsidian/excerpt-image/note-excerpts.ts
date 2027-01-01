@@ -15,7 +15,10 @@ import type { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache
 import type { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { syntheticFile } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
+import {
+  syntheticFile,
+  vaultPathLinker,
+} from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
@@ -72,14 +75,15 @@ const isDraft = ({ used, prepared }: PreparedExcerpt) => used && !prepared;
 /** From here, Obsidian writes a path unchanged in each of its link formats. */
 const VAULT_ROOT = "";
 
-export const excerptMarkdownLink = Effect.map(
+export const excerptMarkdownLink = Effect.zipWith(
   markdownLinker,
-  (link) =>
+  vaultPathLinker,
+  (link, linkToPath) =>
     (notePath: string): ExcerptMarkdownLink =>
     (target, subpath, alias) =>
       "linkpath" in target
         ? link(syntheticFile(target.linkpath), VAULT_ROOT, { subpath, alias })
-        : link(syntheticFile(target.path), notePath, { subpath, alias }),
+        : linkToPath(target.path, notePath, { subpath, alias }),
 );
 
 export function noteExcerpts(
