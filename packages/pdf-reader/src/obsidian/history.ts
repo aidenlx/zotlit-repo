@@ -89,12 +89,19 @@ export function registerHistory(
     vault.on("delete", (file) => {
       if (!file.path.toLowerCase().endsWith(".pdf")) return;
       workspace.iterateAllLeaves((leaf) => {
-        if (!historyToSave(leaf.history, types)) return;
-        const remaining = withoutFile(leaf.history, file.path);
-        if (remaining) {
+        const current = leaf.getViewState();
+        const open =
+          types.has(current.type) && fileOf(current.state) === file.path;
+        if (!open && !historyToSave(leaf.history, types)) return;
+        const prune = () => {
+          const remaining = withoutFile(leaf.history, file.path);
+          if (!remaining) return;
           leaf.history.deserialize(remaining);
           void workspace.requestSaveLayout();
-        }
+        };
+        prune();
+        // FileView.onDelete calls Back, which pushes the deleted file onto Forward.
+        if (open) queueMicrotask(prune);
       });
     }),
   );

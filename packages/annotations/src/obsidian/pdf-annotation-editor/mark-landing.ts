@@ -15,6 +15,8 @@ export type MarkLandingMiss =
 export interface MarkLandingTarget {
   annotationKey: string;
   pageIndex: number;
+  left?: number;
+  top?: number;
 }
 
 export type MarkLanding =
@@ -57,35 +59,32 @@ export function decideMarkLanding({
         : "annotation-unknown",
     };
   }
-  const { pageIndex } = target;
-  return rendered.has(pageIndex)
-    ? { kind: "select", annotationKey, pageIndex }
-    : { kind: "wait", annotationKey, pageIndex };
+  return {
+    kind: rendered.has(target.pageIndex) ? "select" : "wait",
+    annotationKey,
+    ...target,
+  };
 }
 
 export function markTarget(
   marks: ReadonlyMap<number, readonly PdfPageAnnotation[]>,
   annotationKey: string,
-): { pageIndex: number; left?: number; top?: number } | null {
-  let first: PdfPageAnnotation | undefined;
-  for (const [pageIndex, annotations] of marks) {
+): Omit<MarkLandingTarget, "annotationKey"> | null {
+  for (const annotations of marks.values()) {
     const mark = annotations.find(
       ({ annotation }) => annotation.key === annotationKey,
     );
-    if (mark && mark.position.pageIndex === pageIndex) {
-      first = mark;
-      break;
+    if (!mark) continue;
+    const { position } = mark;
+    const { pageIndex } = position;
+    if (position.kind === "pdf-ink") {
+      const [left, top] = position.paths[0] ?? [];
+      return left === undefined || top === undefined
+        ? { pageIndex }
+        : { pageIndex, left, top };
     }
+    const rect = position.rects[0];
+    return rect ? { pageIndex, left: rect[0], top: rect[3] } : { pageIndex };
   }
-  if (!first) return null;
-  const { position } = first;
-  const { pageIndex } = position;
-  if (position.kind === "pdf-ink") {
-    const [left, top] = position.paths[0] ?? [];
-    return left === undefined || top === undefined
-      ? { pageIndex }
-      : { pageIndex, left, top };
-  }
-  const rect = position.rects[0];
-  return rect ? { pageIndex, left: rect[0], top: rect[3] } : { pageIndex };
+  return null;
 }

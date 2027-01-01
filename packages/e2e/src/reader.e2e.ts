@@ -2511,6 +2511,142 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
+    it("returns to the reading line after jumps within a file or source tab (E-12)", async () => {
+      await raiseWindow(vaultId);
+      const returns = await obRun(
+        vaultId,
+        async ({ app, page, reader: handles }, { path }) => {
+          await using cleanup = new AsyncDisposableStack();
+          page.reader.keepPositions(cleanup);
+          await page.hideSidebars(cleanup);
+          const file = app.vault.getFileByPath(path)!;
+          const source = {
+            key: path,
+            name: file.name,
+            owner: "test",
+            read: async () => new Uint8Array(await app.vault.readBinary(file)),
+          };
+          const api = handles.api!;
+          cleanup.defer(
+            api.addSourceResolver({
+              owner: source.owner,
+              resolve: async () => source,
+            }),
+          );
+          const walk = async (kind: "file" | "source") => {
+            const options = {
+              pane: "tab",
+              active: true,
+              subpath: "#page=1",
+            } as const;
+            if (kind === "source") await api.openSource(source, options);
+            else await api.open(file, options);
+            const leaf = cleanup.adopt(app.workspace.activeLeaf!, (tab) =>
+              tab.detach(),
+            );
+            const reader = await page.until("the reader", () =>
+              page.reader.readerOf(leaf.view),
+            );
+            await reader.whenReady();
+            reader.set({
+              zoom: 1.3,
+              sidebar: { open: true, panel: "outline", place: "beside" },
+            });
+            const chapter = await page.until(
+              "the second chapter",
+              () =>
+                reader.root.querySelectorAll<HTMLElement>(
+                  '[data-zpr-part="outline-item"]',
+                )[1],
+            );
+            const line = async (index: number) => {
+              await page.until(
+                `page ${index + 1}`,
+                () => reader.state.get().pageIndex === index,
+              );
+              await reader.whenRendered(index);
+              await reader.settled();
+              const edge = page.reader.pdfPointAtUpperEdge(reader);
+              const pdfPage = await reader.document.get()!.page(index);
+              const content = await pdfPage?.getTextContent();
+              const row = content?.items.find(
+                (item) =>
+                  "str" in item &&
+                  item.str.trim() !== "" &&
+                  item.transform[5] < edge.y - 2,
+              );
+              if (!row || !("str" in row))
+                throw Error("No line below the upper edge");
+              return {
+                text: row.str,
+                y: edge.y - row.transform[5],
+                zoom: reader.state.get().zoom,
+              };
+            };
+            await reader.settled();
+            reader.scrollBy(100);
+            const start = await line(0);
+            chapter.click();
+            const methods = await line(1);
+            const keys = page.trusted(reader.root.win);
+            await keys.click(
+              reader.root.querySelector<HTMLElement>(
+                '[data-zpr-part="page-number"]',
+              )!,
+            );
+            const field = await page.until("the page field", () =>
+              reader.root.doc.querySelector<HTMLInputElement>(
+                '[data-zpr-part="page-field"]:focus',
+              ),
+            );
+            page.input.insertText(field.doc, "i");
+            await keys.key("Enter");
+            const first = await line(0);
+            const link = await page.until("the link to page three", () =>
+              reader
+                .pageAt(0)!
+                .div.querySelector<HTMLElement>(
+                  '.annotationLayer [data-annotation-id="11R"] a',
+                ),
+            );
+            link.click();
+            await page.until(
+              "page three",
+              () => reader.state.get().pageIndex === 2,
+            );
+            await reader.settled();
+            const step = async (
+              direction: "back" | "forward",
+              index: number,
+              expected: typeof start,
+            ) => {
+              app.commands.executeCommandById(`app:go-${direction}`);
+              const actual = await line(index);
+              return (
+                app.workspace.activeLeaf === leaf &&
+                expected.text === actual.text &&
+                expected.zoom === actual.zoom &&
+                Math.abs(expected.y - actual.y) < 2
+              );
+            };
+            return [
+              await step("back", 0, first),
+              await step("back", 1, methods),
+              await step("back", 0, start),
+              await step("forward", 1, methods),
+            ];
+          };
+          return { file: await walk("file"), source: await walk("source") };
+        },
+        { path: CHROME_PDF },
+        { timeoutMs: 60_000 },
+      );
+      expect(returns).toEqual({
+        file: [true, true, true, true],
+        source: [true, true, true, true],
+      });
+    });
+
     it("restores the page, the scroll and the spread of a file, and goes back and forward (E-12)", async () => {
       const state = await obRun(
         vaultId,
@@ -3652,7 +3788,17 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const placeBefore = JSON.stringify(reader.position());
           const scrolled = probe.scrollPages(40);
           const placeAfter = JSON.stringify(reader.position());
+          const beforeJump = reader.container.scrollTop;
+          await probe.jump();
+          await reader.settled();
+          const jumped = Math.abs(reader.container.scrollTop - beforeJump) > 10;
+          app.commands.executeCommandById("app:go-back");
+          await page.until(
+            "the line before the extension jump",
+            () => Math.abs(reader.container.scrollTop - beforeJump) < 2,
+          );
           return {
+            jumped,
             openBefore,
             scrolled,
             placeFollowed: placeAfter !== placeBefore,
@@ -3678,6 +3824,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         },
         scrolled: { moved: 40, canvasInReader: true, seesPaper: true },
         placeFollowed: true,
+        jumped: true,
         viewType: "zotlit-pdf",
         sameApi: true,
         attached: { kind: "view", subpath: "#page=2", restored: false },

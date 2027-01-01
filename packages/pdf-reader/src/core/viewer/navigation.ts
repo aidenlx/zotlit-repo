@@ -588,15 +588,7 @@ export class Navigation {
         yield* this.#runQueued(held, queued);
       } else if (mount) {
         yield* this.#run(held, this.#applySubpath(held, mount, RESTORE));
-      } else if (stored) {
-        // A file that changed under the tab can end before the kept page: show its last page.
-        if (!lifetime.inRange(stored.pageIndex))
-          this.#place.jump("restore", held.headless.proxy.numPages - 1, [
-            null,
-            { name: "XYZ" },
-          ]);
-        else this.#place.restore(stored);
-      }
+      } else if (stored) this.#restore(held, stored);
       for (
         let next = lifetime.takeQueued();
         next;
@@ -605,6 +597,15 @@ export class Navigation {
         yield* this.#runQueued(held, next);
       }
     });
+  }
+
+  #restore(held: Held, stored: Spot): void {
+    if (!this.#options.lifetime.inRange(stored.pageIndex))
+      this.#place.jump("restore", held.headless.proxy.numPages - 1, [
+        null,
+        { name: "XYZ" },
+      ]);
+    else this.#place.restore(stored);
   }
 
   #apply(
@@ -653,13 +654,10 @@ export class Navigation {
           intended(state, { zoom: place.zoom }),
         );
         this.#place.scroll("restore", () => this.#applyZoom(place.zoom));
-        if (lifetime.inRange(place.pageIndex)) this.#place.restore(place);
-        else
-          this.#place.jump(
-            "restore",
-            held.headless.proxy.numPages - 1,
-            PAGE_TOP,
-          );
+        this.#restore(held, place);
+        this.#options.emitter.emit("subpath", {
+          subpath: parseSubpath(`#page=${place.pageIndex + 1}`),
+        });
         return Effect.succeed("shown");
       }
       if (!lifetime.inRange(target.pageIndex)) {

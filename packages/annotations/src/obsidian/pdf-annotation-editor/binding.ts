@@ -1212,8 +1212,8 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
         withLogCategory("pdf-annotation-editor"),
       ),
     );
-    const target = markTarget(this.#marks, landing.annotationKey);
-    if (target) void this.#reader.navigate({ ...target, continuation: true });
+    const { pageIndex, top, left } = landing;
+    void this.#reader.navigate({ pageIndex, top, left, continuation: true });
     if (landing.kind === "select") this.#applyLanding();
   }
 
