@@ -1524,7 +1524,7 @@
   "settings_attachment_folder_name": "附件文件夹",
   "settings_attachment_folder_desc": "复制的图片的存储位置。留空以使用 Obsidian 的默认值。",
   "settings_attachment_approved_name": "已批准文件夹",
-  "settings_attachment_approved_desc": "ZotLit 只从 Zotero 自己的文件夹和在此添加的文件夹中复制图片。如果笔记需要其他位置的图片，ZotLit 不会写入该笔记，并会告诉你要添加哪个文件夹。",
+  "settings_attachment_approved_desc": "ZotLit 只从 Zotero 自己的文件夹和在此添加的文件夹中复制图片。将图片复制到仓库时，如果笔记需要其他位置的图片，ZotLit 不会写入该笔记，并会告诉你要添加哪个文件夹。",
   "settings_attachment_approved_policy_name": "已有的笔记",
   "settings_attachment_approved_policy_desc": "有些笔记可能仍链接到 ZotLit 未复制的图片。添加文件夹后，重新导入笔记即可复制这些图片。",
   "settings_attachment_approved_empty": "尚无已批准文件夹。",
