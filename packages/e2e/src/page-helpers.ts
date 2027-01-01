@@ -641,12 +641,27 @@ export function createPageHelpers(
       cm.requestMeasure({ read: () => null, write: () => resolve() }),
     );
   }
+  let pending: { wait: string; checks: number; since: number } | null = null;
+  function pendingWait() {
+    return (
+      pending && {
+        wait: pending.wait,
+        checks: pending.checks,
+        ms: Math.round(performance.now() - pending.since),
+      }
+    );
+  }
   async function waitFor<T>(
     read: () => T,
     expected: T,
     label: string,
   ): Promise<T> {
     using timers = new DisposableStack();
+    const state = { wait: label, checks: 0, since: performance.now() };
+    pending = state;
+    timers.defer(() => {
+      if (pending === state) pending = null;
+    });
     let lastError: Error | undefined;
     for (let attempt = 0; attempt < 200; attempt++) {
       const actual = read();
@@ -656,6 +671,8 @@ export function createPageHelpers(
           expected,
         )}, received ${JSON.stringify(actual)}`,
       );
+      state.wait = lastError.message;
+      state.checks = attempt + 1;
       await new Promise<void>((resolve) =>
         timers.adopt(setTimeout(resolve, 25), clearTimeout),
       );
@@ -1269,6 +1286,7 @@ export function createPageHelpers(
     leavesOfType,
     measure,
     waitFor,
+    pendingWait,
     input,
     pressKey: input.pressCdpKey,
     settingRow,

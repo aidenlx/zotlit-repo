@@ -155,3 +155,40 @@ it("puts the thrown message first, then the app frames", async () => {
     "x\n    at eval (app://obsidian.md/app.js:1:1)",
   );
 });
+
+it("names the wait of page.waitFor when the page does not answer in time", async () => {
+  vi.useFakeTimers();
+  const stalled = createContext({
+    app: { plugins: { plugins: { zotlit: { services: {} } } } },
+    require: pageRequire,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    performance,
+  });
+  socketBoundary.answer = async (code) =>
+    `=> ${String(await runInContext(code, stalled))}`;
+  const rejected = expect(
+    obRun("vault", ({ page }) =>
+      page.waitFor(() => true, false, "Literature note update"),
+    ),
+  ).rejects.toMatchObject({
+    name: "ObsidianUnreachableError",
+    message: expect.stringContaining(
+      "The page was in page.waitFor: Literature note update: expected false, received true, after 1 checks in",
+    ) as string,
+  });
+  await vi.advanceTimersByTimeAsync(15_000);
+  await rejected;
+});
+
+it("keeps the unreachable error when the ask for the open wait gets no reply", async () => {
+  vi.useFakeTimers();
+  const replies = [new Promise<string>(() => {}), Promise.resolve("")];
+  socketBoundary.answer = () => replies.shift()!;
+  const rejected = expect(obRun("vault", () => true)).rejects.toMatchObject({
+    name: "ObsidianUnreachableError",
+    message: expect.not.stringContaining("page.waitFor") as string,
+  });
+  await vi.advanceTimersByTimeAsync(15_000);
+  await rejected;
+});
