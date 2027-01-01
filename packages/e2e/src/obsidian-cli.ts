@@ -162,16 +162,20 @@ async function namePendingWait(
   error: unknown,
 ): Promise<unknown> {
   if (!isObsidianUnreachable(error)) return error;
-  const reply = await obEval(
+  const wait = await obEval(
     vaultId,
     "JSON.stringify(globalThis.__zotlitPageHelpers?.pendingWait() ?? null)",
     PENDING_WAIT_PROBE_MS,
-  ).catch(() => "null");
-  const wait = JSON.parse(reply) as {
-    wait: string;
-    checks: number;
-    ms: number;
-  } | null;
+  )
+    .then(
+      (reply) =>
+        JSON.parse(reply) as {
+          wait: string;
+          checks: number;
+          ms: number;
+        } | null,
+    )
+    .catch(() => null);
   if (wait)
     error.message += `\n\nThe page was in page.waitFor: ${wait.wait}, after ${wait.checks} checks in ${wait.ms} ms.`;
   return error;
