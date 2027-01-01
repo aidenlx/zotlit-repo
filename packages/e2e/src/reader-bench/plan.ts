@@ -16,6 +16,14 @@ export const DEVICES = {
 } as const;
 export type DeviceName = keyof typeof DEVICES;
 
+export const ANY_IOS = "ios";
+export type DeviceChoice = DeviceName | typeof ANY_IOS;
+
+export function deviceNameOf(choice: DeviceChoice, model: string): DeviceName {
+  if (choice !== ANY_IOS) return choice;
+  return model.startsWith("iPad") ? "ipad" : "iphone";
+}
+
 export const SCENARIOS = {
   pinch: {
     title: "two-finger zoom in and out in the middle of a page",
@@ -106,7 +114,7 @@ const VISIT_START_SECONDS = 30;
 export const COOL_SECONDS = 60;
 
 export function cellsOf(filter: {
-  readonly device: DeviceName;
+  readonly device: DeviceChoice;
   readonly scenarios?: readonly string[] | undefined;
   readonly papers?: readonly string[] | undefined;
   readonly marks?: readonly number[] | undefined;
