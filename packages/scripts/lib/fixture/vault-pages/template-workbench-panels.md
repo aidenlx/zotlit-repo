@@ -874,6 +874,45 @@ Expected: after step 2, the caption reads "On demand" and the panel says the
 preview is behind your edits. Step 3 renders the edit. In step 4, the panel
 shows the part of the note kept up to date, then its Markdown source.
 
+## The preview of an updated note shows what an update writes
+
+The note of "Within-library duplicate, first item" has a managed block
+(`%%zt-managed%%`). The note of "Alpha of the personal library" has none.
+
+1. Show the Preview, and choose "Within-library duplicate, first item". In the
+   pane menu, select **Preview as updated note**.
+2. In the note body, add the line `{{ "x" | pandoc_cite }}` above
+   `{% managed %}`.
+3. In the pane menu, select **Preview as new note**.
+4. Select **Preview as updated note** again. Move the line under
+   `{% managed %}`.
+5. Keep the line there, and choose "Alpha of the personal library".
+6. In the pane menu, select **Preview updated section only**.
+7. In the Name and folder tab, change the note name to
+   `{{ "x" | pandoc_cite }}`.
+8. In the note body, remove the line, `{% managed %}` and
+   `{% endmanaged %}`. Choose "Within-library duplicate, first item".
+9. In the pane menu, select **Preview as new note**, then **Preview updated
+   section only**.
+10. Undo your changes to the template.
+
+Expected:
+
+- After steps 1 and 2, the Preview shows the heading of the note,
+  "Within-library duplicate, first item", not "Book profile: …", and the
+  property `fixture-kind` with `reference/article`. Step 2 adds no problem, as
+  an update does not write the text above the managed block.
+- After step 3, a problem shows, as a new note holds that text.
+- In step 4, the problem goes when you select the entry, and comes back when
+  the line is under `{% managed %}`, as the update renders the managed block.
+- After step 5, the Preview shows the heading "Alpha of the personal library"
+  and `fixture-kind` with no problem, as the note has no managed block to
+  replace.
+- After step 6, it reads "The profile or the note has no managed block, so an
+  update changes only the properties."
+- After each of steps 7, 8 and 9, a problem about the note name stands above
+  the same sentence, and the Preview does not say "Could not make a preview."
+
 ## A problem reaches the editor
 
 1. Show the Preview, and choose "Alpha of the personal library".
