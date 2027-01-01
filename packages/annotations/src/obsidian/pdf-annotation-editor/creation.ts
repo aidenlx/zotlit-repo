@@ -241,6 +241,7 @@ export interface CreationGestures {
   move: (event: PointerEvent) => void;
   release: (event: PointerEvent) => void;
   cancel: (event: PointerEvent) => void;
+  putDown: () => void;
   readonly capturing: boolean;
   readonly drawing: boolean;
 }
@@ -383,6 +384,10 @@ export class MarkCreation implements CreationGestures, Disposable {
 
   get settled(): Promise<void> {
     return settledOf(this.#deps.bridge, this.#settling);
+  }
+
+  putDown(): void {
+    this.#tools.putDown();
   }
 
   offerSelected(): void {
@@ -857,6 +862,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       this.#deps.reportBlockedGesture();
       return;
     }
+    this.putDown();
     update(
       this.#deps.surface,
       openTextDraft({
@@ -982,7 +988,7 @@ export class MarkCreation implements CreationGestures, Disposable {
           recordColorUse(surface, this.#deps.colors, color);
           if (foreground && this.#gesture === begun)
             this.#deps.reveal(annotationKey, reveal);
-          if (disarm) this.#tools.putDown();
+          if (disarm && this.#state().armed === type) this.putDown();
         },
         failed: this.#deps.reportCreateFailure,
         end: (annotationKey) => {

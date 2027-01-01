@@ -11,10 +11,12 @@
   "exports": {
     ".": "./src/index.ts",
     "./beside-place.ts": "./src/beside-place.ts",
+    "./hold.ts": "./src/hold.ts",
     "./ime.ts": "./src/ime.ts",
     "./package.json": "./package.json",
     "./progress-line.ts": "./src/progress-line/progress-line.tsx",
     "./progress-line/model.ts": "./src/progress-line/model.ts",
+    "./pull.ts": "./src/pull.ts",
     "./sheet-drag.ts": "./src/sheet-drag.ts",
     "./side-place.ts": "./src/side-place.ts",
     "./split-handle.ts": "./src/split-handle/split-handle.tsx",

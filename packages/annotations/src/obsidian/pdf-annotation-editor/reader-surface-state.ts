@@ -540,20 +540,17 @@ export const openTextDraft =
   (state) => {
     const [x, y] = at;
     const half = fontSize / 2;
-    return withFloating(
-      { ...state, armed: null },
-      {
-        kind: "text-draft",
-        key,
-        pageIndex,
-        fontSize,
-        color,
-        rotation: 0,
-        box: [x - half, y - half, x + half, y + half],
-        text: "",
-        step: "typing",
-      },
-    );
+    return withFloating(state, {
+      kind: "text-draft",
+      key,
+      pageIndex,
+      fontSize,
+      color,
+      rotation: 0,
+      box: [x - half, y - half, x + half, y + half],
+      text: "",
+      step: "typing",
+    });
   };
 
 export const refitTextDraft =

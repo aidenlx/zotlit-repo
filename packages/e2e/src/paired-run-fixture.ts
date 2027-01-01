@@ -234,6 +234,22 @@ export function closeZoteroReader(
   })()`);
 }
 
+export function readerHoldsAnnotation(
+  rdp: ZoteroRdp,
+  key: string,
+): Promise<boolean> {
+  return rdp.json<boolean>(`(() => {
+    const attachment = ${ATTACHMENT_ITEM};
+    const reader = Zotero.Reader._readers.find(
+      (candidate) => candidate.itemID === attachment.id,
+    );
+    const drawn = reader?._internalReader?._annotationManager?._annotations;
+    for (let index = 0; index < (drawn?.length ?? 0); index++)
+      if (drawn[index].id === ${JSON.stringify(key)}) return true;
+    return false;
+  })()`);
+}
+
 export async function restorePairedFixture({
   prepareAuthorization = true,
 }: { prepareAuthorization?: boolean } = {}): Promise<void> {

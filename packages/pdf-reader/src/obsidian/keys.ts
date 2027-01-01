@@ -7,14 +7,32 @@ import { composing } from "@zotlit/ui/ime.ts";
 import { isFit } from "#/core/state/zoom.ts";
 
 const TEXT_ENTRY = "input, textarea, select, [contenteditable]";
+const OWN_ARROWS =
+  "[role='toolbar'], [role='separator'], [data-zpr-part='tool-grip']";
 
-function inTextEntry(event: KeyboardEvent): boolean {
+function isInside(event: KeyboardEvent, selector: string): boolean {
   const target = event.targetNode;
-  return Boolean(target instanceof HTMLElement && target.closest(TEXT_ENTRY));
+  return Boolean(target instanceof HTMLElement && target.closest(selector));
 }
+
+const inTextEntry = (event: KeyboardEvent) => isInside(event, TEXT_ENTRY);
 
 function plain(event: KeyboardEvent): boolean {
   return !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+}
+
+/** By the place of the key: with Alt a Mac writes another character for a digit. */
+const TOOL_KEYS: Readonly<Partial<Record<string, ReaderCommand>>> = {
+  Digit1: "take-tool-1",
+  Digit2: "take-tool-2",
+  Digit3: "take-tool-3",
+  Digit4: "take-tool-4",
+  Digit5: "take-tool-5",
+  Digit6: "take-tool-6",
+};
+
+function altAlone(event: KeyboardEvent): boolean {
+  return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
 }
 
 function commandOf(
@@ -22,11 +40,14 @@ function commandOf(
   state: ReaderState,
 ): ReaderCommand | null {
   if (composing(event)) return null;
+  if (altAlone(event) && !inTextEntry(event))
+    return TOOL_KEYS[event.code] ?? null;
   switch (event.key) {
     case "ArrowLeft":
     case "ArrowRight": {
       if (!isFit(state.zoom) || !plain(event) || inTextEntry(event))
         return null;
+      if (isInside(event, OWN_ARROWS)) return null;
       return event.key === "ArrowLeft" ? "previous-page" : "next-page";
     }
     case "Escape":

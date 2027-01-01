@@ -5,8 +5,12 @@ import type { ListChoices } from "#/core/find/list.ts";
 import type { Piece } from "#/core/find/page-text.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { SearchDisplay } from "#/core/persist/settings.ts";
+import type { BarPlace } from "#/core/shell/edge.ts";
+import type { Sides } from "#/core/shell/free-area.ts";
 import type { ShellEvent } from "#/core/shell/machine.ts";
+import type { ToolInHand } from "#/core/shell/removal.ts";
 import type { ShellState } from "#/core/shell/state.ts";
+import type { OfferedTool, Tools, ToolWords } from "#/core/shell/tools.ts";
 import type { ShownOutline } from "#/core/state/outline.ts";
 import type { PassageNotice } from "#/core/subpath/passage.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
@@ -56,6 +60,7 @@ export interface ChromeActions extends SearchActions {
   slideTo(progress: number): void;
   turnWheel(event: WheelEvent): void;
   bindProgressVariable(element: HTMLElement): () => void;
+  paperInView(): Sides;
   focusPaper(): void;
   goToDestination(dest: string | readonly unknown[]): void;
   openUrl(url: string): void;
@@ -96,6 +101,12 @@ export interface ChromeModel {
   readonly searchDisplay: Atom.Atom<SearchDisplay>;
   readonly recent: Atom.Atom<readonly string[]>;
   readonly searchFocusAsked: Atom.Writable<boolean>;
+  readonly hand: Atom.Atom<ToolInHand | null>;
+  readonly nextTool: Atom.Atom<OfferedTool | null>;
+  readonly toolWords: Atom.Atom<ToolWords | null>;
+  readonly barPlace: Atom.Atom<BarPlace>;
+  readonly barPull: Atom.Atom<BarPlace | null>;
+  readonly tools: Tools;
   readonly actions: ChromeActions;
 }
 

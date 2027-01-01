@@ -829,14 +829,29 @@ export function createPageHelpers(
       y: box.top + ((frame.y + frame.height - y) * box.height) / frame.height,
     };
   }
-  /** The reader draws no button for a tool yet, so this tells the tool and not the shell. */
-  function holdTool(view: PagePdfReaderView, id: string, on = true) {
-    const tool = view
-      .reader!.contributed.get()
-      .tools.flatMap(({ value }) => value)
-      .find((candidate) => candidate.id === id);
-    if (!tool) throw new Error(`Missing: the tool ${id}`);
-    return tool.held(on);
+  const readerPart = (view: PagePdfReaderView, part: string) =>
+    view.containerEl.querySelector<HTMLElement>(`[data-zpr-part="${part}"]`);
+  function toolButton(view: PagePdfReaderView, id: string) {
+    return view.containerEl.querySelector<HTMLElement>(
+      `[data-zpr-part="tool"][data-tool="${CSS.escape(id)}"]`,
+    );
+  }
+  function toolInHand(view: PagePdfReaderView): string | null {
+    const pressed = view.containerEl.querySelector<HTMLElement>(
+      '[data-zpr-part="tool"][aria-pressed="true"]',
+    );
+    return pressed?.dataset.tool ?? null;
+  }
+  async function takeTool(view: PagePdfReaderView, id: string) {
+    if (!toolButton(view, id)) press(readerPart(view, "tools"), "Tools");
+    const button = await until(`the tool ${id}`, () => toolButton(view, id));
+    if (toolInHand(view) !== id) press(button, `the tool ${id}`);
+    await until(`the tool ${id} to be taken`, () => toolInHand(view) === id);
+  }
+  async function putDownTool(view: PagePdfReaderView, id: string) {
+    if (toolInHand(view) !== id) return;
+    press(readerPart(view, "tools-done"), "Done");
+    await until(`the tool ${id} to be put down`, () => toolInHand(view) !== id);
   }
   function pageContainer(view: PagePdfReaderView) {
     return view.reader!.container;
@@ -1333,7 +1348,11 @@ export function createPageHelpers(
     pdfView,
     pdfReader,
     clientOfFirstPage,
-    holdTool,
+    readerPart,
+    toolButton,
+    toolInHand,
+    takeTool,
+    putDownTool,
     pageContainer,
     activateLeafWindow,
     activateMainWindow,

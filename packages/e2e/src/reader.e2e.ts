@@ -3595,6 +3595,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             shown: still(true),
           });
           place.querySelector("input")!.value = "typed words";
+          await page.takeTool(view, "probe");
           const before = ofProbe();
 
           app.workspace.moveLeafToPopout(view.leaf);
@@ -3620,10 +3621,17 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             },
             new AbortController().signal,
           );
+          const hand = page.toolInHand(view);
           await app.plugins.disablePlugin(id);
+          await page.until(
+            "the tools to go with the probe",
+            () => !page.readerPart(view, "tools"),
+          );
           return {
             before,
             moved,
+            hand,
+            bar: page.readerPart(view, "tool-bar") !== null,
             rows: rows?.map(({ text }) => text),
             nodes: probe.nodes,
             after: ofProbe(),
@@ -3640,6 +3648,8 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       expect(added).toEqual({
         before: one,
         moved: one,
+        hand: "probe",
+        bar: false,
         rows: ["band"],
         nodes: [
           "main",
@@ -3673,7 +3683,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             const reader = await page.until("the reader", () => view.reader);
             await reader.whenReady();
             await reader.settled();
-            const [tools] = reader.contributed.get().tools;
             const [card] = reader.contributed.get().card;
             const still = <T>(value: T) => ({
               get: () => value,
@@ -3684,7 +3693,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               shown: still(true),
             });
             probe.toolFails = fails;
-            tools!.value[0]!.held(true);
+            page.press(page.readerPart(view, "tools"), "Tools");
             await page.until(
               "the reader to drop the probe",
               () => reader.contributed.get().tools.length === 0,
@@ -3707,6 +3716,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               layers: reader.root.querySelectorAll(
                 `[data-zpr-layer="${layerId}/${layerId}"]`,
               ).length,
+              bar: page.readerPart(view, "tool-bar") !== null,
               status: reader.state.get().status,
               text: reader.renderedPages().length > 0,
             };
@@ -3718,10 +3728,117 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           contributions: 0,
           nodes: 0,
           layers: 0,
+          bar: false,
           status: "ready",
           text: true,
         });
       }
+    });
+
+    it("takes the tool and puts it down with the keyboard, and moves the bar of the tools with the arrow keys, the mouse and the menu of its grip to an edge that the next PDF keeps", async () => {
+      expect(await enableProbe({})).toMatchObject({ state: "connected" });
+      const seen = await obRun(
+        vaultId,
+        async ({ app, page }, { path }) => {
+          await using cleanup = new AsyncDisposableStack();
+          for (const side of [
+            app.workspace.leftSplit,
+            app.workspace.rightSplit,
+          ]) {
+            if (side.collapsed) continue;
+            side.collapse();
+            cleanup.defer(() => side.expand());
+          }
+          const file = app.vault.getFileByPath(path)!;
+          const open = async () => {
+            const view = await page.reader.openNew(cleanup, file, {
+              pane: "tab",
+            });
+            const reader = await page.until("the reader", () => view.reader);
+            await reader.whenReady();
+            await reader.settled();
+            return { view, reader };
+          };
+          const { view, reader } = await open();
+          await page.until("the wide pane", () =>
+            page.readerPart(view, "rail"),
+          );
+          await page.activateMainWindow();
+          const { key, drag } = page.trusted(window);
+          const bar = () => page.readerPart(view, "tool-bar");
+          const grip = () => page.readerPart(view, "tool-grip")!;
+          const standsAt = async (edge: string) => {
+            await page.until(
+              `the bar at the ${edge} edge`,
+              () => bar()?.dataset.edge === edge,
+            );
+            await Promise.all(
+              bar()!
+                .getAnimations()
+                .map(({ finished }) => finished),
+            );
+          };
+
+          reader.focus();
+          const focused = document.activeElement;
+          await key("1", ["alt"]);
+          await page.until("the tool", () => page.toolInHand(view) === "probe");
+          const focusStays = document.activeElement === focused;
+          await key("Escape");
+          await page.until("the bar to go", () => bar() === null);
+
+          page.readerPart(view, "tools")!.focus();
+          await key("Space");
+          await page.until("the bar", bar);
+          const { pageIndex } = reader.state.get();
+          grip().focus();
+          await key("Left");
+          await standsAt("left");
+          const samePage = reader.state.get().pageIndex === pageIndex;
+
+          const from = grip().getBoundingClientRect();
+          const paper = reader.container.getBoundingClientRect();
+          await drag(
+            { x: from.x + from.width / 2, y: from.y + from.height / 2 },
+            { x: paper.x + paper.width / 2, y: paper.y + 30 },
+          );
+          await standsAt("top");
+          const noMenu = document.querySelector(".menu") === null;
+
+          const edges = await page.menu("the edges", () =>
+            page.press(grip(), "the grip"),
+          );
+          edges.press("Right");
+          await standsAt("right");
+
+          await key("Escape");
+          await page.until("the bar to go", () => bar() === null);
+          const focusBack =
+            document.activeElement === page.readerPart(view, "tools");
+
+          const next = await open();
+          page.press(page.readerPart(next.view, "tools"), "Tools");
+          const again = await page.until("the bar in the next PDF", () =>
+            page.readerPart(next.view, "tool-bar"),
+          );
+          return {
+            focusStays,
+            samePage,
+            noMenu,
+            focusBack,
+            again: again.dataset.edge,
+          };
+        },
+        { path: PDF_PATH },
+        { timeoutMs: 60_000 },
+      );
+      expect(seen).toEqual({
+        focusStays: true,
+        samePage: true,
+        noMenu: true,
+        focusBack: true,
+        again: "right",
+      });
     });
 
     it("makes no reader and asks no source for the hidden tabs that a start restores, a PDF of the vault and a source of another plugin, and opens each once its tab is shown", async () => {

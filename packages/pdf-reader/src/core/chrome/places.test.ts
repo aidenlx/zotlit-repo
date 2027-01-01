@@ -41,3 +41,23 @@ it("gives a narrow hover preview a bar for a command, and a static page none", (
   expect(edgeAt(placeOf("hover", "narrow", withCommand))).toBe("bar");
   expect(edgeAt(placeOf("static", "narrow", withCommand))).toBeNull();
 });
+
+it("gives the tools a button only while an extension has a tool", () => {
+  type Tools = Contributed["tools"][number]["value"];
+  const tool: Tools[number] = {
+    id: "pen",
+    icon: "pencil",
+    name: "Draw",
+    blocked: null,
+    color: null,
+    options: null,
+    held: () => {},
+  };
+  const buttons = (value: Tools) => {
+    const tools = [{ extension: null, contributionId: 1, order: 0, value }];
+    const place = placeOf("view", "roomy", { ...none, tools });
+    return buttonsAt(place).some(({ id }) => id === "tools");
+  };
+  expect(buttons([])).toBe(false);
+  expect(buttons([tool])).toBe(true);
+});

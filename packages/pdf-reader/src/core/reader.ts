@@ -97,6 +97,7 @@ import { ReaderSelection } from "#/core/selection/text-selection.ts";
 import { Shell } from "#/core/shell/shell.ts";
 import { isAtRest } from "#/core/shell/state.ts";
 import { Surroundings } from "#/core/shell/surroundings.ts";
+import { Tools } from "#/core/shell/tools.ts";
 import { makeReaderAtoms } from "#/core/state/atoms.ts";
 import { displayRows } from "#/core/state/display.ts";
 import { offeredNodes, unreadOutline } from "#/core/state/outline.ts";
@@ -185,6 +186,7 @@ class Reader<H> {
   readonly #root: HTMLElement;
   readonly #shell: Shell;
   readonly #model: ChromeModel;
+  readonly #tools: Tools;
   readonly #chrome: ChromeElements & Disposable;
   readonly #surroundings: Surroundings;
   readonly #contributions: Contributions;
@@ -243,6 +245,11 @@ class Reader<H> {
       atoms: this.#atoms,
       dropSelection: () => void this.#selection?.clear(),
       stepped: () => this.#shellStepped(),
+    });
+    this.#tools = new Tools({
+      host: this.#host,
+      atoms: this.#atoms,
+      shell: this.#shell,
     });
     this.#model = this.#chromeModel();
     this.#chrome = renderChrome(this.#root, this.#model);
@@ -478,6 +485,12 @@ class Reader<H> {
       searchDisplay: atoms.searchDisplayAtom,
       recent: atoms.recentAtom,
       searchFocusAsked: atoms.searchFocusAskedAtom,
+      hand: atoms.handAtom,
+      nextTool: atoms.nextToolAtom,
+      toolWords: atoms.toolWordsAtom,
+      barPlace: atoms.barPlaceAtom,
+      barPull: atoms.barPullAtom,
+      tools: this.#tools,
       actions: {
         set: (intent) => this.#set(intent),
         command: (command) => void this.#command(command),
@@ -486,6 +499,7 @@ class Reader<H> {
         slideTo: (progress) => this.#progress.slideTo(progress),
         turnWheel: (event) => turnWheelOn(this.#chrome.scroller, event),
         bindProgressVariable: (element) => this.#progress.bindVariable(element),
+        paperInView: () => this.#surroundings.paperInView(),
         focusPaper: () => this.#focusWithoutRing(),
         goToDestination: (dest) => this.#navigation.goToDestination(dest),
         openUrl: (url) => this.#host.openExternal(url),
@@ -752,6 +766,7 @@ class Reader<H> {
       press.abort();
       if (
         this.#selection?.pressTaken ||
+        event.defaultPrevented ||
         Math.hypot(released.clientX - clientX, released.clientY - clientY) >
           CLICK_SLOP
       ) {
@@ -927,6 +942,7 @@ class Reader<H> {
   }
 
   #shellStepped(): void {
+    if (this.#shell.state.tool === "off") this.#tools.tell(null);
     if (this.#shell.state.surface !== "card") this.#closePopup();
     this.#surroundings.stepped();
     this.#navigation.shellStepped();
@@ -1295,6 +1311,7 @@ class Reader<H> {
         return this.#navigation.step("previous");
       case "escape":
         return (
+          this.#tools.cancelPull() ||
           this.#shell.send({ type: "escape" }) ||
           this.#navigation.clearHighlight()
         );
@@ -1303,6 +1320,15 @@ class Reader<H> {
       case "find-next":
       case "find-previous":
         return this.#find.again(command === "find-previous");
+      case "take-tool-1":
+      case "take-tool-2":
+      case "take-tool-3":
+      case "take-tool-4":
+      case "take-tool-5":
+      case "take-tool-6":
+        return this.#tools.takeAt(
+          Number(command.slice("take-tool-".length)) - 1,
+        );
     }
   }
 

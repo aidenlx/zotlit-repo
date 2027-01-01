@@ -92,8 +92,10 @@ function PlaceSteps(props: {
 }
 
 export function PassageBar(): JSX.Element {
-  const { host, actions, passage, shell } = useChrome();
+  const { host, actions, passage, shell, barPlace } = useChrome();
   const state = useAtomValue(shell);
+  const isOverTools =
+    useAtomValue(barPlace).edge === "bottom" && state.tool !== "off";
   const words = useAtomValue(passage);
   const notice = state.passage === "none" ? null : words;
   const small = isSmall(state);
@@ -101,7 +103,8 @@ export function PassageBar(): JSX.Element {
     <div
       role="status"
       data-small={small ? "" : undefined}
-      className="zpr:pointer-events-none zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-20 zpr:flex zpr:justify-center zpr:not-data-small:mb-[calc(var(--zpr-lower-room,0px)+var(--zpr-foot-room,0px))] zpr:not-data-small:px-16 zpr:not-data-small:py-3"
+      data-over-tools={!small && isOverTools ? "" : undefined}
+      className="zpr:pointer-events-none zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-20 zpr:flex zpr:justify-center zpr:not-data-small:mb-[calc(var(--zpr-lower-room,0px)+var(--zpr-foot-room,0px))] zpr:not-data-small:px-16 zpr:not-data-small:py-3 zpr:data-over-tools:pb-15 zpr:finger:data-over-tools:pb-18"
     >
       {notice && (
         <div

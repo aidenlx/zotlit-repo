@@ -206,12 +206,16 @@ afterEach(() => {
   resetMockPlatform();
 });
 
-it("takes the smallest mark under a click, and announces the selection", async () => {
+it("takes the smallest mark under a click, puts the tool down for it, and announces the selection", async () => {
   await using h = await setup();
+  h.take("highlight");
 
+  click(h.page.div, { x: 5, y: 5 });
+  expect(current(h.surface).armed).toBe("highlight");
   click(h.page.div, ON_WORD);
 
   expect([...h.selection.selected]).toEqual(["WRDS2222"]);
+  expect(current(h.surface).armed).toBeNull();
   expect(h.reported).toEqual([["WRDS2222"]]);
 });
 
@@ -278,7 +282,7 @@ it("takes a tap on the scrollbar, which has no click, and no scroll there", asyn
 });
 
 it("opens no popup for a mark in the strip of the view below the scroller of pages", async () => {
-  const scroller = document.body.appendChild(document.createElement("div"));
+  const scroller = createDiv();
   scroller.getBoundingClientRect = rect({
     left: 0,
     top: 0,
@@ -288,6 +292,8 @@ it("opens no popup for a mark in the strip of the view below the scroller of pag
   await using h = await setup(undefined, undefined, {
     pagesEl: () => scroller,
   });
+  h.containerEl.append(scroller);
+  scroller.append(h.page.div);
 
   click(h.page.div, ON_WORD);
 
@@ -296,7 +302,7 @@ it("opens no popup for a mark in the strip of the view below the scroller of pag
 });
 
 it("opens the popup of a mark whose bottom the scroller's edge cuts by a few pixels, at that edge", async () => {
-  const scroller = document.body.appendChild(document.createElement("div"));
+  const scroller = createDiv();
   scroller.getBoundingClientRect = rect({
     left: 0,
     top: 0,
@@ -306,6 +312,8 @@ it("opens the popup of a mark whose bottom the scroller's edge cuts by a few pix
   await using h = await setup(undefined, undefined, {
     pagesEl: () => scroller,
   });
+  h.containerEl.append(scroller);
+  scroller.append(h.page.div);
 
   click(h.page.div, ON_WORD);
 
@@ -847,8 +855,12 @@ it("takes the next touch after a finger moved a mark", async () => {
   expect(h.writes()).toHaveLength(2);
 });
 
-it("moves a selected image under a finger, and scrolls beside it or when it is not selected", async () => {
+it("moves a selected image under a finger, not from a control of the reader over it, and scrolls beside it or when it is not selected", async () => {
   await using h = await underFinger(FIGURE);
+  const control = h.containerEl.createEl("button");
+  click(control, ON_FIGURE);
+  expect([...h.selection.selected]).toEqual([]);
+
   const touch = finger(h.page.div, h.pagesEl);
   const drag = (from: { x: number; y: number }) =>
     touch(from, { x: from.x + 30, y: from.y });
@@ -856,6 +868,12 @@ it("moves a selected image under a finger, and scrolls beside it or when it is n
   expect(drag(ON_FIGURE)).toEqual({ scrolled: true, swiped: true });
   click(h.page.div, ON_FIGURE);
   expect(drag(BESIDE_FIGURE)).toEqual({ scrolled: true, swiped: true });
+  expect(h.writes()).toEqual([]);
+
+  pointer(control, "pointerdown", ON_FIGURE);
+  pointer(h.containerEl, "pointermove", { x: 230, y: 382 });
+  pointer(h.containerEl, "pointerup", { x: 230, y: 382 });
+  await geometrySaved(h);
   expect(h.writes()).toEqual([]);
 
   expect(drag(ON_FIGURE)).toEqual({ scrolled: false, swiped: false });

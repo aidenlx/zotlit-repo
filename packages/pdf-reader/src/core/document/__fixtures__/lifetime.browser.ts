@@ -20,6 +20,7 @@ import {
   testEngine,
   until,
   within,
+  press,
 } from "#test/reader.ts";
 
 export type WaiterEnd = "ready" | "failed" | "disposed" | "reloaded";
@@ -94,30 +95,6 @@ function reloadingSource(
     watch: (onChange) => source.watch!(onChange),
     change: () => source.change(),
   };
-}
-
-function pdfPoint(
-  reader: PdfReader,
-  pageIndex: number,
-  point: readonly [number, number],
-): [number, number] {
-  const page = reader.pageAt(pageIndex)!;
-  const [x = 0, y = 0] = page.viewport.convertToViewportPoint(
-    point[0],
-    point[1],
-  ) as number[];
-  const box = page.div.getBoundingClientRect();
-  return [box.left + page.div.clientLeft + x, box.top + page.div.clientTop + y];
-}
-
-function press(reader: PdfReader, pageIndex: number): void {
-  const [clientX, clientY] = pdfPoint(reader, pageIndex, [150, 604]);
-  const target = document.elementFromPoint(clientX, clientY)!;
-  for (const type of ["pointerdown", "pointerup"]) {
-    target.dispatchEvent(
-      new PointerEvent(type, { bubbles: true, clientX, clientY, button: 0 }),
-    );
-  }
 }
 
 async function waitersAt(

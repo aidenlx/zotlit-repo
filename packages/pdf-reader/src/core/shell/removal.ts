@@ -9,6 +9,9 @@ export interface ToolInHand {
   readonly id: string;
 }
 
+export const isSameTool = (a: ToolInHand | null, b: ToolInHand | null) =>
+  a?.extension === b?.extension && a?.id === b?.id;
+
 export function eventsOfRemoval(
   before: Contributed,
   after: Contributed,
@@ -22,9 +25,8 @@ export function eventsOfRemoval(
       !after[kind].some((it) => it.contributionId === first.contributionId)
     );
   };
-  const hasHand = after.tools.some(
-    ({ extension, value }) =>
-      extension === hand?.extension && value.some(({ id }) => id === hand.id),
+  const hasHand = after.tools.some(({ extension, value }) =>
+    value.some(({ id }) => isSameTool({ extension, id }, hand)),
   );
   if (hand && !hasHand) events.push({ type: "tool-goes" });
   if (before.card.length > 0 && after.card.length === 0)

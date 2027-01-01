@@ -164,7 +164,7 @@ async function highlightInZotLit(
           15_000,
         );
       };
-      page.holdTool(view, "highlight");
+      await page.takeTool(view, "highlight");
       await page
         .trusted(window)
         .dragText(await scrolledTo(from), () => scrolledTo(to));

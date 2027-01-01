@@ -14,6 +14,7 @@ import type { FixturePdf } from "#test/fixtures.ts";
 import type { TestHost } from "#test/host.ts";
 
 import { createPdfEngine, mountExtensible } from "#/core/index.ts";
+import { clientFrame } from "#/core/viewer/client-frame.ts";
 import { TEST_PLATFORM } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { testHost } from "#test/host.ts";
@@ -186,6 +187,13 @@ export function frame(): Promise<void> {
   return promise;
 }
 
+/** Preact runs the effects of a change in a task after the next frame. */
+export async function effectsRun(): Promise<void> {
+  await frame();
+  await frame();
+  await pause(0);
+}
+
 export async function until(
   label: string,
   check: () => boolean,
@@ -323,4 +331,34 @@ export function part<E extends Element = HTMLElement>(
   const element = reader.root.querySelector<E>(`[data-zpr-part="${name}"]`);
   if (!element) throw new Error(`The reader has no ${name} part`);
   return element;
+}
+
+function pdfPoint(
+  reader: PdfReader,
+  pageIndex: number,
+  point: readonly [number, number],
+): [number, number] {
+  const page = reader.pageAt(pageIndex)!;
+  const [x = 0, y = 0] = page.viewport.convertToViewportPoint(
+    point[0],
+    point[1],
+  ) as number[];
+  const frame = clientFrame(page.div);
+  return [frame.clientX(x), frame.clientY(y)];
+}
+
+export function press(reader: PdfReader, pageIndex: number): void {
+  const [clientX, clientY] = pdfPoint(reader, pageIndex, [150, 604]);
+  const target = document.elementFromPoint(clientX, clientY)!;
+  for (const type of ["pointerdown", "pointerup"]) {
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        button: 0,
+      }),
+    );
+  }
 }

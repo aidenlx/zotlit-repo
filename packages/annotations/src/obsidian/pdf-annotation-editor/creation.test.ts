@@ -1437,7 +1437,7 @@ it.each(["image", "ink"] as const)(
   },
 );
 
-it("makes a note for a tap whose finger moves a little, and none for a swipe", async () => {
+it("makes a note for a tap whose finger moves a little and then puts its tool down, unless the user took another one, and makes none for a swipe", async () => {
   await using open = await toolReader("note");
 
   expect(open.finger({ x: 100, y: 300 }, { x: 130, y: 300 })).toEqual({
@@ -1454,6 +1454,14 @@ it("makes a note for a tap whose finger moves a little, and none for a swipe", a
   expect(open.drafts.map(({ position }) => position)).toEqual([
     { pageIndex: 0, rects: [[189, 481, 211, 503]] },
   ]);
+  expect(current(open.surface).armed).toBeNull();
+
+  open.take("note");
+  open.finger({ x: 300, y: 300 }, { x: 306, y: 300 });
+  open.take("ink");
+  await open.settled();
+  expect(open.drafts).toHaveLength(2);
+  expect(current(open.surface).armed).toBe("ink");
 });
 
 it("leaves a note by the page edge unclamped, as Zotero does", async () => {
@@ -2004,9 +2012,10 @@ it("saves the Text Draft in typing when the view selects another annotation, as 
   expect([...open.selection.selected]).toEqual(["PUPR5FG5"]);
 });
 
-it("leaves the Text Draft in typing open when an annotation made before it is revealed", async () => {
+it("puts the text tool down for a Text Draft in typing, and leaves the draft open when an annotation made before it is revealed", async () => {
   await using open = await toolReader("text");
   typeDraft(open, "Typed");
+  expect(current(open.surface).armed).toBeNull();
 
   open.selection.reveal("PUPR5FG5");
   await open.settled();
