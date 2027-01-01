@@ -17,7 +17,7 @@ if (primary) {
   await $`pnpm install --frozen-lockfile`;
 }
 
-await $`turbo run generate:language-packs`;
+await $`turbo run generate:language-packs generate`;
 
 const tokenizerBuild =
   await $`node packages/search-tokenizer/scripts/tokenizer-build.ts`.nothrow();
