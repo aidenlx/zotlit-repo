@@ -13,7 +13,8 @@ import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
-import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
+import { Profile, seedProfileEntry } from "@zotlit/notes/obsidian/profile/service.ts";
+import { bindProfile } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -124,7 +125,7 @@ Old generated body.
 Personal conclusion.
 `;
 
-export async function createRenderFixture(options: { existing?: string; lateIndex?: boolean; javascript?: boolean; wikilinks?: boolean; defaultStyle?: string; partials?: Record<string, string>; frontmatterFields?: Settings["note.frontmatter-fields"]; excerpts?: Layer.Layer<ExcerptPreparation> } = {}) {
+export async function createRenderFixture(options: { existing?: string; lateIndex?: boolean; javascript?: boolean; wikilinks?: boolean; defaultStyle?: string; partials?: Record<string, string>; savedProfile?: string; frontmatterFields?: Settings["note.frontmatter-fields"]; excerpts?: Layer.Layer<ExcerptPreparation> } = {}) {
   const client = createClient(":memory:");
   const sqlite = client.sqlite;
   createFixtureSchema(sqlite);
@@ -147,6 +148,9 @@ export async function createRenderFixture(options: { existing?: string; lateInde
   const file = options.existing === undefined ? null : vault.addFile("notes/paper.md", options.existing);
   for (const [name, source] of Object.entries(options.partials ?? {}))
     vault.addFile(`templates/zotlit-partial.${name}.md`, source);
+  const savedDocument = "zotlit-profile.saved.md";
+  if (options.savedProfile !== undefined)
+    vault.addFile(`templates/${savedDocument}`, options.savedProfile);
   const memory = new Map<string, unknown>(options.javascript ? [["zotlit-javascript-templates", "1"]] : []);
   const requestSaveLayout: App["workspace"]["requestSaveLayout"] =
     Object.assign(vi.fn(() => requestSaveLayout), {
@@ -228,10 +232,20 @@ export async function createRenderFixture(options: { existing?: string; lateInde
     zoteroPref: { dataDir: "/Zotero", baseAttachmentPath: null },
     excerpts,
   });
+  const resolveProfile: PreviewHostDeps["profile"]["resolveProfile"] = (selector) =>
+    Effect.sync(() => {
+      const saved = settings.bridge.runSync(templates.getLiteratureNoteTemplate(savedDocument));
+      if (saved?.manifest.id !== selector) return undefined;
+      return bindProfile(settings.bridge.runSync(settings.current), {
+        selector,
+        document: savedDocument,
+        entry: seedProfileEntry(saved.manifest, { document: savedDocument, path: `templates/${savedDocument}` }),
+      });
+    });
   const deps = { runtime: settings.runtime, bridge: settings.bridge,
     citationParse: inProcessParseClient,
     app, settings, templates, templateData,
-    profile: stubService<PreviewHostDeps["profile"]>("Profile", { resolveProfile: () => Effect.undefined, getBuiltInSource: Effect.succeed(DEFAULT_PROFILE_SOURCE), profiles: Effect.succeed([]) }),
+    profile: stubService<PreviewHostDeps["profile"]>("Profile", { resolveProfile, getBuiltInSource: Effect.succeed(DEFAULT_PROFILE_SOURCE), profiles: Effect.succeed([]) }),
     zoteroReads,
     noteIndex: { getNotesByItemKey: notesOf },
     citationLookup: {

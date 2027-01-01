@@ -1,4 +1,5 @@
 import type { CitationExampleId } from "#core/template-preview/citation-examples.ts";
+import type { NoteNameDocument } from "#obsidian/note-feature/note-path.ts";
 import { Effect, Schema, Stream } from "effect";
 
 import type { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
@@ -145,6 +146,7 @@ export const withSettings = (settings: Readonly<Settings>) =>
 
 interface NewNotePlace {
   readonly newNotePath?: string;
+  readonly document?: NoteNameDocument;
 }
 
 type NoteContextLoadResult =
@@ -175,6 +177,7 @@ export const readNoteContext = Effect.fn("TemplateData.readNoteContext")(
         const place = yield* notePlace(source.item, options);
         const { resolvers, images, files } = yield* noteTemplateFiles({
           ...place,
+          document: options.document,
           reads,
           settings,
           preview: true,
@@ -243,6 +246,7 @@ export const readTemplateData = Effect.fn("TemplateData.read")(function* (
         const place = yield* notePlace(item, options);
         const { resolvers, images, files } = yield* noteTemplateFiles({
           ...place,
+          document: options.document,
           reads,
           settings,
           preview: true,

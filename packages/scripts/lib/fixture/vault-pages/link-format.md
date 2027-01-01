@@ -84,6 +84,37 @@ Delete the created note before you create the next one.
 | Rename the plain note to `PersonalAlpha2024`, then create the literature note. | The same. Obsidian finds a note in any letter case, so a link would open the plain note. |
 | Rename the plain note to `personalAlpha2024` again. Rename the folder `literatures` to `Literatures`, and do not update the links. Create the literature note. | The same. The setting **Literature note folder** still says `literatures`. |
 
+A profile can have its own note name. In `templates/zotlit-profile.books.md`,
+set `folder: books` again, and add this line below `{% managed %}`:
+
+```
+Related: {{ zt.relatedItems | note_links | join: ", " }}
+```
+
+Delete the created note, create it again, and choose the **Books** profile. The
+note says `Related: [[books/books-personalAlpha2024]]`. Then create the
+literature note of "Alpha of the personal library" with the **Books** profile.
+Its path is `books/books-personalAlpha2024.md`, and the link opens it.
+
+Two items can get the same note name. Delete both notes, and set
+`filename: Paper` in the same file. Create the literature note of "Personal item
+without a citation key" with the **Books** profile. Its path is `books/Paper.md`,
+and it says `Related: zt-error:AAAAAAAA`. ZotLit gives no link, because a link to
+`books/Paper` would open the new note itself.
+
+The preview of a shared partial uses the note name of the profile too. Delete the
+created note, put the first `filename` back, and add this line at the end of
+`templates/zotlit-partial.book-details.md`:
+
+```
+> Related: {{ zt.relatedItems | note_links | join: ", " }}
+```
+
+| Action | Expected line |
+| --- | --- |
+| Open `templates/zotlit-profile.books.md` and run **Open template workbench**. Choose "Personal item without a citation key", and select **Preview partial** on `book-details` in the note body. | `Related: [[books/books-personalAlpha2024]]` |
+| From the repository root, run `node packages/scripts/scripts/obsidian-cli.ts vault=<vault name> zotlit:template-check document=partial:book-details root=note profile=Books output=all key=EEEE5555`. | The same line in `outputs.partial`. |
+
 The journey "creates durable image and ink excerpts with PDF views closed" in
 `annotations-excerpts.e2e.ts` checks the links of a new Literature Note and of
 an imported note. `markdown-link.test.ts` checks each link format, and

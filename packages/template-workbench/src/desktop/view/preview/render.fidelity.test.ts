@@ -10,8 +10,11 @@ import {
   PARTS_THAT_AN_UPDATE_SKIPS,
   realCreate,
   realUpdate,
+  RELATED_PATHS_PARTIAL,
+  RELATED_PATHS_SOURCE,
   reversingSource,
   SECOND_QUOTE,
+  seedRelatedPaper,
   SOURCE_WITHOUT_FRONTMATTER_KEY,
   splitNote,
   STAMPED_NOTE,
@@ -21,6 +24,7 @@ import {
   createRenderFixture,
   PROFILE_SOURCE,
   renderPreviewProfile,
+  renderRegisteredPartial,
   SAVED_NOTE,
 } from "#__fixtures__/view/preview/render.ts";
 import { propertyText } from "#obsidian/workbench-ui/property-list.tsx";
@@ -48,6 +52,21 @@ describe("Note Preview fidelity against the real create and update paths", () =>
     const note = splitNote(written!.content);
     expect(note.block).toBe(EXPECTED_BLOCK);
     expect(preview.frontmatterBlock).toBe(note.block);
+    expect(preview.creationBody).toBe(note.body);
+  });
+
+  it("shows the path that the created note gives a related item without a note", async () => {
+    await using fixture = await createRenderFixture();
+    seedRelatedPaper(fixture);
+    const preview = await renderPreviewProfile(fixture.deps, {
+      source: RELATED_PATHS_SOURCE,
+      snapshot: fixture.snapshot,
+      mode: "create",
+    });
+    const { written } = await realCreate(fixture, RELATED_PATHS_SOURCE);
+    const note = splitNote(written!.content);
+
+    expect(note.body).toContain("Drafts/Paper RELP2345.md");
     expect(preview.creationBody).toBe(note.body);
   });
 
@@ -277,4 +296,38 @@ describe("Note Preview fidelity against the real create and update paths", () =>
     expect(result.sourcePath).toBe("notes/paper.md");
     expect(result.creationBody).toContain("Personal introduction.");
   });
+});
+
+const PARTIAL_SOURCE = `---\nlanguage: liquid\n---\n${RELATED_PATHS_PARTIAL}`;
+
+describe("the preview of a Shared Partial", () => {
+  it.each([
+    {
+      from: "the chosen Profile",
+      source: PARTIAL_SOURCE,
+      profile: "PaperProfile",
+    },
+    {
+      from: "the open Profile draft",
+      source: RELATED_PATHS_SOURCE,
+      profile: null,
+    },
+  ])(
+    "names the note of a related item from $from",
+    async ({ source, profile }) => {
+      await using fixture = await createRenderFixture({
+        partials: { "related-paths": RELATED_PATHS_PARTIAL },
+        savedProfile: RELATED_PATHS_SOURCE,
+      });
+      seedRelatedPaper(fixture);
+
+      const rendered = await renderRegisteredPartial(
+        fixture.deps,
+        { source, snapshot: fixture.snapshot },
+        { name: "related-paths", context: "note", profile },
+      );
+
+      expect(rendered).toBe("Drafts/Paper RELP2345.md");
+    },
+  );
 });

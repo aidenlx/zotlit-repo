@@ -1445,6 +1445,150 @@ describe("createNote", () => {
     );
   });
 
+  it.effect(
+    "names the note of a related item as its Profile does, in the preview, the new note and an update",
+    () =>
+      Effect.gen(function* () {
+        const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+        const root = makeItem({
+          itemID: 1,
+          key: "RTKEY234",
+          indexedKey: "RTKEY234",
+          title: "Root",
+          citationKey: null,
+        });
+        const related = makeItem({
+          itemID: 2,
+          key: "RELFALL2",
+          indexedKey: "RELFALL2",
+          title: "Related",
+          citationKey: null,
+        });
+        const document = makeDocumentTemplate();
+        document.renderFilename.mockImplementation(
+          (item: { title: string }) => `books-${item.title}`,
+        );
+        const relatedPaths = (note: RenderNoteData) =>
+          formatManagedRegion(
+            note.relatedItems.map(({ notePath }) => notePath).join(),
+          );
+        document.renderForCreate.mockImplementation(relatedPaths);
+        document.renderForUpdate.mockImplementation(relatedPaths);
+        const app = makeApp();
+        const deps: TestDeps = {
+          app,
+          template: {
+            ...makeTemplate(),
+            getLiteratureNoteTemplate: () => document,
+          },
+          ...makeDbDeps(),
+          noteIndex: {
+            getImportedNoteByNoteKey: () => [],
+            whenIndexed: async () => {},
+            getNotesByItemKey: () => [],
+          },
+          zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
+          settings: makeSettings({
+            profiles: [
+              {
+                id: profileId,
+                label: "Books",
+                document: "books.md",
+                bindings: { "note.literature-folder": "Reading" },
+              },
+            ],
+          }),
+        };
+        seedItem(deps.db.client, root);
+        seedRelatedItems(deps.db.client, root.itemID, [related]);
+        const feature = createNoteFeature(deps);
+
+        const create = (item: Item) =>
+          Effect.promise(async () =>
+            createdFile(await feature.createNote(item, { profile: profileId })),
+          );
+
+        const settings = yield* deps.settings.current;
+        const preview = yield* feature.service.prepareProfileNote({
+          profile: profileReader(settings).resolveProfile(profileId)!,
+          document,
+          indexedKey: root.indexedKey,
+          filename: { title: "Root" },
+        });
+        const first = yield* create(root);
+        const created = app.vault.contents.get(first.path)!;
+        app.vault.contents.set(
+          first.path,
+          created.replace("books-Related", "Old name"),
+        );
+        yield* Effect.promise(() =>
+          feature.updateNote(first, { indexedKey: root.indexedKey }),
+        );
+        const updated = app.vault.contents.get(first.path)!;
+        const second = yield* create(related);
+
+        expect(second.path).toBe("Reading/books-Related.md");
+        expect(preview.body).toContain(second.path);
+        expect(created).toContain(second.path);
+        expect(updated).toContain(second.path);
+      }),
+  );
+
+  it("gives no path to a related item whose note would take the path of the new note", async () => {
+    const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+    const edition = (itemID: number, key: string) =>
+      makeItem({
+        itemID,
+        key,
+        indexedKey: key,
+        title: "Paper",
+        citationKey: key.toLowerCase(),
+      });
+    const first = edition(1, "RTKEY234");
+    const document = makeDocumentTemplate();
+    document.renderFilename.mockImplementation(
+      (item: { title: string }) => `${item.title}${filenameSuffix()}`,
+    );
+    document.renderForCreate.mockImplementation((note: RenderNoteData) =>
+      note.relatedItems
+        .map(({ notePath }) => `Related:${notePath ?? "none"}`)
+        .join(),
+    );
+    const app = makeApp();
+    const deps: TestDeps = {
+      app,
+      template: {
+        ...makeTemplate(),
+        getLiteratureNoteTemplate: () => document,
+      },
+      ...makeDbDeps(),
+      noteIndex: {
+        getImportedNoteByNoteKey: () => [],
+        whenIndexed: async () => {},
+        getNotesByItemKey: () => [],
+      },
+      zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
+      settings: makeSettings({
+        profiles: [
+          {
+            id: profileId,
+            label: "Books",
+            document: "books.md",
+            bindings: { "note.literature-folder": "Reading" },
+          },
+        ],
+      }),
+    };
+    seedRelatedItems(deps.db.client, first.itemID, [edition(2, "RELFALL2")]);
+
+    const file = createdFile(
+      await createNoteFeature(deps).createNote(first, { profile: profileId }),
+    );
+
+    expect(file.path).toBe("Reading/Paper.md");
+    expect(app.vault.contents.get(file.path)).toContain("Related:none");
+  });
+
   it.each([
     "Literature/Related.md",
     "literature/Related.md",

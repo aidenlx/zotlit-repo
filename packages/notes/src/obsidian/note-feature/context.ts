@@ -29,6 +29,8 @@ import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-sourc
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { joinNotePath } from "@zotlit/templates";
 
+import type { NoteNameDocument } from "./note-path.ts";
+
 import { baseNoteName } from "#core/note-feature/filename.ts";
 import { childNoteLink } from "#obsidian/note-import/child-note-link.ts";
 import { getProfileBinding } from "#obsidian/profile/bindings.ts";
@@ -73,6 +75,7 @@ function buildNoteResolvers(
   run: NoteResolverRun,
   options: {
     settings: ProfileBindingSettings | null;
+    document: NoteNameDocument | undefined;
     sourcePath: string;
     files: PrintedZoteroFiles;
     link: MarkdownLinker;
@@ -86,6 +89,8 @@ function buildNoteResolvers(
       ? { path: options.sourcePath, file: null }
       : resolveNoteTarget(run, item, {
           settings: options.settings,
+          document: options.document,
+          sourcePath: options.sourcePath,
           resolvingFallback,
         });
   const failed = (message: string, itemKey: string, error: unknown) =>
@@ -151,11 +156,13 @@ type NoteTextOptions = Pick<
   "reads" | "settings" | "previousNote" | "outcomes" | "preview"
 > & {
   readonly path: string;
+  readonly document: NoteNameDocument | undefined;
   readonly newNoteKey?: string;
 };
 
 export const noteTemplateFiles = Effect.fnUntraced(function* ({
   path,
+  document,
   newNoteKey,
   ...options
 }: NoteTextOptions) {
@@ -168,6 +175,7 @@ export const noteTemplateFiles = Effect.fnUntraced(function* ({
   const context = yield* Effect.context<NoteResolverServices>();
   const resolvers = buildNoteResolvers(Effect.runSyncWith(context), {
     settings: options.settings,
+    document,
     sourcePath: path,
     files,
     link: yield* markdownLinker,
@@ -194,6 +202,8 @@ function resolveNoteTarget(
   item: TemplateFilenameItemData,
   options: {
     settings: Readonly<Settings> | null;
+    document: NoteNameDocument | undefined;
+    sourcePath: string;
     resolvingFallback: Set<string>;
   },
 ): NoteTarget {
@@ -204,7 +214,7 @@ function resolveNoteTarget(
   )[0];
   if (byItemKey) return { path: byItemKey.path, file: byItemKey };
 
-  const { settings, resolvingFallback } = options;
+  const { settings, document, sourcePath, resolvingFallback } = options;
   if (settings === null) {
     throw new Error("Settings are not loaded");
   }
@@ -216,12 +226,18 @@ function resolveNoteTarget(
   try {
     const folderSetting = getProfileBinding(settings, "note.literature-folder");
     const rel = baseNoteName(
-      run(
-        Effect.flatMap(Template, (template) => template.renderFilename(item)),
-      ),
+      document
+        ? document.renderFilename(item)
+        : run(
+            Effect.flatMap(Template, (template) =>
+              template.renderFilename(item),
+            ),
+          ),
     );
     const path = joinNotePath(folderSetting, rel);
     if (
+      // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a path compares as the file system does, which ignores letter case and keeps accents
+      path.toLowerCase() === sourcePath.toLowerCase() ||
       run(
         Effect.flatMap(Vault, (vault) =>
           vault.getAbstractFileByPathInsensitive(path),
