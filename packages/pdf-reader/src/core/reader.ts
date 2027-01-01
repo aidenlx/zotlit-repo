@@ -449,6 +449,10 @@ class Reader<H> {
     );
   }
 
+  #focusWithoutRing(): void {
+    if (!this.#disposed) this.#chrome.viewer.focus({ preventScroll: true });
+  }
+
   #nativeSelection(): NativeSelection | null {
     const selection = this.#root.ownerDocument.getSelection();
     if (!selection || selection.rangeCount === 0 || selection.isCollapsed)
@@ -1161,10 +1165,7 @@ class Reader<H> {
           place: this.#navigation.kept(),
         };
       },
-      focus: () => {
-        // The scroller is the stop of Tab, and it has a ring. Chromium draws that ring for a focus from a script too.
-        if (!this.#disposed) this.#chrome.viewer.focus({ preventScroll: true });
-      },
+      focus: () => this.#focusWithoutRing(),
       windowMigrated: () => this.#windowMigrated(),
       on: (event, listener) => this.#emitter.on(event, listener),
       [Symbol.dispose]: () => this.#dispose(),
