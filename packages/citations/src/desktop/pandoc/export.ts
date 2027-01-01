@@ -16,6 +16,7 @@ import type {
   BibliographySource,
 } from "./bibliography.ts";
 
+import { prepareItems } from "#core/pandoc/prepare-items.ts";
 import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { collectCitationLinks } from "#obsidian/pandoc/resolve.ts";
@@ -143,7 +144,7 @@ export const exportCitedDocument = Effect.fn("exportCitedDocument")(function* (
     ports.engine.renderPrepared({
       document,
       format: request.format,
-      bibliography,
+      bibliography: prepareItems(bibliography, request.styleXml),
       styleXml: request.styleXml,
       locale: request.locale,
     }),

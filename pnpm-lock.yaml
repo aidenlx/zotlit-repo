@@ -320,6 +320,9 @@ catalogs:
     oxlint:
       specifier: 1.98.0
       version: 1.98.0
+    parse-entities:
+      specifier: 4.0.2
+      version: 4.0.2
     playwright-core:
       specifier: 1.65.1
       version: 1.65.1
@@ -1370,6 +1373,9 @@ importers:
       monkey-around:
         specifier: 'catalog:'
         version: 3.0.0
+      parse-entities:
+        specifier: 'catalog:'
+        version: 4.0.2
       preact:
         specifier: 'catalog:'
         version: 11.3.0

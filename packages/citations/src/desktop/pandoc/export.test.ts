@@ -203,6 +203,63 @@ const COLLIDING_ITEMS = {
 
 describe("exportCitedDocument", () => {
   it.effect.each([
+    {
+      fault: "lowercase subtitles in APA titles and container titles",
+      styleXml:
+        "<style><info><id>http://www.zotero.org/styles/apa</id></info></style>",
+      input: {
+        title: "UniProt: the database",
+        "container-title": "Who? élise! again",
+        "title-short": "Who? élise",
+      },
+      expected: {
+        title: "UniProt: The database",
+        "container-title": "Who? Élise! Again",
+        "title-short": "Who? élise",
+      },
+    },
+    {
+      fault: "HTML entities printed as words in title case",
+      input: {
+        title: "Rights &amp; duties: today",
+        publisher: "A&#38;B &lt;i&gt; &amp;amp;",
+      },
+      expected: {
+        title: "Rights & duties: today",
+        publisher: "A&B &lt;i&gt; &amp;",
+      },
+    },
+    {
+      fault: "English and eng suppressing title case",
+      input: { language: "  eNgLiSh " },
+      second: { ...ADAMS, language: " ENG " },
+      expectedSecond: { ...ADAMS, language: "en" },
+      expected: { language: "en" },
+    },
+    {
+      fault: "losing the en-GB region when normalizing English",
+      input: { language: "en-GB" },
+      expected: { language: "en-GB" },
+      second: { ...ADAMS, language: "English" },
+      expectedSecond: { ...ADAMS, language: "en" },
+    },
+  ])(
+    "prevents $fault",
+    ({ styleXml, input, expected, second = ADAMS, expectedSecond = ADAMS }) =>
+      Effect.gen(function* () {
+        const items = { ZETA1234: { ...ZETA, ...input }, ADAM5678g5: second };
+        const running = yield* run({ ...CITED, items }, { styleXml });
+        const [request] = running.ports.renderPrepared.mock.calls[0] as [
+          RenderRequest,
+        ];
+        expect(request.bibliography).toEqual([
+          { ...ZETA, ...expected },
+          expectedSecond,
+        ]);
+      }),
+  );
+
+  it.effect.each([
     "[](zotero://open/library/items/ABCD2345?page=12&annotation=EFGH6789)",
     "[](<zotero://open/groups/7/items/ABCD2345?page=12&annotation=EFGH6789>)",
   ])("keeps Annotation Citation source byte for byte: %s", (markdown) =>
