@@ -33,7 +33,7 @@ trap 'code=$?
   git init -q
   # Supply the copied files to Turbo and the bundle freshness check.
   git -c core.compression=0 add -f --pathspec-from-file=/tmp/files --pathspec-file-nul
-  # Let Turbo cache the dev builds of the apps, as the replaced file explains.
+  # After git add, so that the index and the digest of the walk keep the committed file. This one lets Turbo cache the dev builds of the apps.
   echo '{ "extends": ["//"], "tasks": {} }' >packages/dev-vault-build/turbo.json
   # The system trash refuses a file on the worktree volume, so the vaults in .scratch live on the container's own file system.
   mkdir /workspace/.scratch
