@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 
-import { stubParseXmlAsStandalone } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
+import { stubParseXml } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
 import { bibliographyRenderFixture } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
 import type { BibliographyRenderFixtureOptions } from "@zotlit/citations/__fixtures__/pandoc/render-cache.ts";
 import type {
@@ -60,7 +60,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { buildSeededSettings } from "#obsidian/settings/__fixtures__/settings.ts";
 
-stubParseXmlAsStandalone();
+stubParseXml();
 
 const APA = "http://www.zotero.org/styles/apa";
 const IEEE = "http://www.zotero.org/styles/ieee";

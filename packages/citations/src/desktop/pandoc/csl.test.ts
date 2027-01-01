@@ -26,10 +26,10 @@ import {
 } from "./csl.ts";
 import { resolveInstalledStyle } from "./styles.ts";
 
-import { stubParseXmlAsStandalone } from "#__fixtures__/pandoc/csl-xml.ts";
+import { stubParseXml } from "#__fixtures__/pandoc/csl-xml.ts";
 import { CONTRACT_VERSION } from "#core/pandoc/contract.ts";
 
-const cslXml = stubParseXmlAsStandalone();
+const cslXml = stubParseXml();
 const deniedReads = new Set<string>();
 
 const deniedFileSystem = Layer.effect(

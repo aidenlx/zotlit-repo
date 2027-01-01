@@ -8,7 +8,7 @@ import type { MetadataCache } from "obsidian";
 import { TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
-import { stubParseXmlAsStandalone } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
+import { stubParseXml } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
 import { runFileEffect } from "@zotlit/citations/__fixtures__/pandoc/file-effects.ts";
 import { CLI_FILTER } from "@zotlit/citations/core/pandoc/filter/__fixtures__/filter.ts";
 import type { CslResponse } from "@zotlit/citations/desktop/pandoc/csl.ts";
@@ -30,7 +30,7 @@ import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import { defaults } from "#obsidian/settings/schema.ts";
 
-stubParseXmlAsStandalone();
+stubParseXml();
 
 const APA = "http://www.zotero.org/styles/apa";
 

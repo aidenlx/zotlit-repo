@@ -5,7 +5,7 @@ import { runInElectron } from "@zotlit/electron-renderer";
 
 import type { run } from "./__fixtures__/csl-xml.browser.ts";
 
-import { STANDALONE } from "#__fixtures__/pandoc/csl-xml.ts";
+import { DEPENDENT, STANDALONE } from "#__fixtures__/pandoc/csl-xml.ts";
 
 it("reads the elements of a CSL file, and null from a file that is not well-formed", async () => {
   const report = (await runInElectron({
@@ -17,6 +17,7 @@ it("reads the elements of a CSL file, and null from a file that is not well-form
 
   expect(report).toEqual({
     standalone: STANDALONE,
+    dependent: DEPENDENT,
     cutShort: null,
   });
 }, 90_000);

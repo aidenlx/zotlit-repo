@@ -18,13 +18,10 @@ import {
   resolveInstalledStyle as resolveStyleEffect,
 } from "./styles.ts";
 
-import {
-  stubParseXmlAsStandalone,
-  xmlElement,
-} from "#__fixtures__/pandoc/csl-xml.ts";
+import { stubParseXml, xmlElement } from "#__fixtures__/pandoc/csl-xml.ts";
 import { styleHasEntryMarkers } from "#core/pandoc/csl-style.ts";
 
-const cslXml = stubParseXmlAsStandalone();
+const cslXml = stubParseXml();
 
 let allowedReads = Number.POSITIVE_INFINITY;
 

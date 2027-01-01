@@ -31,7 +31,7 @@ import {
   vi,
 } from "vitest";
 
-import { stubParseXmlAsStandalone } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
+import { stubParseXml } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
 import { nodeFileSystem } from "@zotlit/citations/__fixtures__/pandoc/file-effects.ts";
 import { openPandocExportModal } from "@zotlit/citations/desktop/pandoc-export/modal.ts";
 import {
@@ -410,7 +410,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  stubParseXmlAsStandalone();
+  stubParseXml();
   Modal.instances.length = 0;
   exportRun.unload = false;
 });

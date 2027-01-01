@@ -10,16 +10,20 @@ export const xmlElement = (
 
 export const STANDALONE = xmlElement(
   "style",
+  xmlElement("info"),
   xmlElement("citation", xmlElement("layout")),
 );
 
-export function stubParseXmlAsStandalone(): {
+export const DEPENDENT = xmlElement("style", xmlElement("info"));
+
+export function stubParseXml(): {
   parseAs: (xml: string, root: XmlElement | null) => string;
 } {
   const named = new Map<string, XmlElement | null>();
   vi.spyOn(cslXml, "parseXml").mockImplementation((xml) => {
     const root = named.get(xml);
-    return root === undefined ? STANDALONE : root;
+    if (root !== undefined) return root;
+    return xml.includes("layout") ? STANDALONE : DEPENDENT;
   });
   return {
     parseAs: (xml, root) => {
