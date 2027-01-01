@@ -145,6 +145,20 @@ export function defaultLocaleOf(xml: string): string | undefined {
   return locale ? decodeXmlText(locale) : undefined;
 }
 
+export function prepareCslStyle(
+  xml: string,
+  locale: string | undefined,
+): string {
+  return withDefaultLocale(withEventTitle(xml), locale);
+}
+
+export function withEventTitle(xml: string): string {
+  if (/variable="[^"]*event-title/.test(xml)) return xml;
+  return xml.replaceAll(/variable="[^"]*"/g, (attr) =>
+    attr.replace(/event(?= |")/, "event-title"),
+  );
+}
+
 export function withDefaultLocale(
   xml: string,
   locale: string | undefined,

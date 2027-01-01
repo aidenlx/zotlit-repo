@@ -32,7 +32,7 @@ const PARENT_STYLE = `<?xml version="1.0" encoding="utf-8"?>
   <citation><layout><text variable="citation-number"/></layout></citation>
   <bibliography>
     <layout>
-      <text value="journal"/>
+      <text variable="event"/>
       <date variable="issued" prefix=" ">
         <date-part name="month" form="long"/>
       </date>
@@ -52,7 +52,8 @@ const DEPENDENT_STYLE = `<?xml version="1.0" encoding="utf-8"?>
 
 const ITEM: CslItemData = {
   id: "1/ZETA1234",
-  type: "article-journal",
+  type: "paper-conference",
+  "event-title": "Research Forum",
   title: "A study of nothing",
   author: [
     { family: "Zeta", given: "Ann" },
@@ -63,7 +64,7 @@ const ITEM: CslItemData = {
 
 describe("Resolved CSL Style", () => {
   effectIt.effect(
-    "renders an independent style in the locale it declares none over",
+    "renders the conference name for an independent style that asks for event",
     () =>
       Effect.gen(function* () {
         const library = yield* Effect.acquireDisposable(
@@ -71,7 +72,7 @@ describe("Resolved CSL Style", () => {
         );
 
         const entry = yield* library.entryFor({ styleId: PARENT });
-        expect(entry).toBe("journal March");
+        expect(entry).toBe("Research Forum March");
       }),
   );
 
@@ -84,7 +85,7 @@ describe("Resolved CSL Style", () => {
         );
 
         const entry = yield* library.entryFor({ styleId: DEPENDENT });
-        expect(entry).toBe("journal März");
+        expect(entry).toBe("Research Forum März");
       }),
   );
 

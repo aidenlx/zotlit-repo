@@ -14,8 +14,8 @@ import {
   indexById,
   isCslStyle,
   isStandaloneCslStyle,
+  prepareCslStyle,
   styleFileOf,
-  withDefaultLocale,
 } from "#core/pandoc/csl-style.ts";
 import { parseXml } from "#core/pandoc/csl-xml.ts";
 
@@ -158,7 +158,7 @@ function resolvedUnderLocale(
     styleId: content.styleId,
     title: content.title,
     parentId: content.parentId,
-    xml: withDefaultLocale(content.xml, locale ?? content.defaultLocale),
+    xml: prepareCslStyle(content.xml, locale ?? content.defaultLocale),
   };
 }
 

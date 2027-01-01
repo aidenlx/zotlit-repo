@@ -4,7 +4,7 @@ import { Effect } from "effect";
 
 import type { GoldCase } from "./cases.ts";
 
-import { withDefaultLocale } from "#core/pandoc/csl-style.ts";
+import { prepareCslStyle } from "#core/pandoc/csl-style.ts";
 import { prepareItems } from "#core/pandoc/prepare-items.ts";
 import { scanNote } from "#worker/citation-index/scan-note.ts";
 
@@ -63,7 +63,7 @@ export async function renderSlim(
   const { items, locale, target } = example;
   const request = {
     items: prepareItems(items, xml),
-    style: { kind: "xml" as const, xml: withDefaultLocale(xml, locale) },
+    style: { kind: "xml" as const, xml: prepareCslStyle(xml, locale) },
   };
   const lines: string[] = [];
   if (target.kind !== "entry") {

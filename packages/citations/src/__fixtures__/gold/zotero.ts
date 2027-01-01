@@ -4,7 +4,7 @@ import { compileFunction } from "node:vm";
 import type { GoldCase } from "./cases.ts";
 import type { Upstream } from "./upstream.ts";
 
-import { defaultLocaleOf } from "#core/pandoc/csl-style.ts";
+import { defaultLocaleOf, withEventTitle } from "#core/pandoc/csl-style.ts";
 
 const articleTypes = new Set([
   "article-journal",
@@ -37,14 +37,6 @@ interface Citeproc {
       uncited: string[],
     ): [string, number, string][];
   };
-}
-
-// Zotero style.js:952–967 leaves styles that already use event-title alone.
-function zoteroStyle(xml: string) {
-  if (/variable="[^"]*event-title/.test(xml)) return xml;
-  return xml.replaceAll(/variable="[^"]*"/g, (attr) =>
-    attr.replace(/event(?= |")/, "event-title"),
-  );
 }
 
 function fromHtml(html: string) {
@@ -88,7 +80,7 @@ export function openZotero({ citeproc, locales }: Upstream) {
     };
     const engine = new CSL.Engine(
       system,
-      zoteroStyle(xml.trimStart()),
+      withEventTitle(xml.trimStart()),
       resolveLocale(locale ?? defaultLocaleOf(xml) ?? "en-US"),
       true,
     );
