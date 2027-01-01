@@ -14,7 +14,7 @@ export function More(): JSX.Element {
       icon="lucide-more-vertical"
       part="more"
       label={host.t("pdf_reader_more_options")}
-      menu
+      popup="menu"
       onClick={(button) =>
         host.menu(
           button,

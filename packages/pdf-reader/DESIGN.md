@@ -142,8 +142,9 @@ Take the first that fits:
    the look of a sheet. Give it layout utilities only (margin, width, flex
    and grid placement). Its look is Obsidian's.
 2. **Base UI, for behavior that Obsidian lacks:** tabs, a segmented control,
-   and arrow keys that move the focus in a tool bar. The skin draws it. Load
-   it outside the start-up path.
+   and arrow keys that move the focus in a tool bar. The skin draws it in
+   `src/core/chrome/ui/`. That file alone comes with `import()` when the user
+   opens its surface, as `src/core/chrome/display.tsx` does.
 3. **A part of our own for the rest:** the split handle, the wedge size
    slider, the progress line, a row of color swatches, the drag of the tool
    bar to an edge, a row with swipe actions.
@@ -170,7 +171,10 @@ also write a class of Obsidian that `packages/config/oxlint-host-classes.ts`
 lists. The rule does not see a constant with no `zpr:` class, or a class that
 `classList` sets. The one such class is `mod-themed` on the root, which
 Obsidian's own PDF view has too while it adapts to the theme. Review holds the
-rest. The first part that uses Base UI adds the package.
+rest. `oxlint.config.ts` refuses `@base-ui/react` outside
+`src/core/chrome/ui/`, and the build of the Reader fails when
+`src/core/reader.ts` reaches it through static imports, or when an `import()` in
+`src/core/` loads `effect`.
 
 ## Colors
 
@@ -200,6 +204,8 @@ rest. The first part that uses Base UI adds the package.
   stands on the paper and on the bar. In the dark theme it has 4.8:1 and
   4.6:1 there, but 4.3:1 on the pop, so do not put it on the pop. In the light
   theme it has 4.2:1, on the theme's own white.
+- A chosen segment has the ring `zpr:inset-ring-chosen`, at least 3:1 to the
+  track around it. Its ground alone has 1.2:1.
 - A theme can break this: its text can be below 4.5:1 on its own background,
   and the steps of light take a little more. The reader keeps the theme's
   color.
@@ -261,8 +267,12 @@ target is 36 px high, because it stands in the reading area.
 - Room at the lower edge comes from the shell, as `--zpr-lower-room` for what
   covers the window there (`ReaderHost.lowerEdge`: a bar of Obsidian, the safe
   area, the keyboard) and `--zpr-bar-room` for the reader's own bar. The pages
-  end above both. An embed is as high as its page and `--zpr-bar-room`
-  together, so its bar covers no line of the page.
+  end above both. **Whole page** and **Fit height** end there too: a fit
+  leaves out the padding of the scroller, so a new room counts once it is part
+  of that padding. While the keyboard is open, the page keeps its size, and a
+  fit follows the pane again when the keyboard closes. An embed is as high as
+  its page and `--zpr-bar-room` together, so its bar covers no line of the
+  page.
 
 **Held by:** `zotlit-css/no-raw-inset` and `pnpm lint:styles` for the safe
 areas, `src/core/shell/surroundings.test.ts` for the root attributes, and
@@ -285,7 +295,12 @@ that adds a control.
   `ReaderHost.popover`. It replaces a pop-over of a library, the HTML `popover`
   attribute and an absolutely placed box of our own.
 - On a phone a panel is a **sheet** with Obsidian's sheet look, reached through
-  `ReaderHost.sheet`. The narrow form of a computer has no sheet.
+  `ReaderHost.sheet`. The narrow form of a computer has no sheet: its panel
+  stands over the bar and is never wider than its pane.
+- `src/core/chrome/panel.tsx` frames both: the name, the visible Close, the free
+  height, and the hide before the content goes, which lets the host give the
+  focus back. A panel closes when its reader moves in the window, as a canvas
+  that pans moves it. It follows its button when only that moves in the reader.
 - A menu is Obsidian's `Menu`, through `ReaderHost.menu`. A dialog is
   Obsidian's `Modal`, which the host opens.
 

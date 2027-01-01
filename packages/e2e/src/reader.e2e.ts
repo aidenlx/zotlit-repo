@@ -183,7 +183,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     expect(opened).toEqual({ pageCount: 3, text: true });
   });
 
-  it("starts with no ZotLit and no error, and opens a PDF from the file explorer with text and page labels (R-1)", async () => {
+  it("starts with no ZotLit and no error, and opens a PDF from the file explorer with text, page labels and zoom (R-1)", async () => {
     const opened = await obRun(
       vaultId,
       async ({ app, page }, { id, path }) => {
@@ -260,7 +260,29 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           label: reader.state.get().pageLabel,
           count: reader.state.get().pageCount,
         };
-        return { started, shown, errors };
+
+        const part = (name: string) =>
+          document.querySelector<HTMLElement>(`[data-zpr-part="${name}"]`);
+        const before = reader.state.get().scale;
+        const repainted = new Promise<void>((resolve) => {
+          const off = reader.on("page-rendered", ({ page: drawn }) => {
+            if (drawn.pageIndex !== 0) return;
+            off();
+            resolve();
+          });
+        });
+        page.press(part("display"), "the Display button");
+        page.press(
+          await page.until("the Display panel", () => part("zoom-in")),
+          "Zoom in",
+        );
+        await repainted;
+        await reader.settled();
+        const zoomed = {
+          grew: reader.state.get().scale > before,
+          text: textSpans() > 0,
+        };
+        return { started, shown, zoomed, errors };
       },
       { id: READER_ID, path: CHROME_PDF },
       { timeoutMs: 60_000 },
@@ -279,6 +301,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         label: "i",
         count: 3,
       },
+      zoomed: { grew: true, text: true },
       errors: [],
     });
   });
@@ -968,7 +991,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     });
   });
 
-  it("moves an embed's reader with its note into a pop-out window (R-3)", async () => {
+  it("fits the whole page of an embed from its Display panel, and moves the open panel with its note into a pop-out window (R-3)", async () => {
     const moved = await obRun(
       vaultId,
       async ({ app, page }, { note }) => {
@@ -1001,6 +1024,25 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           () => root.querySelector(".textLayer span"),
           10000,
         );
+        const panelIn = (doc: Document) =>
+          doc.querySelector<HTMLElement>('[data-zpr-part="display-panel"]');
+        page.press(
+          root.querySelector<HTMLElement>('[data-zpr-part="display"]'),
+          "the Display button of the embed",
+        );
+        const panel = await page.until("the Display panel of the embed", () =>
+          panelIn(document),
+        );
+        page.press(
+          [...panel.querySelectorAll("button")].find(
+            ({ textContent }) => textContent === "Whole page",
+          ),
+          "Whole page",
+        );
+        await page.until("the whole page of the embed", () => {
+          const drawn = root.querySelector(".page")!.getBoundingClientRect();
+          return drawn.height <= root.getBoundingClientRect().height;
+        });
         app.workspace.moveLeafToPopout(leaf);
         const popout = await page.until(
           "the note in a pop-out window",
@@ -1018,15 +1060,23 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           },
           10000,
         );
+        await page.until("the Display panel in the pop-out window", () =>
+          panelIn(popout.document),
+        );
         return {
           sameRoot: root.isConnected && root.doc === popout.document,
           toPopout: root.win === popout,
+          panelLeftBehind: panelIn(document) !== null,
         };
       },
       { note: EMBEDS_NOTE },
       { timeoutMs: 30_000 },
     );
-    expect(moved).toEqual({ sameRoot: true, toPopout: true });
+    expect(moved).toEqual({
+      sameRoot: true,
+      toPopout: true,
+      panelLeftBehind: false,
+    });
   });
 
   it("turns the takeover off and on through its setting, and gives PDFs, embeds and hover previews back to Obsidian when the Reader is turned off with the takeover on (R-5)", async () => {
@@ -1277,6 +1327,94 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         moved: { field: true, reader: false },
         stayed: { field: false, reader: true },
       });
+    });
+
+    it("sets two pages beside each other in the Display panel, which stays open, and gives the focus back when the panel closes (E-2)", async () => {
+      await raiseWindow(vaultId);
+      const display = await obRun(
+        vaultId,
+        async ({ app, page }, { path }) => {
+          await using cleanup = new AsyncDisposableStack();
+          const positions = `${page.reader.viewType}:positions`;
+          const stored = app.loadLocalStorage(positions);
+          cleanup.defer(() => app.saveLocalStorage(positions, stored ?? null));
+          cleanup.defer(() => {
+            for (const leaf of app.workspace.getLeavesOfType(
+              page.reader.viewType,
+            ))
+              leaf.detach();
+          });
+          const paneWidth = () =>
+            document.querySelector<HTMLElement>(".workspace-split.mod-root")!
+              .offsetWidth;
+          const widthBefore = paneWidth();
+          cleanup.defer(async () => {
+            await page.until(
+              "the panes at their width again",
+              () => paneWidth() === widthBefore,
+            );
+          });
+          for (const side of [
+            app.workspace.leftSplit,
+            app.workspace.rightSplit,
+          ]) {
+            if (side.collapsed) continue;
+            side.collapse();
+            cleanup.defer(() => side.expand());
+          }
+          await page.until("the sidebars to be folded", () =>
+            [
+              ...document.querySelectorAll<HTMLElement>(
+                ".is-sidedock-collapsed",
+              ),
+            ].every(({ offsetWidth }) => offsetWidth === 0),
+          );
+          const file = app.vault.getFileByPath(path)!;
+          await page.reader.open(file, { pane: "tab" });
+          const view = page.reader.views().find((v) => v.file === file)!;
+          const reader = await page.until("the reader", () => view.reader);
+          await reader.whenReady();
+          await reader.settled();
+          const user = page.trusted(view.containerEl.win);
+          const button = reader.root.querySelector<HTMLElement>(
+            '[data-zpr-part="display"]',
+          )!;
+          const panel = () =>
+            document.querySelector<HTMLElement>(
+              '[data-zpr-part="display-panel"]',
+            );
+          const closed = async (how: string) => {
+            await page.until(`${how} to close the panel`, () => !panel());
+            return document.activeElement === button;
+          };
+          const open = async () => {
+            await user.click(button);
+            return page.until("the Display panel", panel);
+          };
+          const opened = await open();
+
+          await user.click(
+            [...opened.querySelectorAll("button")].find(
+              ({ textContent }) => textContent === "Two-page (odd)",
+            )!,
+          );
+          await page.until(
+            "the two pages",
+            () => reader.state.get().spread === "odd",
+          );
+          const stayed = opened.isConnected;
+
+          await user.key("Escape");
+          const escape = await closed("Escape");
+          await open();
+          await user.click(button);
+          const sameButton = await closed("the same button");
+          return { stayed, escape, sameButton };
+        },
+        { path: CHROME_PDF },
+        { timeoutMs: 60_000 },
+      );
+      expect(display).toEqual({ stayed: true, escape: true, sameButton: true });
     });
 
     it("zooms at the cursor with Ctrl or Command and the wheel and with a pinch, pages with the arrow keys only in a fit mode, keeps one reader for a later link, takes Fit height from the view menu, and takes a highlight away with Escape (E-7)", async () => {

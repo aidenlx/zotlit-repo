@@ -51,6 +51,32 @@ const trial = async () => {
   return report;
 };
 
+it("offers the choices of the Display panel in More options of both kinds of tab", async () => {
+  const { menus } = await trial();
+  const menu = {
+    entries: [
+      "Fit width",
+      "Whole page",
+      "Fit height",
+      "Single page",
+      "Two-page (odd)",
+      "Two-page (even)",
+      "Adapt to theme",
+    ],
+    checked: ["Fit width", "Single page"],
+    asked: [
+      { zoom: "page-width" },
+      { zoom: "page-fit" },
+      { zoom: "page-height" },
+      { spread: "none" },
+      { spread: "odd" },
+      { spread: "even" },
+      { themed: true },
+    ],
+  };
+  expect(menus).toEqual({ file: menu, source: menu });
+}, 120_000);
+
 it("shows the source offered to its leaf, keeps it through a state with no offer, replaces it on a new offer, and closes a leaf that has no source", async () => {
   const report = await trial();
 

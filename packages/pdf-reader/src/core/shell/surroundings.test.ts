@@ -20,10 +20,10 @@ it("follows the size and the place of the pane, what covers its lower end, the p
   });
   expect(report).toEqual({
     wide: { form: "wide", lowerRoomPx: 30 },
-    narrow: { form: "narrow", lowerRoomPx: 30 },
+    narrow: { form: "narrow", lowerRoomPx: 74 },
     inAnotherPlace: { form: "wide", lowerRoomPx: 0 },
-    phone: { form: "phone", lowerRoomPx: 30 },
-    onItsSide: { form: "side", lowerRoomPx: 30 },
+    phone: { form: "phone", lowerRoomPx: 74 },
+    onItsSide: { form: "side", lowerRoomPx: 74 },
     embed: { form: "wide", lowerRoomPx: 0 },
     input: { finger: "finger", mouseAtOnce: "finger", mouseLater: "mouse" },
     rootSaysTouch: { desktop: false, phone: true },

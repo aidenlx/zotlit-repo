@@ -59,9 +59,11 @@ import { writePosition } from "#/core/persist/position.ts";
 import {
   readFindOptions,
   readSidebar,
+  readPageLabels,
   readThemed,
   writeFindOptions,
   writeSidebar,
+  writePageLabels,
   writeThemed,
 } from "#/core/persist/settings.ts";
 import { ReaderSelection } from "#/core/selection/text-selection.ts";
@@ -69,6 +71,7 @@ import { Shell } from "#/core/shell/shell.ts";
 import { isAtRest } from "#/core/shell/state.ts";
 import { Surroundings } from "#/core/shell/surroundings.ts";
 import { makeReaderAtoms } from "#/core/state/atoms.ts";
+import { displayRows } from "#/core/state/display.ts";
 import { offeredNodes, unreadOutline } from "#/core/state/outline.ts";
 import { intended, opened, scaled } from "#/core/state/transitions.ts";
 import { clampZoom, stepped, zoomOf } from "#/core/state/zoom.ts";
@@ -162,6 +165,7 @@ class Reader<H> {
   #popup: { readonly id: string; readonly view: Disposable } | null = null;
   #press: AbortController | null = null;
   #resize: ResizeObserver | null = null;
+  #pane = "";
   #window: Window | null;
   #followed: ReaderState;
   #disposed = false;
@@ -258,6 +262,7 @@ class Reader<H> {
       scroller: this.#chrome.scroller,
       shell: this.#shell,
       listWidth: () => this.#atoms.state.get().sidebar.width,
+      edgeChanged: () => this.#followPane(),
       signal: this.#viewer.signal,
     });
     this.handle = this.#makeHandle();
@@ -348,10 +353,12 @@ class Reader<H> {
     const host = this.#host;
     const find = readFindOptions(host);
     const sidebar = this.#options.kind === "view" ? readSidebar(host) : null;
+    const showPageLabels = readPageLabels(host);
     this.#atoms.update((state) =>
       intended(state, {
         ...(sidebar ? { sidebar } : {}),
         ...(find ? { find } : {}),
+        showPageLabels,
       }),
     );
   }
@@ -373,6 +380,7 @@ class Reader<H> {
       passage: atoms.passageAtom,
       actions: {
         set: (intent) => this.#set(intent),
+        command: (command) => void this.#command(command),
         goToPage: (pageIndex) => {
           if (!this.#disposed) void this.#navigation.navigate({ pageIndex });
         },
@@ -802,9 +810,21 @@ class Reader<H> {
     this.#resize?.disconnect();
     const Observer = this.#root.ownerDocument.defaultView?.ResizeObserver;
     if (!Observer) return;
-    this.#resize = new Observer(() => this.#navigation.resized());
-    // The fit itself can show or hide a scrollbar, which changes the content box: the border box changes only when the pane does.
-    this.#resize.observe(this.#chrome.scroller, { box: "border-box" });
+    this.#pane = "";
+    this.#resize = new Observer(() => this.#followPane());
+    // Not the border box: the shell takes room at an edge by the padding, which changes only the content box.
+    this.#resize.observe(this.#chrome.scroller);
+  }
+
+  #followPane(): void {
+    const { scroller } = this.#chrome;
+    const { padding } = getComputedStyle(scroller);
+    const keyboardOpen = this.#host.lowerEdge.get().keyboard > 0;
+    const pane = `${scroller.offsetWidth} ${scroller.offsetHeight} ${padding} ${keyboardOpen}`;
+    // The fit itself can show or hide a scrollbar, which changes the content box too.
+    if (pane === this.#pane) return;
+    this.#pane = pane;
+    this.#navigation.resized({ fit: !keyboardOpen });
   }
 
   #show(held: Held, kept: ReaderPlace | null): Promise<void> {
@@ -886,6 +906,8 @@ class Reader<H> {
       intended(state, zoom === undefined ? intent : { ...intent, zoom }),
     );
     if (intent.themed !== undefined) writeThemed(this.#host, intent.themed);
+    if (intent.showPageLabels !== undefined)
+      writePageLabels(this.#host, intent.showPageLabels);
     if ((intent.find?.open ?? find.open) !== find.open)
       this.#shell.send({ type: find.open ? "close-panel" : "press-search" });
     if ((intent.sidebar?.open ?? sidebar.open) !== sidebar.open)
@@ -991,6 +1013,8 @@ class Reader<H> {
     // Obsidian also tells of the move of a view that was in its new window before the reader opened.
     if (this.#disposed || window === this.#window) return;
     this.#window = window;
+    // What a host surface shows closes in the old window. The first measure in the new one opens it again.
+    this.#shell.send({ type: "go-behind" });
     this.#observeResize();
     this.#surroundings.connect();
     this.#contributions.windowMigrated();
@@ -1053,6 +1077,14 @@ class Reader<H> {
       contribute: this.#contributions.by(this.#ownFence),
       set: (intent) => this.#set(intent),
       command: (command) => this.#command(command),
+      displayRows: () =>
+        displayRows({
+          state: this.#atoms.state.get(),
+          form: this.#shell.state.form,
+          settings: this.#atoms.contributed.get()["display-settings"],
+          host: this.#host,
+          set: (intent) => this.#set(intent),
+        }),
       redraw: (pageIndex) => this.#redraw(pageIndex),
       position: () => {
         if (this.#disposed || !this.#lifetime.hadReady) return null;

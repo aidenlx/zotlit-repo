@@ -1,9 +1,20 @@
+import type { PopoverRequest, ReaderHost } from "#/core/host.ts";
 import type { ReaderLayer } from "#/obsidian/layer.ts";
 
 import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
 import { pressTop } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 
 import { obsidianHost } from "#/obsidian/host.ts";
+import { testHost } from "#test/host.ts";
+import {
+  fixtureSource,
+  installStyles,
+  mountFixture,
+  part,
+  testEngine,
+  within,
+} from "#test/reader.ts";
+import { watchSurfaces } from "#test/surfaces.ts";
 import { TRIAL_PLATFORM } from "#test/trial-host.ts";
 
 export interface PopoverReport {
@@ -16,6 +27,40 @@ export interface PopoverReport {
     readonly openAfterReposition: boolean;
   };
   readonly calls: readonly string[];
+  readonly displayPanel: {
+    readonly openAfterPressInside: boolean;
+    readonly openAfterPressOnPaper: boolean;
+  };
+}
+
+async function pressAroundThePanel(
+  obsidian: ReaderHost,
+): Promise<PopoverReport["displayPanel"]> {
+  installStyles();
+  using engine = testEngine();
+  const host = Object.assign(testHost(), {
+    popover: (request: PopoverRequest) => obsidian.popover(request),
+  });
+  const next = watchSurfaces(host);
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/chrome.pdf"),
+    host,
+  });
+  const { reader } = mounted;
+  await within("open", reader.whenReady());
+  const surface = next();
+  part(reader, "display").click();
+  const panel = () =>
+    document.querySelector<HTMLElement>("[data-zpr-part='display-panel']");
+  const shown = () => part(reader, "display").ariaExpanded === "true";
+  const { hidden } = await within("the Display panel", surface);
+  const press = (target: Element) =>
+    target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  press(panel()!.querySelector("button")!);
+  const openAfterPressInside = shown() && panel() !== null;
+  press(reader.pageAt(0)!.div);
+  await within("the press on the paper closes it", hidden);
+  return { openAfterPressInside, openAfterPressOnPaper: shown() };
 }
 
 export async function run(): Promise<PopoverReport> {
@@ -84,5 +129,6 @@ export async function run(): Promise<PopoverReport> {
     openAfterRefusal,
     closed: { open, focusBack, openAfterReposition: body.isConnected },
     calls,
+    displayPanel: await pressAroundThePanel(host),
   };
 }

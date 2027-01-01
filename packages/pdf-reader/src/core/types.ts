@@ -9,6 +9,7 @@ import type {
   ToolsContribution,
 } from "#/core/extensions/contribution.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
+import type { DisplayRow } from "#/core/state/display.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
 import type { PlaceLink } from "#/core/subpath/quoted.ts";
 import type { PageViewport } from "#/pdfjs.ts";
@@ -230,6 +231,7 @@ export interface PdfReader extends Disposable {
   ): Contribution<ReaderContributions[K]>;
   set(intent: ReaderIntent): void;
   command(command: ReaderCommand): boolean;
+  displayRows(): readonly DisplayRow[];
   redraw(pageIndex?: number): Promise<void>;
   position(): ReaderPosition | null;
   focus(): void;

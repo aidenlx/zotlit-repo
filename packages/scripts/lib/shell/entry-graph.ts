@@ -43,6 +43,17 @@ function loadTimeImports(node: unknown, found: AstNode[] = []): AstNode[] {
   return found;
 }
 
+function chain(
+  root: string,
+  from: ReadonlyMap<string, string | null>,
+  id: string,
+): string {
+  const ids: string[] = [];
+  for (let at: string | null = id; at !== null; at = from.get(at) ?? null)
+    ids.unshift(relative(root, path(at)));
+  return ids.join(" -> ");
+}
+
 /** Fails the build when the entry reaches a module that the rule refuses, and prints the import chain. */
 export function entryGraph(
   packageRoot: string,
@@ -98,20 +109,63 @@ export function entryGraph(
       if (!from.has(entryPath) || this.getModuleInfo(entryPath) === null)
         this.error(`The entry graph check found no module ${entryPath}`);
       if (found.size === 0) return;
-      const chain = (id: string) => {
-        const ids: string[] = [];
-        for (let at: string | null = id; at !== null; at = from.get(at) ?? null)
-          ids.unshift(relative(root, path(at)));
-        return ids.join(" -> ");
-      };
       this.error(
         [...found]
           .map(
             ([refused, id]) =>
-              `${entry} reaches ${refused} through ${follow === "static" ? "the imports that it loads at start" : "its imports"}: ${chain(id)}. ${fix}`,
+              `${entry} reaches ${refused} through ${follow === "static" ? "the imports that it loads at start" : "its imports"}: ${chain(root, from, id)}. ${fix}`,
           )
           .join("\n"),
       );
+    },
+  };
+}
+
+export interface LazyGraphRule {
+  /** The source folder whose import() calls the rule checks, relative to the package root. */
+  readonly folder: string;
+  readonly refuse: (id: string) => string | undefined;
+  /** What an import() may not load and what to do instead. */
+  readonly fix: string;
+}
+
+/** Fails the build when an import() in the folder loads a refused module, directly or through static imports. */
+export function lazyGraph(
+  packageRoot: string,
+  { folder, refuse, fix }: LazyGraphRule,
+): Plugin {
+  const root = path(packageRoot);
+  const sources = `${root}/${folder}/`;
+  return {
+    name: "zotlit-lazy-graph",
+    buildEnd(error) {
+      if (error) return;
+      const callers = [...this.getModuleIds()].filter((id) =>
+        path(id).startsWith(sources),
+      );
+      if (callers.length === 0)
+        this.error(`The lazy graph check found no module in ${sources}`);
+      for (const caller of callers)
+        for (const target of this.getModuleInfo(caller)
+          ?.dynamicallyImportedIds ?? []) {
+          const from = new Map<string, string | null>([
+            [caller, null],
+            [target, caller],
+          ]);
+          const queue = [target];
+          for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+            const refused = refuse(path(id));
+            if (refused !== undefined)
+              this.error(
+                `An import() loads ${refused}: ${chain(root, from, id)}. ${fix}`,
+              );
+            for (const next of this.getModuleInfo(id)?.importedIds ?? [])
+              if (!from.has(next)) {
+                from.set(next, id);
+                queue.push(next);
+              }
+          }
+        }
     },
   };
 }

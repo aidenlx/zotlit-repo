@@ -14,7 +14,7 @@ import {
 
 const entry = resolve(import.meta.dirname, "__fixtures__/popover.browser.ts");
 
-it("stands where the reader places it, follows its area, stays open when the reader refuses to close it, and gives the focus back once closed", async () => {
+it("stands where the reader places it, follows its area, stays open when the reader refuses to close it, gives the focus back once closed, and closes the Display panel for a press on the paper but not for one inside", async () => {
   const report = (await runInElectron({
     entry,
     name: "pdfReaderPopoverTrial",
@@ -33,5 +33,9 @@ it("stands where the reader places it, follows its area, stays open when the rea
     openAfterRefusal: true,
     closed: { open: false, focusBack: true, openAfterReposition: false },
     calls: ["escape", "escape", "hidden"],
+    displayPanel: {
+      openAfterPressInside: true,
+      openAfterPressOnPaper: false,
+    },
   });
 }, 90_000);

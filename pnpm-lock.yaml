@@ -107,6 +107,9 @@ settings:
 
 catalogs:
   default:
+    '@base-ui/react':
+      specifier: 1.10.0
+      version: 1.10.0
     '@better-auth/memory-adapter':
       specifier: 1.7.29
       version: 1.7.29
@@ -225,8 +228,8 @@ catalogs:
       specifier: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
       version: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
     '@zotlit/pdfjs':
-      specifier: https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz
-      version: https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz
+      specifier: https://packages.zotlit.com/pdfjs/81217fee18e3641cb6fe17d494b7d745d44eb686.tgz
+      version: https://packages.zotlit.com/pdfjs/81217fee18e3641cb6fe17d494b7d745d44eb686.tgz
     '@zotlit/pristine-zotero':
       specifier: https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz
       version: https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz
@@ -676,7 +679,7 @@ importers:
         version: link:../pandoc-pack
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz
+        version: https://packages.zotlit.com/pdfjs/81217fee18e3641cb6fe17d494b7d745d44eb686.tgz
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack
@@ -825,7 +828,7 @@ importers:
         version: link:../../packages/pdf-reader
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz
+        version: https://packages.zotlit.com/pdfjs/81217fee18e3641cb6fe17d494b7d745d44eb686.tgz
       '@zotlit/plugin-messages':
         specifier: workspace:*
         version: link:../../packages/plugin-messages
@@ -876,7 +879,7 @@ importers:
         version: link:../../packages/pdf-reader
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz
+        version: https://packages.zotlit.com/pdfjs/81217fee18e3641cb6fe17d494b7d745d44eb686.tgz
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack
@@ -1170,7 +1173,7 @@ importers:
         version: link:../pdf-structure
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz
+        version: https://packages.zotlit.com/pdfjs/81217fee18e3641cb6fe17d494b7d745d44eb686.tgz
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
@@ -1694,7 +1697,7 @@ importers:
         version: link:../pdf-reader
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz
+        version: https://packages.zotlit.com/pdfjs/81217fee18e3641cb6fe17d494b7d745d44eb686.tgz
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
@@ -2473,6 +2476,9 @@ importers:
 
   packages/pdf-reader:
     dependencies:
+      '@base-ui/react':
+        specifier: 'catalog:'
+        version: 1.10.0(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@effect/atom-react':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(react@19.2.7)(scheduler@0.27.0)
@@ -2497,6 +2503,9 @@ importers:
       '@zotlit/ui':
         specifier: workspace:*
         version: link:../ui
+      class-variance-authority:
+        specifier: 'catalog:'
+        version: 0.7.1
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -2527,7 +2536,7 @@ importers:
         version: link:../electron-renderer
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz
+        version: https://packages.zotlit.com/pdfjs/81217fee18e3641cb6fe17d494b7d745d44eb686.tgz
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
@@ -2585,7 +2594,7 @@ importers:
         version: link:../item-query
       '@zotlit/pdfjs':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz
+        version: https://packages.zotlit.com/pdfjs/81217fee18e3641cb6fe17d494b7d745d44eb686.tgz
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../scripts
@@ -4267,6 +4276,32 @@ packages:
     resolution: {integrity: sha512-w3mTVpalNxUkJYefGAdlRZv+58cxy/DbyR1/78a98hZosWRkGxWGy4Kj4kuMxB0N25vOrKo26G1TU4N+43Loqw==}
     engines: {node: ^22.18.0 || >=24.11.0}
 
+  '@base-ui/react@1.10.0':
+    resolution: {integrity: sha512-2Q9d8oJc8kLosXENpQrEknEKWq21CRn/Ow9IPR1JeCWryZAse3mnfzLnKIhH4qbePSenfFP8rUuSG8lhCknBBg==}
+    peerDependencies:
+      '@date-fns/tz': ^1.2.0
+      '@types/react': ^17 || ^18 || ^19
+      date-fns: ^4.0.0
+      react: ^17 || ^18 || ^19
+      react-dom: ^17 || ^18 || ^19
+    peerDependenciesMeta:
+      '@date-fns/tz':
+        optional: true
+      '@types/react':
+        optional: true
+      date-fns:
+        optional: true
+
+  '@base-ui/utils@0.6.0':
+    resolution: {integrity: sha512-zLmpsv3so/UFg9AwCFWKUHKQFwltkotaozIlfOYgSqlyIwTyaMwHijpcLZicXcuxiz5hxeeIVBA4IGjoRQ/vhQ==}
+    peerDependencies:
+      '@types/react': ^17 || ^18 || ^19
+      react: ^17 || ^18 || ^19
+      react-dom: ^17 || ^18 || ^19
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+
   '@better-auth/core@1.7.29':
     resolution: {integrity: sha512-zLDC4nUtBz7t3uPM+TG6OukkALYQYi+IxWjBNX59ynSiyHomXLj0q2dDe6k61y3mFzhSAdDYhjZ/0D0W/LGcyw==}
     peerDependencies:
@@ -4769,6 +4804,21 @@ packages:
   '@eslint/plugin-kit@0.7.3':
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+
+  '@floating-ui/core@1.8.1':
+    resolution: {integrity: sha512-ICELHXRERaMRzWhB8/3NbOyS+2C/bCmb1xblaZnXoI8Uv5L1vRLtw7ZHKKWC3OXstsWfBxQQRYFWnJbE4pR1lA==}
+
+  '@floating-ui/dom@1.8.1':
+    resolution: {integrity: sha512-KNnegGZCJPfvsRRI8EdkX2iV2VLeUgpRg2H7kN4a7YlYLHP1bT3KtN9PDMVdHRbKVSNiZTtyo+fLuVWFJ+RvxQ==}
+
+  '@floating-ui/react-dom@2.1.10':
+    resolution: {integrity: sha512-rbjyfi7cBNlrZQ1lV1v1WDz3U8C9licdR8uN0f2c3k3Oe7ows+ZEX8wXeMAeJDPaum007laTEP2P3KesMNOd3Q==}
+    peerDependencies:
+      react: '>=16.8.0'
+      react-dom: '>=16.8.0'
+
+  '@floating-ui/utils@0.2.13':
+    resolution: {integrity: sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==}
 
   '@fluent/syntax@0.19.0':
     resolution: {integrity: sha512-5D2qVpZrgpjtqU4eNOcWGp1gnUCgjfM+vKGE2y03kKN6z5EBhtx0qdRFbg8QuNNj8wXNoX93KJoYb+NqoxswmQ==}
@@ -6879,9 +6929,9 @@ packages:
     resolution: {integrity: sha512-6xv2wKs2MXATv+E2CmR4I5g9hv/cn6XI8mPJd9jIolWJxDDCaoZ/KEUjHk65q1EBc7wFHq3tPUEWXXMSYLXYUg==, tarball: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz}
     version: 0.0.0-g553a89715de7
 
-  '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz':
-    resolution: {integrity: sha512-P+cOAynk56YMSVM6HoV/YV8nCvdsDXrJXi2CTUC7OkSiujjEjTY3BKV8bclhIs/f/qV2+3/tmi5y9DVRQOSqTQ==, tarball: https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz}
-    version: 6.5.438-zotlit.26
+  '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/81217fee18e3641cb6fe17d494b7d745d44eb686.tgz':
+    resolution: {integrity: sha512-ybZOxAQmotDJxb4a8YsPpSXM5iB5286E7Ul3XeW5qLYV0rfobLSxRY2Y9jAgDWFJMpgu0IvHwApr12mC1jKHNw==, tarball: https://packages.zotlit.com/pdfjs/81217fee18e3641cb6fe17d494b7d745d44eb686.tgz}
+    version: 6.5.438-zotlit.27
 
   '@zotlit/pristine-zotero@https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz':
     resolution: {integrity: sha512-Ec8hg9gS57dbSa4o4rYo97B2l8U1DVZjcUZpgX7jV9aR5IpyDS+s9YzHqHtpYF6yUjpMmhfcirG78ma/3Bvfbg==, tarball: https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz}
@@ -9508,6 +9558,9 @@ packages:
     resolution: {integrity: sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==}
     engines: {node: '>=0.10.0'}
 
+  reselect@5.4.0:
+    resolution: {integrity: sha512-ctMQkknXkJENJBshtyFPQ649/icfW2AwdPI5yKPUaRXeCgjm0a+TSfVv+KCin5BrvMp6j58VCnfU4gDXiFEQEQ==}
+
   resolve-from@4.0.0:
     resolution: {integrity: sha512-pb/MYmXstAkysRFx8piNI1tGFNQIFA3vkE3Gq4EuA1dF6gHp/+vgZqsCGJapvy8N3Q+4o7FwvquPJcnZ7RYy4g==}
     engines: {node: '>=4'}
@@ -10894,6 +10947,29 @@ snapshots:
       '@babel/helper-string-parser': 8.1.8
       '@babel/helper-validator-identifier': 8.1.8
 
+  '@base-ui/react@1.10.0(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+    dependencies:
+      '@babel/runtime': 8.0.7
+      '@base-ui/utils': 0.6.0(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      '@floating-ui/react-dom': 2.1.10(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      '@floating-ui/utils': 0.2.13
+      react: 19.2.7
+      react-dom: 19.2.7(react@19.2.7)
+      use-sync-external-store: 1.7.0(react@19.2.7)
+    optionalDependencies:
+      '@types/react': 19.2.17
+
+  '@base-ui/utils@0.6.0(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+    dependencies:
+      '@babel/runtime': 8.0.7
+      '@floating-ui/utils': 0.2.13
+      react: 19.2.7
+      react-dom: 19.2.7(react@19.2.7)
+      reselect: 5.4.0
+      use-sync-external-store: 1.7.0(react@19.2.7)
+    optionalDependencies:
+      '@types/react': 19.2.17
+
   '@better-auth/core@1.7.29(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.2.10)(kysely@0.28.17)(nanostores@1.5.5)':
     dependencies:
       '@better-auth/utils': 0.5.1
@@ -11381,6 +11457,23 @@ snapshots:
     dependencies:
       '@eslint/core': 1.2.1
       levn: 0.4.1
+
+  '@floating-ui/core@1.8.1':
+    dependencies:
+      '@floating-ui/utils': 0.2.13
+
+  '@floating-ui/dom@1.8.1':
+    dependencies:
+      '@floating-ui/core': 1.8.1
+      '@floating-ui/utils': 0.2.13
+
+  '@floating-ui/react-dom@2.1.10(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+    dependencies:
+      '@floating-ui/dom': 1.8.1
+      react: 19.2.7
+      react-dom: 19.2.7(react@19.2.7)
+
+  '@floating-ui/utils@0.2.13': {}
 
   '@fluent/syntax@0.19.0': {}
 
@@ -13156,7 +13249,7 @@ snapshots:
 
   '@zotlit/opencc-data@https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz': {}
 
-  '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/0fc54e1fd65aca6f5a12529a69553e9b2b56879c.tgz': {}
+  '@zotlit/pdfjs@https://packages.zotlit.com/pdfjs/81217fee18e3641cb6fe17d494b7d745d44eb686.tgz': {}
 
   '@zotlit/pristine-zotero@https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz': {}
 
@@ -16001,6 +16094,8 @@ snapshots:
 
   require-from-string@2.0.2: {}
 
+  reselect@5.4.0: {}
+
   resolve-from@4.0.0: {}
 
   resolve-pkg-maps@1.0.0: {}
@@ -16717,7 +16812,6 @@ snapshots:
   use-sync-external-store@1.7.0(react@19.2.7):
     dependencies:
       react: 19.2.7
-    optional: true
 
   util-deprecate@1.0.2: {}
 

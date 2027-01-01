@@ -19,6 +19,7 @@ interface SurroundingsOptions {
   readonly scroller: HTMLElement;
   readonly shell: Shell;
   readonly listWidth: () => number;
+  readonly edgeChanged: () => void;
   readonly signal: AbortSignal;
 }
 
@@ -57,6 +58,7 @@ export class Surroundings implements Disposable {
     const stopEdge = host.lowerEdge.subscribe((edge) => {
       this.#edge = edge;
       this.measure();
+      this.#options.edgeChanged();
     });
     this.#stop = () => {
       observer.disconnect();

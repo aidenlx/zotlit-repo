@@ -13,6 +13,7 @@ import {
   fixtureSource,
   installStyles,
   mountFixture,
+  openWindow,
   nextEvent,
   observeFor,
   pause,
@@ -551,24 +552,6 @@ async function redraw(engine: PdfEngine): Promise<ViewerReport["redraw"]> {
     repainted,
     repaintedByOne,
     settled,
-  };
-}
-
-interface OtherWindow extends Disposable {
-  readonly document: Document;
-}
-
-function openWindow(): OtherWindow {
-  const frame = document.createElement("iframe");
-  addStyle(frame, "width: 800px; height: 600px; border: 0;");
-  document.body.append(frame);
-  const frameDocument = frame.contentDocument!;
-  for (const style of document.head.querySelectorAll("style")) {
-    frameDocument.head.append(frameDocument.importNode(style, true));
-  }
-  return {
-    document: frameDocument,
-    [Symbol.dispose]: () => frame.remove(),
   };
 }
 

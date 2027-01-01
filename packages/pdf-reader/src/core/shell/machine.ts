@@ -309,7 +309,7 @@ function escapeOf(state: ShellState): ShellState {
 
 const isHere = (state: ShellState) => state.front && isSettled(state);
 
-const isOffered = (state: ShellState) =>
+export const isOffered = (state: ShellState) =>
   !isSmall(state) ||
   (isAtRest(state) && state.bar === "full") ||
   (!isPhone(state) && !isTyping(state));

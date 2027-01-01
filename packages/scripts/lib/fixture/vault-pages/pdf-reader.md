@@ -17,9 +17,22 @@ a wrong password, **Cancel** and the comparison of the two views stay manual.
 | Action | Expected result |
 | --- | --- |
 | With the setting off, open `chrome.pdf` from the file explorer. | It opens in Obsidian's own PDF view, with the toolbar of Obsidian. |
-| Turn the setting on, then open `chrome.pdf` from the file explorer again. | It opens in the ZotLit PDF reader: the pages fill the tab, with no control over them. |
+| Turn the setting on, then open `chrome.pdf` from the file explorer again. | It opens in the ZotLit PDF reader: the pages fill the tab, with **Display** at the lower right. |
 | Open [[pdf-reader-embeds]]. | Its embeds, its hover preview and its canvas card show the ZotLit PDF reader (see that page). |
 | Turn the setting off. | PDFs that you open next open in Obsidian's own PDF view. A ZotLit PDF reader tab that is still open stays as it is. |
+
+## Display
+
+Open [[chrome.pdf]] and select **Display**. The panel stays open while you
+choose. On a phone it is a sheet at the lower edge.
+
+| Action | Expected result |
+| --- | --- |
+| Select **Zoom out** and **Zoom in**, then the percentage between them. | The page changes behind the panel. The percentage goes back to the width of the page. |
+| Select **Fit width**, **Whole page** and **Fit height**. | The page fits each, and the choice is marked. |
+| Make the pane narrower than 500 pixels. | The panel stands over a bar at the lower edge, and it has no choice of pages. |
+| Turn **Adapt to theme** on, then change the theme of Obsidian. | The page follows the theme, and the panel takes the new colors. |
+| Close the panel with **Close**, `Escape`, **Display** or a press on the page. | It closes. After `Escape`, the focus is on **Display**. |
 
 ## More options of the tab
 
@@ -27,7 +40,7 @@ Open [[chrome.pdf]].
 
 | Action | Expected result |
 | --- | --- |
-| In **More options** of the tab, select **Fit width**, **Fit height**, **Two-page (odd)**, **Two-page (even)** and **Single page**. | The pages fit the width, then the height, then show two by two, starting with page 1 and then with page 2, then one by one. |
+| In **More options** of the tab, select **Fit width**, **Whole page**, **Fit height**, **Two-page (odd)**, **Two-page (even)** and **Single page**. | The pages fit the width, then the whole page, then the height, then show two by two, starting with page 1 and then with page 2, then one by one. |
 | In the light theme, select **Adapt to theme** there. | The menu item has a check mark. Open the PDF in another tab: the item is still checked. |
 
 ## Context menus and PDF annotations

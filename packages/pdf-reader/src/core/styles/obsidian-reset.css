@@ -4,7 +4,8 @@
   -webkit-tap-highlight-color: initial;
 }
 
-.zpr-root [data-zpr-control] {
+/* Obsidian pads each button of a tablet with `.is-tablet button:not(.clickable-icon)`. */
+.zpr-root button[data-zpr-control] {
   all: revert-layer;
 }
 

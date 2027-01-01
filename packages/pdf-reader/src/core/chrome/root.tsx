@@ -1,21 +1,15 @@
 /** @jsxImportSource preact */
 import type { ChromeModel } from "#/core/chrome/model.ts";
-import { RegistryContext } from "@effect/atom-react";
-import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import type { ComponentChildren, PreactContext } from "preact";
+import type { ComponentChildren } from "preact";
 import { Component, render } from "preact";
 
+import { ChromeProvider } from "./provider.tsx";
 import { Shell } from "./shell.tsx";
-
-import { ChromeContext } from "#/core/chrome/model.ts";
 
 export interface ChromeElements {
   readonly scroller: HTMLDivElement;
   readonly viewer: HTMLDivElement;
 }
-
-const RegistryProvider =
-  RegistryContext.Provider as PreactContext<AtomRegistry.AtomRegistry>["Provider"];
 
 class Frozen extends Component<{ readonly children: ComponentChildren }> {
   override shouldComponentUpdate(): boolean {
@@ -33,30 +27,28 @@ export function renderChrome(
 ): ChromeElements & Disposable {
   const found: { scroller?: HTMLDivElement; viewer?: HTMLDivElement } = {};
   render(
-    <RegistryProvider value={model.registry}>
-      <ChromeContext.Provider value={model}>
-        <Shell>
-          <Frozen>
+    <ChromeProvider model={model}>
+      <Shell>
+        <Frozen>
+          <div
+            data-zpr-part="scroller"
+            tabIndex={-1}
+            style={{ position: "absolute" }}
+            className="zpr:absolute zpr:inset-0 zpr:overflow-auto zpr:pb-[calc(var(--zpr-lower-room,0px)+var(--zpr-bar-room,0px))] zpr:[scrollbar-gutter:stable] zpr:bg-desk zpr:outline-none"
+            ref={(element) => {
+              if (element) found.scroller = element;
+            }}
+          >
             <div
-              data-zpr-part="scroller"
-              tabIndex={-1}
-              style={{ position: "absolute" }}
-              className="zpr:absolute zpr:inset-0 zpr:overflow-auto zpr:pb-[calc(var(--zpr-lower-room,0px)+var(--zpr-bar-room,0px))] zpr:[scrollbar-gutter:stable] zpr:bg-desk zpr:outline-none"
+              className="pdfViewer"
               ref={(element) => {
-                if (element) found.scroller = element;
+                if (element) found.viewer = element;
               }}
-            >
-              <div
-                className="pdfViewer"
-                ref={(element) => {
-                  if (element) found.viewer = element;
-                }}
-              />
-            </div>
-          </Frozen>
-        </Shell>
-      </ChromeContext.Provider>
-    </RegistryProvider>,
+            />
+          </div>
+        </Frozen>
+      </Shell>
+    </ChromeProvider>,
     root,
   );
   const { scroller, viewer } = found;
