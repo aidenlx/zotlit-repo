@@ -84,6 +84,18 @@ Delete the created note before you create the next one.
 | Rename the plain note to `PersonalAlpha2024`, then create the literature note. | The same. Obsidian finds a note in any letter case, so a link would open the plain note. |
 | Rename the plain note to `personalAlpha2024` again. Rename the folder `literatures` to `Literatures`, and do not update the links. Create the literature note. | The same. The setting **Literature note folder** still says `literatures`. |
 
+A profile can have its own note name. In `templates/zotlit-profile.books.md`,
+set `folder: books` again, and add this line below `{% managed %}`:
+
+```
+Related: {{ zt.relatedItems | note_links | join: ", " }}
+```
+
+Delete the created note, create it again, and choose the **Books** profile. The
+note says `Related: [[books/books-personalAlpha2024]]`. Then create the
+literature note of "Alpha of the personal library" with the **Books** profile.
+Its path is `books/books-personalAlpha2024.md`, and the link opens it.
+
 The journey "creates durable image and ink excerpts with PDF views closed" in
 `annotations-excerpts.e2e.ts` checks the links of a new Literature Note and of
 an imported note. `markdown-link.test.ts` checks each link format, and
