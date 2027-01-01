@@ -58,11 +58,17 @@ it.each([
   expect(report).toContain(floor);
 });
 
-const reportOfPhone = (load: Visit["load"]) => {
+const reportOfPhone = (
+  load: Visit["load"],
+  more: readonly (readonly number[])[] = [],
+) => {
   const visits = (["base", "new", "new", "base"] as const).map(
-    (side): Visit => ({
+    (side, index): Visit => ({
       side,
-      samples: { scrollGapDown: [17, 17, 40, 40] },
+      samples: {
+        scrollGapDown: [17, 17, 40, 40],
+        ...(more[index] && { scrollOverVsyncDown: more[index] }),
+      },
       load,
       loopMs: [100, 100],
       lost: 0,
@@ -107,4 +113,21 @@ it("gives a phone run its verdict at a high load of the Mac and shows that load"
   const report = reportOfPhone([13.8, 12.1]);
   expect(report).toContain("scroll/text/0: pass");
   expect(report).toContain("load of the Mac 12.1-13.8");
+});
+
+it("shows the share of frames over one vsync with its noise, and never judges it", () => {
+  const report = reportOfPhone(
+    [2, 3],
+    [
+      [10, 10],
+      [90, 90],
+      [90, 90],
+      [12, 12],
+    ],
+  );
+  expect(report).toContain("scroll/text/0: pass");
+  expect(report).toMatch(
+    /\| scroll down: frames over one vsync \| 11 % \| 90 % \| - \| \d+ % \| +\| not judged, band of this run alone \|/,
+  );
+  expect(report).not.toMatch(/Blind.*over one vsync/);
 });
