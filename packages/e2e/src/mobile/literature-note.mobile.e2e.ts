@@ -3,6 +3,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { excerptAssetIdentity } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
+import { excerptKey } from "@zotlit/annotations/obsidian/excerpt-image/key.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import {
@@ -57,14 +59,33 @@ const FIGURE = {
   pdf: "LNFGPD22",
   annotation: "LNFGAN22",
   annotationNotSynced: "LNFGNS22",
+  annotationNew: "LNFGNW22",
   title: "Dune vegetation survey",
   newTitle: "Dune vegetation survey, revised",
+  titleWithNewFigure: "Dune vegetation survey, with a new figure",
 };
 const FIGURES = { id: "fIgUrEsPrOf3", name: "Figures" };
+const FIGURE_RECT: [number, number, number, number] = [100, 200, 300, 400];
+const FIGURE_POSITION = { pageIndex: 1, rects: [FIGURE_RECT] };
 const desktopImageName = (annotation: string) =>
-  `zotlit-excerpt-${createHash("sha256")
-    .update(JSON.stringify(["zotero", "user", FIGURE.pdf, annotation]))
-    .digest("hex")}-${"a".repeat(64)}.png`;
+  `zotlit-excerpt-${excerptAssetIdentity(FIGURE.pdf, annotation)}-${excerptKey({
+    attachmentKey: FIGURE.pdf,
+    syncedPdfMd5: null,
+    annotation: {
+      key: annotation,
+      parentKey: FIGURE.pdf,
+      type: "image",
+      color: "#ffd400",
+      text: null,
+      comment: null,
+      pageLabel: "2",
+      sortIndex: "",
+      tags: [],
+      version: 1,
+      lock: null,
+      position: { kind: "pdf-rects", ...FIGURE_POSITION },
+    },
+  })}.webp`;
 const IMAGE_NOT_SYNCED = desktopImageName(FIGURE.annotationNotSynced);
 const DESKTOP_IMAGE_NAME = desktopImageName(FIGURE.annotation);
 const DESKTOP_IMAGE = {
@@ -141,8 +162,26 @@ match: itemType == "journalArticle"
 const capture = (name: string) =>
   screenshot(join(e2eResultsDir(), `literature-note-${name}.png`));
 
+const ADDED = "2026-12-01T10:00:00Z";
+
+const putFigure = (api: FakeZoteroApi, key: string, index: number) =>
+  api.user.putItem({
+    key,
+    itemType: "annotation",
+    parentItem: FIGURE.pdf,
+    annotationType: "image",
+    annotationComment: "",
+    annotationColor: "#ffd400",
+    annotationPageLabel: "2",
+    annotationSortIndex: `00001|00012${index}|00200`,
+    annotationPosition: JSON.stringify(FIGURE_POSITION),
+    tags: [],
+    relations: {},
+    dateAdded: ADDED,
+    dateModified: ADDED,
+  });
+
 function libraryOf(api: FakeZoteroApi) {
-  const added = "2026-12-01T10:00:00Z";
   for (const { item, title } of [FIRST, ...PICKS, FIGURE])
     api.user.putItem({
       key: item,
@@ -155,8 +194,8 @@ function libraryOf(api: FakeZoteroApi) {
       tags: [],
       collections: [],
       relations: {},
-      dateAdded: added,
-      dateModified: added,
+      dateAdded: ADDED,
+      dateModified: ADDED,
     });
   for (const { item, pdf, name } of [
     FIRST,
@@ -175,31 +214,11 @@ function libraryOf(api: FakeZoteroApi) {
       mtime: null,
       tags: [],
       relations: {},
-      dateAdded: added,
-      dateModified: added,
+      dateAdded: ADDED,
+      dateModified: ADDED,
     });
-  for (const [index, key] of [
-    FIGURE.annotation,
-    FIGURE.annotationNotSynced,
-  ].entries())
-    api.user.putItem({
-      key,
-      itemType: "annotation",
-      parentItem: FIGURE.pdf,
-      annotationType: "image",
-      annotationComment: "",
-      annotationColor: "#ffd400",
-      annotationPageLabel: "2",
-      annotationSortIndex: `00001|00012${index}|00200`,
-      annotationPosition: JSON.stringify({
-        pageIndex: 1,
-        rects: [[100, 200, 300, 400]],
-      }),
-      tags: [],
-      relations: {},
-      dateAdded: added,
-      dateModified: added,
-    });
+  putFigure(api, FIGURE.annotation, 0);
+  putFigure(api, FIGURE.annotationNotSynced, 1);
 }
 
 const noteOf = (title: string) => `literatures/${title}.md`;
@@ -295,6 +314,26 @@ async function restartZotLit() {
   );
 }
 
+async function syncTitle(api: FakeZoteroApi, title: string) {
+  api.user.updateItem(FIGURE.item, { title });
+  await runCommand("zotlit:sync-online-library");
+  await waitForDevice(
+    () =>
+      inObsidian(
+        ({ all }, { item }) =>
+          all(`[data-query-papers-row="${item}"]`).map(
+            (row) => row.textContent,
+          ),
+        { item: FIGURE.item },
+      ),
+    {
+      ready: (rows) => rows.some((row) => row.includes(title)),
+      what: "the Library View to show the new title",
+      timeoutMs: 60_000,
+    },
+  );
+}
+
 /** The leaf has the path of the note before its text, and Obsidian brings the leaf to the front again when the text is there. */
 const opened = (title: string) =>
   waitForDevice(
@@ -316,6 +355,21 @@ const opened = (title: string) =>
 
 const readNote = (path: string) =>
   inObsidian(({ app }, { path }) => app.vault.adapter.read(path), { path });
+
+const noteWithNotices = (path: string) => {
+  const notices = new Set<string>();
+  return async () => {
+    const { text, shown } = await inObsidian(
+      async ({ app, all }, { path }) => ({
+        text: await app.vault.adapter.read(path),
+        shown: all(".notice").map(({ textContent }) => textContent),
+      }),
+      { path },
+    );
+    for (const notice of shown) notices.add(notice);
+    return { text, notices: [...notices] };
+  };
+};
 
 describe("Literature notes on Android", () => {
   let zotero: FakeZoteroServer;
@@ -453,23 +507,7 @@ describe("Literature notes on Android", () => {
       },
     );
     await restartZotLit();
-    api.user.updateItem(FIGURE.item, { title: FIGURE.newTitle });
-    await runCommand("zotlit:sync-online-library");
-    await waitForDevice(
-      () =>
-        inObsidian(
-          ({ all }, { item }) =>
-            all(`[data-query-papers-row="${item}"]`).map(
-              (row) => row.textContent,
-            ),
-          { item: FIGURE.item },
-        ),
-      {
-        ready: (rows) => rows.some((row) => row.includes(FIGURE.newTitle)),
-        what: "the Library View to show the new title",
-        timeoutMs: 60_000,
-      },
-    );
+    await syncTitle(api, FIGURE.newTitle);
 
     await inObsidian(
       ({ app }, { path }) => app.workspace.openLinkText(path, ""),
@@ -479,8 +517,8 @@ describe("Literature notes on Android", () => {
     await closeNotices();
     await runCommand("zotlit:update-note");
 
-    const updated = await waitForDevice(() => readNote(path), {
-      ready: (text) => text.includes(`Figures of ${FIGURE.newTitle}`),
+    const { text: updated } = await waitForDevice(noteWithNotices(path), {
+      ready: ({ text }) => text.includes(`Figures of ${FIGURE.newTitle}`),
       what: "the update to write the new title in the managed block",
     });
     await capture("updated");
@@ -495,6 +533,21 @@ describe("Literature notes on Android", () => {
         path: DESKTOP_IMAGE.path,
       }),
     ).toBe(true);
+
+    putFigure(api, FIGURE.annotationNew, 2);
+    await syncTitle(api, FIGURE.titleWithNewFigure);
+    await closeNotices();
+    await runCommand("zotlit:update-note");
+
+    await waitForDevice(noteWithNotices(path), {
+      ready: ({ notices }) =>
+        notices.some((notice) =>
+          notice.includes(m.zotero_file_refused_no_local_files()),
+        ),
+      what: "the notice that the note needs the computer",
+    });
+    await capture("refused");
+    expect(await readNote(path)).toBe(updated);
   }, 300_000);
 
   it("imports a profile from a file, switches a note to it, moves the note to its folder, and keeps the words of the user", async ({

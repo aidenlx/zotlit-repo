@@ -96,6 +96,10 @@ export type PageApp = Omit<App, "loadLocalStorage"> & {
     getConfig(key: "attachmentFolderPath"): string;
     setConfig(key: "attachmentFolderPath", value: string): void;
     setConfig(
+      key: "newLinkFormat",
+      value: "shortest" | "relative" | "absolute",
+    ): void;
+    setConfig(
       key: "nativeMenus" | "settingsPopoutWindow" | "focusNewTab",
       value: boolean,
     ): void;

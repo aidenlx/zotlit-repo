@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import {
   PACKS,
   RESOURCE_PACK_ID,
@@ -119,6 +120,10 @@ const settledSearchQuery = (args: Readonly<Record<string, string>>) =>
     tries: 120,
   });
 
+const PLANNED_EXCERPT_LINK = regex(
+  "\\[\\[(?<path>(?<folder>.*?)zotlit-excerpt-[^\\]]+\\.webp)\\]\\]",
+);
+
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
 
@@ -148,7 +153,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const noteFolder = "Attachment folder probe";
     const notePath = `${noteFolder}/Probe.md`;
     const image = attachmentAnnotations.find(({ type }) => type === 3)!;
-    const imageLink = async () => {
+    const imagePlace = async () => {
       const answer = JSON.parse(
         await cli([
           `vault=${run.vaultId}`,
@@ -162,9 +167,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         zt?: { annotations: { key: string; imgLink: unknown }[] };
       };
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      return JSON.stringify(
+      const link = JSON.stringify(
         answer.zt!.annotations.find(({ key }) => key === image.key)!.imgLink,
       );
+      const place = PLANNED_EXCERPT_LINK.exec(link);
+      expect(place, link).not.toBeNull();
+      return place!.groups;
     };
     await using cleanup = new AsyncDisposableStack();
     const saved = await obRun(
@@ -175,15 +183,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         zotlit.services.bridge.runSync(
           zotlit.services.settings.update({
-            "attachment.import": true,
+            "attachment.zotero-images": "copy",
             "attachment.folder-path": null,
           }),
         );
         await app.vault.createFolder(noteFolder);
         await app.vault.create(notePath, `---\nzotero-key: ${itemKey}\n---\n`);
+        const newLinkFormat = app.vault.getConfig("newLinkFormat");
+        app.vault.setConfig("newLinkFormat", "absolute");
         return {
+          newLinkFormat,
           attachmentFolderPath: app.vault.getConfig("attachmentFolderPath"),
-          importEnabled: settings["attachment.import"],
+          zoteroImages: settings["attachment.zotero-images"],
           folderPath: settings["attachment.folder-path"],
         };
       },
@@ -192,27 +203,24 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(() =>
       obRun(
         run.vaultId,
-        async ({ app, zotlit }, { noteFolder, saved, imageKey }) => {
+        async ({ app, zotlit }, { noteFolder, saved }) => {
           app.vault.setConfig(
             "attachmentFolderPath",
             saved.attachmentFolderPath,
           );
+          app.vault.setConfig("newLinkFormat", saved.newLinkFormat);
           zotlit.services.bridge.runSync(
             zotlit.services.settings.update({
-              "attachment.import": saved.importEnabled,
+              "attachment.zotero-images": saved.zoteroImages,
               "attachment.folder-path": saved.folderPath,
             }),
           );
-          for (const path of [
-            noteFolder,
-            "zotlit-probe-attachments",
-            `${imageKey}.png`,
-          ]) {
+          for (const path of [noteFolder, "zotlit-probe-attachments"]) {
             const held = app.vault.getAbstractFileByPath(path);
             if (held) await app.vault.delete(held, true);
           }
         },
-        { noteFolder, saved, imageKey: image.key },
+        { noteFolder, saved },
       ),
     );
     await obRunUntil(
@@ -232,15 +240,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           app.vault.getAllLoadedFiles().map(({ path }) => path),
         undefined,
       );
-    const name = `${image.key}.png`;
-    for (const [setting, path] of [
-      ["zotlit-probe-attachments", `zotlit-probe-attachments/${name}`],
-      [
-        "./zotlit-probe-attachments",
-        `${noteFolder}/zotlit-probe-attachments/${name}`,
-      ],
-      ["./", `${noteFolder}/${name}`],
-      ["/", name],
+    for (const [setting, folder] of [
+      ["zotlit-probe-attachments", "zotlit-probe-attachments/"],
+      ["./zotlit-probe-attachments", `${noteFolder}/zotlit-probe-attachments/`],
+      ["./", `${noteFolder}/`],
+      ["/", ""],
     ] as const) {
       await obRun(
         run.vaultId,
@@ -250,32 +254,31 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { setting },
       );
       const before = new Set(await vaultPaths());
-      const unsaved = await imageLink();
+      const planned = await imagePlace();
       const added = (await vaultPaths()).filter((held) => !before.has(held));
-      const saved = await obRun(
+      await obRun(
         run.vaultId,
-        async ({ app }, { notePath, name }) => {
-          const path = await app.fileManager.getAvailablePathForAttachment(
-            name,
-            notePath,
-          );
+        async ({ app }, { folder, path }) => {
+          const parent = folder.slice(0, -1);
+          if (parent && !app.vault.getAbstractFileByPath(parent))
+            await app.vault.createFolder(parent);
           await app.vault.createBinary(path, new ArrayBuffer(8));
-          return path;
         },
-        { notePath, name },
+        planned,
       );
-      expect({
-        setting,
-        added,
-        saved,
-        linkedBeforeSave: unsaved.includes(name),
-        linkedAfterSave: (await imageLink()).includes(name),
-      }).toEqual({
+      const linked = await imagePlace();
+      await obRun(
+        run.vaultId,
+        async ({ app }, { path }) => {
+          await app.vault.delete(app.vault.getAbstractFileByPath(path)!);
+        },
+        planned,
+      );
+      expect({ setting, added, folder: planned.folder, linked }).toEqual({
         setting,
         added: [],
-        saved: path,
-        linkedBeforeSave: false,
-        linkedAfterSave: true,
+        folder,
+        linked: planned,
       });
     }
   });
