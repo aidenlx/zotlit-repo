@@ -66,7 +66,25 @@ profile. Delete the created note before you create the next one.
 | Move the plain note to `books/books-sharedReadingAlpha2023.md`, then create the literature note. | The literature note takes the name `books-sharedReadingAlpha2023_XXXXXX`, with six random characters, and the link is `[[books-sharedReadingAlpha2023_XXXXXX]]`. |
 | Delete the plain note. Set **New link format** to **Path from current file**. In the template file, change `folder: books` to `folder: Books`. Create the literature note, then run **Update literature note** on it. | `[[books-sharedReadingAlpha2023]]`, and the path `books/books-sharedReadingAlpha2023.md`, because the vault holds the folder as `books`. The update does not change the text of the note. |
 
+## A link to a related item without a literature note
+
+In Zotero, "Personal item without a citation key" has the related item "Alpha of
+the personal library". Delete their literature notes,
+`literatures/EEEE5555.md` and `literatures/AAAAAAAA.md`. Set **New link format**
+to **Shortest path when possible**.
+
+To create the note, find "Personal item without a citation key" in the Library
+View, select **Create literature note**, and choose the **Default** profile.
+Delete the created note before you create the next one.
+
+| Action | Expected value of the property `related` |
+| --- | --- |
+| Create the note. | `[[literatures/personalAlpha2024]]`, the path that the note of the related item will have. |
+| Create a plain note `literatures/personalAlpha2024.md`, then create the literature note. | `zt-error:AAAAAAAA`. ZotLit gives no link, because the plain note holds the path. |
+| Rename the plain note to `PersonalAlpha2024`, then create the literature note. | The same. Obsidian finds a note in any letter case, so a link would open the plain note. |
+| Rename the plain note to `personalAlpha2024` again. Rename the folder `literatures` to `Literatures`, and do not update the links. Create the literature note. | The same. The setting **Literature note folder** still says `literatures`. |
+
 The journey "creates durable image and ink excerpts with PDF views closed" in
 `annotations-excerpts.e2e.ts` checks the links of a new Literature Note and of
 an imported note. `markdown-link.test.ts` checks each link format, and
-`operations.test.ts` the link of a new note to itself.
+`operations.test.ts` the link of a new note to itself and to a related item.
