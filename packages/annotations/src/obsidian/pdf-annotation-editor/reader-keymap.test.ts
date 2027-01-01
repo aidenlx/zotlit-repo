@@ -1,5 +1,10 @@
+import { resolve } from "node:path";
 import { expect, it } from "vitest";
 
+import { runInElectron } from "@zotlit/electron-renderer";
+import { obsidianSetup, obsidianStandIn } from "@zotlit/pdf-reader/test/vite";
+
+import type { HistoryKeysReport } from "./__fixtures__/history-keys.browser.ts";
 import { historyStepOf } from "./reader-keymap.ts";
 
 const UNDO = {
@@ -28,3 +33,36 @@ it("leaves the history keys to the text that holds the focus", () => {
 it("leaves a key that is no history key", () => {
   expect(historyStepOf({ ...UNDO, ctrlKey: false }, ON_PAGES)).toBeNull();
 });
+
+it("steps from the pages and the cards, and leaves the key to text that is written in them", async () => {
+  const entry = resolve(
+    import.meta.dirname,
+    "__fixtures__/history-keys.browser.ts",
+  );
+  const report = await runInElectron({
+    entry,
+    name: "historyKeysTrial",
+    marker: "HISTORY_KEYS_RESULT",
+    plugins: [obsidianSetup(entry)],
+    alias: obsidianStandIn,
+  });
+
+  const stepped = { steps: 1, taken: true };
+  const left = { steps: 0, taken: false };
+  expect(report).toEqual({
+    reader: {
+      surface: stepped,
+      textarea: left,
+      editor: left,
+      body: stepped,
+      outside: stepped,
+    },
+    cards: {
+      surface: stepped,
+      textarea: left,
+      editor: left,
+      body: stepped,
+      outside: left,
+    },
+  } satisfies HistoryKeysReport);
+}, 60_000);

@@ -93,6 +93,8 @@ export async function runInElectron(options: {
   marker: string;
   timeoutMs?: number;
   minimized?: boolean;
+  /** Chromium fires no `focusin` in a window without the focus, such as the hidden window of a test. */
+  focused?: boolean;
   plugins?: PluginOption[];
   alias?: Record<string, string>;
   define?: Record<string, string>;
@@ -212,6 +214,7 @@ app.whenReady().then(async () => {
   try {
     await window.loadFile(${JSON.stringify(resolve(folder, "index.html"))});
     ${minimize}
+    ${options.focused ? "await attached();" : ""}
     const result = await window.webContents.executeJavaScript(${JSON.stringify(`${chunk.code}\n${options.name}.run(window.testWindow)`)});
     process.stdout.write(${JSON.stringify(`${options.marker}=`)} + JSON.stringify(result) + "\\n");
     app.exit(0);

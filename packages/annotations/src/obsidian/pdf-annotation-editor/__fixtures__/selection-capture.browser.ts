@@ -1,8 +1,14 @@
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import type { OverlayPageView } from "#obsidian/pdf-annotation-editor/render.ts";
-import type { ClientBox } from "#obsidian/pdf-annotation-editor/selection-capture.ts";
-import { selectionPagesOf } from "#obsidian/pdf-annotation-editor/selection-capture.ts";
+import type {
+  ClientBox,
+  SelectionPage,
+} from "#obsidian/pdf-annotation-editor/selection-capture.ts";
+import {
+  pdfRectsOf,
+  selectionPagesOf,
+} from "#obsidian/pdf-annotation-editor/selection-capture.ts";
 
 interface SelectedPage {
   readonly pageIndex: number;
@@ -15,6 +21,8 @@ export interface SelectionCaptureReport {
   readonly twoPages: readonly SelectedPage[];
   readonly boxes: readonly ClientBox[];
   readonly textBox: ClientBox;
+  readonly rects: SelectionPage["rects"];
+  readonly rectsOfBoxes: SelectionPage["rects"];
   readonly wholePageBoxes: readonly ClientBox[];
   readonly spanTextBoxes: readonly ClientBox[];
   readonly pageBox: ClientBox;
@@ -109,6 +117,12 @@ export function run(): SelectionCaptureReport {
     ),
     boxes: read!.clientRects,
     textBox: boxOf(word.getBoundingClientRect()),
+    rects: readWhole!.rects,
+    rectsOfBoxes: pdfRectsOf(
+      readWhole!.box,
+      viewport.transform,
+      readWhole!.clientRects,
+    ),
     wholePageBoxes: readWhole!.clientRects,
     spanTextBoxes: [...first.layer.querySelectorAll("span")].map((span) => {
       const text = document.createRange();

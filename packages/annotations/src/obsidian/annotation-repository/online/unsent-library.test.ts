@@ -490,10 +490,11 @@ it.effect("offers to connect again where the key lost My Library", () =>
     yield* online.onlineLibrary.checkAccess;
     yield* online.sync(6, removePdf);
     const access = yield* online.onlineLibrary.access;
+    const answers = answering("connect");
     const { open, changes, editAccessRequests } = yield* libraryOf(
       online,
       access,
-      { answers: answering("connect") },
+      { answers },
     );
     const asked = yield* Stream.runHead(editAccessRequests).pipe(
       Effect.forkChild({ startImmediately: true }),
@@ -508,6 +509,9 @@ it.effect("offers to connect again where the key lost My Library", () =>
     });
     yield* open(target);
     yield* Fiber.join(asked);
+    expect(answers.asked).toMatchObject([
+      { connectLabel: accessPrompt(unsent!)!.action },
+    ]);
     expect(online.disk.records()).toHaveLength(1);
   }),
 );

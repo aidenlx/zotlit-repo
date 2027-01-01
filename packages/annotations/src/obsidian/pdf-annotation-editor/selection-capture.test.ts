@@ -100,6 +100,8 @@ it("reads a native selection of the text layers of two pages", async () => {
   expect(report.boxes).toHaveLength(1);
   expect(report.boxes[0]).toEqual(report.textBox);
   expect(report.wholePageBoxes).toEqual(report.spanTextBoxes);
+  expect(report.rects).toHaveLength(3);
+  expect(report.rects).toEqual(report.rectsOfBoxes);
   expect(report.pageBox).toEqual(report.insideBorder);
   expect(report.withNoTextLayer).toEqual([]);
 }, 60_000);

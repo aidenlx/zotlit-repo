@@ -1,5 +1,10 @@
+import { resolve } from "node:path";
 import { expect, it } from "vitest";
 
+import { runInElectron } from "@zotlit/electron-renderer";
+import { obsidianSetup, obsidianStandIn } from "@zotlit/pdf-reader/test/vite";
+
+import type { TextDraftReport } from "./__fixtures__/text-draft.browser.ts";
 import { freeTextLines } from "./free-text-layout.ts";
 import type { PdfRect } from "./geometry-edit.ts";
 import { textDraftBox } from "./text-draft.ts";
@@ -33,3 +38,24 @@ it("scales the draft to its PDF box and font size at double-size user units", ()
     600, 240, 60,
   ]);
 });
+
+it("gives the draft its box and the Escape key while it holds the focus, and gives the Scope back", async () => {
+  const entry = resolve(
+    import.meta.dirname,
+    "__fixtures__/text-draft.browser.ts",
+  );
+  const report = await runInElectron({
+    entry,
+    name: "textDraftTrial",
+    marker: "TEXT_DRAFT_RESULT",
+    plugins: [obsidianSetup(entry)],
+    alias: obsidianStandIn,
+    focused: true,
+  });
+
+  expect(report).toEqual({
+    box: { width: 100, height: 40, "font-size": 10, scale: 6 },
+    scopes: { before: 0, focused: 1, left: 0, removed: 0 },
+    finishedBy: { composing: 0, escape: 1 },
+  } satisfies TextDraftReport);
+}, 60_000);
