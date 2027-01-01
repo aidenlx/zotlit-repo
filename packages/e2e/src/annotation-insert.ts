@@ -330,9 +330,7 @@ export async function verifyAnnotationInsert(
       } else {
         expect(text).toContain("![[");
         expect(text).toContain("zotlit-excerpt-");
-        expect(text).toMatch(
-          /\]\] \[@rougierTenSimpleRules2014, \{p\. \d+\}\]/,
-        );
+        expect(text).toMatch(/\]\] \[@rougierTenSimpleRules2014, \d+\]/);
         expect(text.split("zotlit-excerpt-")).toHaveLength(2);
         await obRunUntil(
           vaultId,
