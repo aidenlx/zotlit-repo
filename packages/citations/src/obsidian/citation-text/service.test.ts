@@ -707,19 +707,17 @@ describe("CitationText over wikilink Citations", () => {
 
         const { formatted } = await readText(service);
 
-        expect(citationRequests).toEqual([
-          { citations: [`[@${LIT_KEY}, {p.\u00a04}]`] },
-        ]);
+        expect(citationRequests).toEqual([{ citations: [`[@${LIT_KEY}, 4]`] }]);
         expect(
           firstText(
             formatted.get(
               citationKey({
-                source: `[@${spelling}, {p. 4}]`,
+                source: `[@${spelling}, 4]`,
                 works: [LIT_KEY],
               }),
             ),
           ),
-        ).toBe(`«[@${LIT_KEY}, {p.\u00a04}]»`);
+        ).toBe(`«[@${LIT_KEY}, 4]»`);
         await dispose();
       }),
   );
@@ -742,7 +740,7 @@ describe("CitationText over wikilink Citations", () => {
       await readText(service);
 
       expect(citationRequests).toEqual([
-        { citations: [`[@${LIT_KEY}, {p.\u00a04}; @${LIT_KEY}]`] },
+        { citations: [`[@${LIT_KEY}, 4; @${LIT_KEY}]`] },
       ]);
       await dispose();
     }),
@@ -762,10 +760,7 @@ describe("CitationText over wikilink Citations", () => {
 
       expect(citationRequests).toEqual([
         {
-          citations: [
-            `[@${LIT_KEY}, {p.\u00a05}]`,
-            `[@${ALPHA_KEY}, p.\u00a06]`,
-          ],
+          citations: [`[@${LIT_KEY}, 5]`, `[@${ALPHA_KEY}, p.\u00a06]`],
         },
       ]);
       await dispose();

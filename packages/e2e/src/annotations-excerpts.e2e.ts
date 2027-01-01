@@ -263,7 +263,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   });
 
   it("copies an Annotation's citation after the database read, and shows the copy-failed notice when the web clipboard refuses", async () => {
-    const citation = `[@${annotationItem.citationKey}, {p. ${copiedAnnotation.pageLabel}}]`;
+    const citation = `[@${annotationItem.citationKey}, ${copiedAnnotation.pageLabel}]`;
     const copy = (refuse: boolean) =>
       obRun(
         run.vaultId,

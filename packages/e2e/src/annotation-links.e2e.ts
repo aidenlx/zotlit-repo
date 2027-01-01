@@ -55,7 +55,7 @@ function durableLink(
 const LINK_TEXT = "the quoted passage";
 
 function citationOf(annotation: { pageLabel: string }): string {
-  return `[@${annotationItem.citationKey}, {p. ${annotation.pageLabel}}]`;
+  return `[@${annotationItem.citationKey}, ${annotation.pageLabel}]`;
 }
 
 function noteWith(url: string, properties = ""): string {

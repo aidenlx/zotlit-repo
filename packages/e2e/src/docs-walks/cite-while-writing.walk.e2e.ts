@@ -534,7 +534,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
     console.log("[walk] quote", JSON.stringify({ label: text.label, quote }));
     expect(text.label).toContain("2");
     expect(quote).toContain(PAPER.quote);
-    expect(quote).toContain(`[@${PAPER.citekey}, {p. 2}]`);
+    expect(quote).toContain(`[@${PAPER.citekey}, 2]`);
     expect(quote).toContain(PAPER.comment);
     expect(text.rendered).toBe(true);
     expect(text.doc.indexOf(PAPER.passage)).toBeLessThan(

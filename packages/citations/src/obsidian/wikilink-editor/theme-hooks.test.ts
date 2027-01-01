@@ -114,7 +114,7 @@ function viewOf(
     formatted: new Map([
       [
         citationKey({
-          source: "[@example, {p. 7}]",
+          source: "[@example, 7]",
           works: [LITERATURE_NOTE.indexedKey],
         }),
         occurrences(content),

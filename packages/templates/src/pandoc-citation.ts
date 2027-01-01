@@ -251,7 +251,7 @@ function formatAuthorInText(
   later: readonly { item: PandocCitationItem; itemIndex: number }[],
 ): string {
   const key = encodeKey(first.item.citationKey!, first.itemIndex);
-  const firstTrailing = `${authorLocatorSource(first.item.locator)}${
+  const firstTrailing = `${locatorSource(first.item, "")}${
     first.item.suffix ?? ""
   }`;
   const laterItems = later.map(({ item, itemIndex }) =>
@@ -267,7 +267,7 @@ function formatNormalItem(item: PandocCitationItem, itemIndex: number): string {
   return `${item.prefix ?? ""}${item.suppressAuthor ? "-" : ""}${encodeKey(
     item.citationKey!,
     itemIndex,
-  )}${locatorSource(item.locator)}${item.suffix ?? ""}`;
+  )}${locatorSource(item, ", ")}${item.suffix ?? ""}`;
 }
 
 function encodeKey(citationKey: string, itemIndex: number): string {
@@ -301,10 +301,23 @@ function hasBalancedBraces(value: string): boolean {
   return depth === 0;
 }
 
-function locatorSource(locator: PandocLocator | null): string {
-  return locator === null ? "" : `, {${locator.label} ${locator.value}}`;
+function isBarePage(value: string, suffix: string | null): boolean {
+  const firstWord = suffix?.match(/[^\s,;]\S*/u)?.[0] ?? "";
+  return (
+    !/\d/u.test(firstWord) &&
+    value
+      .split(/,? /u)
+      .every((word) => /^[a-zA-Z0-9–-]+$/u.test(word) && /\d/u.test(word))
+  );
 }
 
-function authorLocatorSource(locator: PandocLocator | null): string {
-  return locator === null ? "" : `{${locator.label} ${locator.value}}`;
+function locatorSource(
+  { locator, suffix }: PandocCitationItem,
+  prefix: string,
+): string {
+  if (locator === null) return "";
+  const { label, value } = locator;
+  return label === "p." && isBarePage(value, suffix)
+    ? prefix + value
+    : `${prefix}{${label} ${value}}`;
 }
