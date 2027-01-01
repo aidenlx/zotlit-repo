@@ -1,3 +1,6 @@
+import type { TextSlot } from "@zotlit/pandoc-pack/worker/host.ts";
+import { pandocHost } from "@zotlit/pandoc-pack/worker/host.ts";
+
 type RenderExport = (...slots: number[]) => number;
 
 interface CiteprocExports extends WebAssembly.Exports {
@@ -11,7 +14,6 @@ interface CiteprocExports extends WebAssembly.Exports {
 }
 
 type Text = string | undefined;
-type TextSlot = [address: number, length: number];
 
 interface CitationInput {
   blocksJson: string;
@@ -46,7 +48,9 @@ export async function loadCiteproc(
   const module = await WebAssembly.compileStreaming(
     new Response(content, { headers: { "Content-Type": "application/wasm" } }),
   );
-  const instance = await WebAssembly.instantiate(module, { host: { collate } });
+  const instance = await WebAssembly.instantiate(module, {
+    host: pandocHost(() => memory),
+  });
   const {
     memory,
     malloc,
@@ -60,27 +64,6 @@ export async function loadCiteproc(
   const decoder = new TextDecoder();
   const read = (address: number, length: number) =>
     decoder.decode(new Uint8Array(memory.buffer, address, length));
-  const collators = new Map<string, Intl.Collator>();
-
-  function collate(
-    ...[a, aLength, b, bLength, lang, langLength]: [
-      ...TextSlot,
-      ...TextSlot,
-      ...TextSlot,
-    ]
-  ): number {
-    const tag = read(lang, langLength) || "en-US";
-    let collator = collators.get(tag);
-    if (!collator) {
-      collator = new Intl.Collator(tag, {
-        sensitivity: "base",
-        ignorePunctuation: true,
-        numeric: true,
-      });
-      collators.set(tag, collator);
-    }
-    return collator.compare(read(a, aLength), read(b, bLength));
-  }
 
   const put = (text: Text): TextSlot => {
     if (text === undefined) return [0, NO_TEXT];

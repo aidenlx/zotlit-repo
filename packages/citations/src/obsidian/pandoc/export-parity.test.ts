@@ -17,6 +17,49 @@ import { inlineText } from "#obsidian/pandoc/inline-content.tsx";
 import { readWrittenCitation } from "#worker/citation-index/pandoc.ts";
 
 it.effect(
+  "orders numbered titles and assigns year letters alike in the note and export",
+  () =>
+    Effect.gen(function* () {
+      const items: CslItemData[] = ["10", "9"].map((title) => ({
+        id: `work${title}`,
+        type: "article-journal",
+        title,
+        author: [{ family: "Collator", given: "Lena" }],
+        issued: { "date-parts": [[2010]] },
+      }));
+      const markdown = "[@work10; @work9]";
+      const styleXml = readOracle().styles.apa!;
+      const note = yield* makeInProcessCitationEngine();
+      const { entries } = yield* note.citations({
+        items,
+        style: { kind: "xml", xml: styleXml },
+        citations: [readWrittenCitation(markdown)],
+        includeBibliography: true,
+      });
+      const engine = yield* Effect.acquireDisposable(
+        Effect.promise(() => openExportEngine()),
+      );
+      const document = yield* Effect.promise(() =>
+        engine.prepareDocument({ markdown, resolveMap: { citations: {} } }),
+      );
+      const html = yield* Effect.promise(() =>
+        engine.renderPrepared({
+          document,
+          format: "html",
+          bibliography: items,
+          styleXml,
+        }),
+      );
+      expect(entries.map(({ id }) => id)).toEqual(["work9", "work10"]);
+      const references = entries.map(({ content }) => inlineText(content));
+      expect(references[0]).toContain("2010a");
+      expect(references[1]).toContain("2010b");
+      expect(exportedText(html).references).toEqual(references);
+    }),
+  60_000,
+);
+
+it.effect(
   "localizes generated locators in the note and export, leaving a typed abbreviation intact",
   () =>
     Effect.gen(function* () {
