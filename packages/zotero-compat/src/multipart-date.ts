@@ -105,6 +105,16 @@ function strToDate(
     }
   }
 
+  readMonthAndDay(date, parts, locale);
+  if (date.year !== undefined) date.year = `${date.year}`;
+  return date;
+}
+
+function readMonthAndDay(
+  date: DateParts,
+  parts: Part[],
+  locale: DatePatterns,
+): void {
   if (date.month === undefined) {
     for (const [i, { part }] of parts.entries()) {
       const found = locale.monthRe.exec(String(part));
@@ -135,9 +145,6 @@ function strToDate(
       }
     }
   }
-
-  if (date.year !== undefined) date.year = `${date.year}`;
-  return date;
 }
 
 const EDTF_SHAPE_RE = /^-?[0-9]{4}[-0-9~?%]*(?:\/-?[0-9]{4}[-0-9~?%]*)?$/;
@@ -221,10 +228,16 @@ function hasEraNotation(value: string): boolean {
   );
 }
 
-interface EdtfDate {
+export interface EdtfDate {
   year: number;
   month?: number;
   day?: number;
+}
+
+interface ParsedEdtf {
+  begin: EdtfDate;
+  end?: EdtfDate;
+  circa?: true;
 }
 
 function parseEdtfDate(value: string): EdtfDate | false {
@@ -244,7 +257,7 @@ function parseEdtfDate(value: string): EdtfDate | false {
   return date;
 }
 
-function parseEdtfBegin(input: string): EdtfDate | false {
+function parseEdtf(input: string): ParsedEdtf | false {
   let value = normalizeDashes(input.trim());
   const circa = CIRCA_PREFIX_RE.test(value);
   if (circa) value = value.replace(CIRCA_PREFIX_RE, "");
@@ -264,12 +277,13 @@ function parseEdtfBegin(input: string): EdtfDate | false {
     }
     if (end > begin) value = `${range[1]}/${String(end).padStart(4, "0")}`;
   }
-  if (circa && !/[~?%]$/.test(value)) value += "~";
   if (!EDTF_SHAPE_RE.test(value)) return false;
 
   const [beginText = "", endText] = value.split("/");
   const begin = parseEdtfDate(beginText);
   if (begin === false) return false;
+  const result: ParsedEdtf = { begin };
+  if (circa || /[~?%]/.test(value)) result.circa = true;
   if (endText !== undefined) {
     const end = parseEdtfDate(endText);
     if (end === false) return false;
@@ -278,8 +292,42 @@ function parseEdtfBegin(input: string): EdtfDate | false {
       (date.month !== undefined ? (date.month + 1) * 100 : 0) +
       (date.day ?? 0);
     if (comparable(end) <= comparable(begin)) return false;
+    result.end = end;
   }
-  return begin;
+  return result;
+}
+
+export function parseCitationDate(
+  input: string,
+  multipartPrefix?: string,
+): (ParsedEdtf & { season?: string }) | { literal: string } | false {
+  const text = input.trim();
+  if (/^["“].+["”]$/.test(text)) return { literal: text.slice(1, -1) };
+  const edtf = parseEdtf(text);
+  if (edtf !== false) return edtf;
+  const value = normalizeDashes(text).replace(CIRCA_PREFIX_RE, "");
+  if (hasEraNotation(value) || EDTF_SHAPE_RE.test(value))
+    return { literal: input };
+
+  const match = YEAR_RE.exec(trimInternal(text));
+  if (!match) return false;
+  const year = eraToEDTF(match[2]);
+  if (year === false) return false;
+  const begin: EdtfDate = { year: Number(year) };
+  if (multipartPrefix && multipartPrefix.slice(5, 7) !== "00") {
+    begin.month = Number(multipartPrefix.slice(5, 7)) - 1;
+    const day = Number(multipartPrefix.slice(8, 10));
+    if (day !== 0) begin.day = day;
+    return { begin };
+  }
+  const parts: Part[] = [{ part: match[1] }, { part: match[3] }];
+  readMonthAndDay(begin, parts, datePatterns());
+  if (begin.month !== undefined) return { begin };
+  const season = parts
+    .map(({ part }) => part)
+    .join(" ")
+    .replaceAll(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
+  return season ? { begin, season } : { begin };
 }
 
 export interface MultipartContext {
@@ -293,8 +341,8 @@ export function strToMultipart(
 ): string {
   if (!value) return "";
   let parts: DateParts;
-  const edtf = parseEdtfBegin(value);
-  if (edtf !== false) parts = edtf;
+  const edtf = parseEdtf(value);
+  if (edtf !== false) parts = edtf.begin;
   else if (
     hasEraNotation(normalizeDashes(value.trim()).replace(CIRCA_PREFIX_RE, ""))
   )

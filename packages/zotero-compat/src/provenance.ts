@@ -74,6 +74,16 @@ export const PROVENANCE = {
     ],
     test: "isbn.test.ts",
   },
+  parseCitationDate: {
+    reproduces:
+      "the quoted date, EDTF and era rules of `Zotero.Utilities.Item.itemToCSLJSON`",
+    client: [
+      "chrome/content/zotero/xpcom/utilities/utilities_item.js:320",
+      "chrome/content/zotero/xpcom/utilities/date.js (`parseEDTF`, `looksLikeEDTF`, `strToDate`, `parseEraYear`)",
+    ],
+    cases: "hand-derived",
+    test: "multipart-date.test.ts",
+  },
   strToMultipart: {
     reproduces:
       "`Zotero.Date.strToMultipart`, with `strToDate` and the EDTF reader; the language from `Zotero.Utilities.Internal.resolveLocale` over the shipped languages, as `Zotero.Intl` calls it; the month names of `Zotero.Date.init`; the day pattern of `strToDate`",

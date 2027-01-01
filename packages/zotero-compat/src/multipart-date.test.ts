@@ -2,10 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import { ZOTERO_LOCALES } from "./date-formats.ts";
 import { resolveZoteroLocale } from "./date-locale.ts";
-import { strToMultipart } from "./multipart-date.ts";
+import { parseCitationDate, strToMultipart } from "./multipart-date.ts";
 
 const CURRENT_YEAR = 2026;
 const EN_US = { currentYear: CURRENT_YEAR };
+
+it("marks an interval as approximate when its first date is uncertain", () => {
+  expect(parseCitationDate("2004-06?/2005")).toEqual({
+    begin: { year: 2004, month: 5 },
+    end: { year: 2005 },
+    circa: true,
+  });
+});
 
 describe("strToMultipart, as the Zotero client stores a date field", () => {
   it.each([

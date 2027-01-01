@@ -84,6 +84,14 @@ const POSITION = style({
   </choose></layout>`,
 });
 
+const YEAR =
+  '<layout><date variable="issued"><date-part name="year"/></date></layout>';
+const DATES = style({
+  title: "dates",
+  citation: YEAR,
+  bibliography: `<bibliography>${YEAR}</bibliography>`,
+});
+
 function plainText(inlines: Inlines): string {
   return inlines
     .map((inline) => {
@@ -126,6 +134,32 @@ class Engine extends Context.Service<Engine, CitationEngineApi<never>>()(
 layer(Layer.effect(Engine, makeInProcessCitationEngine()))(
   "makeCitationEngine",
   (it) => {
+    it.effect.each([
+      { issued: { "date-parts": [[0]] }, expected: "1 BC" },
+      { issued: { "date-parts": [[-1], [0]] }, expected: "2 BC–1 BC" },
+      { issued: { "date-parts": [[-429]] }, expected: "429 BC" },
+      { issued: { literal: "1637 and 1662" }, expected: "1637 and 1662" },
+      { issued: { literal: "2026/2021" }, expected: "2026/2021" },
+    ])(
+      "prints $expected in both the citation and the reference list",
+      Effect.fnUntraced(function* ({ issued, expected }) {
+        const engine = yield* Engine;
+        const request = {
+          items: [{ ...ZETA, issued }],
+          style: DATES,
+        };
+        const { citations, entries } = yield* engine.citations({
+          ...request,
+          citations: [scanNote("[@zeta20]").citations[0]!.pandoc],
+          includeBibliography: true,
+        });
+        const list = yield* engine.bibliography(request);
+        expect(plainText(citations[0]!.content)).toBe(expected);
+        expect(plainText(entries[0]!.content)).toBe(expected);
+        expect(plainText(list[0]!.content)).toBe(expected);
+      }),
+    );
+
     it.effect(
       "gives the entries of a reference list in the order of the style",
       Effect.fnUntraced(function* () {
