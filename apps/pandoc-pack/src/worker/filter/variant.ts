@@ -1,3 +1,5 @@
+import { LOCATOR_TERMS } from "./locator-terms.ts";
+
 export type PandocFilterVariant = "cli" | "sandbox";
 
 const VARIANTS: readonly PandocFilterVariant[] = ["cli", "sandbox"];
@@ -36,5 +38,10 @@ export function buildFilterVariant(
   if (open) throw new Error(`Unclosed --@variant ${open} region`);
   if (!matched)
     throw new Error(`The source has no --@variant ${variant} region`);
-  return kept.join("\n");
+  const filter = kept.join("\n");
+  return variant === "cli"
+    ? filter.replace("ZOTLIT_LOCATOR_TERMS", () =>
+        JSON.stringify(LOCATOR_TERMS),
+      )
+    : filter;
 }

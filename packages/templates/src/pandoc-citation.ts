@@ -311,13 +311,37 @@ function isBarePage(value: string, suffix: string | null): boolean {
   );
 }
 
+export const LOCATOR_LABEL_SHORT = {
+  book: "bk.",
+  chapter: "chap.",
+  column: "col.",
+  figure: "fig.",
+  folio: "fol.",
+  issue: "no.",
+  line: "l.",
+  note: "n.",
+  opus: "op.",
+  page: "p.",
+  paragraph: "para.",
+  part: "pt.",
+  section: "sec.",
+  "sub-verbo": "s.v.",
+  verse: "v.",
+  volume: "vol.",
+} as const;
+
+const locatorKinds = new Map<string, string>(
+  Object.entries(LOCATOR_LABEL_SHORT).map(([kind, short]) => [short, kind]),
+);
+
 function locatorSource(
   { locator, suffix }: PandocCitationItem,
   prefix: string,
 ): string {
   if (locator === null) return "";
   const { label, value } = locator;
-  return label === "p." && isBarePage(value, suffix)
-    ? prefix + value
-    : `${prefix}{${label} ${value}}`;
+  if (label === "p." && isBarePage(value, suffix)) return prefix + value;
+  const kind = locatorKinds.get(label);
+  const term = kind && kind !== "page" ? `[${label}]{zotlit=${kind}}` : label;
+  return `${prefix}{${term} ${value}}`;
 }

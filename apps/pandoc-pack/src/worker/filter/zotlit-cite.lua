@@ -420,7 +420,10 @@ local function build_suffix(details)
     local label = details.label or "page"
     local value = details.locator
     if label ~= "page" then
-      value = LOCATOR_TERMS[label] .. " " .. value
+      suffix:insert(pandoc.Str("{"))
+      suffix:insert(pandoc.Span(to_inlines(LOCATOR_TERMS[label]), { zotlit = label }))
+      suffix:insert(pandoc.Space())
+      value = value .. "}"
     elseif not is_bare_page(value, details.suffix) then
       value = "{page " .. value .. "}"
     end
@@ -668,6 +671,39 @@ local function read_markdown(text, extensions)
 end
 
 --@variant cli
+local function citation_language(meta)
+  if meta.lang or meta.locale then
+    return pandoc.utils.stringify(meta.lang or meta.locale)
+  end
+  local style = meta.csl or meta["citation-style"]
+  if not style then return "en" end
+  local file = io.open(pandoc.utils.stringify(style), "r")
+  if not file then return "en" end
+  local xml = file:read("a")
+  file:close()
+  return xml:match([[default%-locale%s*=%s*["']([^"']+)]]) or "en"
+end
+
+local function localize_locators(doc)
+  local terms
+  local function localize(span)
+    local label = span.attributes.zotlit
+    if not label then return end
+    if not terms then
+      local locales = pandoc.json.decode([==[ZOTLIT_LOCATOR_TERMS]==], false)
+      local tag = citation_language(doc.meta):lower():gsub("%-%a%a%a%a%-", "-")
+      terms = locales[tag] or locales[tag:match("^%a+")] or locales.en
+    end
+    if terms[label] then return pandoc.Str(terms[label]) end
+  end
+  return doc:walk({ Cite = function(cite)
+    for _, citation in ipairs(cite.citations) do
+      citation.suffix = citation.suffix:walk({ Span = localize })
+    end
+    return cite
+  end })
+end
+
 local function split_properties(source)
   local from = source:match("^%-%-%-\r?\n()")
   if not from then
@@ -751,5 +787,10 @@ function Pandoc(doc)
   if #errors > 0 then
     report_errors()
   end
+--@variant cli
+  return localize_locators(converted)
+--@end
+--@variant sandbox
   return converted
+--@end
 end
