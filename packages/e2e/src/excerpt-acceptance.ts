@@ -983,31 +983,43 @@ async function verifyReaderBackedExcerptsInVault(
       what: "the Annotation View to list the expected annotation card keys",
     },
   );
-  await obRunUntil(
+  const cardImageLoaded = () =>
+    obRunUntil(
+      vaultId,
+      async ({ app }, { cardSelector }) => {
+        return !!(() => {
+          const image = app.workspace
+            .getLeavesOfType("zotero-annotation-view")
+            .map((leaf) => leaf.view.containerEl.querySelector(cardSelector))
+            .find(Boolean)
+            ?.querySelector("img");
+          return (
+            image &&
+            image.complete &&
+            image.naturalWidth > 0 &&
+            image.src.startsWith("blob:")
+          );
+        })();
+      },
+      {
+        cardSelector: `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(target.key)}]`,
+      },
+      {
+        tries: 80,
+        what: "the card image to finish loading as a blob URL",
+      },
+    );
+  await cardImageLoaded();
+  await obRun(
     vaultId,
-    async ({ app }, { cardSelector }) => {
-      return !!(() => {
-        const image = app.workspace
-          .getLeavesOfType("zotero-annotation-view")
-          .map((leaf) => leaf.view.containerEl.querySelector(cardSelector))
-          .find(Boolean)
-          ?.querySelector("img");
-        return (
-          image &&
-          image.complete &&
-          image.naturalWidth > 0 &&
-          image.src.startsWith("blob:")
-        );
-      })();
+    async ({ zotlit }) => {
+      await zotlit.services.bridge.runPromise(
+        zotlit.services.excerptDisplay.settled,
+      );
     },
-    {
-      cardSelector: `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(target.key)}]`,
-    },
-    {
-      tries: 80,
-      what: "the card image to finish loading as a blob URL",
-    },
+    undefined,
   );
+  await cardImageLoaded();
 
   deferExcerptCleanup(
     cleanup,
