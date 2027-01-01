@@ -27,14 +27,12 @@ export const obsidianHostClasses = [
   "search-input-clear-button",
 ];
 
-/** Classes of a state of an Obsidian control. A test reads the state itself, so isHostClass leaves them out. */
 export const hostStateClasses = new Set([
   "is-active",
   "is-enabled",
   "is-collapsed",
 ]);
 
-/** Not in isHostClass: a test finds a row by its role. */
 export const hostTreeClasses = new Set([
   "tree-item-self",
   "tree-item-icon",

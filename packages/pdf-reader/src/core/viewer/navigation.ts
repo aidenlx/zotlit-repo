@@ -60,6 +60,7 @@ import {
   foundPassage,
   passageMarks,
 } from "#/core/subpath/passage.ts";
+import { clientFrame } from "#/core/viewer/client-frame.ts";
 import { ReadingPlace } from "#/core/viewer/place.ts";
 import { isPainted } from "#/core/viewer/viewer.ts";
 
@@ -328,13 +329,23 @@ export class Navigation {
     });
   }
 
-  resized({ fit }: { readonly fit: boolean }): void {
+  resized({
+    fit,
+    paper,
+  }: {
+    readonly fit: boolean;
+    readonly paper: Sides | null;
+  }): void {
     if (!this.#held) return;
     const { atoms, viewer } = this.#options;
     const { zoom } = atoms.state.get();
-    this.#place.holdAfterResize(() => {
-      if (fit && typeof zoom !== "number") this.#applyZoom(zoom);
-    });
+    const resize = () =>
+      this.#place.holdAfterResize(() => {
+        if (fit && typeof zoom !== "number") this.#applyZoom(zoom);
+      });
+    if (paper && fit && typeof zoom !== "number")
+      this.#keepReadingLine(paper, resize);
+    else resize();
     // pdf.js draws nothing for a scale that stays the same, also when more pages came into view.
     viewer.pdfViewer.update();
   }
@@ -346,10 +357,9 @@ export class Navigation {
   }
 
   /** pdf.js keeps the upper edge of the pane, and the eye is lower. */
-  #keepReadingLine(change: () => void): void {
+  #keepReadingLine(paper: Sides, change: () => void): void {
     const { scroller, viewer } = this.#options;
-    const pane = scroller.getBoundingClientRect();
-    const eye = pane.top + pane.height * READING_LINE;
+    const eye = paper.top + (paper.bottom - paper.top) * READING_LINE;
     const page = viewer
       .visiblePages()
       .map(({ div }) => ({ div, box: div.getBoundingClientRect() }))
@@ -360,7 +370,9 @@ export class Navigation {
     const { div, box } = page;
     const now = div.getBoundingClientRect();
     const line = now.top + ((eye - box.top) / box.height) * now.height;
-    scroller.scrollTop += line - eye;
+    this.#place.scroll("restore", () => {
+      scroller.scrollTop += (line - eye) / clientFrame(scroller).scale;
+    });
   }
 
   scale(): number {

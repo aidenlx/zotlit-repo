@@ -19,33 +19,33 @@ import { hasSideLine, pagePart } from "#/core/shell/progress.ts";
 export function Shell(props: {
   readonly children: ComponentChildren;
 }): JSX.Element {
-  const { contributed, host, kind, shell } = useChrome();
+  const { contributed, host, kind, shell, listButtonPlace } = useChrome();
   const place = {
     kind,
     state: useAtomValue(shell),
     contributed: useAtomValue(contributed),
   };
   const edge = edgeAt(place);
-  const paper = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const pane = { kind, touchScreen: host.platform.touchScreen, edge };
   const page = pagePart(pane);
   const sideLine = hasSideLine(pane);
   return (
     <div
+      ref={content}
       data-zpr-part="content"
       data-bar={edge === "bar" ? "" : undefined}
       data-foot={page === "foot" ? "" : undefined}
       data-side-line={sideLine ? "" : undefined}
       className="zpr:relative zpr:flex zpr:min-h-0 zpr:flex-1"
     >
-      <Sidebar />
-      <div
-        data-zpr-part="viewport"
-        ref={paper}
-        className="zpr:relative zpr:min-h-0 zpr:min-w-0 zpr:flex-1"
-      >
-        {props.children}
-        <KeepFocus at={paper} edge={edge}>
+      <KeepFocus at={content} header={listButtonPlace} edge={edge}>
+        <Sidebar />
+        <div
+          data-zpr-part="viewport"
+          className="zpr:relative zpr:min-h-0 zpr:min-w-0 zpr:flex-1"
+        >
+          {props.children}
           {edge === "bar" && <Bar place={place} page={page} />}
           {edge === "rail" && (
             <>
@@ -61,10 +61,10 @@ export function Shell(props: {
               ))}
             </>
           )}
-        </KeepFocus>
-        <PassageBar />
-        <Overlays />
-      </div>
+          <PassageBar />
+          <Overlays />
+        </div>
+      </KeepFocus>
     </div>
   );
 }

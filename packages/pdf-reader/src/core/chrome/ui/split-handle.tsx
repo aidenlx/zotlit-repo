@@ -10,6 +10,7 @@ import {
   maxListWidth,
   MIN_LIST_PX,
 } from "#/core/shell/dock-place.ts";
+import { clientFrame } from "#/core/viewer/client-frame.ts";
 
 export function SidebarHandle(props: {
   readonly width: number;
@@ -31,11 +32,15 @@ export function SidebarHandle(props: {
       step={16}
       doublePressValue={firstListWidth(host.platform.touchScreen)}
       measure={(handle) => {
-        const pane = handle.closest("[data-zpr-part='content']")!;
-        const { left, right } = pane.getBoundingClientRect();
+        const pane = handle.closest<HTMLElement>("[data-zpr-part='content']")!;
+        const {
+          bounds: { left, right },
+          scale,
+        } = clientFrame(pane);
         const rtl = getComputedStyle(handle).direction === "rtl";
         return {
           zeroX: rtl ? right : left,
+          scale,
           max: maxListWidth(pane.clientWidth, props.docked),
         };
       }}

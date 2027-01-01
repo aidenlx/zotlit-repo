@@ -9,10 +9,10 @@ import type {
   ToolsContribution,
 } from "#/core/extensions/contribution.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
-import type { Sides } from "#/core/shell/free-area.ts";
-import type { DisplayRow } from "#/core/state/display.ts";
 import type { ListPlace } from "#/core/shell/dock-place.ts";
+import type { Sides } from "#/core/shell/free-area.ts";
 import type { ListPanel } from "#/core/shell/list-tabs.ts";
+import type { DisplayRow } from "#/core/state/display.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
 import type { PlaceLink } from "#/core/subpath/quoted.ts";
 import type { PageViewport } from "#/pdfjs.ts";

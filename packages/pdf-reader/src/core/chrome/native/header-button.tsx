@@ -4,7 +4,6 @@ import type { JSX } from "preact";
 
 import { Icon } from "#/core/chrome/controls.tsx";
 
-/** Outside .zpr-root, where no --zpr-* token is set. */
 export function HeaderButton(props: {
   readonly icon: string;
   readonly label: string;

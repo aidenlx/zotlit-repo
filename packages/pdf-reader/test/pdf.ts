@@ -46,7 +46,6 @@ export function pagesPdf(
   return buildPdf(objects);
 }
 
-/** Empty pages, each of its own size in points. */
 export function sizedPdf(
   sizes: readonly (readonly [width: number, height: number])[],
 ): Uint8Array {

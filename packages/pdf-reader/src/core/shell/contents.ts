@@ -15,7 +15,6 @@ export interface SectionPlace {
 export interface SeenArea extends SectionPlace {
   readonly top: number;
   readonly height: number;
-  /** `null`: this is the last page. */
   readonly nextPageHeight: number | null;
 }
 
@@ -72,7 +71,6 @@ function isReached(
   return (top ?? nextPageHeight) >= edge + nextPageHeight;
 }
 
-/** A short last page cannot scroll `wentTo` to the upper edge. */
 export function sectionAt(
   places: readonly (SectionPlace | null)[],
   seen: SeenArea,

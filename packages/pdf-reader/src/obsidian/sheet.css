@@ -16,7 +16,6 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  /* Content that scrolls by itself takes the height in sight as 100cqh. */
   container-type: size;
   overflow-y: auto;
   padding-bottom: calc(

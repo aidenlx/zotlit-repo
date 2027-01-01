@@ -35,7 +35,6 @@ const sizeIn = (
   phone: Turn | null,
 ): Size | null => sizeOf({ width, phone, fitsList: fitsBeside(width, list) });
 
-/** A kept list needs its room before the first page gets its place. */
 export function firstSize(
   { platform, lowerEdge }: SurroundingsOptions["host"],
   root: HTMLElement,
@@ -163,7 +162,6 @@ export class Surroundings implements Disposable {
     this.#options.root.toggleAttribute("data-zpr-keyboard", edge.keyboard > 0);
   }
 
-  /** With no room, a docked list closes, and the focus goes with it. */
   #extensionInUse(): Element | null {
     return this.#options.root.querySelector(
       "[data-zpr-part='sidebar'] [data-zpr-extension]:focus-within",

@@ -25,7 +25,6 @@ export interface PagesReport {
     readonly color: string;
   }[];
   readonly follows: boolean;
-  /** What a scroll by equal steps moves on the screen, down and up. */
   readonly steps: Readonly<
     Record<"a4" | "slides", { readonly down: number[]; readonly up: number[] }>
   >;
@@ -164,7 +163,6 @@ async function steps(
   return { down: await moved(STEP_PX), up: await moved(-STEP_PX) };
 }
 
-/** Of a PDF that loads in parts, the reader knows only the pages that it has read. */
 async function kept(engine: PdfEngine): Promise<PagesReport["kept"]> {
   const bytes = sizedPdf([A4, ...Array.from({ length: 29 }, () => SLIDE)]);
   using mounted = mountAt(engine, "width: 1000px; height: 420px;", {

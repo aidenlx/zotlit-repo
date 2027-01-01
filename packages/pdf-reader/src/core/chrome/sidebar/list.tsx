@@ -35,7 +35,6 @@ import { listTabs, openTab } from "#/core/shell/list-tabs.ts";
 
 export type ListAt = "docked" | "floating" | "sheet";
 
-/** As Obsidian dims an icon. A press on it still answers. */
 const DIMMED = "zpr:opacity-40";
 
 interface TabStrip {
@@ -264,7 +263,6 @@ export function List({ IconTabs }: TabStrip): JSX.Element {
   return (
     <div
       ref={frame}
-      // A press on an empty part keeps the focus in the list, so that the close can hand it on.
       tabIndex={-1}
       data-zpr-part="sidebar"
       data-at={at}

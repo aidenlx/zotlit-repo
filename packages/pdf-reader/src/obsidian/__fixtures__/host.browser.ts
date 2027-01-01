@@ -64,7 +64,6 @@ function listButton(): HostReport["listButton"] {
   };
 }
 
-/** What Arrow Right does with the focus on the paper, in the list and in a field. */
 function pageKeys(): HostReport["pageKeys"] {
   const list = document.createElement("div");
   list.dataset.zprPart = "sidebar";

@@ -89,9 +89,14 @@ export interface ListReport {
     readonly byField: number;
     readonly pulledInCard: number;
   };
-  /** Where the focus is after the pane gets narrow and after it gets wide again. */
   readonly formFocus: Readonly<
     Record<string, readonly [narrow: boolean, wide: boolean]>
+  >;
+  readonly buttonFocus: Readonly<
+    Record<
+      "inHeader" | "overPaper",
+      readonly [narrow: string | null, wide: string | null]
+    >
   >;
   readonly fullHead: {
     readonly covered: readonly string[];
@@ -539,6 +544,29 @@ async function formFocus(engine: PdfEngine): Promise<ListReport["formFocus"]> {
   return kept;
 }
 
+async function buttonFocus(
+  engine: PdfEngine,
+  listButtonPlace?: HTMLElement,
+): Promise<readonly [string | null, string | null]> {
+  if (listButtonPlace) document.body.append(listButtonPlace);
+  using mounted = mountAt(engine, "width: 560px; height: 420px;", {
+    listButtonPlace,
+  });
+  const reader = await ready(mounted);
+  const button = await shownPart(listButtonPlace ?? reader.root, "list-button");
+  button.focus();
+  mounted.element.style.width = "440px";
+  await shownPart(reader.root, "browse");
+  await frames(2);
+  const narrow = focusIn();
+  mounted.element.style.width = "560px";
+  await shownPart(listButtonPlace ?? reader.root, "list-button");
+  await frames(2);
+  const wide = focusIn();
+  listButtonPlace?.remove();
+  return [narrow, wide];
+}
+
 const middleOf = (element: Element) => {
   const { left, top, width, height } = element.getBoundingClientRect();
   return [left + width / 2, top + height / 2] as const;
@@ -571,8 +599,7 @@ const OBSIDIAN_ROW_CSS = `
   .tree-item-self { display: flex; align-items: baseline; position: relative; padding: 4px 8px 4px 24px; line-height: 17px; }
   .tree-item-self .tree-item-icon { position: absolute; margin-inline-start: -20px; width: 16px; }`;
 
-/** The pixels in one line around the middle of a part that belong to the part. */
-function pressed(part: Element, along: "x" | "y"): number {
+function hitTargetPixels(part: Element, along: "x" | "y"): number {
   const [x, y] = middleOf(part);
   let count = 0;
   for (let by = -60; by <= 60; by++) {
@@ -600,8 +627,8 @@ async function targets(engine: PdfEngine): Promise<ListReport["targets"]> {
     const fold = await shownPart(reader.root, "fold");
     const [edge] = partsIn(reader.root, "sidebar-resizer");
     return {
-      edge: pressed(edge!, "x"),
-      fold: [pressed(fold, "x"), pressed(fold, "y")] as const,
+      edge: hitTargetPixels(edge!, "x"),
+      fold: [hitTargetPixels(fold, "x"), hitTargetPixels(fold, "y")] as const,
     };
   };
   const report = { mouse: await of(false), finger: await of(true) };
@@ -801,6 +828,10 @@ export async function run(): Promise<ListReport> {
     keys: await keys(engine),
     risen: await risen(engine),
     formFocus: await formFocus(engine),
+    buttonFocus: {
+      inHeader: await buttonFocus(engine, document.createElement("div")),
+      overPaper: await buttonFocus(engine),
+    },
     fullHead: await fullHead(engine),
     targets: await targets(engine),
     noRoom: await noRoom(engine),

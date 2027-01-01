@@ -222,7 +222,6 @@ async function firstByArrow(engine: PdfEngine): Promise<string | null> {
   return document.activeElement!.textContent;
 }
 
-/** Nothing can bring a line near the end of the last page to the upper edge. */
 async function pressedOnLastPage(engine: PdfEngine): Promise<string | null> {
   using mounted = mountAt(engine, PANE);
   const reader = await openContents(mounted);

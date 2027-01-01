@@ -9,6 +9,7 @@ import { ORIENTATION } from "#/states.ts";
 export interface SplitMeasure {
   /** The `clientX` at which the value is 0: the edge where the line of text starts. */
   readonly zeroX: number;
+  readonly scale: number;
   readonly max: number;
 }
 
@@ -109,10 +110,13 @@ export function SplitHandle({
       onPointerMove={(event) => {
         if (!pull.current) return;
         const { max } = pull.current;
-        const pulled = clampSplit(splitAt(event.clientX, pull.current), {
-          min,
-          max,
-        });
+        const pulled = clampSplit(
+          splitAt(event.clientX, pull.current) / pull.current.scale,
+          {
+            min,
+            max,
+          },
+        );
         pull.current.value = pulled;
         onValueChange(pulled);
       }}

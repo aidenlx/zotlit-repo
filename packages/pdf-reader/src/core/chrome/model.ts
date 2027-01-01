@@ -88,7 +88,6 @@ export interface ChromeActions extends SearchActions {
     options: { readonly signal: AbortSignal; readonly theme: PageTheme },
   ): Promise<ThumbnailPage | null>;
   onEscape(used: () => boolean): () => void;
-  focusPaper(): void;
   submitPassword(password: Redacted.Redacted<string>): void;
   cancelPassword(): void;
   loadAnyway(): void;

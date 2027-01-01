@@ -33,7 +33,6 @@ export interface ShellState {
   readonly sidebar: "closed" | "docked" | "floating";
   /** The list stands beside the paper when there is room. */
   readonly pin: boolean;
-  /** The pinned list is open, or went for want of room or for a jump and comes back with the room. */
   readonly kept: boolean;
   /** A mark is chosen in the list, with no card. */
   readonly chosen: boolean;
@@ -52,10 +51,10 @@ export const formOf = (size: Size): Form =>
 
 export type ListWish = Pick<ShellState, "pin" | "kept">;
 
-/** A wish belongs to a size with no room for the list: the first measure that finds the room opens it. */
 export const shellAt = (
-  size: Size,
-  { pin, kept }: ListWish = { pin: true, kept: false },
+  ...[size, { pin, kept } = { pin: true, kept: false }]:
+    | [Size]
+    | ["phone" | "tight", ListWish | undefined]
 ): ShellState => ({
   form: formOf(size),
   size,

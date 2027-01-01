@@ -39,7 +39,11 @@ function Panel(props: {
         min={140}
         step={16}
         doublePressValue={280}
-        measure={() => ({ zeroX: props.dir === "rtl" ? 430 : 30, max: 380 })}
+        measure={() => ({
+          scale: 1,
+          zeroX: props.dir === "rtl" ? 430 : 30,
+          max: 380,
+        })}
         onValueChange={(next) => {
           changed.push(next);
           if (next !== null) setValue(next);

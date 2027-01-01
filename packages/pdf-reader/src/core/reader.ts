@@ -12,8 +12,8 @@ import type { Hit, Place } from "#/core/find/hits.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { Section } from "#/core/shell/contents.ts";
 import type { Chapter } from "#/core/shell/progress.ts";
-import type { ShownOutline } from "#/core/state/outline.ts";
 import type { ListWish } from "#/core/shell/state.ts";
+import type { ShownOutline } from "#/core/state/outline.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
 import type { PlaceLink } from "#/core/subpath/quoted.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
@@ -121,7 +121,9 @@ import { clampZoom, stepped, zoomOf } from "#/core/state/zoom.ts";
 import { parseSubpath } from "#/core/subpath/parse.ts";
 import { placeLink, quotedLayers, quotedRects } from "#/core/subpath/quoted.ts";
 import { plainPage, readPaper, samePageTheme } from "#/core/theme/theme.ts";
+import { pointAt } from "#/core/viewer/anchor.ts";
 import { chaptersReader } from "#/core/viewer/chapters.ts";
+import { clientFrame } from "#/core/viewer/client-frame.ts";
 import { Navigation } from "#/core/viewer/navigation.ts";
 import { boxIn, PageRegistry } from "#/core/viewer/pages.ts";
 import { Progress } from "#/core/viewer/progress.ts";
@@ -238,6 +240,8 @@ class Reader<H> {
   #pressOnMark: PointerEvent | null = null;
   #resize: ResizeObserver | null = null;
   #pane = "";
+  #paneWidth = 0;
+  #paperWidth = 0;
   #window: Window | null;
   #followed: ReaderState;
   #listKept: boolean;
@@ -436,6 +440,7 @@ class Reader<H> {
       t: (key, vars) => this.#host.t(key, vars),
     });
     const pages = new PageRegistry(viewer, (page) => this.#rendered(page));
+    viewer.on("updateviewarea", () => this.#seeContents());
     viewer.on<PageEvent>("pagerender", (event) => pages.started(event));
     viewer.on<PageEvent>("pagerendered", (event) => {
       if (event.error)
@@ -562,7 +567,6 @@ class Reader<H> {
           this.#escapes.push(used);
           return () => this.#escapes.splice(this.#escapes.indexOf(used), 1);
         },
-        focusPaper: () => this.#focusPaper(),
         submitPassword: (password) => this.#lifetime.submitPassword(password),
         cancelPassword: () => this.#lifetime.cancelPassword(),
         loadAnyway: () => this.#lifetime.loadAnyway(),
@@ -762,7 +766,7 @@ class Reader<H> {
     event.preventDefault();
     const { open, panel } = this.#atoms.state.get().sidebar;
     if (open && openTab(tabs, panel) === tab) {
-      this.#focusPaper();
+      this.#focusWithoutRing();
       this.#set({ sidebar: { open: false } });
     } else {
       this.#atoms.write(this.#atoms.focusListOnDrawAtom, true);
@@ -770,14 +774,10 @@ class Reader<H> {
     }
   }
 
-  #focusPaper(): void {
-    this.#chrome.scroller.focus({ preventScroll: true });
-  }
-
   #leaveList(): boolean {
     const list = this.#root.querySelector("[data-zpr-part='sidebar']");
     if (!list?.contains(list.ownerDocument.activeElement)) return false;
-    this.#focusPaper();
+    this.#focusWithoutRing();
     return true;
   }
 
@@ -1292,6 +1292,8 @@ class Reader<H> {
     const Observer = this.#root.ownerDocument.defaultView?.ResizeObserver;
     if (!Observer) return;
     this.#pane = "";
+    this.#paneWidth = this.#root.clientWidth;
+    this.#paperWidth = this.#chrome.scroller.offsetWidth;
     this.#resize = new Observer(() => this.#followPane());
     // Not the border box: the shell takes room at an edge by the padding, which changes only the content box.
     this.#resize.observe(this.#chrome.scroller);
@@ -1305,7 +1307,16 @@ class Reader<H> {
     // The fit itself can show or hide a scrollbar, which changes the content box too.
     if (pane === this.#pane) return;
     this.#pane = pane;
-    this.#navigation.resized({ fit: !keyboardOpen });
+    const byList =
+      this.#paneWidth === this.#root.clientWidth &&
+      this.#paperWidth !== scroller.offsetWidth;
+    this.#paneWidth = this.#root.clientWidth;
+    this.#paperWidth = scroller.offsetWidth;
+    this.#navigation.resized({
+      fit: !keyboardOpen,
+      paper: byList ? this.#surroundings.paperInView() : null,
+    });
+    this.#seeContents();
     this.#popup?.view.place();
   }
 
@@ -1363,6 +1374,29 @@ class Reader<H> {
   #reload(): void {
     if (this.#disposed) return;
     this.#lifetime.reload(this.#navigation.kept());
+  }
+
+  #seeContents(): void {
+    if (!this.#navigation.shown) return;
+    const paper = this.#surroundings.paperInView();
+    const page = this.#viewer
+      .visiblePages()
+      .find(({ div }) => div.getBoundingClientRect().bottom > paper.top);
+    if (!page) return;
+    const { localY } = clientFrame(page.div);
+    const pageIndex = page.id - 1;
+    const next = this.#pages.view(pageIndex + 1)?.viewport;
+    const { top } = pointAt(
+      pageIndex,
+      { viewport: page.viewport, loaded: page.pdfPage !== null },
+      { left: 0, top: localY(paper.top) },
+    );
+    this.#atoms.write(this.#atoms.contents.seen, {
+      pageIndex,
+      top,
+      height: (localY(paper.bottom) - localY(paper.top)) / page.viewport.scale,
+      nextPageHeight: next ? next.height / next.scale : null,
+    });
   }
 
   #keep(): void {
@@ -1533,7 +1567,6 @@ class Reader<H> {
     // Obsidian also tells of the move of a view that was in its new window before the reader opened.
     if (this.#disposed || window === this.#window) return;
     this.#window = window;
-    // Closes the host surfaces of the old window; the first measure in the new one opens them again.
     this.#shell.send({ type: "go-behind" });
     this.#observeResize();
     this.#surroundings.connect();

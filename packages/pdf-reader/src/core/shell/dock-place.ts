@@ -7,15 +7,12 @@ export interface ListWant {
 
 export const MIN_LIST_PX = 200;
 
-/** Text at the width of the page stays larger than about 8.5 px. */
 const COMFORTABLE_PAPER_PX = 540;
 const LEAST_PAPER_PX = 360;
 
-/** 368 fits tabs for a finger, the name of the open one, the pin and Close. */
 export const firstListWidth = (touchScreen: boolean): number =>
   touchScreen ? 368 : 280;
 
-/** What a press on the pin does. */
 export type PinPress = "pin" | "unpin" | "ask-for-room";
 
 export const pinPress = (docked: boolean, fits: boolean): PinPress =>

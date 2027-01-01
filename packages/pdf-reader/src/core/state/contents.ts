@@ -4,7 +4,6 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { sectionAt, sectionsOf } from "#/core/shell/contents.ts";
 
-/** Each index here is a place in `sections`, and means nothing in another outline. */
 export interface ShownContents {
   readonly sections: readonly Section[];
   readonly places: readonly (SectionPlace | null)[] | null;

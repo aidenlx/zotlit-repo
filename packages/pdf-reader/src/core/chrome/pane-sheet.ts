@@ -8,6 +8,8 @@ import type {
 } from "@zotlit/ui/sheet-drag.ts";
 import { dragOffset, releaseVelocity, settle } from "@zotlit/ui/sheet-drag.ts";
 
+import { clientFrame } from "#/core/viewer/client-frame.ts";
+
 const DETENTS: SheetDetents = ["closed", "half", "full"];
 const PAPER_TO_PRESS_PX = 48;
 
@@ -47,7 +49,7 @@ export function usePaneSheet(onClose: () => void): {
         strip.setPointerCapture(event.pointerId);
         pullRef.current = {
           startY: event.clientY,
-          scale: strip.getBoundingClientRect().height / strip.offsetHeight,
+          scale: clientFrame(strip).scale,
           heights: { half: pane / 2, full: pane - PAPER_TO_PRESS_PX },
           samples: [{ atMs: event.timeStamp, dy: 0 }],
         };

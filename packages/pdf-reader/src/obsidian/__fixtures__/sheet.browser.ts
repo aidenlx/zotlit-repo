@@ -129,10 +129,10 @@ export async function run(): Promise<SheetReport> {
   kept.handle.hide();
   await until("hidden", () => kept.calls.includes("hidden"));
 
-  const field = document.createElement("input");
-  field.type = "search";
-  const writing = open({ body: field });
-  field.focus();
+  const searchField = document.createElement("input");
+  searchField.type = "search";
+  const writing = open({ body: searchField });
+  searchField.focus();
   const withField = await still();
   writing.handle.hide();
   await until("hidden", () => writing.calls.includes("hidden"));
