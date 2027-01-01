@@ -22,8 +22,9 @@ allowBuilds:
 
 catalog:
   "@base-ui/react": 1.10.0
-  "@zotlit/citeproc": "https://packages.zotlit.com/citeproc/9efe550a46e2691ddcafc1ac65eb74dd191cc2c9.tgz"
+  "@zotlit/citeproc": "https://packages.zotlit.com/citeproc/86cdf4b7b63df724d85cb09bf85b386c2a44dde3.tgz"
   "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz"
+  "@zotlit/pandoc": "https://packages.zotlit.com/pandoc/86cdf4b7b63df724d85cb09bf85b386c2a44dde3.tgz"
   "@zotlit/pdfjs": "https://packages.zotlit.com/pdfjs/31e4aa5d012191b09a5ea1edd5f715c2e615a224.tgz"
   "@zotlit/opencc-data": "https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz"
   "@zotlit/pristine-zotero": "https://packages.zotlit.com/pristine-zotero/600ea30bb8e0c68f90702005614893f57ffe1303.tgz"

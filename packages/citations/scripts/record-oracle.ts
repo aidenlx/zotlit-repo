@@ -2,10 +2,8 @@
 import type { OracleCase } from "#__fixtures__/oracle/cases.ts";
 import type { Pandoc } from "#worker/citation-engine/ast.ts";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
 
-import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 import type { VirtualFiles } from "@zotlit/pandoc-pack/worker/protocol.ts";
 import { createPandocRuntime } from "@zotlit/pandoc-pack/worker/runtime.ts";
 
@@ -18,11 +16,13 @@ import { MARKDOWN_READER } from "#worker/reader.ts";
 
 const oracle = readOracle();
 const pandoc = await createPandocRuntime(
-  new Uint8Array(readFileSync(join(await pandocRelease(), "pandoc.wasm"))),
+  new Uint8Array(
+    readFileSync(new URL(import.meta.resolve("@zotlit/pandoc/pandoc.wasm"))),
+  ),
   (line) => process.stderr.write(`${line}\n`),
 );
 
-function officialBlocks(oracleCase: OracleCase): OracleCase["blocks"] {
+function pandocBlocks(oracleCase: OracleCase): OracleCase["blocks"] {
   const { markdown, items, style, locale } = oracleTexts(oracle, oracleCase);
   const lang = locale === undefined ? {} : { lang: locale };
   const files: VirtualFiles = {
@@ -64,7 +64,7 @@ const recorded = oracle.cases.map((oracleCase) => ({
           ) as Pandoc
         ).blocks,
       }),
-  blocks: officialBlocks(oracleCase),
+  blocks: pandocBlocks(oracleCase),
 }));
 const text = JSON.stringify({ ...oracle, cases: recorded });
 writeFileSync(

@@ -16,7 +16,7 @@ const citeproc = await loadCiteproc(
   new Blob([await readFile(CITEPROC_PATH)]).stream(),
 );
 
-describe("the citation module beside the official Pandoc 3.15", () => {
+describe("the citation module beside the ZotLit build of Pandoc 3.15", () => {
   it.each(oracle.cases)("answers $name with the same blocks", (oracleCase) => {
     const { items, style, locale } = oracleTexts(oracle, oracleCase);
     const input =

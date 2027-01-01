@@ -31,7 +31,7 @@
     "yargs": "catalog:"
   },
   "authorUrl": "https://github.com/aidenlx",
-  "mainBytes": 9164509,
+  "mainBytes": 9175418,
   "obsidian": {
     "id": "zotlit-resources",
     "name": "ZotLit Resource Pack",
@@ -43,8 +43,8 @@
   },
   "packEntries": {
     "citeproc": {
-      "version": "3.15-zotlit.5",
-      "sha256": "23cce5c44f910d3b5465917f7835964753f30abe50954e24ae45b06b6f152aed"
+      "version": "3.15-zotlit.6",
+      "sha256": "28479f508f1cec84ef53f9115533c92cc6920bb892d5beed2cd6ec41d6cec834"
     },
     "pdf-outline-runtime": {
       "version": "1.0.0",
