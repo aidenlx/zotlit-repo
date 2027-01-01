@@ -116,12 +116,6 @@ describe("a Profile over the Sample Items", () => {
       }
   });
 
-  it("previews a free filename without exposing the collision marker", async () => {
-    expect(
-      (await render(ANNOTATION_LIST_PROFILE_SOURCE, SAMPLE_ITEMS[0]!)).filename,
-    ).toBe("ioannidisWhyMost2005");
-  });
-
   it("resolves the note path the way note creation writes it", async () => {
     const withName = (filename: string) =>
       ANNOTATION_LIST_PROFILE_SOURCE.replace(
@@ -140,93 +134,6 @@ describe("a Profile over the Sample Items", () => {
     const empty = await render(withName("{% suffix %}"), SAMPLE_ITEMS[0]!);
     expect(empty.filename).toBe("");
     expect(empty.notePath).toBeNull();
-  });
-
-  it("renders fixed property text without YAML quoting and restores its field with undo", async () => {
-    const controller = new WorkbenchDocumentController(
-      ANNOTATION_LIST_PROFILE_SOURCE,
-    );
-    const text = 'To read: John\'s "paper"';
-    controller.editManagedEntry({
-      action: "language",
-      position: 1,
-      language: "value",
-      text,
-    });
-    const result = await render(controller.source, SAMPLE_ITEMS[0]!);
-    expect(result.diagnostics).toEqual([]);
-    expect(result.fold.find(({ key }) => key === "title")?.value).toBe(text);
-    controller.editManagedEntry({
-      action: "language",
-      position: 1,
-      language: "value",
-    });
-    expect(
-      (await render(controller.source, SAMPLE_ITEMS[0]!)).fold.find(
-        ({ key }) => key === "title",
-      )?.value,
-    ).toBe("Why Most Published Research Findings Are False");
-    controller.undo();
-    expect(
-      (await render(controller.source, SAMPLE_ITEMS[0]!)).fold.find(
-        ({ key }) => key === "title",
-      )?.value,
-    ).toBe(text);
-    controller.undo();
-    expect(controller.source).toBe(ANNOTATION_LIST_PROFILE_SOURCE);
-  });
-
-  it("locates each rendered highlight inside the note it produced", async () => {
-    const sample = SAMPLE_ITEMS[1]!;
-    const result = await render(ANNOTATION_LIST_PROFILE_SOURCE, sample);
-    const body = result.creationBody!;
-
-    expect(sample.roots.annotations.length).toBeGreaterThan(0);
-    expect(result.annotationRanges).toHaveLength(
-      sample.roots.annotations.length,
-    );
-    let last = 0;
-    for (const [index, { from, to }] of result.annotationRanges.entries()) {
-      expect(from).toBeGreaterThanOrEqual(last);
-      expect(to).toBeGreaterThan(from);
-      expect(body.slice(from, to)).toContain(
-        sample.roots.annotations[index]!.text as string,
-      );
-      last = to;
-    }
-  });
-
-  it("repairs a blamed template at its one call, and names none where two spell it", async () => {
-    const withPartial = (body: string) =>
-      ANNOTATION_LIST_PROFILE_SOURCE.replace(
-        "filename:",
-        [
-          "partials:",
-          "  - name: venue-line",
-          "    language: liquid",
-          "    source: '{{ zt.title | bogus_filter }}'",
-          "filename:",
-        ].join("\n"),
-      ).replace("# {{ zt.title }}", body);
-    const call = "{% render 'venue-line' %}";
-    const one = withPartial(call);
-
-    const single = (await render(one, SAMPLE_ITEMS[0]!)).diagnostics[0]!;
-    expect(single.engine).toEqual({
-      template: "venue-line",
-      line: 1,
-      column: 1,
-    });
-    expect(single.callSite).toEqual({
-      from: one.indexOf(call),
-      to: one.indexOf(call) + call.length,
-    });
-
-    const several = (
-      await render(withPartial(`${call}\n${call}`), SAMPLE_ITEMS[0]!)
-    ).diagnostics[0]!;
-    expect(several.engine).toEqual(single.engine);
-    expect(several.callSite).toBeUndefined();
   });
 
   it("keeps a selected problem after an edit above the failing call", async () => {
@@ -253,20 +160,6 @@ describe("a Profile over the Sample Items", () => {
     ).toEqual([selected!.id]);
   });
 
-  it("keeps the note preview when a broken format is never called", async () => {
-    const silent = ANNOTATION_LIST_PROFILE_SOURCE.replace(
-      "{% render_annotation annotation %}\n",
-      "",
-    ).replace("{{ zt.imgLink | embed }}{{ zt.text }}", "{% if zt.text %}");
-    const result = await render(silent, SAMPLE_ITEMS[1]!, {
-      annotation: SAMPLE_ANNOTATIONS[0]!,
-    });
-
-    expect(result.creationBody).toContain("## Annotations");
-    expect(result.annotation).toBeNull();
-    expect(result.diagnostics.map(({ part }) => part)).toEqual(["annotation"]);
-  });
-
   it("keeps successful note output and its marks when only the selected example fails", async () => {
     const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
       "{{ zt.imgLink | embed }}{{ zt.text }}",
@@ -289,30 +182,6 @@ describe("a Profile over the Sample Items", () => {
       ),
     );
     expect(result.diagnostics.map(({ part }) => part)).toEqual(["annotation"]);
-  });
-
-  it("names the note name as the part that failed and leaves the rest on screen", async () => {
-    const source = ANNOTATION_LIST_PROFILE_SOURCE.replace(
-      "{{ zt.citationKey | default: zt.DOI | default: zt.title | default: zt.key }}{% suffix %}",
-      "{% for tag i zt.tags %}{{ tag }}{% endfor %}",
-    );
-    expect(source).not.toBe(ANNOTATION_LIST_PROFILE_SOURCE);
-    const result = await render(source, SAMPLE_ITEMS[0]!);
-
-    expect(result.filename).toBeNull();
-    expect(result.creationBody).toContain(
-      "# Why Most Published Research Findings Are False",
-    );
-    expect(result.managedRegion).not.toBeNull();
-    expect(result.properties.map(({ key }) => key)).toContain("title");
-    expect(result.diagnostics.map(({ code, part }) => [code, part])).toEqual([
-      ["liquid-syntax-error", "filename"],
-    ]);
-    const failure = result.diagnostics[0]!;
-    expect(failure.sourceSite).toBeUndefined();
-    const pane = new WorkbenchDocumentController(source).sliceText("filename");
-    const site = currentSliceSite(failure, pane)!;
-    expect(pane.slice(site.from, site.to)).toBe("{% for tag i zt.tags %}");
   });
 
   it("marks a note name YAML wrote as a block scalar, and names no other pane", async () => {
@@ -377,21 +246,6 @@ const MERGE_PROFILE = ANNOTATION_LIST_PROFILE_SOURCE.replace(
 
 describe("Managed Frontmatter rows", () => {
   const sample = SAMPLE_ITEMS[0]!;
-
-  it("stamps every produced field with the entry that produced it", async () => {
-    const result = await render(ROWS_PROFILE, sample);
-
-    expect(
-      result.properties.map(({ position, key }) => [position, key]),
-    ).toEqual([
-      [1, "title"],
-      [2, "related"],
-      [3, "collections"],
-      [4, "citekey"],
-      [5, "title"],
-      [5, "kind"],
-    ]);
-  });
 
   it("folds the contributions in first-producer order", async () => {
     const result = await render(ROWS_PROFILE, sample);

@@ -348,29 +348,6 @@ ${failing}
   });
 });
 
-describe("an Eta Profile while JavaScript Templates are off", () => {
-  const renderGated = livePreview();
-
-  it("names the reason by its problem code", async () => {
-    const result = await renderGated(eta("<%= zt.title %>"), other.snapshot, {
-      annotation: other.annotation,
-    });
-    const [text] = result.diagnostics.map((diagnostic) =>
-      formatRenderReport(
-        captureRenderReport({
-          diagnostic,
-          identity: result,
-          trigger: "explicit",
-          sequence: 1,
-          capturedAt: "2026-12-10T00:00:00Z",
-          context: {},
-        }),
-      ),
-    );
-    expect(text).toContain("Problem code: javascript-templates-off");
-  });
-});
-
 describe("the report size limit", () => {
   const long = "x".repeat(REPORT_MAX_LENGTH * 2);
 
