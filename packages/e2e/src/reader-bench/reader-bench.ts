@@ -45,7 +45,7 @@ import {
   judge,
   onBusyMac,
   overall,
-  show,
+  slowerBy,
 } from "./verdict.ts";
 
 import { BUSY_LOAD_LIMIT } from "#startup-record.ts";
@@ -58,8 +58,6 @@ const EXITS: Record<Verdict, number> = {
   "not usable": 3,
   "no baseline": 3,
 };
-
-const slowerThan = (limit: number) => `${show(100 * (limit - 1))} % slower`;
 
 const options = await yargs(hideBin(process.argv))
   .scriptName("mise run reader-bench --")
@@ -174,10 +172,10 @@ const options = await yargs(hideBin(process.argv))
       "cell gives no verdict.",
       "",
       "Heat shows in a fixed CPU loop, timed against the fastest loop of the cell:",
-      `  scroll and open: not usable when a run starts more than ${slowerThan(HEAT_LIMITS.rested)}.`,
+      `  scroll and open: not usable when a run starts more than ${slowerBy(HEAT_LIMITS.rested)}.`,
       "    The loop runs after the rest before each scroll down, and one time before",
       "    the opens of a visit. Heat that is gone at the next start is not seen.",
-      `  other cells: not usable when both ends of a visit are more than ${slowerThan(HEAT_LIMITS.warm)}.`,
+      `  other cells: not usable when both ends of a visit are more than ${slowerBy(HEAT_LIMITS.warm)}.`,
       "The report prints these times and the heat.",
       "",
       'After "not usable", let the device rest and run again. Extra script heats the',

@@ -5,8 +5,8 @@ import type { CellResult, Visit } from "./verdict.ts";
 import { judge, onBusyMac } from "./verdict.ts";
 
 import {
-  heatVoided,
-  textBounds,
+  scrollsVoidedByHeat,
+  iphoneScrollTextBounds,
 } from "#reader-bench/__fixtures__/heat-voided.ts";
 
 const visit = (
@@ -18,7 +18,7 @@ const visit = (
   samples: { drawnOut: [drawnOut - 5, drawnOut, drawnOut + 5] },
   load: [2, 3],
   loopMs: [100, 101],
-  startMs: [],
+  startLoopMs: [],
   lost: 0,
   gestures: 3,
   reloaded: false,
@@ -113,9 +113,9 @@ describe("judge", () => {
       {
         cell: name,
         visits: [
-          visit("base", 600, { startMs: cool }),
-          visit("new", 600, { startMs: cool, ...clocks }),
-          visit("base", 600, { startMs: cool }),
+          visit("base", 600, { startLoopMs: cool }),
+          visit("new", 600, { startLoopMs: cool, ...clocks }),
+          visit("base", 600, { startLoopMs: cool }),
         ],
       },
       stored,
@@ -123,9 +123,9 @@ describe("judge", () => {
   };
 
   it.each([
-    ["scroll/text/0", { startMs: [120, 120, 120, 120] }],
-    ["open/text/0", { startMs: [120] }],
-    ["scroll/text/0", { startMs: [100, 101, 120, 120] }],
+    ["scroll/text/0", { startLoopMs: [120, 120, 120, 120] }],
+    ["open/text/0", { startLoopMs: [120] }],
+    ["scroll/text/0", { startLoopMs: [100, 101, 120, 120] }],
   ])(
     "gives no verdict when a run of %s starts on a slower device: %o",
     (name, clocks) => {
@@ -140,7 +140,7 @@ describe("judge", () => {
 
   it("gives no verdict when each run starts slower than the device before the visits", () => {
     const visits = (["base", "new", "base"] as const).map((side) =>
-      visit(side, 600, { startMs: [120, 120] }),
+      visit(side, 600, { startLoopMs: [120, 120] }),
     );
     expect(judge({ cell: "scroll/text/0", visits }, stored).verdict).toBe(
       "not usable",
@@ -159,9 +159,10 @@ describe("judge", () => {
 
   it("gives five recorded iPhone scrolls that the clock around the visits voided their verdict", () => {
     expect(
-      heatVoided.map(({ run: name, result }) => {
-        const bounds = result.cell === "scroll/text/0" ? textBounds : undefined;
-        return [name, result.cell, judge(result, bounds).verdict];
+      scrollsVoidedByHeat.map(({ startedUtc, result }) => {
+        const bounds =
+          result.cell === "scroll/text/0" ? iphoneScrollTextBounds : undefined;
+        return [startedUtc, result.cell, judge(result, bounds).verdict];
       }),
     ).toEqual([
       ["07-14-57", "scroll/text/0", "pass"],

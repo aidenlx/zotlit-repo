@@ -71,7 +71,7 @@ const reportOfPhone = (
       },
       load,
       loopMs: [100, 121],
-      startMs: [101, 104],
+      startLoopMs: [101, 104],
       lost: 0,
       gestures: 4,
       reloaded: false,
@@ -118,7 +118,7 @@ it("gives a phone run its verdict at a high load of the Mac and shows that load"
 
 it("prints the clock at the start of the runs of each visit, and its judgment of heat", () => {
   expect(reportOfPhone([2, 3])).toContain(
-    "fixed CPU loop 100-121 ms before and after a visit; at the start of a run base 101-104, new 101-104, new 101-104, base 101-104 ms; heat: none, the slowest is 4 % slower than the fastest, and the limit is 10 %.",
+    "fixed CPU loop 100-121 ms before and after a visit; at the start of a run base 101-104, new 101-104, new 101-104, base 101-104 ms; heat: none, the slowest is 4 % slower than the fastest, and the limit is 10 % slower.",
   );
 });
 

@@ -18,10 +18,8 @@ export interface Visit {
   readonly side: Side;
   readonly samples: Samples;
   readonly load: readonly [number, number];
-  /** The fixed CPU loop right before and right after the visit. */
   readonly loopMs: readonly [number, number];
-  /** The fixed CPU loop at the start of each run, in a cell that starts cool. */
-  readonly startMs: readonly number[];
+  readonly startLoopMs: readonly number[];
   readonly lost: number;
   readonly gestures: number;
   readonly reloaded: boolean;
@@ -70,27 +68,29 @@ export function showSamples(
     : show(value, unit);
 }
 
-/** How many times slower than its fastest the device was, and the most that the cell allows. */
+export const slowerBy = (ratio: number): string =>
+  `${show(100 * (ratio - 1))} % slower`;
+
 export function heatOf({ cell, visits }: CellResult): {
-  readonly slow: number;
+  readonly isHot: boolean;
+  readonly slowdown: number;
   readonly limit: number;
 } {
-  const isRested = startsCool(cell);
   // Heat slows both ends of a visit; one slow end is other work of the device.
-  const loops = visits.map(({ loopMs }) => Math.min(...loopMs));
-  // The work of the page slows both ends of a scroll too, and the rest before each run ends that.
-  const clocks = isRested ? visits.flatMap(({ startMs }) => startMs) : loops;
-  const fastest = Math.min(...loops, ...clocks);
-  return {
-    slow: Math.max(fastest, ...clocks) / fastest,
-    limit: isRested ? HEAT_LIMITS.rested : HEAT_LIMITS.warm,
-  };
+  const fasterEnds = visits.map(({ loopMs }) => Math.min(...loopMs));
+  const starts = visits.flatMap(({ startLoopMs }) => startLoopMs);
+  const isRested = startsCool(cell);
+  const limit = isRested ? HEAT_LIMITS.rested : HEAT_LIMITS.warm;
+  const fastest = Math.min(...fasterEnds, ...starts);
+  const slowest = Math.max(fastest, ...(isRested ? starts : fasterEnds));
+  const slowdown = slowest / fastest;
+  return { isHot: slowdown > limit, slowdown, limit };
 }
 
 export function brokenBy(result: CellResult): string[] {
   const { cell, visits } = result;
   const bases = visits.filter(({ side }) => side === "base");
-  const { slow, limit } = heatOf(result);
+  const { isHot, slowdown } = heatOf(result);
   return [
     ...(bases.length < 2 || bases.length === visits.length
       ? ["the run ended before each side had its visits"]
@@ -104,9 +104,9 @@ export function brokenBy(result: CellResult): string[] {
         ({ side, lost, gestures }) =>
           `${lost} of ${gestures} gestures did not reach the page of the ${side} build`,
       ),
-    ...(slow > limit
+    ...(isHot
       ? [
-          `the fixed CPU loop ${startsCool(cell) ? "at the start of a run was" : "became"} ${show(100 * (slow - 1))} % slower: heat`,
+          `the fixed CPU loop ${startsCool(cell) ? "at the start of a run was" : "became"} ${slowerBy(slowdown)}: heat`,
         ]
       : []),
   ];
