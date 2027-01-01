@@ -4,7 +4,7 @@ import type { App } from "obsidian";
 import { TExternalFile, TFile } from "obsidian";
 import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/electron-renderer";
+import { runInElectron } from "@zotlit/electron-renderer";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ShownPdf } from "@zotlit/reader-api";
 
@@ -62,39 +62,35 @@ it("links a PDF of the vault by its file, and a PDF outside the vault only by th
   }
 });
 
-it.skipIf(!testElectron)(
-  "tells what covers the lower edge of a phone, a tablet and a desktop, and holds one step of Back on a phone",
-  async () => {
-    const entry = resolve(import.meta.dirname, "__fixtures__/host.browser.ts");
-    const report = (await runInElectron({
-      entry,
-      name: "pdfReaderHostTrial",
-      marker: "PDF_READER_HOST_RESULT",
-      plugins: [binaryAssets, obsidianSetup(entry)],
-      alias: { ...readerAlias, ...obsidianStandIn },
-      timeoutMs: 60_000,
-    })) as HostReport;
-    onTestFailed(() => {
-      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-    });
-    const typing = { covered: 336, keyboard: 336 };
-    expect(report).toEqual({
-      phone: {
-        platform: { phone: true, touchScreen: true },
-        atRest: { covered: 64, keyboard: 0 },
-        typing,
-        heard: [typing],
-        boxesLeft: 0,
-      },
-      tablet: { atRest: { covered: 25, keyboard: 0 }, typing },
-      desktop: {
-        platform: { phone: false, touchScreen: false },
-        statusBar: { covered: 26, keyboard: 0 },
-        heard: [{ covered: 0, keyboard: 0 }],
-        backs: 0,
-      },
-      back: { scopes: 0, presses: 2, pressesAfterRelease: 0 },
-    });
-  },
-  90_000,
-);
+it("tells what covers the lower edge of a phone, a tablet and a desktop, and holds one step of Back on a phone", async () => {
+  const entry = resolve(import.meta.dirname, "__fixtures__/host.browser.ts");
+  const report = (await runInElectron({
+    entry,
+    name: "pdfReaderHostTrial",
+    marker: "PDF_READER_HOST_RESULT",
+    plugins: [binaryAssets, obsidianSetup(entry)],
+    alias: { ...readerAlias, ...obsidianStandIn },
+    timeoutMs: 60_000,
+  })) as HostReport;
+  onTestFailed(() => {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  });
+  const typing = { covered: 336, keyboard: 336 };
+  expect(report).toEqual({
+    phone: {
+      platform: { phone: true, touchScreen: true },
+      atRest: { covered: 64, keyboard: 0 },
+      typing,
+      heard: [typing],
+      boxesLeft: 0,
+    },
+    tablet: { atRest: { covered: 25, keyboard: 0 }, typing },
+    desktop: {
+      platform: { phone: false, touchScreen: false },
+      statusBar: { covered: 26, keyboard: 0 },
+      heard: [{ covered: 0, keyboard: 0 }],
+      backs: 0,
+    },
+    back: { scopes: 0, presses: 2, pressesAfterRelease: 0 },
+  });
+}, 90_000);
