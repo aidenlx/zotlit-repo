@@ -3183,6 +3183,9 @@ views:
                 pointer(el, "pointermove", x + 80);
                 await until("live width", () => width(note) !== before);
                 pointer(th(note), "pointerup", x + 80);
+                th(note).dispatchEvent(
+                  new MouseEvent("click", { bubbles: true, cancelable: true }),
+                );
                 await until("saved width", () => "sized" in th(note).dataset);
                 return { before, after: width(note) };
               })();
