@@ -27,7 +27,7 @@ export interface CardPlaceReport {
   readonly close: {
     readonly byMouse: {
       readonly closed: boolean;
-      readonly readerHasFocus: boolean;
+      readonly markHasFocus: boolean;
     };
     readonly byKey: { readonly closed: boolean; readonly focusedAfter: string };
   };
@@ -294,7 +294,7 @@ export async function run(
   pane.closeButton()?.click();
   const byMouse = {
     closed: pane.card() === null,
-    readerHasFocus: pane.reader.root.contains(document.activeElement),
+    markHasFocus: document.activeElement === pane.reader.root.querySelector(".highlightAnnotation"),
   };
   pane.reader.focus();
   const section = () =>

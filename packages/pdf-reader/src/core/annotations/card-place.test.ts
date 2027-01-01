@@ -41,7 +41,7 @@ it("keeps the card of an annotation whole in the free part of the pane, also in 
   expect(report.longComment).toEqual({ scrolls: true });
   expect(report.followsScrolledAwayMark).toBe(true);
   expect(report.close).toEqual({
-    byMouse: { closed: true, readerHasFocus: true },
+    byMouse: { closed: true, markHasFocus: true },
     byKey: { closed: true, focusedAfter: "highlightAnnotation" },
   });
 }, 150_000);

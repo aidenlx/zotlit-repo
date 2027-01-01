@@ -60,3 +60,12 @@ it("measures the same paper in window coordinates on a half-scale Canvas", () =>
 it("cuts an overhanging embed at the 30px strip covering the window bottom", () => {
   expect(report.clipped).toBe(30);
 });
+
+it("clips a Canvas node at 1.5× to the workspace pane on all four sides", () => {
+  expect(report.enlarged).toEqual({
+    left: 60,
+    top: 40,
+    right: 400,
+    bottom: 460,
+  });
+});

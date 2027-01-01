@@ -15,7 +15,7 @@ const MIN_PAPER_BESIDE_LIST_PX = 540;
 const NO_SIDES = { left: 0, top: 0, right: 0, bottom: 0 };
 
 interface SurroundingsOptions {
-  readonly host: Pick<ReaderHost, "platform" | "lowerEdge">;
+  readonly host: Pick<ReaderHost, "platform" | "lowerEdge" | "paneRect">;
   readonly kind: SurfaceKind;
   readonly root: HTMLElement;
   readonly scroller: HTMLElement;
@@ -108,6 +108,7 @@ export class Surroundings implements Disposable {
     const { clientWidth, clientHeight } =
       scroller.ownerDocument.documentElement;
     return freeArea({
+      pane: this.#options.host.paneRect?.(),
       paper: {
         left: clientX(0),
         top: clientY(0),

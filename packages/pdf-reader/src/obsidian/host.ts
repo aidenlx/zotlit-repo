@@ -113,6 +113,10 @@ export function obsidianHost(
     "file" in pdf && !(pdf.file instanceof TExternalFile) ? pdf.file : null;
   const host: ReaderHost = {
     platform: { phone: platform.isPhone, touchScreen: platform.isMobile },
+    paneRect: () =>
+      target.element
+        .closest(".workspace-leaf-content > .view-content")
+        ?.getBoundingClientRect(),
     lowerEdge: platform.isMobile
       ? mobileLowerEdge(target.element)
       : desktopLowerEdge(target.element),
