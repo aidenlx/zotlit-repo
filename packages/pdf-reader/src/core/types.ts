@@ -223,6 +223,7 @@ export interface PdfReader extends Disposable {
     target: NavigationTarget,
     by?: "link" | "history",
   ): Promise<NavigateOutcome>;
+  scrollBy(pixels: number): void;
   offerOutline(outline: readonly OfferedOutlineItem[] | null): void;
   contribute(
     kind: "tools",

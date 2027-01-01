@@ -10,6 +10,7 @@ export type HostedReader = Pick<
   | "pageAt"
   | "renderedPages"
   | "navigate"
+  | "scrollBy"
   | "contribute"
   | "focus"
   | "on"

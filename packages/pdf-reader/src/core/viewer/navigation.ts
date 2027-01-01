@@ -379,6 +379,12 @@ export class Navigation {
     );
   }
 
+  scrollBy(pixels: number): void {
+    this.#place.scroll("user", () =>
+      this.#options.scroller.scrollBy({ top: pixels, behavior: "instant" }),
+    );
+  }
+
   step(direction: "next" | "previous"): boolean {
     const { pdfViewer } = this.#options.viewer;
     return (

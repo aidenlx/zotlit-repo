@@ -1394,6 +1394,9 @@ class Reader<H> {
         this.#disposed
           ? Promise.resolve("no-document")
           : this.#navigation.navigate(target, by),
+      scrollBy: (pixels) => {
+        if (!this.#disposed) this.#navigation.scrollBy(pixels);
+      },
       offerOutline: (outline) => {
         if (!this.#lifetime.current) return;
         this.#atoms.setOutline({ offered: outline && offeredNodes(outline) });

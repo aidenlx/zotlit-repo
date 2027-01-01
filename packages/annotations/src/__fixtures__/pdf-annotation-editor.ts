@@ -453,6 +453,9 @@ export function pdfReader(
     pageAt: (pageIndex) => (held && pageIndex === 0 ? readerPage : null),
     renderedPages: () => (held && rendered ? [readerPage] : []),
     navigate,
+    scrollBy: (pixels) => {
+      container.scrollTop += pixels;
+    },
     contribute: contributions.contribute,
     focus,
     on: (event, listener) => {
@@ -966,6 +969,10 @@ export function readerSurfaces({
     surface,
     viewEl: containerEl,
     pagesEl,
+    scrollBy: (pixels) => {
+      const pages = pagesEl();
+      if (pages) pages.scrollTop += pixels;
+    },
     shown: () => true,
     variants: {
       selected: {

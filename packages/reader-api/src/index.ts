@@ -705,6 +705,13 @@ export interface PdfReader {
   renderedPages(): readonly ReaderPage[];
   navigate(target: NavigationTarget): Promise<NavigateOutcome>;
   /**
+   * Scrolls the pages down by this number of pixels at once, or up when it is
+   * negative. When the pane gets a new size, the reader puts the place that it
+   * knows back: it knows the place of this scroll, and not yet the place of a
+   * direct scroll of `container` in the same frame.
+   */
+  scrollBy(pixels: number): void;
+  /**
    * Offers an outline for the document that is open now. The sidebar shows it
    * when the file has no outline of its own. A close or a reload of the
    * document drops the offer, a later offer replaces it, and null takes it

@@ -77,6 +77,9 @@ function host() {
     doc: () => document,
     viewEl: document.body,
     pagesEl: () => pages,
+    scrollBy: (pixels) => {
+      pages.scrollTop += pixels;
+    },
     surface,
     shown: () => {
       reads.shown++;
