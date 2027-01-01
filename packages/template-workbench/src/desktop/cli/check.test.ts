@@ -1525,6 +1525,13 @@ My conclusion.
         expect(result.outputs.managed !== null).toBe(
           stamped.includes("%%zt-managed%%"),
         );
+        expect(result.checks).toMatchObject({
+          body: {
+            behavior: stamped.includes("%%zt-managed%%")
+              ? "managed-region"
+              : "static-body",
+          },
+        });
         expect(result.outputs.fold).toEqual(parse(note.block));
       }),
   );
@@ -1734,6 +1741,47 @@ Annotation`;
             },
           ]),
         );
+      }),
+  );
+
+  it.effect.each([
+    {
+      part: "the managed section",
+      note: "has a managed region",
+      draft: '{% managed %}{% render "absent" with zt as zt %}',
+      supplied: existing,
+      managed: "failed",
+    },
+    {
+      part: "the text before the managed section",
+      note: "does not exist",
+      draft: '{% render "absent" with zt as zt %}{% managed %}',
+      supplied: null,
+      managed: "passed",
+    },
+  ])(
+    "fails the body of an update when $part cannot render and the note $note",
+    ({ draft, supplied, managed }) =>
+      Effect.gen(function* () {
+        const f = yield* scopedFixture(SOURCE.replace("{% managed %}", draft));
+        const result = yield* f.check({
+          mode: "update",
+          key: "ABCD2345",
+          profile: "Books",
+          output: "all",
+          ...(supplied === null ? {} : { existing: supplied }),
+        });
+        expect(result, JSON.stringify(result)).toMatchObject({
+          ok: false,
+          checks: {
+            body: {
+              status: "failed",
+              diagnostics: [{ code: "missing-partial" }],
+            },
+            managed: { status: managed },
+          },
+        });
+        expect(result.outputs).not.toHaveProperty("body");
       }),
   );
 

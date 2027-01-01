@@ -6,6 +6,7 @@ import type {
   RenderRequest,
   RenderDiagnostic,
 } from "#core/render/index.ts";
+import type { PreviewCitation } from "#obsidian/view/preview/citations.ts";
 import { Cause, DateTime, Effect, Exit } from "effect";
 import type { App } from "obsidian";
 import { parseYaml, stringifyYaml } from "obsidian";
@@ -69,7 +70,6 @@ import {
   parsePlainTemplateDocument,
 } from "@zotlit/templates/facade";
 import type { FrontmatterMergeConflictHandler } from "@zotlit/templates/frontmatter-merge";
-import { replaceManagedRegion } from "@zotlit/templates/obsidian";
 
 import { restoreTemplateData } from "#core/render/index.ts";
 import {
@@ -85,14 +85,12 @@ import {
   sampleItemCitation,
   SAMPLE_ANNOTATIONS,
 } from "#core/render/index.ts";
+import { previewPropertyRows } from "#obsidian/cli/check-profile.ts";
 import {
   plannedNotePath,
   previewBaseline,
+  previewUpdatedBody,
 } from "#obsidian/cli/preview-baseline.ts";
-export { previewBaseline } from "#obsidian/cli/preview-baseline.ts";
-import type { PreviewCitation } from "#obsidian/view/preview/citations.ts";
-
-import { previewPropertyRows } from "#obsidian/cli/check-profile.ts";
 import { PreviewDataUnavailable } from "#obsidian/view/errors.ts";
 import { renderDraftCitations } from "#obsidian/view/preview/citations.ts";
 
@@ -582,7 +580,7 @@ const renderPreviewProfileEffect = Effect.fn(
     if (composed.outcome === "composed") {
       ({ frontmatterBlock } = composed);
     } else {
-      const written = previewBaseline(original, "", null).frontmatter;
+      const written = previewBaseline(original).frontmatter;
       applyComposedFrontmatter(composeDeps, written, {
         context,
         itemKey: indexedKey,
@@ -593,20 +591,19 @@ const renderPreviewProfileEffect = Effect.fn(
       frontmatterBlock = stringifyYaml(written);
     }
     const frontmatter = parseYaml(frontmatterBlock) as Record<string, unknown>;
-    const created = () =>
-      composed.outcome === "composed"
+    const initialBody =
+      previewBaseline(original).body ??
+      (composed.outcome === "composed"
         ? composed.body
-        : document.renderForCreate(updating ? buildContext() : context);
-    let body =
-      original === null ? created() : previewBaseline(original, "", null).body;
-    let managed: string | null = null;
-    if (updating && document.hasManagedBlock)
-      body = replaceManagedRegion(body, () => {
-        managed = document.renderForUpdate(context)!;
-        return managed;
-      }).content;
+        : document.renderForCreate(updating ? buildContext() : context));
+    const updated = updating
+      ? previewUpdatedBody(initialBody, document, context)
+      : null;
     const shownRefusals = "files" in note ? refusedFiles(note, "render") : [];
-    if (!updating) managed = document.renderForUpdate(buildContext());
+    const { body, managed } = updated ?? {
+      body: initialBody,
+      managed: document.renderForUpdate(buildContext()),
+    };
     let annotation: string | null = null;
     let annotationCitation: string | null = null;
     const selectedAnnotation = request.annotation;

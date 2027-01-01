@@ -4,7 +4,7 @@ import { parse } from "yaml";
 
 import { presentCitations } from "./markdown.tsx";
 import type { PreviewRenderResult } from "./render.ts";
-import { retainPreviewOutputs, previewBaseline } from "./render.ts";
+import { retainPreviewOutputs } from "./render.ts";
 
 import { matching } from "#__fixtures__/matching.ts";
 import {
@@ -296,20 +296,6 @@ frontmatter:
       mode: "update",
     });
     expect(result.creationBody).toContain("Typed introduction.");
-  });
-
-  it("uses the synthesized form when no Literature Note exists and keeps a real note with no region", async () => {
-    await using fixture = await createRenderFixture();
-    const result = await renderPreviewProfile(fixture.deps, {
-      source: PROFILE_SOURCE,
-      snapshot: fixture.snapshot,
-      mode: "update",
-    });
-    expect(result.creationBody).toContain("# Better figures");
-    expect(result.creationBody).toContain("Personal space.");
-    expect(
-      previewBaseline("Personal note.\n", "A new note.", "Replacement").body,
-    ).toBe("Personal note.\n");
   });
 
   it("runs Eta and JavaScript only when the installed TemplateService gate allows them", async () => {
