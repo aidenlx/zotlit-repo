@@ -68,6 +68,24 @@ const noteContext = vi.fn<typeof readNoteContext>();
 const PATH = "templates/zotlit-profile.books.md";
 
 const loadedSettings: Readonly<Settings>[] = [];
+const recordSettings = Effect.map(
+  PluginSettings.use((settings) => settings.current),
+  (current) => {
+    loadedSettings.push(current);
+  },
+);
+
+const LOADED_NOTE = {
+  indexedKey: "ABCD2345",
+  title: "Paper",
+  annotations: [{ indexedKey: "ANNQ2345", comment: "An observation" }],
+};
+const contextOf = (note: object) => ({
+  kind: "data" as const,
+  buildContext: () => note as NoteTemplateContext,
+  annotationTexts: {},
+});
+
 function annotationOf(
   members: Partial<TemplateAnnotation>,
 ): TemplateAnnotation {
@@ -749,40 +767,22 @@ describe("plain document checks", () => {
 
 beforeEach(() => {
   loadedSettings.length = 0;
-  noteContext.mockImplementation((key) =>
-    Effect.map(templateData(key, "note"), (note) =>
-      note.kind === "data"
-        ? {
-            kind: "data",
-            buildContext: () => note.data as NoteTemplateContext,
-            annotationTexts: {},
-          }
-        : note,
-    ),
+  noteContext.mockImplementation(() =>
+    Effect.as(recordSettings, contextOf(LOADED_NOTE)),
   );
   templateData.mockImplementation((_key, root) =>
-    Effect.gen(function* () {
-      const current = yield* PluginSettings.use((settings) => settings.current);
-      loadedSettings.push(current);
-      return {
-        kind: "data" as const,
-        data:
-          root === "filename"
-            ? { title: "Paper", indexedKey: "ABCD2345" }
-            : root === "annotation"
-              ? {
-                  indexedKey: "ANNQ2345",
-                  comment: "An observation",
-                  citation: "(Paper)",
-                }
-              : {
-                  indexedKey: "ABCD2345",
-                  title: "Paper",
-                  annotations: [
-                    { indexedKey: "ANNQ2345", comment: "An observation" },
-                  ],
-                },
-      };
+    Effect.as(recordSettings, {
+      kind: "data" as const,
+      data:
+        root === "filename"
+          ? { title: "Paper", indexedKey: "ABCD2345" }
+          : root === "annotation"
+            ? {
+                indexedKey: "ANNQ2345",
+                comment: "An observation",
+                citation: "(Paper)",
+              }
+            : LOADED_NOTE,
     }),
   );
 });
@@ -1317,6 +1317,7 @@ My conclusion.
       PRAGMA query_only = ON;
     `);
         templateData.mockImplementation(readTemplateData);
+        noteContext.mockImplementation(readNoteContext);
         const f = yield* scopedFixture(
           SOURCE.replace("%}Managed{%", "%}{{ zt.notePath }}{%"),
           {
@@ -1377,6 +1378,7 @@ My conclusion.
       PRAGMA query_only = ON;
     `);
         templateData.mockImplementation(readTemplateData);
+        noteContext.mockImplementation(readNoteContext);
         const f = yield* scopedFixture(
           SOURCE.replace(
             "%}Managed{%",
@@ -1986,19 +1988,19 @@ Annotation`;
                   },
                 ),
               };
-            const loaded = yield* load(key, root);
-            if (root !== "note" || loaded.kind !== "data") return loaded;
-            return {
-              kind: "data" as const,
-              data: {
-                ...loaded.data,
-                annotations: [
-                  { indexedKey: "ANNQ2345" },
-                  { indexedKey: "1:ANNO6789" },
-                ],
-              },
-            };
+            return yield* load(key, root);
           }),
+        );
+        noteContext.mockReturnValue(
+          Effect.succeed(
+            contextOf({
+              ...LOADED_NOTE,
+              annotations: [
+                { indexedKey: "ANNQ2345" },
+                { indexedKey: "1:ANNO6789" },
+              ],
+            }),
+          ),
         );
         const failed = yield* f.check({
           profile: "Books",
