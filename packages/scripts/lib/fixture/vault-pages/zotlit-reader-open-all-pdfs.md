@@ -10,7 +10,7 @@ ZotLit Reader → Reader**.
 | Action | Expected result |
 | --- | --- |
 | Open the settings of a new install. | **Settings → ZotLit Reader** shows the **Reader** page before **Advanced**. **Open all PDFs** is on. |
-| Open `attachments/pdf-reader/chrome.pdf` from the file explorer. | The PDF opens in ZotLit Reader: the pages fill the tab, with no control over them. |
+| Open `attachments/pdf-reader/chrome.pdf` from the file explorer. | The PDF opens in ZotLit Reader: the pages fill the tab, with the **Display** button at the lower right. |
 | Turn **Open all PDFs** off, then open the PDF from the file explorer again. | The PDF opens in Obsidian's own PDF view. The embeds in `pdf-reader-embeds.md` show Obsidian's own PDF embed. |
 | Turn **Open all PDFs** on, then open the PDF again. | The PDF opens in ZotLit Reader. The embeds show ZotLit Reader. |
 | Restart Obsidian with the row off. | The row is still off and PDFs open in Obsidian's own PDF view. The plugin's `data.json` holds only `__VERSION__` and `reader.open-all-pdfs`. |
