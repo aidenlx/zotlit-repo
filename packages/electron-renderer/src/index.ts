@@ -171,6 +171,7 @@ app.whenReady().then(async () => {
   const attached = async () => {
     const page = window.webContents.debugger;
     if (!page.isAttached()) {
+      if (process.platform === "linux") window.setIgnoreMouseEvents(true);
       // A hidden window gets no frame under Xvfb or on Windows, and a picture and the scroll of a key wait for one.
       if (process.platform !== "darwin") window.showInactive();
       page.attach();
