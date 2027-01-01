@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import manifest from "@zotlit/pandoc-pack/package.json" with { type: "json" };
+import pandocPackage from "@zotlit/pandoc/package.json" with { type: "json" };
+import provenance from "@zotlit/pandoc/provenance.json" with { type: "json" };
+import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 import { parsePackPins } from "@zotlit/resource-pack/pins.ts";
 import { bytesRange, readPackEntries } from "@zotlit/resource-pack/reader.ts";
@@ -32,10 +35,8 @@ const PINS = {
 
 async function pandocFolder() {
   const folder = await mkdtemp(join(tmpdir(), "zotlit-pandoc-"));
-  await writeFile(
-    join(folder, "provenance.json"),
-    JSON.stringify({ tag: PANDOC_VERSION }),
-  );
+  await writeFile(join(folder, "package.json"), JSON.stringify(pandocPackage));
+  await writeFile(join(folder, "provenance.json"), JSON.stringify(provenance));
   await writeFile(
     join(folder, "NOTICE.md"),
     "https://github.com/aidenlx/pandoc-zotlit/tree/example",
@@ -86,7 +87,11 @@ describe("the Pandoc Pack", () => {
           new TextDecoder().decode(read.entries.get(name)),
         ),
     ).toEqual([new TextDecoder().decode(PANDOC_BINARY), WORKER_SCRIPT]);
+    const index = parseIndex(pack.subarray(0, PACK_INDEX_BYTES));
+    const engine = index?.entries.find(({ name }) => name === "pandoc-engine");
+    expect(engine?.upstreamVersion).toBe(pandocPackage.version);
     const text = new TextDecoder().decode(pack);
+    expect(text).toContain(`Pandoc ${provenance.tag}, GPL-2.0-or-later.`);
     expect(text).toContain("Copyright (C) 2006-2024 John MacFarlane");
     expect(text).toContain("GNU GENERAL PUBLIC LICENSE");
     expect(text).toContain(

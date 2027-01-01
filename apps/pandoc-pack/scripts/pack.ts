@@ -18,17 +18,20 @@ export async function pandocPackContents(
   const { version, sha256 } = pinOf(pins, name);
   const workerName = "pandoc-export-worker";
   const worker = pinOf(pins, workerName);
+  const { version: installed } = JSON.parse(
+    await readFile(join(releaseDir, "package.json"), "utf8"),
+  ) as { readonly version: string };
+  if (installed !== version)
+    throw new Error(
+      `The installed @zotlit/pandoc is ${installed}, and the pin of "${name}" is ${version}`,
+    );
   const { tag } = JSON.parse(
     await readFile(join(releaseDir, "provenance.json"), "utf8"),
   ) as { readonly tag: string };
-  if (tag !== version)
-    throw new Error(
-      `The installed @zotlit/pandoc is ${tag}, and the pin of "${name}" is ${version}`,
-    );
   return {
     notice: [
       "The Pandoc Pack redistributes the binary below under its own licence.",
-      `${name}: Pandoc ${version}, GPL-2.0-or-later.`,
+      `${name}: Pandoc ${tag}, GPL-2.0-or-later.`,
       await pandocLicences(releaseDir),
       `${workerName}: adapted from pandoc-wasm 1.1.0 (https://github.com/pandoc/pandoc-wasm), © Tweag I/O Limited, Johannes Wilm, and pandoc-wasm contributors, MIT License. The script holds the notices of the packages in it.`,
     ].join("\n\n"),
