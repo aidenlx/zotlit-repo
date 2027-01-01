@@ -9,7 +9,9 @@ export function bindFocusRing(options: {
   scroller.addEventListener(
     "focusin",
     ({ target }) => {
-      const annotation = (target as Element).closest<HTMLElement>(
+      const focused = target as Element;
+      if (!focused.matches(":is(a, section):focus-visible")) return;
+      const annotation = focused.closest<HTMLElement>(
         ".annotationLayer > section",
       );
       if (!annotation) return;
@@ -23,4 +25,5 @@ export function bindFocusRing(options: {
     },
     { signal },
   );
+  scroller.addEventListener("focusout", () => ring.remove(), { signal });
 }

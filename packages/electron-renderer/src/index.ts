@@ -162,6 +162,8 @@ app.whenReady().then(async () => {
     return page;
   };
   ipcMain.handle("painted-page", async () => {
+    // A hidden window gives no frame under Xvfb, and the picture waits for one.
+    if (process.platform === "linux") window.showInactive();
     const page = await attached();
     const { cssLayoutViewport } = await page.sendCommand("Page.getLayoutMetrics");
     const { clientWidth: width, clientHeight: height } = cssLayoutViewport;
