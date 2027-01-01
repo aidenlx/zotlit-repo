@@ -50,7 +50,7 @@ export interface JudgedCell {
 }
 
 /** An iPhone SE 2 with a clock up to 23 % slower draws the same frames in a pinch, and fewer in a scroll. */
-const HEAT_LIMITS = { warm: 1.25, rested: 1.1 };
+export const HEAT_LIMITS = { warm: 1.25, rested: 1.1 };
 const LOST_LIMIT = 1 / 3;
 /** The control compares one visit with one, "worse" two with two. */
 const CONTROL_SHARE = Math.sqrt(VISITS_OF_A_BUILD);
@@ -70,11 +70,27 @@ export function showSamples(
     : show(value, unit);
 }
 
-export function brokenBy({ cell, visits }: CellResult): string[] {
-  const bases = visits.filter(({ side }) => side === "base");
+/** How many times slower than its fastest the device was, and the most that the cell allows. */
+export function heatOf({ cell, visits }: CellResult): {
+  readonly slow: number;
+  readonly limit: number;
+} {
+  const isRested = startsCool(cell);
   // Heat slows both ends of a visit; one slow end is other work of the device.
   const loops = visits.map(({ loopMs }) => Math.min(...loopMs));
-  const slow = Math.max(...loops) / Math.min(...loops);
+  // The work of the page slows both ends of a scroll too, and the rest before each run ends that.
+  const clocks = isRested ? visits.flatMap(({ startMs }) => startMs) : loops;
+  const fastest = Math.min(...loops, ...clocks);
+  return {
+    slow: Math.max(fastest, ...clocks) / fastest,
+    limit: isRested ? HEAT_LIMITS.rested : HEAT_LIMITS.warm,
+  };
+}
+
+export function brokenBy(result: CellResult): string[] {
+  const { cell, visits } = result;
+  const bases = visits.filter(({ side }) => side === "base");
+  const { slow, limit } = heatOf(result);
   return [
     ...(bases.length < 2 || bases.length === visits.length
       ? ["the run ended before each side had its visits"]
@@ -88,8 +104,10 @@ export function brokenBy({ cell, visits }: CellResult): string[] {
         ({ side, lost, gestures }) =>
           `${lost} of ${gestures} gestures did not reach the page of the ${side} build`,
       ),
-    ...(slow > (startsCool(cell) ? HEAT_LIMITS.rested : HEAT_LIMITS.warm)
-      ? [`the fixed CPU loop became ${show(100 * (slow - 1))} % slower: heat`]
+    ...(slow > limit
+      ? [
+          `the fixed CPU loop ${startsCool(cell) ? "at the start of a run was" : "became"} ${show(100 * (slow - 1))} % slower: heat`,
+        ]
       : []),
   ];
 }

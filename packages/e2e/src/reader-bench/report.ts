@@ -12,7 +12,7 @@ import {
 } from "./noise.ts";
 import type { DeviceVersion } from "./stage.ts";
 import type { CellResult, JudgedCell, Row } from "./verdict.ts";
-import { overall, show, showSamples } from "./verdict.ts";
+import { heatOf, overall, show, showSamples } from "./verdict.ts";
 
 export interface ReportHead {
   readonly device: string;
@@ -124,13 +124,25 @@ export const floorReport = ({
     "",
   ].join("\n");
 
-function conditions({ visits }: CellResult): string {
+const showRange = (values: readonly number[]) =>
+  [
+    ...new Set(
+      [Math.min(...values), Math.max(...values)].map((each) => show(each)),
+    ),
+  ].join("-");
+
+function conditions(result: CellResult): string {
+  const { visits } = result;
+  const { slow, limit } = heatOf(result);
   const loads = visits.flatMap(({ load }) => load);
   const loops = visits.flatMap(({ loopMs }) => loopMs);
+  const starts = visits.flatMap(({ side, startMs }) =>
+    startMs.length > 0 ? [`${side} ${showRange(startMs)}`] : [],
+  );
   const gestures = visits
     .map(({ gestures: all, lost }) => `${all - lost}/${all}`)
     .join(", ");
-  return `Visits ${visits.map(({ side }) => side).join(", ")}; gestures that moved the page ${gestures}; load of the Mac ${show(Math.min(...loads))}-${show(Math.max(...loads))}; fixed CPU loop ${show(Math.min(...loops))}-${show(Math.max(...loops))} ms.`;
+  return `Visits ${visits.map(({ side }) => side).join(", ")}; gestures that moved the page ${gestures}; load of the Mac ${showRange(loads)}; fixed CPU loop ${showRange(loops)} ms before and after a visit${starts.length > 0 ? `; at the start of a run ${starts.join(", ")} ms` : ""}; heat: ${slow > limit ? "yes" : "none"}, the slowest is ${show(100 * (slow - 1))} % slower than the fastest, and the limit is ${show(100 * (limit - 1))} %.`;
 }
 
 export function reportOf(
