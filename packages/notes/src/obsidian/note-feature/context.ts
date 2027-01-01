@@ -1,9 +1,11 @@
 import type { ProfileBindingSettings } from "#obsidian/profile/bindings.ts";
+import type { PrintedZoteroFiles } from "#obsidian/template/zotero-files.ts";
 import { Effect } from "effect";
 import type { TFile } from "obsidian";
 
-import type { PreparedExcerpts } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
-import { toTemplateCollection } from "@zotlit/db";
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import type { NoteExcerptOptions } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import { buildNoteContextFromSource, toTemplateCollection } from "@zotlit/db";
 import type {
   ItemFacets,
   ItemTag,
@@ -12,15 +14,18 @@ import type {
   TemplateCollection,
   TemplateFilenameItemData,
 } from "@zotlit/db";
-import type { AttachmentPathContext } from "@zotlit/db/path";
+import { markdownLinker } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import type { MarkdownLinker } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import { syntheticFile } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
+import {
+  syntheticFile,
+  vaultPathLinker,
+} from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
 import type { VaultPathLinker } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
-import type { AttachmentImportBatch } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
+import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { joinNotePath } from "@zotlit/templates";
 
@@ -29,12 +34,13 @@ import { childNoteLink } from "#obsidian/note-import/child-note-link.ts";
 import { getProfileBinding } from "#obsidian/profile/bindings.ts";
 import { buildAnnotationResolvers } from "#obsidian/template/annotation-render.ts";
 import { Template } from "#obsidian/template/service.ts";
+import { printedZoteroFiles } from "#obsidian/template/zotero-files.ts";
 
 const logged = withLogCategory("note-feature");
 
 export type NoteResolverServices = NoteIndex | Template | Vault;
 
-export type NoteResolverRun = <A, E>(
+type NoteResolverRun = <A, E>(
   effect: Effect.Effect<A, E, NoteResolverServices>,
 ) => A;
 
@@ -63,14 +69,12 @@ export function itemFacets(
   });
 }
 
-export function buildNoteResolvers(
+function buildNoteResolvers(
   run: NoteResolverRun,
   options: {
-    attachmentImport: Pick<AttachmentImportBatch, "decide" | "resolveLink">;
     settings: ProfileBindingSettings | null;
     sourcePath: string;
-    zoteroPref: AttachmentPathContext;
-    excerptImages?: PreparedExcerpts;
+    files: PrintedZoteroFiles;
     link: MarkdownLinker;
     linkToPath: VaultPathLinker;
     newNoteKey?: string;
@@ -93,11 +97,7 @@ export function buildNoteResolvers(
     );
 
   return {
-    annotation: buildAnnotationResolvers({
-      zoteroPref: options.zoteroPref,
-      attachmentImport: options.attachmentImport,
-      annotationImageLink: options.excerptImages?.annotationImageLink,
-    }),
+    annotation: buildAnnotationResolvers(options.files),
     item: {
       authorsShort: creatorSummary,
       notePath: (item) => {
@@ -145,6 +145,49 @@ export function buildNoteResolvers(
       ),
   };
 }
+
+type NoteTextOptions = Pick<
+  NoteExcerptOptions,
+  "reads" | "settings" | "previousNote" | "outcomes" | "preview"
+> & {
+  readonly path: string;
+  readonly newNoteKey?: string;
+};
+
+export const noteTemplateFiles = Effect.fnUntraced(function* ({
+  path,
+  newNoteKey,
+  ...options
+}: NoteTextOptions) {
+  const images = yield* (yield* ExcerptPreparation).forNote({
+    ...options,
+    notePath: path,
+  });
+  const paths = yield* libraryFilePaths;
+  const files = printedZoteroFiles(paths, images);
+  const context = yield* Effect.context<NoteResolverServices>();
+  const resolvers = buildNoteResolvers(Effect.runSyncWith(context), {
+    settings: options.settings,
+    sourcePath: path,
+    files,
+    link: yield* markdownLinker,
+    linkToPath: yield* vaultPathLinker,
+    newNoteKey,
+  });
+  return { resolvers, images, files };
+});
+
+export const noteContext = Effect.fnUntraced(function* ({
+  source,
+  ...options
+}: NoteTextOptions & { readonly source: NoteSource }) {
+  const { resolvers, images, files } = yield* noteTemplateFiles(options);
+  return {
+    buildContext: () => buildNoteContextFromSource(source, resolvers),
+    images,
+    files,
+  };
+});
 
 function resolveNoteTarget(
   run: NoteResolverRun,

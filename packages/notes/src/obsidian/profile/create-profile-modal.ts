@@ -5,7 +5,6 @@ import { DropdownComponent, Modal, TextComponent } from "obsidian";
 
 import { citationStyleLabel } from "@zotlit/citations/core/pandoc/citation-style.ts";
 import type { InstalledCslStyle } from "@zotlit/citations/core/pandoc/csl-style.ts";
-import type { NoteTemplateContext } from "@zotlit/db";
 import {
   dialogFooter,
   field,
@@ -38,7 +37,7 @@ import type {
 } from "./service.ts";
 
 export interface ProfileCreationData {
-  buildNote: () => NoteTemplateContext;
+  indexedKey: string;
   buildFilename: () => object;
 }
 export interface CreatedProfile {
@@ -241,7 +240,7 @@ export class CreateProfileModal extends Modal {
             ? undefined
             : m.settings_profile_preview_unavailable(),
         });
-        reason.set(status.message, status.tone);
+        reason.set(status.message || note?.refused?.message || "", status.tone);
         button.setDisabled(status.disabled);
       } catch (error) {
         if (revision !== this.#revision || this.#closed) return;

@@ -31,15 +31,17 @@ export interface TemplateAttachment {
   linkMode: string;
   /** Zotero deep link to open this attachment in the reader (`zotero://open/...`). */
   backlink: string;
-  /** Absolute on-disk path to the attachment file; `null` for URL links, an unset base directory, or an unparseable path. Computed at the app layer. */
+  /** Absolute path to the attachment file on this computer; `null` for URL links and unparseable paths. A device that cannot tell where the file is, such as one without the Zotero data folder, does not write a note that uses it. Computed at the app layer. */
   filePath: string | null;
   /**
-   * Markdown link to the on-disk attachment file. In Liquid it renders on
+   * Markdown link to the attachment file on this computer. A device that
+   * cannot tell where the file is, such as one without the Zotero data folder,
+   * does not write a note that uses it. In Liquid it renders on
    * plain access (`{{ a.fileLink }}`); pipe the attachment itself through the
    * `file_link` filter to override the alias or subpath. In Eta call it —
    * `<%= a.fileLink() %>` — passing `alias` to override the display text
    * (defaults to the filename) and `subpath` to append a `#`-fragment. `null`
-   * when the file is unresolvable. Computed at the app layer.
+   * for URL links and unparseable paths. Computed at the app layer.
    *
    * @ztFilter file_link
    */
@@ -98,7 +100,9 @@ export function resolveTemplateAttachment(
 ): TemplateAttachment {
   return withAttachmentPreview({
     ...attachmentToTemplateData(attachment),
-    filePath: resolvers.filePath(attachment),
+    get filePath() {
+      return resolvers.filePath(attachment);
+    },
     fileLink: resolvers.fileLink(attachment),
   });
 }

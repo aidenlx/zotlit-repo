@@ -109,6 +109,7 @@ export const annotations = extendFeature(obsidianAnnotations, {
         requires: [
           ExcerptImageService,
           FileSystem.FileSystem,
+          ReaderConnection,
           VaultDisk,
           ZoteroPref,
           LibrarySource,

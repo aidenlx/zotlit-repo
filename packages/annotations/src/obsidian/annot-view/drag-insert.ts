@@ -12,6 +12,7 @@ import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts"
 import { latestSlot } from "@zotlit/obsidian-kit/view-runner.ts";
 import { observeExit } from "@zotlit/plugin-kernel/fiber-exit.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { refusedFilesNotice } from "@zotlit/plugin-services/obsidian/zotero-files/notice.ts";
 
 import type {
   AnnotationInsertOutcome,
@@ -24,8 +25,6 @@ import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 import { captureInsertion, watchInsertionWorkspace } from "./async-insert.ts";
 import type { InsertFiber, InsertRunner } from "./insert-run.ts";
 import { startInsert } from "./insert-run.ts";
-
-import { excerptSummaryText } from "#obsidian/excerpt-image/summary-notice.ts";
 
 const SOURCE_TAG = "application/x-zotlit-annotation";
 
@@ -71,14 +70,8 @@ export function insertOutcomeMessage(
       return m.annot_view_drag_unavailable();
     case "fallback":
       return outcome.landed ? m.annot_view_inserted_plain() : null;
-    case "inserted": {
-      const { summary } = outcome;
-      return summary.zotero !== 0 ||
-        summary.unchecked !== 0 ||
-        summary.unavailable !== 0
-        ? excerptSummaryText(summary)
-        : null;
-    }
+    case "refused":
+      return refusedFilesNotice(m.annot_view_insert_failed(), outcome.error);
     case "profile-error": {
       const { diagnostic, message } = outcome.error;
       return diagnostic.code === "unknown-literature-note-profile"
@@ -87,6 +80,7 @@ export function insertOutcomeMessage(
     }
     case "failed":
       return outcome.notice ?? m.annot_view_insert_failed();
+    case "inserted":
     case "cancelled":
       return null;
   }

@@ -75,7 +75,7 @@ function plugin(id: keyof typeof REQUIRED, version: Version) {
     features: [probe],
     settings: {
       definition: settingsDefinitionOf([probe]),
-      migrateV10: () => ({ "test.key": "migrated" }),
+      migrateV11: () => ({ "test.key": "migrated" }),
     },
     languagePacks: {},
     requiredPack,
@@ -175,7 +175,7 @@ describe("ZotLit behind the gate", () => {
   it("migrates its settings before the user installs the pack", async () => {
     const window = openVault();
     const data = `${DIR}/zotlit/data.json`;
-    window.files.set(data, JSON.stringify({ __VERSION__: 10 }));
+    window.files.set(data, JSON.stringify({ __VERSION__: 11 }));
     await window.enable(plugin("zotlit", "9.1.0"));
     await expect
       .poll(() => JSON.parse(String(window.files.get(data))) as unknown)

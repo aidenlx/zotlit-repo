@@ -1,6 +1,8 @@
+import { noExcerpts } from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
 import { effectImageResolver } from "@zotlit/annotations/__fixtures__/excerpt-image/service.ts";
+import { layerReaderRefusingLoads } from "@zotlit/annotations/__fixtures__/pdf-engine.ts";
 import type { ExcerptImageFixture } from "@zotlit/annotations/__fixtures__/excerpt-image/service.ts";
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import { layerZoteroDisk } from "@zotlit/annotations/__fixtures__/excerpt-image/zotero-disk.ts";
 import { Context, Effect, Layer } from "effect";
 import type { ManagedRuntime } from "effect";
 
@@ -22,7 +24,6 @@ import { layerVaultFrom, Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { VaultSource } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { Workspace, WorkspaceSource } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
-import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
 import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { layerExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
@@ -64,17 +65,10 @@ export interface NoteFeatureSources extends Omit<
   app: NoteFeatureApp;
   settings: Pick<PluginSettings["Service"], "current" | "update">;
   zoteroPref: { dataDir: string; baseAttachmentPath: string | null };
-  attachmentImport: Pick<AttachmentImport["Service"], "prepare">;
+  zoteroFiles?: readonly string[];
   excerptImages?: (options: NoteExcerptOptions) => PreparedExcerpts;
   excerptResolver?: Pick<ExcerptImageFixture, "operation" | "resolve">;
 }
-
-const noExcerpts = (): PreparedExcerpts => ({
-  annotationImageLink: () => null,
-  hasDraft: () => false,
-  prepare: Effect.void,
-  summary: () => ({ zotero: 0, unchecked: 0, unavailable: 0 }),
-});
 
 function layerExcerptPreparationOver(
   sources: NoteFeatureSources,
@@ -91,8 +85,9 @@ function layerExcerptPreparationOver(
       Layer.mergeAll(
         host,
         layerVaultDiskOver(sources.app.vault),
-        NodeFileSystem.layer,
+        layerZoteroDisk(sources.zoteroFiles ?? []),
         Layer.succeedContext(pref),
+        layerReaderRefusingLoads,
         Layer.succeed(
           ExcerptImageService,
           stubService<ExcerptImageService["Service"]>("ExcerptImages", {
@@ -168,17 +163,12 @@ export function noteFeatureServices(
       ZoteroPref,
       stubService<ZoteroPref["Service"]>("ZoteroPref", {
         current: Effect.sync(() => snapshotAt(sources.zoteroPref)),
+        get: () => Effect.undefined,
       }),
     ),
   );
   return Layer.mergeAll(
     host,
-    Layer.mock(AttachmentImport, {
-      prepare: (notePath, options) =>
-        Effect.suspend(() =>
-          sources.attachmentImport.prepare(notePath, options),
-        ),
-    }),
     Layer.succeedContext(Context.merge(planning, plain)),
     layerExcerptPreparationOver(sources, host, plain.pipe(Context.pick(ZoteroPref))),
   );

@@ -321,26 +321,6 @@ async function harness(
     settings,
     noteIndex,
     zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
-    attachmentImport: {
-      prepare: () =>
-        Effect.succeed({
-          decide: (path, origin) => ({
-            approved: false,
-            path,
-            origin,
-            reason: "no-trusted-root",
-          }),
-          resolveLink: () => () => "",
-          discard: Effect.void,
-          flush: Effect.succeed({
-            copied: 0,
-            skipped: 0,
-            missing: 0,
-            blocked: 0,
-            refused: 0,
-          }),
-        }),
-    },
   };
   const { service } = noteFeatureHandle(deps, stack, {
     itemMatches: Effect.runSync(

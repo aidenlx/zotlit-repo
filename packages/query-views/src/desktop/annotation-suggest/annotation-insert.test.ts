@@ -11,7 +11,6 @@ import { setup as repositorySetup } from "@zotlit/annotations/__fixtures__/annot
 import { watchInsertionWorkspace } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
 import type { InsertRunner } from "@zotlit/annotations/obsidian/annot-view/insert-run.ts";
 import { annotationAction } from "@zotlit/notes/__fixtures__/note-feature/annotation-actions.ts";
-import type { AnnotationInsert } from "@zotlit/notes/desktop/note-feature/insert-annotation.ts";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
@@ -87,19 +86,10 @@ async function harness(
     editor,
     file,
   });
-  const prepare = vi.fn<(signal: AbortSignal) => Promise<AnnotationInsert>>(
-    async () => {
-      whileRendering?.(cm);
-      return {
-        text: "quote",
-        summary: {
-          zotero: 0,
-          unchecked: 0,
-          unavailable: 0,
-        },
-      };
-    },
-  );
+  const prepare = vi.fn<(signal: AbortSignal) => Promise<string>>(async () => {
+    whileRendering?.(cm);
+    return "quote";
+  });
   const { scope, close } = openScope();
   stack.defer(close);
   const runner: InsertRunner<never> = {
@@ -210,7 +200,7 @@ describe("insertAnnotation", () => {
       const rendering = Promise.withResolvers<AbortSignal>();
       h.prepare.mockImplementation((signal) => {
         rendering.resolve(signal);
-        return new Promise<AnnotationInsert>(() => {});
+        return new Promise<string>(() => {});
       });
       const answer = answerOf(h.start(hit, 9, 19), undefined);
 
@@ -232,7 +222,7 @@ describe("insertAnnotation", () => {
       const rendering = Promise.withResolvers<AbortSignal>();
       h.prepare.mockImplementation((signal) => {
         rendering.resolve(signal);
-        return new Promise<AnnotationInsert>(() => {});
+        return new Promise<string>(() => {});
       });
       const answer = answerOf(h.start(hit, 9, 19), undefined);
 
@@ -251,10 +241,7 @@ it.effect("records a Use only after the selected annotation lands", () =>
   Effect.promise(async () => {
     await using stack = new AsyncDisposableStack();
     const h = await harness(stack, "[>message]");
-    expect(await h.insert(hit, 0, 10)).toEqual({
-      kind: "inserted",
-      summary: { zotero: 0, unchecked: 0, unavailable: 0 },
-    });
+    expect(await h.insert(hit, 0, 10)).toEqual({ kind: "inserted" });
     expect(h.text()).toBe("quote ");
     expect(
       h.useLedger.runtime.runSync(h.useLedger.current)[hit.itemKey]?.kind,

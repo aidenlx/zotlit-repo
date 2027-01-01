@@ -20,7 +20,6 @@ import { bluePng } from "@zotlit/annotations/__fixtures__/excerpt-image/png.ts";
 import { ExcerptCacheWriteError } from "@zotlit/annotations/core/excerpt-image/error.ts";
 import { PNG_FORMAT } from "@zotlit/annotations/core/excerpt-image/format.ts";
 import type { ExcerptImage } from "@zotlit/annotations/core/excerpt-image/format.ts";
-import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import type { ExcerptEntry } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
 import { getNotesByKey } from "@zotlit/db";
@@ -68,6 +67,8 @@ async function setupFixture(
   await mkdir(vaultRoot);
   await mkdir(join(dataDir, "storage/SNAP2345"), { recursive: true });
   await writeFile(join(dataDir, "storage/SNAP2345/snapshot.png"), bluePng);
+  await mkdir(join(dataDir, "storage/RGRPDF24"), { recursive: true });
+  await writeFile(join(dataDir, "storage/RGRPDF24/paper.pdf"), "");
 
   const client = createClient(":memory:");
   stack.defer(() => client.sqlite.close());
@@ -107,7 +108,7 @@ async function setupFixture(
   });
   const settings = {
     ...defaults,
-    "attachment.import": true,
+    "attachment.zotero-images": "copy" as const,
     "attachment.folder-path": "Images",
     "note.default-profile": {
       ...defaults["note.default-profile"],
@@ -202,7 +203,6 @@ async function setupFixture(
       Object.defineProperty(globalThis, "TurndownService", priorTurndown);
     else Reflect.deleteProperty(globalThis, "TurndownService");
   });
-  const reports: ExcerptSummary[][] = [];
   const cleanup = stack.move();
   return {
     app,
@@ -214,7 +214,6 @@ async function setupFixture(
     render,
     renderAnnotation,
     scopes,
-    reports,
     entries,
     notes: () =>
       host.vault
@@ -241,14 +240,11 @@ const fixture = Effect.fnUntraced(function* (
       outcomes?: ExcerptOutcomeScope,
       folder = "Images",
     ) => {
-      const report: ExcerptSummary[] = [];
-      f.reports.push(report);
       f.settings["attachment.folder-path"] = folder;
       return importer.importNote(getNotesByKey(f.client, 1, [noteKey])[0]!, {
         reads: f.reads,
         settings: f.settings,
         outcomes,
-        reportExcerpts: (summary) => report.push(summary),
       });
     },
   };
@@ -285,10 +281,6 @@ it.effect(
         readFile(join(f.vaultRoot, "Images", asset!)),
       );
       expect(file).toEqual(bluePng);
-      expect(f.reports.map((report) => report.at(-1))).toEqual([
-        { zotero: 0, unchecked: 1, unavailable: 0 },
-        { zotero: 0, unchecked: 1, unavailable: 0 },
-      ]);
       expect(outcomes.diagnostics).toMatchObject({
         hits: 1,
         retained: 1,

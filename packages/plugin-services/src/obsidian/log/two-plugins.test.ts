@@ -55,7 +55,7 @@ async function startPluginBundle(
     }),
     manifest: stubService<Plugin["manifest"]>("Manifest", { id, dir: id }),
     loadData: async () => ({
-      __VERSION__: 11,
+      __VERSION__: 12,
       "log.level": level,
       "log.to-file": true,
     }),

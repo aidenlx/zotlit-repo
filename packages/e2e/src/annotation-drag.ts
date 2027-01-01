@@ -53,11 +53,11 @@ export async function verifyAnnotationDrag(
             return Reflect.apply(target, receiver, args);
           },
         });
-        s.importEnabled = services.bridge.runSync(services.settings.current)[
-          "attachment.import"
+        s.zoteroImages = services.bridge.runSync(services.settings.current)[
+          "attachment.zotero-images"
         ];
         services.bridge.runSync(
-          services.settings.update({ "attachment.import": true }),
+          services.settings.update({ "attachment.zotero-images": "copy" }),
         );
         const file =
           app.vault.getFileByPath(notePath)! ??
@@ -402,10 +402,10 @@ export async function verifyAnnotationDrag(
           if (s.link != null) app.fileManager.generateMarkdownLink = s.link;
           if (s.editor?.cm != null && s.posAtCoords != null)
             s.editor.cm.posAtCoords = s.posAtCoords;
-          if (s.importEnabled !== undefined)
+          if (s.zoteroImages !== undefined)
             s.services.bridge.runSync(
               s.services.settings.update({
-                "attachment.import": s.importEnabled,
+                "attachment.zotero-images": s.zoteroImages,
               }),
             );
         } finally {

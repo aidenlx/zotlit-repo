@@ -130,6 +130,7 @@ export const notes = extendFeature(obsidianNotes, {
       {
         provides: [TemplateMigration],
         requires: [
+          ExcerptPreparation,
           TemplateMigrationPrompt,
           LibraryScope,
           NoteIndex,
@@ -167,7 +168,13 @@ export const notes = extendFeature(obsidianNotes, {
       "TemplateDataReads",
       {
         provides: [TemplateDataReads],
-        requires: [NoteIndex, Template, ZoteroPref, ZoteroReads],
+        requires: [
+          ExcerptPreparation,
+          NoteIndex,
+          Template,
+          ZoteroPref,
+          ZoteroReads,
+        ],
       },
       layerTemplateDataReads,
     ),
@@ -176,6 +183,7 @@ export const notes = extendFeature(obsidianNotes, {
       {
         provides: [CitekeyNoteActions],
         requires: [
+          ExcerptPreparation,
           FileSystem.FileSystem,
           HostFiles,
           LibraryScope,

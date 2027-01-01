@@ -193,12 +193,6 @@ export const INERT_SERVICES: readonly InertService[] = [
     why: "AnnotationView replaces it as an Option",
   },
   {
-    ...standIns,
-    service: "AttachmentImport",
-    members: 7,
-    why: "NoteAttachments replaces it as an Option",
-  },
-  {
     file: "packages/annotations/src/desktop/pdf-text/cloud-sync.ts",
     service: "PdfTextSync",
     members: 5,

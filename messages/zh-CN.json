@@ -11,13 +11,18 @@
   "settings_excerpt_cache_clear_action": "清除缓存",
   "notice_excerpt_cache_cleared": "摘录图片缓存已清除。",
   "notice_excerpt_cache_clear_failed": "无法清除摘录图片缓存。",
-  "excerpt_image_unavailable": "摘录图片不可用。",
-  "excerpt_image_import_disabled": "此图片未导入，因为 ZotLit 设置中的“导入附件”已关闭。",
-  "excerpt_image_summary": "部分摘录图片可能缺失或不是最新：{counts}。",
-  "excerpt_image_summary_zotero": "{count} 张取自 Zotero",
-  "excerpt_image_summary_unchecked": "{count} 张未与 PDF 核对",
-  "excerpt_image_summary_unavailable": "{count} 张缺失",
-  "excerpt_image_summary_not_refreshed": "{count} 张沿用笔记中的原图",
+  "zotero_file_refused_no_local_files": "以下文件不在此设备上。请在存有 Zotero 数据文件夹的电脑上创建或更新笔记：",
+  "zotero_file_refused_not_downloaded": "Zotero 尚未将以下文件下载到此电脑。请在 Zotero 中逐个打开，然后重试：",
+  "zotero_file_refused_missing": "此电脑的 Zotero 文件夹中没有以下文件。请在 Zotero 中逐个查找或恢复，然后重试：",
+  "zotero_file_refused_outdated": "Zotero 有以下文件的更新版本待下载。请同步 Zotero，然后重试：",
+  "zotero_file_refused_folder_not_approved": "ZotLit 无权从以下文件所在的文件夹复制。请在“设置 → ZotLit → 附件 → 已批准文件夹”中添加该文件夹，然后重试：",
+  "zotero_file_refused_reader_unavailable": "以下图片由 ZotLit Reader 绘制，但它目前不可用。请在“设置 → 第三方插件”中安装、更新或启用它，然后重试：",
+  "zotero_file_refused_not_drawn": "ZotLit 无法从 PDF 绘制以下图片。请在 Zotero 中逐个打开并检查标注区域，然后重试：",
+  "zotero_file_refused_no_zotero_image": "Zotero 尚未保存以下标注的图片。请在 Zotero 中打开 PDF，然后重试：",
+  "zotero_file_refused_not_saved": "ZotLit 无法将以下图片保存到附件文件夹。请检查该文件夹和剩余空间，然后重试：",
+  "zotero_file_subject_page": "第 {page} 页的图片",
+  "zotero_file_subject_annotation": "图片标注 {key}",
+  "zotero_file_subject_in_folder": "{name}（位于 {folder}）",
   "template_workbench_shared_template": "共享模板：{name}。编辑会在每篇使用它的笔记下次更新时生效。",
   "template_workbench_shared_annotation": "共享模板：{name}。编辑会影响此后在每篇使用它的笔记中插入的标注。",
   "template_workbench_auto_save_scope": "编辑会自动保存并刷新预览。",
@@ -437,34 +442,6 @@
   "batch_import_child_confirm_intro": "导入 {count} 篇子笔记？",
   "batch_import_child_confirm_none": "没有要导入的子笔记。",
   "batch_import_child_group_done": "已导入（{count}）",
-  "notice_attachment_sources_skipped": [
-    {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=*": "有 {count} 个附件未复制到仓库。"
-      }
-    }
-  ],
-  "notice_attachment_sources_skipped_folders": [
-    {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=*": "批准以下文件夹后，ZotLit 才会复制其中的文件："
-      }
-    }
-  ],
-  "notice_attachment_sources_skipped_next": [
-    {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=*": "请在“附件 → 已批准文件夹”中批准您信任的文件夹，然后重新导入笔记。"
-      }
-    }
-  ],
-  "notice_attachment_sources_skipped_action": "打开 ZotLit 设置",
   "notice_imported_note": "已导入 {title}。",
   "notice_updated_imported_note": "更新了导入的笔记 {title}。",
   "modal_import_overwrite_title": "覆盖导入的笔记",
@@ -1540,14 +1517,16 @@
   "template_removed_field_suggestion": "请改用“{replacement}”。对于“我的文库”，该值为空。",
   "settings_template_inert_eta": "此设备未启用 JavaScript 模板，因此 ZotLit 无法使用 {path}。请在“设置 → ZotLit → 高级”中打开。",
   "settings_template_compile_error": "此模板有错误，ZotLit 无法使用。请修复，或重置为默认值。",
-  "settings_attachment_import_name": "导入附件",
-  "settings_attachment_import_desc": "将摘录图片和嵌入附件复制到仓库。",
+  "settings_attachment_images_name": "笔记中的 Zotero 图片",
+  "settings_attachment_images_desc": "将每张 Zotero 图片复制到仓库，或链接到 Zotero 文件夹中的图片。复制的图片可在你的所有设备上显示。链接包含此电脑上的路径，因此图片只能在此电脑上显示。",
+  "settings_attachment_images_copy": "复制到仓库",
+  "settings_attachment_images_link": "链接到 Zotero 文件夹",
   "settings_attachment_folder_name": "附件文件夹",
-  "settings_attachment_folder_desc": "导入的附件的存储位置。留空以使用 Obsidian 的默认值。",
+  "settings_attachment_folder_desc": "复制的图片的存储位置。留空以使用 Obsidian 的默认值。",
   "settings_attachment_approved_name": "已批准文件夹",
-  "settings_attachment_approved_desc": "ZotLit 只从 Zotero 自己的文件夹和在此添加的文件夹中复制附件。其他位置的附件只会被链接，不会被复制。",
+  "settings_attachment_approved_desc": "ZotLit 只从 Zotero 自己的文件夹和在此添加的文件夹中复制图片。如果笔记需要其他位置的图片，ZotLit 不会写入该笔记，并会告诉你要添加哪个文件夹。",
   "settings_attachment_approved_policy_name": "已有的笔记",
-  "settings_attachment_approved_policy_desc": "添加文件夹后，更新文献笔记或重新导入笔记，即可复制之前跳过的附件。",
+  "settings_attachment_approved_policy_desc": "有些笔记可能仍链接到 ZotLit 未复制的图片。添加文件夹后，重新导入笔记即可复制这些图片。",
   "settings_attachment_approved_empty": "尚无已批准文件夹。",
   "settings_attachment_approved_add": "添加文件夹",
   "settings_attachment_approved_dialog_title": "选择要批准的文件夹",
@@ -1780,7 +1759,6 @@
   "command_open_template_data_explorer_name": "打开模板数据浏览器",
   "template_data_explorer_choose_item": "选择条目",
   "template_data_explorer_pick_placeholder": "搜索 Zotero 条目…",
-  "template_data_explorer_not_imported": "未导入",
   "template_data_explorer_back_to_note_root": "返回笔记根节点",
   "template_data_explorer_note_root": "笔记根节点",
   "template_data_explorer_menu_explore": "探索模板数据",

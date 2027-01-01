@@ -345,7 +345,7 @@ An Attachment whose file is a PDF on this device, so the ZotLit PDF Reader can h
 _Avoid_: Openable Attachment (the Zotero-reader sense), Readable Attachment, reader target (see Reader Session)
 
 **Attachment File Link**:
-A Markdown link whose target is an Attachment's own file on this device, written as a `file://` URI. ZotLit writes one from the `fileLink` Template Helper on an Attachment and on an Annotation (which anchors it to `#page=N` and carries an Annotation Anchor), and from Attachment Import's fallback for a blocked source; a hand-written link of the same shape is one too. Names a device-local path, so it is valid only on the device that rendered it. The Reader Link opens a PDF on every device.
+A Markdown link whose target is an Attachment's own file on this device, written as a `file://` URI. ZotLit writes one from the `fileLink` Template Helper on an Attachment and on an Annotation (which anchors it to `#page=N` and carries an Annotation Anchor), and for each Zotero image when **Zotero images in notes** links them; a hand-written link of the same shape is one too. Names a device-local path, so it is valid only on the device that rendered it. The Reader Link opens a PDF on every device.
 _Avoid_: file link (ambiguous with a vault link), local link, attachment link (covers the Zotero deep link too)
 
 **Durable Annotation Link**:
@@ -591,12 +591,12 @@ A per-color choice of representation for highlights converted during Note Import
 Converting a Zotero Child Note's HTML to Obsidian Markdown and writing it as an Imported Note. Includes citation resolution, embedded-image resolution, and optional annotation-paragraph template mapping. Triggered only explicitly: by the import commands and batch import, or via protocol action (overwrite). Rendering a Literature Note never triggers it.
 
 **Attachment Import**:
-Copying an import-capable Zotero file, such as an annotation excerpt image or note-embedded image, into the vault's attachment folder. A file Zotero manages is cloned, and copied when the computer or the volume cannot clone it; a linked file elsewhere is read from the file that was checked, so a swap afterwards cannot substitute another one. A source is copied once approved: automatically for Zotero's storage directory, its annotation cache, and the configured base attachment directory, or otherwise only inside an Approved Attachment Root. A blocked source, and every source while Attachment Import is disabled, instead links with a `file://` URI to its own location. An ordinary Literature Note attachment `fileLink` always links directly to the source and does not start Attachment Import.
+Giving each Zotero image that a note prints (an Excerpt Image or an image embedded in a Zotero note) its file in the vault's attachment folder. A file Zotero manages is cloned, and copied when the computer or the volume cannot clone it; a linked file elsewhere is read from the file that was checked, so a swap afterwards cannot substitute another one. A source is copied when it lies in Zotero's storage directory, the configured base attachment directory, or an Approved Attachment Root. An image that cannot be copied is a Zotero File Refusal, unless the vault already has its file. When **Zotero images in notes** links images, a note links each one with a `file://` URI and nothing is copied. An Attachment File Link does not start Attachment Import.
 _Avoid_: image import (covers more than images)
 
-**Attachment Source Decision**:
-The approved-or-blocked verdict on one attachment location, which every copy consumer passes to link resolution in place of a raw path. An approved verdict names the kind of place the file came from — Zotero storage, the annotation cache, the base attachment directory, or an Approved Attachment Root — and is constructible only by the attachment import service. A blocked verdict carries its location so the `file://` fallback renders in one place. Skipped sources are reported once per operation as a count, never as a location.
-_Avoid_: approval check (names a step, not the verdict), source validation (validation is the lexical layer's job)
+**Zotero File Refusal**:
+Why this device cannot write one Annotation or file of a note as another device would write it: the file is absent, older than the one in Zotero, in a folder that is not approved, or the device has no Zotero data folder or cannot draw the image. One refusal stops the whole write, and the notice names each Annotation and file with what to do. Only what the text of the note prints is refused.
+_Avoid_: fallback, placeholder, skipped attachment (nothing of the note is written)
 
 **Citation**:
 An in-text reference to one or more Zotero Items, rendered through the `cite` template. Always a single inline line of text, wherever it renders. In editor text: an `@key` token; during Pandoc export, a wikilink to a Literature Note is a normal parenthetical Citation whose current citation key comes from the associated Zotero Item. In a Zotero note's HTML: a `span.citation[data-citation]` carrying one or more Citation Items. Each cited ref resolves item data live-DB-first (falling back to the Embedded Item Data snapshot, then a stub with null fields) and its citation key through the chain: item's own citation key → embedded snapshot key → sentinel (`KEY?`).
@@ -928,7 +928,7 @@ A device-scoped value for the Zotero profile directory or data directory — sto
 _Avoid_: local setting ("local" is overloaded: local library, local attachments), per-device setting (implies a category of ordinary settings rather than an override of auto-detection)
 
 **Approved Attachment Root**:
-A canonical directory the user permitted on this device as a source for Attachment Import — stored per vault × device, never synced. User-facing copy calls it an "approved folder." Zotero's own storage directory, annotation cache, and configured base attachment directory need no such grant; only an absolute linked file outside those places requires one.
+A canonical directory the user permitted on this device as a source for Attachment Import — stored per vault × device, never synced. User-facing copy calls it an "approved folder." Zotero's own storage directory and configured base attachment directory need no such grant; only an absolute linked file outside those places requires one.
 _Avoid_: allowed folder, trusted directory (implies a broader grant than one Attachment Import source), whitelisted path
 
 ### Database access

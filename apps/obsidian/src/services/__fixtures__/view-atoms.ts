@@ -16,6 +16,7 @@ import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cac
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { NoteReplacedKeys } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
@@ -59,6 +60,7 @@ export const layerUnreadViewServices = Layer.mergeAll(
     stubService<ExcerptDisplays["Service"]>("ExcerptDisplays", {}),
   ),
   Layer.mock(AnnotationNoteActions, { insert: Option.none() }),
+  Layer.mock(ExcerptPreparation, {}),
   Layer.mock(CapabilityNotices, {}),
   Layer.mock(AnnotationRepository, {}),
   Layer.mock(LocalServer, {}),

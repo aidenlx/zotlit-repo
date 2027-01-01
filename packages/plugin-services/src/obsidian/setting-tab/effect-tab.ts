@@ -5,6 +5,7 @@ import { Cause, Context, Effect, Fiber, Scope, Stream } from "effect";
 import type { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import type { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import type { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -28,6 +29,7 @@ export type SettingTabEnv =
   | Vault
   | Workspace
   | FileManager
+  | MetadataCache
   | FileSystem.FileSystem
   | HostFiles
   | SettingTabServiceRegistry[keyof SettingTabServiceRegistry];

@@ -1,5 +1,6 @@
 import type { ResolvedProfile } from "#obsidian/profile/bindings.ts";
 import type { ResolvedLiteratureNoteTemplate } from "#obsidian/template/service.ts";
+import type { PrintedZoteroFiles } from "#obsidian/template/zotero-files.ts";
 import {
   Cause,
   DateTime,
@@ -13,26 +14,20 @@ import {
 import type { TFile } from "obsidian";
 import { getFrontMatterInfo } from "obsidian";
 
-import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import { outcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import type { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
-import {
-  nonEmptySummary,
+import { renderUntilNoDrafts } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import type {
   ExcerptPreparation,
-  renderUntilNoDrafts,
+  PreparedExcerpts,
 } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
-import type { PreparedExcerpts } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
-import { buildNoteContextFromSource } from "@zotlit/db";
 import type { Item, NoteSource, NoteTemplateContext } from "@zotlit/db";
 import { processLiveText } from "@zotlit/obsidian-kit/effect-live-text.ts";
 import {
   parseFrontMatter,
   spliceFrontMatter,
 } from "@zotlit/obsidian-kit/live-text.ts";
-import {
-  FileManager,
-  markdownLinker,
-} from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -51,11 +46,8 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
+import { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { vaultPathLinker } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
-import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
-import type { AttachmentImportBatch } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
-import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import {
   itemKeyFromFrontmatter,
   noteKeyFromFrontmatter,
@@ -70,8 +62,7 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { ComposeFrontmatterInput, ComposeNoteDeps } from "./compose.ts";
 import { applyComposedFrontmatter, composeLiteratureNote } from "./compose.ts";
-import type { NoteResolverServices } from "./context.ts";
-import { buildNoteResolvers, itemFacets } from "./context.ts";
+import { itemFacets, noteContext } from "./context.ts";
 import {
   composeWarn,
   frontmatterRefusal,
@@ -119,7 +110,6 @@ import { syncTemplate } from "#obsidian/template/sync-template.ts";
 const logged = withLogCategory("note-feature");
 
 export type NoteWriteServices =
-  | AttachmentImport
   | ExcerptPreparation
   | FileManager
   | MetadataCache
@@ -164,24 +154,10 @@ const withReads = <A, E, R>(
         ),
       );
 
-const noteResolvers = Effect.fnUntraced(function* (
-  options: Omit<
-    Parameters<typeof buildNoteResolvers>[1],
-    "zoteroPref" | "link" | "linkToPath"
-  >,
-) {
-  const { dataDir, baseAttachmentPath } = yield* libraryFilePaths;
-  const context = yield* Effect.context<NoteResolverServices>();
-  return buildNoteResolvers(Effect.runSyncWith(context), {
-    ...options,
-    zoteroPref: { dataDir, baseAttachmentPath },
-    link: yield* markdownLinker,
-    linkToPath: yield* vaultPathLinker,
-  });
-});
+type PreparedNote = Effect.Success<ReturnType<typeof noteContext>>;
 
 const aborted = (path: string, cause: unknown) =>
-  Schema.is(InertTemplateError)(cause)
+  Schema.is(InertTemplateError)(cause) || Schema.is(ZoteroFilesRefused)(cause)
     ? cause
     : NoteWriteAborted.make({ path, cause });
 
@@ -262,7 +238,6 @@ export const createNote = Effect.fnUntraced(function* (
         profile,
         document,
         onFileCreated: options.onFileCreated,
-        reportExcerpts: options.reportExcerpts,
         outcomes: options.outcomes,
         createFile: (content) =>
           Effect.andThen(
@@ -286,7 +261,6 @@ const writeNewNote = Effect.fnUntraced(function* <E>(
     document: ResolvedLiteratureNoteTemplate | undefined;
     onFileCreated?: (file: TFile) => Effect.Effect<void>;
     createFile: (content: string) => Effect.Effect<TFile, E, Vault>;
-    reportExcerpts?: (summary: ExcerptSummary) => void;
     outcomes?: ExcerptOutcomeScope;
   },
 ) {
@@ -296,19 +270,13 @@ const writeNewNote = Effect.fnUntraced(function* <E>(
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const outcomes = yield* outcomeScope(options.outcomes);
-      const excerptImages = yield* (yield* ExcerptPreparation).forNote({
+      const { buildContext, images, files } = yield* noteContext({
+        source: options.source,
         reads: options.reads,
-        notePath: path,
+        path,
+        newNoteKey: item.indexedKey,
         settings,
         outcomes,
-      });
-      const attachmentImport = yield* (yield* AttachmentImport).prepare(path);
-      const resolvers = yield* noteResolvers({
-        attachmentImport,
-        settings,
-        sourcePath: path,
-        newNoteKey: item.indexedKey,
-        excerptImages,
       });
       const template = yield* syncTemplate;
       const warn = yield* composeWarn;
@@ -316,7 +284,7 @@ const writeNewNote = Effect.fnUntraced(function* <E>(
       const now = toInstant(nowResult);
       let failed: FrontmatterFailure | undefined;
       const composed = yield* renderUntilNoDrafts(
-        excerptImages,
+        images,
         Effect.try({
           try: () => {
             failed = undefined;
@@ -331,7 +299,7 @@ const writeNewNote = Effect.fnUntraced(function* <E>(
                 },
               },
               {
-                context: buildNoteContextFromSource(options.source, resolvers),
+                context: buildContext(),
                 itemKey: item.indexedKey,
                 profile: options.profile,
                 document: options.document,
@@ -353,16 +321,12 @@ const writeNewNote = Effect.fnUntraced(function* <E>(
         };
         return refused;
       }
+      yield* refuseMissingFiles(files);
 
       const file = yield* Effect.uninterruptible(
         Effect.gen(function* () {
           const file = yield* options.createFile(composed.content);
           if (options.onFileCreated) yield* options.onFileCreated(file);
-          yield* flushNoteAttachments(ctx, {
-            attachmentImport,
-            excerptImages,
-            reportExcerpts: options.reportExcerpts,
-          });
           return file;
         }),
       );
@@ -418,32 +382,23 @@ export const updateNote = Effect.fnUntraced(function* (
   if (document === null) {
     return refusedUpdateMissingDocument(profile.document!, file.path);
   }
-  const attachmentImport = yield* (yield* AttachmentImport).prepare(file.path);
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
       const outcomes = yield* outcomeScope(options.outcomes);
-      const { buildContext, excerptImages } = yield* contextForIndexedKey(
-        ctx,
+      const note = yield* contextForIndexedKey(file, {
         indexedKey,
-        {
-          reads,
-          attachmentImport,
-          sourcePath: file.path,
-          settings: profile.settings,
-          previousNote: scope === "full" ? file : undefined,
-          outcomes,
-        },
-      );
+        reads,
+        settings: profile.settings,
+        outcomes,
+      });
       return yield* applyManagedUpdate(ctx, file, {
-        buildContext,
-        attachmentImport,
+        note,
         itemKey: indexedKey,
         scope,
         profile,
         document,
         beforeWrite: options.beforeWrite,
-        excerptImages,
       });
     }),
   );
@@ -494,14 +449,12 @@ const readReplacedKeys = Effect.fnUntraced(function* (
   );
   const indexedKey = itemKeyFromFrontmatter(cache);
   if (spreads.length === 0 || !indexedKey) return keys;
-  const attachmentImport = yield* (yield* AttachmentImport).prepare(file.path);
   yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
-      const { buildContext } = yield* contextForIndexedKey(ctx, indexedKey, {
+      const { buildContext } = yield* contextForIndexedKey(file, {
+        indexedKey,
         reads,
-        attachmentImport,
-        sourcePath: file.path,
         settings: profile.settings,
       });
       const now = yield* DateTime.now;
@@ -512,7 +465,7 @@ const readReplacedKeys = Effect.fnUntraced(function* (
       );
       for (const { key } of evaluation.values) keys.add(key);
     }),
-  ).pipe(Effect.ensuring(attachmentImport.discard));
+  );
   return keys;
 });
 
@@ -689,7 +642,6 @@ export const writeNoteUpdate = Effect.fnUntraced(function* (
   if (document === null) {
     return refusedUpdateMissingDocument(profile.document!, file.path);
   }
-  const attachmentImport = yield* (yield* AttachmentImport).prepare(file.path);
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const outcomes = yield* outcomeScope(options.outcomes);
@@ -701,31 +653,20 @@ export const writeNoteUpdate = Effect.fnUntraced(function* (
           indexedKey: options.item.indexedKey,
           message: `Zotero item not found: ${options.item.indexedKey}`,
         });
-      const excerptImages =
-        options.scope !== "metadata"
-          ? yield* (yield* ExcerptPreparation).forNote({
-              reads: options.reads,
-              notePath: file.path,
-              settings: profile.settings,
-              previousNote: file,
-              outcomes,
-            })
-          : undefined;
-      const resolvers = yield* noteResolvers({
-        attachmentImport,
+      const note = yield* noteContext({
+        source,
+        reads: options.reads,
+        path: file.path,
         settings: profile.settings,
-        sourcePath: file.path,
-        excerptImages,
+        previousNote: file,
+        outcomes,
       });
       return yield* applyManagedUpdate(ctx, file, {
-        buildContext: () => buildNoteContextFromSource(source, resolvers),
-        attachmentImport,
+        note,
         itemKey: options.item.indexedKey,
-        reportExcerpts: options.reportExcerpts,
         scope: options.scope ?? "full",
         profile,
         document,
-        excerptImages,
       });
     }),
   );
@@ -735,19 +676,16 @@ const applyManagedUpdate = Effect.fnUntraced(function* (
   ctx: NoteWriteContext,
   file: TFile,
   input: {
-    buildContext: () => NoteTemplateContext;
-    attachmentImport: Pick<AttachmentImportBatch, "flush">;
+    note: PreparedNote;
     itemKey: string;
     scope: UpdateScope;
     profile: ResolvedProfile;
     document: ResolvedLiteratureNoteTemplate | undefined;
     beforeWrite?: () => void;
-    excerptImages?: PreparedExcerpts;
-    reportExcerpts?: (summary: ExcerptSummary) => void;
   },
 ) {
-  const { buildContext, itemKey, scope, profile, document } = input;
-  const { beforeWrite, excerptImages } = input;
+  const { note, itemKey, scope, profile, document, beforeWrite } = input;
+  const { buildContext, files, images } = note;
   const noManagedBlock =
     scope === "full" && document !== undefined && !document.hasManagedBlock;
   const template = yield* syncTemplate;
@@ -761,7 +699,7 @@ const applyManagedUpdate = Effect.fnUntraced(function* (
   let replaced = false;
   let duplicateCount = 0;
   const refused = yield* renderUntilNoDrafts(
-    excerptImages,
+    images,
     Effect.gen(function* () {
       const context = buildContext();
       const prepared = yield* prepareFrontmatter({
@@ -772,26 +710,23 @@ const applyManagedUpdate = Effect.fnUntraced(function* (
       });
       if ("diagnostic" in prepared) return prepared.diagnostic;
       return yield* Effect.uninterruptible(
-        Effect.gen(function* () {
-          const refused = yield* rewriteNote(ctx, file, {
-            context,
-            itemKey,
-            profile,
-            prepared,
-            beforeWrite,
-            excerptImages,
-            body: (body) => {
-              if (renderRegion === undefined) return body;
-              const result = replaceManagedRegion(body, () =>
-                renderRegion(context),
-              );
-              replaced = result.replaced;
-              duplicateCount = result.duplicateCount;
-              return result.content;
-            },
-          });
-          if (!refused) yield* flushNoteAttachments(ctx, input);
-          return refused;
+        rewriteNote(ctx, file, {
+          context,
+          itemKey,
+          profile,
+          prepared,
+          beforeWrite,
+          images,
+          files,
+          body: (body) => {
+            if (renderRegion === undefined) return body;
+            const result = replaceManagedRegion(body, () =>
+              renderRegion(context),
+            );
+            replaced = result.replaced;
+            duplicateCount = result.duplicateCount;
+            return result.content;
+          },
         }),
       );
     }),
@@ -849,25 +784,19 @@ export const overwriteNote = Effect.fnUntraced(function* (
   if (document === null) {
     return refusedUpdateMissingDocument(profile.document!, file.path);
   }
-  const attachmentImport = yield* (yield* AttachmentImport).prepare(file.path);
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
       const outcomes = yield* outcomeScope(options.outcomes);
-      const { buildContext, excerptImages } = yield* contextForIndexedKey(
-        ctx,
+      const note = yield* contextForIndexedKey(file, {
         indexedKey,
-        {
-          reads,
-          attachmentImport,
-          sourcePath: file.path,
-          settings: profile.settings,
-          previousNote: file,
-          outcomes,
-        },
-      );
+        reads,
+        settings: profile.settings,
+        outcomes,
+      });
+      const { buildContext, files, images } = note;
       const refused = yield* renderUntilNoDrafts(
-        excerptImages,
+        images,
         Effect.gen(function* () {
           const context = buildContext();
           const prepared = yield* prepareFrontmatter({
@@ -883,21 +812,14 @@ export const overwriteNote = Effect.fnUntraced(function* (
               )
             : yield* (yield* Template).render("note", context);
           return yield* Effect.uninterruptible(
-            Effect.gen(function* () {
-              const refused = yield* rewriteNote(ctx, file, {
-                context,
-                itemKey: indexedKey,
-                profile,
-                prepared,
-                excerptImages,
-                body: () => body,
-              });
-              if (!refused)
-                yield* flushNoteAttachments(ctx, {
-                  attachmentImport,
-                  excerptImages,
-                });
-              return refused;
+            rewriteNote(ctx, file, {
+              context,
+              itemKey: indexedKey,
+              profile,
+              prepared,
+              images,
+              files,
+              body: () => body,
             }),
           );
         }),
@@ -917,41 +839,22 @@ export const overwriteNote = Effect.fnUntraced(function* (
   );
 });
 
-const flushNoteAttachments = (
-  ctx: NoteWriteContext,
-  input: {
-    attachmentImport: Pick<AttachmentImportBatch, "flush">;
-    excerptImages?: PreparedExcerpts;
-    reportExcerpts?: (summary: ExcerptSummary) => void;
-  },
-) =>
+const refuseMissingFiles = (files: PrintedZoteroFiles) =>
   Effect.suspend(() => {
-    const summary = input.excerptImages?.summary();
-    const report = summary && nonEmptySummary(summary);
-    return input.attachmentImport.flush.pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          if (!report) return;
-          if (input.reportExcerpts) input.reportExcerpts(report);
-          else ctx.emit({ _tag: "excerpt-images-reported", payload: report });
-        }),
-      ),
-    );
+    const refused = files.refused();
+    return refused ? Effect.fail(refused) : Effect.void;
   });
 
 const contextForIndexedKey = Effect.fnUntraced(function* (
-  ctx: NoteWriteContext,
-  indexedKey: string,
+  file: TFile,
   options: {
+    indexedKey: string;
     reads: ZoteroReadsApi;
-    attachmentImport: Pick<AttachmentImportBatch, "decide" | "resolveLink">;
-    sourcePath: string;
     settings: Readonly<Settings>;
-    previousNote?: TFile;
     outcomes?: ExcerptOutcomeScope;
   },
 ) {
-  const { reads, sourcePath, settings } = options;
+  const { reads, indexedKey, settings, outcomes } = options;
   const item = yield* readItem(reads, indexedKey);
   const source = item && (yield* readNoteSource(reads, item.itemID));
   if (!source)
@@ -959,25 +862,14 @@ const contextForIndexedKey = Effect.fnUntraced(function* (
       indexedKey,
       message: `Zotero item not found: ${indexedKey}`,
     });
-  const excerptImages = options.previousNote
-    ? yield* (yield* ExcerptPreparation).forNote({
-        reads,
-        notePath: sourcePath,
-        settings,
-        previousNote: options.previousNote,
-        outcomes: options.outcomes,
-      })
-    : undefined;
-  const resolvers = yield* noteResolvers({
-    attachmentImport: options.attachmentImport,
+  return yield* noteContext({
+    source,
+    reads,
+    path: file.path,
     settings,
-    sourcePath,
-    excerptImages,
+    previousNote: file,
+    outcomes,
   });
-  return {
-    buildContext: () => buildNoteContextFromSource(source, resolvers),
-    excerptImages,
-  };
 });
 
 const readNoteSource = (
@@ -995,8 +887,9 @@ const rewriteNote = Effect.fnUntraced(function* (
   file: TFile,
   input: ComposeFrontmatterInput & {
     profile: Pick<ResolvedProfile, "selector">;
+    images: PreparedExcerpts;
+    files: PrintedZoteroFiles;
     beforeWrite?: () => void;
-    excerptImages?: PreparedExcerpts;
     body: (body: string) => string;
   },
 ) {
@@ -1027,12 +920,14 @@ const rewriteNote = Effect.fnUntraced(function* (
       input,
     );
     const { contentStart } = getFrontMatterInfo(content);
-    const next =
+    const updated =
       spliceFrontMatter(content.slice(0, contentStart), fm) +
       input.body(content.slice(contentStart));
-    if (input.excerptImages?.hasDraft())
+    if (input.images.hasDraft())
       throw new Error("The rendered note still has a draft image link");
-    return next;
+    const refusedFiles = input.files.refused();
+    if (refusedFiles) throw refusedFiles;
+    return updated;
   });
   if (failed) composeEvents(ctx).emit("frontmatter-eval-failed", failed);
   if (changed === "key") {
@@ -1053,6 +948,7 @@ const rewriteNote = Effect.fnUntraced(function* (
     };
     return diagnostic;
   }
+  yield* input.images.replaceOldImages;
   return undefined;
 });
 

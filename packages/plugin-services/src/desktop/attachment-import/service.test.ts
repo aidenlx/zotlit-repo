@@ -1,3 +1,8 @@
+import type {
+  AttachmentImport,
+  SourceOrigin,
+} from "#obsidian/attachment-import/tag.ts";
+import type { ZoteroFileRecord } from "#obsidian/zotero-files/file-record.ts";
 import { it } from "@effect/vitest";
 import { Effect, Fiber, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -20,12 +25,18 @@ import { afterEach, beforeEach, describe, expect } from "vitest";
 
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 
 import type { AttachmentImportFixtureOptions } from "./__fixtures__/attachment-import.ts";
-import { attachmentImportFixture } from "./__fixtures__/attachment-import.ts";
+import {
+  attachmentImportFixture,
+  noteImage,
+  refusedProblems,
+} from "./__fixtures__/attachment-import.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
+import { LibrarySource } from "#obsidian/library-source/tag.ts";
 
 const TEMP_FOLDS_CASE = (() => {
   const probe = mkdtempSync(join(tmpdir(), "zotlit-case-probe-"));
@@ -39,7 +50,6 @@ const TEMP_FOLDS_CASE = (() => {
 
 let dataDir: string;
 let storageDir: string;
-let cacheDir: string;
 let baseDir: string;
 let outsideDir: string;
 let vaultDir: string;
@@ -78,12 +88,19 @@ const imported = Effect.gen(function* () {
   return Object.fromEntries(entries);
 });
 
-const NOTHING = {
-  copied: 0,
-  skipped: 0,
-  missing: 0,
-  blocked: 0,
-  refused: 0,
+const refusedLinkedFile = Effect.fnUntraced(function* (
+  service: AttachmentImport["Service"],
+  path: string,
+  origin: SourceOrigin = "linked-absolute",
+) {
+  const batch = yield* service.prepare("Notes/A.md");
+  batch.link(noteImage(path, { origin }))();
+  return yield* refusedProblems(batch);
+});
+
+const NOT_DOWNLOADED: ZoteroFileRecord = {
+  whenAbsent: "not-downloaded",
+  downloadPending: false,
 };
 
 beforeEach(async () => {
@@ -91,13 +108,12 @@ beforeEach(async () => {
     await mkdtemp(join(tmpdir(), "zotlit-attachment-import-")),
   );
   storageDir = join(dataDir, "storage");
-  cacheDir = join(dataDir, "cache");
   baseDir = join(dataDir, "base");
   outsideDir = join(dataDir, "outside");
   vaultDir = join(dataDir, "vault");
   attachmentsDir = join(vaultDir, "Attachments");
   await Promise.all(
-    [storageDir, cacheDir, baseDir, outsideDir, attachmentsDir].map((dir) =>
+    [storageDir, baseDir, outsideDir, attachmentsDir].map((dir) =>
       mkdir(dir, { recursive: true }),
     ),
   );
@@ -141,7 +157,9 @@ describe("AttachmentImport", () => {
         const { service } = yield* makeService({ storage, graph: graph.layer });
         const batch = yield* service.prepare("Notes/A.md");
 
-        expect(batch.decide(linked, "linked-absolute").approved).toBe(true);
+        batch.link(noteImage(linked, { origin: "linked-absolute" }))();
+        const refused = yield* refusedProblems(batch);
+        expect(refused).toEqual([]);
       }),
   );
 
@@ -168,124 +186,86 @@ describe("AttachmentImport", () => {
       }),
   );
 
-  it.effect("returns a file URI link when import is disabled", () =>
-    Effect.gen(function* () {
-      const { service } = yield* makeService({ importEnabled: false });
-      const batch = yield* service.prepare("Notes/A.md");
-      const image = yield* makeFile(cacheDir, "library/ANNOT.png");
-
-      expect(
-        batch.resolveLink({
-          source: batch.decide(image, "annotation-cache"),
-          vaultName: "ANNOT.png",
-        })(),
-      ).toBe(`[ANNOT.png](${pathToFileURL(image).href})`);
-      const flushResult = yield* batch.flush;
-      expect(flushResult).toEqual(NOTHING);
-      const importedResult = yield* imported;
-      expect(importedResult).toEqual({});
-    }),
-  );
-
   it.effect(
-    "blocks an absolute linked file outside every root, links it, and counts it",
+    "refuses a file outside every approved folder, names the folder, and copies nothing of the note",
     () =>
       Effect.gen(function* () {
-        const { service } = yield* makeService();
+        const { service, vault } = yield* makeService();
+        vault.newLinkFormat = "shortest";
         const batch = yield* service.prepare("Notes/A.md");
+        const stored = yield* makeFile(storageDir, "IMG12345/image.png");
         const outside = yield* makeFile(outsideDir, "elsewhere.pdf");
 
-        expect(
-          batch.resolveLink({
-            source: batch.decide(outside, "linked-absolute"),
-            vaultName: "elsewhere.pdf",
-          })(),
-        ).toBe(`[elsewhere.pdf](${pathToFileURL(outside).href})`);
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toEqual({ ...NOTHING, blocked: 1 });
+        batch.link(noteImage(stored))();
+        const link = batch.link(
+          noteImage(outside, { origin: "linked-absolute" }),
+        );
+        expect(link()).toBe("[[elsewhere.pdf]]");
+
+        const refused = yield* refusedProblems(batch);
+        expect(refused).toEqual([
+          { reason: "folder-not-approved", folder: outsideDir },
+        ]);
         const importedResult = yield* imported;
         expect(importedResult).toEqual({});
       }),
   );
 
   it.effect(
-    "logs a rendered blocked source at the flush, with its origin and reason only",
+    "names each file that is absent, with what Zotero knows about it",
     () =>
       Effect.gen(function* () {
         const { service } = yield* makeService();
         const batch = yield* service.prepare("Notes/A.md");
-        const outside = yield* makeFile(outsideDir, "elsewhere.pdf");
-        batch.resolveLink({
-          source: batch.decide(outside, "linked-absolute"),
-          vaultName: "elsewhere.pdf",
-        })();
-        using logs = captureLogRecords();
 
-        yield* batch.flush;
+        batch.link(
+          noteImage(join(storageDir, "AAAA2222/a.png"), {
+            record: NOT_DOWNLOADED,
+          }),
+        )();
+        batch.link(noteImage(join(storageDir, "BBBB2222/b.png")))();
 
-        const blocked = logs.records.filter((record) =>
-          record.rawMessage.includes("Blocked attachment source"),
-        );
-        expect(blocked).toMatchObject([
-          {
-            properties: {
-              origin: "linked-absolute",
-              reason: "no-trusted-root",
-            },
-          },
+        const refused = yield* refusedProblems(batch);
+        expect(refused).toEqual([
+          { reason: "not-downloaded" },
+          { reason: "missing" },
         ]);
-        expect(JSON.stringify(blocked)).not.toContain(outside);
       }),
   );
 
+  it.effect("refuses a file that Zotero still has to update", () =>
+    Effect.gen(function* () {
+      const { service } = yield* makeService();
+      const batch = yield* service.prepare("Notes/A.md");
+      const stored = yield* makeFile(storageDir, "IMG12345/image.png");
+      batch.link(
+        noteImage(stored, {
+          record: { ...NOT_DOWNLOADED, downloadPending: true },
+        }),
+      )();
+
+      const refused = yield* refusedProblems(batch);
+      expect(refused).toEqual([{ reason: "outdated" }]);
+      const importedResult = yield* imported;
+      expect(importedResult).toEqual({});
+    }),
+  );
+
   it.effect(
-    "imports a storage file, an annotation cache image, and a base-directory linked file, and links by the name alone",
+    "keeps an image that the vault already has when the file is not here",
     () =>
       Effect.gen(function* () {
-        const { service, vault } = yield* makeService({
-          baseAttachmentPath: baseDir,
-        });
-        vault.newLinkFormat = "shortest";
+        const { service, vault } = yield* makeService();
+        vault.add("Attachments/IMG-image.png");
         const batch = yield* service.prepare("Notes/A.md");
-        const stored = yield* makeFile(storageDir, "IMG12345/image.png");
-        const cached = yield* makeFile(cacheDir, "library/ANNOT.png");
-        const linked = yield* makeFile(baseDir, "papers/paper.pdf");
-
-        expect(
-          batch.resolveLink({
-            source: batch.decide(stored, "storage"),
+        batch.link(
+          noteImage(join(storageDir, "IMG12345/image.png"), {
             vaultName: "IMG-image.png",
-          })(),
-        ).toBe("[[IMG-image.png]]");
-        batch.resolveLink({
-          source: batch.decide(cached, "annotation-cache"),
-          vaultName: "ANNOT.png",
-        })();
-        batch.resolveLink({
-          source: batch.decide(linked, "linked-base"),
-          vaultName: "paper.pdf",
-        })();
+          }),
+        )();
 
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toEqual({ ...NOTHING, copied: 3 });
-        const importedResult = yield* imported;
-        expect(importedResult).toEqual({
-          "IMG-image.png": "IMG12345/image.png",
-          "ANNOT.png": "library/ANNOT.png",
-          "paper.pdf": "papers/paper.pdf",
-        });
-      }),
-  );
-
-  it.effect(
-    "blocks a base-directory linked file when the base preference is unset",
-    () =>
-      Effect.gen(function* () {
-        const { service } = yield* makeService({ baseAttachmentPath: null });
-        const batch = yield* service.prepare("Notes/A.md");
-        const linked = yield* makeFile(baseDir, "paper.pdf");
-
-        expect(batch.decide(linked, "linked-base").approved).toBe(false);
+        const refused = yield* refusedProblems(batch);
+        expect(refused).toEqual([]);
       }),
   );
 
@@ -298,20 +278,16 @@ describe("AttachmentImport", () => {
       });
       const linked = yield* makeFile(movedBase, "paper.pdf");
 
-      expect(
-        (yield* service.prepare("Notes/A.md")).decide(linked, "linked-base")
-          .approved,
-      ).toBe(false);
+      const before = yield* refusedLinkedFile(service, linked, "linked-base");
+      expect(before).toEqual([{ reason: "missing" }]);
 
       yield* moveZotero(
         { dataDir, baseAttachmentPath: movedBase },
         { announce: false },
       );
 
-      expect(
-        (yield* service.prepare("Notes/A.md")).decide(linked, "linked-base")
-          .approved,
-      ).toBe(true);
+      const after = yield* refusedLinkedFile(service, linked, "linked-base");
+      expect(after).toEqual([]);
     }),
   );
 
@@ -329,117 +305,22 @@ describe("AttachmentImport", () => {
           "storage/IMG12345/image.png",
         );
         const batch = yield* service.prepare("Notes/A.md");
-
-        expect(batch.decide(stored, "storage").approved).toBe(false);
-        const rebuilt = yield* Stream.runCollect(
-          service.rootsChanges.pipe(
-            Stream.filter(() => batch.decide(stored, "storage").approved),
-            Stream.take(1),
+        batch.link(noteImage(stored))();
+        const before = yield* refusedProblems(batch);
+        expect(before).toEqual([{ reason: "missing" }]);
+        const rebuilt = yield* service.rootsChanges.pipe(
+          Stream.filter(
+            ({ storage }) =>
+              storage?.declared === join(movedDataDir, "storage"),
           ),
-        ).pipe(Effect.forkChild({ startImmediately: true }));
+          Stream.runHead,
+          Effect.forkChild({ startImmediately: true }),
+        );
 
         yield* moveZotero({ dataDir: movedDataDir, baseAttachmentPath: null });
         yield* Fiber.join(rebuilt);
-        expect(batch.decide(stored, "storage").approved).toBe(true);
-      }),
-  );
-
-  it.effect(
-    "produces one summary for a batch holding both approved and blocked sources",
-    () =>
-      Effect.gen(function* () {
-        const { service } = yield* makeService();
-        const skips = yield* Stream.runCollect(
-          service.skipped.pipe(Stream.take(1)),
-        ).pipe(Effect.forkChild({ startImmediately: true }));
-        const batch = yield* service.prepare("Notes/A.md");
-        const stored = yield* makeFile(storageDir, "IMG12345/image.png");
-        const outsideA = yield* makeFile(outsideDir, "a.pdf");
-        const outsideB = yield* makeFile(outsideDir, "b.pdf");
-
-        batch.resolveLink({
-          source: batch.decide(stored, "storage"),
-          vaultName: "IMG-image.png",
-        })();
-        for (const [index, path] of [outsideA, outsideB].entries()) {
-          batch.resolveLink({
-            source: batch.decide(path, "linked-absolute"),
-            vaultName: `outside-${index}.pdf`,
-          })();
-        }
-
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toEqual({
-          ...NOTHING,
-          copied: 1,
-          blocked: 2,
-        });
-        yield* TestClock.adjust("1500 millis");
-        const skipsResult = yield* Fiber.join(skips);
-        expect(skipsResult).toEqual([
-          { blocked: 2, refused: 0, blockedFolders: [outsideDir] },
-        ]);
-      }),
-  );
-
-  it.effect(
-    "pools the skips of operations that settle within the idle window into one summary",
-    () =>
-      Effect.gen(function* () {
-        const { service } = yield* makeService();
-        const summaries = yield* Stream.runCollect(
-          service.skipped.pipe(Stream.take(1)),
-        ).pipe(Effect.forkChild({ startImmediately: true }));
-        const blockOne = (name: string) =>
-          Effect.gen(function* () {
-            const batch = yield* service.prepare("Notes/A.md");
-            const outside = yield* makeFile(outsideDir, name);
-            batch.resolveLink({
-              source: batch.decide(outside, "linked-absolute"),
-              vaultName: name,
-            })();
-            yield* batch.flush;
-          });
-
-        yield* blockOne("a.pdf");
-        yield* TestClock.adjust("1000 millis");
-        yield* blockOne("b.pdf");
-        yield* TestClock.adjust("1000 millis");
-        expect(summaries.pollUnsafe()).toBeUndefined();
-
-        yield* TestClock.adjust("500 millis");
-        const summariesResult = yield* Fiber.join(summaries);
-        expect(summariesResult).toEqual([
-          { blocked: 2, refused: 0, blockedFolders: [outsideDir] },
-        ]);
-      }),
-  );
-
-  it.effect(
-    "counts and copies nothing a second time when the same batch is flushed again",
-    () =>
-      Effect.gen(function* () {
-        const { service } = yield* makeService();
-        const batch = yield* service.prepare("Notes/A.md");
-        const stored = yield* makeFile(storageDir, "IMG12345/image.png");
-        const outside = yield* makeFile(outsideDir, "elsewhere.pdf");
-
-        batch.resolveLink({
-          source: batch.decide(stored, "storage"),
-          vaultName: "IMG-image.png",
-        })();
-        batch.resolveLink({
-          source: batch.decide(outside, "linked-absolute"),
-          vaultName: "elsewhere.pdf",
-        })();
-
-        yield* batch.flush;
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toEqual(NOTHING);
-        const importedResult = yield* imported;
-        expect(importedResult).toEqual({
-          "IMG-image.png": "IMG12345/image.png",
-        });
+        const after = yield* refusedProblems(batch);
+        expect(after).toEqual([]);
       }),
   );
 
@@ -449,34 +330,19 @@ describe("AttachmentImport", () => {
       Effect.gen(function* () {
         const linkedDataDir = join(dataDir, "link-to-data");
         const realDataDir = join(dataDir, "real-data");
-        const stored = join(realDataDir, "storage", "IMG12345", "image.png");
-        yield* Effect.promise(async () => {
-          await mkdir(join(realDataDir, "storage", "IMG12345"), {
-            recursive: true,
-          });
-          await writeFile(stored, "through the link");
-          await symlink(realDataDir, linkedDataDir);
-        });
+        yield* makeFile(realDataDir, "storage/IMG12345/image.png");
+        yield* Effect.promise(() => symlink(realDataDir, linkedDataDir));
 
         const { service } = yield* makeService({ dataDir: linkedDataDir });
         const batch = yield* service.prepare("Notes/A.md");
-        const declared = join(
-          linkedDataDir,
-          "storage",
-          "IMG12345",
-          "image.png",
-        );
+        batch.link(
+          noteImage(join(linkedDataDir, "storage/IMG12345/image.png")),
+        )();
 
-        batch.resolveLink({
-          source: batch.decide(declared, "storage"),
-          vaultName: "IMG-image.png",
-        })();
-
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toMatchObject({ copied: 1 });
+        yield* batch.commit();
         const importedResult = yield* imported;
         expect(importedResult).toEqual({
-          "IMG-image.png": "through the link",
+          "image.png": "storage/IMG12345/image.png",
         });
       }),
   );
@@ -486,13 +352,11 @@ describe("AttachmentImport", () => {
       const { service } = yield* makeService();
       const batch = yield* service.prepare("Notes/A.md");
       const stored = yield* makeFile(storageDir, "IMG12345/image.png");
+      batch.link(noteImage(stored));
+      batch.link(noteImage(join(storageDir, "GONE2345/gone.png")));
 
-      batch.resolveLink({
-        source: batch.decide(stored, "storage"),
-        vaultName: "IMG-image.png",
-      });
-      const flushResult = yield* batch.flush;
-      expect(flushResult).toEqual(NOTHING);
+      const refused = yield* refusedProblems(batch);
+      expect(refused).toEqual([]);
       const importedResult = yield* imported;
       expect(importedResult).toEqual({});
     }),
@@ -508,17 +372,12 @@ describe("AttachmentImport", () => {
         yield* Effect.promise(() => mkdir(join(vaultDir, "NewFolder")));
         const batch = yield* service.prepare("Notes/A.md");
         const stored = yield* makeFile(storageDir, "IMG12345/image.png");
-
-        const link = batch.resolveLink({
-          source: batch.decide(stored, "storage"),
-          vaultName: "IMG-image.png",
-        });
-        yield* batch.flush;
+        const link = batch.link(noteImage(stored));
+        yield* batch.commit();
         expect(vault.folders.has("NewFolder")).toBe(false);
 
         link();
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toMatchObject({ copied: 1 });
+        yield* batch.commit();
         expect(vault.folders.has("NewFolder")).toBe(true);
       }),
   );
@@ -527,18 +386,13 @@ describe("AttachmentImport", () => {
     "fails the flush when a file holds the attachment folder's path",
     () =>
       Effect.gen(function* () {
-        const { service, vault } = yield* makeService({
-          folderPath: "Taken",
-        });
+        const { service, vault } = yield* makeService({ folderPath: "Taken" });
         vault.add("Taken");
         const batch = yield* service.prepare("Notes/A.md");
         const stored = yield* makeFile(storageDir, "IMG12345/image.png");
-        batch.resolveLink({
-          source: batch.decide(stored, "storage"),
-          vaultName: "IMG-image.png",
-        })();
+        batch.link(noteImage(stored))();
 
-        const error = yield* Effect.flip(batch.flush);
+        const error = yield* Effect.flip(batch.commit());
 
         expect(error).toMatchObject({
           _tag: "VaultFolderBlockedError",
@@ -546,8 +400,6 @@ describe("AttachmentImport", () => {
         });
         const readdirResult = yield* Effect.promise(() => readdir(vaultDir));
         expect(readdirResult).toEqual(["Attachments"]);
-        const importedResult = yield* imported;
-        expect(importedResult).toEqual({});
       }),
   );
 
@@ -558,59 +410,67 @@ describe("AttachmentImport", () => {
         const { service } = yield* makeService();
         const batch = yield* service.prepare("Notes/A.md");
         const stored = yield* makeFile(storageDir, "IMG12345/evil.png");
+        batch.link(
+          noteImage(stored, { vaultName: "../../../../etc/passwd" }),
+        )();
 
-        batch.resolveLink({
-          source: batch.decide(stored, "storage"),
-          vaultName: "../../../../etc/passwd",
-        })();
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toMatchObject({ copied: 1 });
-
+        yield* batch.commit();
         const importedResult = yield* imported;
         expect(Object.values(importedResult)).toEqual(["IMG12345/evil.png"]);
         const readdirResult = yield* Effect.promise(() => readdir(vaultDir));
         expect(readdirResult).toEqual(["Attachments"]);
       }),
   );
+});
 
-  it.effect("queues a copy once across repeated link renders", () =>
+describe("AttachmentImport link mode", () => {
+  it.effect("returns a file URI link when import is disabled", () =>
     Effect.gen(function* () {
-      const { service } = yield* makeService();
+      const { service } = yield* makeService({ images: "link" });
       const batch = yield* service.prepare("Notes/A.md");
-      const stored = yield* makeFile(storageDir, "IMG12345/image.png");
+      const image = yield* makeFile(outsideDir, "image.png");
 
-      const link = batch.resolveLink({
-        source: batch.decide(stored, "storage"),
-        vaultName: "IMG-image.png",
-      });
-      link();
-      link();
-      const flushResult = yield* batch.flush;
-      expect(flushResult).toEqual({ ...NOTHING, copied: 1 });
-      const importedResult = yield* imported;
-      expect(importedResult).toEqual({
-        "IMG-image.png": "IMG12345/image.png",
-      });
-    }),
-  );
+      const link = batch.link(noteImage(image, { origin: "linked-absolute" }));
+      expect(link()).toBe(`[image.png](${pathToFileURL(image).href})`);
 
-  it.effect("drops what was queued when the batch is discarded", () =>
-    Effect.gen(function* () {
-      const { service } = yield* makeService();
-      const batch = yield* service.prepare("Notes/A.md");
-      const stored = yield* makeFile(storageDir, "IMG12345/image.png");
-      batch.resolveLink({
-        source: batch.decide(stored, "storage"),
-        vaultName: "IMG-image.png",
-      })();
-
-      yield* batch.discard;
-
-      const flushResult = yield* batch.flush;
-      expect(flushResult).toEqual(NOTHING);
+      const refused = yield* refusedProblems(batch);
+      expect(refused).toEqual([]);
       const importedResult = yield* imported;
       expect(importedResult).toEqual({});
     }),
+  );
+
+  it.effect("refuses a file that is not on this computer", () =>
+    Effect.gen(function* () {
+      const { service } = yield* makeService({ images: "link" });
+      const batch = yield* service.prepare("Notes/A.md");
+      batch.link(noteImage(join(storageDir, "IMG12345/image.png")))();
+
+      const refused = yield* refusedProblems(batch);
+      expect(refused).toEqual([{ reason: "missing" }]);
+    }),
+  );
+});
+
+describe("AttachmentImport with no local Zotero folder", () => {
+  it.effect.each(["copy", "link"] as const)(
+    "refuses an image when images are set to %s",
+    (images) =>
+      Effect.gen(function* () {
+        const { service } = yield* makeService({ images });
+        const batch = yield* service.prepare("Notes/A.md");
+        batch.link(noteImage(null))();
+
+        const refused = yield* refusedProblems(batch);
+        expect(refused).toEqual([{ reason: "no-local-files" }]);
+      }).pipe(
+        Effect.provideService(
+          LibrarySource,
+          stubService<LibrarySource["Service"]>("LibrarySource", {
+            active: "web-api",
+          }),
+        ),
+      ),
   );
 });
 
@@ -619,25 +479,83 @@ describe("AttachmentImport approved folders", () => {
     Effect.gen(function* () {
       const { service } = yield* makeService();
       const linked = yield* makeFile(outsideDir, "scan.pdf");
-      expect(
-        (yield* service.prepare("Notes/A.md")).decide(linked, "linked-absolute")
-          .approved,
-      ).toBe(false);
+      const refused = yield* refusedLinkedFile(service, linked);
+      expect(refused).toEqual([
+        { reason: "folder-not-approved", folder: outsideDir },
+      ]);
 
       yield* service.approveFolder(outsideDir);
 
-      const batch = yield* service.prepare("Notes/A.md");
-      batch.resolveLink({
-        source: batch.decide(linked, "linked-absolute"),
-        vaultName: "scan.pdf",
-      })();
-      const flushResult = yield* batch.flush;
-      expect(flushResult).toMatchObject({
-        copied: 1,
-        blocked: 0,
-        refused: 0,
-      });
+      const approved = yield* refusedLinkedFile(service, linked);
+      expect(approved).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "imports a file that Zotero names by a link to an approved folder",
+    () =>
+      Effect.gen(function* () {
+        const { service } = yield* makeService();
+        const linkedDir = join(dataDir, "link-to-outside");
+        yield* makeFile(outsideDir, "scan.png");
+        yield* Effect.promise(() => symlink(outsideDir, linkedDir));
+        yield* service.approveFolder(linkedDir);
+
+        const batch = yield* service.prepare("Notes/A.md");
+        batch.link(
+          noteImage(join(linkedDir, "scan.png"), { origin: "linked-absolute" }),
+        )();
+        yield* batch.commit();
+
+        const importedResult = yield* imported;
+        expect(importedResult).toEqual({ "scan.png": "scan.png" });
+      }),
+  );
+
+  it.effect(
+    "imports a file of a linked folder inside an approved folder once the linked folder is approved",
+    () =>
+      Effect.gen(function* () {
+        const { service } = yield* makeService();
+        const approvedDir = join(dataDir, "papers");
+        const linkedDir = join(approvedDir, "scans");
+        yield* makeFile(outsideDir, "scan.png");
+        yield* Effect.promise(async () => {
+          await mkdir(approvedDir);
+          await symlink(outsideDir, linkedDir);
+        });
+        const linked = join(linkedDir, "scan.png");
+
+        yield* service.approveFolder(approvedDir);
+        const before = yield* refusedLinkedFile(service, linked);
+        expect(before).toEqual([
+          { reason: "folder-not-approved", folder: linkedDir },
+        ]);
+
+        yield* service.approveFolder(linkedDir);
+        const after = yield* refusedLinkedFile(service, linked);
+        expect(after).toEqual([]);
+        const importedResult = yield* imported;
+        expect(importedResult).toEqual({ "scan.png": "scan.png" });
+      }),
+  );
+
+  it.effect(
+    "tells that a file is gone when Zotero names it by a link to an approved folder",
+    () =>
+      Effect.gen(function* () {
+        const { service } = yield* makeService();
+        const linkedDir = join(dataDir, "link-to-outside");
+        yield* Effect.promise(() => symlink(outsideDir, linkedDir));
+        yield* service.approveFolder(linkedDir);
+
+        const refused = yield* refusedLinkedFile(
+          service,
+          join(linkedDir, "gone.png"),
+        );
+
+        expect(refused).toEqual([{ reason: "missing" }]);
+      }),
   );
 
   it.effect("stops importing from a folder whose approval is taken back", () =>
@@ -650,10 +568,10 @@ describe("AttachmentImport approved folders", () => {
 
       const approvedFolders = yield* service.wait;
       expect(approvedFolders).toEqual([]);
-      expect(
-        (yield* service.prepare("Notes/A.md")).decide(linked, "linked-absolute")
-          .approved,
-      ).toBe(false);
+      const refused = yield* refusedLinkedFile(service, linked);
+      expect(refused).toEqual([
+        { reason: "folder-not-approved", folder: outsideDir },
+      ]);
     }),
   );
 
@@ -669,12 +587,8 @@ describe("AttachmentImport approved folders", () => {
         const restarted = yield* makeService({ storage });
         const approvedFolders = yield* restarted.service.wait;
         expect(approvedFolders).toEqual([outsideDir]);
-        expect(
-          (yield* restarted.service.prepare("Notes/A.md")).decide(
-            linked,
-            "linked-absolute",
-          ).approved,
-        ).toBe(true);
+        const refused = yield* refusedLinkedFile(restarted.service, linked);
+        expect(refused).toEqual([]);
 
         const otherVault = yield* makeService({
           storage: new MemoryDeviceStorage(),
@@ -697,8 +611,8 @@ describe("AttachmentImport approved folders", () => {
         const error = yield* Effect.flip(service.wait);
         expect(error.message).toContain("The storage is locked");
         const stored = yield* makeFile(storageDir, "IMG12345/image.png");
-        const batch = yield* service.prepare("Notes/A.md");
-        expect(batch.decide(stored, "storage").approved).toBe(true);
+        const refused = yield* refusedLinkedFile(service, stored, "storage");
+        expect(refused).toEqual([]);
 
         yield* service.approveFolder(outsideDir);
         const approvedFolders = yield* service.wait;
@@ -713,12 +627,8 @@ describe("AttachmentImport approved folders", () => {
         const { service } = yield* makeService();
         const linked = yield* makeFile(outsideDir, "scan.pdf");
         yield* service.approveFolder(outsideDir);
-        expect(
-          (yield* service.prepare("Notes/A.md")).decide(
-            linked,
-            "linked-absolute",
-          ).approved,
-        ).toBe(true);
+        const approved = yield* refusedLinkedFile(service, linked);
+        expect(approved).toEqual([]);
 
         const elsewhere = join(dataDir, "elsewhere");
         const inElsewhere = yield* makeFile(elsewhere, "scan.pdf");
@@ -727,11 +637,14 @@ describe("AttachmentImport approved folders", () => {
           await symlink(elsewhere, outsideDir);
         });
 
-        const batch = yield* service.prepare("Notes/A.md");
-        expect(batch.decide(linked, "linked-absolute").approved).toBe(false);
-        expect(batch.decide(inElsewhere, "linked-absolute").approved).toBe(
-          false,
-        );
+        const refused = yield* refusedLinkedFile(service, linked);
+        expect(refused).toEqual([
+          { reason: "folder-not-approved", folder: outsideDir },
+        ]);
+        const refusedElsewhere = yield* refusedLinkedFile(service, inElsewhere);
+        expect(refusedElsewhere).toEqual([
+          { reason: "folder-not-approved", folder: elsewhere },
+        ]);
       }),
   );
 
@@ -773,10 +686,12 @@ describe("AttachmentImport approved folders", () => {
         });
         const linked = join(locked, "base", "paper.pdf");
 
-        expect(
-          (yield* service.prepare("Notes/A.md")).decide(linked, "linked-base")
-            .approved,
-        ).toBe(false);
+        const refused = yield* refusedLinkedFile(
+          service,
+          linked,
+          "linked-base",
+        );
+        expect(refused).toEqual([{ reason: "missing" }]);
         expect(logs.records.map(({ properties }) => properties)).toContainEqual(
           expect.objectContaining({ reason: "PermissionDenied" }),
         );

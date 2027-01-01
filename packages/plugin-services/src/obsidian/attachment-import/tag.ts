@@ -1,3 +1,9 @@
+import type {
+  ZoteroFileRefusal,
+  ZoteroFilesRefused,
+  ZoteroFileSubject,
+} from "#core/zotero-files/refusal.ts";
+import type { ZoteroFileRecord } from "#obsidian/zotero-files/file-record.ts";
 import type { Effect, PlatformError, Stream } from "effect";
 import { Context, Schema } from "effect";
 
@@ -9,32 +15,7 @@ import type {
   VaultFolderBlockedError,
 } from "@zotlit/plugin-kernel/vault-errors.ts";
 
-export type SourceOrigin =
-  | "storage"
-  | "linked-base"
-  | "linked-absolute"
-  | "annotation-cache";
-
-declare const APPROVED_SOURCE_BRAND: unique symbol;
-
-export type AttachmentSource =
-  | {
-      readonly [APPROVED_SOURCE_BRAND]: true;
-      approved: true;
-      path: string;
-      origin: SourceOrigin;
-      root: string;
-    }
-  | BlockedSource;
-
-type SourceBlock = "no-trusted-root" | "outside-trusted-root";
-
-export interface BlockedSource {
-  approved: false;
-  path: string;
-  origin: SourceOrigin;
-  reason: SourceBlock;
-}
+export type SourceOrigin = "storage" | "linked-base" | "linked-absolute";
 
 export interface CanonicalRoot {
   declared: string;
@@ -43,34 +24,18 @@ export interface CanonicalRoot {
 
 export interface CanonicalRoots {
   storage: CanonicalRoot | null;
-  annotationCache: CanonicalRoot | null;
   base: CanonicalRoot | null;
   approved: readonly CanonicalRoot[];
   caseInsensitive: boolean;
 }
 
-export interface AttachmentCopyResult {
-  copied: number;
-  skipped: number;
-  missing: number;
+export interface NoteImageSource {
+  readonly subject: ZoteroFileSubject;
+  readonly path: string | null;
+  readonly origin: SourceOrigin;
+  readonly vaultName: string;
+  readonly record: ZoteroFileRecord;
 }
-
-export interface AttachmentSkipCounts {
-  blocked: number;
-  refused: number;
-}
-
-export interface AttachmentSkipSummary extends AttachmentSkipCounts {
-  blockedFolders: readonly string[];
-}
-
-export interface ResolveLinkOptions {
-  source: AttachmentSource;
-  vaultName: string;
-}
-
-export interface AttachmentImportResult
-  extends AttachmentCopyResult, AttachmentSkipCounts {}
 
 export class AttachmentCopyError extends Schema.TaggedError<
   AttachmentCopyError,
@@ -87,10 +52,10 @@ export type AttachmentFlushError =
   | VaultError;
 
 export interface AttachmentImportBatch {
-  decide(path: string, origin: SourceOrigin): AttachmentSource;
-  resolveLink(opts: ResolveLinkOptions): TemplateLink;
-  readonly flush: Effect.Effect<AttachmentImportResult, AttachmentFlushError>;
-  readonly discard: Effect.Effect<void>;
+  link(source: NoteImageSource): TemplateLink;
+  commit(
+    others?: readonly ZoteroFileRefusal[],
+  ): Effect.Effect<void, ZoteroFilesRefused | AttachmentFlushError>;
 }
 
 export interface PrepareOptions {
@@ -105,7 +70,6 @@ export class AttachmentImport extends Context.Service<
       folder: string,
     ): Effect.Effect<string | null, DeviceStorageError>;
     revokeFolder(folder: string): Effect.Effect<void, DeviceStorageError>;
-    readonly skipped: Stream.Stream<AttachmentSkipSummary>;
     prepare(
       notePath: string,
       options?: PrepareOptions,

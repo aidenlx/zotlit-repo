@@ -12,7 +12,6 @@ import type {
   PlannedCreationProfile,
 } from "#obsidian/note-feature/creation-planning.ts";
 import type {
-  CreateNoteOptions,
   CreateNoteResult,
   CreationProfileSelection,
   UpdateResult,
@@ -59,7 +58,6 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import type { AttachmentImportBatch } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import {
   cache,
@@ -252,11 +250,7 @@ interface UpdateDeps {
   settings: Pick<PluginSettings["Service"], "current" | "update">;
   noteFeature: Pick<
     NoteFeature["Service"],
-    | "reportExcerptImages"
-    | "createNote"
-    | "updateNote"
-    | "writeNoteUpdate"
-    | "planCreations"
+    "createNote" | "updateNote" | "writeNoteUpdate" | "planCreations"
   >;
   noteIndex: {
     whenIndexed(): Promise<void>;
@@ -285,7 +279,6 @@ function makeDeps(
       update: () => Effect.succeed(defaults),
     },
     noteFeature: stubService<UpdateDeps["noteFeature"]>("NoteFeature", {
-      reportExcerptImages: vi.fn(() => Effect.void),
       planCreations: (keys) =>
         Effect.succeed(
           creationPlans(keys, () => ({
@@ -310,8 +303,6 @@ function makeDeps(
       noteFeature
         ? Layer.suspend(() => noteFeature(deps))
         : Layer.mock(NoteFeature, {
-            reportExcerptImages: (summary) =>
-              deps.noteFeature.reportExcerptImages(summary),
             createNote: (item, options) =>
               deps.noteFeature.createNote(item, options),
             updateNote: (file, options) =>
@@ -794,18 +785,7 @@ describe("a write that rejects", () => {
                 return deps.settings;
               },
               zoteroPref: { dataDir: "", baseAttachmentPath: null },
-              attachmentImport: {
-                prepare: () =>
-                  Effect.succeed(
-                    stubService<AttachmentImportBatch>("AttachmentBatch", {
-                      decide: () => {
-                        throw new Error("This case copies no attachment.");
-                      },
-                      resolveLink: () => () => "",
-                      discard: Effect.void,
-                    }),
-                  ),
-              },
+              zoteroFiles: [],
             },
           );
           return layerNoteFeature.pipe(
@@ -1255,86 +1235,6 @@ describe("one item without additional Profiles", () => {
     }),
   );
 });
-
-it.effect.each([true])(
-  "reports affected creations once per batch (prepared Profiles: %s)",
-  (prepared) =>
-    Effect.gen(function* () {
-      const deps = makeDeps();
-      const report = vi.fn<NoteFeature["Service"]["reportExcerptImages"]>(
-        () => Effect.void,
-      );
-      deps.noteFeature.reportExcerptImages = report;
-      const summaries = [
-        { zotero: 1, unchecked: 0, unavailable: 1 },
-        { zotero: 0, unchecked: 1, unavailable: 2 },
-      ];
-      const create = (
-        id: number,
-        options?: Pick<CreateNoteOptions, "reportExcerpts">,
-      ): Effect.Effect<CreateNoteResult> =>
-        Effect.sync(() => {
-          expect(options?.reportExcerpts).toBeTypeOf("function");
-          options!.reportExcerpts!(summaries[id - 1]!);
-          expect(report).not.toHaveBeenCalled();
-          return {
-            outcome: "created",
-            file: noteAt(`Literature/Item ${id}.md`),
-          };
-        });
-      deps.noteFeature.createNote = (item, options) =>
-        create(item.itemID, options);
-      if (prepared) {
-        deps.profile = profileReader({
-          ...defaults,
-          profiles: [{ id: "Bk3Qn7XvT2Lp" as ProfileId, label: "Books" }],
-        });
-        deps.noteFeature.planCreations = (keys) =>
-          Effect.succeed(
-            creationPlans(keys, (item) => ({
-              selection: {
-                selector: "default",
-                source: "bound",
-                shouldAsk: false,
-              },
-              previews: [
-                {
-                  selector: "default",
-                  label: undefined,
-                  folder: "Literature",
-                  citationStyle: null,
-                  document: undefined,
-                  path: `Literature/Item ${item.itemID}.md`,
-                  create: (options) => create(item.itemID, options),
-                },
-              ],
-            })),
-          );
-      }
-      itemsIn(
-        new Map([
-          [1, USER_LIBRARY_ID],
-          [2, USER_LIBRARY_ID],
-        ]),
-      );
-      yield* runBatchUpdate(deps, [1, 2]);
-      yield* Effect.promise(() => classifyLastModal());
-      const result = yield* Effect.promise(() =>
-        openedModals.at(-1)!.onRun({
-          onItemSettled: () => {
-            expect(report).not.toHaveBeenCalled();
-          },
-          stop: Deferred.makeUnsafe<void>(),
-        }),
-      );
-      expect(result).toMatchObject({ created: 2, failed: 0 });
-      expect(report).toHaveBeenCalledExactlyOnceWith({
-        zotero: 1,
-        unchecked: 1,
-        unavailable: 3,
-      });
-    }),
-);
 
 it.effect(
   "runs every row of one update batch under one outcome scope, released after the run",

@@ -72,7 +72,7 @@ const logging = Effect.fnUntraced(function* (
   });
   const plugin = stubService<Plugin>("Plugin", {
     app: stubService<App>("App", {}),
-    loadData: async () => ({ __VERSION__: 11, ...saved }),
+    loadData: async () => ({ __VERSION__: 12, ...saved }),
     saveData: async () => {},
   });
   const settings = yield* settingsOf({ plugin, definition: platformSettings });

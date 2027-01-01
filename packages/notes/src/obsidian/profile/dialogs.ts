@@ -53,10 +53,7 @@ import { ShareProfileModal } from "./share-profile-modal.ts";
 import { ShareProfileSuggest } from "./share-profile-suggest.ts";
 
 import { NoteFeature } from "#obsidian/note-feature/service.ts";
-import {
-  readFilenameContext,
-  readNoteContext,
-} from "#obsidian/template/data.ts";
+import { readFilenameContext } from "#obsidian/template/data.ts";
 import { readMigrationVerificationData } from "#obsidian/template/migration-data.ts";
 import { Template } from "#obsidian/template/service.ts";
 import { TemplateWorkbenchLauncher } from "#obsidian/template/workbench-launcher.ts";
@@ -161,12 +158,9 @@ export const previewData = (selectedKey: string | undefined) =>
       if (!data) return null;
       ({ indexedKey } = data.note as NoteTemplateContext);
     }
-    const [note, filename] = yield* Effect.all(
-      [readNoteContext(indexedKey), readFilenameContext(indexedKey)],
-      { concurrency: "unbounded" },
-    );
-    return note.kind === "data" && filename.kind === "data"
-      ? { buildNote: note.buildContext, buildFilename: filename.buildContext }
+    const filename = yield* readFilenameContext(indexedKey);
+    return filename.kind === "data"
+      ? { indexedKey, buildFilename: filename.buildContext }
       : null;
   }).pipe(
     recover(
@@ -189,7 +183,7 @@ export const previewNote = Effect.fn("previewNote")(function* (
   return yield* (yield* NoteFeature).prepareProfileNote({
     profile,
     document,
-    note: data.buildNote(),
+    indexedKey: data.indexedKey,
     filename: data.buildFilename(),
   });
 });

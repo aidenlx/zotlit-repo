@@ -21,6 +21,11 @@ export interface ExcerptRequest {
   zoteroPngPath: string | null;
 }
 
+export type ExcerptInputs = Pick<
+  ExcerptRequest,
+  "annotation" | "attachmentKey" | "syncedPdfMd5"
+>;
+
 export const EXCERPT_RENDERER_VERSION = 3;
 
 const EXCERPT_ASSET_NAME = regex(
@@ -54,13 +59,6 @@ export function isOwnedExcerptAssetPath(
 ): boolean {
   const identity = excerptAssetIdentityOf(path);
   return identity !== null && identities.includes(identity);
-}
-
-export function isLegacyExcerptAssetPath(
-  path: string,
-  annotationIndexedKey: string,
-): boolean {
-  return basename(path) === `${parseIndexedKey(annotationIndexedKey)?.key}.png`;
 }
 
 export function excerptFingerprint(annotation: AnnotationRecord): string {
@@ -112,11 +110,4 @@ export function excerptAnnotationIdentity(request: ExcerptRequest): unknown[] {
 
 export function excerptAnnotationRecord(request: ExcerptRequest): string {
   return JSON.stringify(excerptAnnotationIdentity(request));
-}
-
-export interface ExcerptSummary {
-  zotero: number;
-  unchecked: number;
-  unavailable: number;
-  notRefreshed?: number;
 }

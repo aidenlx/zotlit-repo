@@ -3,16 +3,11 @@ import { join } from "node:path";
 import TurndownService from "turndown";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { noExcerpts } from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
 import { citekeysToCiteTemplateData } from "@zotlit/db";
 import type { Attachment, CiteRef, CitationVariant, Item } from "@zotlit/db";
 import { makeItem } from "@zotlit/db/item-fixture";
-import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import type {
-  AttachmentSource,
-  ResolveLinkOptions,
-  SourceOrigin,
-} from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { getPackageRoot } from "@zotlit/scripts/package-roots";
 import { inlineCitation, TemplateEngine } from "@zotlit/templates";
 import defaultCitation from "@zotlit/templates/defaults/citation.liquid?raw";
@@ -26,6 +21,7 @@ import { noteReferences, parseNote } from "./note-parser.ts";
 
 import { annotationSources } from "#__fixtures__/note-import/annotation-sources.ts";
 import { renderAnnotationSources } from "#obsidian/template/annotation-render.ts";
+import { printedZoteroFiles } from "#obsidian/template/zotero-files.ts";
 
 const packageRoot = getPackageRoot(import.meta.filename);
 
@@ -68,18 +64,10 @@ const renderCite = (
     })
     .join("; ")}]`;
 
-const blockedDecide = vi.fn(
-  (path: string, origin: SourceOrigin): AttachmentSource => ({
-    approved: false,
-    path,
-    origin,
-    reason: "no-trusted-root",
-  }),
+const embeddedImage = vi.fn(
+  (attachment: Attachment) => `[[${attachment.key}]]`,
 );
-
-const echoResolveLink = vi.fn(
-  (opts: ResolveLinkOptions) => () => `[[${opts.vaultName}]]`,
-);
+const unknownImage = vi.fn<ParseNoteDeps["unknownImage"]>();
 
 const deps: ParseNoteDeps = {
   citedItems: {
@@ -94,8 +82,8 @@ const deps: ParseNoteDeps = {
   >,
   useColoredHighlightSyntax: false,
   renderCite,
-  pathContext: { dataDir: "/data", baseAttachmentPath: null },
-  attachmentImport: { decide: blockedDecide, resolveLink: echoResolveLink },
+  embeddedImage,
+  unknownImage,
 };
 
 function storageAttachment(key: string, filename = "img.png") {
@@ -469,73 +457,12 @@ describe("embedded image resolution", () => {
   const img = (key: string) =>
     `<p><img data-attachment-key="${key}" alt=""></p>`;
 
-  it("omits embedded images whose files the online library does not hold, keeps their alt text, and logs once for the note", () => {
-    embeddedAttachment.mockReturnValue(
-      storageAttachment("XMPLATC5", "diagram.png") as never,
-    );
-    using logs = captureLogRecords();
-    const md = parseNote(
-      TurndownService,
-      note(
-        `<p>Before</p><img data-attachment-key="XMPLATC5" alt="Figure 1"><img data-attachment-key="XMPLATC5"><p>After</p>`,
-      ),
-      {
-        ...deps,
-        pathContext: { dataDir: null, baseAttachmentPath: null },
-      },
-    );
-    expect(md).not.toContain("<img");
-    expect(md).not.toContain("![[");
-    expect(md).toContain("Figure 1");
-    expect(md).toContain("Before");
-    expect(md).toContain("After");
-    expect(
-      logs.records.filter((record) => /image/iu.test(record.rawMessage)),
-    ).toHaveLength(1);
-    expect(blockedDecide).not.toHaveBeenCalled();
-    expect(echoResolveLink).not.toHaveBeenCalled();
-  });
-
-  it("resolves a storage image to a vault embed via resolveLink", () => {
-    embeddedAttachment.mockReturnValue(
-      storageAttachment("XMPLATC5", "diagram.png") as never,
-    );
-    const md = parseNote(TurndownService, note(img("XMPLATC5")), deps);
-    expect(md).toBe("![[XMPLATC5-diagram.png]]");
-    expect(blockedDecide).toHaveBeenCalledWith(
-      "/data/storage/XMPLATC5/diagram.png",
-      "storage",
-    );
-    expect(echoResolveLink).toHaveBeenCalledWith({
-      source: {
-        approved: false,
-        path: "/data/storage/XMPLATC5/diagram.png",
-        origin: "storage",
-        reason: "no-trusted-root",
-      },
-      vaultName: "XMPLATC5-diagram.png",
-    });
-  });
-
-  it("passes a missing attachment through as raw HTML", () => {
+  it("tells about an image that the library does not know, and keeps none of its HTML", () => {
     embeddedAttachment.mockReturnValue(undefined);
     const md = parseNote(TurndownService, note(img("GONE1234")), deps);
-    expect(md).toContain('data-attachment-key="GONE1234"');
-    expect(md.startsWith("<img")).toBe(true);
-    expect(echoResolveLink).not.toHaveBeenCalled();
-  });
-
-  it("passes a path-unresolved attachment through as raw HTML", () => {
-    embeddedAttachment.mockReturnValue(
-      stubService<Attachment>("Attachment", {
-        key: "URL12345",
-        path: "http://example.com/a.png",
-        linkMode: 3,
-      }),
-    );
-    const md = parseNote(TurndownService, note(img("URL12345")), deps);
-    expect(md).toContain('data-attachment-key="URL12345"');
-    expect(echoResolveLink).not.toHaveBeenCalled();
+    expect(md).toBe("");
+    expect(unknownImage).toHaveBeenCalledExactlyOnceWith("GONE1234");
+    expect(embeddedImage).not.toHaveBeenCalled();
   });
 });
 
@@ -669,11 +596,10 @@ describe("annotation template mode", () => {
                 ),
               ),
           }),
-          zoteroPref: { dataDir: "/data", baseAttachmentPath: null },
-          attachmentImport: {
-            decide: blockedDecide,
-            resolveLink: echoResolveLink,
-          },
+          files: printedZoteroFiles(
+            { dataDir: "/data", baseAttachmentPath: null },
+            noExcerpts(),
+          ),
         },
       );
     const md = parseNote(TurndownService, note(spanPara("highlight", "K1")), {
@@ -1147,7 +1073,7 @@ describe("fixtures (resolving)", () => {
       deps,
     );
 
-    expect(md).toContain("![[XMPLATC5-img.png]]");
+    expect(md).toContain("![[XMPLATC5]]");
     expect(md).not.toContain("<img");
     expect(md).toContain("[@Kang2013; @Hensher2011]");
     expect(md).not.toContain("data-citation");
@@ -1170,7 +1096,7 @@ describe("fixtures (resolving)", () => {
     expect(md).toContain("annotation=XMPLANNA&page=62)");
     expect(md).toContain('<u class="zotlit-ul" data-color="yellow"');
     expect(md).toContain("annotation=XMPLANNC&page=62)");
-    expect(md).toContain("![[XMPLATC2-img.png]]");
+    expect(md).toContain("![[XMPLATC2]]");
     expect(md).not.toContain("<img");
     expect(md).toContain("[@Hensher2011, p. 62]");
     expect(md).not.toContain("data-citation");

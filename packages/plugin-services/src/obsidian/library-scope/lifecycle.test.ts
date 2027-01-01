@@ -45,7 +45,7 @@ it.effect("holds the first Libraries answer after the layer builds", () =>
             layerQueryClients,
             layerTestSettings(
               {
-                loadData: async () => ({ __VERSION__: 11 }),
+                loadData: async () => ({ __VERSION__: 12 }),
                 saveData: async () => {},
               },
               { definition: platformSettings },

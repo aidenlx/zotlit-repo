@@ -289,7 +289,7 @@ export class ImportProfileModal extends Modal {
         if (this.#closed || revision !== this.#revision) return;
         panel.set(preview);
         current = plan;
-        error.set("");
+        error.set(preview.refused?.message ?? "");
         button.setDisabled(this.#saving);
       } catch (cause) {
         Effect.runSyncWith(logServices)(

@@ -60,7 +60,7 @@ it.effect("scope close flushes a pending edit and waits for its write", () =>
     );
     yield* Effect.promise(() => started.promise);
     expect(writes).toEqual([
-      { __VERSION__: 11, "server.hostname": "/on-close" },
+      { __VERSION__: 12, "server.hostname": "/on-close" },
     ]);
     expect(closed).toBe(false);
     const duringClose = yield* Effect.exit(
@@ -79,7 +79,7 @@ it.effect("changes emits saved settings and edits in order", () =>
     const settings = yield* settingsOf({
       plugin: {
         loadData: async () => ({
-          __VERSION__: 11,
+          __VERSION__: 12,
           "server.hostname": "/saved",
         }),
         saveData: async () => {},
@@ -127,7 +127,7 @@ it.effect(
       yield* TestClock.adjust(1);
       yield* Effect.promise(() => saved.promise);
       yield* settings.flush;
-      expect(writes).toEqual([{ __VERSION__: 11, "server.hostname": "/last" }]);
+      expect(writes).toEqual([{ __VERSION__: 12, "server.hostname": "/last" }]);
     }),
 );
 
@@ -138,7 +138,7 @@ it.effect(
       const { settings, bridge } = yield* settingsRuntimeOf({
         plugin: {
           loadData: async () => ({
-            __VERSION__: 11,
+            __VERSION__: 12,
             "server.hostname": "/saved",
           }),
           saveData: async () => {},
@@ -218,7 +218,7 @@ it.effect("flush preserves a synchronous storage failure", () =>
 
 it.effect("a failed read blocks the release check's save", () =>
   Effect.gen(function* () {
-    const original = { __VERSION__: 11, "server.hostname": "/saved" };
+    const original = { __VERSION__: 12, "server.hostname": "/saved" };
     let data: unknown = original;
     const settings = yield* settingsOf({
       plugin: {
@@ -277,7 +277,7 @@ it.effect("a built settings layer exposes the stored value immediately", () =>
     const settings = yield* settingsOf({
       plugin: {
         loadData: async () => ({
-          __VERSION__: 11,
+          __VERSION__: 12,
           "server.hostname": "/stored",
         }),
         saveData: async () => {},
@@ -293,7 +293,7 @@ it.effect("bridge calls are safe after whole-runtime disposal", () =>
     const { settings, bridge, close } = yield* settingsRuntimeOf({
       plugin: {
         loadData: async () => ({
-          __VERSION__: 11,
+          __VERSION__: 12,
           "server.hostname": "/saved",
         }),
         saveData: async (value) => {
@@ -355,7 +355,7 @@ it.effect("a failed write leaves flush safe after runtime disposal", () =>
 it.effect("reads and writes the settings through PluginData", () =>
   Effect.gen(function* () {
     const data = testPluginData({
-      __VERSION__: 11,
+      __VERSION__: 12,
       "server.hostname": "/saved",
     });
     const scopeResult = yield* Effect.scope;
@@ -370,7 +370,7 @@ it.effect("reads and writes the settings through PluginData", () =>
     yield* settings.update({ "server.hostname": "/edited" });
     yield* Scope.close(scope, Exit.void);
     expect(data.store.current).toEqual({
-      __VERSION__: 11,
+      __VERSION__: 12,
       "server.hostname": "/edited",
     });
   }),

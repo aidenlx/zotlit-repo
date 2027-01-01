@@ -901,6 +901,7 @@ async function makeVaultHarness(
       migrateV8: noMigration,
       migrateV9: noMigration,
       migrateV10: noMigration,
+      migrateV11: noMigration,
     }),
   );
   await settings.bridge.runPromise(settings.loaded);

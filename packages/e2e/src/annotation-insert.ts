@@ -51,11 +51,11 @@ export async function verifyAnnotationInsert(
             return Reflect.apply(target, receiver, args);
           },
         });
-        s.importEnabled = services.bridge.runSync(services.settings.current)[
-          "attachment.import"
+        s.zoteroImages = services.bridge.runSync(services.settings.current)[
+          "attachment.zotero-images"
         ];
         services.bridge.runSync(
-          services.settings.update({ "attachment.import": true }),
+          services.settings.update({ "attachment.zotero-images": "copy" }),
         );
         for (const leaf of app.workspace.getLeavesOfType(page.reader.viewType))
           leaf.detach();
@@ -152,7 +152,7 @@ export async function verifyAnnotationInsert(
       "edit",
       "escape",
       "switch",
-      "disabled",
+      "link",
       "close",
     ] as const) {
       await obRun(
@@ -169,7 +169,7 @@ export async function verifyAnnotationInsert(
           page.resetAnnotationPreparation(s);
           s.services.bridge.runSync(
             s.services.settings.update({
-              "attachment.import": mode !== "disabled",
+              "attachment.zotero-images": mode === "link" ? "link" : "copy",
             }),
           );
           const annotation = s.view.snapshot.annotations!.find(
@@ -296,7 +296,7 @@ export async function verifyAnnotationInsert(
           },
           {
             expectedMarker:
-              mode === "disabled" ? "[Zotero](zotero://" : "zotlit-excerpt-",
+              mode === "link" ? "FDRFQ7C2.png" : "zotlit-excerpt-",
           },
           { what: "the editor to contain the expected annotation marker" },
         );
@@ -321,11 +321,10 @@ export async function verifyAnnotationInsert(
             );
       if (mode === "escape" || mode === "switch" || mode === "close") {
         expect(text).toBe("before TARGET after");
-      } else if (mode === "disabled") {
-        expect(text).toContain(
-          "[Zotero](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2)",
+      } else if (mode === "link") {
+        expect(text).toMatch(
+          /!\[FDRFQ7C2\.png\]\(file:\/\/\S+\/cache\/library\/FDRFQ7C2\.png\)/,
         );
-        expect(text).not.toContain("file://");
         expect(text).not.toContain("![[");
       } else {
         expect(text).toContain("![[");
@@ -400,10 +399,10 @@ export async function verifyAnnotationInsert(
         try {
           page.restoreAnnotationPreparation(s);
           if (s.link != null) app.fileManager.generateMarkdownLink = s.link;
-          if (s.importEnabled !== undefined)
+          if (s.zoteroImages !== undefined)
             s.services.bridge.runSync(
               s.services.settings.update({
-                "attachment.import": s.importEnabled,
+                "attachment.zotero-images": s.zoteroImages,
               }),
             );
         } finally {

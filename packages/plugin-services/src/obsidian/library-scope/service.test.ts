@@ -373,7 +373,7 @@ const makeService = Effect.fnUntraced(function* (
     }),
   );
   const f = yield* libraryScopeFixture(platformSettings, client, {
-    __VERSION__: 11,
+    __VERSION__: 12,
     [LIBRARY_SCOPE_KEY]: options.broken
       ? "nonsense"
       : (options.scope ?? { mode: "all" }),

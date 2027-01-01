@@ -1,7 +1,7 @@
 import type { ImporterFakes } from "#__fixtures__/note-import/importer.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import {
   mkdir,
   mkdtemp,
@@ -20,8 +20,11 @@ import {
   bluePng,
   redPng,
 } from "@zotlit/annotations/__fixtures__/excerpt-image/png.ts";
+import {
+  imageNameOfZotLit22,
+  SEED_SERVER_ID,
+} from "@zotlit/annotations/__fixtures__/excerpt-image/zotlit-2-2.ts";
 import { PNG_FORMAT } from "@zotlit/annotations/core/excerpt-image/format.ts";
-import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
 import type {
   ExcerptOutcome,
   ExcerptRequest,
@@ -30,8 +33,10 @@ import { getNotesByKey } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { AttachmentCopyError } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
+import { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
+import type { ZoteroFileRefusal } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   DEFAULT_ANNOTATION_LIQUID as annotationTemplate,
   TemplateFacade,
@@ -68,6 +73,8 @@ async function setupFixture(mode = "normal") {
     await mkdir(join(dataDir, "storage", key), { recursive: true });
     await writeFile(join(dataDir, "storage", key, "snapshot.png"), redPng);
   }
+  await mkdir(join(dataDir, "storage/RGRPDF24"), { recursive: true });
+  await writeFile(join(dataDir, "storage/RGRPDF24/paper.pdf"), "");
   const client = createClient(":memory:");
   stack.defer(() => client.sqlite.close());
   createFixtureSchema(client.sqlite);
@@ -94,17 +101,22 @@ async function setupFixture(mode = "normal") {
   `);
   client.sqlite.prepare("update itemNotes set note=? where itemID=5").run(html);
   const host = diskImageHost(vaultRoot);
+  const trashed: string[] = [];
   const app = stubService<App>("App", {
     ...hostAppParts(host.app),
     loadLocalStorage: () => null,
     saveLocalStorage: () => {},
     fileManager: stubService<FileManager>("FileManager", {
       generateMarkdownLink: (file: TFile) => `[[${file.path}]]`,
+      trashFile: async ({ path }) => {
+        trashed.push(path);
+        return true;
+      },
     }),
   });
   const settings = {
     ...defaults,
-    "attachment.import": mode !== "disabled",
+    "attachment.zotero-images": "copy" as const,
     "attachment.folder-path": "Images",
     "note.default-profile": {
       ...defaults["note.default-profile"],
@@ -122,10 +134,11 @@ async function setupFixture(mode = "normal") {
     provenance: "rendered",
     freshness: "checked",
   });
+  let failing: string | undefined;
   const resolve = vi.fn(
     async (request: ExcerptRequest): Promise<ExcerptOutcome> => {
-      if (mode === "partial" && request.annotation.type === "ink")
-        throw new Error("ink render failed");
+      if (request.annotation.type === failing)
+        throw new Error("The renderer failed");
       return outcome;
     },
   );
@@ -186,20 +199,23 @@ async function setupFixture(mode = "normal") {
       Object.defineProperty(globalThis, "TurndownService", priorTurndown);
     else Reflect.deleteProperty(globalThis, "TurndownService");
   });
-  const reports: ExcerptSummary[] = [];
   const cleanup = stack.move();
   return {
     app,
     host,
     vaultRoot,
+    dataDir,
+    trashed,
     client,
     fakes,
     reads,
     settings,
     resolve,
-    reports,
     setOutcome: (next: ExcerptOutcome) => {
       outcome = next;
+    },
+    failFor: (type: string | undefined) => {
+      failing = type;
     },
     syncPdf: (md5: string) => {
       client.sqlite
@@ -208,8 +224,8 @@ async function setupFixture(mode = "normal") {
         )
         .run(md5);
     },
-    note: () => host.vault.getMarkdownFiles()[0]!,
-    images: () => readdir(join(vaultRoot, "Images")),
+    note: () => host.vault.getMarkdownFiles()[0],
+    images: () => readdir(join(vaultRoot, "Images")).catch(() => []),
     [Symbol.asyncDispose]: () => cleanup[Symbol.asyncDispose](),
   };
 }
@@ -226,10 +242,21 @@ const fixture = Effect.fnUntraced(function* (mode: string = "normal") {
         reads: f.reads,
         settings: f.settings,
         targetFile,
-        reportExcerpts: (summary) => f.reports.push(summary),
       }),
   };
 });
+
+const notDrawn = (key: string): ZoteroFileRefusal => ({
+  subject: { kind: "annotation", key, pageLabel: "1" },
+  problem: { reason: "not-drawn" },
+});
+
+const refusalsOf = <A, E, R>(write: Effect.Effect<A, E, R>) =>
+  Effect.map(Effect.flip(write), (error) =>
+    Schema.is(ZoteroFilesRefused)(error)
+      ? error.refusals
+      : cannotFail("The import is refused", error),
+  );
 
 it.effect(
   "refreshes live image and ink versions while preserving frozen snapshots and old assets",
@@ -237,7 +264,7 @@ it.effect(
     Effect.gen(function* () {
       const f = yield* fixture();
       yield* f.import();
-      const file = f.note();
+      const file = f.note()!;
       const original = yield* Effect.promise(() => f.app.vault.read(file));
       const names = yield* Effect.promise(() => f.images());
       expect(names).toHaveLength(3);
@@ -271,112 +298,73 @@ it.effect(
       }
       f.setOutcome({ kind: "unavailable" });
       f.syncPdf("2".repeat(32));
-      yield* f.import(file);
+      const refusals = yield* refusalsOf(f.import(file));
+      expect(refusals).toEqual([notDrawn("FDRFQ7C2"), notDrawn("TYY6Z6ZF")]);
       const readResult = yield* Effect.promise(() => f.app.vault.read(file));
       expect(readResult).toBe(updated);
-      expect(f.reports.at(-1)).toEqual({
-        zotero: 0,
-        unchecked: 0,
-        unavailable: 0,
-        notRefreshed: 2,
-      });
     }),
 );
 
 it.effect(
-  "reports committed excerpt outcomes when a frozen image copy fails",
+  "writes no note when one live excerpt cannot be drawn, and replaces an image of ZotLit 2.2 only when it writes the note",
   () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      f.setOutcome({ kind: "unavailable" });
-      yield* Effect.promise(() =>
-        mkdir(join(f.vaultRoot, "Images/FRZN2345-snapshot.png"), {
-          recursive: true,
-        }),
-      );
-      const error = yield* Effect.flip(f.import());
-      expect(error).toBeInstanceOf(AttachmentCopyError);
-      const content = yield* Effect.promise(() => f.app.vault.read(f.note()));
-      expect(content).toContain("Keep this prose.");
-      expect(content).not.toContain("zotlit-excerpt-");
-      expect(f.reports).toEqual([{ zotero: 0, unchecked: 0, unavailable: 2 }]);
-    }),
-);
+      f.client.sqlite.exec(SEED_SERVER_ID);
+      const name = imageNameOfZotLit22({
+        dataDir: f.dataDir,
+        attachmentKey: "RGRPDF24",
+        annotationKey: "FDRFQ7C2",
+      });
+      const old = `Images/${name}`;
+      yield* Effect.promise(async () => {
+        await mkdir(join(f.vaultRoot, "Images"));
+        await writeFile(join(f.vaultRoot, old), bluePng);
+      });
+      f.host.vault.addFile(old, "");
+      const link = `![[${old}]]`;
+      const note = f.host.vault.createFile("Imported/Mixed.md", link);
+      const other = f.host.vault.createFile("Other.md", link);
+      for (const { path } of [note, other])
+        f.host.metadataCache.resolvedLinks[path] = { [old]: 1 };
 
-it.effect("finishes mixed content when one live excerpt throws", () =>
-  Effect.gen(function* () {
-    const f = yield* fixture("partial");
-    yield* f.import();
-    const content = yield* Effect.promise(() => f.app.vault.read(f.note()));
-    const names = yield* Effect.promise(() => f.images());
-    expect(names).toHaveLength(2);
-    for (const name of names) expect(content).toContain(`![[Images/${name}]]`);
-    expect(content).toContain("Keep this prose.");
-    expect(content).not.toContain("SNAP3456");
-    expect(f.reports).toEqual([{ zotero: 0, unchecked: 0, unavailable: 1 }]);
-  }),
+      f.failFor("ink");
+      const refusals = yield* refusalsOf(f.import(note));
+
+      expect(refusals).toEqual([notDrawn("TYY6Z6ZF")]);
+      const names = yield* Effect.promise(() => f.images());
+      expect(names).not.toContain("FRZN2345-snapshot.png");
+      expect(f.host.text(note.path)).toBe(link);
+      expect(f.host.text(other.path)).toBe(link);
+      expect(f.trashed).toEqual([]);
+
+      f.failFor(undefined);
+      yield* f.import(note);
+
+      const replaced = f.host.text(other.path)!;
+      expect(replaced).not.toBe(link);
+      expect(f.host.text(note.path)).toContain(replaced);
+      expect(f.trashed).toEqual([old]);
+    }),
 );
 
 const live = [
   "![[Images/SNAP2345-snapshot.png]]",
   "![[Images/SNAP3456-snapshot.png]]",
 ];
-const unavailableReport = [{ zotero: 0, unchecked: 0, unavailable: 2 }];
-const sourceLinks = [
-  "[Zotero](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=1)",
-  "[Zotero](zotero://open/library/items/RGRPDF24?annotation=TYY6Z6ZF&page=1)",
-];
-const anyArray: unknown = expect.any(Array);
 it.effect.each([
-  {
-    mode: "disabled",
-    contains: sourceLinks,
-    excludes: ["zotlit-excerpt-", "zt-annotation="],
-    reports: unavailableReport,
-    resolves: 0,
-  },
-  {
-    mode: "unused",
-    contains: ["No image requested"],
-    excludes: [],
-    reports: [{ zotero: 0, unchecked: 0, unavailable: 0 }],
-    resolves: 0,
-  },
-  {
-    mode: "blank",
-    contains: live,
-    excludes: [],
-    reports: anyArray,
-    resolves: 0,
-  },
-  {
-    mode: "frozen",
-    contains: live,
-    excludes: [],
-    reports: anyArray,
-    resolves: 0,
-  },
-  {
-    mode: "missing",
-    contains: live,
-    excludes: [],
-    reports: anyArray,
-    resolves: 0,
-  },
-])(
-  "preserves parser and image outcomes ($mode)",
-  ({ mode, contains, excludes, reports, resolves }) =>
-    Effect.gen(function* () {
-      const f = yield* fixture(mode);
-      if (mode === "unused") f.setOutcome({ kind: "unavailable" });
-      if (mode === "missing")
-        f.client.sqlite.exec("delete from itemAnnotations");
-      yield* f.import();
-      const content = yield* Effect.promise(() => f.app.vault.read(f.note()));
-      expect(content).toContain("Keep this prose.");
-      for (const text of contains) expect(content).toContain(text);
-      for (const text of excludes) expect(content).not.toContain(text);
-      expect(f.reports).toEqual(reports);
-      expect(f.resolve.mock.calls.length).toEqual(resolves);
-    }),
+  { mode: "unused", contains: ["No image requested"] },
+  { mode: "blank", contains: live },
+  { mode: "frozen", contains: live },
+  { mode: "missing", contains: live },
+])("preserves parser and image outcomes ($mode)", ({ mode, contains }) =>
+  Effect.gen(function* () {
+    const f = yield* fixture(mode);
+    if (mode === "missing") f.client.sqlite.exec("delete from itemAnnotations");
+    yield* f.import();
+    const content = yield* Effect.promise(() => f.app.vault.read(f.note()!));
+    expect(content).toContain("Keep this prose.");
+    for (const text of contains) expect(content).toContain(text);
+    expect(f.resolve).not.toHaveBeenCalled();
+  }),
 );

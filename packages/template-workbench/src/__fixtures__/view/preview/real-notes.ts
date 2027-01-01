@@ -13,7 +13,6 @@ import { seedProfileEntry } from "@zotlit/notes/obsidian/profile/service.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import type { SourceOrigin } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 
 import {
   createRenderFixture,
@@ -85,33 +84,11 @@ function realNotes(
     zoteroReads: fixture.zoteroReads,
     noteIndex,
     zoteroPref: { dataDir: "/Zotero", baseAttachmentPath: null },
+    zoteroFiles: [],
     settings: stubService<NoteFeatureSources["settings"]>("PluginSettings", {
       current: Effect.succeed(current),
       update: () => Effect.succeed(current),
     }),
-    attachmentImport: stubService<NoteFeatureSources["attachmentImport"]>(
-      "AttachmentImport",
-      {
-        prepare: () =>
-          Effect.succeed({
-            decide: (path: string, origin: SourceOrigin) => ({
-              approved: false,
-              path,
-              origin,
-              reason: "no-trusted-root",
-            }),
-            resolveLink: () => () => "",
-            flush: Effect.succeed({
-              copied: 0,
-              skipped: 0,
-              missing: 0,
-              blocked: 0,
-              refused: 0,
-            }),
-            discard: Effect.void,
-          }),
-      },
-    ),
   });
 
   return { host, entry, handle: noteFeatureHandle(deps, stack).handle };

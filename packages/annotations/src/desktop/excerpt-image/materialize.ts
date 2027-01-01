@@ -1,7 +1,7 @@
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import type { MaterializedExcerpt } from "#obsidian/excerpt-image/note-excerpts.ts";
-import type { ReferencedExcerpts } from "#obsidian/excerpt-image/references.ts";
 import type { ExcerptOutcome } from "#obsidian/excerpt-image/service.ts";
+import type { ExcerptPlace } from "#obsidian/excerpt-image/vault-image.ts";
 import {
   Cause,
   Effect,
@@ -13,22 +13,17 @@ import {
   Semaphore,
 } from "effect";
 import { createHash, randomUUID } from "node:crypto";
-import { basename, dirname, join, relative, isAbsolute, sep } from "node:path";
+import { basename, dirname, join } from "node:path";
 
-import { attachmentFolderPath } from "@zotlit/obsidian-kit/attachment-folder.ts";
-import { joinFolderPath } from "@zotlit/obsidian-kit/ensure-folder.ts";
 import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import type {} from "@zotlit/plugin-services/core/attachment-import/settings.ts";
-import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
+import type { ZoteroFileProblem } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 
-import { excerptKey } from "./key.ts";
 import { usableExcerptPng } from "./png.ts";
 
 import {
-  EXCERPT_IMAGE_EXTENSIONS,
   detectExcerptImageFormat,
   isExcerptImage,
   isExcerptPayload,
@@ -37,12 +32,11 @@ import { usableExcerptWebpPixels } from "#core/excerpt-image/webp-pixels.ts";
 import {
   excerptAssetIdentity,
   excerptSourceIdentities,
-  isLegacyExcerptAssetPath,
 } from "#obsidian/excerpt-image/contract.ts";
-import { isExcerptOf } from "#obsidian/excerpt-image/references.ts";
+import { refusedExcerpt } from "#obsidian/excerpt-image/note-excerpts.ts";
+import { vaultExcerpt } from "#obsidian/excerpt-image/vault-image.ts";
 
 const logged = withLogCategory("excerpt-materialize");
-const MAX_PREVIOUS_BYTES = 32 * 1024 * 1024;
 
 const usableExternalAsset = (bytes: Uint8Array) =>
   Effect.promise(async () => {
@@ -58,32 +52,6 @@ export class ExcerptAssetRefused extends Schema.TaggedError<
   ExcerptAssetRefused,
   { readonly brand: unique symbol }
 >()("ExcerptAssetRefused", { message: Schema.String }) {}
-
-const readPreviousImage = (path: string) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const file = yield* (yield* FileSystem.FileSystem).open(path, {
-        flag: "r",
-      });
-      const size = Number((yield* file.stat).size);
-      if (size > MAX_PREVIOUS_BYTES)
-        return yield* ExcerptAssetRefused.make({
-          message: "Previous excerpt exceeds byte limit",
-        });
-      const buffer = Buffer.alloc(size + 1);
-      let offset = 0;
-      while (offset < buffer.length) {
-        const bytesRead = yield* file.read(buffer.subarray(offset));
-        if (bytesRead === 0) break;
-        offset += bytesRead;
-      }
-      if (offset > size)
-        return yield* ExcerptAssetRefused.make({
-          message: "Previous excerpt grew during verification",
-        });
-      return buffer.subarray(0, offset);
-    }),
-  );
 
 const removeIgnoringAbsent = (path: string) =>
   Effect.flatMap(FileSystem.FileSystem, (fs) => fs.remove(path)).pipe(
@@ -114,59 +82,6 @@ export const makePublicationGate = Effect.gen(function* () {
   return gate;
 });
 
-export const retainExcerpt = Effect.fnUntraced(function* (options: {
-  annotationKey: string;
-  identities: readonly string[];
-  zoteroPngPath: string | null;
-  previous: ReferencedExcerpts;
-}): Effect.fn.Return<
-  Extract<MaterializedExcerpt, { kind: "retained" }> | undefined,
-  never,
-  FileSystem.FileSystem | VaultDisk
-> {
-  const { annotationKey, identities, zoteroPngPath, previous } = options;
-  const disk = yield* VaultDisk;
-  const fs = yield* FileSystem.FileSystem;
-  const root = yield* disk.fullPath("");
-  for (const path of previous.paths) {
-    const full = yield* disk.fullPath(path);
-    const local = relative(root, full);
-    if (isAbsolute(local) || local === ".." || local.startsWith(`..${sep}`))
-      continue;
-    const owned = isExcerptOf({ annotationKey, identities }, previous, path);
-    if (!owned && !isLegacyExcerptAssetPath(path, annotationKey)) continue;
-    const verified = yield* Effect.gen(function* () {
-      const actualPath = yield* fs.realPath(full);
-      const actualRoot = yield* fs.realPath(root);
-      const actualRelative = relative(actualRoot, actualPath);
-      if (
-        isAbsolute(actualRelative) ||
-        actualRelative === ".." ||
-        actualRelative.startsWith(`..${sep}`)
-      )
-        return false;
-      const bytes = yield* readPreviousImage(actualPath);
-      if (!(yield* usableExternalAsset(bytes))) return false;
-      if (!owned) {
-        if (!zoteroPngPath) return false;
-        const zoteroPng = yield* readPreviousImage(zoteroPngPath);
-        if (!bytes.equals(zoteroPng)) return false;
-      }
-      return true;
-    }).pipe(
-      recover(
-        (cause) =>
-          Effect.logDebug("Previous excerpt could not be verified").pipe(
-            Effect.annotateLogs({ path, cause }),
-            logged,
-          ),
-        Effect.succeed(false),
-      ),
-    );
-    if (verified) return { kind: "retained", path };
-  }
-});
-
 export function excerptAssetIdentities(
   request: Pick<
     ExcerptRequest,
@@ -192,42 +107,39 @@ export function excerptAssetIdentities(
   ];
 }
 
-const zoteroStandInDigest = (key: string, bytes: Uint8Array) =>
-  createHash("sha256").update(key).update(bytes).digest("hex");
-
-export const materializeExcerpt = Effect.fnUntraced(function* <E>(options: {
+export interface MaterializeOptions<E> extends ExcerptPlace {
   gate: PublicationGate;
-  notePath: string;
-  settings: Readonly<Settings>;
   request: ExcerptRequest;
+  problem?: ZoteroFileProblem;
+  preview?: { readerConnected: boolean };
   resolve: Effect.Effect<ExcerptOutcome, E>;
   valid?: Effect.Effect<boolean>;
-}): Effect.fn.Return<
+}
+
+export const materializeExcerpt = Effect.fnUntraced(function* <E>(
+  options: MaterializeOptions<E>,
+): Effect.fn.Return<
   MaterializedExcerpt,
   E,
   FileSystem.FileSystem | Vault | VaultDisk
 > {
-  const { request, settings } = options;
-  if (!settings["attachment.import"])
-    return { kind: "unavailable", reason: "disabled" };
+  const { request, problem, preview } = options;
   const vault = yield* Vault;
-  const folder = yield* attachmentFolderPath(
-    settings["attachment.folder-path"],
-    options.notePath,
+  const { existing, kept, pathOf, plannedPath } = yield* vaultExcerpt(
+    request,
+    options,
   );
-  const pathOf = (digest: string, extension: string) =>
-    joinFolderPath(
-      folder,
-      `zotlit-excerpt-${excerptAssetIdentity(request.attachmentKey, request.annotation.key)}-${digest}.${extension}`,
-    );
-  const key = excerptKey(request);
-  for (const extension of EXCERPT_IMAGE_EXTENSIONS) {
-    const path = pathOf(key, extension);
-    if (yield* vault.getFileByPath(path)) return { kind: "reused", path };
-  }
+  if (existing) return existing;
+  if (problem) return kept ?? { kind: "refused", problem, path: plannedPath };
+  const planned: MaterializedExcerpt = { kind: "planned", path: plannedPath };
+  if (preview?.readerConnected) return planned;
   const outcome = yield* options.resolve;
   if (outcome.kind === "unavailable")
-    return { kind: "unavailable", reason: "source" };
+    return {
+      kind: "refused",
+      problem: { reason: outcome.reader ? "reader-unavailable" : "not-drawn" },
+      path: plannedPath,
+    };
   if (!isExcerptImage(outcome)) {
     yield* Effect.logDebug("Excerpt payload does not match its format").pipe(
       Effect.annotateLogs({
@@ -236,7 +148,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* <E>(options: {
       }),
       logged,
     );
-    return { kind: "unavailable", reason: "source" };
+    return refusedExcerpt("not-drawn");
   }
   if (
     outcome.provenance !== "rendered" &&
@@ -250,8 +162,9 @@ export const materializeExcerpt = Effect.fnUntraced(function* <E>(options: {
       }),
       logged,
     );
-    return { kind: "unavailable", reason: "source" };
+    return refusedExcerpt("not-drawn");
   }
+  if (preview) return planned;
   const valid = options.valid ?? Effect.succeed(true);
   const assertCurrent = Effect.gen(function* () {
     if (!(yield* valid))
@@ -269,11 +182,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* <E>(options: {
     );
   const publish = Effect.gen(function* () {
     yield* assertCurrent;
-    const digest =
-      outcome.provenance === "zotero"
-        ? zoteroStandInDigest(key, outcome.bytes)
-        : key;
-    const path = pathOf(digest, outcome.format.extension);
+    const path = pathOf(outcome.format.extension);
     const destination = yield* disk.fullPath(path);
     const claim = (temporary: string) =>
       Effect.acquireRelease(
@@ -328,7 +237,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* <E>(options: {
         return yield* ExcerptAssetRefused.make({
           message: "Published excerpt is not registered in the vault",
         });
-      const saved: MaterializedExcerpt = { kind: "saved", path, outcome };
+      const saved: MaterializedExcerpt = { kind: "saved", path };
       return saved;
     });
     return yield* options.gate(destination)(Effect.scoped(write));
@@ -340,10 +249,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* <E>(options: {
           Effect.annotateLogs({ cause }),
           logged,
         ),
-      Effect.succeed<MaterializedExcerpt>({
-        kind: "unavailable",
-        reason: "write",
-      }),
+      Effect.succeed(refusedExcerpt("not-saved")),
     ),
   );
 });

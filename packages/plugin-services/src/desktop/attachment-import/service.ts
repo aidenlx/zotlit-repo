@@ -1,22 +1,21 @@
 import type {} from "#core/attachment-import/settings.ts";
 import type {
+  ZoteroFileProblem,
+  ZoteroFileRefusal,
+  ZoteroFileSubject,
+} from "#core/zotero-files/refusal.ts";
+import type {
   AttachmentImportBatch,
-  AttachmentImportResult,
-  AttachmentSkipCounts,
-  AttachmentSkipSummary,
-  BlockedSource,
   CanonicalRoots,
+  NoteImageSource,
   SourceOrigin,
 } from "#obsidian/attachment-import/tag.ts";
 import {
-  Duration,
   Effect,
   FileSystem,
   Layer,
   Option,
   PubSub,
-  Queue,
-  Ref,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -30,7 +29,6 @@ import {
 import { dirname as noteDirname } from "node:path/posix";
 import { normalizePath } from "obsidian";
 
-import type { TemplateLink } from "@zotlit/db";
 import { attachmentFolderPath } from "@zotlit/obsidian-kit/attachment-folder.ts";
 import {
   joinFolderPath,
@@ -53,15 +51,16 @@ import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { normalizeFilename } from "@zotlit/templates";
 
 import type { AttachmentCopyItem } from "./copy-attachments.ts";
-import { copyAttachments } from "./copy-attachments.ts";
+import { copyAttachment } from "./copy-attachments.ts";
 import {
   buildCanonicalRoots,
   canonicalize,
   confirmSource,
-  decideSource,
   NO_ROOTS,
+  trustedRootOnDisk,
 } from "./source.ts";
 
+import { refusalOf } from "#core/zotero-files/refusal.ts";
 import { resolvedChanged, ZoteroPref } from "#core/zotero-pref/service.ts";
 import { NativeAddon } from "#desktop/native-addon/service.ts";
 import {
@@ -78,10 +77,9 @@ import {
 } from "#obsidian/attachment-import/tag.ts";
 import { libraryFilePaths } from "#obsidian/library-source/paths.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
+import { fileProblem } from "#obsidian/zotero-files/file-record.ts";
 
 const logged = withLogCategory("attachment-import");
-
-const SKIP_SUMMARY_DEBOUNCE = Duration.millis(1500);
 
 export type AttachmentImportServices =
   | PluginSettings
@@ -96,18 +94,10 @@ export type AttachmentImportServices =
   | NativeAddon
   | GraphBuilt;
 
-interface PendingCopy {
-  path: string;
-  origin: SourceOrigin;
-  root: string;
-  dest: string;
+interface CopyTarget {
+  readonly vaultPath: string;
+  readonly dest: string;
 }
-
-const NO_SKIPS: AttachmentSkipSummary = {
-  blocked: 0,
-  refused: 0,
-  blockedFolders: [],
-};
 
 export const layerAttachmentImport: Layer.Layer<
   AttachmentImport,
@@ -143,6 +133,12 @@ export const layerAttachmentImport: Layer.Layer<
     const usableFolders = load.wait.pipe(
       Effect.orElseSucceed((): readonly string[] => []),
     );
+    const unlocated = libraryFilePaths.pipe(
+      Effect.provideService(ZoteroPref, pref),
+      Effect.map(({ dataDir }): ZoteroFileProblem =>
+        dataDir === null ? { reason: "no-local-files" } : MISSING,
+      ),
+    );
     const roots = yield* SubscriptionRef.make<CanonicalRoots>(NO_ROOTS);
     const rebuildRoots = SubscriptionRef.updateEffect(roots, () =>
       Effect.gen(function* () {
@@ -160,39 +156,15 @@ export const layerAttachmentImport: Layer.Layer<
       }),
     );
 
-    const pending = yield* Ref.make(NO_SKIPS);
-    const nudges = yield* Queue.unbounded<void>();
-    const skipped = yield* PubSub.unbounded<AttachmentSkipSummary>();
-    yield* Effect.addFinalizer(() =>
-      Effect.all([PubSub.shutdown(roots.pubsub), PubSub.shutdown(skipped)], {
-        concurrency: 1,
-      }),
-    );
-    yield* forkEach(
-      Stream.fromQueue(nudges).pipe(Stream.debounce(SKIP_SUMMARY_DEBOUNCE)),
-      () =>
-        Effect.gen(function* () {
-          const summary = yield* Ref.getAndSet(pending, NO_SKIPS);
-          if (summary.blocked === 0 && summary.refused === 0) return;
-          yield* PubSub.publish(skipped, summary);
-        }),
-    );
-    const reportSkips = (summary: AttachmentSkipSummary) =>
-      summary.blocked === 0 && summary.refused === 0
-        ? Effect.void
-        : Ref.update(pending, (before) => ({
-            blocked: before.blocked + summary.blocked,
-            refused: before.refused + summary.refused,
-            blockedFolders: [
-              ...new Set([...before.blockedFolders, ...summary.blockedFolders]),
-            ],
-          })).pipe(Effect.andThen(Queue.offer(nudges, undefined)));
+    yield* Effect.addFinalizer(() => PubSub.shutdown(roots.pubsub));
 
     yield* forkAfterGraph(
       forkEach(
         Stream.merge(
           settings.changes.pipe(
-            Stream.filter((value) => value["attachment.import"]),
+            Stream.filter(
+              (value) => value["attachment.zotero-images"] === "copy",
+            ),
           ),
           resolvedChanged(pref),
         ),
@@ -200,172 +172,109 @@ export const layerAttachmentImport: Layer.Layer<
       ).pipe(Effect.andThen(rebuildRoots)),
     );
 
-    const makeBatch = (input: {
-      readonly notePath: string;
-      readonly folderPath: string | null;
-      readonly importEnabled: boolean;
-    }): AttachmentImportBatch => {
-      const { notePath, importEnabled } = input;
-      const folderPath = normalizeFolderPath(input.folderPath);
-      const rootsNow = importEnabled
-        ? SubscriptionRef.get(roots)
-        : Effect.succeed(NO_ROOTS);
-      const items: PendingCopy[] = [];
-      let blocked = 0;
-      const blockedFolders = new Set<string>();
-      const blockedLogs: Pick<BlockedSource, "origin" | "reason">[] = [];
+    const locateSource = Effect.fnUntraced(function* (source: NoteImageSource) {
+      const { path, origin, record } = source;
+      if (path === null) return yield* unlocated;
+      const rootsNow = yield* SubscriptionRef.get(roots);
+      const root = yield* trustedRootOnDisk(path, origin, rootsNow);
+      if (root === undefined) return outsideTrustedRoots(path, origin);
+      const found = yield* confirmSource(
+        { path, root, origin },
+        rootsNow.caseInsensitive,
+      );
+      if (found.status === "refused") return outsideTrustedRoots(path, origin);
+      const problem = fileProblem(record, found.status === "confirmed");
+      if (problem) return problem;
+      return found.status === "confirmed" ? found.source : MISSING;
+    });
 
-      const blockedLink = (
-        source: BlockedSource,
-        vaultName: string,
-      ): TemplateLink => {
-        const link = fileUrlLink(source.path, vaultName);
-        if (!importEnabled) return link;
-        let counted = false;
-        return (alias, subpath) => {
-          if (!counted) {
-            counted = true;
-            blocked += 1;
-            if (source.origin === "linked-absolute") {
-              blockedFolders.add(sourceDirname(source.path));
-            }
-            blockedLogs.push({
-              origin: source.origin,
-              reason: source.reason,
-            });
-          }
-          return link(alias, subpath);
-        };
-      };
-
-      const confirmQueue = Effect.fnUntraced(function* (
-        queued: readonly PendingCopy[],
-      ) {
-        const confirmed: AttachmentCopyItem[] = [];
-        let refused = 0;
-        let missing = 0;
-        for (const item of queued) {
-          const { caseInsensitive } = yield* rootsNow;
-          const outcome = yield* confirmSource(
-            { path: item.path, root: item.root, origin: item.origin },
-            caseInsensitive,
-          );
-          switch (outcome.status) {
-            case "confirmed":
-              confirmed.push({ source: outcome.source, dest: item.dest });
-              break;
-            case "missing":
-              missing += 1;
-              yield* Effect.logWarning(
-                "Skipped attachment with missing source",
-              ).pipe(Effect.annotateLogs({ origin: item.origin }));
-              break;
-            case "refused":
-              refused += 1;
-              yield* Effect.logWarning("Refused attachment source").pipe(
-                Effect.annotateLogs({
-                  origin: item.origin,
-                  reason: outcome.reason,
-                }),
-              );
-              break;
-          }
-        }
-        return { confirmed, refused, missing };
-      });
-
+    const copyBatch = (
+      notePath: string,
+      folderPath: string,
+    ): AttachmentImportBatch => {
+      const images = new Map<NoteImageSource, CopyTarget>();
+      const existsInVault = ({ vaultPath }: CopyTarget) =>
+        Effect.map(vault.getFileByPath(vaultPath), (file) => file !== null);
       return {
-        decide: (path, origin) =>
-          decideSource(
-            path,
-            origin,
-            importEnabled ? SubscriptionRef.getUnsafe(roots) : NO_ROOTS,
-          ),
-        resolveLink: ({ source, vaultName }) => {
-          if (!source.approved) return blockedLink(source, vaultName);
-          const sourcePath = source.path;
-          if (!importEnabled || folderPath === null) {
-            return fileUrlLink(sourcePath, vaultName);
-          }
-          const safeName = normalizeFilename(vaultName);
-          const vaultPath = normalizePath(joinFolderPath(folderPath, safeName));
-          let queued = false;
+        link: (source) => {
+          const path = normalizePath(
+            joinFolderPath(folderPath, normalizeFilename(source.vaultName)),
+          );
           return (alias, subpath) => {
-            if (!queued) {
-              queued = true;
-              items.push({
-                path: sourcePath,
-                origin: source.origin,
-                root: source.root,
-                dest: absoluteVaultPath(basePath, vaultPath, folderPath),
-              });
-            }
-            return link(vaultPath, notePath, {
+            images.set(source, {
+              vaultPath: path,
+              dest: absoluteVaultPath(basePath, path, folderPath),
+            });
+            return link(path, notePath, {
               ...(subpath === undefined ? {} : { subpath }),
               ...(alias === undefined ? {} : { alias }),
             });
           };
         },
-        flush: Effect.gen(function* () {
-          const queued = items.splice(0);
-          for (const { origin, reason } of blockedLogs.splice(0)) {
-            yield* Effect.logWarning("Blocked attachment source").pipe(
-              Effect.annotateLogs({ origin, reason }),
-              logged,
+        commit: Effect.fn("AttachmentImport.commit")(
+          function* (others = []) {
+            const refusals = [...others];
+            const copies: (AttachmentCopyItem & {
+              subject: ZoteroFileSubject;
+            })[] = [];
+            for (const [source, target] of images) {
+              const { subject } = source;
+              const located = yield* locateSource(source);
+              if ("kind" in located)
+                copies.push({ subject, source: located, dest: target.dest });
+              else if (!(yield* existsInVault(target)))
+                refusals.push({ subject, problem: located });
+            }
+            yield* refuse(refusals);
+            if (copies.length === 0) return;
+            yield* ensureVaultFolder(folderPath).pipe(
+              Effect.provideService(Vault, vault),
             );
-          }
-          const { copied, refused, missing } = yield* Effect.scoped(
-            Effect.gen(function* () {
-              const confirmation = yield* confirmQueue(queued);
-              if (confirmation.confirmed.length > 0 && folderPath) {
-                yield* ensureVaultFolder(folderPath).pipe(
-                  Effect.provideService(Vault, vault),
-                );
-              }
-              const clone = yield* nativeAddon.cloneMethod;
-              const copies = yield* copyAttachments(
-                confirmation.confirmed,
-                clone,
-              ).pipe(
+            const clone = yield* nativeAddon.cloneMethod;
+            for (const { subject, ...item } of copies) {
+              const outcome = yield* copyAttachment(item, clone).pipe(
                 Effect.mapError((cause) =>
-                  AttachmentCopyError.make({
-                    message: cause.message,
-                    cause,
-                  }),
+                  AttachmentCopyError.make({ message: cause.message, cause }),
                 ),
               );
-              return { ...confirmation, copied: copies };
-            }),
-          );
-          const skips: AttachmentSkipCounts = { blocked, refused };
-          blocked = 0;
-          const folders = [...blockedFolders];
-          blockedFolders.clear();
-          yield* reportSkips({ ...skips, blockedFolders: folders });
-
-          const result: AttachmentImportResult = {
-            ...copied,
-            missing: copied.missing + missing,
-            ...skips,
-          };
-          yield* Effect.logDebug("Imported attachments").pipe(
-            Effect.annotateLogs({ ...result }),
-          );
-          return result;
-        }).pipe(
+              if (outcome === "missing")
+                yield* refuse([{ subject, problem: MISSING }]);
+            }
+          },
+          Effect.scoped,
           Effect.provideService(FileSystem.FileSystem, fs),
           logged,
-          Effect.withSpan("AttachmentImport.flush"),
         ),
-        discard: Effect.gen(function* () {
-          const dropped = items.splice(0).length;
-          if (dropped > 0) {
-            yield* Effect.logDebug("Discarded queued attachment imports").pipe(
-              Effect.annotateLogs({ dropped }),
-              logged,
-            );
+      };
+    };
+
+    const linkBatch = (): AttachmentImportBatch => {
+      const images = new Set<NoteImageSource>();
+      return {
+        link: (source) => {
+          const fileLink =
+            source.path === null
+              ? () => ""
+              : fileUrlLink(source.path, source.vaultName);
+          return (alias, subpath) => {
+            images.add(source);
+            return fileLink(alias, subpath);
+          };
+        },
+        commit: Effect.fn("AttachmentImport.commit")(function* (others = []) {
+          const refusals = [...others];
+          for (const { subject, path, record } of images) {
+            const present =
+              path !== null &&
+              (yield* fs.exists(path).pipe(Effect.orElseSucceed(() => false)));
+            const problem =
+              path === null
+                ? yield* unlocated
+                : fileProblem({ ...record, downloadPending: false }, present);
+            if (problem) refusals.push({ subject, problem });
           }
-        }).pipe(Effect.withSpan("AttachmentImport.discard")),
+          yield* refuse(refusals);
+        }, logged),
       };
     };
 
@@ -415,37 +324,50 @@ export const layerAttachmentImport: Layer.Layer<
           yield* rebuildRoots;
         },
       ),
-      skipped: Stream.fromPubSub(skipped),
       prepare: Effect.fn("AttachmentImport.prepare")(
         function* (notePath, prepareOptions) {
           const current = yield* settings.current;
-          const importEnabled = current["attachment.import"];
-          let folderPath: string | null = null;
-          if (importEnabled) {
-            const cache = prepareOptions?.folderCache;
-            const cacheKey = noteDirname(notePath);
-            const cached = cache?.get(cacheKey);
-            if (cached === undefined) {
-              folderPath = yield* attachmentFolderPath(
-                current["attachment.folder-path"],
-                notePath,
-              ).pipe(Effect.provideService(Vault, vault));
-              cache?.set(cacheKey, folderPath);
-            } else {
-              folderPath = cached;
-            }
-            yield* rebuildRoots;
+          if (current["attachment.zotero-images"] === "link")
+            return linkBatch();
+          const cache = prepareOptions?.folderCache;
+          const cacheKey = noteDirname(notePath);
+          let folderPath = cache?.get(cacheKey);
+          if (folderPath === undefined) {
+            folderPath = yield* attachmentFolderPath(
+              current["attachment.folder-path"],
+              notePath,
+            ).pipe(
+              Effect.provideService(Vault, vault),
+              Effect.map((folder) => normalizeFolderPath(folder)),
+            );
+            cache?.set(cacheKey, folderPath);
           }
+          yield* rebuildRoots;
           yield* Effect.logDebug("Prepared attachment import").pipe(
-            Effect.annotateLogs({ notePath, importEnabled, folderPath }),
+            Effect.annotateLogs({ notePath, folderPath }),
             logged,
           );
-          return makeBatch({ notePath, folderPath, importEnabled });
+          return copyBatch(notePath, folderPath);
         },
       ),
     });
   }),
 );
+
+const MISSING: ZoteroFileProblem = { reason: "missing" };
+
+function refuse(refusals: readonly ZoteroFileRefusal[]) {
+  const refused = refusalOf(refusals);
+  return refused ? Effect.fail(refused) : Effect.void;
+}
+
+const outsideTrustedRoots = (
+  path: string,
+  origin: SourceOrigin,
+): ZoteroFileProblem =>
+  origin === "linked-absolute"
+    ? { reason: "folder-not-approved", folder: sourceDirname(path) }
+    : MISSING;
 
 function absoluteVaultPath(
   basePath: string,

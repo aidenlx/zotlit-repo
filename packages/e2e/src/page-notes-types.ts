@@ -68,7 +68,7 @@ export interface InsertTrial extends PreparationTrial {
   layout: ReturnType<import("obsidian").Workspace["getLayout"]>;
   services: import("@zotlit/obsidian/e2e").E2eServices;
   link: import("obsidian").FileManager["generateMarkdownLink"];
-  importEnabled: boolean;
+  zoteroImages: import("@zotlit/plugin-services/obsidian/settings/service.ts").Settings["attachment.zotero-images"];
   file: import("obsidian").TFile;
   otherFile: import("obsidian").TFile;
   leaf: MarkdownLeaf;

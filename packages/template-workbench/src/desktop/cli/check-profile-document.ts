@@ -1,6 +1,6 @@
 import type { RenderCallerSource } from "#core/render/index.ts";
 import type { ProfileCheck } from "#obsidian/cli/check-profile.ts";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 import { serializeTemplateData } from "@zotlit/db/template-data";
 import {
@@ -20,6 +20,7 @@ import {
   PROFILE_ID_RULE,
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { replaceSuffixMarkers } from "@zotlit/templates";
 import { parseLiteratureNoteTemplate } from "@zotlit/templates/facade";
 
 import type { CheckFailure } from "./check-plain-document.ts";
@@ -42,6 +43,7 @@ import {
   checkComposedProfile,
   PROFILE_OUTPUTS,
 } from "#obsidian/cli/check-profile.ts";
+import { plannedNotePath } from "#obsidian/cli/preview-baseline.ts";
 
 export const INVALID_PROFILE_ID = "INVALID_PROFILE_ID";
 
@@ -249,10 +251,22 @@ export const checkProfileDocument = Effect.fn(
       : <A, E, R>(effect: Effect.Effect<A, E, R>) => effect;
     const load = (key: string, root: "filename" | "annotation") =>
       loadRoot(key, root).pipe(withSettings(profile.settings), selectedNote);
+    const named = yield* load(params.key, "filename");
+    const noteName = yield* Effect.option(
+      attempt(() =>
+        named.kind === "data"
+          ? replaceSuffixMarkers(document.renderFilename(named.data), () => "")
+          : null,
+      ),
+    );
+    const newNotePath = plannedNotePath(profile, Option.getOrNull(noteName));
     const readNote = yield* NoteContextRead;
     const [note, filename] = yield* Effect.all(
       [
-        readNote(params.key).pipe(withSettings(profile.settings), selectedNote),
+        readNote(params.key, { newNotePath }).pipe(
+          withSettings(profile.settings),
+          selectedNote,
+        ),
         load(params.key, "filename"),
       ],
       { concurrency: "unbounded" },

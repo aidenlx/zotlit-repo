@@ -1,0 +1,170 @@
+---
+title: Zotero images in notes
+---
+# Zotero images in notes
+
+A note has the same text on each device for the same library and settings. When a device cannot give an image or a file path that the text prints, ZotLit writes nothing and a notice names what is missing and what to do. These cases check both values of **Zotero images in notes**, each reason of a refusal, a phone, and an image of ZotLit 2.2.
+
+## Set up
+
+Run state: the default `configured` Vault Case with the `all` Scope Case, with ZotLit Resource Pack and ZotLit Reader on. Zotero is closed.
+
+The Default profile prints a Query Block and no image, so it shows none of these cases. Use the two sample Profiles:
+
+1. Run **ZotLit: Import profile…** and select **Choose file…**. Import `profile-examples/profile-zotero-images.md`, then `profile-examples/profile-zotero-file-links.md`.
+2. In **Settings → ZotLit → Attachments**, check that **Zotero images in notes** is **Copy into the vault** and **Attachment folder** is empty.
+3. Open the note of the paper, run **ZotLit: Switch literature note profile**, select **Zotero images** and confirm. The switch changes only `zotlit-profile`: the text changes at the next update.
+
+"The paper" is Ten Simple Rules for Better Figures, with its note `literatures/rougierTenSimpleRules2014.md`. It has one image annotation on page 2 and two ink annotations on page 1, all in `attachments/rougier-2014.pdf`. "The start state" is this note on **Zotero images**, before its first update, with no file `zotlit-excerpt-…` in the vault. To go back to it, delete these files and the image lines of the note.
+
+"Update the note" is **ZotLit: Update literature note** in the note of the paper. "The refusal" below is a notice with the title "Could not update the literature note.": the note keeps its text and the vault gets no image file. Undo the change of a case before the next one.
+
+`<data>` is the Zotero data folder that `pnpm fixture paths` prints. A case with SQL changes `<data>/zotero.sqlite` of the Fixture, for example with `sqlite3`: on a host, use a data fork (`docs/fixture.md`, **Write to a data fork**).
+
+## Copy into the vault
+
+Begin each case at the start state, and update the note after the change.
+
+| Change before the update | Expected result |
+| --- | --- |
+| In a file manager, rename `attachments/rougier-2014.pdf`. | The refusal says "These files are not in Zotero’s folder on this computer. Find or restore each one in Zotero, then try again:" and lists "Image on page 1" and "Image on page 2". |
+| Keep a copy of `attachments/rougier-2014.pdf`, put `attachments/excerpt-acceptance/corrupt.pdf` in its place, and select **Clear cache** for **Clear excerpt image cache** in the settings. | The refusal says "ZotLit could not draw these images from the PDF. Open each one in Zotero and check the marked area, then try again:" with the same two pages. |
+| Turn off ZotLit Reader in **Settings → Community plugins**, and clear the excerpt image cache. | The refusal says "ZotLit Reader draws these images, and it is not available. Install it, update it or turn it on in Settings → Community plugins, then try again:" with the same two pages. |
+| Set **Attachment folder** to `attachments/rougier-2014.pdf/images`, a folder that cannot exist. | The refusal says "ZotLit could not save these images in the attachment folder. Check the folder and the free space, then try again:" with the same two pages. |
+| `update itemAttachments set syncState = 1 where itemID = 47`: Zotero has a newer PDF to download. | The refusal says "Zotero has a newer version of these files to download. Sync Zotero, then try again:" with the same two pages. |
+| The same, and rename `attachments/rougier-2014.pdf`. | The refusal says "Zotero has not downloaded these files to this computer. Open each one in Zotero, then try again:" with the same two pages. |
+| The same `syncState = 1` with the PDF in its place, and add `user_pref("extensions.zotero.sync.storage.enabled", false);` to `prefs.js` of the Fixture's Zotero profile, then reload Obsidian. | Zotero syncs no files for this library, so the local PDF is the current one: the note holds the three images. |
+| None. | The note holds three embeds of `zotlit-excerpt-….webp`, and each shows its image. The three files are in the attachment folder. |
+
+Then keep the note with its three images, and update it again:
+
+| Change before the update | Expected result |
+| --- | --- |
+| Set `syncState = 1` as above. | The refusal says that Zotero has a newer version to download, because the image of the vault can be old. The three links and files stay. |
+| Rename `attachments/rougier-2014.pdf`. | The note is updated. The links stay the same, and the vault gets no new image: the note uses the files of the vault. |
+| Rename the PDF, and delete the three image files. | The note is updated. The links stay as they are, so the note is right again when a vault sync brings the files. |
+| Delete the three image files. | The three files are back with the same names, and the links stay the same. |
+
+## Link to Zotero’s folder
+
+Set **Zotero images in notes** to **Link to Zotero’s folder**. **Attachment folder** goes away. Begin each case at the start state, and update the note after the change.
+
+| Change before the update | Expected result |
+| --- | --- |
+| Rename `<data>/cache/library/FDRFQ7C2.png`. | The refusal says "Zotero has not saved an image of these annotations. Open the PDF in Zotero, then try again:" and lists "Image on page 2" only. |
+| Rename `attachments/rougier-2014.pdf`. | The note is updated: a link needs only the image that Zotero saved. |
+| Turn off ZotLit Reader. | The note is updated: ZotLit draws no image for a link. |
+| None. | The note holds three embeds of `file://…/cache/library/<annotation key>.png` in `<data>`, and each shows its image. The vault gets no image file. |
+
+Set **Copy into the vault** again and update the note: the three links become `zotlit-excerpt-….webp` again.
+
+## Links and paths of attachment files
+
+Switch the note of the paper to **Zotero file links**, and update it with each library source and setting. After the cases, switch it back to **Zotero images** and update it.
+
+| Library source | Expected result |
+| --- | --- |
+| **Zotero on this computer**, with **Copy into the vault** and then with **Link to Zotero’s folder** | The same line both times: a `file://` link to `rougier-2014.pdf`, and its path on this computer. |
+| **Zotero online library**, as in **Another device** below | The refusal says "These files are not on this device. Write or update the note on the computer that has your Zotero data folder:" and lists `rougier-2014.pdf`. |
+
+## Imported notes
+
+The Child Note "Reading notes on the personal alpha" of Alpha of the personal library holds three saved images. The third one, after the words "Saved snapshot", is `<data>/storage/FRZN2345/snapshot.png`. Before each case, delete the imported note in `zotero_notes/` and each `…-snapshot.png` in the vault. Then run **ZotLit: Import child notes from Zotero** in `literatures/AAAAAAAA.md` and import this note. A refused import ends with "1 failed", and the dialog lists the reason under **Failed**.
+
+| Setting and change before the import | Expected result |
+| --- | --- |
+| Copy, no change. | The note is in `zotero_notes/` and shows its three images. The attachment folder holds `SNAP2345-snapshot.png`, `SNAP3456-snapshot.png` and `FRZN2345-snapshot.png`. |
+| Link, no change. | The note shows its three images from `file://…/storage/<attachment key>/snapshot.png`, and the vault gets no image file. |
+| Copy, then link, with `FRZN2345/snapshot.png` renamed. | No note and no image file both times. The reason is "These files are not in Zotero’s folder on this computer. …" and lists `snapshot.png` once. |
+| Copy, with the file renamed and `update itemAttachments set syncState = 1 where itemID = 84`. | No note. The reason is "Zotero has not downloaded these files to this computer. …". |
+| Copy, with the file in its place and `syncState = 1`. | No note. The reason is "Zotero has a newer version of these files to download. …". |
+| Copy, with `snapshot.png` copied to `linked-files/` of the Fixture and `update itemAttachments set linkMode = 2, path = '<absolute path of the copy>' where itemID = 84`. | No note. The reason is "ZotLit may not copy from the folder of these files. Add the folder in Settings → ZotLit → Attachments → Approved folders, then try again:" and names `snapshot.png` with its folder. |
+| The same, after **Approved folders → Add folder** with that folder. | The note shows its three images. |
+| Take back the approval. Make a symbolic link to `linked-files/`, set `path` to `snapshot.png` through this link, and add the folder by the link. | **Approved folders** shows the real path of `linked-files/`, and the note shows its three images. |
+| Take back the approval. Make a new folder with a symbolic link to `linked-files/` in it, set `path` to `snapshot.png` through this link, and add the new folder. | No note. The reason is the one for a folder that is not approved, and names `snapshot.png` with the link. After you add the folder by the link too, the note shows its three images. |
+
+## Many notes at once, drag and preview
+
+Use **Copy into the vault**, with the note of the paper on **Zotero images** and its three images in the vault. Then set `syncState = 1` for the PDF (`itemID = 47`) as above. Each refusal below says "Zotero has a newer version of these files to download. Sync Zotero, then try again:".
+
+| Action | Expected result |
+| --- | --- |
+| Run **ZotLit: Create or update all literature notes**. | The dialog ends with "1 failed", and its details give the reason, "Image on page 1" and "Image on page 2" for the paper. The note of the paper keeps its text, and each other note is updated. |
+| Drag the image card of page 2 from the Annotation View into an ordinary note. | The ordinary note stays the same. The notice gives the reason and "Image on page 2". |
+| With the note of the paper open, run **ZotLit: Open template workbench** and select **Show preview**. In **More options** of the preview, select **Preview as new note**, then **Preview as updated note**. | Under "Preview needs attention", both previews name the same reason and pages as the notice of a real write. The vault gets no image file. |
+| With the note of the paper open, run **ZotLit: Switch literature note profile** and select **New profile…**. Enter a name, and set **How the note looks** to **Copy from zotlit-profile.zotero-images.md**. Cancel the dialog after the check. | The dialog names the same reason and pages, and its preview shows the three lines with no image. |
+| With the note of the paper open, run **ZotLit: Switch literature note profile**, select **From text or file…**, and choose a copy of `profile-examples/profile-zotero-images.md` with another `id` and `name`: a Profile that the vault has gives no preview. Cancel the dialog after the check. | The dialog names the same reason and pages. |
+| Undo `syncState`, and show the two Workbench previews again. | Both previews show the three images with no reason of a refusal. |
+
+## An image of ZotLit 2.2
+
+ZotLit 2.2 gave an image another file name. A write replaces such an image in the notes and puts it in the trash, and only after the note is written.
+
+1. Use **Copy into the vault**. In **Settings → ZotLit → Imported notes**, turn on **Render annotations from template**. Import "Reading notes on the personal alpha" as above, or run **ZotLit: Overwrite imported note** in it.
+
+Expected: the note holds two `zotlit-excerpt-….webp` and one `FRZN2345-snapshot.png`.
+
+2. Give the image of page 2 its ZotLit 2.2 name, and link it from a second note. Run this in the developer console with your `<data>`:
+
+```js
+{
+  const data = "<data>";
+  const { bridge, librarySource } = app.plugins.plugins.zotlit.services;
+  const { serverID } = await bridge.runPromise(librarySource.reads.DatabaseIdentity({}));
+  const keys = ["RGRPDF24", "FDRFQ7C2"];
+  const sha = (value) => require("crypto").createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  const image = app.vault.getFiles().find(({ name }) => name.startsWith(`zotlit-excerpt-${sha(["zotero", "user", ...keys])}`));
+  const old = `zotlit-excerpt-${sha([data, ["zotero", serverID], 1, ...keys])}-${"a".repeat(64)}.png`;
+  const note = app.vault.getMarkdownFiles().find(({ path }) => path.startsWith("zotero_notes/") && path.includes("personal alpha"));
+  await app.vault.process(note, (text) => text.replaceAll(image.name, old));
+  await app.vault.rename(image, image.path.replace(image.name, old));
+  await app.vault.create("Second note with the old image.md", `![[${old}]]\n`);
+}
+```
+
+Expected: both notes show the image under its name that ends in `aaaa.png`.
+
+3. Rename `<data>/storage/FRZN2345/snapshot.png` and delete `FRZN2345-snapshot.png` from the vault. Run **ZotLit: Overwrite imported note** in the imported note.
+
+Expected: a notice with the title "Could not overwrite the imported note." lists `snapshot.png` as not in Zotero’s folder. Both notes still link the `aaaa.png` file, and it is still in the vault. A new `zotlit-excerpt-….webp` can be in the attachment folder; no note links it.
+
+4. Put `snapshot.png` back in `<data>/storage/FRZN2345/` and run **ZotLit: Overwrite imported note** again.
+
+Expected: both notes link the new `zotlit-excerpt-….webp` and show it. The `aaaa.png` file is in the trash.
+
+## Another device
+
+A phone has no Zotero data folder. Desktop Obsidian with **Zotero online library** has none for ZotLit either, so both give the same results.
+
+1. On the computer, use **Copy into the vault** and keep the note of the paper on **Zotero images** with its three images. Copy the note, the images and the template folder into the phone vault of the Mobile Fixture (`online-library.md`), and open that vault with the online library up to date: on a phone, or in desktop Obsidian.
+2. Change the title, select **Sync now**, and run **ZotLit: Update literature note** in the note:
+
+```sh
+pnpm fixture change <address> user 7700001 edit-item RUGIER24 '{"title":"Ten Simple Rules, revised"}'
+```
+
+Expected: the note has the new title. Its three image links are the same as on the computer, and the vault has no new image.
+
+3. Add an image annotation, sync, and update the note again:
+
+```sh
+pnpm fixture change <address> user 7700001 add-item NEWMG222 '{"itemType":"annotation","parentItem":"RGRPDF24","annotationType":"image","annotationComment":"","annotationColor":"#ffd400","annotationPageLabel":"3","annotationSortIndex":"00002|000000|00000","annotationPosition":"{\"pageIndex\":2,\"rects\":[[100,200,300,400]]}"}'
+```
+
+Expected: the refusal says "These files are not on this device. Write or update the note on the computer that has your Zotero data folder:" and lists "Image on page 3" only.
+
+4. Set **Link to Zotero’s folder** and update the note.
+
+Expected: the same refusal lists pages 1, 2 and 3: a link needs the data folder.
+
+A phone downloads no PDF to draw an image. So a PDF in Zotero Storage over 20 MiB, and a PDF with no MD5 in the online library, have no reason of their own: a new image of each gives the notice of step 3. The PDF of step 3 is a linked file with no MD5. The Fixture has no PDF over 20 MiB.
+
+## The setting of an earlier version
+
+Quit Obsidian. In `.obsidian/plugins/zotlit/data.json`, set `"__VERSION__"` to `11` and remove `"attachment.zotero-images"`.
+
+| Line to add to `data.json` | Expected result after Obsidian starts |
+| --- | --- |
+| `"attachment.import": false` | **Zotero images in notes** is **Link to Zotero’s folder**. |
+| `"attachment.import": true` | It is **Copy into the vault**. |
+| None | It is **Copy into the vault**. |

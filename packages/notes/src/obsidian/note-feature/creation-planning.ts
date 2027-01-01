@@ -1,10 +1,11 @@
 import type { ItemMatchQuery } from "#core/profile-selection/item-matches.ts";
 import type { MatchSelection } from "#obsidian/profile-selection/index.ts";
 import type { ResolvedProfile } from "#obsidian/profile/bindings.ts";
+import type { TemplateDataServices } from "#obsidian/template/data.ts";
 import { DateTime, Effect, Schema, Stream } from "effect";
 import type { TFile } from "obsidian";
 
-import type { Item, ItemFacets } from "@zotlit/db";
+import type { Item, ItemFacets, NoteTemplateContext } from "@zotlit/db";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import type { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import {
@@ -60,11 +61,13 @@ import { classifyStream } from "#obsidian/batch/batch-run.ts";
 import { selectProfilesByMatch } from "#obsidian/profile-selection/index.ts";
 import { relocatedNotePath } from "#obsidian/profile/relocation.ts";
 import { Profile } from "#obsidian/profile/service.ts";
+import { readTemplateData, withSettings } from "#obsidian/template/data.ts";
 import { Template, templateFailure } from "#obsidian/template/service.ts";
 
 const logged = withLogCategory("note-feature");
 
 export type CreationPlanningServices =
+  | TemplateDataServices
   | MetadataCache
   | NoteIndex
   | ItemMatchQuery
@@ -80,7 +83,7 @@ export type CreateAtGate = (
 
 export type PlannedCreationProfile = Omit<PreparedCreationProfile, "create"> & {
   readonly create: (
-    options?: Pick<CreateNoteOptions, "reportExcerpts" | "outcomes" | "reads">,
+    options?: Pick<CreateNoteOptions, "outcomes" | "reads">,
   ) => Effect.Effect<CreateNoteResult, CreateNoteError>;
 };
 
@@ -445,7 +448,7 @@ const prepareProfileNote = Effect.fnUntraced(function* (
     events,
   }: { create: CreateAtGate } & Pick<ComposeNoteDeps, "events">,
 ) {
-  const { profile, document, note, filename } = options;
+  const { profile, document, indexedKey, filename } = options;
   const renderDocumentFilenameResult = yield* renderDocumentFilename(
     document,
     filename,
@@ -454,6 +457,16 @@ const prepareProfileNote = Effect.fnUntraced(function* (
     profile.bindings["note.literature-folder"],
     renderDocumentFilenameResult,
   );
+  const loaded = yield* readTemplateData(indexedKey, "note", {
+    newNotePath: preparedPath.path,
+  }).pipe(withSettings(profile.settings));
+  const notFound = () =>
+    ItemNotFound.make({
+      indexedKey,
+      message: m.notice_protocol_item_not_found(),
+    });
+  if (loaded.kind !== "data") return yield* notFound();
+  const note = loaded.data as NoteTemplateContext;
   const now = yield* DateTime.now;
   const prepared = prepareManagedFrontmatter(
     document.frontmatter,
@@ -478,7 +491,7 @@ const prepareProfileNote = Effect.fnUntraced(function* (
     properties,
     {
       context: note,
-      itemKey: note.indexedKey,
+      itemKey: indexedKey,
       profile,
       prepared: prepared.prepared,
     },
@@ -487,15 +500,12 @@ const prepareProfileNote = Effect.fnUntraced(function* (
     path: preparedPath.path,
     body,
     properties,
+    refused: loaded.files?.refused(),
     create: Effect.scoped(
       Effect.gen(function* () {
         const reads = yield* (yield* ZoteroReads).snapshot;
-        const item = yield* readItem(reads, note.indexedKey);
-        if (!item)
-          return yield* ItemNotFound.make({
-            indexedKey: note.indexedKey,
-            message: m.notice_protocol_item_not_found(),
-          });
+        const item = yield* readItem(reads, indexedKey);
+        if (!item) return yield* notFound();
         return yield* create(item, {
           profile: profile.selector,
           preparedPath,

@@ -10,10 +10,9 @@ import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-r
 import { annotationMarkupFields } from "@zotlit/db";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
-import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { prepareAnnotationInsert } from "./insert-annotation.ts";
 
@@ -23,15 +22,6 @@ import {
 } from "#core/template/errors.ts";
 import { operationFailure } from "#obsidian/note-feature/update-single.ts";
 import { ProfileAnnotationError } from "#obsidian/template/service.ts";
-
-function fallbackText(annotation: AnnotationRecord): string {
-  const key = parseIndexedKey(annotation.key);
-  const parent = parseIndexedKey(annotation.parentKey);
-  return (
-    annotationMarkupFields(annotation).text ??
-    `${m.excerpt_image_unavailable()}${key && parent ? ` [Zotero](${annotationOpenUri({ annotationKey: key.key, attachmentKey: parent.key, groupID: key.groupID, pageLabel: annotation.pageLabel })})` : ""}`
-  );
-}
 
 export const commitAnnotation = Effect.fn("AnnotationNoteActions.insert")(
   function* (options: AnnotationInsertRequest) {
@@ -63,7 +53,7 @@ export const commitAnnotation = Effect.fn("AnnotationNoteActions.insert")(
         notePath,
         valid: target.valid,
       }).pipe(
-        Effect.map((insert) => ({ kind: "prepared" as const, insert })),
+        Effect.map((text) => ({ kind: "prepared" as const, text })),
         Effect.catch((cause) =>
           Effect.succeed({
             kind: "error" as const,
@@ -77,6 +67,8 @@ export const commitAnnotation = Effect.fn("AnnotationNoteActions.insert")(
     if (!target.valid()) return { kind: "cancelled" } as const;
     if (!prepared) return { kind: "unavailable" } as const;
     const { annotation, result } = prepared;
+    const { text } = annotationMarkupFields(annotation);
+    const landPlainText = () => text !== null && target.commit(text, placement);
     let outcome: AnnotationInsertOutcome;
     if (result.kind === "error") {
       const { error } = result;
@@ -84,11 +76,10 @@ export const commitAnnotation = Effect.fn("AnnotationNoteActions.insert")(
         outcome = {
           kind: "profile-error",
           error,
-          landed: target.commit(
-            annotationMarkupFields(annotation).text ?? annotation.key,
-            placement,
-          ),
+          landed: landPlainText(),
         };
+      else if (Schema.is(ZoteroFilesRefused)(error))
+        outcome = { kind: "refused", error };
       else {
         yield* Effect.logWarning("Annotation insert failed").pipe(
           Effect.annotateLogs({ annotationKey: annotation.key, error }),
@@ -100,14 +91,14 @@ export const commitAnnotation = Effect.fn("AnnotationNoteActions.insert")(
             operationFailure(m.annot_view_insert_failed(), error),
         };
       }
-    } else if (!result.insert) {
-      outcome = {
-        kind: "fallback",
-        landed: target.commit(fallbackText(annotation), placement),
-      };
+    } else if (result.text === null) {
+      outcome =
+        text === null
+          ? { kind: "source-unavailable" }
+          : { kind: "fallback", landed: landPlainText() };
     } else {
-      outcome = target.commit(result.insert.text, placement)
-        ? { kind: "inserted", summary: result.insert.summary }
+      outcome = target.commit(result.text, placement)
+        ? { kind: "inserted" }
         : { kind: "cancelled" };
     }
     if (

@@ -32,7 +32,7 @@ import {
 } from "#core/settings/classify.ts";
 
 const SAVE_DEBOUNCE_MS = 200;
-const CURRENT_VERSION = 11;
+const CURRENT_VERSION = 12;
 
 type SettingsKey = keyof Settings;
 
@@ -63,6 +63,7 @@ export interface SettingsMigrations {
   migrateV8: (raw: unknown) => unknown;
   migrateV9: (raw: unknown) => unknown;
   migrateV10: (raw: unknown) => unknown;
+  migrateV11: (raw: unknown) => unknown;
 }
 
 export interface PluginSettingsOptions extends Partial<SettingsMigrations> {
@@ -88,6 +89,7 @@ const noMigrations: SettingsMigrations = {
   migrateV8: noMigration,
   migrateV9: noMigration,
   migrateV10: noMigration,
+  migrateV11: noMigration,
 };
 
 const LAST_WRITE = Symbol.for("zotlit.settings.last-write");
@@ -192,6 +194,7 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
     migrateV8,
     migrateV9,
     migrateV10,
+    migrateV11,
   } = { ...noMigrations, ...options };
   const handoff: Handoff | undefined = options.handoff;
   const state = yield* Effect.acquireRelease(
@@ -377,8 +380,12 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
         overrides = {};
         return;
       }
+      case "v12": {
+        yield* loadV12(classification.raw);
+        return;
+      }
       case "v11": {
-        yield* loadV11(classification.raw);
+        yield* loadV11Migration(classification.raw);
         return;
       }
       case "v10": {
@@ -447,18 +454,43 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
     }
   });
 
-  const loadV11 = Effect.fn("PluginSettings.loadV11")(function* (
+  const loadV12 = Effect.fn("PluginSettings.loadV12")(function* (
     raw: Record<string, unknown>,
   ) {
-    const validated = yield* validateOverrides(raw, "v11 data");
+    const validated = yield* validateOverrides(raw, "v12 data");
     overrides = validated?.cleaned ?? {};
     broken = validated?.broken ?? new Map();
     if (broken.size > 0) {
       yield* Effect.logWarning(
-        "invalid values in v11 data; using their defaults until each key is updated or reset",
+        "invalid values in v12 data; using their defaults until each key is updated or reset",
       ).pipe(Effect.annotateLogs({ keys: [...broken.keys()] }));
     }
   });
+
+  const loadV11Migration = Effect.fn("PluginSettings.loadV11Migration")(
+    function* (raw: Record<string, unknown>) {
+      const migrated = yield* runMigrationHook(
+        migrateV11,
+        raw,
+        "v11 migration",
+      );
+      if (migrated === null) {
+        overrides = {};
+        yield* writeBestEffort({ [VERSION_KEY]: CURRENT_VERSION });
+        return;
+      }
+
+      const validated = yield* validateOverrides(
+        migrated,
+        "v11 migration result",
+      );
+      overrides = validated?.cleaned ?? {};
+      yield* writeBestEffort({
+        [VERSION_KEY]: CURRENT_VERSION,
+        ...validated?.cleaned,
+      });
+    },
+  );
 
   const loadV10Migration = Effect.fn("PluginSettings.loadV10Migration")(
     function* (raw: Record<string, unknown>) {
@@ -473,15 +505,7 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
         return;
       }
 
-      const validated = yield* validateOverrides(
-        migrated,
-        "v10 migration result",
-      );
-      overrides = validated?.cleaned ?? {};
-      yield* writeBestEffort({
-        [VERSION_KEY]: CURRENT_VERSION,
-        ...validated?.cleaned,
-      });
+      yield* loadV11Migration(migrated);
     },
   );
 

@@ -20,8 +20,6 @@ import { AttachmentCopyError } from "@zotlit/plugin-services/obsidian/attachment
 import type {
   AttachmentImport,
   AttachmentImportBatch,
-  AttachmentSource,
-  SourceOrigin,
 } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 // @vitest-environment happy-dom
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
@@ -33,7 +31,6 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { NoteImportMintError, NoteImportParseError } from "./service.ts";
 
-import { returned } from "#__fixtures__/mock-results.ts";
 import { noteImporterOver } from "#__fixtures__/note-import/importer.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults } from "#__fixtures__/settings.ts";
@@ -177,33 +174,18 @@ function noteText(properties: Record<string, unknown>): string {
 }
 
 function makeAttachmentImport() {
-  const flush = vi.fn(() => ({
-    copied: 0,
-    skipped: 0,
-    missing: 0,
-    blocked: 0,
-    refused: 0,
-  }));
-  const decide = vi.fn(
-    (path: string, origin: SourceOrigin): AttachmentSource => ({
-      approved: false,
-      path,
-      origin,
-      reason: "no-trusted-root",
-    }),
+  const commit = vi.fn<AttachmentImportBatch["commit"]>(() => Effect.void);
+  const link = vi.fn<AttachmentImportBatch["link"]>(
+    ({ vaultName }) =>
+      () =>
+        `[[${vaultName}]]`,
   );
-  const resolveLink = vi.fn(() => () => "[[image.png]]");
-  const batch: AttachmentImportBatch = {
-    decide,
-    resolveLink,
-    flush: Effect.sync(flush),
-    discard: Effect.void,
-  };
+  const batch: AttachmentImportBatch = { link, commit };
   const prepare = vi.fn(
     (..._args: Parameters<AttachmentImport["Service"]["prepare"]>) =>
       Effect.succeed(batch),
   );
-  return { prepare, flush, decide, resolveLink, batch };
+  return { prepare, commit, link, batch };
 }
 
 const makeBlockingAttachmentImport = () =>
@@ -391,7 +373,7 @@ describe("NoteImporter", () => {
           "Arrived after preview",
         );
         expect(process).not.toHaveBeenCalled();
-        expect(attachmentImport.flush).not.toHaveBeenCalled();
+        expect(attachmentImport.commit).not.toHaveBeenCalled();
       }),
   );
 
@@ -523,7 +505,7 @@ describe("NoteImporter", () => {
           /\ndate: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}\n/,
         );
         expect(content.endsWith("---\n# Methods\n\nbody")).toBe(true);
-        expect(attachmentImport.flush).toHaveBeenCalledOnce();
+        expect(attachmentImport.commit).toHaveBeenCalledOnce();
       }),
   );
 
@@ -555,7 +537,7 @@ describe("NoteImporter", () => {
         expect(host.text(create.mock.calls[0]![0])).toContain(
           "zotero-note-key: NOTE1234",
         );
-        expect(attachmentImport.flush).toHaveBeenCalledOnce();
+        expect(attachmentImport.commit).toHaveBeenCalledOnce();
       }),
   );
 
@@ -634,7 +616,7 @@ describe("NoteImporter", () => {
   );
 
   it.effect(
-    "renders annotations through the template when the setting is on, resolveLink bound to the note's batch",
+    "renders annotations through the template when the setting is on, with the images of the note's batch",
     () =>
       Effect.gen(function* () {
         const { app, create } = makeApp();
@@ -669,15 +651,15 @@ describe("NoteImporter", () => {
         const content = create.mock.calls[0]![1];
         expect(content).toContain("> [!note]\n>\n> callout personal");
         expect(content).not.toContain("callout group");
-        expect(content).toContain("![[image.png]]");
-        expect(attachmentImport.decide).toHaveBeenCalledExactlyOnceWith(
-          "/data/storage/MGST2345/image.png",
-          "storage",
-        );
-        expect(attachmentImport.resolveLink).toHaveBeenCalledExactlyOnceWith({
-          source: returned(attachmentImport.decide.mock.results[0]),
+        expect(content).toContain("![[MGST2345-image.png]]");
+        expect(attachmentImport.link).toHaveBeenCalledExactlyOnceWith({
+          subject: { kind: "file", key: "MGST2345", name: "image.png" },
+          path: "/data/storage/MGST2345/image.png",
+          origin: "storage",
           vaultName: "MGST2345-image.png",
+          record: { whenAbsent: "missing", downloadPending: false },
         });
+        expect(attachmentImport.commit).toHaveBeenCalledExactlyOnceWith([]);
       }),
   );
 
@@ -782,33 +764,37 @@ describe("NoteImporter", () => {
   );
 
   it.effect(
-    "still writes a note whose embedded images are all blocked, as file:// embeds",
+    "writes no note when an image cannot be given, and names each",
     () =>
       Effect.gen(function* () {
         const { app, create } = makeApp();
         const attachmentImport = yield* makeBlockingAttachmentImport();
+        const service = yield* makeService(app, { attachmentImport });
+        const images =
+          image("MGNE2345") + image("GNNE2345") + image("MGTW2345");
 
-        const importNoteResult = yield* (yield* makeService(app, {
-          attachmentImport,
-        })).importNote(
-          makeNote({
-            note: schemaNote(image("MGNE2345") + image("MGTW2345")),
-          }),
-          {
+        const error = yield* Effect.flip(
+          service.importNote(makeNote({ note: schemaNote(images) }), {
             reads,
             settings: importSettings(),
-          },
+          }),
         );
-        expect(importNoteResult).toBe("created");
-
-        const content = create.mock.calls[0]![1];
-        expect(content).toContain(
-          "![MGNE2345-one.png](file:///elsewhere/one.png)",
-        );
-        expect(content).toContain(
-          "![MGTW2345-two.png](file:///elsewhere/two.png)",
-        );
-        expect(content).not.toContain("[[");
+        const inElsewhere = (key: string, name: string) => ({
+          subject: { kind: "file", key, name },
+          problem: { reason: "folder-not-approved", folder: "/elsewhere" },
+        });
+        expect(error).toMatchObject({
+          _tag: "ZoteroFilesRefused",
+          refusals: [
+            {
+              subject: { kind: "file", key: "GNNE2345", name: "GNNE2345" },
+              problem: { reason: "missing" },
+            },
+            inElsewhere("MGNE2345", "one.png"),
+            inElsewhere("MGTW2345", "two.png"),
+          ],
+        });
+        expect(create).not.toHaveBeenCalled();
       }),
   );
 
@@ -1165,7 +1151,7 @@ describe("NoteImporter", () => {
 
   it.effect("fails with the typed error of a failed attachment copy", () =>
     Effect.gen(function* () {
-      const { app } = makeApp();
+      const { app, create } = makeApp();
       const { batch } = makeAttachmentImport();
       const copyFailed = AttachmentCopyError.make({
         message: "EACCES: permission denied",
@@ -1174,7 +1160,7 @@ describe("NoteImporter", () => {
       const service = yield* makeService(app, {
         attachmentImport: {
           prepare: () =>
-            Effect.succeed({ ...batch, flush: Effect.fail(copyFailed) }),
+            Effect.succeed({ ...batch, commit: () => Effect.fail(copyFailed) }),
         },
       });
 
@@ -1186,6 +1172,7 @@ describe("NoteImporter", () => {
       );
 
       expect(error).toBe(copyFailed);
+      expect(create).not.toHaveBeenCalled();
     }),
   );
 

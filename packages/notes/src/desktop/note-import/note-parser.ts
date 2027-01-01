@@ -8,7 +8,6 @@ import type TurndownService from "turndown";
 
 import {
   annotationColorToName,
-  attachmentToTemplateData,
   DEFAULT_LOCATOR_LABEL_SHORT,
   resolveCitedItem,
 } from "@zotlit/db";
@@ -19,17 +18,11 @@ import type {
   ResolvedCiteRef,
   ZoteroRef,
 } from "@zotlit/db";
-import { attachmentAbsPath, parseAttachmentPath } from "@zotlit/db/path";
-import type { AttachmentPathContext } from "@zotlit/db/path";
 import {
   logServices,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type {
-  AttachmentImportBatch,
-  SourceOrigin,
-} from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
@@ -59,8 +52,8 @@ export interface NoteParserDeps extends HighlightOptions {
   citationMap: ReadonlyMap<string, string>;
   citationSnapshots: ReadonlyMap<string, Record<string, unknown>>;
   renderCite: RenderCite;
-  pathContext: AttachmentPathContext;
-  attachmentImport: Pick<AttachmentImportBatch, "decide" | "resolveLink">;
+  embeddedImage: (attachment: Attachment) => string;
+  unknownImage: (attachmentKey: string) => void;
 }
 
 export type RenderCite = (items: readonly ResolvedCiteRef[]) => string;
@@ -128,19 +121,6 @@ export function parseNote(
   if (renderAnnotationParagraph) {
     subsumeAnnotationParagraphs(schema.container, renderAnnotationParagraph);
   }
-  const unavailableImages =
-    deps.pathContext.dataDir === null
-      ? schema.container.querySelectorAll("img[data-attachment-key]").length
-      : 0;
-  if (unavailableImages > 0)
-    Effect.runSyncWith(logServices)(
-      Effect.logInfo(
-        "Left out the images of a note; the online library holds no image files on this computer",
-      ).pipe(
-        Effect.annotateLogs({ images: unavailableImages }),
-        withLogCategory("note-import", "note-parser"),
-      ),
-    );
   const td = createNoteParser(Turndown, {
     ...parserDeps,
     citationMap: parseEmbeddedCitations(schema.container),
@@ -339,60 +319,11 @@ function resolveEmbeddedImage(
     const el = node as Element;
     const key = el.getAttribute("data-attachment-key");
     if (!key) return el.outerHTML;
-    if (deps.pathContext.dataDir === null) return el.getAttribute("alt") ?? "";
-
     const attachment = deps.attachments.get(key);
-    if (!attachment) {
-      Effect.runSyncWith(logServices)(
-        Effect.logWarning("Embedded image attachment not found").pipe(
-          Effect.annotateLogs({ key }),
-          withLogCategory("note-import", "note-parser"),
-        ),
-      );
-      return el.outerHTML;
-    }
-
-    const sourcePath = attachmentAbsPath(attachment, deps.pathContext);
-    if (!sourcePath) {
-      Effect.runSyncWith(logServices)(
-        Effect.logWarning("Embedded image attachment path is unresolved").pipe(
-          Effect.annotateLogs({ key }),
-          withLogCategory("note-import", "note-parser"),
-        ),
-      );
-      return el.outerHTML;
-    }
-
-    const filename =
-      attachmentToTemplateData(attachment).filename ?? attachment.key;
-    const link = deps.attachmentImport.resolveLink({
-      source: deps.attachmentImport.decide(
-        sourcePath,
-        attachmentPathOrigin(attachment),
-      ),
-      vaultName: `${attachment.key}-${filename}`,
-    });
-    return `!${link()}`;
+    if (attachment) return `!${deps.embeddedImage(attachment)}`;
+    deps.unknownImage(key);
+    return "";
   };
-}
-
-function attachmentPathOrigin(attachment: Attachment): SourceOrigin {
-  const { kind } = parseAttachmentPath(
-    attachment.path,
-    attachment.linkMode,
-    attachment.key,
-  );
-  switch (kind) {
-    case "storage":
-    case "linked-base":
-    case "linked-absolute":
-      return kind;
-    case "linked-url":
-    case "unknown":
-      throw new Error(
-        `Embedded image attachment has no resolvable origin: ${kind}`,
-      );
-  }
 }
 
 function renderAnnotationMark(

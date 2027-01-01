@@ -146,6 +146,20 @@ describe("attribution", () => {
     expect(styleFailure({ styleId: "apa" })).not.toBe(styleFailure());
   });
 
+  it("names the partial whose Zotero files are refused", () => {
+    const refusedObject = (params?: { name: string }) =>
+      diagnosisExplanation(
+        renderDiagnosis({
+          code: "zotero-files-refused",
+          message: "The image is not on this device.",
+          part: "render",
+          ...(params && { params }),
+        }),
+      ).object;
+    expect(refusedObject({ name: "figures" })).toContain("figures");
+    expect(refusedObject()).not.toContain("figures");
+  });
+
   it("reads the engine's own location apart from the call it sends the reader to", () => {
     expect(diagnosisEngineSources(callerData)).toHaveLength(1);
     expect(diagnosisLocated(callerData)).toBe(true);

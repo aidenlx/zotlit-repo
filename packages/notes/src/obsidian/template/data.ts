@@ -1,7 +1,7 @@
 import type { CitationExampleId } from "#core/template-preview/citation-examples.ts";
-import type { ExcerptImageContext } from "#core/template/inert-resolvers.ts";
 import { Effect, Schema, Stream } from "effect";
 
+import type { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import {
   annotationPlainText,
   annotationPlainTextByKey,
@@ -18,18 +18,15 @@ import type {
   CitationVariant,
   ContractRoot,
   Item,
-  NoteResolvers,
   NoteSource,
   NoteTemplateContext,
 } from "@zotlit/db";
-import { attachmentFolderPath } from "@zotlit/obsidian-kit/attachment-folder.ts";
-import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import type { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import type { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
-import type {} from "@zotlit/plugin-services/core/attachment-import/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { TemplateError } from "@zotlit/templates/facade";
@@ -37,17 +34,17 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
 import { annotationCitation } from "./annotation-render.ts";
-import {
-  buildObsidianInertNoteResolvers,
-  findExistingLitNote,
-} from "./inert-resolver-host.ts";
 import type { Template } from "./service.ts";
 import { syncTemplate } from "./sync-template.ts";
+import type { PrintedZoteroFiles } from "./zotero-files.ts";
 
 import { citationExampleData } from "#core/template-preview/citation-examples.ts";
 import { CITATION_TEMPLATE_NAME } from "#core/template/defaults.ts";
 import { InertTemplateError } from "#core/template/errors.ts";
-import { itemFacets } from "#obsidian/note-feature/context.ts";
+import {
+  itemFacets,
+  noteTemplateFiles,
+} from "#obsidian/note-feature/context.ts";
 
 export type CitationSelector =
   | { readonly key: string }
@@ -57,6 +54,7 @@ export type TemplateDataLoadResult =
   | {
       kind: "data";
       data: object;
+      files?: Pick<PrintedZoteroFiles, "refused">;
       annotationTexts?: Record<string, AnnotationPlainText>;
     }
   | { kind: "not-found" }
@@ -69,11 +67,13 @@ export type CitationDataLoadResult =
   | Exclude<TemplateDataLoadResult, { kind: "data" }>;
 
 export type TemplateDataServices =
+  | ExcerptPreparation
   | ZoteroReads
   | NoteIndex
   | PluginSettings
   | Template
   | ZoteroPref
+  | MetadataCache
   | Vault
   | FileManager;
 
@@ -143,10 +143,15 @@ export const withSettings = (settings: Readonly<Settings>) =>
     current: Effect.succeed(settings),
   }));
 
+interface NewNotePlace {
+  readonly newNotePath?: string;
+}
+
 type NoteContextLoadResult =
   | {
       kind: "data";
       buildContext: () => NoteTemplateContext;
+      files: Pick<PrintedZoteroFiles, "refused">;
       annotationTexts: Record<string, AnnotationPlainText>;
     }
   | Exclude<TemplateDataLoadResult, { kind: "data" }>;
@@ -154,21 +159,38 @@ type NoteContextLoadResult =
 export const readNoteContext = Effect.fn("TemplateData.readNoteContext")(
   function* (
     indexedKey: string,
+    options: NewNotePlace = {},
   ): Effect.fn.Return<
     NoteContextLoadResult,
     TemplateDataError,
-    Exclude<TemplateDataServices, Template>
+    TemplateDataServices
   > {
     const [settings] = yield* readySettings;
-    const selected = yield* readItemSource(indexedKey);
-    if (selected.kind !== "source") return selected;
-    const { source } = selected;
-    const resolvers = yield* createInertResolvers(settings, source.item);
-    return {
-      kind: "data",
-      buildContext: () => buildNoteContextFromSource(source, resolvers),
-      annotationTexts: annotationPlainTextByKey(source),
-    };
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const reads = yield* readLease;
+        const selected = yield* readNoteItemSource(reads, indexedKey);
+        if (selected.kind !== "source") return selected;
+        const { source } = selected;
+        const place = yield* notePlace(source.item, options);
+        const { resolvers, images, files } = yield* noteTemplateFiles({
+          ...place,
+          reads,
+          settings,
+          preview: true,
+        });
+        const buildContext = () =>
+          buildNoteContextFromSource(source, resolvers);
+        yield* build(buildContext);
+        yield* query(images.prepare);
+        return {
+          kind: "data",
+          buildContext,
+          files,
+          annotationTexts: annotationPlainTextByKey(source),
+        } as const;
+      }),
+    );
   },
 );
 
@@ -195,6 +217,7 @@ export const readFilenameContext = Effect.fn(
 export const readTemplateData = Effect.fn("TemplateData.read")(function* (
   indexedKey: string,
   root: ContractRoot,
+  options: NewNotePlace = {},
 ): Effect.fn.Return<
   TemplateDataLoadResult,
   TemplateDataError,
@@ -204,10 +227,10 @@ export const readTemplateData = Effect.fn("TemplateData.read")(function* (
     return yield* readCitationData({ key: indexedKey }, "main");
   }
   if (root === "note") {
-    const note = yield* readNoteContext(indexedKey);
+    const note = yield* readNoteContext(indexedKey, options);
     if (note.kind !== "data") return note;
-    const { buildContext, annotationTexts } = note;
-    return { kind: "data", data: yield* build(buildContext), annotationTexts };
+    const { buildContext, ...loaded } = note;
+    return { ...loaded, data: yield* build(buildContext) };
   }
   const [settings] = yield* readySettings;
   if (root === "annotation") {
@@ -217,7 +240,13 @@ export const readTemplateData = Effect.fn("TemplateData.read")(function* (
         const selected = yield* readAnnotationSources(reads, indexedKey);
         if (selected.kind !== "sources") return selected;
         const { sources, item } = selected;
-        const resolvers = yield* createInertResolvers(settings, item);
+        const place = yield* notePlace(item, options);
+        const { resolvers, images, files } = yield* noteTemplateFiles({
+          ...place,
+          reads,
+          settings,
+          preview: true,
+        });
         const data = yield* build(
           () =>
             buildAnnotationsTemplateData(sources, resolvers.annotation)
@@ -225,9 +254,11 @@ export const readTemplateData = Effect.fn("TemplateData.read")(function* (
               .next().value,
         );
         if (!data) return { kind: "not-found" } as const;
+        yield* query(images.prepare);
         const templates = yield* syncTemplate;
         return {
           kind: "data",
+          files,
           data: withAnnotationCitation(data, () =>
             renderAnnotationCitation(
               data.parentItem,
@@ -305,66 +336,20 @@ function renderAnnotationCitation(
   }
 }
 
-export const excerptImageContext = (
-  settings: Pick<Settings, "attachment.import" | "attachment.folder-path">,
-  litNotePath: string | null,
-): Effect.Effect<ExcerptImageContext, never, Vault> => {
-  const folderPath = settings["attachment.folder-path"];
-  if (!settings["attachment.import"])
-    return Effect.succeed({ kind: "file-url" });
-  if (!folderPath && litNotePath === null)
-    return Effect.succeed({ kind: "not-imported" });
-  return attachmentFolderPath(folderPath, litNotePath ?? "").pipe(
-    Effect.map((folderPath) => ({ kind: "vault" as const, folderPath })),
-  );
-};
-
-const createInertResolvers = Effect.fnUntraced(function* (
-  settings: Readonly<Settings>,
+const notePlace = Effect.fnUntraced(function* (
   item: Item | null,
-): Effect.fn.Return<
-  NoteResolvers,
-  TemplateDataError,
-  NoteIndex | ZoteroPref | Vault | FileManager
-> {
-  const index = yield* NoteIndex;
-  const vault = yield* Vault;
-  const fileManager = yield* FileManager;
-  const { dataDir, baseAttachmentPath } = yield* libraryFilePaths;
-  const context = yield* Effect.context<FileManager>();
-  const runSync = Effect.runSyncWith(context);
-  const noteIndex = {
-    getNotesByItemKey: (key: string) => runSync(index.getNotesByItemKey(key)),
-    getImportedNoteByNoteKey: (key: string) =>
-      runSync(index.getImportedNoteByNoteKey(key)),
+  { newNotePath }: NewNotePlace,
+) {
+  const notes = item
+    ? yield* (yield* NoteIndex).getNotesByItemKey(item.indexedKey)
+    : [];
+  const previousNote = notes[0];
+  if (previousNote || newNotePath === undefined)
+    return { path: previousNote?.path ?? "", previousNote };
+  return {
+    path: yield* (yield* Vault).underHeldParent(newNotePath),
+    newNoteKey: item?.indexedKey,
   };
-  const litNote = item
-    ? yield* build(() =>
-        findExistingLitNote(noteIndex, {
-          indexedKey: item.indexedKey,
-        }),
-      )
-    : null;
-  const litNotePath = litNote?.path ?? null;
-  const excerptImages = yield* excerptImageContext(settings, litNotePath);
-  return yield* build(() =>
-    buildObsidianInertNoteResolvers({
-      noteIndex,
-      fileManager: {
-        generateMarkdownLink: (...[file, sourcePath, subpath, alias]) =>
-          runSync(
-            fileManager.generateMarkdownLink(file, sourcePath, {
-              ...(subpath === undefined ? {} : { subpath }),
-              ...(alias === undefined ? {} : { alias }),
-            }),
-          ),
-      },
-      vault: { getFileByPath: (path) => runSync(vault.getFileByPath(path)) },
-      zoteroPref: { dataDir, baseAttachmentPath },
-      sourcePath: litNotePath ?? "",
-      excerptImages,
-    }),
-  );
 });
 
 type AnnotationResult =

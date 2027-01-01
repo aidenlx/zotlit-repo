@@ -1,72 +1,28 @@
 import {
   buildAnnotationsTemplateData,
-  formatAnnotationSubpath,
   withAnnotationCitation,
 } from "@zotlit/db";
 import type {
-  AnnotationFileLinkAnchor,
   AnnotationResolvers,
   AnnotationSources,
   AnnotationTemplateContext,
-  Attachment,
   CiteRef,
   CitationVariant,
-  FallibleTemplateLink,
   TemplateAnnotation,
   TemplateParentItemData,
 } from "@zotlit/db";
-import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
-import type { AttachmentPathContext } from "@zotlit/db/path";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
-import { fileUrlLink } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
-import type { AttachmentImportBatch } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
+
+import type { PrintedZoteroFiles } from "./zotero-files.ts";
 
 import { annotationCiteRefs } from "#obsidian/note-feature/annotation-citation.ts";
 
-export function attachmentFileLink(
-  attachment: Attachment,
-  ctx: AttachmentPathContext,
-  anchor?: AnnotationFileLinkAnchor,
-): FallibleTemplateLink {
-  const abs = attachmentAbsPath(attachment, ctx);
-  if (!abs) return () => null;
-  const filename = abs.split(/[/\\]/).pop() || "attachment";
-  return fileUrlLink(
-    abs,
-    filename,
-    anchor ? formatAnnotationSubpath(anchor) : "",
-  );
-}
-
-export function buildAnnotationResolvers(options: {
-  zoteroPref: AttachmentPathContext;
-  attachmentImport: Pick<AttachmentImportBatch, "decide" | "resolveLink">;
-  annotationImageLink?: AnnotationResolvers["annotationImageLink"];
-}): AnnotationResolvers {
-  const dataDir = options.zoteroPref.dataDir;
-  const baseAttachmentPath = options.zoteroPref.baseAttachmentPath;
-  const { attachmentImport } = options;
-
-  return {
-    filePath: (a) => attachmentAbsPath(a, { dataDir, baseAttachmentPath }),
-    fileLink: (a, anchor) =>
-      attachmentFileLink(a, { dataDir, baseAttachmentPath }, anchor),
-    authorsShort: creatorSummary,
-    annotationImageLink: (annotation) => {
-      if (options.annotationImageLink)
-        return options.annotationImageLink(annotation);
-      const cachePath = resolveAnnotCachePath(annotation, {
-        dataDir,
-        groupID: annotation.groupID,
-      });
-      if (cachePath == null) return null;
-      return attachmentImport.resolveLink({
-        source: attachmentImport.decide(cachePath, "annotation-cache"),
-        vaultName: `${annotation.key}.png`,
-      });
-    },
-  };
-}
+export const buildAnnotationResolvers = (
+  files: PrintedZoteroFiles,
+): AnnotationResolvers => ({
+  ...files.resolvers,
+  authorsShort: creatorSummary,
+});
 
 interface AnnotationRenderers {
   render(name: "annotation", data: AnnotationTemplateContext): string;
@@ -75,10 +31,8 @@ interface AnnotationRenderers {
 
 interface RenderAnnotationsOptions {
   template: AnnotationRenderers;
-  zoteroPref: AttachmentPathContext;
-  attachmentImport: Pick<AttachmentImportBatch, "decide" | "resolveLink">;
+  files: PrintedZoteroFiles;
   renderAnnotation?: (data: AnnotationTemplateContext) => string;
-  annotationImageLink?: AnnotationResolvers["annotationImageLink"];
 }
 
 export function renderAnnotationSources(
@@ -87,19 +41,9 @@ export function renderAnnotationSources(
 ): Map<string, string> {
   const dataByKey = buildAnnotationsTemplateData(
     sources,
-    annotationResolvers(options),
+    buildAnnotationResolvers(options.files),
   );
   return renderTemplateData(dataByKey, options);
-}
-
-function annotationResolvers(
-  options: RenderAnnotationsOptions,
-): AnnotationResolvers {
-  return buildAnnotationResolvers({
-    zoteroPref: options.zoteroPref,
-    attachmentImport: options.attachmentImport,
-    annotationImageLink: options.annotationImageLink,
-  });
 }
 
 function renderTemplateData(

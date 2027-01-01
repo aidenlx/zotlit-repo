@@ -74,7 +74,7 @@ it.effect(
       );
       yield* settings.flush;
       expect(disk).toMatchObject({
-        __VERSION__: 11,
+        __VERSION__: 12,
         "citation.at-trigger": true,
         "template.auto-trim-leading": false,
         "log.level": null,

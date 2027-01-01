@@ -1,5 +1,7 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Context, Effect, Layer } from "effect";
+import { layerNoExcerpts } from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
+import type { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import type { FileSystem } from "effect";
 
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
@@ -22,7 +24,12 @@ const nodeFileSystem = Effect.runSync(
   Effect.scoped(Layer.build(NodeFileSystem.layer)),
 );
 
+const noExcerptPreparation = Effect.runSync(
+  Effect.scoped(Layer.build(layerNoExcerpts)),
+);
+
 export type StubbedServices =
+  | ExcerptPreparation
   | ZoteroReads
   | NoteIndex
   | PluginSettings
@@ -75,6 +82,7 @@ export function serviceStubs(
       stubService<ObsidianEnv["Service"]>("ObsidianEnv", {}),
     ),
     nodeFileSystem,
+    noExcerptPreparation,
     ...overrides,
   );
 }

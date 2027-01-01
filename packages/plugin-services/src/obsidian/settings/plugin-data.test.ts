@@ -9,8 +9,8 @@ import { pluginFolder } from "#__fixtures__/plugin-folder.ts";
 
 const dir = ".obsidian/plugins/zotlit";
 const json = (value: unknown) => JSON.stringify(value, undefined, 2);
-const before = { __VERSION__: 11, theme: "dark" };
-const after = { __VERSION__: 11, theme: "light" };
+const before = { __VERSION__: 12, theme: "dark" };
+const after = { __VERSION__: 12, theme: "light" };
 
 type Folder = ReturnType<typeof pluginFolder>;
 

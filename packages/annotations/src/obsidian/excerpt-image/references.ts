@@ -6,10 +6,6 @@ import { parseLinktext } from "obsidian";
 import { regex } from "@zotlit/config/regex";
 import { readLiveText } from "@zotlit/obsidian-kit/effect-live-text.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import { formatIndexedKey } from "@zotlit/zotero-types/keys";
-import { parseAnnotationOpenUri } from "@zotlit/zotero-types/uri";
-
-import { excerptAssetIdentityOf, isOwnedExcerptAssetPath } from "./contract.ts";
 
 const markdown = parser.configure({
   defineNodes: ["WikiLink"],
@@ -55,29 +51,18 @@ export interface ReferencedExcerpts {
   readonly paths: readonly string[];
   readonly linkpathByPath: ReadonlyMap<string, string>;
   readonly vaultLinksWithoutFile: readonly string[];
-  readonly imagePathByAnnotationKey: ReadonlyMap<string, string>;
 }
 
 export const NO_REFERENCED_EXCERPTS: ReferencedExcerpts = {
   paths: [],
   linkpathByPath: new Map(),
   vaultLinksWithoutFile: [],
-  imagePathByAnnotationKey: new Map(),
 };
 
-export function isExcerptOf(
-  annotation: {
-    readonly annotationKey: string;
-    readonly identities: readonly string[];
-  },
-  previous: ReferencedExcerpts,
-  path: string,
-): boolean {
-  return (
-    isOwnedExcerptAssetPath(path, annotation.identities) ||
-    previous.imagePathByAnnotationKey.get(annotation.annotationKey) === path
-  );
-}
+export const previousExcerpts = (note: TFile | undefined) =>
+  note
+    ? referencedExcerpts(note)
+    : Effect.succeed<ReferencedExcerpts>(NO_REFERENCED_EXCERPTS);
 
 export const referencedExcerpts = Effect.fnUntraced(function* (note: TFile) {
   const content = yield* readLiveText(note);
@@ -94,53 +79,12 @@ export const referencedExcerpts = Effect.fnUntraced(function* (note: TFile) {
         linkpathByPath.set(target.path, link);
     } else if (!URL_SCHEME.test(link)) vaultLinksWithoutFile.push(link);
   }
-  const imagePathByAnnotationKey = new Map<string, string>();
-  for (const [annotationKey, link] of excerptLinksByAnnotation(content)) {
-    const path = paths.get(link);
-    if (path) imagePathByAnnotationKey.set(annotationKey, path);
-  }
   return {
     paths: [...linkpathByPath.keys()],
     linkpathByPath,
     vaultLinksWithoutFile,
-    imagePathByAnnotationKey,
   } satisfies ReferencedExcerpts;
 });
-
-type MarkdownNode = ReturnType<typeof markdown.parse>["topNode"];
-
-const LISTS_OF_BLOCKS = new Set(["Document", "BulletList", "OrderedList"]);
-
-function excerptLinksByAnnotation(content: string): Map<string, string> {
-  const links = new Map<string, string>();
-  const visit = (block: MarkdownNode) => {
-    const targets = linkTargets(content.slice(block.from, block.to));
-    const images = new Set(
-      targets.filter((target) => excerptAssetIdentityOf(target) !== null),
-    );
-    const annotations = new Set(
-      targets.flatMap((target) => {
-        const uri = parseAnnotationOpenUri(target);
-        return uri ? [formatIndexedKey(uri.annotationKey, uri.groupID)] : [];
-      }),
-    );
-    if (images.size === 0 || annotations.size === 0) return;
-    const [image] = images;
-    const [annotation] = annotations;
-    if (
-      !LISTS_OF_BLOCKS.has(block.name) &&
-      images.size === 1 &&
-      annotations.size === 1
-    ) {
-      links.set(annotation!, image!);
-      return;
-    }
-    for (let child = block.firstChild; child; child = child.nextSibling)
-      visit(child);
-  };
-  visit(markdown.parse(content).topNode);
-  return links;
-}
 
 export function linkTargets(content: string): string[] {
   const definitions = new Map<string, string>();

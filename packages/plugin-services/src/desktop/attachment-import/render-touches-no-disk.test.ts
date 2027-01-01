@@ -7,7 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
-import { attachmentImportFixture } from "./__fixtures__/attachment-import.ts";
+import {
+  attachmentImportFixture,
+  noteImage,
+} from "./__fixtures__/attachment-import.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 
@@ -84,20 +87,18 @@ afterEach(async () => {
 
 const ORIGINS: readonly SourceOrigin[] = [
   "storage",
-  "annotation-cache",
   "linked-base",
   "linked-absolute",
 ];
 
 describe("attachment rendering", () => {
-  it.effect.each([true, false])(
-    "decides and renders a link with no file system call, and confirms at the flush (import %s)",
-    (importEnabled) =>
+  it.effect.each(["copy", "link"] as const)(
+    "renders a link with no file system call, and reads the file at the commit (images %s)",
+    (images) =>
       Effect.gen(function* () {
         const baseDir = join(dataDir, "base");
         const files = {
           storage: join(dataDir, "storage", "KEY", "a.pdf"),
-          "annotation-cache": join(dataDir, "cache", "library", "A.png"),
           "linked-base": join(baseDir, "b.pdf"),
           "linked-absolute": join(dataDir, "outside", "c.pdf"),
         };
@@ -115,35 +116,28 @@ describe("attachment rendering", () => {
           dataDir,
           baseAttachmentPath: baseDir,
           basePath: join(dataDir, "vault"),
-          importEnabled,
+          images,
           fileSystem: watchedFileSystem,
         });
         const batch = yield* service.prepare("Notes/A.md");
 
         const render = sealed(() =>
-          ORIGINS.flatMap((origin) =>
-            [files[origin], join(dataDir, "..", "elsewhere.pdf")].map(
-              (path) => {
-                const link = batch.resolveLink({
-                  source: batch.decide(path, origin),
-                  vaultName: `${origin}.pdf`,
-                });
-                return [link(), link("alias", "#page=2")];
-              },
-            ),
-          ),
+          ORIGINS.map((origin) => {
+            const link = batch.link(noteImage(files[origin], { origin }));
+            return [link(), link("alias", "#page=2")];
+          }),
         );
         expect(
           render.calls,
-          "the source decision and the link render read the roots snapshot only: move a file system check to the copy-time confirmation",
+          "the link render reads no disk: move a file system check to the commit",
         ).toEqual([]);
 
         disk.state.calls = [];
         disk.state.sealed = true;
-        yield* batch.flush.pipe(
+        yield* Effect.exit(batch.commit()).pipe(
           Effect.ensuring(Effect.sync(() => (disk.state.sealed = false))),
         );
-        if (importEnabled) expect(disk.state.calls).not.toEqual([]);
+        expect(disk.state.calls).not.toEqual([]);
       }),
   );
 });

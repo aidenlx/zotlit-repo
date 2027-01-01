@@ -26,15 +26,15 @@ describe("classifyDiskData", () => {
     expect(classifyDiskData(raw)).toEqual({ kind: "v1", raw });
   });
 
-  it("classifies __VERSION__ === 11 as v11", () => {
-    const raw = { __VERSION__: 11, foo: 1 };
-    expect(classifyDiskData(raw)).toEqual({ kind: "v11", raw });
+  it("classifies __VERSION__ === 12 as v12", () => {
+    const raw = { __VERSION__: 12, foo: 1 };
+    expect(classifyDiskData(raw)).toEqual({ kind: "v12", raw });
   });
 
-  it("classifies integer __VERSION__ > 11 as future", () => {
-    expect(classifyDiskData({ __VERSION__: 12 })).toEqual({
+  it("classifies integer __VERSION__ > 12 as future", () => {
+    expect(classifyDiskData({ __VERSION__: 13 })).toEqual({
       kind: "future",
-      version: 12,
+      version: 13,
     });
   });
 

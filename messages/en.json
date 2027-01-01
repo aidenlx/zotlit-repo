@@ -15,13 +15,18 @@
   "settings_excerpt_cache_clear_action": "Clear cache",
   "notice_excerpt_cache_cleared": "Excerpt image cache cleared.",
   "notice_excerpt_cache_clear_failed": "Could not clear the excerpt image cache.",
-  "excerpt_image_unavailable": "Excerpt image unavailable.",
-  "excerpt_image_import_disabled": "This image was not imported because “Import attachments” is off in ZotLit's settings.",
-  "excerpt_image_summary": "Some excerpt images may be missing or out of date: {counts}.",
-  "excerpt_image_summary_zotero": "{count} taken from Zotero",
-  "excerpt_image_summary_unchecked": "{count} not compared with the PDF",
-  "excerpt_image_summary_unavailable": "{count} missing",
-  "excerpt_image_summary_not_refreshed": "{count} kept from the note",
+  "zotero_file_refused_no_local_files": "These files are not on this device. Write or update the note on the computer that has your Zotero data folder:",
+  "zotero_file_refused_not_downloaded": "Zotero has not downloaded these files to this computer. Open each one in Zotero, then try again:",
+  "zotero_file_refused_missing": "These files are not in Zotero’s folder on this computer. Find or restore each one in Zotero, then try again:",
+  "zotero_file_refused_outdated": "Zotero has a newer version of these files to download. Sync Zotero, then try again:",
+  "zotero_file_refused_folder_not_approved": "ZotLit may not copy from the folder of these files. Add the folder in Settings → ZotLit → Attachments → Approved folders, then try again:",
+  "zotero_file_refused_reader_unavailable": "ZotLit Reader draws these images, and it is not available. Install it, update it or turn it on in Settings → Community plugins, then try again:",
+  "zotero_file_refused_not_drawn": "ZotLit could not draw these images from the PDF. Open each one in Zotero and check the marked area, then try again:",
+  "zotero_file_refused_no_zotero_image": "Zotero has not saved an image of these annotations. Open the PDF in Zotero, then try again:",
+  "zotero_file_refused_not_saved": "ZotLit could not save these images in the attachment folder. Check the folder and the free space, then try again:",
+  "zotero_file_subject_page": "Image on page {page}",
+  "zotero_file_subject_annotation": "Image annotation {key}",
+  "zotero_file_subject_in_folder": "{name} (in {folder})",
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "profile_match_unmatched": "No profile matched.",
   "batch_profile_recovery_help": "The selected profile is unavailable. Choose a profile to create these notes.",
@@ -310,37 +315,6 @@
   "batch_import_child_confirm_intro": "Import {count} child notes?",
   "batch_import_child_confirm_none": "No child notes to import.",
   "batch_import_child_group_done": "Imported ({count})",
-  "notice_attachment_sources_skipped": [
-    {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=one": "1 attachment was not copied into your vault.",
-        "countPlural=*": "{count} attachments were not copied into your vault."
-      }
-    }
-  ],
-  "notice_attachment_sources_skipped_folders": [
-    {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=one": "Files from this folder are copied only after you approve it:",
-        "countPlural=*": "Files from these folders are copied only after you approve them:"
-      }
-    }
-  ],
-  "notice_attachment_sources_skipped_next": [
-    {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=one": "Approve this folder in Attachments → Approved folders, then import the note again.",
-        "countPlural=*": "Approve the folders that you trust in Attachments → Approved folders, then import the notes again."
-      }
-    }
-  ],
-  "notice_attachment_sources_skipped_action": "Open ZotLit settings",
   "notice_imported_note": "Imported {title}.",
   "notice_updated_imported_note": "Updated imported note {title}.",
   "modal_import_overwrite_title": "Overwrite imported note",
@@ -2355,14 +2329,16 @@
   "template_removed_field_suggestion": "Use “{replacement}” instead. It is empty for My Library.",
   "settings_template_inert_eta": "JavaScript templates are off on this device, so ZotLit cannot use {path}. Turn them on in Settings → ZotLit → Advanced.",
   "settings_template_compile_error": "This template has an error, so ZotLit cannot use it. Fix it, or reset it to the default.",
-  "settings_attachment_import_name": "Import attachments",
-  "settings_attachment_import_desc": "Copy excerpt images and embedded attachments into the vault.",
+  "settings_attachment_images_name": "Zotero images in notes",
+  "settings_attachment_images_desc": "Save a copy of each Zotero image in your vault, or link to the image in Zotero’s folder. A copy shows on all your devices. A link holds the path on this computer, so the image shows only here.",
+  "settings_attachment_images_copy": "Copy into the vault",
+  "settings_attachment_images_link": "Link to Zotero’s folder",
   "settings_attachment_folder_name": "Attachment folder",
-  "settings_attachment_folder_desc": "Where imported attachments are stored. Leave empty to use Obsidian's default.",
+  "settings_attachment_folder_desc": "Where copied images are stored. Leave empty to use Obsidian's default.",
   "settings_attachment_approved_name": "Approved folders",
-  "settings_attachment_approved_desc": "ZotLit copies attachments only from Zotero’s own folders and from the folders that you add here. Attachments in other places are linked, not copied.",
+  "settings_attachment_approved_desc": "ZotLit copies images only from Zotero’s own folders and from the folders that you add here. When a note needs an image from another place, ZotLit does not write the note and tells you which folder to add.",
   "settings_attachment_approved_policy_name": "Notes that you already have",
-  "settings_attachment_approved_policy_desc": "After you add a folder, update a literature note, or import a note again, to copy the attachments that were skipped.",
+  "settings_attachment_approved_policy_desc": "Some notes can still link to images that ZotLit did not copy. After you add a folder, import the note again to copy them.",
   "settings_attachment_approved_empty": "No approved folders yet.",
   "settings_attachment_approved_add": "Add folder",
   "settings_attachment_approved_dialog_title": "Select a folder to approve",
@@ -2600,7 +2576,6 @@
   "command_open_template_data_explorer_name": "Open template data explorer",
   "template_data_explorer_choose_item": "Choose item",
   "template_data_explorer_pick_placeholder": "Search for a Zotero item…",
-  "template_data_explorer_not_imported": "Not imported",
   "template_data_explorer_back_to_note_root": "Back to note root",
   "template_data_explorer_note_root": "Note root",
   "template_data_explorer_menu_explore": "Explore template data",

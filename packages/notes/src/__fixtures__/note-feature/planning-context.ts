@@ -20,6 +20,17 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { CreationPlanningServices } from "#obsidian/note-feature/creation-planning.ts";
 import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 
+type PlanningServices = Extract<
+  CreationPlanningServices,
+  | ItemMatchQuery
+  | MetadataCache
+  | NoteIndex
+  | Profile
+  | Template
+  | Vault
+  | ZoteroReads
+>;
+
 export interface PlanningSources {
   profile: Pick<ProfileReader, "profiles" | "resolveProfile" | "profileOf">;
   noteIndex: {
@@ -41,7 +52,7 @@ export interface PlanningSources {
 export function planningContext(
   sources: PlanningSources,
   itemMatches?: ItemMatchQuery["Service"],
-): Context.Context<CreationPlanningServices> {
+): Context.Context<PlanningServices> {
   return Context.make(
     Profile,
     stubService<Profile["Service"]>("Profile", {

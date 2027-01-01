@@ -5,7 +5,6 @@ import type { NoteCitations } from "#desktop/note-feature/citations-handle.ts";
 import type { NoteFeatureHandle } from "#desktop/note-feature/handle.ts";
 import type { ResolvedLiteratureNoteProfileBindings } from "#obsidian/profile/bindings.ts";
 import type { ResolvedLiteratureNoteTemplate } from "#obsidian/template/service.ts";
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
 import { Cause, DateTime, Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -27,34 +26,35 @@ import {
 } from "obsidian";
 import { afterAll, afterEach, describe, expect, vi } from "vitest";
 
-import { NodeExcerptImageFixture as ExcerptImageService } from "@zotlit/annotations/__fixtures__/excerpt-image/node-service.ts";
 import { availableOutcome } from "@zotlit/annotations/__fixtures__/excerpt-image/outcome.ts";
 import {
   redPng,
   bluePng,
-  corruptPng,
 } from "@zotlit/annotations/__fixtures__/excerpt-image/png.ts";
+import { noExcerpts } from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
 import { excerptReuseProbe } from "@zotlit/annotations/__fixtures__/excerpt-image/reuse.ts";
-import { PNG_FORMAT } from "@zotlit/annotations/core/excerpt-image/format.ts";
+import { chromiumLosslessWebp } from "@zotlit/annotations/__fixtures__/excerpt-image/webp.ts";
 import {
-  makePublicationGate,
-  materializeExcerpt,
-} from "@zotlit/annotations/desktop/excerpt-image/materialize.ts";
-import type { ExcerptSummary } from "@zotlit/annotations/obsidian/excerpt-image/contract.ts";
+  imageNameOfZotLit22,
+  SEED_SERVER_ID,
+} from "@zotlit/annotations/__fixtures__/excerpt-image/zotlit-2-2.ts";
+import {
+  PNG_FORMAT,
+  WEBP_FORMAT,
+} from "@zotlit/annotations/core/excerpt-image/format.ts";
 import { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import type {
   ExcerptOutcome,
   ExcerptRequest,
 } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
 import { resolveVenue } from "@zotlit/db";
-import type { Item, NoteTemplateContext } from "@zotlit/db";
+import type { Item } from "@zotlit/db";
 import { createFixtureSchema, rowInstant } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { BaseItem } from "@zotlit/db/__fixtures__/internals";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { itemBaseFields } from "@zotlit/db/item-fixture";
 import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-file-manager.ts";
-import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import type { ObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import { obsidianLinks } from "@zotlit/obsidian-kit/__fixtures__/obsidian-links.ts";
@@ -69,14 +69,9 @@ import {
 } from "@zotlit/plugin-kernel/constants.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
-import { AttachmentCopyError } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
-import type {
-  AttachmentSource,
-  SourceOrigin,
-} from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
+import { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
+import type { ZoteroFileProblem } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
   anyOf,
@@ -163,9 +158,6 @@ function createNoteFeature(deps: TestDeps) {
       get zoteroPref() {
         return deps.zoteroPref;
       },
-      get attachmentImport() {
-        return deps.attachmentImport;
-      },
       get excerptImages() {
         return deps.excerptImages;
       },
@@ -188,12 +180,6 @@ function createNoteFeature(deps: TestDeps) {
       know(args[0]);
       return handle.createNote(...args);
     },
-    forkCreateNote: (item: Item) => {
-      know(item);
-      return runtime.runFork(
-        Effect.flatMap(NoteFeature, (service) => service.createNote(item)),
-      );
-    },
     createNoteAt: (
       item: Item,
       options: Parameters<NoteFeatureHandle["createNote"]>[1],
@@ -211,14 +197,6 @@ function createNoteFeature(deps: TestDeps) {
         ),
       );
     },
-    interrupt: (fiber: Fiber.Fiber<unknown, unknown>) =>
-      runtime.runPromise(Fiber.interrupt(fiber)),
-    reportExcerptImages: (summary: ExcerptSummary) =>
-      runtime.runSync(
-        Effect.flatMap(NoteFeature, (service) =>
-          service.reportExcerptImages(summary),
-        ),
-      ),
     writeNoteUpdate: (file: TFile, options: WriteNoteUpdateOptions) =>
       runtime
         .runPromise(
@@ -237,32 +215,6 @@ function createNoteFeature(deps: TestDeps) {
       ),
   };
 }
-
-const blockedDecide = (
-  path: string,
-  origin: SourceOrigin,
-): AttachmentSource => ({
-  approved: false,
-  path,
-  origin,
-  reason: "no-trusted-root",
-});
-
-const blockedAttachmentImport: NoteFeatureSources["attachmentImport"] = {
-  prepare: () =>
-    Effect.succeed({
-      decide: blockedDecide,
-      resolveLink: () => () => "",
-      flush: Effect.succeed({
-        copied: 0,
-        skipped: 0,
-        missing: 0,
-        blocked: 0,
-        refused: 0,
-      }),
-      discard: Effect.void,
-    }),
-};
 
 const REVERSING_PROFILE = `---
 id: books
@@ -362,12 +314,9 @@ describe("Profile source selection", () => {
         });
         const app = makeApp();
         deps.app = app;
-        const prepareImages = vi.fn(() => ({
-          annotationImageLink: () => null,
-          hasDraft: () => false,
-          prepare: Effect.void,
-          summary: () => ({ zotero: 0, unchecked: 0, unavailable: 0 }),
-        }));
+        const prepareImages = vi.fn<NonNullable<TestDeps["excerptImages"]>>(
+          () => noExcerpts(),
+        );
         deps.excerptImages = prepareImages;
         const document = makeDocumentTemplate({
           filename: `Paper${filenameSuffix()}`,
@@ -389,7 +338,7 @@ describe("Profile source selection", () => {
             deps.bridge!.runSync(deps.settings.current),
           ).resolveProfile(id)!,
           document,
-          note: updateContext(),
+          indexedKey: "ABC23456",
           filename: {},
         });
         expect(preview.path).not.toBe("Reading/Paper.md");
@@ -399,7 +348,9 @@ describe("Profile source selection", () => {
           topic: "Research",
         });
         expect(preview.body).toBe("# A Study");
-        expect(prepareImages).not.toHaveBeenCalled();
+        expect(
+          prepareImages.mock.calls.map(([{ preview }]) => preview),
+        ).toEqual([true]);
         expect(app.vault.create).toHaveBeenCalledTimes(1);
         const createResult = yield* preview.create;
         const file = createdFile(createResult);
@@ -524,7 +475,7 @@ describe("Profile source selection", () => {
           deps.bridge!.runSync(deps.settings.current),
         ).resolveProfile(id)!,
         document,
-        note: updateContext(),
+        indexedKey: "ABC23456",
         filename: {},
       });
     };
@@ -721,41 +672,34 @@ const REVERSED_IMAGES =
 const INK_IMAGES =
   '<% for (const a of zt.annotations) if (a.type === "ink") { %><%= embed(a.imgLink) %>\\n<% } %>';
 
-describe("createNote", () => {
-  const excerptModes = [
-    "valid",
-    "fallback",
-    "unchecked",
-    "unavailable",
-    "partial",
-    "disabled",
-    "unused",
-    "chosen",
-    "reversed",
-    "collected",
-    "refresh",
-    "overwrite",
-    "retain",
-    "retain-corrupt-fallback",
-    "retain-disabled",
-    "retain-throw",
-    "retain-write",
-    "retain-link",
-    "retain-stale",
-    "retain-replaced",
-    "reject-truncated",
-    "reject-idat",
-  ] as const;
-  type ExcerptMode = (typeof excerptModes)[number];
-  const noteTemplates: Partial<Record<ExcerptMode, string>> = {
-    unused: "Text only",
-    chosen: `${INK_IMAGES}End of note`,
-    reversed: REVERSED_IMAGES,
-  };
+const EMBED_IMAGES =
+  "<% for (const a of zt.annotations) { %><%= embed(a.imgLink) %>\n<% } %>";
+const PAPER_PDF = "/zotero/storage/RGRPDF24/paper.pdf";
 
-  async function createExcerptNote(
-    mode: ExcerptMode,
+describe("createNote", () => {
+  interface ExcerptNote {
+    template?: string;
+    zoteroFiles?: readonly string[];
+    settings?: Partial<Settings>;
+    resolve?: (request: ExcerptRequest) => ExcerptOutcome;
+  }
+
+  const drawn = (bytes: Uint8Array<ArrayBuffer>) =>
+    availableOutcome({
+      bytes,
+      format: PNG_FORMAT,
+      provenance: "rendered",
+      freshness: "checked",
+    });
+
+  async function openExcerptNote(
     cleanup: AsyncDisposableStack,
+    {
+      template = `${EMBED_IMAGES}End of note`,
+      zoteroFiles = [PAPER_PDF],
+      settings,
+      resolve = () => drawn(redPng),
+    }: ExcerptNote = {},
   ) {
     const parent = join(
       await getWorkspaceRoot(import.meta.dirname),
@@ -767,10 +711,12 @@ describe("createNote", () => {
     const { deps } = makeUpdateHarness({
       content: "",
       settings: {
-        "attachment.import": mode !== "disabled",
+        "attachment.zotero-images": "copy",
         "attachment.folder-path": "Images",
+        ...settings,
       },
     });
+    deps.zoteroFiles = zoteroFiles;
     const client = deps.db.client;
     const state = { leaseReleased: false };
     const zoteroReads = deps.zoteroReads;
@@ -820,33 +766,11 @@ describe("createNote", () => {
       }),
     });
     deps.app = app;
-    const fallbackService = cleanup.use(
-      new ExcerptImageService({
-        render: async () => {
-          throw new Error("PDF unavailable");
-        },
-        read: async () => corruptPng("truncated"),
-      }),
-    );
     const resolver = {
       resolve: vi.fn(
         async (request: ExcerptRequest): Promise<ExcerptOutcome> => {
           expect(state.leaseReleased).toBe(false);
-          if (mode === "partial" && request.annotation.type === "image")
-            throw new Error("Image renderer failed");
-          if (mode === "unavailable" || mode === "collected")
-            return { kind: "unavailable" };
-          return availableOutcome({
-            bytes: redPng,
-            format: PNG_FORMAT,
-            provenance: mode === "fallback" ? "zotero" : "rendered",
-            freshness:
-              mode === "fallback"
-                ? "uncertain"
-                : mode === "unchecked"
-                  ? "unchecked"
-                  : "checked",
-          });
+          return resolve(request);
         },
       ),
       operation() {
@@ -858,11 +782,7 @@ describe("createNote", () => {
     };
     deps.excerptResolver = resolver;
     const engine = new TemplateEngine(grantJavaScriptTemplates());
-    engine.define(
-      "note",
-      noteTemplates[mode] ??
-        `<% for (const a of zt.annotations) { %><%= ${mode === "retain-link" ? "a.imgLink()" : "embed(a.imgLink)"} %>\n<% } %>End of note`,
-    );
+    engine.define("note", template);
     const render = <T extends object>(name: string, data: T) =>
       engine.render(name, data);
     deps.template = {
@@ -871,478 +791,359 @@ describe("createNote", () => {
       renderManagedContent: (data) => render("content", data),
     };
     const feature = createNoteFeature(deps);
-    const notices: ExcerptSummary[] = [];
-    const collected: ExcerptSummary[] = [];
-    feature.on("excerpt-images-reported", (summary) => notices.push(summary));
-    const result = await feature.createNote(
-      makeItem({
-        key: "RTKEY234",
-        indexedKey: "RTKEY234",
-        title: "Paper",
-        citationKey: "paper2026",
-      }),
-      mode === "collected"
-        ? { reportExcerpts: (summary) => collected.push(summary) }
-        : undefined,
-    );
-    const markdown = await readFile(`${root}/Literature/Paper.md`, "utf8");
-    return {
-      root,
-      deps,
-      app,
-      engine,
-      resolver,
-      fallbackService,
-      state,
-      feature,
-      notices,
-      collected,
-      result,
-      markdown,
-    };
+    const paper = makeItem({
+      key: "RTKEY234",
+      indexedKey: "RTKEY234",
+      title: "Paper",
+      citationKey: "paper2026",
+    });
+    seedItem(client, paper);
+    const create = () => feature.createNote(paper);
+    return { root, deps, app, engine, resolver, state, feature, create };
   }
 
-  const syncPdf = (
-    deps: Awaited<ReturnType<typeof createExcerptNote>>["deps"],
-    md5: string,
-  ) =>
-    deps.db.client.sqlite.exec(
-      `update itemAttachments set storageHash = '${md5}', storageModTime = 1700000000000 where itemID = 90`,
-    );
-
-  async function refreshExcerptNote(
-    mode: Exclude<
-      ExcerptMode,
-      | "valid"
-      | "fallback"
-      | "unchecked"
-      | "unavailable"
-      | "partial"
-      | "disabled"
-      | "unused"
-      | "chosen"
-      | "reversed"
-      | "collected"
-    >,
-    cleanup: AsyncDisposableStack,
-  ) {
-    const {
-      root,
-      deps,
-      app,
-      engine,
-      resolver,
-      fallbackService,
-      state,
-      feature,
-      notices,
-      markdown,
-    } = await createExcerptNote(mode, cleanup);
+  async function openWrittenNote(cleanup: AsyncDisposableStack) {
+    const note = await openExcerptNote(cleanup);
+    const { root, app, engine, resolver, state, feature } = note;
+    await note.create();
     const file = app.host.file("Literature/Paper.md");
-    const priorAssets = await readdir(`${root}/Images`);
-    const properties = "---\nzotero-key: RTKEY234\n---\n";
-    const body = `User introduction\n${formatManagedRegion(markdown)}\nUser conclusion`;
-    const original = `${properties}${body}`;
-    let current =
-      mode === "retain-stale"
-        ? `${properties}New user paragraph before the cached offsets\n${body}`
-        : original;
-    const otherNote = `${root}/Literature/Other.md`;
-    await writeFile(otherNote, original);
-    const retainedAssets: string[] = [];
-    if (mode === "retain-replaced") {
-      const host = Layer.mergeAll(
-        layerHost({ vault: app.vault, fileManager: app.fileManager }),
-        layerVaultDiskOver(app.vault),
-        NodeFileSystem.layer,
-      );
-      for (const [request] of resolver.resolve.mock.calls) {
-        const save = (bytes: Uint8Array, syncedPdfMd5: string | null) =>
-          Effect.gen(function* () {
-            const gate = yield* makePublicationGate;
-            return yield* materializeExcerpt({
-              gate,
-              notePath: file.path,
-              settings: yield* deps.settings.current,
-              request: { ...request, syncedPdfMd5 },
-              resolve: Effect.succeed(
-                availableOutcome({
-                  bytes,
-                  format: PNG_FORMAT,
-                  provenance: "rendered",
-                  freshness: "checked",
-                }),
-              ),
-            });
-          }).pipe(Effect.scoped, Effect.provide(host), Effect.runPromise);
-        const oldAsset = await save(redPng, null),
-          newAsset = await save(bluePng, "1".repeat(32));
-        if (oldAsset.kind !== "reused" || newAsset.kind !== "saved")
-          throw new Error("Fixture asset creation failed");
-        current = current.replace(oldAsset.path, newAsset.path);
-        retainedAssets.push(newAsset.path.slice("Images/".length));
-      }
-    } else retainedAssets.push(...priorAssets);
-    app.vault.modifyFile(file.path, current);
+    const markdown = await readFile(`${root}/${file.path}`, "utf8");
+    const original = `---\nzotero-key: RTKEY234\n---\nUser introduction\n${formatManagedRegion(markdown)}\nUser conclusion`;
+    app.vault.modifyFile(file.path, original);
     Object.assign(app.metadataCache, {
       getFirstLinkpathDest: (path: string) => makeFile(path),
     });
-    engine.define(
-      "content",
-      `<% for (const a of zt.annotations) { %><%= ${mode === "retain-link" ? "a.imgLink()" : "embed(a.imgLink)"} %>\n<% } %>`,
-    );
-    resolver.resolve.mockImplementation(async () =>
-      mode.startsWith("retain") || mode.startsWith("reject")
-        ? { kind: "unavailable" }
-        : availableOutcome({
-            bytes: bluePng,
-            format: PNG_FORMAT,
-            provenance: "rendered",
-            freshness: "checked",
-          }),
-    );
-    if (mode === "retain-corrupt-fallback")
-      resolver.resolve.mockImplementation((request) =>
-        fallbackService.resolve(request),
-      );
-    if (mode === "retain-disabled")
-      Effect.runSync(deps.settings.update({ "attachment.import": false }));
-    if (mode === "retain-throw")
-      resolver.resolve.mockRejectedValue(new Error("Resolver failed"));
-    if (mode === "retain-write")
-      resolver.resolve.mockResolvedValue(
-        availableOutcome({
-          bytes: bluePng,
-          format: PNG_FORMAT,
-          provenance: "rendered",
-          freshness: "checked",
-        }),
-      );
-    if (mode.startsWith("reject"))
-      for (const name of priorAssets)
-        await writeFile(
-          `${root}/Images/${name}`,
-          corruptPng(mode === "reject-idat" ? "idat" : "truncated"),
-        );
-    if (mode === "retain-write")
-      Object.assign(hostAppParts(app).vault.adapter, {
-        getFullPath: (path: string) => {
-          if (
-            path.endsWith(".png") &&
-            !priorAssets.some((name) => path.endsWith(name))
-          )
-            throw new Error("Destination write failed");
-          return `${root}/${path}`;
-        },
-      });
-    syncPdf(deps, "2".repeat(32));
+    engine.define("content", EMBED_IMAGES);
+    resolver.resolve.mockClear();
     state.leaseReleased = false;
-    if (mode === "overwrite") await feature.overwriteNote(file, "RTKEY234");
-    else await feature.updateNote(file, { indexedKey: "RTKEY234" });
-    current = app.host.text(file.path)!;
     return {
-      root,
-      notices,
-      current,
+      ...note,
+      file,
       original,
-      otherNote,
-      priorAssets,
-      retainedAssets,
+      images: await readdir(`${root}/Images`),
+      text: () => app.host.text(file.path)!,
+      updatePdf: () =>
+        note.deps.db.client.sqlite.exec(
+          `update itemAttachments set storageHash = '${"2".repeat(32)}', storageModTime = 1700000000000 where itemID = 90`,
+        ),
+      write: (kind: "refresh" | "overwrite") =>
+        kind === "overwrite"
+          ? feature.overwriteNote(file, "RTKEY234")
+          : feature.updateNote(file, { indexedKey: "RTKEY234" }),
     };
   }
 
-  async function observeExcerpts(root: string, markdown: string) {
-    const images = await readdir(`${root}/Images`).catch(() => null);
-    return {
-      vault: await readdir(root),
-      images:
-        images &&
-        (await Promise.all(
-          images.map((name) => readFile(`${root}/Images/${name}`)),
-        )),
-      embeds: markdown.split("![[Images/zotlit-excerpt-").length - 1,
-      links: markdown.split("[[Images/zotlit-excerpt-").length - 1,
-      wikiEmbed: markdown.includes("![["),
-      embed: markdown.includes("!["),
-      disabledMessage: markdown.includes(m.excerpt_image_import_disabled()),
-      unavailableMessage: markdown.includes(m.excerpt_image_unavailable()),
-      sourceLink: markdown.includes(
-        "[Zotero](zotero://open/library/items/RGRPDF24?annotation=",
-      ),
-      fileLink: markdown.includes("file://"),
-    };
-  }
-
-  const embedded = { links: 2, images: [redPng, redPng] };
-  const placeholder = (message: "disabledMessage" | "unavailableMessage") => ({
-    wikiEmbed: false,
-    embed: false,
-    [message]: true,
-    sourceLink: true,
-    fileLink: false,
-  });
-  const notified = (...summaries: ExcerptSummary[]) => ({
-    noticesAtCreate: summaries,
-    collected: [],
-    notices: summaries,
-  });
-  const bothUnavailable = { zotero: 0, unchecked: 0, unavailable: 2 };
-  const initialExcerptModes = [
-    "valid",
-    "fallback",
-    "unchecked",
-    "unavailable",
-    "partial",
-    "disabled",
-    "unused",
-    "chosen",
-    "collected",
-  ] as const;
-  const createCases: Record<
-    (typeof initialExcerptModes)[number],
-    {
-      excerpts: Partial<Awaited<ReturnType<typeof observeExcerpts>>>;
-      resolved?: string[];
-      noticesAtCreate: ExcerptSummary[];
-      collected: ExcerptSummary[];
-      notices: ExcerptSummary[];
-    }
-  > = {
-    valid: { excerpts: embedded, ...notified() },
-    fallback: {
-      excerpts: embedded,
-      ...notified({ zotero: 2, unchecked: 0, unavailable: 0 }),
-    },
-    unchecked: {
-      excerpts: embedded,
-      ...notified({ zotero: 0, unchecked: 2, unavailable: 0 }),
-    },
-    unavailable: {
-      excerpts: placeholder("unavailableMessage"),
-      ...notified(bothUnavailable),
-    },
-    partial: {
-      excerpts: {
-        embeds: 1,
-        unavailableMessage: true,
-        images: [expect.anything()],
-      },
-      ...notified({ zotero: 0, unchecked: 0, unavailable: 1 }),
-    },
-    disabled: {
-      excerpts: { ...placeholder("disabledMessage"), vault: ["Literature"] },
-      resolved: [],
-      ...notified(bothUnavailable),
-    },
-    unused: {
-      excerpts: { embed: false, vault: ["Literature"] },
-      resolved: [],
-      ...notified(),
-    },
-    chosen: {
-      excerpts: { embeds: 1, images: [redPng] },
-      resolved: ["TYY6Z6ZF"],
-      ...notified(),
-    },
-    collected: {
-      excerpts: placeholder("unavailableMessage"),
-      noticesAtCreate: [],
-      collected: [bothUnavailable],
-      notices: [bothUnavailable],
-    },
+  const imagesIn = async (root: string) => {
+    const names = await readdir(`${root}/Images`).catch(() => []);
+    return Promise.all(names.map((name) => readFile(`${root}/Images/${name}`)));
   };
 
-  it.each(initialExcerptModes)(
+  const refusal = (key: string, reason: ZoteroFileProblem["reason"]) => ({
+    subject: { kind: "annotation", key, pageLabel: "1" },
+    problem: { reason },
+  });
+  const bothRefused = (reason: ZoteroFileProblem["reason"]) => [
+    refusal("FDRFQ7C2", reason),
+    refusal("TYY6Z6ZF", reason),
+  ];
+  const refusedWith = async (write: Promise<unknown>) => {
+    const error = await write.then(
+      () => cannotFail("The write is refused", "it wrote the note"),
+      (cause: unknown) => cause,
+    );
+    expect(error).toBeInstanceOf(ZoteroFilesRefused);
+    return (error as ZoteroFilesRefused).refusals;
+  };
+
+  it.each([
+    [
+      "both images",
+      {},
+      { images: [redPng, redPng], asked: ["FDRFQ7C2", "TYY6Z6ZF"] },
+    ],
+    [
+      "one image",
+      { template: `${INK_IMAGES}End of note` },
+      { images: [redPng], asked: ["TYY6Z6ZF"] },
+    ],
+    ["no image", { template: "End of note" }, { images: [], asked: [] }],
+    [
+      "no image that Zotero has not downloaded",
+      { template: "End of note", zoteroFiles: [] },
+      { images: [], asked: [] },
+    ],
+  ] satisfies [
+    string,
+    ExcerptNote,
+    { images: Uint8Array[]; asked: string[] },
+  ][])(
     "gives a new note the images that its template prints, and draws no other (%s)",
-    async (mode) => {
+    async (_prints, note, { images, asked }) => {
       await using cleanup = new AsyncDisposableStack();
-      const {
-        root,
-        resolver,
-        state,
-        feature,
-        notices,
-        collected,
-        result,
-        markdown,
-      } = await createExcerptNote(mode, cleanup);
-      const { resolved = ["FDRFQ7C2", "TYY6Z6ZF"], ...expected } =
-        createCases[mode];
-      expect({ notices: [...notices], collected }).toEqual({
-        notices: expected.noticesAtCreate,
-        collected: expected.collected,
-      });
-      for (const summary of collected) feature.reportExcerptImages(summary);
+      const { root, resolver, state, create } = await openExcerptNote(
+        cleanup,
+        note,
+      );
+      const result = await create();
+
       expect(result.outcome).toBe("created");
       expect(state.leaseReleased).toBe(true);
-      expect(markdown).toContain(
-        mode === "unused" ? "Text only" : "End of note",
+      const markdown = await readFile(`${root}/Literature/Paper.md`, "utf8");
+      expect(markdown).toContain("End of note");
+      expect(markdown.split("![[Images/zotlit-excerpt-")).toHaveLength(
+        images.length + 1,
       );
-      expect(await observeExcerpts(root, markdown)).toMatchObject(
-        expected.excerpts,
-      );
-      expect(notices).toEqual(expected.notices);
+      expect(await imagesIn(root)).toEqual(images);
       expect(
         resolver.resolve.mock.calls.map(([request]) => ({
           key: request.annotation.key,
-          type: request.annotation.type,
           parent: request.attachmentKey,
           source: request.source.kind,
           pdf: request.pdfPath,
         })),
       ).toEqual(
-        [
-          { key: "FDRFQ7C2", type: "image" },
-          { key: "TYY6Z6ZF", type: "ink" },
-        ]
-          .filter(({ key }) => resolved.includes(key))
-          .map((annotation) => ({
-            ...annotation,
-            parent: "RGRPDF24",
-            source: "zotero-db",
-            pdf: "/zotero/storage/RGRPDF24/paper.pdf",
-          })),
+        asked.map((key) => ({
+          key,
+          parent: "RGRPDF24",
+          source: "zotero-db",
+          pdf: PAPER_PDF,
+        })),
       );
     },
   );
 
   it.each([
-    "retain",
-    "retain-corrupt-fallback",
-    "retain-disabled",
-    "retain-throw",
-    "retain-write",
-    "retain-link",
-    "retain-stale",
-    "retain-replaced",
-  ] as const)(
-    "keeps the linked excerpts when a refresh cannot replace them (%s)",
-    async (mode) => {
-      await using cleanup = new AsyncDisposableStack();
-      const r = await refreshExcerptNote(mode, cleanup);
-      expect(await readFile(r.otherNote, "utf8")).toBe(r.original);
-      for (const name of r.priorAssets)
-        expect(await readFile(`${r.root}/Images/${name}`)).toEqual(redPng);
-      expect(r.current).toContain("User introduction");
-      expect(r.current).toContain("User conclusion");
-      for (const name of r.retainedAssets) expect(r.current).toContain(name);
-      expect(r.priorAssets.filter((name) => r.current.includes(name))).toEqual(
-        mode === "retain-replaced" ? [] : r.priorAssets,
-      );
-      expect(r.notices).toEqual([
-        { zotero: 0, unchecked: 0, unavailable: 0, notRefreshed: 2 },
-      ]);
+    {
+      when: "the PDF is not on the disk",
+      note: { zoteroFiles: [] },
+      refusals: bothRefused("missing"),
     },
-  );
-
-  it.each([
-    ["reject-truncated", "truncated"],
-    ["reject-idat", "idat"],
-  ] as const)(
-    "falls back to placeholders when the linked excerpts are corrupt (%s)",
-    async (mode, corruption) => {
-      await using cleanup = new AsyncDisposableStack();
-      const r = await refreshExcerptNote(mode, cleanup);
-      expect(await readFile(r.otherNote, "utf8")).toBe(r.original);
-      for (const name of r.priorAssets)
-        expect(await readFile(`${r.root}/Images/${name}`)).toEqual(
-          corruptPng(corruption),
-        );
-      expect(r.current).toContain("User introduction");
-      expect(r.current).toContain("User conclusion");
-      expect(r.current).toContain(
-        "[Zotero](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=1)",
-      );
-      expect(r.current).not.toContain("file://");
-      expect(r.current).not.toContain("zotlit-excerpt-");
-      expect(r.notices).toEqual([{ zotero: 0, unchecked: 0, unavailable: 2 }]);
+    {
+      when: "ZotLit Reader is not available",
+      note: {
+        resolve: () => ({
+          kind: "unavailable",
+          reader: { status: "absent" },
+        }),
+      },
+      refusals: bothRefused("reader-unavailable"),
     },
-  );
+    {
+      when: "one image cannot be drawn",
+      note: {
+        resolve: ({ annotation }) => {
+          if (annotation.type === "image")
+            throw new Error("Image renderer failed");
+          return drawn(redPng);
+        },
+      },
+      refusals: [refusal("FDRFQ7C2", "not-drawn")],
+    },
+    {
+      when: "Zotero has no image to link",
+      note: { settings: { "attachment.zotero-images": "link" } },
+      refusals: bothRefused("no-zotero-image"),
+    },
+  ] satisfies {
+    when: string;
+    note: ExcerptNote;
+    refusals: ReturnType<typeof refusal>[];
+  }[])("creates no note when $when", async ({ note, refusals }) => {
+    await using cleanup = new AsyncDisposableStack();
+    const { app, create } = await openExcerptNote(cleanup, note);
+    expect(await refusedWith(create())).toEqual(refusals);
+    expect(app.vault.create).not.toHaveBeenCalled();
+  });
 
-  it.each([
-    ["refresh", ["User introduction", "User conclusion"]],
-    ["overwrite", []],
-  ] as const)(
+  it.each(["refresh", "overwrite"] as const)(
     "replaces the linked excerpts with fresh ones (%s)",
-    async (mode, userText) => {
+    async (kind) => {
       await using cleanup = new AsyncDisposableStack();
-      const r = await refreshExcerptNote(mode, cleanup);
-      expect(await readFile(r.otherNote, "utf8")).toBe(r.original);
-      for (const name of r.priorAssets)
-        expect(await readFile(`${r.root}/Images/${name}`)).toEqual(redPng);
-      expect(
-        ["User introduction", "User conclusion"].filter((text) =>
-          r.current.includes(text),
-        ),
-      ).toEqual(userText);
-      for (const name of r.priorAssets) expect(r.current).not.toContain(name);
-      expect(await readdir(`${r.root}/Images`)).toHaveLength(4);
-      expect(r.notices).toEqual([]);
+      const note = await openWrittenNote(cleanup);
+      note.updatePdf();
+      note.resolver.resolve.mockImplementation(async () => drawn(bluePng));
+      await note.write(kind);
+      expect(note.text().split("![[Images/zotlit-excerpt-")).toHaveLength(3);
+      for (const name of note.images) {
+        expect(note.text()).not.toContain(name);
+        expect(await readFile(`${note.root}/Images/${name}`)).toEqual(redPng);
+      }
+      expect(await readdir(`${note.root}/Images`)).toHaveLength(4);
+    },
+  );
+
+  async function openNoteOfZotLit22(cleanup: AsyncDisposableStack) {
+    const note = await openExcerptNote(cleanup);
+    const { root, deps, app, engine } = note;
+    deps.db.client.sqlite.exec(SEED_SERVER_ID);
+    engine.define("content", EMBED_IMAGES);
+    const name = imageNameOfZotLit22({
+      dataDir: "/zotero",
+      attachmentKey: "RGRPDF24",
+      annotationKey: "FDRFQ7C2",
+    });
+    const old = `Images/${name}`;
+    await mkdir(`${root}/Images`, { recursive: true });
+    await writeFile(`${root}/${old}`, redPng);
+    app.vault.addFile(old, "");
+    const file = app.vault.createFile(
+      "Literature/Paper.md",
+      `---\nzotero-key: RTKEY234\n---\n![[${old}|300]]\n${formatManagedRegion(`![[${old}]]`)}`,
+    );
+    const other = app.vault.createFile("Other.md", `![[${old}]]`);
+    for (const { path } of [file, other])
+      app.metadataCache.resolvedLinks[path] = { [old]: 1 };
+    return {
+      ...note,
+      old,
+      file,
+      texts: () => [file, other].map(({ path }) => app.host.text(path)!),
+      trashed: () => app.fileManager.trashed.map(({ path }) => path),
+    };
+  }
+
+  it("leaves an image of ZotLit 2.2 and the notes that link it when the write is refused for another file", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    const note = await openNoteOfZotLit22(cleanup);
+    note.deps.db.client.sqlite.exec(`
+      insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+        (93, ${ATTACHMENT_TYPE_ID}, '2025-01-01 00:00:00', '2025-01-01 00:00:00', 1, 'LNKD2345');
+      insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path) values
+        (93, 1, 2, 'application/pdf', 'attachments:linked.pdf');
+    `);
+    const template = `${EMBED_IMAGES}<% for (const a of zt.attachments) { %><%= a.fileLink() %><% } %>`;
+    for (const name of ["content", "note"]) note.engine.define(name, template);
+    const before = note.texts();
+
+    for (const write of [
+      () => note.feature.updateNote(note.file, { indexedKey: "RTKEY234" }),
+      () => note.feature.overwriteNote(note.file, "RTKEY234"),
+    ]) {
+      note.state.leaseReleased = false;
+      expect(await refusedWith(write())).toMatchObject([
+        { subject: { key: "LNKD2345" } },
+      ]);
+      expect(note.texts()).toEqual(before);
+      expect(note.trashed()).toEqual([]);
+    }
+  });
+
+  it("puts the new image in the place of the one of ZotLit 2.2 after it writes the note", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    const note = await openNoteOfZotLit22(cleanup);
+
+    await note.feature.updateNote(note.file, { indexedKey: "RTKEY234" });
+
+    const [written, other] = note.texts();
+    const [link] = other!.match(/Images\/[^\]]+/)!;
+    expect(link).not.toBe(note.old);
+    expect(written).not.toContain(note.old);
+    expect(written).toContain(`![[${link}|300]]`);
+    expect(written).toContain(`![[${link}]]`);
+    expect(note.trashed()).toEqual([note.old]);
+  });
+
+  it.each([
+    [
+      "ZotLit Reader draws nothing",
+      "not-drawn",
+      ({ resolver }) =>
+        resolver.resolve.mockResolvedValue({ kind: "unavailable" }),
+    ],
+    [
+      "the drawing fails",
+      "not-drawn",
+      ({ resolver }) =>
+        resolver.resolve.mockRejectedValue(new Error("Resolver failed")),
+    ],
+    [
+      "the vault takes no new file",
+      "not-saved",
+      ({ resolver, app, root, images }) => {
+        resolver.resolve.mockResolvedValue(drawn(bluePng));
+        Object.assign(hostAppParts(app).vault.adapter, {
+          getFullPath: (path: string) => {
+            if (
+              path.endsWith(".png") &&
+              !images.some((name) => path.endsWith(name))
+            )
+              throw new Error("Destination write failed");
+            return `${root}/${path}`;
+          },
+        });
+      },
+    ],
+  ] satisfies [
+    string,
+    ZoteroFileProblem["reason"],
+    (note: Awaited<ReturnType<typeof openWrittenNote>>) => void,
+  ][])(
+    "keeps the linked excerpts when a refresh cannot replace them (%s)",
+    async (_when, reason, fail) => {
+      await using cleanup = new AsyncDisposableStack();
+      const note = await openWrittenNote(cleanup);
+      note.updatePdf();
+      fail(note);
+      for (const kind of ["refresh", "overwrite"] as const) {
+        note.state.leaseReleased = false;
+        expect(await refusedWith(note.write(kind))).toEqual(
+          bothRefused(reason),
+        );
+        expect(note.text()).toBe(note.original);
+      }
+      expect(await imagesIn(note.root)).toEqual([redPng, redPng]);
     },
   );
 
   it.each([
-    ["unused", "Text only", []],
-    ["chosen", INK_IMAGES, ["TYY6Z6ZF"]],
+    ["no image", "Text only", []],
+    ["one image", INK_IMAGES, ["TYY6Z6ZF"]],
   ] as const)(
     "draws only the images that its template prints when it rewrites a note (%s)",
-    async (mode, content, drawn) => {
+    async (_prints, content, asked) => {
       await using cleanup = new AsyncDisposableStack();
-      const { app, deps, engine, feature, resolver, state } =
-        await createExcerptNote(mode, cleanup);
-      engine.define("content", content);
-      const file = app.host.file("Literature/Paper.md");
-      app.vault.modifyFile(
-        file.path,
-        `---\nzotero-key: RTKEY234\n---\n${formatManagedRegion("Old")}`,
-      );
-      for (const [md5, rewrite] of [
-        [
-          "1".repeat(32),
-          () => feature.updateNote(file, { indexedKey: "RTKEY234" }),
-        ],
-        ["2".repeat(32), () => feature.overwriteNote(file, "RTKEY234")],
-      ] as const) {
-        syncPdf(deps, md5);
-        resolver.resolve.mockClear();
-        state.leaseReleased = false;
-        await rewrite();
-        expect(app.host.text(file.path)).not.toContain("Old");
-        expect(
-          resolver.resolve.mock.calls.map(
-            ([request]) => request.annotation.key,
-          ),
-        ).toEqual(drawn);
-      }
+      const note = await openWrittenNote(cleanup);
+      note.updatePdf();
+      note.engine.define("content", content);
+      note.engine.define("note", content);
+      await note.write("refresh");
+      expect(
+        note.resolver.resolve.mock.calls.map(
+          ([request]) => request.annotation.key,
+        ),
+      ).toEqual(asked);
+      note.resolver.resolve.mockClear();
+      note.state.leaseReleased = false;
+      await note.write("overwrite");
+      expect(note.resolver.resolve).not.toHaveBeenCalled();
+      expect(note.text()).not.toContain("User introduction");
     },
   );
 
   it("keeps the order of a template that reverses the annotations in place and prints their images", async () => {
     await using cleanup = new AsyncDisposableStack();
-    const { app, engine, feature, markdown, state } = await createExcerptNote(
-      "reversed",
+    const { app, create, engine, feature, state } = await openExcerptNote(
       cleanup,
+      { template: REVERSED_IMAGES },
     );
     engine.define("content", REVERSED_IMAGES);
+    await create();
     const file = app.host.file("Literature/Paper.md");
+    const keys = () => app.host.text(file.path)!.match(/^[A-Z0-9]{8}(?= !)/gm);
+    const created = keys();
     app.vault.modifyFile(
       file.path,
       `---\nzotero-key: RTKEY234\n---\n${formatManagedRegion("Old")}`,
     );
-    const keys = (text: string) => text.match(/^[A-Z0-9]{8}(?= !)/gm);
     state.leaseReleased = false;
     await feature.updateNote(file, { indexedKey: "RTKEY234" });
-    const updated = app.host.text(file.path)!;
+    const updated = keys();
     state.leaseReleased = false;
     await feature.overwriteNote(file, "RTKEY234");
-    const overwritten = app.host.text(file.path)!;
+    const overwritten = keys();
 
     const reversed = ["TYY6Z6ZF", "FDRFQ7C2"];
-    expect({
-      created: keys(markdown),
-      updated: keys(updated),
-      overwritten: keys(overwritten),
-    }).toEqual({
+    expect({ created, updated, overwritten }).toEqual({
       created: reversed,
       updated: reversed,
       overwritten: reversed,
@@ -1351,10 +1152,7 @@ describe("createNote", () => {
 
   it("gives each render the whole path of a collection when the template shortens it in place", async () => {
     await using cleanup = new AsyncDisposableStack();
-    const { app, deps, engine, feature, state } = await createExcerptNote(
-      "unused",
-      cleanup,
-    );
+    const { app, deps, engine, feature } = await openExcerptNote(cleanup);
     deps.db.client.sqlite.exec(`
       insert into collections (collectionID, collectionName, libraryID, key) values (1, 'Reading', 1, 'CLCTN234');
       insert into collectionItems (collectionID, itemID) values (1, 1);
@@ -1363,12 +1161,10 @@ describe("createNote", () => {
       "content",
       `<%= zt.collections.map((c) => c.path.pop()).join() %>\n${INK_IMAGES}`,
     );
-    const file = app.host.file("Literature/Paper.md");
-    app.vault.modifyFile(
-      file.path,
+    const file = app.vault.createFile(
+      "Literature/Paper.md",
       `---\nzotero-key: RTKEY234\n---\n${formatManagedRegion("Old")}`,
     );
-    state.leaseReleased = false;
 
     await feature.updateNote(file, { indexedKey: "RTKEY234" });
 
@@ -1377,13 +1173,10 @@ describe("createNote", () => {
 
   it("gives a property of a Profile document the link of its image when it updates a note", async () => {
     await using cleanup = new AsyncDisposableStack();
-    const { app, deps, feature, root, state } = await createExcerptNote(
-      "unused",
-      cleanup,
-    );
+    const { app, deps, feature, root } = await openExcerptNote(cleanup);
     const id = "Bk3Qn7XvT2Lp" as ProfileId;
     deps.settings = makeSettings({
-      "attachment.import": true,
+      "attachment.zotero-images": "copy",
       "attachment.folder-path": "Images",
       profiles: [{ id, label: "Reading", document: "reading.md" }],
     });
@@ -1397,18 +1190,103 @@ describe("createNote", () => {
           },
         ]),
       });
-    const file = app.host.file("Literature/Paper.md");
-    app.vault.modifyFile(
-      file.path,
+    const file = app.vault.createFile(
+      "Literature/Paper.md",
       `---\nzotero-key: RTKEY234\nzotlit-profile: ${id}\n---\n`,
     );
-    state.leaseReleased = false;
 
     await feature.updateNote(file, { indexedKey: "RTKEY234" });
 
     const [image] = await readdir(`${root}/Images`);
     expect(parseFrontMatter(app.host.text(file.path)!).cover).toBe(
       `[[Images/${image}]]`,
+    );
+  });
+
+  describe("the preview of a new note", () => {
+    const openPreview = Effect.fnUntraced(function* (note: ExcerptNote) {
+      const cleanup = yield* Effect.acquireDisposable(
+        Effect.sync(() => new AsyncDisposableStack()),
+      );
+      const id = "Bk3Qn7XvT2Lp" as ProfileId;
+      const profiles = [{ id, label: "Reading", document: "reading.md" }];
+      const opened = yield* Effect.promise(() =>
+        openExcerptNote(cleanup, {
+          ...note,
+          settings: { ...note.settings, profiles },
+        }),
+      );
+      const { deps, engine, feature } = opened;
+      const document = makeDocumentTemplate({ filename: "Paper" });
+      document.renderForCreate.mockImplementation((data: object) =>
+        engine.render("note", data),
+      );
+      deps.template.getLiteratureNoteTemplate = () => document;
+      const preview = yield* feature.service.prepareProfileNote({
+        profile: profileReader(
+          deps.bridge!.runSync(deps.settings.current),
+        ).resolveProfile(id)!,
+        document,
+        indexedKey: "RTKEY234",
+        filename: {},
+      });
+      opened.state.leaseReleased = false;
+      return { ...opened, preview };
+    });
+
+    it.effect.each([
+      {
+        images: "copy",
+        zoteroFiles: [PAPER_PDF],
+        link: "![[Images/zotlit-excerpt-",
+      },
+      {
+        images: "link",
+        zoteroFiles: [
+          "/zotero/cache/library/FDRFQ7C2.png",
+          "/zotero/cache/library/TYY6Z6ZF.png",
+        ],
+        link: "file:///zotero/cache/library/",
+      },
+    ] as const)(
+      "is the text of the note that the write gives (images: $images)",
+      ({ images, zoteroFiles, link }) =>
+        Effect.gen(function* () {
+          const { root, app, resolver, preview } = yield* openPreview({
+            settings: { "attachment.zotero-images": images },
+            zoteroFiles,
+            resolve: () =>
+              availableOutcome({
+                bytes: chromiumLosslessWebp,
+                format: WEBP_FORMAT,
+                provenance: "rendered",
+                freshness: "checked",
+              }),
+          });
+          expect(preview.refused).toBeUndefined();
+          expect(preview.body.split(link)).toHaveLength(3);
+          expect(resolver.resolve).not.toHaveBeenCalled();
+          const saved = yield* Effect.promise(() => imagesIn(root));
+          expect(saved).toEqual([]);
+
+          const created = yield* preview.create;
+          expect(app.host.text(createdFile(created).path)).toContain(
+            preview.body,
+          );
+        }),
+    );
+
+    it.effect("tells why the write is refused", () =>
+      Effect.gen(function* () {
+        const { app, preview } = yield* openPreview({ zoteroFiles: [] });
+        expect(preview.refused?.refusals).toEqual(bothRefused("missing"));
+        const error = yield* Effect.flip(preview.create);
+        expect(error).toMatchObject({
+          _tag: "ZoteroFilesRefused",
+          refusals: bothRefused("missing"),
+        });
+        expect(app.vault.create).not.toHaveBeenCalled();
+      }),
     );
   });
 
@@ -1456,7 +1334,6 @@ describe("createNote", () => {
       },
       zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
       settings: makeSettings(),
-      attachmentImport: blockedAttachmentImport,
     };
 
     seedRelatedItems(deps.db.client, root.itemID, [
@@ -1551,7 +1428,6 @@ describe("createNote", () => {
       },
       zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
       settings: makeSettings(),
-      attachmentImport: blockedAttachmentImport,
     };
 
     seedRelatedItems(deps.db.client, root.itemID, [related]);
@@ -1618,6 +1494,19 @@ describe("createNote", () => {
     expect(body).toContain(later);
   });
 
+  it("previews the link of a new note to itself as the write gives it", async () => {
+    const { body, preview } = await createSelfLinkedNote(
+      "shortest",
+      ["literature/Other.md"],
+      { profileFilename: "Book Root" },
+    );
+
+    expect(preview).toBe(
+      "[[Book Root]] [[Book Root|Me]] [[#Notes]] at literature/Book Root.md",
+    );
+    expect(body).toContain(preview);
+  });
+
   it("creates a Profile document filename at a free suffixed path in one create", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
     const item = makeItem({
@@ -1656,7 +1545,6 @@ describe("createNote", () => {
           },
         ],
       }),
-      attachmentImport: blockedAttachmentImport,
     };
 
     using update = vi.spyOn(deps.settings, "update");
@@ -1712,7 +1600,6 @@ describe("createNote", () => {
       },
       zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
       settings: makeSettings(),
-      attachmentImport: blockedAttachmentImport,
     };
 
     const createPromise = createNoteFeature(deps).createNote(item);
@@ -1745,7 +1632,6 @@ describe("createNote", () => {
       },
       zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
       settings: makeSettings(),
-      attachmentImport: blockedAttachmentImport,
     };
     const create = app.vault.create;
 
@@ -1783,7 +1669,6 @@ describe("createNote", () => {
       },
       zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
       settings: makeSettings(),
-      attachmentImport: blockedAttachmentImport,
     };
     const create = app.vault.create;
 
@@ -1825,7 +1710,6 @@ describe("createNote", () => {
       },
       zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
       settings: makeSettings(),
-      attachmentImport: blockedAttachmentImport,
     });
 
     const first = feature.createNote(item);
@@ -1862,7 +1746,6 @@ describe("createNote", () => {
       },
       zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
       settings: makeSettings(),
-      attachmentImport: blockedAttachmentImport,
     });
 
     const created = await feature.createNote(item);
@@ -1891,7 +1774,6 @@ describe("createNote", () => {
       },
       zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
       settings: makeSettings(),
-      attachmentImport: blockedAttachmentImport,
     });
 
     const first = await feature.createNote(item);
@@ -1902,100 +1784,6 @@ describe("createNote", () => {
     expect(first.outcome).toBe("created");
     expect(second.outcome).toBe("created");
     expect(app.vault.create).toHaveBeenCalledTimes(2);
-  });
-
-  it("refuses a retry when post-create import flushing fails", async () => {
-    const item = makeCreateGateItem();
-    const app = makeApp();
-    app.metadataCache.hold();
-    const template = makeTemplate();
-    template.renderFilename = () => `Root${filenameSuffix()}`;
-    const feature = createNoteFeature({
-      app,
-      template,
-      ...makeDbDeps(),
-      noteIndex: {
-        getImportedNoteByNoteKey: () => [],
-        whenIndexed: async () => {},
-        getNotesByItemKey: () => [],
-      },
-      zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
-      settings: makeSettings(),
-      attachmentImport: {
-        prepare: () =>
-          Effect.succeed({
-            decide: blockedDecide,
-            resolveLink: () => () => "",
-            discard: Effect.void,
-            flush: Effect.fail(
-              AttachmentCopyError.make({
-                message: "File already exists.",
-                cause: undefined,
-              }),
-            ),
-          }),
-      },
-    });
-
-    await expect(feature.createNote(item)).rejects.toThrow(
-      "File already exists.",
-    );
-    const retry = await feature.createNote(item);
-
-    expect(retry.outcome).toBe("refused");
-    expect(app.vault.create).toHaveBeenCalledOnce();
-  });
-
-  it("copies the attachments of a created note when an interrupt reaches its pending write", async () => {
-    const item = makeCreateGateItem();
-    const app = makeApp();
-    const write = app.vault.create.getMockImplementation()!;
-    const started = Promise.withResolvers<void>();
-    const held = Promise.withResolvers<void>();
-    app.vault.create.mockImplementationOnce(async (...args) => {
-      started.resolve();
-      await held.promise;
-      return write(...args);
-    });
-    const flush = vi.fn(() => ({
-      copied: 0,
-      skipped: 0,
-      missing: 0,
-      blocked: 0,
-      refused: 0,
-    }));
-    const template = makeTemplate();
-    template.renderFilename = () => `Root${filenameSuffix()}`;
-    const feature = createNoteFeature({
-      app,
-      template,
-      ...makeDbDeps(),
-      noteIndex: {
-        getImportedNoteByNoteKey: () => [],
-        whenIndexed: async () => {},
-        getNotesByItemKey: () => [],
-      },
-      zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
-      settings: makeSettings(),
-      attachmentImport: {
-        prepare: () =>
-          Effect.succeed({
-            decide: blockedDecide,
-            resolveLink: () => () => "",
-            discard: Effect.void,
-            flush: Effect.sync(flush),
-          }),
-      },
-    });
-
-    const running = feature.forkCreateNote(item);
-    await started.promise;
-    const interrupted = feature.interrupt(running);
-    held.resolve();
-    await interrupted;
-
-    expect(app.vault.create).toHaveBeenCalledOnce();
-    expect(flush).toHaveBeenCalledOnce();
   });
 
   it("creates under an explicit Profile with its folder, stamp, and citation style", async () => {
@@ -2029,7 +1817,6 @@ describe("createNote", () => {
           },
         ],
       }),
-      attachmentImport: blockedAttachmentImport,
     };
 
     const file = createdFile(
@@ -2060,7 +1847,6 @@ describe("createNote", () => {
       },
       zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
       settings: makeSettings({ "note.template-conversion-pending": true }),
-      attachmentImport: blockedAttachmentImport,
     }).createNote(makeCreateGateItem());
 
     expect(result.outcome).toBe("created");
@@ -2084,7 +1870,6 @@ describe("createNote", () => {
         "note.template-conversion-pending": true,
         profiles: [{ id: profileId, label: "Books" }],
       }),
-      attachmentImport: { prepare: vi.fn() },
     }).createNote(makeCreateGateItem(), { profile: profileId });
 
     expect(result).toEqual({
@@ -2122,7 +1907,6 @@ describe("createNote", () => {
       settings: makeSettings({
         defaultDocument: "zotlit-profile.default.md",
       }),
-      attachmentImport: blockedAttachmentImport,
     }).createNote(makeCreateGateItem());
 
     const file = createdFile(result);
@@ -2158,7 +1942,6 @@ describe("createNote", () => {
       settings: makeSettings({
         profiles: [{ id: profileId, label: "Clock", document: "clock.md" }],
       }),
-      attachmentImport: blockedAttachmentImport,
     });
 
     const file = createdFile(
@@ -2214,7 +1997,6 @@ describe("createNote", () => {
           },
         ],
       }),
-      attachmentImport: blockedAttachmentImport,
     };
 
     const file = createdFile(
@@ -2270,7 +2052,6 @@ describe("createNote", () => {
       settings: makeSettings({
         profiles: [{ id: profileId, label: "Books", document: "books.md" }],
       }),
-      attachmentImport: blockedAttachmentImport,
     };
 
     await expect(
@@ -2312,7 +2093,6 @@ describe("createNote", () => {
         settings: makeSettings({
           profiles: [{ id: profileId, label: "Books", document: "books.md" }],
         }),
-        attachmentImport: blockedAttachmentImport,
       }).createNote(makeCreateGateItem(), { profile: profileId });
 
       expect(result).toMatchObject({
@@ -2358,7 +2138,6 @@ describe("createNote", () => {
           },
         ],
       }),
-      attachmentImport: { prepare: vi.fn() },
     };
 
     const result = await createNoteFeature(deps).createNote(
@@ -2401,7 +2180,6 @@ describe("createNote", () => {
           { id: requestedProfileId, label: "Papers" },
         ],
       }),
-      attachmentImport: blockedAttachmentImport,
     };
 
     const result = await createNoteFeature(deps).createNote(
@@ -2622,7 +2400,6 @@ function makeUpdateHarness(options: {
     },
     zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
     settings: makeSettings(options.settings),
-    attachmentImport: blockedAttachmentImport,
   };
 
   const stamped = properties[FIELD_ZOTERO_KEY];
@@ -2652,18 +2429,6 @@ function makeUpdateHarness(options: {
     renderContent,
     processMock,
   };
-}
-
-function updateContext(
-  overrides: Partial<NoteTemplateContext> = {},
-): NoteTemplateContext {
-  return {
-    indexedKey: "ABC23456",
-    citationKey: "smith2024",
-    title: "A Study",
-    relatedItems: [],
-    ...overrides,
-  } satisfies Partial<NoteTemplateContext> as NoteTemplateContext;
 }
 
 describe("updateNote", () => {
@@ -2962,12 +2727,9 @@ describe("updateNote", () => {
         ],
       },
     });
-    const prepare = vi.fn<NonNullable<TestDeps["excerptImages"]>>(() => ({
-      annotationImageLink: () => null,
-      hasDraft: () => false,
-      prepare: Effect.void,
-      summary: () => ({ zotero: 0, unchecked: 0, unavailable: 0 }),
-    }));
+    const prepare = vi.fn<NonNullable<TestDeps["excerptImages"]>>(() =>
+      noExcerpts(),
+    );
     harness.deps.excerptImages = prepare;
 
     await createNoteFeature(harness.deps).updateNote(
@@ -4666,13 +4428,12 @@ describe("writeNoteUpdate", () => {
       excerptScopes.push(options.outcomes);
       let draft = true;
       return {
-        annotationImageLink: () => null,
+        ...noExcerpts(),
         hasDraft: () => draft,
         prepare: Effect.promise(async () => {
           await probe.resolve(options.outcomes);
           draft = false;
         }),
-        summary: () => ({ zotero: 0, unchecked: 0, unavailable: 0 }),
       };
     };
 
@@ -4695,10 +4456,9 @@ describe("writeNoteUpdate", () => {
       cause: null,
     });
     harness.deps.excerptImages = () => ({
-      annotationImageLink: () => null,
+      ...noExcerpts(),
       hasDraft: () => true,
       prepare: Effect.fail(failure),
-      summary: () => ({ zotero: 0, unchecked: 0, unavailable: 0 }),
     });
 
     const exit = await createNoteFeature(harness.deps).writeNoteUpdateExit(
@@ -5130,31 +4890,49 @@ async function createSelfLinkedNote(
     title: "Root",
     citationKey: null,
   });
+  const settings = makeSettings({
+    profiles: [{ id: profileId, label: "Books", document: "books.md" }],
+  });
+  const db = makeDbDeps();
+  const feature = createNoteFeature({
+    app,
+    template: {
+      ...makeTemplate(),
+      renderFilename: () => filename,
+      getLiteratureNoteTemplate: () => (profileFilename ? document : undefined),
+      render: (_name: string, data: object) => render(data),
+    },
+    ...db,
+    noteIndex: {
+      getImportedNoteByNoteKey: () => [],
+      whenIndexed: async () => {},
+      getNotesByItemKey: () => [],
+    },
+    zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
+    settings,
+  });
+  seedItem(db.db.client, item);
+  const preview = profileFilename
+    ? await Effect.runPromise(
+        feature.service.prepareProfileNote({
+          profile: profileReader(
+            Effect.runSync(settings.current),
+          ).resolveProfile(profileId)!,
+          document,
+          indexedKey: item.indexedKey,
+          filename: {},
+        }),
+      )
+    : undefined;
   const file = createdFile(
-    await createNoteFeature({
-      app,
-      template: {
-        ...makeTemplate(),
-        renderFilename: () => filename,
-        getLiteratureNoteTemplate: () =>
-          profileFilename ? document : undefined,
-        render: (_name: string, data: object) => render(data),
-      },
-      ...makeDbDeps(),
-      noteIndex: {
-        getImportedNoteByNoteKey: () => [],
-        whenIndexed: async () => {},
-        getNotesByItemKey: () => [],
-      },
-      zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
-      settings: makeSettings({
-        profiles: [{ id: profileId, label: "Books", document: "books.md" }],
-      }),
-      attachmentImport: blockedAttachmentImport,
-    }).createNote(item, profileFilename ? { profile: profileId } : {}),
+    await feature.createNote(
+      item,
+      profileFilename ? { profile: profileId } : {},
+    ),
   );
   return {
     file,
+    preview: preview?.body,
     body: app.vault.contents.get(file.path),
     later: linksTo((alias, subpath) =>
       generateMarkdownLink(file, file.path, subpath, alias),

@@ -5,6 +5,7 @@ import citationEngineWorker from "virtual:citation-engine-worker";
 
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import {
   CitationEngine,
@@ -237,6 +238,7 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       {
         provides: [CitekeyNoteActions],
         requires: [
+          ExcerptPreparation,
           FileSystem.FileSystem,
           HostFiles,
           LibraryScope,

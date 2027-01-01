@@ -1,32 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import type { Attachment, NoteSource } from "@zotlit/db";
 import { buildNoteContextFromSource, USER_LIBRARY_ID } from "@zotlit/db";
-import type { AttachmentPathContext } from "@zotlit/db/path";
-import type {
-  AttachmentSource,
-  SourceOrigin,
-} from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { TemplateFacade } from "@zotlit/templates/facade";
 
-import {
-  attachmentFileLink,
-  buildAnnotationResolvers,
-} from "./annotation-render.ts";
+import { buildAnnotationResolvers } from "./annotation-render.ts";
+import type { PrintedZoteroFiles } from "./zotero-files.ts";
+import { printedZoteroFiles } from "./zotero-files.ts";
 
 import { DEFAULT_TEMPLATES } from "#core/template/defaults.ts";
 
-const blockedDecide = (
-  path: string,
-  origin: SourceOrigin,
-): AttachmentSource => ({
-  approved: false,
-  path,
-  origin,
-  reason: "no-trusted-root",
-});
-
-function makeAttachment(overrides: Partial<Attachment>): Attachment {
+function makeAttachment(overrides: Partial<Attachment> = {}): Attachment {
   return {
     itemID: 1,
     libraryID: USER_LIBRARY_ID,
@@ -34,98 +18,95 @@ function makeAttachment(overrides: Partial<Attachment>): Attachment {
     key: "ATCH2345",
     indexedKey: "ATCH2345",
     parentItemID: 2,
-    path: null,
+    path: "storage:paper.pdf",
     contentType: null,
-    linkMode: null,
+    linkMode: 0,
     dateAdded: Temporal.Instant.from("2024-01-01T00:00:00Z"),
     dateModified: Temporal.Instant.from("2024-01-01T00:00:00Z"),
     ...overrides,
   };
 }
 
-const ctx = { dataDir: "/data", baseAttachmentPath: "/base" };
+const NO_IMAGES = { annotationImageLink: () => null, refusals: () => [] };
 const PAPER = "file:///data/storage/ATCH2345/paper.pdf";
 
-describe("attachmentFileLink", () => {
+const onComputer = () =>
+  printedZoteroFiles(
+    { dataDir: "/data", baseAttachmentPath: "/base" },
+    NO_IMAGES,
+  );
+
+const onPhone = () =>
+  printedZoteroFiles({ dataDir: null, baseAttachmentPath: null }, NO_IMAGES);
+
+const refused = (reason: string) => [
+  {
+    subject: { kind: "file", key: "ATCH2345", name: "paper.pdf" },
+    problem: { reason },
+  },
+];
+
+describe("the link to an attachment file", () => {
   it("anchors an annotation link to its page and to the annotation itself", () => {
-    expect(
-      attachmentFileLink(
-        makeAttachment({ path: "storage:paper.pdf", linkMode: 0 }),
-        ctx,
-        { page: 3, annotation: "ANNX2345" },
-      )(),
-    ).toBe(`[paper.pdf](${PAPER}#page=3&zt-annotation=ANNX2345)`);
+    const files = onComputer();
+    const link = files.resolvers.fileLink(makeAttachment(), {
+      page: 3,
+      annotation: "ANNX2345",
+    });
+    expect(link()).toBe(`[paper.pdf](${PAPER}#page=3&zt-annotation=ANNX2345)`);
+    expect(files.refused()).toBeUndefined();
   });
 
   it("overrides the display text and subpath when given", () => {
-    const link = attachmentFileLink(
-      makeAttachment({ path: "storage:paper.pdf", linkMode: 0 }),
-      ctx,
-      { page: 3 },
-    );
-    expect(link()).toBe(`[paper.pdf](${PAPER}#page=3)`);
+    const link = onComputer().resolvers.fileLink(makeAttachment(), { page: 3 });
     expect(link("The PDF")).toBe(`[The PDF](${PAPER}#page=3)`);
     expect(link("The PDF", "#section")).toBe(`[The PDF](${PAPER}#section)`);
   });
 
-  it("returns null for an unresolvable attachment", () => {
-    expect(
-      attachmentFileLink(
-        makeAttachment({ path: "https://example.com", linkMode: 3 }),
-        ctx,
-      )(),
-    ).toBeNull();
-  });
+  it.each<[string, Partial<Attachment>]>([
+    ["web link", { path: "https://example.com", linkMode: 3 }],
+    ["attachment with a malformed path", { path: "storage:sub/paper.pdf" }],
+    ["attachment with a malformed item key", { key: "not-a-key" }],
+  ])(
+    "is empty on each device for a %s, which names no file",
+    (_name, broken) => {
+      for (const files of [onComputer(), onPhone()]) {
+        const attachment = makeAttachment(broken);
+        expect(files.resolvers.fileLink(attachment)()).toBeNull();
+        expect(files.resolvers.filePath(attachment)).toBeNull();
+        expect(files.refused()).toBeUndefined();
+      }
+    },
+  );
 
-  it("returns null for a malformed stored-file location", () => {
-    expect(
-      attachmentFileLink(
-        makeAttachment({ path: "storage:sub/paper.pdf", linkMode: 0 }),
-        ctx,
-      )(),
-    ).toBeNull();
-  });
-
-  it("returns null for a malformed item key", () => {
-    expect(
-      attachmentFileLink(
-        makeAttachment({
-          path: "storage:paper.pdf",
-          linkMode: 0,
-          key: "not-a-key",
-        }),
-        ctx,
-      )(),
-    ).toBeNull();
+  it("refuses the text on a computer that does not know the base folder of the file", () => {
+    const files = printedZoteroFiles(
+      { dataDir: "/data", baseAttachmentPath: null },
+      NO_IMAGES,
+    );
+    files.resolvers.fileLink(
+      makeAttachment({ path: "attachments:paper.pdf", linkMode: 2 }),
+    )();
+    expect(files.refused()?.refusals).toEqual(refused("missing"));
   });
 });
 
-describe("buildAnnotationResolvers", () => {
-  it("resolves no filePath/fileLink for a malformed row and attempts no copy", () => {
-    const resolveLink = vi.fn();
-    const resolvers = buildAnnotationResolvers({
-      zoteroPref: ctx,
-      attachmentImport: { decide: blockedDecide, resolveLink },
-    });
-    const malformed = makeAttachment({
-      path: "storage:sub/paper.pdf",
-      linkMode: 0,
-    });
-
-    expect(resolvers.filePath(malformed)).toBeNull();
-    expect(resolvers.fileLink(malformed)()).toBeNull();
-    expect(resolveLink).not.toHaveBeenCalled();
-  });
-});
-
-describe("attachmentFileLink with no local Zotero data directory", () => {
-  it("renders an empty file link", () => {
-    expect(
-      attachmentFileLink(
-        makeAttachment({ path: "storage:paper.pdf", linkMode: 0 }),
-        { dataDir: null, baseAttachmentPath: null },
-      )(),
-    ).toBeNull();
+describe("a device whose library gives no local files", () => {
+  it.each([
+    [
+      "link",
+      ({ resolvers }: PrintedZoteroFiles) =>
+        resolvers.fileLink(makeAttachment())(),
+    ],
+    [
+      "path",
+      ({ resolvers }: PrintedZoteroFiles) =>
+        resolvers.filePath(makeAttachment()),
+    ],
+  ])("refuses a text that prints a file %s", (_what, print) => {
+    const files = onPhone();
+    print(files);
+    expect(files.refused()?.refusals).toEqual(refused("no-local-files"));
   });
 });
 
@@ -164,14 +145,11 @@ describe("the built-in note template", () => {
     relatedItems: [],
     childNotes: [],
   };
-  const noteOn = (zoteroPref: AttachmentPathContext) =>
+  const noteOn = (files: PrintedZoteroFiles) =>
     facade.render(
       "note",
       buildNoteContextFromSource(source, {
-        annotation: buildAnnotationResolvers({
-          zoteroPref,
-          attachmentImport: { decide: blockedDecide, resolveLink: vi.fn() },
-        }),
+        annotation: buildAnnotationResolvers(files),
         item: {
           authorsShort: () => "",
           notePath: () => null,
@@ -181,10 +159,12 @@ describe("the built-in note template", () => {
     );
 
   it("has the same text with and without a local Zotero data directory", () => {
-    const onDesktop = noteOn(ctx);
+    const phone = onPhone();
+    const onDesktop = noteOn(onComputer());
     expect(onDesktop).toContain(
       "[paper.pdf](obsidian://zotlit/open-in-reader?attachment-key=ATCH2345)",
     );
-    expect(noteOn({ dataDir: null, baseAttachmentPath: null })).toBe(onDesktop);
+    expect(noteOn(phone)).toBe(onDesktop);
+    expect(phone.refused()).toBeUndefined();
   });
 });

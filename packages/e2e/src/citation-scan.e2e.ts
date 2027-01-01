@@ -61,7 +61,6 @@ describe.skipIf(!reachable)("Citation scan pipeline", () => {
             "citation.pandoc-citations",
             "citation.wikilink-citations",
             "citation.annotation-citations",
-            "attachment.import",
           ] as const;
           cleanup.defer(() => {
             services.bridge.runSync(
@@ -72,9 +71,7 @@ describe.skipIf(!reachable)("Citation scan pipeline", () => {
           });
           services.bridge.runSync(
             services.settings.update(
-              Object.fromEntries(
-                keys.map((key) => [key, key !== "attachment.import"]),
-              ),
+              Object.fromEntries(keys.map((key) => [key, true])),
             ),
           );
           const profilePath = services.bridge.runSync(

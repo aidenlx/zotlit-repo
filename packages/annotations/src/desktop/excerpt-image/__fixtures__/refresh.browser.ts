@@ -11,8 +11,6 @@ import { Effect } from "effect";
 
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__/query-client.ts";
 
-import { excerptKey } from "#desktop/excerpt-image/key.ts";
-
 import { check } from "#__fixtures__/excerpt-image/check.ts";
 import { settledDisplay } from "#__fixtures__/excerpt-image/display-state.ts";
 import { ExcerptDisplayFixture } from "#__fixtures__/excerpt-image/display.ts";
@@ -22,6 +20,7 @@ import { ExcerptImageFixture as ExcerptImageService } from "#__fixtures__/excerp
 import { EXCERPT_JOB_LIMIT } from "#core/excerpt-image/pdf-queue.ts";
 import { excerptAnnotationRecord } from "#obsidian/excerpt-image/contract.ts";
 import { EXCERPT_DISPLAY } from "#obsidian/excerpt-image/display.ts";
+import { excerptKey } from "#obsidian/excerpt-image/key.ts";
 import { openExcerptStore } from "#obsidian/excerpt-image/store.ts";
 
 export interface RefreshReport {

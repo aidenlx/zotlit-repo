@@ -10,6 +10,7 @@ import {
 
 import {
   getAttachmentFile,
+  getAttachmentSyncStates,
   getAttachmentsWithoutFile,
   getAttachmentPathPage,
   getAttachmentByKey,
@@ -31,6 +32,23 @@ beforeEach(() => {
 
 afterEach(() => {
   sqlite.close();
+});
+
+describe("getAttachmentSyncStates", () => {
+  it("gives the state of each attachment of the library, and 0 where Zotero wrote none", () => {
+    sqlite.exec(`
+      update itemAttachments set syncState = 1
+        where itemID = (select itemID from items where key = 'ATTA1');
+      update itemAttachments set syncState = null
+        where itemID = (select itemID from items where key = 'ATTA2');
+    `);
+    const keys = ["ATTA1", "ATTA2", "GONE1"];
+    expect(getAttachmentSyncStates(db, USER_LIBRARY_ID, keys)).toEqual([
+      { key: "ATTA1", syncState: 1 },
+      { key: "ATTA2", syncState: 0 },
+    ]);
+    expect(getAttachmentSyncStates(db, 99, keys)).toEqual([]);
+  });
 });
 
 describe("getAttachmentsByParents", () => {

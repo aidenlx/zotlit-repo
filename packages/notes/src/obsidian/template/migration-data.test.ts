@@ -2,6 +2,7 @@ import { it } from "@effect/vitest";
 import { Context, Effect, Layer, Stream } from "effect";
 import { expect } from "vitest";
 
+import { layerNoExcerpts } from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
 import { USER_LIBRARY_ID } from "@zotlit/db";
 import type { Library } from "@zotlit/db";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -154,6 +155,7 @@ it.effect.each([
             ),
           ),
         ),
+        Effect.provide(layerNoExcerpts),
         Effect.provideService(
           LibraryScope,
           stubService<LibraryScope["Service"]>("LibraryScope", {

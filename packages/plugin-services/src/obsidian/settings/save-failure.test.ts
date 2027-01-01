@@ -10,7 +10,7 @@ import { platformSettings } from "#__fixtures__/platform-settings.ts";
 import { pluginFolder } from "#__fixtures__/plugin-folder.ts";
 
 const saved = JSON.stringify(
-  { __VERSION__: 11, "server.hostname": "before" },
+  { __VERSION__: 12, "server.hostname": "before" },
   undefined,
   2,
 );

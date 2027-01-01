@@ -1,8 +1,10 @@
 import { FileSystem, Layer } from "effect";
 
+import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { HostFiles } from "@zotlit/host-files/obsidian/service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -21,6 +23,7 @@ export const unimplementedProfileDialogServices = Layer.mergeAll(
   Layer.mock(Profile)({}),
   Layer.mock(Template)({}),
   Layer.mock(NoteFeature)({}),
+  Layer.mock(ExcerptPreparation)({}),
   Layer.mock(Vault)({}),
   Layer.mock(ZoteroPref)({}),
   Layer.mock(ZoteroReads)({
@@ -29,6 +32,7 @@ export const unimplementedProfileDialogServices = Layer.mergeAll(
   Layer.mock(NoteIndex)({}),
   Layer.mock(PluginSettings)({}),
   Layer.mock(FileManager)({}),
+  Layer.mock(MetadataCache)({}),
   Layer.mock(LibraryScope)({}),
   Layer.mock(HostFiles)({}),
   Layer.succeed(

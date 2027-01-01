@@ -101,35 +101,3 @@ it.effect(
       ]);
     }),
 );
-
-const excerpt = (digit: string) =>
-  `zotlit-excerpt-${digit.repeat(64)}-${"0".repeat(64)}.png`;
-const link = (annotation: string) =>
-  `[1](zotero://open/library/items/RGRPDF24?annotation=${annotation}&page=1)`;
-
-it.effect("ties an excerpt image to the annotation that its block links", () =>
-  Effect.gen(function* () {
-    const { imagePathByAnnotationKey } = yield* scan(
-      [
-        `> [!note] Page ${link("FDRFQ7C2")}\n>\n> ![[${excerpt("a")}]]`,
-        `- ${link("TYY6Z6ZF")} ![[${excerpt("b")}]]\n- [1](zotero://open/groups/77/items/RGRPDF24?annotation=4PE492KU) ![](${excerpt("c")})`,
-      ].join("\n\n"),
-    );
-    expect([...imagePathByAnnotationKey]).toEqual([
-      ["FDRFQ7C2", excerpt("a")],
-      ["TYY6Z6ZF", excerpt("b")],
-      ["4PE492KUg77", excerpt("c")],
-    ]);
-  }),
-);
-
-it.effect(
-  "leaves an excerpt image without a link apart from the annotation of another block",
-  () =>
-    Effect.gen(function* () {
-      const { imagePathByAnnotationKey } = yield* scan(
-        `- Excerpt image unavailable. ${link("FDRFQ7C2")}\n- ![[${excerpt("b")}]]`,
-      );
-      expect([...imagePathByAnnotationKey]).toEqual([]);
-    }),
-);

@@ -11,8 +11,6 @@ import {
   VaultDisk,
   VaultDiskOption,
 } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
-import { openSettingsTab } from "@zotlit/obsidian-kit/open-settings.ts";
-import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import {
   layerZoteroHttp,
   ZoteroHttp,
@@ -20,7 +18,6 @@ import {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { layerAttachmentSkipNotice } from "@zotlit/plugin-services/desktop/attachment-import/notices.ts";
 import { layerAttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import { attachmentPageItems } from "@zotlit/plugin-services/desktop/attachment-import/settings-page.ts";
 import {
@@ -65,11 +62,7 @@ import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.t
 
 import { layerVaultDisk } from "./vault-disk.ts";
 
-import {
-  defineFeature,
-  registration,
-  serviceGroup,
-} from "#obsidian/feature.ts";
+import { defineFeature, serviceGroup } from "#obsidian/feature.ts";
 import { advancedPageSlots } from "#obsidian/setting-pages/advanced.ts";
 import { zoteroPageSlots } from "#obsidian/setting-pages/zotero.ts";
 
@@ -165,24 +158,6 @@ export const desktopPlatform = defineFeature({
         ],
       },
       layerAttachmentImport,
-    ),
-  ],
-  registrations: [
-    registration(
-      "AttachmentSkipNotice",
-      Layer.unwrap(
-        Effect.gen(function* () {
-          const host = yield* PluginHost;
-          return layerAttachmentSkipNotice({
-            openSettings: () => {
-              openSettingsTab(host.app, host.manifest.id, [
-                "settings_page_attachments",
-                "settings_attachment_approved",
-              ]);
-            },
-          });
-        }),
-      ),
     ),
   ],
   settingTab: {

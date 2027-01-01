@@ -89,11 +89,12 @@ export interface TemplateAnnotation extends TemplateAnnotationBaseData {
    * Markdown link to the excerpt image, or `null` for annotation types with no
    * cached excerpt image (everything but `image` and `ink`), which resolves
    * empty. Call it to render and pipe it through the `embed` filter (or prefix
-   * `!` yourself) for an Obsidian embed. With image import
-   * disabled it links the cached image's `file://` URI; with import enabled it
-   * links the in-vault copy, formatted per the vault's wikilink preference. Pass
-   * `alias` to override the display text (defaults to the image filename).
-   * Computed at the app layer.
+   * `!` yourself) for an Obsidian embed. It links the
+   * image in the vault, formatted per the vault's wikilink preference, or, when
+   * the setting "Zotero images in notes" links images, the `file://` URI of the
+   * image on this computer. A device that cannot give the image does not write a
+   * note that prints it. Pass `alias` to override the display text (defaults to
+   * the image filename). Computed at the app layer.
    *
    * @ztFilter img_link
    * @ztInert
@@ -112,8 +113,9 @@ export interface TemplateAnnotation extends TemplateAnnotationBaseData {
    * Markdown link to the parent attachment file, anchored to this annotation's
    * {@link page} and to the annotation itself
    * (`#page=N&zt-annotation=<indexedKey>`), so ZotLit's reader lands on its
-   * Annotation Mark and every other reader lands on the page; `null` when the
-   * file is unresolvable. Call it to render — pass `alias`/`subpath` to
+   * Annotation Mark and every other reader lands on the page; `null` for a path
+   * that is not valid. A device that cannot tell where the file is does not
+   * write a note that uses it. Call it to render — pass `alias`/`subpath` to
    * override the display text or the `#`-fragment. Computed at the app layer.
    *
    * @ztFilter file_link

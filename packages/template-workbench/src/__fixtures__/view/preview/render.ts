@@ -1,3 +1,5 @@
+import { layerNoExcerpts } from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
+import type { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { Layer } from "effect";
 import type { PartialPreviewSelection, RenderRequest } from "#core/render/index.ts";
 import { runOnView } from "@zotlit/obsidian-kit/__fixtures__/view-runner.ts";
@@ -21,7 +23,6 @@ import { DEFAULT_PROFILE_SOURCE } from "#core/render/index.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { SubscriptionRuntime } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { TemplateDataDeps } from "@zotlit/notes/obsidian/template/data.ts";
-import type { findExistingLitNote } from "@zotlit/notes/obsidian/template/inert-resolver-host.ts";
 import type { ParseClient } from "@zotlit/citations/core/citation-parse/client.ts";
 import type { CitationLookupRequest, CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import type { EffectivePresentation } from "@zotlit/citations/obsidian/pandoc/document-presentation.ts";
@@ -36,7 +37,7 @@ interface PreviewHostDeps extends TemplateDataDeps {
   runtime: SubscriptionRuntime;
   app: App;
   settings: Pick<PluginSettings["Service"], "current">;
-  noteIndex: Parameters<typeof findExistingLitNote>[0];
+  noteIndex: { getNotesByItemKey(key: string): TFile[] };
   bridge: Pick<EffectBridge, "runSync">;
   zoteroReads: Pick<ReturnType<typeof inProcessReadsService>, "acquireRead" | "events">;
   templates: Pick<Template["Service"], "render" | "renderCitation" | "renderCitationSource" | "renderPartialSource" | "prepareLiteratureNoteTemplateSource" | "frontmatterFields" | "javascriptTemplatesEnabled" | "compileEvents">;
@@ -55,7 +56,7 @@ import { Option, Queue, Stream } from "effect";
 import { buildSettings } from "@zotlit/notes/__fixtures__/settings.ts";
 import { inProcessParseClient } from "@zotlit/citations/core/citation-parse/in-process.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
-import type { App, Events } from "obsidian";
+import type { App, Events, TFile } from "obsidian";
 import { Effect } from "effect";
 import { expect, vi } from "vitest";
 import { createClient } from "@zotlit/db/__fixtures__/client";
@@ -126,7 +127,7 @@ Old generated body.
 Personal conclusion.
 `;
 
-export async function createRenderFixture(options: { existing?: string; lateIndex?: boolean; javascript?: boolean; wikilinks?: boolean; defaultStyle?: string; partials?: Record<string, string>; frontmatterFields?: Settings["note.frontmatter-fields"] } = {}) {
+export async function createRenderFixture(options: { existing?: string; lateIndex?: boolean; javascript?: boolean; wikilinks?: boolean; defaultStyle?: string; partials?: Record<string, string>; frontmatterFields?: Settings["note.frontmatter-fields"]; excerpts?: Layer.Layer<ExcerptPreparation> } = {}) {
   const client = createClient(":memory:");
   const sqlite = client.sqlite;
   createFixtureSchema(sqlite);
@@ -198,7 +199,7 @@ export async function createRenderFixture(options: { existing?: string; lateInde
   });
   const plugin = new PluginStub(app, { __VERSION__: 1, "note.template-conversion-pending": true, "citation.wikilink-citations": options.wikilinks ?? false, ...(options.frontmatterFields && { "note.frontmatter-fields": options.frontmatterFields }) });
   const identity = (raw: unknown) => raw;
-  const settings = await buildSettings({ plugin, migrateLegacy: identity, migrateV1: identity, migrateV2: identity, migrateV3: identity, migrateV4: identity, migrateV5: identity, migrateV6: identity, migrateV7: identity, migrateV8: identity, migrateV9: identity, migrateV10: identity });
+  const settings = await buildSettings({ plugin, migrateLegacy: identity, migrateV1: identity, migrateV2: identity, migrateV3: identity, migrateV4: identity, migrateV5: identity, migrateV6: identity, migrateV7: identity, migrateV8: identity, migrateV9: identity, migrateV10: identity, migrateV11: identity });
   await settings.bridge.runPromise(settings.loaded);
   if (options.defaultStyle)
     settings.bridge.runSync(
@@ -224,6 +225,7 @@ export async function createRenderFixture(options: { existing?: string; lateInde
   const whenIndexed = Effect.sync(() => { indexed = true; });
   const notesOf = (key: string) => (indexed && file && key === "MAIN2345" ? [file] : []);
   const handles = new AsyncDisposableStack();
+  const excerpts = options.excerpts ?? layerNoExcerpts;
   const templateData = templateDataHandle(handles, {
     app,
     zoteroReads: zoteroReads.runtime.runSync(ZoteroReads),
@@ -231,6 +233,7 @@ export async function createRenderFixture(options: { existing?: string; lateInde
     settings,
     noteIndex: { getNotesByItemKey: (key) => Effect.sync(() => notesOf(key)), getImportedNoteByNoteKey: () => Effect.succeed([]), whenIndexed },
     zoteroPref: { dataDir: "/Zotero", baseAttachmentPath: null },
+    excerpts,
   });
   const deps = { runtime: settings.runtime, bridge: settings.bridge,
     citationParse: inProcessParseClient,
@@ -253,6 +256,7 @@ export async function createRenderFixture(options: { existing?: string; lateInde
   const runtime = buildRuntime(Layer.mergeAll(
     layerUnreadViewServices,
     Layer.mock(HostFiles, {}),
+    excerpts,
     layerHostApp(app),
     Layer.succeed(PluginSettings, settings),
     Layer.mock(NoteIndex, { getNotesByItemKey: (key) => Effect.sync(() => deps.noteIndex.getNotesByItemKey(key)), getImportedNoteByNoteKey: () => Effect.succeed([]), whenIndexed }),

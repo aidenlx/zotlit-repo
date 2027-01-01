@@ -18,9 +18,8 @@ import {
   Release,
 } from "@zotlit/library-view/obsidian/release/service.ts";
 import {
-  fileFreeResolvers,
   inertCitationAnswer,
-  renderAnnotationCitationWith,
+  renderAnnotationCitation,
 } from "@zotlit/notes/obsidian/note-feature/annotation-citation.ts";
 import {
   layerProfile,
@@ -40,7 +39,6 @@ import {
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { SearchComponent } from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import { layerLibrarySourceSearchComponent } from "@zotlit/plugin-services/obsidian/library-source/search-component.ts";
 import { librarySync } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
@@ -73,8 +71,6 @@ const prefSnapshot: ZoteroPrefSnapshot = {
   baseAttachmentPath: null,
   httpPort: null,
 };
-
-const noApprovedFolders = { state: "ready" as const, value: [] };
 
 export const mobileStandIns = [
   serviceGroup(
@@ -183,45 +179,6 @@ export const mobileStandIns = [
     layerExcerptsWithoutFiles,
   ),
   serviceGroup(
-    "AttachmentImport",
-    { provides: [AttachmentImport] },
-    Layer.succeed(
-      AttachmentImport,
-      AttachmentImport.of({
-        outcome: Effect.succeed(noApprovedFolders),
-        changes: held(noApprovedFolders),
-        wait: Effect.succeed(noApprovedFolders.value),
-        rootsChanges: Stream.never,
-        approveFolder: Effect.fn("AttachmentImport.approveFolder")(() =>
-          Effect.succeed(null),
-        ),
-        revokeFolder: Effect.fn("AttachmentImport.revokeFolder")(
-          () => Effect.void,
-        ),
-        skipped: Stream.never,
-        prepare: Effect.fn("AttachmentImport.prepare")(() =>
-          Effect.succeed({
-            decide: (path, origin) => ({
-              approved: false,
-              path,
-              origin,
-              reason: "no-trusted-root",
-            }),
-            resolveLink: () => () => "",
-            flush: Effect.succeed({
-              copied: 0,
-              skipped: 0,
-              missing: 0,
-              blocked: 0,
-              refused: 0,
-            }),
-            discard: Effect.void,
-          }),
-        ),
-      }),
-    ),
-  ),
-  serviceGroup(
     "AnnotationNoteActions",
     { provides: [AnnotationNoteActions], requires: [Template, ZoteroReads] },
     Layer.effect(
@@ -229,9 +186,9 @@ export const mobileStandIns = [
       Effect.map(Effect.context<Template | ZoteroReads>(), (context) =>
         AnnotationNoteActions.of({
           citation: Effect.fn("AnnotationNoteActions.citation")((key) =>
-            inertCitationAnswer(
-              renderAnnotationCitationWith(key, fileFreeResolvers),
-            ).pipe(Effect.provideContext(context)),
+            inertCitationAnswer(renderAnnotationCitation(key)).pipe(
+              Effect.provideContext(context),
+            ),
           ),
           insert: Option.none(),
         }),

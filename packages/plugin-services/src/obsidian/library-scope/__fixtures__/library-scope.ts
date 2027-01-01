@@ -20,7 +20,7 @@ import { PluginSettings } from "#obsidian/settings/service.ts";
 export const libraryScopeFixture = Effect.fnUntraced(function* (
   definition: SettingsDefinition,
   client: Effect.Effect<ZoteroReadsClient, never, Scope.Scope>,
-  saved: unknown = { __VERSION__: 11 },
+  saved: unknown = { __VERSION__: 12 },
 ) {
   const context = yield* Effect.context<never>();
   return yield* Effect.acquireRelease(

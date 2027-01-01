@@ -15,7 +15,6 @@ import {
   readdir,
   rm,
   writeFile,
-  truncate,
 } from "node:fs/promises";
 import { join } from "node:path";
 import { FileSystemAdapter } from "obsidian";
@@ -38,15 +37,10 @@ import {
   excerptAssetIdentities,
   makePublicationGate,
   materializeExcerpt,
-  retainExcerpt,
 } from "./materialize.ts";
 
 import { availableOutcome } from "#__fixtures__/excerpt-image/outcome.ts";
-import {
-  redPng as png,
-  bluePng,
-  corruptPng,
-} from "#__fixtures__/excerpt-image/png.ts";
+import { redPng as png, bluePng } from "#__fixtures__/excerpt-image/png.ts";
 import {
   chromiumLosslessWebp,
   sizedWebp,
@@ -58,7 +52,6 @@ import {
   excerptAssetIdentityOf,
   isOwnedExcerptAssetPath,
 } from "#obsidian/excerpt-image/contract.ts";
-import { NO_REFERENCED_EXCERPTS } from "#obsidian/excerpt-image/references.ts";
 
 const pngImage: ExcerptImage = { bytes: png, format: PNG_FORMAT };
 const otherImage: ExcerptImage = { bytes: bluePng, format: PNG_FORMAT };
@@ -165,14 +158,12 @@ const fixtureOver = (
       Effect.provideContext(effect, context);
     const settings = {
       ...defaults,
-      "attachment.import": true,
       "attachment.folder-path": "Images",
     };
     const publish = (
       outcome: ExcerptOutcome,
       options: {
         input?: ExcerptRequest;
-        publishSettings?: typeof settings;
         valid?: Effect.Effect<boolean>;
       } = {},
     ) =>
@@ -180,7 +171,7 @@ const fixtureOver = (
         materializeExcerpt({
           gate,
           notePath: "Paper.md",
-          settings: options.publishSettings ?? settings,
+          settings,
           request: options.input ?? request,
           resolve: Effect.succeed(outcome),
           valid: options.valid,
@@ -201,15 +192,6 @@ const fixtureOver = (
             freshness: "checked",
           }),
           { input },
-        ),
-      retain: (input: ExcerptRequest, paths: readonly string[]) =>
-        provide(
-          retainExcerpt({
-            annotationKey: input.annotation.key,
-            identities: excerptAssetIdentities(input),
-            zoteroPngPath: input.zoteroPngPath,
-            previous: { ...NO_REFERENCED_EXCERPTS, paths },
-          }),
         ),
     };
   });
@@ -251,7 +233,10 @@ it.effect("leaves published bytes when vault registration fails", () =>
     const f = yield* fixture;
     f.reconcileInternalFile.mockImplementation(async () => {});
     const saveResult = yield* f.save();
-    expect(saveResult).toEqual({ kind: "unavailable", reason: "write" });
+    expect(saveResult).toEqual({
+      kind: "refused",
+      problem: { reason: "not-saved" },
+    });
     const [name] = yield* read(() => readdir(join(f.root, "Images")));
     const file = yield* read(() => readFile(join(f.root, "Images", name!)));
     expect(file).toEqual(png);
@@ -382,25 +367,6 @@ it.effect(
 );
 
 it.effect(
-  "draws the excerpt again after an update that had only the picture of Zotero",
-  () =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      const byZotero = yield* f.publish(
-        availableOutcome({
-          ...otherImage,
-          provenance: "zotero",
-          freshness: "uncertain",
-        }),
-      );
-      const drawn = yield* f.save();
-      expect(savedPath(drawn)).not.toBe(savedPath(byZotero));
-      const file = yield* read(() => readFile(`${f.root}/${savedPath(drawn)}`));
-      expect(file).toEqual(png);
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
   "names the image by the library, the attachment and the annotation, and gives the same keys in a group another image",
   () =>
     Effect.gen(function* () {
@@ -486,31 +452,15 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-it.effect("creates no folder or file with attachment import disabled", () =>
-  Effect.gen(function* () {
-    const f = yield* fixture;
-    const result = yield* f.publish(
-      availableOutcome({
-        bytes: new Uint8Array([1]),
-        format: PNG_FORMAT,
-        provenance: "zotero",
-        freshness: "uncertain",
-      }),
-      { publishSettings: { ...f.settings, "attachment.import": false } },
-    );
-    expect(result).toEqual({ kind: "unavailable", reason: "disabled" });
-    expect(f.createFolder).not.toHaveBeenCalled();
-    const readdirResult = yield* read(() => readdir(f.root));
-    expect(readdirResult).toEqual([]);
-  }).pipe(Effect.scoped),
-);
-
 it.effect("returns a destination failure before any embed can be emitted", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
     yield* read(() => writeFile(`${f.root}/Images`, "occupied"));
     const saveResult = yield* f.save();
-    expect(saveResult).toEqual({ kind: "unavailable", reason: "write" });
+    expect(saveResult).toEqual({
+      kind: "refused",
+      problem: { reason: "not-saved" },
+    });
     const file = yield* read(() => readFile(`${f.root}/Images`, "utf8"));
     expect(file).toBe("occupied");
   }).pipe(Effect.scoped),
@@ -526,41 +476,12 @@ it.effect(
       const saved = yield* f.save(request, { bytes, format: WEBP_FORMAT });
       assert(saved.kind === "saved", "Fixture image was not saved");
       expect(saved.path.endsWith(".webp")).toBe(true);
-      expect(saved.outcome.format).toBe(WEBP_FORMAT);
       const file = yield* read(() => readFile(`${f.root}/${saved.path}`));
       expect(file).toEqual(bytes);
-      const retainResult = yield* f.retain(request, [saved.path]);
-      expect(retainResult).toEqual({
-        kind: "retained",
-        path: saved.path,
-      });
+      const again = yield* f.save(request, { bytes, format: WEBP_FORMAT });
+      expect(again).toEqual({ kind: "reused", path: saved.path });
       expect(f.source.getFileByPath(saved.path)).not.toBeNull();
     }).pipe(Effect.scoped),
-);
-
-it.effect("keeps legacy PNG assets retainable beside a WebP asset", () =>
-  Effect.gen(function* () {
-    const f = yield* fixture;
-    yield* stubWebpDecoder("decodes");
-    const [identity] = excerptAssetIdentities(request);
-    const legacy = `Images/zotlit-excerpt-${identity}-${"a".repeat(64)}.png`;
-    yield* read(() => mkdir(`${f.root}/Images`));
-    yield* read(() => writeFile(`${f.root}/${legacy}`, png));
-    const webpSave = yield* f.save(request, {
-      bytes: Buffer.from(chromiumLosslessWebp),
-      format: WEBP_FORMAT,
-    });
-    const webp = savedPath(webpSave);
-    const readdirResult = yield* read(() => readdir(`${f.root}/Images`));
-    expect(readdirResult).toHaveLength(2);
-    for (const path of [legacy, webp]) {
-      const retainResult = yield* f.retain(request, [path]);
-      expect(retainResult).toEqual({
-        kind: "retained",
-        path,
-      });
-    }
-  }).pipe(Effect.scoped),
 );
 
 it.effect("refuses bytes that disagree with their declared format", () =>
@@ -577,8 +498,8 @@ it.effect("refuses bytes that disagree with their declared format", () =>
     for (const image of malformed) {
       const saveResult = yield* f.save(request, image);
       expect(saveResult).toEqual({
-        kind: "unavailable",
-        reason: "source",
+        kind: "refused",
+        problem: { reason: "not-drawn" },
       });
     }
     const readdirResult = yield* read(() => readdir(f.root));
@@ -586,54 +507,18 @@ it.effect("refuses bytes that disagree with their declared format", () =>
   }).pipe(Effect.scoped),
 );
 
-it.effect(
-  "refuses a WebP whose declared geometry is past the bounds, saved or retained",
-  () =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      const bytes = sizedWebp(16_383, 16_383);
-      const saveResult = yield* f.save(request, { bytes, format: WEBP_FORMAT });
-      expect(saveResult).toEqual({
-        kind: "unavailable",
-        reason: "source",
-      });
-      yield* read(() => mkdir(`${f.root}/Images`));
-      const path = `Images/zotlit-excerpt-${excerptAssetIdentities(request)[0]}-${"a".repeat(64)}.webp`;
-      yield* read(() => writeFile(`${f.root}/${path}`, bytes));
-      const retainResult = yield* f.retain(request, [path]);
-      expect(retainResult).toBeUndefined();
-      const readdirResult = yield* read(() => readdir(f.root));
-      expect(readdirResult).toEqual(["Images"]);
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "refuses a vault WebP whose pixels the host's decoder cannot reconstruct",
-  () =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      const [identity] = excerptAssetIdentities(request);
-      const headerOnly = sizedWebp(8, 8);
-      expect(usableExcerptWebp(headerOnly)).toBe(true);
-      yield* read(() => mkdir(`${f.root}/Images`));
-      const damaged = `Images/zotlit-excerpt-${identity}-${"a".repeat(64)}.webp`;
-      yield* read(() => writeFile(`${f.root}/${damaged}`, headerOnly));
-      yield* stubWebpDecoder("fails");
-      const retainResult = yield* f.retain(request, [damaged]);
-      expect(retainResult).toBeUndefined();
-      const decodable = `Images/zotlit-excerpt-${identity}-${"b".repeat(64)}.webp`;
-      yield* read(() =>
-        writeFile(`${f.root}/${decodable}`, chromiumLosslessWebp),
-      );
-      yield* stubWebpDecoder("decodes");
-      const decodableRetain = yield* f.retain(request, [decodable]);
-      expect(decodableRetain).toEqual({
-        kind: "retained",
-        path: decodable,
-      });
-      const file = yield* read(() => readFile(`${f.root}/${decodable}`));
-      expect(file).toEqual(Buffer.from(chromiumLosslessWebp));
-    }).pipe(Effect.scoped),
+it.effect("refuses a WebP whose declared geometry is past the bounds", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const bytes = sizedWebp(16_383, 16_383);
+    const saveResult = yield* f.save(request, { bytes, format: WEBP_FORMAT });
+    expect(saveResult).toEqual({
+      kind: "refused",
+      problem: { reason: "not-drawn" },
+    });
+    const readdirResult = yield* read(() => readdir(f.root));
+    expect(readdirResult).toEqual([]);
+  }).pipe(Effect.scoped),
 );
 
 it.effect(
@@ -662,8 +547,8 @@ it.effect(
       yield* stubWebpDecoder("fails");
       const publishResult = yield* publish(headerOnly, "cache");
       expect(publishResult).toEqual({
-        kind: "unavailable",
-        reason: "source",
+        kind: "refused",
+        problem: { reason: "not-drawn" },
       });
       const readdirResult = yield* read(() => readdir(f.root));
       expect(readdirResult).toEqual([]);
@@ -675,8 +560,8 @@ it.effect(
       yield* stubWebpDecoder("none");
       const noDecoderPublish = yield* publish(chromiumLosslessWebp, "cache");
       expect(noDecoderPublish).toEqual({
-        kind: "unavailable",
-        reason: "source",
+        kind: "refused",
+        problem: { reason: "not-drawn" },
       });
     }).pipe(Effect.scoped),
 );
@@ -697,132 +582,3 @@ it("owns published assets of either extension and nothing else", () => {
   ])
     expect(isOwnedExcerptAssetPath(foreign, identities)).toBe(false);
 });
-
-it.effect(
-  "keeps an asset the previous release named, and names a new one after the current identity",
-  () =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      const [current, , previous] = excerptAssetIdentities(request);
-      const released = createHash("sha256")
-        .update(
-          JSON.stringify([
-            "/zotero",
-            ["zotero-db", 1, "LOCAL", "SERVER", 1],
-            1,
-            "ATTACH01",
-            "ANNOT001",
-          ]),
-        )
-        .digest("hex");
-      expect(previous).toBe(released);
-      expect(current).not.toBe(previous);
-      yield* read(() => mkdir(`${f.root}/Images`));
-      const path = `Images/zotlit-excerpt-${released}-${"a".repeat(64)}.png`;
-      yield* read(() => writeFile(`${f.root}/${path}`, png));
-      const retainResult = yield* f.retain(request, [path]);
-      expect(retainResult).toEqual({
-        kind: "retained",
-        path,
-      });
-      const file = yield* read(() => readFile(`${f.root}/${path}`));
-      expect(file).toEqual(png);
-      const saveResult = yield* f.save(request, pngImage);
-      const saved = savedPath(saveResult);
-      expect(saved).toContain(current);
-      expect(saved).not.toContain(previous);
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "retains only a referenced version owned by the same Attachment and Annotation",
-  () =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      const saveResult = yield* f.save(request, pngImage);
-      const path = savedPath(saveResult);
-      const changed = {
-        ...request,
-        annotation: { ...request.annotation, color: "#ff0000", version: 2 },
-      };
-      const retainResult = yield* f.retain(changed, [path]);
-      expect(retainResult).toEqual({
-        kind: "retained",
-        path,
-      });
-      for (const input of [
-        { ...request, attachmentKey: "OTHERATT" },
-        { ...request, annotation: { ...request.annotation, key: "OTHERANN" } },
-      ]) {
-        const foreignRetain = yield* f.retain(input, [path]);
-        expect(foreignRetain).toBeUndefined();
-      }
-      const unreferencedRetain = yield* f.retain(request, []);
-      expect(unreferencedRetain).toBeUndefined();
-      const file = yield* read(() => readFile(`${f.root}/${path}`));
-      expect(file).toEqual(png);
-      yield* read(() => writeFile(`${f.root}/${path}`, "corrupt"));
-      const corruptRetain = yield* f.retain(request, [path]);
-      expect(corruptRetain).toBeUndefined();
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "requires the current source bytes to prove ownership of a referenced legacy image",
-  () =>
-    Effect.gen(function* () {
-      const legacyRequest = {
-        ...request,
-        annotation: { ...request.annotation, key: "ANNT2345" },
-      };
-      const f = yield* fixture;
-      yield* read(() => mkdir(`${f.root}/Images`));
-      const path = "Images/ANNT2345.png";
-      yield* read(() => writeFile(`${f.root}/${path}`, png));
-      const source = `${f.root}/source.png`;
-      yield* read(() => writeFile(source, png));
-      const retainResult = yield* f.retain(legacyRequest, [path]);
-      expect(retainResult).toBeUndefined();
-      const provenRetain = yield* f.retain(
-        { ...legacyRequest, zoteroPngPath: source },
-        [path],
-      );
-      expect(provenRetain).toEqual({ kind: "retained", path });
-      yield* read(() => writeFile(source, "different-library"));
-      const changedSourceRetain = yield* f.retain(
-        { ...legacyRequest, zoteroPngPath: source },
-        [path],
-      );
-      expect(changedSourceRetain).toBeUndefined();
-      const file = yield* read(() => readFile(`${f.root}/${path}`));
-      expect(file).toEqual(png);
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "rejects an oversized referenced image before reading its contents",
-  () =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      const saveResult = yield* f.save(request, pngImage);
-      const path = savedPath(saveResult);
-      yield* read(() => truncate(`${f.root}/${path}`, 32 * 1024 * 1024 + 1));
-      const retainResult = yield* f.retain(request, [path]);
-      expect(retainResult).toBeUndefined();
-    }).pipe(Effect.scoped),
-);
-
-it.effect.each(["truncated", "idat", "scanline"] as const)(
-  "rejects an unusable PNG (%s)",
-  (kind) =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      const saveResult = yield* f.save(request, {
-        bytes: corruptPng(kind),
-        format: PNG_FORMAT,
-      });
-      const path = savedPath(saveResult);
-      const retainResult = yield* f.retain(request, [path]);
-      expect(retainResult).toBeUndefined();
-    }).pipe(Effect.scoped),
-);

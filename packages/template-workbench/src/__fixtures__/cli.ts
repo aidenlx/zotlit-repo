@@ -1,4 +1,6 @@
 import { Context, Effect, Exit, Layer, Scope } from "effect";
+import { layerNoExcerpts } from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
+import type { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import type { ManagedRuntime } from "effect";
 import type { App } from "obsidian";
 
@@ -9,7 +11,7 @@ import type {
 import {
   layerFileManagerFrom,
 } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
-import type { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import type { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -132,6 +134,7 @@ export function templateDataHandle(
       "dataDir" | "baseAttachmentPath"
     >;
     readonly libraryScope?: LibraryScope["Service"];
+    readonly excerpts?: Layer.Layer<ExcerptPreparation>;
   },
 ): TemplateDataLoader {
   const scope = Scope.makeUnsafe();
@@ -139,11 +142,12 @@ export function templateDataHandle(
   const vault = layerVaultFrom(services.app.vault);
   const capabilities = Effect.runSync(
     Layer.buildWithScope(
-      Layer.merge(
+      Layer.mergeAll(
         vault,
         layerFileManagerFrom(services.app.fileManager).pipe(
           Layer.provide(vault),
         ),
+        services.excerpts ?? layerNoExcerpts,
       ),
       scope,
     ),
@@ -168,7 +172,12 @@ export function templateDataHandle(
               services.zoteroPref,
             ),
           ),
+          get: () => Effect.undefined,
         }),
+      ),
+      Context.make(
+        MetadataCache,
+        stubService<MetadataCache["Service"]>("MetadataCache", {}),
       ),
       Context.make(
         LibraryScope,

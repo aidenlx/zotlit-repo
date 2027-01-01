@@ -23,6 +23,7 @@ import {
   vi,
 } from "vitest";
 
+import { layerNoExcerpts } from "@zotlit/annotations/__fixtures__/excerpt-image/preparation.ts";
 import type { ObsidianOpenableAttachment } from "@zotlit/annotations/core/attachment-open/resolve.ts";
 import { attachmentLink } from "@zotlit/annotations/desktop/attachment-open/link.ts";
 import type { AttachmentLinkPorts } from "@zotlit/annotations/desktop/attachment-open/link.ts";
@@ -238,6 +239,7 @@ function servicesFor(setup: Setup = {}) {
           }),
         )
       : Layer.empty,
+    layerNoExcerpts,
     Layer.mock(Template, {}),
     Layer.mock(FileManager, {}),
     Layer.mock(HostFiles, {}),

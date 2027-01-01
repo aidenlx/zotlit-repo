@@ -25,13 +25,13 @@ describe("the warning of a settings load that falls back to defaults", () => {
   it.effect("gives the keys of the invalid values", () =>
     Effect.gen(function* () {
       const warnings = yield* warningOf({
-        __VERSION__: 11,
+        __VERSION__: 12,
         "server.enabled": "yes",
         "log.to-file": "no",
       });
       expect(warnings).toEqual([
         {
-          text: "invalid values in v11 data; using their defaults until each key is updated or reset",
+          text: "invalid values in v12 data; using their defaults until each key is updated or reset",
           properties: { keys: ["server.enabled", "log.to-file"] },
         },
       ]);

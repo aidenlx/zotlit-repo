@@ -14,8 +14,6 @@ import { join } from "node:path";
 import type { Mock } from "vitest";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { excerptKey } from "./key.ts";
-
 import { fakeCanvas } from "#__fixtures__/excerpt-image/canvas.ts";
 import { NodeExcerptImageFixture as ExcerptImageService } from "#__fixtures__/excerpt-image/node-service.ts";
 import { sizedWebp } from "#__fixtures__/excerpt-image/webp.ts";
@@ -24,6 +22,7 @@ import {
   headlessDocument,
   layerReaderLoading,
 } from "#__fixtures__/pdf-engine.ts";
+import { excerptKey } from "#obsidian/excerpt-image/key.ts";
 
 const folders: string[] = [];
 

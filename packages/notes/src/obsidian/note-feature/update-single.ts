@@ -17,6 +17,8 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { FileExists } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
+import { refusedFilesNotice } from "@zotlit/plugin-services/obsidian/zotero-files/notice.ts";
 
 import type { InteractiveCreationPorts } from "./creation-view.ts";
 import { plainNoteError } from "./errors.ts";
@@ -46,6 +48,8 @@ export const operationFailure = (
   title: string,
   error: unknown,
 ): NoticeContent => {
+  if (Schema.is(ZoteroFilesRefused)(error))
+    return refusedFilesNotice(title, error);
   if (isInertTemplateError(error)) return { title, lines: [error.message] };
   const removed = removedTemplateField(error);
   if (removed === undefined) return failureWithHelp(title);
