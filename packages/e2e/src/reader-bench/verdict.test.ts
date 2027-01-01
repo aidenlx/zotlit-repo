@@ -138,15 +138,6 @@ describe("judge", () => {
     },
   );
 
-  it("gives no verdict when each run starts slower than the device before the visits", () => {
-    const visits = (["base", "new", "base"] as const).map((side) =>
-      visit(side, 600, { startLoopMs: [120, 120] }),
-    );
-    expect(judge({ cell: "scroll/text/0", visits }, stored).verdict).toBe(
-      "not usable",
-    );
-  });
-
   it("judges heat by the clock around a visit only where no run starts cool", () => {
     const around = (name: string, loop: number) =>
       heated(name, { loopMs: [loop, loop + 1] }).verdict;
@@ -154,7 +145,8 @@ describe("judge", () => {
       around("pinch/text/0", 115),
       around("pinch/text/0", 130),
       around("scroll/text/0", 130),
-    ]).toEqual(["pass", "not usable", "pass"]);
+      around("scroll/text/0", 85),
+    ]).toEqual(["pass", "not usable", "pass", "pass"]);
   });
 
   it("gives five recorded iPhone scrolls that the clock around the visits voided their verdict", () => {

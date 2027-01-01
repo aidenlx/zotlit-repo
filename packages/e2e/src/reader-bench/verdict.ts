@@ -79,11 +79,9 @@ export function heatOf({ cell, visits }: CellResult): {
   // Heat slows both ends of a visit; one slow end is other work of the device.
   const fasterEnds = visits.map(({ loopMs }) => Math.min(...loopMs));
   const starts = visits.flatMap(({ startLoopMs }) => startLoopMs);
-  const isRested = startsCool(cell);
-  const limit = isRested ? HEAT_LIMITS.rested : HEAT_LIMITS.warm;
-  const fastest = Math.min(...fasterEnds, ...starts);
-  const slowest = Math.max(fastest, ...(isRested ? starts : fasterEnds));
-  const slowdown = slowest / fastest;
+  const clocks = starts.length > 0 ? starts : fasterEnds;
+  const slowdown = Math.max(...clocks) / Math.min(...clocks);
+  const limit = startsCool(cell) ? HEAT_LIMITS.rested : HEAT_LIMITS.warm;
   return { isHot: slowdown > limit, slowdown, limit };
 }
 
