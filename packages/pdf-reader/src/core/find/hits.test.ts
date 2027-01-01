@@ -134,15 +134,25 @@ it("finds the sentences with each of the words when no text has the phrase", () 
   expect(found.hit(1).match).toEqual({ pageIndex: 0, matchIndex: 2 });
 });
 
-it("counts a short word only when it stands alone", () => {
-  const page = pageOf("It is a system. This paper has an effect on it.");
+it.each([
+  ["全球气候变化加快。", /气候|变化/g, ["气候", "变化"], [2]],
+  ["采用AI气候模型。", /AI|气候/g, ["AI", "气候"], [2]],
+  ["このネコはねる。", /ネコ|ねる/g, ["ネコ", "ねる"], [2]],
+  ["เขาไปดูหนัง", /ไป|ดู/g, ["ไป", "ดู"], [3]],
+  ["They offer help. A form of help.", /of|help/g, ["of", "help"], [24]],
+  [
+    "It is a system. This paper has an effect on it.",
+    /is|paper/gi,
+    ["is", "paper"],
+    [],
+  ],
+] as const)("finds short words in %s", (...[text, pattern, words, starts]) => {
+  const page = pageOf(text);
   const matches = Array.from(
-    page.text.matchAll(/is|paper/gi),
+    page.text.matchAll(pattern),
     ({ 0: word, index }) => [index, word.length] as const,
   );
-  expect(
-    sentencesWithAll(page, 0, { words: ["is", "paper"], matches }).starts,
-  ).toEqual([]);
+  expect(sentencesWithAll(page, 0, { words, matches }).starts).toEqual(starts);
 });
 
 it("takes whole words from a long selection", () => {
