@@ -40,6 +40,8 @@ import {
   targetMismatch,
 } from "./request.ts";
 
+import { compareCitationOrder } from "#obsidian/citation-index/scan.ts";
+
 export const CITED_BY_COMMAND = "zotlit:cited-by" as const;
 export const REFERENCES_COMMAND = "zotlit:references" as const;
 export const ANNOTATION_USES_COMMAND = "zotlit:annotation-uses" as const;
@@ -199,9 +201,20 @@ export function createCitationsCliHandlers(
 }
 
 function referenceEntries(set: DocumentCitationSet): ReferenceEntry[] {
-  const entries: ReferenceEntry[] = set.citations.map(
-    ({ indexedKey, linkpath, outcome, refNumber, occurrences }) => {
-      const base = { refNumber, occurrences: reportOccurrences(occurrences) };
+  const entries = [
+    ...set.citations,
+    ...set.errors.map(({ occurrence }) => ({
+      malformed: true,
+      occurrences: [occurrence],
+    })),
+  ];
+  return entries
+    .sort((a, b) => compareCitationOrder(a.occurrences[0]!, b.occurrences[0]!))
+    .map((entry) => {
+      const occurrences = reportOccurrences(entry.occurrences);
+      if ("malformed" in entry) return { kind: "malformed", occurrences };
+      const { indexedKey, linkpath, outcome, refNumber } = entry;
+      const base = { refNumber, occurrences };
       switch (outcome!.kind) {
         case "resolved": {
           const source = outcome!.source;
@@ -245,16 +258,5 @@ function referenceEntries(set: DocumentCitationSet): ReferenceEntry[] {
         case "malformed":
           return { ...base, kind: "malformed" };
       }
-    },
-  );
-  for (const { occurrence } of set.errors)
-    entries.push({
-      kind: "malformed",
-      occurrences: reportOccurrences([occurrence]),
     });
-  return entries.sort(
-    (a, b) =>
-      a.occurrences[0]!.position.start.offset -
-      b.occurrences[0]!.position.start.offset,
-  );
 }

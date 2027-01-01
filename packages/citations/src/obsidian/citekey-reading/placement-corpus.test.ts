@@ -70,6 +70,7 @@ import { profileReader } from "#__fixtures__/profiles.ts";
 import { defaults, settingsFeed } from "#__fixtures__/settings.ts";
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
+import { compareCitationOrder } from "#obsidian/citation-index/scan.ts";
 import { readReferenceSources } from "#obsidian/citation-index/sources.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
@@ -223,13 +224,23 @@ afterEach(() => {
 describe.each(readPlacementCorpus().cases)(
   "$kind in $container",
   ({ note, citations, elements }) => {
+    const scanned = scanNote(note);
+    const occurrences = new Map(
+      scanned.citekeys.map((occurrence) => [
+        occurrence.position.start.offset,
+        occurrence,
+      ]),
+    );
     const labels = labelled(
       citations,
-      scanNote(note)
-        .citations.filter(({ keys }) =>
-          keys.some(({ citekey }) => citekey in WORKS),
-        )
-        .toSorted((a, b) => a.start - b.start),
+      scanned.citations
+        .filter(({ keys }) => keys.some(({ citekey }) => citekey in WORKS))
+        .toSorted((a, b) =>
+          compareCitationOrder(
+            occurrences.get(a.keys[0]!.start)!,
+            occurrences.get(b.keys[0]!.start)!,
+          ),
+        ),
     );
     it.effect.each(
       elements

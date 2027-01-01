@@ -168,6 +168,11 @@ it.effect.each([
     after: "[](zotero://open/library/items/ABCD2345?annotation=bae)",
   },
   {
+    change: "a footnote reference crossing a wikilink",
+    before: "One.[^n] Then [[Doe 2024]].\n\n[^n]: See [@roe2025].",
+    after: "One. Then [[Doe 2024]].[^n]\n\n[^n]: See [@roe2025].",
+  },
+  {
     change: "the order",
     before: "[@doe2024] [@roe2025]",
     after: "[@roe2025] [@doe2024]",
