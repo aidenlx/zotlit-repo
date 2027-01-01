@@ -116,6 +116,38 @@ export interface MaterializeOptions<E> extends ExcerptPlace {
   valid?: Effect.Effect<boolean>;
 }
 
+const previewExcerpt = Effect.fnUntraced(
+  function* (path: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const destination = yield* (yield* VaultDisk).fullPath(path);
+    const inspect = (target: string) =>
+      fs
+        .stat(target)
+        .pipe(
+          Effect.catchReason(
+            "PlatformError",
+            "NotFound",
+            () => Effect.undefined,
+          ),
+        );
+    const file = yield* inspect(destination);
+    if (file && file.type !== "File") return refusedExcerpt("not-saved");
+    let folder = dirname(destination);
+    for (;;) {
+      const parent = yield* inspect(folder);
+      if (parent) {
+        if (parent.type !== "Directory") return refusedExcerpt("not-saved");
+        yield* fs.access(folder, { writable: true });
+        return { kind: "planned", path } satisfies MaterializedExcerpt;
+      }
+      const next = dirname(folder);
+      if (next === folder) return refusedExcerpt("not-saved");
+      folder = next;
+    }
+  },
+  Effect.orElseSucceed(() => refusedExcerpt("not-saved")),
+);
+
 export const materializeExcerpt = Effect.fnUntraced(function* <E>(
   options: MaterializeOptions<E>,
 ): Effect.fn.Return<
@@ -131,8 +163,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* <E>(
   );
   if (existing) return existing;
   if (problem) return kept ?? { kind: "refused", problem, path: plannedPath };
-  const planned: MaterializedExcerpt = { kind: "planned", path: plannedPath };
-  if (preview?.readerConnected) return planned;
+  if (preview?.readerConnected) return yield* previewExcerpt(plannedPath);
   const outcome = yield* options.resolve;
   if (outcome.kind === "unavailable")
     return {
@@ -164,7 +195,8 @@ export const materializeExcerpt = Effect.fnUntraced(function* <E>(
     );
     return refusedExcerpt("not-drawn");
   }
-  if (preview) return planned;
+  const path = pathOf(outcome.format.extension);
+  if (preview) return yield* previewExcerpt(path);
   const valid = options.valid ?? Effect.succeed(true);
   const assertCurrent = Effect.gen(function* () {
     if (!(yield* valid))
@@ -182,7 +214,6 @@ export const materializeExcerpt = Effect.fnUntraced(function* <E>(
     );
   const publish = Effect.gen(function* () {
     yield* assertCurrent;
-    const path = pathOf(outcome.format.extension);
     const destination = yield* disk.fullPath(path);
     const claim = (temporary: string) =>
       Effect.acquireRelease(

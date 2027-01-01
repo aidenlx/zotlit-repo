@@ -9,7 +9,7 @@ A note has the same text on each device for the same library and settings. When 
 
 Run state: the default `configured` Vault Case with the `all` Scope Case, with ZotLit Resource Pack and ZotLit Reader on. Zotero is closed.
 
-The note of the Default profile prints a Query Block and no image, so it shows none of these cases. Use the two sample Profiles:
+The note of the Default profile prints a Query Block and no image. Its annotation template can still print images. Use the two sample Profiles:
 
 1. Run **ZotLit: Import profile…** and select **Choose file…**. Import `profile-examples/profile-zotero-images.md`, then `profile-examples/profile-zotero-file-links.md`.
 2. In **Settings → ZotLit → Attachments**, check that **Zotero images in notes** is **Copy into the vault** and **Attachment folder** is empty.
@@ -82,6 +82,21 @@ The Child Note "Reading notes on the personal alpha" of Alpha of the personal li
 | The same, after **Approved folders → Add folder** with that folder. | The note shows its three images. |
 | Take back the approval. Make a symbolic link to `linked-files/`, set `path` to `snapshot.png` through this link, and add the folder by the link. | **Approved folders** shows the real path of `linked-files/`, and the note shows its three images. |
 | Take back the approval. Make a new folder with a symbolic link to `linked-files/` in it, set `path` to `snapshot.png` through this link, and add the new folder. | No note. The reason is the one for a folder that is not approved, and names `snapshot.png` with the link. After you add the folder by the link too, the note shows its three images. |
+
+## Preview a new image
+
+Use **Copy into the vault**. Begin each case at the start state. Open the note of the paper and run **ZotLit: Open template workbench**. Select **Show preview**, then **More options → Preview as updated note**. From the repository root, run `node packages/scripts/scripts/obsidian-cli.ts vault=<vault name> zotlit:template-check mode=update key=RUGIER24 output=all`. Neither preview should create a folder or write an image.
+
+| Change before the previews | Expected result |
+| --- | --- |
+| Set **Attachment folder** to `attachments/rougier-2014.pdf/images`. | Workbench names pages 1 and 2 and says ZotLit cannot save the images. The CLI reports `zotero-files-refused` and `failed` for the body. Update the note and check that the notice names the same pages and reason. |
+| Set **Attachment folder** to `locked/images`. Create `locked` in the vault and remove your write permission for that folder. | Both previews and the update give the same refusal as above. Restore write permission. |
+| Set **Attachment folder** to `new/images`, where `new` does not exist. | Workbench keeps the links and warns that the preview did not try to draw or save the images on pages 1 and 2. The CLI returns `"ok": true` and `operation.outcome` is `previewed`. Both `checks.body` and `checks.annotations` have status `not-checked` and list the pages in `warnings` with code `excerpt-images-unchecked`. Update the note. It shows three images. Repeat both previews. The warnings are gone and both components pass. |
+| Keep a copy of the paper's PDF, replace it with `attachments/excerpt-acceptance/corrupt.pdf` and clear the excerpt image cache. | Workbench and the CLI give the same warnings as for `new/images`. The CLI returns `"ok": true` and `previewed`. The update says ZotLit could not draw the images on pages 1 and 2. Restore the PDF. |
+| After a successful update, return to the start state without clearing the cache. Turn off ZotLit Reader. | Both previews give the same warnings as for `new/images`. The CLI returns `"ok": true` and `previewed`. The update copies the cached images. Turn ZotLit Reader back on. |
+| At the start state with a writable attachment folder, add `profile=default` to the CLI command. | The CLI returns `"ok": true` and `previewed`. The body passes. Only `checks.annotations` is `not-checked`. Its `warnings` list names the image on page 2 and both ink annotations on page 1. |
+| With the same start state, add `draft=<vault>/profile-examples/profile-zotero-image-property.md` to the original CLI command. Replace `<vault>` with the absolute path of the vault. | The CLI returns `"ok": true` and `previewed`. Only `checks.body` is `not-checked`. Its `warnings` list names page 1 for the image in the property `cover`. |
+| With the same start state, replace `mode=update key=RUGIER24` with `document=partial:zotero-image root=annotation key=FDRFQ7C2 draft=<vault>/profile-examples/partial-zotero-image.md`. | The CLI returns `"ok": true`. The status of `checks.partial` is `not-checked` and its `warnings` list names page 2. |
 
 ## Many notes at once, drag and preview
 

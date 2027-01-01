@@ -7,7 +7,10 @@ import type { TFile } from "obsidian";
 import type { AnnotationResolvers, TemplateLink } from "@zotlit/db";
 import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import type { ZoteroFileRefusal } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
+import type {
+  ZoteroFileRefusal,
+  ZoteroImageSubject,
+} from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import type { ZoteroFileRecord } from "@zotlit/plugin-services/obsidian/zotero-files/file-record.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -44,6 +47,7 @@ export const renderUntilNoDrafts = Effect.fnUntraced(function* <A, E, R, E2>(
 });
 
 export interface PreparedExcerpts extends ExcerptDrafts<ExcerptPrepareError> {
+  readonly plannedImages: () => readonly ZoteroImageSubject[];
   annotationImageLink: AnnotationResolvers["annotationImageLink"];
   /**
    * Changes other notes and puts files in the trash, so only a write runs it,

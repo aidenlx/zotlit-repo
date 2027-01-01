@@ -42,6 +42,12 @@ export interface RenderCaller {
   readonly template?: string;
 }
 
+export interface RenderWarning {
+  readonly code: "excerpt-images-unchecked";
+  readonly part: "render" | "annotation";
+  readonly message: string;
+}
+
 export interface RenderDiagnostic {
   readonly code: RenderDiagnosticCode;
   readonly message?: string;
