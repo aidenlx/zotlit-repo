@@ -1,5 +1,5 @@
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { promisify } from "node:util";
 import { constants, gzip } from "node:zlib";
 import yargs from "yargs";
@@ -42,6 +42,34 @@ export function pinOf(pins: PackPins, name: string): PackEntryPin {
   const pin = pins[name];
   if (!pin) throw new Error(`package.json has no pin for "${name}"`);
   return pin;
+}
+
+const LICENCES = [
+  "NOTICE.md",
+  "COPYING.md",
+  "COPYRIGHT",
+  "THIRD-PARTY-LICENSES.txt",
+];
+
+const LINKED_LICENCES = "licenses";
+
+export async function pandocLicences(packageDir: string): Promise<string> {
+  const read = (file: string) => readFile(join(packageDir, file), "utf8");
+  const linked = await readdir(join(packageDir, LINKED_LICENCES), {
+    recursive: true,
+    withFileTypes: true,
+  });
+  const linkedFiles = linked
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(packageDir, join(entry.parentPath, entry.name)))
+    .sort();
+  const licences = await Promise.all([
+    ...LICENCES.map(read),
+    ...linkedFiles.map(async (file) => `${file}:\n\n${await read(file)}`),
+  ]);
+  return licences
+    .map((text) => text.trim().replaceAll("*/", "* /"))
+    .join("\n\n");
 }
 
 export function writeContainer(

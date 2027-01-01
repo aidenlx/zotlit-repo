@@ -25,7 +25,6 @@ export interface PlacementCase {
   readonly kind: string;
   readonly container: string;
   readonly note: string;
-  /** The citations that official Pandoc 3.15 reads in the note. The label of each one is `ZZ<id>ZZ`. */
   readonly citations: readonly { id: number; start: number; end: number }[];
   readonly elements: readonly PlacementElement[];
 }

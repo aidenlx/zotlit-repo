@@ -1,16 +1,11 @@
-// Runs the official pandoc-3.15.wasm of the jgm/pandoc release. `convert(options, stdin, files)` is synchronous after `openPandoc()`.
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { join } from "node:path";
 
 import { load } from "./load.mjs";
-const { pandocRelease } = await import(
-  load.resolve("@zotlit/pandoc-pack/pandoc-release.ts")
-);
 const { ConsoleStdout, File, OpenFile, PreopenDirectory, WASI } = createRequire(
   load.resolve("@zotlit/pandoc-pack/package.json"),
 )("@bjorn3/browser_wasi_shim");
-const WASM = join(await pandocRelease(), "pandoc.wasm");
+const WASM = load.resolve("@zotlit/pandoc/pandoc.wasm");
 const RTS = ["pandoc.wasm", "+RTS", "-H64m", "-RTS"];
 const enc = new TextEncoder(),
   dec = new TextDecoder();

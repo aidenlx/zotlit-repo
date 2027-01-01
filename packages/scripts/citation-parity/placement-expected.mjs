@@ -1,4 +1,3 @@
-// Which written citations official Pandoc 3.15 reads as a citation of the same range.
 import { P, W } from "./placement-more-cases.mjs";
 import { truth } from "./truth.mjs";
 

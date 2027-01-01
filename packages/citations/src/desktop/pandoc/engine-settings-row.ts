@@ -9,7 +9,7 @@ import type {
 
 import { PandocEngine } from "#obsidian/pandoc/service.ts";
 
-const PANDOC_SOURCE = "https://github.com/jgm/pandoc";
+const PANDOC_SOURCE = "https://github.com/aidenlx/pandoc-zotlit";
 
 export function pandocExportDefinition(
   ctx: SettingTabContext,

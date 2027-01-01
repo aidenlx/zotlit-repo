@@ -753,15 +753,15 @@ importers:
       '@zotlit/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@zotlit/pandoc':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/pandoc/86cdf4b7b63df724d85cb09bf85b386c2a44dde3.tgz
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../../packages/scripts
-      fflate:
-        specifier: 'catalog:'
-        version: 0.8.3
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -922,6 +922,9 @@ importers:
       '@zotlit/electron-renderer':
         specifier: workspace:*
         version: link:../../packages/electron-renderer
+      '@zotlit/pandoc':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/pandoc/86cdf4b7b63df724d85cb09bf85b386c2a44dde3.tgz
       '@zotlit/pdf-outline':
         specifier: workspace:*
         version: link:../../packages/pdf-outline

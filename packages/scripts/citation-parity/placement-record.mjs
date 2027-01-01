@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Records `packages/citations/src/__fixtures__/placement`: what the Obsidian of a running walk (`mise run walk start`) renders for each note of
-// `placement-cases.mjs`, and beside it the text of the same element with a label in place of each citation that official Pandoc reads.
-// The labelled text is the expected result, so no rule of ZotLit decides where a citation stands.
 import { writeFileSync } from "node:fs";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";

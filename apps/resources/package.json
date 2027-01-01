@@ -21,6 +21,7 @@
     "@zotlit/citeproc": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/electron-renderer": "workspace:*",
+    "@zotlit/pandoc": "catalog:",
     "@zotlit/pdf-outline": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/scripts": "workspace:*",
