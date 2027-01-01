@@ -271,6 +271,20 @@ describe("Note Preview fidelity against the real create and update paths", () =>
     },
   );
 
+  it("names the item's note when the preview of a new note cannot render", async () => {
+    await using fixture = await createRenderFixture({ existing: SAVED_NOTE });
+    const result = await renderPreviewProfile(fixture.deps, {
+      source: PROFILE_SOURCE.replace(
+        "Personal space.",
+        '{{ "x" | pandoc_cite }}',
+      ),
+      snapshot: fixture.snapshot,
+      mode: "create",
+    });
+    expect(result.creationBody).toBeNull();
+    expect(result.sourcePath).toBe("notes/paper.md");
+  });
+
   it.each(["create", "update"] as const)(
     "marks each annotation of the %s preview when the template reverses lists in place",
     async (mode) => {
