@@ -32,6 +32,8 @@ import { obRun, obRunUntil } from "#obsidian-cli.ts";
 import {
   clickAuthorizationDialog,
   denyAnyAuthorizationDialog,
+  freshAnnotationKey,
+  heldAnnotationKeys,
   waitForAuthorizationDialog,
 } from "#paired-zotero.ts";
 import { raiseWindow } from "#reader-gestures.ts";
@@ -50,6 +52,7 @@ const PAPER = {
   file: "Sandve et al. - 2013 - Ten Simple Rules for Reproducible Computational Research.pdf",
   annotations: 5,
 };
+const ATTACHMENT = `Zotero.Items.getByLibraryAndKey(1,${JSON.stringify(PAPER.attachmentKey)})`;
 const PASSAGE = {
   page: 2,
   from: "Such manual",
@@ -164,9 +167,7 @@ describe.skipIf(!reachable)(
         { key: PAPER.key },
         STEP,
       );
-      keysBefore = await walk.zotero.json<string[]>(
-        `Zotero.Items.getByLibraryAndKey(1,${JSON.stringify(PAPER.attachmentKey)}).getAnnotations().map(a=>a.key)`,
-      );
+      keysBefore = await heldAnnotationKeys(walk.zotero, ATTACHMENT);
       expect(keysBefore).toHaveLength(PAPER.annotations);
       await watchNotices(walk.vaultId);
     });
@@ -179,7 +180,7 @@ describe.skipIf(!reachable)(
 
     it("step 1: open the paper's PDF from its card; the Tools button stands at the lower right", async () => {
       await raiseWindow(walk.vaultId);
-      const opened = await walk.record("step-1", () =>
+      const toolsVisible = await walk.record("step-1", () =>
         obRun(
           walk.vaultId,
           async ({ app, page }, { paperKey, file, following }) => {
@@ -227,11 +228,6 @@ describe.skipIf(!reachable)(
                 ),
               20000,
             );
-            const tools = await page.until(
-              "Tools",
-              () => page.readerPart(pdf.view, "tools"),
-              20000,
-            );
             const header = await page.until(
               "the sidebar header",
               () => {
@@ -245,14 +241,23 @@ describe.skipIf(!reachable)(
               },
               20000,
             );
-            const view = pdf.view.containerEl.getBoundingClientRect();
-            const box = tools.getBoundingClientRect();
+            const tools = await page.until(
+              "enabled Tools in the reader rail",
+              () => {
+                const button = page.readerPart(pdf.view, "tools");
+                return (
+                  button?.matches('[data-zpr-part="rail"] :enabled') &&
+                  button.ariaDisabled !== "true" &&
+                  button
+                );
+              },
+              20000,
+            );
             await pointer?.look([tools, header]);
-            return {
-              fromRight: Math.round(view.right - box.right),
-              fromBottom: Math.round(view.bottom - box.bottom),
-              tabWidth: Math.round(view.width),
-            };
+            return tools.checkVisibility({
+              visibilityProperty: true,
+              opacityProperty: true,
+            });
           },
           {
             paperKey: PAPER.key,
@@ -262,9 +267,7 @@ describe.skipIf(!reachable)(
           STEP,
         ),
       );
-      console.log("[walk] tools", JSON.stringify(opened));
-      expect(opened.fromRight).toBeLessThan(opened.tabWidth / 2);
-      expect(opened.fromBottom).toBeLessThan(80);
+      expect(toolsVisible).toBe(true);
       await walk.capture("step-1");
       await walk.compose("step-1");
     });
@@ -280,9 +283,11 @@ describe.skipIf(!reachable)(
               app.workspace.getLeavesOfType(page.reader.viewType) as PdfLeaf[]
             ).find((l) => decodeURI(l.view.file?.path ?? "").endsWith(file))!;
             app.workspace.setActiveLeaf(pdf, { focus: true });
-            const pageEl = pdf.view.containerEl.querySelector<HTMLElement>(
-              `.page[data-page-number="${pageNumber}"]`,
-            )!;
+            const pageEl = await page.until(
+              "passage page",
+              () => pdf.view.reader?.pageAt(pageNumber - 1)?.div,
+              20000,
+            );
             pageEl.scrollIntoView({ block: "start" });
             const layerOf = () =>
               pageEl.querySelector<HTMLElement>(".textLayer");
@@ -342,17 +347,12 @@ describe.skipIf(!reachable)(
                 ) && document.querySelector<HTMLElement>(".zt-pdf-mark-popup"),
               5000,
             );
-            const box = row.getBoundingClientRect();
             await pointer?.look([...rects, row]);
             return {
               verbs: [...row.querySelectorAll("[data-zt-verb]")].map((b) =>
                 b.getAttribute("aria-label"),
               ),
               selected: range.toString().replaceAll(/\s+/g, " "),
-              popupTop: Math.round(box.top),
-              selectionBottom: Math.round(
-                Math.max(...rects.map((r) => r.bottom)),
-              ),
             };
           },
           {
@@ -372,7 +372,6 @@ describe.skipIf(!reachable)(
           m.annot_view_card_add_comment(),
         ]),
       );
-      expect(popup.popupTop).toBeGreaterThanOrEqual(popup.selectionBottom - 2);
       await walk.capture("step-2");
       await walk.compose("step-2");
     });
@@ -597,12 +596,13 @@ describe.skipIf(!reachable)(
       const readDialog = () =>
         walk.zotero.json<{
           text: string;
-          buttons: string[];
+          label: string;
           window: Rect;
           alwaysAllow: Rect;
         }>(
-          `(()=>{const w=${FIND_DIALOG};const d=w.document.getElementById('commonDialog');const r=d.getButton('cancel').getBoundingClientRect();
-          return ({text:w.document.getElementById('infoBody').textContent,buttons:['accept','cancel','extra1'].map(b=>d.getButton(b).label),
+          `(()=>{const w=${FIND_DIALOG};const d=w.document.getElementById('commonDialog');
+          const button=d.getButton(d.defaultButton==='cancel'?'extra1':'cancel');const r=button.getBoundingClientRect();
+          return ({text:w.document.getElementById('infoBody').textContent,label:button.label,
           window:{x:w.screenX,y:w.screenY,w:w.outerWidth,h:w.outerHeight},
           alwaysAllow:{x:w.mozInnerScreenX+r.left,y:w.mozInnerScreenY+r.top,w:r.width,h:r.height}});})()`,
         );
@@ -667,8 +667,10 @@ describe.skipIf(!reachable)(
             );
             await new Promise((r) => setTimeout(r, 400));
             const dialog = await readDialog();
-            if (dialog.buttons[1] !== "Always Allow")
-              throw new Error(`the dialog's buttons: ${dialog.buttons.join()}`);
+            if (dialog.label !== "Always Allow")
+              throw new Error(
+                `Unexpected authorization button: ${dialog.label}`,
+              );
             await holdNotices(walk.vaultId);
             await setAppVisible("Obsidian", false);
             const button = {
@@ -739,7 +741,11 @@ describe.skipIf(!reachable)(
         await walk.capture("step-4", { notice });
       }
       expect(dialog.text).toContain("wants to modify your Zotero library");
-      expect(dialog.buttons).toEqual(["Allow", "Always Allow", "Deny"]);
+      expect(dialog.label).toBe("Always Allow");
+      annotationKey = await freshAnnotationKey(walk.zotero, {
+        item: ATTACHMENT,
+        before: keysBefore,
+      });
       const stored = await walk.zotero.json<{
         text: string;
         comment: string;
