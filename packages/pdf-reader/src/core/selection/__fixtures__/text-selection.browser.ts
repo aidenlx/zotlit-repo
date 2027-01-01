@@ -922,7 +922,9 @@ async function onHighlight(): Promise<TextSelectionReport["onHighlight"]> {
   const dragged = await drag.lift();
 
   const sentence = boxOf(reader, pageIndex, "sentence");
-  const adjusted = await hand.moveEnd("start", [[sentence.left + 1, middle(sentence)[1]]]);
+  const adjusted = await hand.moveEnd("start", [
+    [sentence.left + 1, middle(sentence)[1]],
+  ]);
   const [x, y] = center("sentence");
   hand.tap([x, y], 1000);
   await until("the card of the highlight", card);

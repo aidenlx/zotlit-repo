@@ -32,7 +32,11 @@ const LINES = [
 ] as const;
 
 export interface TextUnderMarksReport {
-  readonly scaled: readonly { scale: number; card: boolean; annotationMenu: boolean }[];
+  readonly scaled: readonly {
+    readonly scale: number;
+    readonly card: boolean;
+    readonly annotationMenu: boolean;
+  }[];
   readonly lines: readonly {
     readonly text: string;
     readonly selectedByDrag: string;
@@ -180,7 +184,10 @@ export async function run({ click, sendMouse }: TestWindow): Promise<TextUnderMa
     upper.left + 20,
     upper.top + upper.height / 2,
   );
-  const linkInBox = await clickInBox(lower.right - 30, lower.top + lower.height / 2);
+  const linkInBox = await clickInBox(
+    lower.right - 30,
+    lower.top + lower.height / 2,
+  );
   const scaled = [];
   mounted.element.style.transformOrigin = "top left";
   for (const scale of [0.5, 1.5]) {
@@ -191,16 +198,30 @@ export async function run({ click, sendMouse }: TestWindow): Promise<TextUnderMa
     const y = box.top + box.height / 2;
     await clickAt(x, y);
     await until(`the card at scale ${scale}`, card);
-    const opened = reader.root.querySelector<HTMLElement>("[data-zpr-part=annotation-popup]")!.dataset.annotationId === mark.dataset.annotationId;
+    const popup = reader.root.querySelector<HTMLElement>(
+      "[data-zpr-part='annotation-popup']",
+    )!;
+    const opened = popup.dataset.annotationId === mark.dataset.annotationId;
     const before = mounted.host.menus.length;
     document.elementFromPoint(x, y)!.dispatchEvent(
-      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }),
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: x,
+        clientY: y,
+        button: 2,
+      }),
     );
-    await until(`the menu at scale ${scale}`, () => mounted.host.menus.length > before);
+    await until(
+      `the menu at scale ${scale}`,
+      () => mounted.host.menus.length > before,
+    );
     scaled.push({
       scale,
       card: opened,
-      annotationMenu: mounted.host.menus.at(-1)?.some(({ id }) => id === "copy-annotation-link") ?? false,
+      annotationMenu: mounted.host.menus
+        .at(-1)!
+        .some(({ id }) => id === "copy-annotation-link"),
     });
   }
   return {
