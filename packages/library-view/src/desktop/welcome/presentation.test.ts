@@ -353,12 +353,19 @@ describe("welcomeSteps", () => {
   });
 
   it.each([
-    ["turn-on", "obsidian://show-plugin?id=zotlit-reader"],
+    [
+      "install",
+      {
+        kind: "open-external",
+        url: "obsidian://show-plugin?id=zotlit-reader",
+      },
+    ],
+    ["turn-on", { kind: "turn-on-reader" }],
     ["connected", undefined],
-  ] as const)("gives Reader its %s action", (readerStatus, url) => {
+  ] as const)("gives Reader its %s action", (readerStatus, action) => {
     expect(step("reader", { readerStatus })).toMatchObject({
       state: readerStatus === "connected" ? "done" : "todo",
-      action: url ? { kind: "open-external", url } : undefined,
+      action,
     });
   });
 });
