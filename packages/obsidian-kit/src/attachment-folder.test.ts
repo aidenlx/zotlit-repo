@@ -12,11 +12,8 @@ const NOTE_PATH = "Literature/Smith 2024.md";
 function vaultWithNote(location: string): MemoryVault {
   const vault = new MemoryVault();
   vault.attachmentFolderPath = location;
-  const root = vault.addFolder("/");
-  const literature = vault.addFolder("Literature");
-  literature.parent = root;
-  const note = vault.add(NOTE_PATH);
-  note.parent = literature;
+  vault.addFolder("Literature");
+  vault.add(NOTE_PATH);
   return vault;
 }
 
