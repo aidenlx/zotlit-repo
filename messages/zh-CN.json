@@ -3646,6 +3646,8 @@
   "pdf_reader_resize_sidebar": "调整侧边栏宽度",
   "pdf_reader_more_options": "更多选项",
   "pdf_reader_display": "显示",
+  "pdf_reader_show_obsidian": "Obsidian",
+  "pdf_reader_back_to_reader": "返回阅读器",
   "pdf_reader_tools": "工具",
   "pdf_reader_tool_bar": "标注工具",
   "pdf_reader_tools_done": "完成",

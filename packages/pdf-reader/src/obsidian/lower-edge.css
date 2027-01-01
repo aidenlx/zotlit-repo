@@ -6,3 +6,7 @@
   visibility: hidden;
   pointer-events: none;
 }
+
+.is-phone.is-hidden-nav .zpr-lower-edge-probe {
+  height: var(--zotlit-sheet-covered-bottom);
+}

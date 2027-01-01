@@ -406,7 +406,8 @@ GoBehind == \* the writing ends as for each press on another part of the window,
           IN IF Has("hidden-tab-is-narrow") THEN Sized(y, "narrow") ELSE y
 ComeBack ==
   /\ ~s.front
-  /\ s' = [IF Has("coming-back-closes") THEN [Clear(s) EXCEPT !.bar = s.bar] ELSE s EXCEPT !.front = TRUE, !.host = Phone(s) /\ s.bar # "away"]
+  /\ s' = [IF Has("coming-back-closes") THEN Clear(s) ELSE s EXCEPT
+           !.front = TRUE, !.host = Phone(s), !.bar = IF @ = "away" THEN "full" ELSE @]
 
 \* Obsidian went back or forward in the history of the tab: its arrows, their keys, a swipe from the edge, Android Back.
 \* The paper is there already, so this is never refused.

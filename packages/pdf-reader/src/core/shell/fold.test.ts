@@ -1,0 +1,36 @@
+import { expect, it } from "vitest";
+
+import { Fold } from "./fold.ts";
+
+it("reads 28 px down or 36 px up in one direction, once per run", () => {
+  const fold = new Fold();
+  fold.touch(0);
+  expect(fold.scroll(27, 10)).toBeNull();
+  expect(fold.scroll(-1, 20)).toBeNull();
+  expect(fold.scroll(1, 30)).toBeNull();
+  expect(fold.scroll(27, 40)).toEqual({ type: "read-down", touch: true });
+  expect(fold.scroll(60, 50)).toBeNull();
+  expect(fold.scroll(-35, 60)).toBeNull();
+  expect(fold.scroll(-1, 70)).toEqual({ type: "read-up" });
+});
+
+it("counts inertia only within 2.5 seconds of a finger move", () => {
+  const fold = new Fold();
+  expect(fold.scroll(100, 1)).toBeNull();
+  fold.touch(10);
+  expect(fold.scroll(400, 2510)?.type).toBe("read-down");
+  expect(fold.scroll(-60, 2511)).toBeNull();
+  fold.touch(2600);
+  expect(fold.scroll(401, 2601)).toBeNull();
+  expect(fold.scroll(20, 2602)).toBeNull();
+});
+
+it("a wheel, chosen words or pulling the line ends a finger run", () => {
+  const fold = new Fold();
+  fold.touch(0);
+  fold.scroll(24, 5);
+  fold.reset();
+  expect(fold.scroll(80, 6)).toBeNull();
+  fold.touch(7);
+  expect(fold.scroll(5, 8)).toBeNull();
+});

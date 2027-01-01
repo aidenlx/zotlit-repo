@@ -64,11 +64,6 @@ Reader build, which refuses a class merger, so join classes with `cx`; the
 model `ReaderShell` and `scripts/replay-reader-shell.ts`, which walks the whole
 model with the machine, for what closes what (`.github/workflows/models.yml`).
 
-**Planned members of `ReaderHost`:**
-
-- The bars of Obsidian on a phone, with
-  `feat(pdf-reader): fold the bar while reading and hide the bars of Obsidian`.
-
 ## Who draws what
 
 **The reader draws the shell:** the rail, the bottom bar, the sidebar, the
@@ -267,6 +262,12 @@ exceptions:
   more. A press shows the whole text.
 
 ### Touch on a phone
+
+- A finger that scrolls down 28 px folds the row of buttons. The page
+  number and progress line stay. Scroll up 36 px or tap the line to get
+  the buttons back. On a phone, **Obsidian** shows the app's bars until
+  the reader takes over again. Only the visible tab can hide them through
+  `ReaderHost.hideBars`. The drawers and the keyboard take precedence.
 
 - Obsidian on a phone takes a drag for its drawers and its command palette.
   A node keeps the touch for itself with `data-ignore-swipe="true"`, or with an

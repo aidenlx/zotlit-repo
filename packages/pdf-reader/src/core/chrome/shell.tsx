@@ -15,6 +15,7 @@ import { Sidebar } from "./sidebar.tsx";
 
 import { useChrome } from "#/core/chrome/model.ts";
 import { hasSideLine, pagePart } from "#/core/shell/progress.ts";
+import { isAtRest } from "#/core/shell/state.ts";
 
 export function Shell(props: {
   readonly children: ComponentChildren;
@@ -26,6 +27,8 @@ export function Shell(props: {
     contributed: useAtomValue(contributed),
   };
   const edge = edgeAt(place);
+  const { state } = place;
+  const bar = state.bar === "thin" && !isAtRest(state) ? "full" : state.bar;
   const content = useRef<HTMLDivElement>(null);
   const pane = { kind, touchScreen: host.platform.touchScreen, edge };
   const page = pagePart(pane);
@@ -34,19 +37,23 @@ export function Shell(props: {
     <div
       ref={content}
       data-zpr-part="content"
-      data-bar={edge === "bar" ? "" : undefined}
-      data-foot={page === "foot" ? "" : undefined}
+      data-bar={edge === "bar" && bar === "full" ? "" : undefined}
+      data-foot={page === "foot" && bar !== "away" ? "" : undefined}
       data-side-line={sideLine ? "" : undefined}
       className="zpr:relative zpr:flex zpr:min-h-0 zpr:flex-1"
     >
-      <KeepFocus at={content} listButtonPlace={listButtonPlace} edge={edge}>
+      <KeepFocus
+        at={content}
+        listButtonPlace={listButtonPlace}
+        edge={edge === "bar" ? bar : edge}
+      >
         <Sidebar />
         <div
           data-zpr-part="viewport"
           className="zpr:relative zpr:min-h-0 zpr:min-w-0 zpr:flex-1"
         >
           {props.children}
-          {edge === "bar" && <Bar place={place} page={page} />}
+          {edge === "bar" && <Bar place={place} page={page} bar={bar} />}
           {edge === "rail" && (
             <>
               <Rail place={place} hasPage={page === "card"} />

@@ -8,10 +8,13 @@ import type { ReaderPlace, PutDownRequest } from "#/core/types.ts";
 import { scheduleBrowserTask } from "#/core/internal/scheduler.ts";
 import { step } from "#/core/shell/machine.ts";
 import { eventsOfRemoval, isSameTool } from "#/core/shell/removal.ts";
-import { backPlace, shellAt } from "#/core/shell/state.ts";
+import { backPlace, hidesHostBars, shellAt } from "#/core/shell/state.ts";
 
 interface ShellOptions {
-  readonly host: Pick<ReaderHost, "platform" | "holdBack" | "history">;
+  readonly host: Pick<
+    ReaderHost,
+    "platform" | "holdBack" | "history" | "hideBars"
+  >;
   readonly atoms: ReaderAtoms;
   readonly list: ListWish | undefined;
   readonly size: Size | null;
@@ -25,12 +28,14 @@ export class Shell implements Disposable {
   readonly #stopRegistry: () => void;
   #cancelForm: (() => void) | null = null;
   #releaseBack: (() => void) | null = null;
+  #bars: Disposable | undefined;
 
   constructor(options: ShellOptions) {
     this.#options = options;
     const { host, atoms, list, size } = options;
     const start = shellAt(host.platform.phone ? "phone" : "tight", list);
     atoms.write(atoms.shellAtom, step(start, { type: "resize", size }).state);
+    if (hidesHostBars(this.state)) this.#bars = host.hideBars?.();
     this.#stopRegistry = atoms.contributed.subscribe((after, before) => {
       for (const event of eventsOfRemoval(before, after, this.#hand))
         this.send(event);
@@ -61,6 +66,12 @@ export class Shell implements Disposable {
         if (host.history) host.history.back();
         else restore(effect.source);
       }
+      if (kind === "host-bars") {
+        this.#bars?.[Symbol.dispose]();
+        this.#bars = effect.hidden
+          ? this.#options.host.hideBars?.()
+          : undefined;
+      }
     }
     if (this.state.tool === "off") this.#give(null);
     this.#followBack();
@@ -85,6 +96,7 @@ export class Shell implements Disposable {
     this.#stopRegistry();
     this.#cancelForm?.();
     this.#releaseBack?.();
+    this.#bars?.[Symbol.dispose]();
   }
 
   #give(tool: ToolInHand | null): void {

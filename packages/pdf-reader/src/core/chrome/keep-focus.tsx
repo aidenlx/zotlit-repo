@@ -5,6 +5,8 @@ import { Component } from "preact";
 const STANDS_FOR: Readonly<Record<string, string>> = {
   browse: "list-button",
   "list-button": "browse",
+  "show-obsidian": "show-reader",
+  "show-reader": "show-obsidian",
 };
 
 interface KeepFocusProps {
