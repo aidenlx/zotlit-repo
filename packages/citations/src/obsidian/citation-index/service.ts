@@ -575,11 +575,15 @@ function makeCitationIndex() {
             ...(include?.indexedKeys ?? []),
           ],
         });
-        const ordered = [
-          ...citekeys,
-          ...wikilinks.occurrences,
-          ...annotations,
-        ].sort((a, b) => a.position.start.offset - b.position.start.offset);
+        const links = wikilinks.occurrences.filter(
+          (occurrence) => local.get(occurrence) != null,
+        );
+        const ordered =
+          links.length > 0 || annotations.length > 0
+            ? [...citekeys, ...links, ...annotations].sort(
+                (a, b) => a.position.start.offset - b.position.start.offset,
+              )
+            : citekeys;
         yield* resolveEach([...citekeys, ...annotations], lookup);
         const citations = groupCitations(
           ordered,

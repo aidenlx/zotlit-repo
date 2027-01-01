@@ -364,7 +364,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
           const context = renderContextCitation(citation, works);
           return context === null ? [] : [context];
         });
-        citations.sort((a, b) => a.start - b.start);
+        if (mixed) citations.sort((a, b) => a.start - b.start);
         const sources = citations.map(({ renderSource }, index) =>
           mixed
             ? renderSource.map((item) => ({
