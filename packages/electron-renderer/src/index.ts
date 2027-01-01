@@ -174,8 +174,8 @@ app.whenReady().then(async () => {
   ipcMain.handle("painted-page", async () => {
     const page = await attached();
     const { cssLayoutViewport } = await page.sendCommand("Page.getLayoutMetrics");
-    const { clientWidth: width, clientHeight: height } = cssLayoutViewport;
-    const { data } = await page.sendCommand("Page.captureScreenshot", { clip: { x: 0, y: 0, width, height, scale: 1 } });
+    const { pageX: x, pageY: y, clientWidth: width, clientHeight: height } = cssLayoutViewport;
+    const { data } = await page.sendCommand("Page.captureScreenshot", { clip: { x, y, width, height, scale: 1 } });
     return "data:image/png;base64," + data;
   });
   const keys = {
