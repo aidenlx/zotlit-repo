@@ -1845,6 +1845,66 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
+    it("returns focus to the PDF mark after Escape in a note and on Canvas", async () => {
+      const returned = await obRun(
+        vaultId,
+        async ({ app, page }, { path }) => {
+          await using cleanup = new AsyncDisposableStack();
+          const dismiss = async (type: "markdown" | "canvas") => {
+            const file = await app.vault.create(
+              type === "markdown" ? "mark.md" : "mark.canvas",
+              type === "markdown"
+                ? `![[${path}#page=2]]`
+                : JSON.stringify({
+                    nodes: [
+                      {
+                        id: "paper",
+                        type: "file",
+                        file: path,
+                        subpath: "#page=2",
+                        x: 0,
+                        y: 0,
+                        width: 600,
+                        height: 740,
+                      },
+                    ],
+                    edges: [],
+                  }),
+            );
+            cleanup.defer(() => app.vault.delete(file));
+            const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (tab) =>
+              tab.detach(),
+            );
+            await leaf.setViewState({
+              type,
+              state: { file: file.path, mode: "preview" },
+              active: true,
+            });
+            const root = leaf.view.containerEl;
+            const mark = await page.until(`the mark in ${type}`, () =>
+              root.querySelector<HTMLElement>(
+                '.annotationLayer > [data-annotation-id="9R"]',
+              ),
+            );
+            const user = page.trusted(root.win);
+            mark.focus();
+            await user.key("Enter");
+            const card = await page.until(`the card in ${type}`, () =>
+              root.querySelector('[data-zpr-part="annotation-popup"]'),
+            );
+            await user.key("Escape");
+            return !card.isConnected && root.doc.activeElement === mark;
+          };
+          return {
+            note: await dismiss("markdown"),
+            canvas: await dismiss("canvas"),
+          };
+        },
+        { path: CHROME_PDF },
+      );
+      expect(returned).toEqual({ note: true, canvas: true });
+    });
+
     it("follows PDF links, renders a form and an auto-linked URL, and shows a PDF annotation with the mouse and with Enter and copies it (E-10)", async () => {
       const annotations = await obRun(
         vaultId,
