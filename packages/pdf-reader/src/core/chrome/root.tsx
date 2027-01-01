@@ -1,6 +1,6 @@
 /** @jsxImportSource preact */
 import type { ChromeModel } from "#/core/chrome/model.ts";
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { Component, render } from "preact";
 
 import { ChromeProvider } from "./provider.tsx";
@@ -19,6 +19,15 @@ class Frozen extends Component<{ readonly children: ComponentChildren }> {
   override render(): ComponentChildren {
     return this.props.children;
   }
+}
+
+function FocusRingAbovePages(): JSX.Element {
+  return (
+    <div
+      data-zpr-part="page-ring"
+      className="zpr:pointer-events-none zpr:absolute zpr:inset-px zpr:bottom-[calc(1px+var(--zpr-lower-room,0px)+var(--zpr-bar-room,0px))] zpr:z-10 zpr:-outline-offset-2 zpr:outline-accent zpr:peer-focus-visible:outline-2"
+    />
+  );
 }
 
 export function renderChrome(
@@ -47,11 +56,7 @@ export function renderChrome(
               }}
             />
           </div>
-          {/* The pages would cover a ring of the scroller itself. */}
-          <div
-            data-zpr-part="page-ring"
-            className="zpr:pointer-events-none zpr:absolute zpr:inset-px zpr:bottom-[calc(1px+var(--zpr-lower-room,0px)+var(--zpr-bar-room,0px))] zpr:z-10 zpr:-outline-offset-2 zpr:outline-accent zpr:peer-focus-visible:outline-2"
-          />
+          <FocusRingAbovePages />
         </Frozen>
       </Shell>
     </ChromeProvider>,
