@@ -1887,13 +1887,31 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               ),
             );
             const user = page.trusted(root.win);
-            mark.focus();
-            await user.key("Enter");
-            const card = await page.until(`the card in ${type}`, () =>
-              root.querySelector('[data-zpr-part="annotation-popup"]'),
-            );
+            const open = async () => {
+              mark.focus();
+              await user.key("Enter");
+              return page.until(`the card in ${type}`, () =>
+                root.querySelector('[data-zpr-part="annotation-popup"]'),
+              );
+            };
+            const card = await open();
             await user.key("Escape");
-            return !card.isConnected && root.doc.activeElement === mark;
+            const direct = !card.isConnected && root.doc.activeElement === mark;
+            const reopened = await open();
+            await user.key("Tab", ["shift"]);
+            const focused = root.doc.activeElement;
+            const moved =
+              reopened.isConnected &&
+              !reopened.contains(focused) &&
+              root.contains(focused);
+            await user.key("Escape");
+            return {
+              direct,
+              afterShiftTab:
+                moved &&
+                !reopened.isConnected &&
+                root.doc.activeElement === focused,
+            };
           };
           return {
             note: await dismiss("markdown"),
@@ -1902,7 +1920,8 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         },
         { path: CHROME_PDF },
       );
-      expect(returned).toEqual({ note: true, canvas: true });
+      const expected = { direct: true, afterShiftTab: true };
+      expect(returned).toEqual({ note: expected, canvas: expected });
     });
 
     it("follows PDF links, renders a form and an auto-linked URL, and shows a PDF annotation with the mouse and with Enter and copies it (E-10)", async () => {

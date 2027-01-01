@@ -118,19 +118,20 @@ export class PdfEmbed extends Component {
     const { app, containerEl } = this.#context;
     const searching = () => reader.state.get().find.open;
     const scope = new Scope((app.workspace as ScopedWorkspace).scope);
-    const inCard = () =>
-      containerEl.doc.activeElement?.closest(
-        "[data-zpr-part='annotation-popup']",
-      ) != null;
+    const cardOpen = () =>
+      reader.container.querySelector("[data-zpr-part='annotation-popup']") !==
+      null;
     bindReaderKeys(scope, (event) =>
-      searching() || (event.key === "Escape" && inCard()) ? this.reader : null,
+      searching() || (event.key === "Escape" && cardOpen())
+        ? this.reader
+        : null,
     );
     const hold = holdScopeWhileFocused(containerEl, scope, {
       keymap: app.keymap,
       when: () => {
         const focused = containerEl.doc.activeElement;
         return (
-          inCard() ||
+          cardOpen() ||
           (searching() &&
             (reader.container.contains(focused) ||
               focused?.closest("[data-zpr-part^='search']") != null))
