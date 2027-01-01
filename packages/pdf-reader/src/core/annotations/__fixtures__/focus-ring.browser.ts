@@ -68,7 +68,7 @@ async function accentSides(
   context.fillRect(0, 0, 1, 1);
   const accent = context.getImageData(0, 0, 1, 1).data.join();
   context.drawImage(image, 0, 0);
-  const scale = image.naturalWidth / innerWidth;
+  const scale = image.naturalWidth / document.documentElement.clientWidth;
   const isAccent = (x: number, y: number) =>
     context
       .getImageData(Math.floor(x * scale), Math.floor(y * scale), 1, 1)
