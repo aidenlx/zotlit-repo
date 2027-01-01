@@ -5,7 +5,7 @@ import { expect } from "vitest";
 import { shiftedPosition } from "./citation-anchors.ts";
 import type { IndexRequest } from "./index-store.ts";
 import { makeIndexStore } from "./index-store.ts";
-import { scanNote } from "./scan-note.ts";
+import { scanNote, scanForRendering } from "./scan-note.ts";
 import type { CitekeyStore, StoredRecord } from "./store.ts";
 
 function memoryStore(): CitekeyStore {
@@ -106,7 +106,8 @@ const indexTwice = (before: string, after: string) =>
   Effect.gen(function* () {
     const index = yield* makeIndexStore(
       () => Promise.resolve(memoryStore()),
-      (request: IndexRequest) => Effect.sync(() => scanNote(request.text)),
+      (request: IndexRequest) =>
+        Effect.sync(() => scanForRendering(request.text)),
       () => Promise.resolve(),
     );
     const request = { path: "draft.md", size: 1 };
@@ -147,6 +148,11 @@ it.effect.each([
 );
 
 it.effect.each([
+  {
+    change: "the reference to a footnote with a wikilink",
+    before: "See [^a].\n\n[^b]: [[Doe 2024]]",
+    after: "See [^b].\n\n[^b]: [[Doe 2024]]",
+  },
   {
     change: "a locator",
     before: "[@doe2024, p. 1]",

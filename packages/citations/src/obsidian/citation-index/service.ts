@@ -698,10 +698,20 @@ function makeCitationIndex() {
       record: CitationRecord &
         Pick<CitationDocumentRecord, "citations" | "anchors" | "escapes">,
     ) {
-      const set = yield* composeDocument(file, record, {
-        syntaxes: syntaxes(),
-        coverage: getCoverage(),
-      });
+      const set = yield* composeDocument(
+        file,
+        {
+          ...record,
+          wikilinks: record.wikilinks.filter((link) => !link.unusedFootnote),
+          annotations: record.annotations.filter(
+            (link) => !link.unusedFootnote,
+          ),
+        },
+        {
+          syntaxes: syntaxes(),
+          coverage: getCoverage(),
+        },
+      );
       return {
         source,
         citations: record.citations,

@@ -42,19 +42,22 @@ export function citationDigest(text: string, record: AnchoredFields): string {
       ({ start, end, pandoc }) =>
         [start, `c${text.slice(start, end)}${JSON.stringify(pandoc)}`] as const,
     ),
-    ...record.wikilinks.map(({ position }, index) => {
+    ...record.wikilinks.map(({ position, unusedFootnote }, index) => {
       const previous = record.wikilinks[index - 1]?.position.end.offset;
       const joined =
         previous !== undefined &&
         joinsRun(text.slice(previous, position.start.offset));
       return [
         position.start.offset,
-        `${joined ? ";" : ""}w${source(position)}`,
+        `${joined ? ";" : ""}${unusedFootnote ? "W" : "w"}${source(position)}`,
       ] as const;
     }),
     ...record.annotations.map(
-      ({ position }) =>
-        [position.start.offset, `a${source(position)}`] as const,
+      ({ position, unusedFootnote }) =>
+        [
+          position.start.offset,
+          `${unusedFootnote ? "A" : "a"}${source(position)}`,
+        ] as const,
     ),
     ...record.malformedWikilinks.map(
       ({ occurrence: { position } }) =>

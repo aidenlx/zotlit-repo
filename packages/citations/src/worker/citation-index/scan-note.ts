@@ -41,12 +41,14 @@ export interface NoteCitationOccurrence {
   raw: string;
   fragment?: string;
   position: SourcePosition;
+  unusedFootnote?: true;
 }
 
 export interface AnnotationOccurrence extends AnnotationLink {
   footnoteRef?: number;
   text: string;
   position: SourcePosition;
+  unusedFootnote?: true;
 }
 
 export interface NoteScanRecord {
@@ -651,24 +653,11 @@ function readNote(
     text.includes("[^") &&
     (record.wikilinks.length > 0 || record.annotations.length > 0);
   if (!text.includes("@") && !hasFootnoteLinks) return record;
-  const { groups, resolved, footnotes, unusedFootnotes } = resolveCitations(
+  const { groups, resolved, footnotes } = resolveCitations(
     source,
     readerOptions,
     !!projection,
   );
-  if (rendering && hasFootnoteLinks && unusedFootnotes.size > 0) {
-    const ranges = [...unusedFootnotes].sort(([a], [b]) => a - b);
-    function included<T extends { position: SourcePosition }>(links: T[]) {
-      let index = 0;
-      return links.filter(({ position }) => {
-        const offset = position.start.offset;
-        while (index < ranges.length && ranges[index]![1] <= offset) index++;
-        return index === ranges.length || offset < ranges[index]![0];
-      });
-    }
-    record.wikilinks = included(record.wikilinks);
-    record.annotations = included(record.annotations);
-  }
   const displays = new Map(
     groups.map((group) => [group.start, visibleGroup(group, text, projection)]),
   );
@@ -734,8 +723,9 @@ function readNote(
         occurrences[index]!.position.start.offset < to
       ) {
         const occurrence = occurrences[index++]!;
-        if (occurrence.position.start.offset >= from)
-          occurrence.footnoteRef = reference;
+        if (occurrence.position.start.offset < from) continue;
+        if (reference !== undefined) occurrence.footnoteRef = reference;
+        else if (rendering) occurrence.unusedFootnote = true;
       }
     }
   }

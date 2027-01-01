@@ -935,11 +935,17 @@ it("bounds retries for unclosed spans before and beyond the nesting limit", () =
   }
 });
 
-it("keeps links for navigation but renders only referenced footnote citations without citekeys", () => {
+it("marks unused footnote links without citekeys and ignores references in code", () => {
   const record = scanForRendering(
     `[^unused]: [[Unused]] [](${uri})\n\nSee [^used] and \`[^unused]\`.\n\n[^used]: [[Used]] [](${uri})`,
   );
-  expect(record.links.map(({ target }) => target)).toEqual(["Unused", "Used"]);
-  expect(record.wikilinks.map(({ raw }) => raw)).toEqual(["Used"]);
-  expect(record.annotations).toHaveLength(1);
+  expect(
+    record.wikilinks.map(({ raw, unusedFootnote }) => [raw, unusedFootnote]),
+  ).toEqual([
+    ["Unused", true],
+    ["Used", undefined],
+  ]);
+  expect(
+    record.annotations.map(({ unusedFootnote }) => unusedFootnote),
+  ).toEqual([true, undefined]);
 });
