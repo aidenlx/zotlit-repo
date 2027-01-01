@@ -16,6 +16,72 @@ import { withDefaultLocale } from "#core/pandoc/csl-style.ts";
 import { inlineText } from "#obsidian/pandoc/inline-content.tsx";
 import { readWrittenCitation } from "#worker/citation-index/pandoc.ts";
 
+const pinyin = ["an", "lin", "wang", "zhong", "hong"];
+const english = ["hong", "zhong", "an", "lin", "wang"];
+const stroke = ["zhong", "wang", "an", "lin", "hong"];
+
+it.effect.each([
+  { locale: "zh-yue-HK", order: pinyin },
+  { locale: "zh-cmn-Hans-CN", order: pinyin },
+  { locale: "zh-min-nan", order: pinyin },
+  { locale: "x-zotlit", order: english },
+  { locale: "abcd", order: english },
+  { locale: "zh-HK", order: stroke },
+])(
+  "uses citeproc-js reference order in the note and HTML for $locale",
+  Effect.fnUntraced(function* ({ locale, order }) {
+    const authors = {
+      wang: "王",
+      zhong: "中",
+      lin: "林",
+      hong: "Hong",
+      an: "安",
+    };
+    const items: CslItemData[] = Object.entries(authors).map(
+      ([id, family], i) => ({
+        id,
+        type: "book",
+        title: `Study ${i}`,
+        author: [{ family }],
+        issued: { "date-parts": [[2000 + i]] },
+      }),
+    );
+    const source = "[@wang; @zhong; @lin; @hong; @an]";
+    const note = yield* makeInProcessCitationEngine();
+    const request = {
+      items,
+      locale,
+      notePath: "Review.md",
+      style: { kind: "default" } as const,
+      citations: [readWrittenCitation(source)],
+    };
+    const session = yield* note.citations(request);
+    const { entries, citations } = yield* note.citations({
+      ...request,
+      includeBibliography: true,
+    });
+    expect(session.citations).toEqual(citations);
+    expect(entries.map(({ id }) => id)).toEqual(order);
+
+    const engine = yield* Effect.acquireDisposable(
+      Effect.promise(() => openExportEngine()),
+    );
+    const document = yield* Effect.promise(() =>
+      engine.prepareDocument({
+        markdown: `---\nlang: ${locale}\n---\n\n${source}`,
+        resolveMap: { citations: {} },
+      }),
+    );
+    const html = yield* Effect.promise(() =>
+      engine.renderPrepared({ document, format: "html", bibliography: items }),
+    );
+    expect(exportedText(html).references).toEqual(
+      entries.map(({ content }) => inlineText(content)),
+    );
+  }),
+  60_000,
+);
+
 it.effect(
   "orders numbered titles and assigns year letters alike in the note and export",
   () =>
