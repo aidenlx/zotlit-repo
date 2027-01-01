@@ -88,10 +88,11 @@ function rerenderLivePreviewBlocks(editor: Editor): void {
   editor.addHighlights(matches, FIND_MATCH);
 }
 
+/** Obsidian gives its blocks and find matches as sets. Its Vim search marks matches with the same class, through a function. */
 function* decorationsIn(cm: EditorView) {
   for (const source of cm.state.facet(EditorView.decorations)) {
-    const decorations = typeof source === "function" ? source(cm) : source;
-    for (const cursor = decorations.iter(); cursor.value; cursor.next()) {
+    if (typeof source === "function") continue;
+    for (const cursor = source.iter(); cursor.value; cursor.next()) {
       yield { from: cursor.from, to: cursor.to, value: cursor.value };
     }
   }
