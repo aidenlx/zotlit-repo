@@ -28,6 +28,10 @@ export const GENERATED_ARTIFACTS: readonly (readonly GeneratedArtifact[])[] = [
   ],
   [
     {
+      task: "@zotlit/citations#record-oracle",
+      paths: ["packages/citations/src/__fixtures__/oracle/pandoc-3.15.json.br"],
+    },
+    {
       task: "@zotlit/db#generate:contract",
       paths: ["packages/db/src/contract/generated"],
     },
