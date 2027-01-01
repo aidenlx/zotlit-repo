@@ -31,7 +31,10 @@ it("chooses a fit and the zoom in the Display panel, closes it with Escape, Back
     narrow: { pane: [408, 681], panel: [416, 673] },
     moved: { leftBehind: false, inTheNewWindow: true },
     closedByATransform: true,
-    focus: ["display", "display"],
+    focus: [
+      { part: "display", edge: "bar" },
+      { part: "display", edge: "rail" },
+    ],
     fits: {
       "Whole page": { inside: true, fillsTheRoom: true },
       "Fit height": { inside: true, fillsTheRoom: true },

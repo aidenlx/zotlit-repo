@@ -43,7 +43,10 @@ export interface DisplayReport {
     readonly inTheNewWindow: boolean;
   };
   readonly closedByATransform: boolean;
-  readonly focus: readonly (string | undefined)[];
+  readonly focus: readonly {
+    readonly part: string | undefined;
+    readonly edge: string | undefined;
+  }[];
   readonly fits: Readonly<
     Record<
       "Whole page" | "Fit height",
@@ -198,16 +201,23 @@ async function focusOver(engine: PdfEngine): Promise<DisplayReport["focus"]> {
   using mounted = mountFixture(engine, { source: SOURCE });
   const { reader, element } = mounted;
   await within("open", reader.whenReady());
+  await within("settled", reader.settled());
   part(reader, "display").focus();
-  const at = async (width: number, edge: string) => {
+  const at = async (width: number) => {
+    const { scale } = reader.state.get();
+    const fitted = stateWhere(reader, (state) => state.scale !== scale);
     element.style.width = `${width}px`;
-    await until(
-      `the ${edge}`,
-      () => reader.root.querySelector(`[data-zpr-part="${edge}"]`) !== null,
-    );
-    return (document.activeElement as HTMLElement).dataset.zprPart;
+    await within("the fit to the new width", fitted);
+    await within("settled after the fit", reader.settled());
+    const focused = document.activeElement as HTMLElement;
+    return {
+      part: focused.dataset.zprPart,
+      edge: focused.closest<HTMLElement>(
+        "[data-zpr-part='bar'], [data-zpr-part='rail']",
+      )?.dataset.zprPart,
+    };
   };
-  return [await at(400, "bar"), await at(760, "rail")];
+  return [await at(400), await at(760)];
 }
 
 const PDFJS_VERTICAL_PADDING = 5;
