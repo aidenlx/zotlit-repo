@@ -1,5 +1,6 @@
 import type { HeadlessDocument } from "#/core/document/document.ts";
 import type { ReaderLogRecord } from "#/core/host.ts";
+import type { ImageReduction } from "#/pdfjs.ts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -133,6 +134,23 @@ const RANGE_CHUNK = 128 * 1024;
 // A pdf.js worker frees the memory of a closed document only at its next garbage collection, which an idle worker may not run for minutes.
 const WORKER_IDLE_MS = 1000;
 const STARTXREF_WINDOW = 1024;
+
+const IMAGE_REDUCTION = {
+  mobile: {
+    minPixels: 1e6,
+    picturePixels: 8e6,
+    pagePixels: 16e6,
+    documentPixels: 16e6,
+    browserJpegPixels: 12e6,
+  },
+  desktop: {
+    minPixels: 1e6,
+    picturePixels: 32e6,
+    pagePixels: 64e6,
+    documentPixels: 64e6,
+    browserJpegPixels: 64e6,
+  },
+} satisfies Record<"mobile" | "desktop", ImageReduction>;
 
 class SourceTransport extends PDFDataRangeTransport {
   readonly failed: Promise<never>;
@@ -329,15 +347,17 @@ function classify(cause: unknown): PdfLoadError {
 }
 
 export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
-  const { platform } = options;
+  const { isAndroidApp, isIosApp, isLinux, isMacOS, isWin } = options.platform;
   FeatureTest.setPlatform({
-    isAndroid: platform.isAndroidApp,
-    isLinux: platform.isLinux,
-    isMac: platform.isMacOS,
-    isWindows: platform.isWin,
+    isAndroid: isAndroidApp,
+    isLinux,
+    isMac: isMacOS,
+    isWindows: isWin,
     isFirefox: false,
-    isChromium: !platform.isIosApp,
+    isChromium: !isIosApp,
   });
+  const imageReduction =
+    IMAGE_REDUCTION[isAndroidApp || isIosApp ? "mobile" : "desktop"];
   const disposal = new AbortController();
   const disposed = new Promise<void>((resolve) => {
     disposal.signal.addEventListener("abort", () => resolve(), { once: true });
@@ -495,6 +515,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
         BinaryDataFactory: dataFactory(pdfjs.files),
         wasmUrl: "zpr-wasm/",
         cMapPacked: true,
+        imageReduction,
       });
       const proxy = yield* Effect.tryPromise({
         try: () =>

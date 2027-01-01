@@ -1,10 +1,12 @@
 import type { PdfEngine, PdfjsDataSource } from "#/core/index.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
-import { Redacted, Schema } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 
+import { renderPage } from "#/core/engine/render.ts";
 import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
 import { TEST_PLATFORM } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
+import { buildPdf } from "#test/pdf.ts";
 import { TEST_PDFJS_DATA } from "#test/pdfjs-data.ts";
 import { observeFor } from "#test/reader.ts";
 
@@ -14,6 +16,7 @@ export interface EngineReport {
   readonly fonts: { readonly a: string[]; readonly b: string[] };
   readonly jbig2: PixelCounts;
   readonly jpx: PixelCounts;
+  readonly damagedPicture: { readonly pdfjs: string; readonly dark: number };
   readonly failures: Readonly<Record<string, string>>;
   readonly failureRecords: readonly string[];
   readonly interrupted: Interrupted;
@@ -112,6 +115,42 @@ function count(canvas: HTMLCanvasElement): PixelCounts {
     else if (value > 240) white++;
   }
   return { width: canvas.width, height: canvas.height, dark, gray, white };
+}
+
+function damagedPicturePdf(): Uint8Array {
+  const content =
+    "0 0 100 100 re f q 100 0 0 100 100 100 cm /Picture Do Q";
+  const jpeg = "not a JPEG";
+  return buildPdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /XObject << /Picture 5 0 R >> >> >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    `<< /Type /XObject /Subtype /Image /Width 1200 /Height 1000 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n${jpeg}\nendstream`,
+  ]);
+}
+
+async function damagedPicture(engine: PdfEngine) {
+  await using loaded = await engine.load({
+    key: "damaged-picture",
+    name: "damaged-picture",
+    read: async () => damagedPicturePdf(),
+  });
+  const page = (await loaded.page(0))!;
+  const viewport = page.getViewport({ scale: 1 });
+  const draw = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    return { canvas, viewport };
+  };
+  const pdfjs = await page.render(draw()).promise.then(
+    () => "drawn",
+    (error: Error) => error.name,
+  );
+  const drawn = draw();
+  await Effect.runPromise(renderPage(page, drawn));
+  return { pdfjs, dark: count(drawn.canvas).dark };
 }
 
 async function outcome(load: Promise<unknown>): Promise<string> {
@@ -379,6 +418,7 @@ export async function run(): Promise<EngineReport> {
     fonts,
     jbig2: count(jbig2.canvas),
     jpx: count(jpx.canvas),
+    damagedPicture: await damagedPicture(a),
     failures: await failures(failureRecords),
     failureRecords,
     interrupted: {

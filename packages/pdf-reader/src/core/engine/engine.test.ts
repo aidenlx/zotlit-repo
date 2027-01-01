@@ -7,7 +7,7 @@ import type { EngineReport } from "./__fixtures__/engine.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
-it("keeps each engine's fonts apart, decodes JBIG2 and JPX through the wasm of its PDF.js data, reads that data once at the first load, settles every load as a PdfLoadError, records a password prompt at debug, and stops its worker a second after its last document closes", async () => {
+it("keeps each engine's fonts apart, decodes JBIG2 and JPX through the wasm of its PDF.js data, draws the rest of a page whose large picture is damaged, reads that data once at the first load, settles every load as a PdfLoadError, records a password prompt at debug, and stops its worker a second after its last document closes", async () => {
   const report = (await runInElectron({
     entry: resolve(import.meta.dirname, "__fixtures__/engine.browser.ts"),
     name: "pdfReaderEngineTrial",
@@ -27,6 +27,10 @@ it("keeps each engine's fonts apart, decodes JBIG2 and JPX through the wasm of i
   expect(report.jbig2.dark).toBeGreaterThan(5000);
   expect(report.jbig2.dark).toBeLessThan(7000);
   expect(report.jpx.gray).toBeGreaterThan(24_000);
+  expect(report.damagedPicture).toEqual({
+    pdfjs: "MissingImagesException",
+    dark: 10_000,
+  });
   expect(report.failures).toEqual({
     unreadable: "unreadable",
     invalid: "invalid",
