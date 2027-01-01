@@ -6,6 +6,7 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   symlink,
@@ -13,7 +14,7 @@ import {
 } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createContext, runInContext } from "node:vm";
@@ -545,13 +546,13 @@ describe("the Emulator Slot", () => {
     const mac = fakeMac({ adb: { [SLOT_EMULATOR]: "device" } });
     await expect(
       acquireDeviceSlot(
-        "android",
+        "android emu",
         { manual: true, command: "by name", signals: false },
         { host: mac, dir: await tempDir() },
       ),
     ).rejects.toThrow(
       new DeviceUnreachableError(
-        `"android" is not connected to this Mac. Connected: Pixel 7a (${PIXEL}), iPhone (${IPHONE}).`,
+        `"android emu" is not connected to this Mac. Connected: Pixel 7a (${PIXEL}), iPhone (${IPHONE}).`,
       ),
     );
   });
@@ -900,6 +901,319 @@ describe("the Device Queue", () => {
   });
 });
 
+describe("a run for any device of a platform", () => {
+  const PATIENT = { timeout: 4000 };
+  const IPAD = "00002222-0000AAAABBBBCCCC";
+  const offer: Offer = new Map([
+    [PIXEL, "Pixel 7a"],
+    [IPHONE, "iPhone SE"],
+    [IPAD, "iPad 10"],
+  ]);
+  const bothIos = () =>
+    fakeMac({
+      adb: { [PIXEL]: "device" },
+      mux: muxEntry(IPHONE, "USB") + muxEntry(IPAD, "USB"),
+      offer,
+    });
+
+  function shareEnv() {
+    for (const name of ["ANDROID_SERIAL", "PYMOBILEDEVICE3_UDID"])
+      vi.stubEnv(name, undefined);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+  }
+
+  const gate = ({ wait }: { wait?: string } = {}) => {
+    const calls = { tries: 0, leaves: 0 };
+    return {
+      calls,
+      memoryGate: () => ({
+        try: () => {
+          calls.tries += 1;
+          return Promise.resolve(
+            wait === undefined ? { ownAdmission: true } : { wait },
+          );
+        },
+        leave: () => {
+          calls.leaves += 1;
+        },
+      }),
+    };
+  };
+
+  const options = (host: Partial<typeof SLOT_HOST> = {}) =>
+    ({
+      manual: true,
+      command: "any device",
+      signals: false,
+      pollMs: 10,
+      log: () => undefined,
+      host: { ...SLOT_HOST, env: {}, ...host },
+    }) as const;
+
+  async function queues(dir: string, serials = [IPHONE, IPAD]) {
+    return Promise.all(
+      serials.map(async (serial) => {
+        const { holders, waiters } = await readDesktopSlotStatus({
+          admission: deviceAdmission({ serial, name: serial }, dir),
+        });
+        return { holders: holders.length, waiters: waiters.length };
+      }),
+    );
+  }
+
+  it("takes the iPad at once while another session holds the iPhone", async () => {
+    shareEnv();
+    const dir = await tempDir();
+    using _held = await hold(dir, IPHONE, "iPhone SE");
+    using slot = await acquireDeviceSlot("ios", options(), {
+      host: bothIos(),
+      dir,
+    });
+    expect(slot.dir).toBe(join(dir, IPAD));
+    expect(process.env.PYMOBILEDEVICE3_UDID).toBe(IPAD);
+    expect(await queues(dir)).toEqual([
+      { holders: 1, waiters: 0 },
+      { holders: 1, waiters: 0 },
+    ]);
+  });
+
+  it("leaves the iPhone to the runs that name it while the iPad is free too", async () => {
+    shareEnv();
+    const dir = await tempDir();
+    using slot = await acquireDeviceSlot("ios", options(), {
+      host: bothIos(),
+      dir,
+    });
+    expect(slot.dir).toBe(join(dir, IPAD));
+  });
+
+  it("takes the first device that frees when both are busy, with its token, and leaves the other queue", async () => {
+    shareEnv();
+    const dir = await tempDir();
+    const iphone = await hold(dir, IPHONE, "iPhone SE");
+    using _ipad = await hold(dir, IPAD, "iPad 10");
+    const mac = bothIos();
+    const own = options();
+    const waiter = acquireDeviceSlot("ios", own, { host: mac, dir });
+    await expect
+      .poll(() => queues(dir), PATIENT)
+      .toEqual([
+        { holders: 1, waiters: 1 },
+        { holders: 1, waiters: 1 },
+      ]);
+    iphone.release();
+    using slot = await waiter;
+    expect(slot.dir).toBe(join(dir, IPHONE));
+    expect(await queues(dir)).toEqual([
+      { holders: 1, waiters: 0 },
+      { holders: 1, waiters: 0 },
+    ]);
+    const { holders } = await readDesktopSlotStatus({
+      admission: deviceAdmission({ serial: IPHONE, name: "iPhone SE" }, dir),
+    });
+    expect(own.host.env).toEqual({ [DEVICE_SLOT_ENV]: holders[0]!.token });
+    expect(mac.calls.filter((call) => call.startsWith("handover"))).toEqual([
+      `handover begin ${holders[0]!.token}`,
+    ]);
+  });
+
+  it("gives two runs a device each when both devices free at once, and leaves no ticket", async () => {
+    shareEnv();
+    const dir = await tempDir();
+    const held = [
+      await hold(dir, IPHONE, "iPhone SE"),
+      await hold(dir, IPAD, "iPad 10"),
+    ];
+    const waiters = [options(), options()].map((own) =>
+      acquireDeviceSlot("ios", own, { host: bothIos(), dir }),
+    );
+    await expect
+      .poll(() => queues(dir), PATIENT)
+      .toEqual([
+        { holders: 1, waiters: 2 },
+        { holders: 1, waiters: 2 },
+      ]);
+    for (const slot of held) slot.release();
+    const taken = await Promise.all(waiters);
+    expect(taken.map((slot) => slot.dir).toSorted()).toEqual([
+      join(dir, IPHONE),
+      join(dir, IPAD),
+    ]);
+    for (const slot of taken) slot.release();
+    expect(await queues(dir)).toEqual([
+      { holders: 0, waiters: 0 },
+      { holders: 0, waiters: 0 },
+    ]);
+  });
+
+  it("gives a second device back when it claims both at once", async () => {
+    const dir = await tempDir();
+    const won = new AbortController();
+    const { calls, memoryGate } = gate();
+    const env = {};
+    await expect(
+      acquireDesktopSlot({
+        ...options({
+          env,
+          memoryGate: () => ({
+            ...memoryGate(),
+            try: () => {
+              won.abort();
+              return memoryGate().try();
+            },
+          }),
+        }),
+        race: { token: "shared", won },
+        admission: emulatorAdmission(dir),
+      }),
+    ).rejects.toThrow(won.signal.reason as Error);
+    expect(await queues(dir, [SLOT_EMULATOR])).toEqual([
+      { holders: 0, waiters: 0 },
+    ]);
+    expect(calls).toEqual({ tries: 1, leaves: 1 });
+    expect(env).toEqual({});
+  });
+
+  it("uses the device of the hold that it runs inside", async () => {
+    shareEnv();
+    const dir = await tempDir();
+    using outer = await hold(dir, IPHONE, "iPhone SE");
+    using inner = await acquireDeviceSlot(
+      "ios",
+      options({ env: { [DEVICE_SLOT_ENV]: outer.owner.token } }),
+      { host: bothIos(), dir },
+    );
+    expect(inner.owner.token).toBe(outer.owner.token);
+    expect(inner.reused).toBe(true);
+  });
+
+  it("takes the other device when the one that it got does not come back to usbmuxd", async () => {
+    shareEnv();
+    const dir = await tempDir();
+    using _ipad = await hold(dir, IPAD, "iPad 10");
+    const mac = fakeMac({ mux: muxEntry(IPAD, "USB"), offer });
+    const waiter = acquireDeviceSlot("ios", options(), { host: mac, dir });
+    await expect
+      .poll(() => mac.calls, PATIENT)
+      .toContain(`reenumerate ${IPHONE_PORT}`);
+    _ipad.release();
+    using slot = await waiter;
+    expect(slot.dir).toBe(join(dir, IPAD));
+    expect((await queues(dir))[0]).toEqual({ holders: 0, waiters: 0 });
+  });
+
+  it("takes the emulator for a manual hold while the Pixel is busy, and the Pixel first", async () => {
+    shareEnv();
+    const dir = await tempDir();
+    const { calls, memoryGate } = gate();
+    const take = () =>
+      acquireDeviceSlot("android", options({ memoryGate }), {
+        host: bothIos(),
+        dir,
+      });
+    using pixel = await take();
+    expect(pixel.dir).toBe(join(dir, PIXEL));
+    expect(calls.tries).toBe(0);
+    using emulator = await take();
+    expect(emulator.dir).toBe(join(dir, SLOT_EMULATOR));
+    expect(process.env.ANDROID_SERIAL).toBe(SLOT_EMULATOR);
+  });
+
+  it("leaves the Memory Gate when the Pixel is free before the gate opens", async () => {
+    shareEnv();
+    const dir = await tempDir();
+    const held = await hold(dir, PIXEL, "Pixel 7a");
+    const { calls, memoryGate } = gate({ wait: "the test keeps it closed" });
+    const waiter = acquireDeviceSlot("android", options({ memoryGate }), {
+      host: bothIos(),
+      dir,
+    });
+    await expect.poll(() => calls.tries, PATIENT).toBeGreaterThan(0);
+    held.release();
+    using slot = await waiter;
+    expect(slot.dir).toBe(join(dir, PIXEL));
+    expect(calls.leaves).toBe(1);
+    expect((await queues(dir, [SLOT_EMULATOR]))[0]!.waiters).toBe(0);
+  });
+
+  it("waits for the Pixel, and not for the emulator, when it measures", async () => {
+    shareEnv();
+    const dir = await tempDir();
+    using _held = await hold(dir, PIXEL, "Pixel 7a");
+    const { calls, memoryGate } = gate();
+    const { manual: _manual, ...own } = options({ memoryGate });
+    const waiter = acquireDeviceSlot(
+      "android",
+      { ...own, silenceMs: 60_000, waitMs: 50 },
+      { host: bothIos(), dir },
+    );
+    await expect(waiter).rejects.toThrow(DesktopSlotBlockedError);
+    await expect(waiter).rejects.toThrow("Device Slot of Pixel 7a");
+    expect(calls.tries).toBe(0);
+  });
+
+  it("names each device when no device frees in time", async () => {
+    const dir = await tempDir();
+    using _iphone = await hold(dir, IPHONE, "iPhone SE");
+    using _ipad = await hold(dir, IPAD, "iPad 10");
+    const waiter = acquireDeviceSlot(
+      "ios",
+      { ...options(), waitMs: 50 },
+      { host: bothIos(), dir },
+    );
+    await expect(waiter).rejects.toThrow(DesktopSlotBlockedError);
+    await expect(waiter).rejects.toThrow(
+      /Device Slot of iPad 10: not admitted[^]*Device Slot of iPhone SE: not admitted/,
+    );
+  });
+
+  it("does not take a device that its owner did not offer", async () => {
+    await expect(
+      acquireDeviceSlot("ios", options(), {
+        host: fakeMac({ mux: muxEntry(IPHONE, "USB"), offer: new Map() }),
+        dir: await tempDir(),
+      }),
+    ).rejects.toThrow(DeviceUnreachableError);
+  });
+
+  it("is in the status once, with each device that it waits for", async () => {
+    shareEnv();
+    const dir = await tempDir();
+    const iphone = await hold(dir, IPHONE, "iPhone SE");
+    using _ipad = await hold(dir, IPAD, "iPad 10");
+    const exact = acquireDeviceSlot(
+      "iphone",
+      { ...options(), command: "only the iPhone" },
+      { host: bothIos(), dir },
+    );
+    await expect
+      .poll(async () => (await queues(dir))[0]!.waiters, PATIENT)
+      .toBe(1);
+    const any = acquireDeviceSlot("ios", options(), { host: bothIos(), dir });
+    await expect
+      .poll(async () => (await queues(dir))[0]!.waiters, PATIENT)
+      .toBe(2);
+
+    const shown = describeDevices(
+      await readDeviceStatus({ dir, host: bothIos() }),
+      SLOT_HOST.now(),
+    );
+    expect(shown.split("(any device)")).toHaveLength(2);
+    expect(shown).toContain(
+      `Waiting for the first free device of several:\n  iPhone SE (position 2 of 2) or iPad 10 (position 1 of 1): pid ${process.pid} (any device)`,
+    );
+    expect(shown).toContain(
+      `  Device Queue:\n  1. pid ${process.pid} (only the iPhone)`,
+    );
+    _ipad.release();
+    (await any).release();
+    iphone.release();
+    (await exact).release();
+  });
+});
+
 describe("the repair of adb", () => {
   it("leaves adb running when it lists every Android device", async () => {
     const mac = fakeMac({ adb: { [PIXEL]: "device" } });
@@ -1023,6 +1337,7 @@ describePosix("real processes", { timeout: 60_000 }, () => {
     for (const stream of [child.stdout, child.stderr])
       stream.on("data", (chunk: Buffer) => (output += String(chunk)));
     return {
+      child,
       output: () => output,
       code: async () => (await closed)[0] as number | null,
       line: async (text: string) => {
@@ -1925,6 +2240,36 @@ esac
     expect(await evicted.code()).toBe(0);
     expect(await held.code()).toBe(143);
   });
+
+  it.each(["SIGTERM", "SIGINT"] as const)(
+    "leaves no ticket when %s ends a run that waits for several devices",
+    async (signal) => {
+      const { dir, env } = await macWithEmulator();
+      const serials = ["emulator-5999", SLOT_EMULATOR];
+      const held = await Promise.all(
+        serials.map((serial) => hold(dir, serial, serial)),
+      );
+      onTestFinished(() => {
+        for (const slot of held) slot.release();
+      });
+      const waiting = await start(
+        [SCRIPT, "run", "--device", "android", "--", "true"],
+        env,
+      );
+      const tickets = async () =>
+        (
+          await Promise.all(
+            serials.map((serial) =>
+              readdir(join(dir, serial, "queue")).catch(() => []),
+            ),
+          )
+        ).map((names) => names.length);
+      await expect.poll(tickets, { timeout: 10_000 }).toEqual([1, 1]);
+      waiting.child.kill(signal);
+      expect(await waiting.code()).toBe(128 + constants.signals[signal]);
+      expect(await tickets()).toEqual([0, 0]);
+    },
+  );
 
   async function macWithHangingEnd() {
     const flags = await tempDir();

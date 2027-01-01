@@ -104,6 +104,12 @@ Read in the code of Obsidian 1.15.1 (`refs/obsidian-app-1.15.1/app.js`, line num
 - `tap()` reaches only an element of a page, and its long press opens no menu. For a native button, a menu, a long press, or the Back and Forward buttons of the bottom bar, use `screen.mjs tap`, with `--hold 1300` for a long press. The commands `app:go-back` and `app:go-forward` move through the history of the leaf, but they do not test the buttons.
 - On the emulator, tab A was active and `revealLeaf` selected tab B. Then `element.click()` on a link in B opened the link in A, a hidden tab, and B stayed on the screen. `tap()` on the same link opened it in B, the selected and active tab.
 
+## Which device to hold
+
+- **Each device of the platform can answer the question:** give `--device ios` or `--device android`. The run takes the first one that is free. `android` can give the emulator.
+- **The question is about one device**, such as its screen size, its budget or a fault seen on it: name `iphone`, `ipad`, `pixel` or `emulator`.
+- **You compare jobs with each other:** they stay on one device. Name the one that the first job got.
+
 ## Rules of the device tools
 
 | Rule | Enforced by |

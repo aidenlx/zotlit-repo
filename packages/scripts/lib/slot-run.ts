@@ -24,7 +24,7 @@ import { isErrnoException } from "#errno";
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 export interface SlotHold<T extends AsyncDisposable> {
-  /** The started device, or undefined with no start. It rejects when the start fails or end() comes first. */
+  /** The started device, or undefined when nothing starts. It rejects when the start fails or end() comes first. */
   readonly started: Promise<T | undefined>;
   /** Ends the start or stops the device, waits until it is gone and `until` and then `settle` have settled, and then releases the slot. Each call gets the same promise. */
   end(until?: Promise<unknown>): Promise<void>;
@@ -33,7 +33,7 @@ export interface SlotHold<T extends AsyncDisposable> {
 /** Starts a device in a held slot, so that the slot is free only after the device has stopped and `settle` has run. */
 export function holdInSlot<T extends AsyncDisposable>(
   slot: Pick<DesktopSlot, "release">,
-  start?: (signal: AbortSignal) => Promise<T>,
+  start?: (signal: AbortSignal) => Promise<T | undefined>,
   settle?: () => Promise<void>,
 ): SlotHold<T> {
   const abort = new AbortController();
@@ -118,8 +118,11 @@ export async function runHeld({
       Pick<DesktopSlotOptions, "command" | "signals" | "onLeaseEnd">
     >,
   ) => Promise<DesktopSlot>;
-  /** Starts a device after the slot is held; the hold stops it before the slot is released. A command inside the hold of another run uses that run's device. */
-  start?: (signal: AbortSignal) => Promise<AsyncDisposable>;
+  /** Starts a device after the slot is held, or gives undefined for a slot whose device runs already; the hold stops what it started before the slot is released. A command inside the hold of another run uses that run's device. */
+  start?: (
+    signal: AbortSignal,
+    slot: DesktopSlot,
+  ) => Promise<AsyncDisposable | undefined>;
   /** Runs after the command's process group is gone and before the slot is free, by each end: the command's exit, the end of the Lease, a signal. A command inside the hold of another run leaves it to that run. */
   settle?: (slot: DesktopSlot) => Promise<void>;
 }): Promise<void> {
@@ -167,7 +170,11 @@ export async function runHeld({
   if (ending !== undefined) return;
   hold = slot.reused
     ? holdInSlot(slot)
-    : holdInSlot(slot, start, settle && (() => settle(slot)));
+    : holdInSlot(
+        slot,
+        start && ((signal) => start(signal, slot)),
+        settle && (() => settle(slot)),
+      );
   try {
     await hold.started;
   } catch (error) {

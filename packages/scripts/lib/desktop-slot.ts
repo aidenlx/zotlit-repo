@@ -142,7 +142,8 @@ export interface SlotHost {
   pid: number;
   env: Record<string, string | undefined>;
   now: () => number;
-  sleep: (ms: number) => Promise<void>;
+  /** Ends with an error when the signal aborts. */
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   every: (ms: number, task: () => Promise<void>) => () => void;
   processInfo: (pid: number) => Promise<ProcessInfo>;
   alive: (target: number) => boolean;
@@ -217,7 +218,15 @@ type HoldKind =
       capMs?: number;
     };
 
+/** The waits of one run in the queues of several slots. The first claim wins, and each other wait then ends with no slot, no ticket and no admission of the Memory Gate. */
+export interface SlotRace {
+  /** Each ticket of the run has it, and so has the hold that it gets. */
+  readonly token: string;
+  readonly won: AbortController;
+}
+
 export type DesktopSlotOptions = HoldKind & {
+  race?: SlotRace;
   admission?: Admission;
   dir?: string;
   cwd?: string;
@@ -264,6 +273,7 @@ export async function acquireDesktopSlot(
   const capMs = options.manual ? options.capMs : undefined;
   const gateDir = admission.gateDir?.() ?? dir;
   const waitMs = options.waitMs ?? admissionWaitMs();
+  const won = options.race?.won;
   const watch: LeaseWatch = {
     dir,
     host,
@@ -302,7 +312,7 @@ export async function acquireDesktopSlot(
   const start = now();
   const deadline = start + waitMs;
   let ticket = await enqueue(dir, host, {
-    token: randomUUID(),
+    token: options.race?.token ?? randomUUID(),
     pid: host.pid,
     processStart: self.start,
     command: options.command ?? process.argv.slice(1).join(" "),
@@ -343,6 +353,7 @@ export async function acquireDesktopSlot(
   let gateAdmitted = false;
   try {
     for (;;) {
+      won?.signal.throwIfAborted();
       const waiters = await liveTickets(dir, host, { self: ticket.token });
       const position = waiters.findIndex((each) => each.token === ticket.token);
       if (position === -1) {
@@ -385,6 +396,11 @@ export async function acquireDesktopSlot(
             slots.taken,
           );
           if (claimed) {
+            if (won?.signal.aborted) {
+              releaseIfHeld(dir, claimed.token);
+              won.signal.throwIfAborted();
+            }
+            won?.abort();
             owner = claimed;
             gateAdmitted = tried.ownAdmission;
             break;
@@ -510,7 +526,7 @@ export async function acquireDesktopSlot(
         reported = { key, at: now() };
       }
       await options.whileWaiting?.();
-      await host.sleep(Math.min(pollMs, deadline - now()));
+      await host.sleep(Math.min(pollMs, deadline - now()), won?.signal);
     }
   } finally {
     if (!owner) gate?.leave();
@@ -859,12 +875,13 @@ function heldBy(
     : undefined;
 }
 
+export function describeWaiter(ticket: QueueTicket): string {
+  return `pid ${ticket.pid} (${ticket.command}) in ${ticket.worktree}${ticket.exclusive ? ", for an Exclusive Hold" : ""}${ticket.atMemoryGate ? ", at the Memory Gate" : ""}, waiting since ${ticket.enqueuedAt}, deadline ${ticket.deadline}`;
+}
+
 export function describeWaiters(waiters: readonly QueueTicket[]): string {
   return waiters
-    .map(
-      (ticket, index) =>
-        `  ${index + 1}. pid ${ticket.pid} (${ticket.command}) in ${ticket.worktree}${ticket.exclusive ? ", for an Exclusive Hold" : ""}${ticket.atMemoryGate ? ", at the Memory Gate" : ""}, waiting since ${ticket.enqueuedAt}, deadline ${ticket.deadline}`,
-    )
+    .map((ticket, index) => `  ${index + 1}. ${describeWaiter(ticket)}`)
     .join("\n");
 }
 
@@ -1252,7 +1269,7 @@ export const SLOT_HOST: SlotHost = {
   pid: process.pid,
   env: process.env,
   now: epochMs,
-  sleep: (ms) => delay(ms),
+  sleep: (ms, signal) => delay(ms, undefined, { signal }),
   every: (ms, task) => {
     let busy = false;
     const timer = setInterval(() => {
