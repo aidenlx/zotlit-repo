@@ -195,10 +195,11 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
   const sourceOf = (file: TFile): WatchedSource =>
     vaultSource(options.app, file, options.rangeProbe ?? file.path);
   const loadMounts = async (): Promise<ReaderMounts> => {
-    const [{ mountExtensible }, { obsidianHost }] = await Promise.all([
-      import("#/core/reader.ts"),
-      import("#/obsidian/host.ts"),
-    ]);
+    const [{ mountExtensible }, { addListButtonPlace, obsidianHost }] =
+      await Promise.all([
+        import("#/core/reader.ts"),
+        import("#/obsidian/host.ts"),
+      ]);
     return {
       mount: (request) => {
         if (unloading) return null;
@@ -214,6 +215,8 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
           kept: request.kept,
           unloading: () => unloading,
         };
+        const { view } = request;
+        const listButtonPlace = view ? addListButtonPlace(view) : undefined;
         const mounted = mountExtensible<ObsidianHostContext>(request.element, {
           engine: options.engine,
           source: sourceOf(request.file),
@@ -228,6 +231,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
           place: request.place,
           extensions: [...extensions],
           deferUntilVisible: request.kind !== "view",
+          listButtonPlace,
         });
         const { reader } = mounted;
         readers.set(reader, { extensions: mounted.extensions, hostContext });
@@ -236,6 +240,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
           [Symbol.dispose]: () => {
             readers.delete(reader);
             reader[Symbol.dispose]();
+            listButtonPlace?.remove();
           },
         };
       },
@@ -250,6 +255,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
           unloading: () => unloading,
         };
         let own: PdfReader | null = null;
+        const listButtonPlace = addListButtonPlace(view);
         const mounted = mountExtensible<ReaderSourceContext>(element, {
           engine: options.engine,
           source: frontFirst.readsAfterFront(source, () => own),
@@ -263,6 +269,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
           subpath,
           place,
           extensions: [...sourceSides.values()],
+          listButtonPlace,
         });
         const { reader } = mounted;
         own = reader;
@@ -278,6 +285,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
             turn[Symbol.dispose]();
             sourceReaders.delete(reader);
             reader[Symbol.dispose]();
+            listButtonPlace?.remove();
           },
         };
       },

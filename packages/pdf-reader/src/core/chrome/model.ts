@@ -3,7 +3,7 @@ import type { Contributed, PageRects } from "#/core/extensions/contribution.ts";
 import type { SearchResults } from "#/core/find/find.ts";
 import type { ListChoices } from "#/core/find/list.ts";
 import type { Piece } from "#/core/find/page-text.ts";
-import type { ReaderHost } from "#/core/host.ts";
+import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { SearchDisplay } from "#/core/persist/settings.ts";
 import type { BarPlace } from "#/core/shell/edge.ts";
 import type { Sides } from "#/core/shell/free-area.ts";
@@ -11,11 +11,15 @@ import type { ShellEvent } from "#/core/shell/machine.ts";
 import type { ToolInHand } from "#/core/shell/removal.ts";
 import type { ShellState } from "#/core/shell/state.ts";
 import type { OfferedTool, Tools, ToolWords } from "#/core/shell/tools.ts";
+import type { ListRoom } from "#/core/state/atoms.ts";
+import type { ContentsAtoms } from "#/core/state/contents.ts";
 import type { ShownOutline } from "#/core/state/outline.ts";
 import type { PassageNotice } from "#/core/subpath/passage.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type {
   ContextTarget,
+  PageBox,
+  PdfRect,
   ReaderCommand,
   ReaderIntent,
   ReaderState,
@@ -36,6 +40,11 @@ export interface OutlineNode {
   readonly url: string | null;
   readonly action: string | null;
   readonly items: readonly OutlineNode[];
+}
+
+export interface ThumbnailPage {
+  readonly aspectRatio: number;
+  toBox(rect: PdfRect): PageBox;
 }
 
 export interface SearchActions {
@@ -62,17 +71,23 @@ export interface ChromeActions extends SearchActions {
   bindProgressVariable(element: HTMLElement): () => void;
   paperInView(): Sides;
   focusPaper(): void;
+  /** The ratio of the first page until the size of this one is known. */
+  pageRatio(pageIndex: number): number;
   goToDestination(dest: string | readonly unknown[]): void;
   openUrl(url: string): void;
   runAction(action: string): void;
-  revealOutline(): void;
-  pageOf(dest: string | readonly unknown[]): Promise<number | null>;
-  sectionSubpath(dest: string | readonly unknown[]): Promise<string | null>;
+  placeSections(): void;
+  showSectionMenu(
+    node: OutlineNode | null,
+    at: MouseEvent | HTMLElement,
+    first: readonly MenuItem[],
+  ): Promise<void>;
   renderThumbnail(
     pageIndex: number,
     canvas: HTMLCanvasElement,
     options: { readonly signal: AbortSignal; readonly theme: PageTheme },
-  ): Promise<void>;
+  ): Promise<ThumbnailPage | null>;
+  onEscape(used: () => boolean): () => void;
   submitPassword(password: Redacted.Redacted<string>): void;
   cancelPassword(): void;
   loadAnyway(): void;
@@ -92,7 +107,10 @@ export interface ChromeModel {
   readonly document: Atom.Atom<ReaderDocument | null>;
   readonly outline: Atom.Atom<ShownOutline>;
   readonly labels: Atom.Atom<readonly string[] | null>;
-  readonly reveal: Atom.Writable<boolean>;
+  readonly listRoom: Atom.Atom<ListRoom>;
+  readonly focusListOnDraw: Atom.Writable<boolean>;
+  readonly contents: ContentsAtoms;
+  readonly listButtonPlace: HTMLElement | undefined;
   readonly pageTheme: Atom.Atom<PageTheme>;
   readonly passage: Atom.Atom<PassageNotice | null>;
   readonly progress: Atom.Atom<PaperProgress | null>;

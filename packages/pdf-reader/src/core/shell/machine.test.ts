@@ -466,9 +466,23 @@ describe("another form", () => {
     },
   );
 
+  it("starts in a state that the person can reach", () => {
+    expect(shellAt("tight", { pin: true, kept: true })).toEqual(
+      from("roomy", "open-list", resize("tight")),
+    );
+    const loose = from("roomy", "open-list", "unpin-list", "close-list");
+    expect(shellAt("tight", { pin: false, kept: true })).toEqual(
+      run(loose, resize("tight")),
+    );
+  });
+
   it.each(["go-from-list", "choose-row"] as const)(
     "a pinned list comes back with the room after %s",
     (jump) => {
+      for (const size of ["narrow", "tight"] as const) {
+        const first = from(size, "open-list", jump, resize("roomy"));
+        expect(first.sidebar, size).toBe("docked");
+      }
       const docked = from("roomy", "open-list");
       for (const size of ["narrow", "tight"] as const) {
         const there = run(docked, resize(size), "open-list", jump);

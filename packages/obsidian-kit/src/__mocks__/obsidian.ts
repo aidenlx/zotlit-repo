@@ -539,6 +539,7 @@ export class MarkdownView extends View {
 }
 
 export class ItemView extends View {
+  readonly containerEl: HTMLElement;
   readonly contentEl: HTMLElement;
   readonly titleEl: HTMLElement;
   app: App;
@@ -557,12 +558,15 @@ export class ItemView extends View {
       this.contentEl = {
         addClass: (..._classes: string[]) => {},
       } as HTMLElement;
+      this.containerEl = this.contentEl;
       return;
     }
     (
       content as HTMLElement & { addClass: (...classes: string[]) => void }
     ).addClass = (...classes) => content.classList.add(...classes);
     this.contentEl = content;
+    this.containerEl = document.createElement("div");
+    this.containerEl.append(content);
   }
 
   readonly actions: HTMLElement[] = [];

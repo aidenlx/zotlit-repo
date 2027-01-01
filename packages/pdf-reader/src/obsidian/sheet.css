@@ -16,6 +16,7 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
+  container-type: size;
   overflow-y: auto;
   padding-bottom: calc(
     var(--zotlit-sheet-covered-bottom, 0px) + var(--zpr-sheet-below, 0px)

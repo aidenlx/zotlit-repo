@@ -1,3 +1,10 @@
+export type SplitDirection = "ltr" | "rtl";
+
+export const splitAt = (
+  clientX: number,
+  { zeroX, direction }: { zeroX: number; direction: SplitDirection },
+): number => (direction === "rtl" ? zeroX - clientX : clientX - zeroX);
+
 export function clampSplit(
   value: number,
   { min, max }: { readonly min: number; readonly max: number },
@@ -14,7 +21,7 @@ export function unclampedSplitAfterKey(
   }: {
     readonly value: number;
     readonly step: number;
-    readonly direction: "ltr" | "rtl";
+    readonly direction: SplitDirection;
   },
 ): number | null {
   const [grow, shrink] =

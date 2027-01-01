@@ -6,7 +6,7 @@ import type {
 } from "#/core/index.ts";
 import type { ReaderLayer } from "#/obsidian/layer.ts";
 import type { ElectronWindow, PluginApp } from "#/obsidian/private.ts";
-import type { App } from "obsidian";
+import type { App, ItemView } from "obsidian";
 import { Menu, setIcon, TExternalFile } from "obsidian";
 
 import { BackStep } from "@zotlit/obsidian-kit/back-step.ts";
@@ -99,6 +99,15 @@ function hanCutter(app: App): WordCutter | undefined {
   return patch?.cut && ((text) => patch.cut!(text));
 }
 
+/** Obsidian builds the header of a view once, so an element added there stays. */
+export function addListButtonPlace(view: ItemView): HTMLElement | undefined {
+  const arrows = view.containerEl.querySelector(".view-header-nav-buttons");
+  if (!arrows) return undefined;
+  const place = view.containerEl.doc.createElement("div");
+  arrows.after(place);
+  return place;
+}
+
 export function obsidianHost(
   layer: ReaderLayer,
   target: {
@@ -132,6 +141,8 @@ export function obsidianHost(
     menu: showMenu,
     popover: (request) => showPopover(app, request),
     sheet: (request) => showSheet(app, request),
+    findWords: async () =>
+      (await import("@zotlit/shared/search-fold")).searchRanges,
     copy: (text) => target.element.win.navigator.clipboard.writeText(text),
     link: (subpath, alias) => {
       if (!vaultFile) {

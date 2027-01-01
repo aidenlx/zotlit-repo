@@ -14,6 +14,8 @@ function openReader(storage = testStorage()) {
   });
   const shell = new Shell({
     atoms,
+    list: undefined,
+    size: null,
     host: {
       platform: { phone: false, touchScreen: false },
       holdBack: () => () => {},

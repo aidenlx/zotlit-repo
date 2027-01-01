@@ -13,7 +13,3 @@
 .zpr-root [role="slider"]:focus-visible {
   outline: revert-layer;
 }
-
-.zpr-root [data-zpr-part="outline"] :is(ul, li) {
-  list-style: none;
-}

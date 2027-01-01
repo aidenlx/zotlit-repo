@@ -17,6 +17,8 @@ function shellWith() {
   let steps = 0;
   const shell = new Shell({
     atoms,
+    list: undefined,
+    size: null,
     host: {
       platform: { phone: false, touchScreen: false },
       holdBack: (press) => {
@@ -123,7 +125,8 @@ it("says that an event changed nothing, so that the key goes on to Obsidian", ()
 });
 
 it("answers the open search and the open list of the reader state", () => {
-  const { atoms, send } = shellWith();
+  const { atoms, shell, send } = shellWith();
+  shell.send({ type: "resize", size: "roomy" });
   const open = () => {
     const { find, sidebar } = atoms.state.get();
     return { search: find.open, list: sidebar.open };
