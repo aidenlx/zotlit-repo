@@ -52,6 +52,7 @@ import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { vaultPathLinker } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import type { AttachmentImportBatch } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
@@ -166,7 +167,7 @@ const withReads = <A, E, R>(
 const noteResolvers = Effect.fnUntraced(function* (
   options: Omit<
     Parameters<typeof buildNoteResolvers>[1],
-    "zoteroPref" | "link"
+    "zoteroPref" | "link" | "linkToPath"
   >,
 ) {
   const { dataDir, baseAttachmentPath } = yield* libraryFilePaths;
@@ -175,6 +176,7 @@ const noteResolvers = Effect.fnUntraced(function* (
     ...options,
     zoteroPref: { dataDir, baseAttachmentPath },
     link: yield* markdownLinker,
+    linkToPath: yield* vaultPathLinker,
   });
 });
 
@@ -288,8 +290,9 @@ const writeNewNote = Effect.fnUntraced(function* <E>(
     outcomes?: ExcerptOutcomeScope;
   },
 ) {
-  const { path, settings } = options;
-  yield* ensureVaultParentFolder(path);
+  const { settings } = options;
+  yield* ensureVaultParentFolder(options.path);
+  const path = yield* (yield* Vault).underHeldParent(options.path);
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const outcomes = yield* outcomeScope(options.outcomes);
@@ -304,6 +307,7 @@ const writeNewNote = Effect.fnUntraced(function* <E>(
         attachmentImport,
         settings,
         sourcePath: path,
+        newNoteKey: item.indexedKey,
         excerptImages,
       });
       const template = yield* syncTemplate;

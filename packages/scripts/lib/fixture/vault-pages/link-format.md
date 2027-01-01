@@ -3,10 +3,10 @@ title: Link format
 ---
 # Link format
 
-This page checks that a link that ZotLit writes to an image follows the
-Obsidian setting **New link format**. Use the `all` Scope Case, start from a
-fresh Fixture Vault (`pnpm fixture open --purge`), and run the cases in order.
-Read each link in source mode.
+This page checks that a link that ZotLit writes to an image, or to the note that
+it creates, follows the Obsidian setting **New link format**. Use the `all` Scope
+Case, start from a fresh Fixture Vault (`pnpm fixture open --purge`), and run the
+cases in order. Read each link in source mode.
 
 Before the first case, open **Settings → Files and links**:
 
@@ -43,6 +43,30 @@ page 1. In the cases, `<id>` is the long name that ZotLit gives the image.
 | Turn on **Settings → ZotLit → Imported notes → Render annotations from template**, then overwrite the imported note. | Two links `![[zotlit-excerpt-<id>.webp]]`, for two other annotations than the dragged one, and `![[FRZN2345-snapshot.png]]`. |
 | Set **New link format** to **Path from current file**, then overwrite the imported note. | The two excerpt links do not change, because a note keeps the link that it has to an excerpt image. The third link is `![[images/FRZN2345-snapshot.png]]`. |
 
+## A link of a new note to itself
+
+Set **New link format** to **Shortest path when possible**. In
+`templates/zotlit-profile.books.md`, add these lines above
+`Citation key: {{ zt.citationKey }}`:
+
+```liquid
+This note: {{ zt.noteLink }}
+Its path: {{ zt.notePath }}
+```
+
+To create the note, find "Alpha of the shared reading group" in the
+Library View, select **Create literature note**, and choose the **Books**
+profile. Delete the created note before you create the next one.
+
+| Action | Expected link after "This note:" |
+| --- | --- |
+| Create the note. | `[[books-sharedReadingAlpha2023]]`, the file name that the profile gives. |
+| Run **Update literature note** on it. | The same link. The update does not change the text of the note. |
+| Create a plain note `other/books-sharedReadingAlpha2023.md`, then create the literature note. | `[[books/books-sharedReadingAlpha2023]]`, because the name is not unique. |
+| Move the plain note to `books/books-sharedReadingAlpha2023.md`, then create the literature note. | The literature note takes the name `books-sharedReadingAlpha2023_XXXXXX`, with six random characters, and the link is `[[books-sharedReadingAlpha2023_XXXXXX]]`. |
+| Delete the plain note. Set **New link format** to **Path from current file**. In the template file, change `folder: books` to `folder: Books`. Create the literature note, then run **Update literature note** on it. | `[[books-sharedReadingAlpha2023]]`, and the path `books/books-sharedReadingAlpha2023.md`, because the vault holds the folder as `books`. The update does not change the text of the note. |
+
 The journey "creates durable image and ink excerpts with PDF views closed" in
 `annotations-excerpts.e2e.ts` checks the links of a new Literature Note and of
-an imported note, and `markdown-link.test.ts` checks each link format.
+an imported note. `markdown-link.test.ts` checks each link format, and
+`operations.test.ts` the link of a new note to itself.

@@ -19,6 +19,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { syntheticFile } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
+import type { VaultPathLinker } from "@zotlit/plugin-services/obsidian/attachment-import/markdown-link.ts";
 import type { AttachmentImportBatch } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { joinNotePath } from "@zotlit/templates";
@@ -39,7 +40,7 @@ export type NoteResolverRun = <A, E>(
 
 interface NoteTarget {
   path: string;
-  file: TFile;
+  file: TFile | null;
 }
 
 export function templateFacets(facets: ItemFacets): {
@@ -71,14 +72,18 @@ export function buildNoteResolvers(
     zoteroPref: AttachmentPathContext;
     excerptImages?: PreparedExcerpts;
     link: MarkdownLinker;
+    linkToPath: VaultPathLinker;
+    newNoteKey?: string;
   },
 ): NoteResolvers {
   const resolvingFallback = new Set<string>();
   const resolveTarget = (item: TemplateFilenameItemData): NoteTarget =>
-    resolveNoteTarget(run, item, {
-      settings: options.settings,
-      resolvingFallback,
-    });
+    item.indexedKey === options.newNoteKey
+      ? { path: options.sourcePath, file: null }
+      : resolveNoteTarget(run, item, {
+          settings: options.settings,
+          resolvingFallback,
+        });
   const failed = (message: string, itemKey: string, error: unknown) =>
     run(
       Effect.logError(message).pipe(
@@ -86,9 +91,6 @@ export function buildNoteResolvers(
         logged,
       ),
     );
-  const generateMarkdownLink = (
-    ...[file, sourcePath, subpath, alias]: [TFile, string, string?, string?]
-  ) => options.link(file, sourcePath, { subpath, alias });
 
   return {
     annotation: buildAnnotationResolvers({
@@ -112,13 +114,11 @@ export function buildNoteResolvers(
       },
       noteLink: (item, alias, subpath) => {
         try {
-          const target = resolveTarget(item);
-          return generateMarkdownLink(
-            target.file,
-            options.sourcePath,
-            subpath,
-            alias,
-          );
+          const { path, file } = resolveTarget(item);
+          const { link, linkToPath, sourcePath } = options;
+          return file
+            ? link(file, sourcePath, { subpath, alias })
+            : linkToPath(path, sourcePath, { subpath, alias });
         } catch (error) {
           failed(
             "Failed to resolve literature note link",

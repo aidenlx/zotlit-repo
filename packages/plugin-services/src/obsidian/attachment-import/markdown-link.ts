@@ -38,6 +38,8 @@ export function fileUrlLink(
     `[${alias}](${href}${subpath})`;
 }
 
+export type VaultPathLinker = Effect.Success<typeof vaultPathLinker>;
+
 export const vaultPathLinker = Effect.gen(function* () {
   const link = yield* markdownLinker;
   const context = yield* Effect.context<MetadataCache | Vault>();
@@ -51,7 +53,13 @@ export const vaultPathLinker = Effect.gen(function* () {
   return (
     path: string,
     ...rest: [sourcePath: string, options?: Parameters<MarkdownLinker>[2]]
-  ): string => link(run(fileAt(path)), ...rest);
+  ): string => {
+    const [sourcePath, options] = rest;
+    // Obsidian compares these paths, and links a heading of the note itself by the heading alone.
+    const headingOfItself = path === sourcePath && !!options?.subpath;
+    const file = headingOfItself ? syntheticFile(path) : run(fileAt(path));
+    return link(file, ...rest);
+  };
 });
 
 /**
@@ -67,8 +75,8 @@ const fileToCome = Effect.fnUntraced(function* (path: string) {
 });
 
 /**
- * A path-only file, to generate a link to an attachment before the vault indexes
- * it. Use it only for link generation.
+ * A path-only file, to generate a link to a file before the vault indexes it. Use
+ * it only for link generation.
  */
 export function syntheticFile(filePath: string): TFile {
   const slash = filePath.lastIndexOf("/");

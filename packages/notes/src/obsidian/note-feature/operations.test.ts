@@ -57,7 +57,9 @@ import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-fi
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import type { ObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
+import { obsidianLinks } from "@zotlit/obsidian-kit/__fixtures__/obsidian-links.ts";
 import { parseFrontMatter } from "@zotlit/obsidian-kit/live-text.ts";
+import type { LinkFormat } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import {
   FIELD_CITATION_STYLE,
@@ -1565,6 +1567,55 @@ describe("createNote", () => {
     expect(app.fileManager.links).toContainEqual(
       expect.objectContaining({ path: "Literature/Root-.md" }),
     );
+  });
+
+  it.each([
+    { format: "shortest", others: [], link: "Root" },
+    { format: "shortest", others: ["Other/Root.md"], link: "Literature/Root" },
+    { format: "relative", others: [], link: "Root" },
+    { format: "absolute", others: [], link: "Literature/Root" },
+  ] as const)(
+    "links a new note to itself as [[$link]] in the format $format beside $others, as Obsidian does once the note is there",
+    async ({ format, others, link }) => {
+      const { file, body, later } = await createSelfLinkedNote(format, others);
+
+      expect(file.path).toBe("Literature/Root.md");
+      expect(body).toContain(`[[${link}]] [[${link}|Me]] [[#Notes]]`);
+      expect(body).toContain(later);
+    },
+  );
+
+  it("links a new note to itself at the suffixed path that it takes", async () => {
+    const { file, body, later } = await createSelfLinkedNote(
+      "shortest",
+      ["Literature/Root.md"],
+      { filename: `Root${filenameSuffix()}` },
+    );
+
+    expect(file.path).toMatch(/^Literature\/Root_[\w-]{6}\.md$/);
+    expect(body).toContain(`[[${file.basename}]]`);
+    expect(body).toContain(later);
+  });
+
+  it("links a new note to itself in a folder that the vault holds in another letter case", async () => {
+    const { file, body, later } = await createSelfLinkedNote("relative", [
+      "literature/Other.md",
+    ]);
+
+    expect(file.path).toBe("literature/Root.md");
+    expect(body).toContain("[[Root]] [[Root|Me]] [[#Notes]]");
+    expect(body).toContain(later);
+    expect(body).toContain("at literature/Root.md");
+  });
+
+  it("links a new note to itself at the file name of its Profile", async () => {
+    const { file, body, later } = await createSelfLinkedNote("shortest", [], {
+      profileFilename: "Book Root",
+    });
+
+    expect(file.path).toBe("Literature/Book Root.md");
+    expect(body).toContain("[[Book Root]] [[Book Root|Me]] [[#Notes]]");
+    expect(body).toContain(later);
   });
 
   it("creates a Profile document filename at a free suffixed path in one create", async () => {
@@ -4784,7 +4835,7 @@ type RenderNoteData = {
     noteLink(alias?: string): string;
   }[];
   notePath: string;
-  noteLink(alias?: string): string;
+  noteLink(alias?: string, subpath?: string): string;
 };
 
 function makeTemplate() {
@@ -5046,6 +5097,68 @@ function makeApp(files: Record<string, string> = {}) {
       },
       renameFile: vi.fn(),
     }),
+  };
+}
+
+async function createSelfLinkedNote(
+  format: LinkFormat,
+  others: readonly string[],
+  {
+    filename = "Root",
+    profileFilename,
+  }: { filename?: string; profileFilename?: string } = {},
+) {
+  const app = makeApp(Object.fromEntries(others.map((path) => [path, ""])));
+  app.vault.newLinkFormat = format;
+  const { generateMarkdownLink, getFirstLinkpathDest } = obsidianLinks(
+    app.vault,
+  );
+  Object.assign(app.fileManager, { generateMarkdownLink });
+  Object.assign(app.metadataCache, { getFirstLinkpathDest });
+  const linksTo = (link: (alias?: string, subpath?: string) => string) =>
+    [link(), link("Me"), link(undefined, "#Notes")].join(" ");
+  const render = (data: object) => {
+    const note = data as RenderNoteData;
+    return `${linksTo((alias, subpath) => note.noteLink(alias, subpath))} at ${note.notePath}`;
+  };
+  const document = makeDocumentTemplate({ filename: profileFilename });
+  document.renderForCreate.mockImplementation(render);
+  const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+  const item = makeItem({
+    key: "RTKEY234",
+    indexedKey: "RTKEY234",
+    title: "Root",
+    citationKey: null,
+  });
+  const file = createdFile(
+    await createNoteFeature({
+      app,
+      template: {
+        ...makeTemplate(),
+        renderFilename: () => filename,
+        getLiteratureNoteTemplate: () =>
+          profileFilename ? document : undefined,
+        render: (_name: string, data: object) => render(data),
+      },
+      ...makeDbDeps(),
+      noteIndex: {
+        getImportedNoteByNoteKey: () => [],
+        whenIndexed: async () => {},
+        getNotesByItemKey: () => [],
+      },
+      zoteroPref: { dataDir: "/zotero", baseAttachmentPath: null },
+      settings: makeSettings({
+        profiles: [{ id: profileId, label: "Books", document: "books.md" }],
+      }),
+      attachmentImport: blockedAttachmentImport,
+    }).createNote(item, profileFilename ? { profile: profileId } : {}),
+  );
+  return {
+    file,
+    body: app.vault.contents.get(file.path),
+    later: linksTo((alias, subpath) =>
+      generateMarkdownLink(file, file.path, subpath, alias),
+    ),
   };
 }
 
