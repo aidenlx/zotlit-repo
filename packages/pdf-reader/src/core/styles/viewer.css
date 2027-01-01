@@ -201,6 +201,15 @@
 
 .zpr-root [data-zpr-part="content"][data-bar] {
   --zpr-row-room: var(--zpr-bar-height);
+  --zpr-thin-room: calc(var(--zpr-covered-room) - var(--zpr-row-room));
+}
+
+.zpr-root [data-bar="thin"] [data-zpr-part="scroller"] {
+  padding-bottom: var(--zpr-thin-room);
+}
+
+.zpr-root [data-bar="thin"] [data-zpr-part="page-ring"] {
+  bottom: var(--zpr-thin-room);
 }
 
 .zpr-root [data-zpr-part="content"][data-foot] {

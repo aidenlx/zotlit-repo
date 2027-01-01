@@ -37,7 +37,7 @@ export function Shell(props: {
     <div
       ref={content}
       data-zpr-part="content"
-      data-bar={edge === "bar" && bar === "full" ? "" : undefined}
+      data-bar={edge === "bar" && bar !== "away" ? bar : undefined}
       data-foot={page === "foot" && bar !== "away" ? "" : undefined}
       data-side-line={sideLine ? "" : undefined}
       className="zpr:relative zpr:flex zpr:min-h-0 zpr:flex-1"

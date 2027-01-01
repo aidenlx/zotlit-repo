@@ -43,7 +43,7 @@ export function hostBars(
   if (Math.min(screen.width, screen.height) >= 600) return {};
   const take = phoneBars(app.mobileNavbar, platform.isFoldable === true);
   if (!take) return {};
-  contentEl.addClass("zpr-phone-paper");
+  view.containerEl.addClass("zpr-phone-paper");
   const { workspace } = app;
   return {
     paneRect() {

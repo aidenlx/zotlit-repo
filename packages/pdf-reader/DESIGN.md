@@ -283,8 +283,11 @@ exceptions:
   covers the window there (`ReaderHost.lowerEdge`: a bar of Obsidian, the safe
   area, the keyboard) and `--zpr-bar-room` for the reader's own bar
   and foot line.
-  `--zpr-covered-room` is the sum: CSS reads it, and code asks `paperInView()`
-  for the part of the pages that the user sees. The pages end above both. **Whole page** and **Fit height** end there too: a fit
+  `--zpr-covered-room` is the sum. Folding the row switches only the scroller
+  padding and the focus ring to `--zpr-thin-room`. Both lengths stay constant
+  across the fold so the browser can reuse the styles of the text on every page.
+  Code asks `paperInView()` for the part of the pages that the user sees.
+  The pages end above the controls. **Whole page** and **Fit height** end there too: a fit
   leaves out the padding of the scroller, so a new room counts once it is part
   of that padding. While the keyboard is open, the page keeps its size, and a
   fit follows the pane again when the keyboard closes. An embed is as high as

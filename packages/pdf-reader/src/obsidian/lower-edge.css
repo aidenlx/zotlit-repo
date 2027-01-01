@@ -1,9 +1,13 @@
-.is-phone .zpr-phone-paper {
+.is-phone .zpr-phone-paper > .view-content {
   --view-top-spacing: var(--safe-area-inset-top, 0px);
 }
 
+.is-phone.is-hidden-nav .zpr-phone-paper > .view-header::after {
+  pointer-events: none;
+}
+
 @media (orientation: portrait) {
-  .is-ios.is-phone .zpr-phone-paper {
+  .is-ios.is-phone .zpr-phone-paper > .view-content {
     --view-top-spacing: max(20px, var(--safe-area-inset-top, 0px));
   }
 }
