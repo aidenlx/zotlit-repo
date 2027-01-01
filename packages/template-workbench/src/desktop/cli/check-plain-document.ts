@@ -5,6 +5,7 @@ import { Effect, Schema } from "effect";
 import type { CitationTemplateData } from "@zotlit/db";
 import { serializeTemplateData } from "@zotlit/db/template-data";
 import { plainTemplateError } from "@zotlit/notes/core/template/errors.ts";
+import { resolveProfileDocument } from "@zotlit/notes/obsidian/note-feature/note-reads.ts";
 import {
   Profile,
   ProfileOperationError,
@@ -226,9 +227,9 @@ export const checkPlainDocument = Effect.fn(
             : { key: params.key as string },
           params.variant ?? "main",
         )
-      : read(params.key as string, root as "note" | "annotation").pipe(
-          withSettings(profile.settings),
-        );
+      : read(params.key as string, root as "note" | "annotation", {
+          document: (yield* resolveProfileDocument(profile)) ?? undefined,
+        }).pipe(withSettings(profile.settings));
     if (loaded.kind !== "data")
       return {
         context: documentContext,

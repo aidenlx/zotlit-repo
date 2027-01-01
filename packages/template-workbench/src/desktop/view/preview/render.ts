@@ -26,6 +26,8 @@ import {
   composeLiteratureNote,
   prepareLiteratureNote,
 } from "@zotlit/notes/obsidian/note-feature/compose.ts";
+import type { NoteNameDocument } from "@zotlit/notes/obsidian/note-feature/note-path.ts";
+import { resolveProfileDocument } from "@zotlit/notes/obsidian/note-feature/note-reads.ts";
 import { bindProfile } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import type { ProfileOperationError } from "@zotlit/notes/obsidian/profile/service.ts";
 import { bindUnvalidatedDraftProfile } from "@zotlit/notes/obsidian/profile/service.ts";
@@ -43,6 +45,7 @@ import {
 } from "@zotlit/notes/obsidian/template/data.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import type {
+  ResolvedLiteratureNoteTemplate,
   TemplateFailure,
   TemplateOperations,
 } from "@zotlit/notes/obsidian/template/service.ts";
@@ -64,7 +67,6 @@ import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { replaceSuffixMarkers, resolveNoteRelPath } from "@zotlit/templates";
-import type { LiteratureNoteTemplateManifest } from "@zotlit/templates/facade";
 import {
   parseLiteratureNoteTemplate,
   parsePlainTemplateDocument,
@@ -113,6 +115,7 @@ interface RenderEnvironment {
     | "javascriptTemplatesEnabled"
   >;
   dataSettings?: Readonly<Settings>;
+  dataDocument?: NoteNameDocument;
 }
 
 const renderEnvironment = Effect.gen(function* () {
@@ -149,10 +152,10 @@ const loadTemplateData = (
   deps: RenderEnvironment,
   key: string,
   root: ContractRoot,
-) =>
-  deps.dataSettings
-    ? readTemplateData(key, root).pipe(withSettings(deps.dataSettings))
-    : readTemplateData(key, root);
+) => {
+  const read = readTemplateData(key, root, { document: deps.dataDocument });
+  return deps.dataSettings ? read.pipe(withSettings(deps.dataSettings)) : read;
+};
 
 export interface PreviewRenderResult extends TemplateRenderResult {
   readonly parseElements?: CitationParse["Service"]["parseElements"];
@@ -237,7 +240,7 @@ const renderPreviewPartial = Effect.fn("NotePreview.renderPreviewPartial")(
     const identity = renderIdentity(request);
     return yield* Effect.gen(function* (): Effect.fn.Return<
       PreviewRenderResult,
-      PreviewDataFailure,
+      PreviewPartialFailure,
       ViewServices
     > {
       const data = yield* partialRootData(deps, request, selection);
@@ -285,7 +288,7 @@ const renderRegisteredPartialEffect = Effect.fn(
   deps: RenderEnvironment,
   request: RenderRequest,
   selection: PartialPreviewSelection,
-): Effect.fn.Return<string, PreviewDataFailure, ViewServices> {
+): Effect.fn.Return<string, PreviewPartialFailure, ViewServices> {
   const data = yield* partialRootData(deps, request, selection);
   if (data.kind !== "data")
     return yield* PreviewDataUnavailable.make({ message: data.message });
@@ -300,33 +303,37 @@ const partialRootData = Effect.fn("NotePreview.partialRootData")(function* (
   deps: RenderEnvironment,
   request: RenderRequest,
   selection: PartialPreviewSelection,
-): Effect.fn.Return<PartialRootData, PreviewDataFailure, ViewServices> {
+): Effect.fn.Return<PartialRootData, PreviewPartialFailure, ViewServices> {
   const settings = deps.settings;
   const chosen =
     selection.profile === null
       ? undefined
       : yield* (yield* Profile).resolveProfile(selection.profile as ProfileId);
-  const draft = chosen ? null : draftProfileManifest(deps, request.source);
+  const draft = chosen ? null : draftProfile(deps, request.source);
   const profile =
     chosen ??
     (draft
-      ? bindUnvalidatedDraftProfile(settings, draft)
+      ? bindUnvalidatedDraftProfile(settings, draft.manifest)
       : bindProfile(settings, { selector: DEFAULT_PROFILE }));
+  const document = draft ?? (yield* resolveProfileDocument(profile));
   return yield* partialContextData(
-    { ...deps, dataSettings: profile.settings },
+    {
+      ...deps,
+      dataSettings: profile.settings,
+      dataDocument: document ?? undefined,
+    },
     request,
     selection.context,
   );
 });
 
-function draftProfileManifest(
+function draftProfile(
   deps: RenderEnvironment,
   source: string,
-): LiteratureNoteTemplateManifest | null {
+): ResolvedLiteratureNoteTemplate | null {
   try {
-    const { manifest } =
-      deps.templates.prepareLiteratureNoteTemplateSource(source);
-    return manifest.id ? manifest : null;
+    const document = deps.templates.prepareLiteratureNoteTemplateSource(source);
+    return document.manifest.id ? document : null;
   } catch {
     return null;
   }
