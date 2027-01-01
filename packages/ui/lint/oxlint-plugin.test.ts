@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, expect, it } from "vitest";
 
@@ -52,7 +53,7 @@ it("each rule states what it rejects in meta.docs.description", () => {
 /** Lints the files under the config of this package, with the type checks off: a temporary folder has no type-aware linter. */
 function lintedCodes(files: Record<string, string>): Record<string, string[]> {
   using root = mkdtempDisposableSync(join(tmpdir(), "zotlit-ui-lint-"));
-  const config = `import config from ${JSON.stringify(join(packageRoot, "oxlint.config.ts"))};
+  const config = `import config from ${JSON.stringify(pathToFileURL(join(packageRoot, "oxlint.config.ts")).href)};
 export default { ...config, options: { typeAware: false, typeCheck: false } };
 `;
   mkdirSync(join(root.path, "src"));
@@ -65,11 +66,13 @@ export default { ...config, options: { typeAware: false, typeCheck: false } };
     dirname(createRequire(import.meta.url).resolve("oxlint/package.json")),
     "bin/oxlint",
   );
-  const { stdout } = spawnSync(
+  const { stdout, stderr } = spawnSync(
     process.execPath,
     [oxlint, "--format=json", "src"],
     { cwd: root.path, encoding: "utf8" },
   );
+  if (!stdout.startsWith("{"))
+    throw new Error(`oxlint gave no JSON report:\n${stdout}\n${stderr}`);
   const { diagnostics } = JSON.parse(stdout) as {
     diagnostics: { code: string; filename: string }[];
   };
