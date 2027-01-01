@@ -5,6 +5,7 @@ import type { PageView } from "#/core/viewer/viewer.ts";
 import { joinLines } from "@zotlit/pdf-structure";
 import { PDFDateString } from "@zotlit/pdfjs/lib";
 
+import { clientFrame } from "#/core/viewer/client-frame.ts";
 import { IMAGE_RESOURCES } from "#/core/viewer/viewer.ts";
 import { annotationIcons } from "#/generated/images.ts";
 
@@ -68,11 +69,10 @@ export function pagePoint(
   clientX: number,
   clientY: number,
 ): readonly [number, number] {
-  const { div } = view;
-  const bounds = div.getBoundingClientRect();
+  const frame = clientFrame(view.div);
   const [x = 0, y = 0] = view.viewport.convertToPdfPoint(
-    clientX - bounds.left - div.clientLeft,
-    clientY - bounds.top - div.clientTop,
+    frame.localX(clientX),
+    frame.localY(clientY),
   ) as number[];
   return [x, y];
 }

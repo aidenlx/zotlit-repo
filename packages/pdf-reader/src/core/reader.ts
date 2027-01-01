@@ -714,8 +714,7 @@ class Reader<H> {
       scroller: this.#chrome.scroller,
       viewerEl: this.#chrome.viewer,
       held: () => this.#lifetime.current,
-      annotationAt: (view, clientX, clientY) =>
-        this.#annotationAt(view, clientX, clientY),
+      annotationAt: (view, point) => this.#annotations.at(view, point),
       setSelected: (selected) => {
         this.#atoms.setSelected(selected);
         if (selected === null) this.#shell.send({ type: "words-go" });
@@ -732,14 +731,19 @@ class Reader<H> {
     const target = event.target as Element | null;
     if (target?.closest("[data-zpr-part='annotation-popup']")) return;
     if (this.#pressOnMark && isPressedAgain(this.#pressOnMark, event)) return;
-    this.#pressOnMark = this.#isOnTextMark(event) ? event : null;
+    const { clientX, clientY, pointerType } = event;
+    const view = this.#pageAt(target);
+    const point = view && pagePoint(view, clientX, clientY);
+    this.#pressOnMark =
+      view && point && this.#annotations.isTextMarkAt(view, point)
+        ? event
+        : null;
     this.#shell.send({ type: "close-card" });
     this.#navigation.clearHighlight();
     this.#press?.abort();
     const press = new AbortController();
     this.#press = press;
     const document = this.#root.ownerDocument;
-    const { clientX, clientY, pointerType } = event;
     const { signal } = press;
     const up = (released: PointerEvent) => {
       press.abort();
@@ -751,11 +755,7 @@ class Reader<H> {
         this.#pressOnMark = null;
         return;
       }
-      this.#tap(target, {
-        clientX,
-        clientY,
-        touch: pointerType !== "mouse",
-      });
+      if (point) this.#tap(target, point, pointerType !== "mouse");
     };
     document.addEventListener("pointerup", up, { capture: true, signal });
     const cancel = () => {
@@ -768,14 +768,6 @@ class Reader<H> {
     });
   }
 
-  #isOnTextMark({ target, clientX, clientY }: PointerEvent): boolean {
-    const view = this.#pageAt(target as Element | null);
-    return (
-      view !== null &&
-      this.#annotations.isTextMarkAt(view, pagePoint(view, clientX, clientY))
-    );
-  }
-
   #pageAt(target: Element | null): PageView | null {
     const div = target?.closest<HTMLElement>(".page[data-page-number]");
     if (!div || !this.#chrome.scroller.contains(div)) return null;
@@ -783,30 +775,18 @@ class Reader<H> {
     return Number.isInteger(pageIndex) ? this.#pages.view(pageIndex) : null;
   }
 
-  async #annotationAt(
-    view: PageView,
-    clientX: number,
-    clientY: number,
-  ): Promise<PdfAnnotation | null> {
-    return this.#annotations.at(view, pagePoint(view, clientX, clientY));
-  }
-
   #tap(
     target: Element | null,
-    at: {
-      readonly clientX: number;
-      readonly clientY: number;
-      readonly touch: boolean;
-    },
+    point: readonly [number, number],
+    touch: boolean,
   ): void {
-    const { clientX, clientY, touch } = at;
     const held = this.#lifetime.current;
     const view = this.#pageAt(target);
     if (!held || !view) return;
     const focused = view.div.ownerDocument.activeElement;
     const flow = Effect.gen({ self: this }, function* () {
       const annotation = yield* Effect.promise(() =>
-        this.#annotationAt(view, clientX, clientY),
+        this.#annotations.at(view, point),
       );
       if (!annotation) return this.#tapPaper(touch);
       const opener = view.div.querySelector<HTMLElement>(
@@ -980,7 +960,7 @@ class Reader<H> {
     const point = pagePoint(view, clientX, clientY);
     const flow = Effect.gen({ self: this }, function* () {
       const [text, annotation] = yield* Effect.promise(() =>
-        Promise.all([textTarget, this.#annotationAt(view, clientX, clientY)]),
+        Promise.all([textTarget, this.#annotations.at(view, point)]),
       );
       if (text) targets.push(text);
       let quote: string | null = null;

@@ -8,6 +8,7 @@ import type { SurfaceKind } from "#/core/types.ts";
 import { sizeOf, turnOf } from "#/core/shell/form.ts";
 import { freeArea } from "#/core/shell/free-area.ts";
 import { inputAt, pointed } from "#/core/shell/input-kind.ts";
+import { clientFrame } from "#/core/viewer/client-frame.ts";
 
 const MIN_PAPER_BESIDE_LIST_PX = 540;
 
@@ -102,7 +103,10 @@ export class Surroundings implements Disposable {
     this.#readEdge();
     this.#keepClear();
     const { scroller } = this.#options;
-    const { left, top, right, bottom } = scroller.getBoundingClientRect();
+    const {
+      bounds: { left, top, right, bottom },
+      scale,
+    } = clientFrame(scroller);
     const coveredRoom = Number.parseFloat(
       getComputedStyle(scroller).paddingBottom,
     );
@@ -110,7 +114,7 @@ export class Surroundings implements Disposable {
       left,
       top,
       right,
-      bottom: Math.max(top, bottom - coveredRoom),
+      bottom: Math.max(top, bottom - coveredRoom * scale),
     };
   }
 

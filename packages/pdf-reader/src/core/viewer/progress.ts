@@ -5,6 +5,7 @@ import type { PageChangeCause } from "#/core/types.ts";
 import type { ReaderViewer } from "#/core/viewer/viewer.ts";
 
 import { chapterAt, progressOf } from "#/core/shell/progress.ts";
+import { clientFrame } from "#/core/viewer/client-frame.ts";
 
 const MOVING_MS = 1000;
 
@@ -114,11 +115,12 @@ export class Progress implements Disposable {
     const { clientHeight: shown, scrollHeight: total } = scroller;
     if (shown === 0 || total === 0) return;
     this.#lengths = { shown, total };
-    const paper = scroller.getBoundingClientRect().top - scroller.scrollTop;
+    const { localY } = clientFrame(scroller);
+    const { scrollTop } = scroller;
     this.#starts = this.#chapters.map(
-      (chapter) => (this.#topOf(chapter) - paper) / total,
+      (chapter) => (this.#topOf(chapter, localY) + scrollTop) / total,
     );
-    this.#moveTo(scroller.scrollTop);
+    this.#moveTo(scrollTop);
     atoms.write(atoms.progressAtom, {
       justScrolled: false,
       ...atoms.registry.get(atoms.progressAtom),
@@ -167,10 +169,13 @@ export class Progress implements Disposable {
     return at === null ? null : this.#chapters[at]!.title;
   }
 
-  #topOf({ pageIndex, pdfPoint }: Chapter): number {
+  #topOf(
+    { pageIndex, pdfPoint }: Chapter,
+    localY: (y: number) => number,
+  ): number {
     const view = this.#options.viewer.pageView(pageIndex);
     if (!view) return 0;
-    const { top } = view.div.getBoundingClientRect();
+    const top = localY(view.div.getBoundingClientRect().top);
     if (pdfPoint === null) return top;
     const [, y] = view.viewport.convertToViewportPoint(...pdfPoint) as [
       number,

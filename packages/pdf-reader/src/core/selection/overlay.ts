@@ -5,6 +5,7 @@ import type { StructuredChar } from "@zotlit/pdf-structure";
 import { textRange } from "@zotlit/pdf-structure";
 
 import { isEmpty, orderedEnds, rangeOnPage } from "#/core/selection/span.ts";
+import { clientFrame } from "#/core/viewer/client-frame.ts";
 
 export interface Point {
   readonly x: number;
@@ -13,10 +14,12 @@ export interface Point {
 
 export type HandleEnd = "start" | "end";
 
-export interface Caret {
+interface Caret {
   readonly top: Point;
   readonly bottom: Point;
 }
+
+type Frame = ReturnType<typeof clientFrame>;
 
 const TOUCH_SIZE = 44;
 const TOUCH_OFF_LINE = TOUCH_SIZE / 2;
@@ -42,10 +45,6 @@ const middle = (a: Point, b: Point): Point => ({
 function toward(from: Point, to: Point): Point {
   const length = Math.max(Math.hypot(to.x - from.x, to.y - from.y), 1);
   return { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
-}
-
-export function caretMiddle({ top, bottom }: Caret): Point {
-  return middle(top, bottom);
 }
 
 function moveBox(
@@ -131,23 +130,35 @@ export class SelectionOverlay implements Disposable {
   draw(span: TextSpan | null, withHandles: boolean): void {
     const shown = span && !isEmpty(span) ? span : null;
     this.#element.hidden = shown === null;
-    if (shown)
-      moveBox(this.#element, {
-        x: 0,
-        y: 0,
-        width: Math.max(this.#viewer.offsetWidth, this.#viewer.scrollWidth),
-        height: this.#viewer.offsetHeight,
-      });
-    this.#drawMarks(shown);
+    if (!shown) {
+      this.#drawn.clear();
+      this.#marks.replaceChildren();
+      return;
+    }
+    moveBox(this.#element, {
+      x: 0,
+      y: 0,
+      width: Math.max(this.#viewer.offsetWidth, this.#viewer.scrollWidth),
+      height: this.#viewer.offsetHeight,
+    });
+    const frame = clientFrame(this.#element);
+    this.#drawMarks(shown, frame);
     for (const end of ["start", "end"] as const) {
-      const caret = shown && withHandles ? this.caret(shown, end) : null;
-      const handle = this.#handles[end];
-      handle.touchArea.hidden = caret === null;
-      if (caret) this.#placeHandle(handle, caret, end);
+      const caret = withHandles ? this.#caret(shown, end, frame) : null;
+      this.#handles[end].touchArea.hidden = caret === null;
+      if (caret) this.#placeHandle(caret, end, frame);
     }
   }
 
-  caret(span: TextSpan, end: HandleEnd): Caret | null {
+  caretMiddle(span: TextSpan, end: HandleEnd): Point | null {
+    const frame = clientFrame(this.#element);
+    const caret = this.#caret(span, end, frame);
+    if (!caret) return null;
+    const { x, y } = middle(caret.top, caret.bottom);
+    return { x: frame.clientX(x), y: frame.clientY(y) };
+  }
+
+  #caret(span: TextSpan, end: HandleEnd, frame: Frame): Caret | null {
     const [first, last] = orderedEnds(span);
     const at = end === "start" ? first : last;
     const page = this.#deps.page(at.pageIndex);
@@ -163,8 +174,8 @@ export class SelectionOverlay implements Disposable {
     const across = dx === 0 ? (x2 - x1) / 2 : (y2 - y1) / 2;
     const x = (x1 + x2) / 2 + dx * along;
     const y = (y1 + y2) / 2 + dy * along;
-    const content = pageContentBox(page);
-    const onScreen = (pdfX: number, pdfY: number): Point => {
+    const content = pageContentBox(page, frame);
+    const inOverlay = (pdfX: number, pdfY: number): Point => {
       const [left = 0, top = 0] = page.viewport.convertToViewportPoint(
         pdfX,
         pdfY,
@@ -172,17 +183,19 @@ export class SelectionOverlay implements Disposable {
       return { x: content.left + left, y: content.top + top };
     };
     return {
-      top: onScreen(x - dy * across, y + dx * across),
-      bottom: onScreen(x + dy * across, y - dx * across),
+      top: inOverlay(x - dy * across, y + dx * across),
+      bottom: inOverlay(x + dy * across, y - dx * across),
     };
   }
 
   placeBar(span: TextSpan): void {
-    const start = this.caret(span, "start");
-    const end = this.caret(span, "end");
+    const frame = clientFrame(this.#element);
+    const start = this.#caret(span, "start", frame);
+    const end = this.#caret(span, "end", frame);
     if (!start || !end) return;
     const view = this.#scroller.getBoundingClientRect();
-    const { width, height } = this.bar.getBoundingClientRect();
+    const width = this.bar.offsetWidth;
+    const height = this.bar.offsetHeight;
     const clear = TOUCH_SIZE / 2 + TOUCH_OFF_LINE + BAR_GAP;
     // In a paper with columns the end can lie above the start.
     const tips = [start.top, start.bottom, end.top, end.bottom];
@@ -193,22 +206,23 @@ export class SelectionOverlay implements Disposable {
     const window = this.bar.ownerDocument.defaultView!;
     const { marginBottom } = window.getComputedStyle(this.bar);
     const bottom = Math.min(
-      view.bottom,
-      window.innerHeight - Number.parseFloat(marginBottom),
+      frame.localY(view.bottom),
+      frame.localY(window.innerHeight - Number.parseFloat(marginBottom)),
     );
-    const fits = (y: number) => y >= view.top && y + height <= bottom;
+    const top = frame.localY(view.top);
+    const fits = (y: number) => y >= top && y + height <= bottom;
     const y = fits(above)
       ? above
       : fits(below)
         ? below
-        : (view.top + bottom - height) / 2;
+        : (top + bottom - height) / 2;
     const near = y === below ? lowest.x : highest.x;
+    const left = frame.localX(view.left);
     const x = clamp(near - width / 2, [
-      view.left + BAR_GAP,
-      view.left + this.#scroller.clientWidth - width - BAR_GAP,
+      left + BAR_GAP,
+      left + this.#scroller.clientWidth - width - BAR_GAP,
     ]);
-    const origin = this.#element.getBoundingClientRect();
-    moveBox(this.bar, { x: x - origin.left, y: y - origin.top });
+    moveBox(this.bar, { x, y });
   }
 
   magnify(page: { readonly div: HTMLElement }, at: Point): void {
@@ -222,7 +236,8 @@ export class SelectionOverlay implements Disposable {
     loupe.width = width * ratio;
     loupe.height = height * ratio;
     const styles = window.getComputedStyle(page.div);
-    const scale = zoom * ratio;
+    const frame = clientFrame(this.#element);
+    const scale = (zoom * ratio) / frame.scale;
     for (const canvas of page.div.querySelectorAll<HTMLCanvasElement>(
       ".canvasWrapper canvas",
     )) {
@@ -243,12 +258,15 @@ export class SelectionOverlay implements Disposable {
       loupe.height / 2,
     );
     const bounds = this.#scroller.getBoundingClientRect();
-    const origin = this.#element.getBoundingClientRect();
     moveBox(loupe, {
-      x:
-        clamp(at.x - width / 2, [bounds.left, bounds.right - width]) -
-        origin.left,
-      y: Math.max(at.y - above - height, bounds.top) - origin.top,
+      x: clamp(frame.localX(at.x) - width / 2, [
+        frame.localX(bounds.left),
+        frame.localX(bounds.right) - width,
+      ]),
+      y: Math.max(
+        frame.localY(at.y) - above - height,
+        frame.localY(bounds.top),
+      ),
       width,
       height,
     });
@@ -262,33 +280,30 @@ export class SelectionOverlay implements Disposable {
     this.#element.remove();
   }
 
-  #drawMarks(span: TextSpan | null): void {
+  #drawMarks(span: TextSpan, frame: Frame): void {
     const drawn = this.#drawn;
     this.#drawn = new Map();
-    if (span) {
-      const [first, last] = orderedEnds(span);
-      const origin = this.#element.getBoundingClientRect();
-      for (let index = first.pageIndex; index <= last.pageIndex; index++) {
-        const page = this.#deps.page(index);
-        const chars = this.#deps.chars(index);
-        if (!page || !chars) continue;
-        const { from, to } = rangeOnPage(span, index, chars.length);
-        const { rotation, width, height } = page.viewport;
-        const key = `${from}-${to}-${rotation}`;
-        const known = drawn.get(index);
-        const element =
-          known?.key === key
-            ? known.element
-            : this.#pageMarks(page, textRange(chars, from, to).rects);
-        const content = pageContentBox(page);
-        moveBox(element, {
-          x: content.left - origin.left,
-          y: content.top - origin.top,
-          width,
-          height,
-        });
-        this.#drawn.set(index, { element, key });
-      }
+    const [first, last] = orderedEnds(span);
+    for (let index = first.pageIndex; index <= last.pageIndex; index++) {
+      const page = this.#deps.page(index);
+      const chars = this.#deps.chars(index);
+      if (!page || !chars) continue;
+      const { from, to } = rangeOnPage(span, index, chars.length);
+      const { rotation, width, height } = page.viewport;
+      const key = `${from}-${to}-${rotation}`;
+      const known = drawn.get(index);
+      const element =
+        known?.key === key
+          ? known.element
+          : this.#pageMarks(page, textRange(chars, from, to).rects);
+      const content = pageContentBox(page, frame);
+      moveBox(element, {
+        x: content.left,
+        y: content.top,
+        width,
+        height,
+      });
+      this.#drawn.set(index, { element, key });
     }
     this.#marks.replaceChildren(
       ...[...this.#drawn.values()].map(({ element }) => element),
@@ -308,13 +323,14 @@ export class SelectionOverlay implements Disposable {
     return element;
   }
 
-  #placeHandle(handle: Handle, { top, bottom }: Caret, end: HandleEnd): void {
+  #placeHandle({ top, bottom }: Caret, end: HandleEnd, frame: Frame): void {
+    const handle = this.#handles[end];
     const [tip, tail] = end === "start" ? [top, bottom] : [bottom, top];
     const outward = toward(tail, tip);
     const awayFromText = { x: outward.y, y: -outward.x };
     const dotAtTip = tip.x + (outward.x * DOT_SIZE) / 2;
     const dot = {
-      x: this.#clearOfSystemEdge(dotAtTip),
+      x: this.#clearOfSystemEdge(dotAtTip, frame),
       y: tip.y + (outward.y * DOT_SIZE) / 2,
     };
     const area = {
@@ -331,10 +347,9 @@ export class SelectionOverlay implements Disposable {
         awayFromText.y * TOUCH_AWAY_FROM_TEXT -
         TOUCH_SIZE / 2,
     };
-    const origin = this.#element.getBoundingClientRect();
     moveBox(handle.touchArea, {
-      x: area.x - origin.left,
-      y: area.y - origin.top,
+      x: area.x,
+      y: area.y,
       width: TOUCH_SIZE,
       height: TOUCH_SIZE,
     });
@@ -358,14 +373,19 @@ export class SelectionOverlay implements Disposable {
     });
   }
 
-  #clearOfSystemEdge(dotX: number): number {
+  #clearOfSystemEdge(dotX: number, frame: Frame): number {
     const { systemEdge } = this.#deps;
+    if (systemEdge === 0) return dotX;
     const { left, right } = this.#scroller.getBoundingClientRect();
-    const seen = dotX > left - DOT_SIZE / 2 && dotX < right + DOT_SIZE / 2;
-    if (systemEdge === 0 || !seen) return dotX;
+    const seen =
+      dotX > frame.localX(left) - DOT_SIZE / 2 &&
+      dotX < frame.localX(right) + DOT_SIZE / 2;
+    if (!seen) return dotX;
     const { innerWidth } = this.#scroller.ownerDocument.defaultView!;
-    const nearest = systemEdge + TOUCH_SIZE / 2;
-    return clamp(dotX, [nearest, innerWidth - nearest]);
+    return clamp(dotX, [
+      frame.localX(systemEdge) + TOUCH_SIZE / 2,
+      frame.localX(innerWidth - systemEdge) - TOUCH_SIZE / 2,
+    ]);
   }
 
   #handle(end: HandleEnd): Handle {
@@ -403,9 +423,15 @@ function clamp(value: number, [low, high]: readonly [number, number]): number {
   return Math.max(low, Math.min(value, high));
 }
 
-function pageContentBox({ div }: ReaderPage): { left: number; top: number } {
+function pageContentBox(
+  { div }: ReaderPage,
+  frame: Frame,
+): { left: number; top: number } {
   const box = div.getBoundingClientRect();
-  return { left: box.left + div.clientLeft, top: box.top + div.clientTop };
+  return {
+    left: frame.localX(box.left) + div.clientLeft,
+    top: frame.localY(box.top) + div.clientTop,
+  };
 }
 
 /** The first or the last character of a selection. */

@@ -28,11 +28,7 @@ import {
 import { isTextMarkup, pagePoint } from "#/core/annotations/annotations.ts";
 import { forkIn, reportFailure } from "#/core/internal/scheduler.ts";
 import { renderBar } from "#/core/selection/bar.tsx";
-import {
-  besideEnd,
-  caretMiddle,
-  SelectionOverlay,
-} from "#/core/selection/overlay.ts";
+import { besideEnd, SelectionOverlay } from "#/core/selection/overlay.ts";
 import {
   acrossWords,
   compareEnds,
@@ -90,8 +86,7 @@ export interface TextSelectionDeps {
   held(): Held | null;
   annotationAt(
     view: PageView,
-    clientX: number,
-    clientY: number,
+    point: readonly [number, number],
   ): Promise<PdfAnnotation | null>;
   setSelected(selected: TextSelectionState): void;
   openContextMenu(event: MouseEvent): void;
@@ -323,13 +318,12 @@ export class ReaderSelection implements Disposable {
 
   #grab(event: PointerEvent, end: HandleEnd): void {
     const span = this.#span;
-    const caret = span && this.#overlay.caret(span, end);
-    if (!caret) return;
+    const at = span && this.#overlay.caretMiddle(span, end);
+    if (!at) return;
     const [first, last] = orderedEnds(span);
     const [anchor, head] = end === "start" ? [last, first] : [first, last];
     const from = this.#charBeside(anchor, end === "start" ? "end" : "start");
     const began = pointOf(event);
-    const at = caretMiddle(caret);
     this.#drag(
       {
         kind: "dragging",
@@ -368,8 +362,9 @@ export class ReaderSelection implements Disposable {
     const pageIndex = view.id - 1;
     const flow = Effect.gen({ self: this }, function* () {
       yield* Effect.promise(() => held.chars.load(pageIndex));
+      const pdf = pagePoint(view, point.x, point.y);
       const annotation = yield* Effect.promise(() =>
-        this.#deps.annotationAt(view, press.clientX, press.clientY),
+        this.#deps.annotationAt(view, pdf),
       );
       const state = this.#state;
       if (state.kind !== "pressing" || state.press !== press) return;
@@ -377,7 +372,7 @@ export class ReaderSelection implements Disposable {
       const touched =
         (annotation && !isTextMarkup(annotation)) || press.defaultPrevented
           ? null
-          : this.#charNear(view, point, WORD_REACH_PX);
+          : this.#charNear(view, pdf, WORD_REACH_PX);
       const word = touched && this.#wordOf(touched);
       if (!word || (state.kept && contains(state.kept, word))) {
         this.#settle(state.kept);
@@ -415,9 +410,11 @@ export class ReaderSelection implements Disposable {
       }
       const pressed = pointOf(press);
       const view = this.#pageUnder(pressed);
-      const touched = view && this.#charNear(view, pressed);
+      if (!view) return;
+      const pdf = pagePoint(view, pressed.x, pressed.y);
+      const touched = this.#charNear(view, pdf);
       if (!touched) return;
-      const end = this.#endBeside(view, touched, pressed);
+      const end = this.#endBeside(touched, pdf);
       const origin = { anchor: end, head: end };
       this.#drag({
         kind: "dragging",
@@ -504,7 +501,8 @@ export class ReaderSelection implements Disposable {
       this.#load(missing, () => this.#extend());
       return;
     }
-    const touched = this.#charNear(view, point);
+    const pdf = pagePoint(view, point.x, point.y);
+    const touched = this.#charNear(view, pdf);
     if (!touched) return;
     this.#state = { ...state, touched };
     if (state.by === "word") {
@@ -513,7 +511,7 @@ export class ReaderSelection implements Disposable {
       );
       return;
     }
-    const head = this.#endBeside(view, touched, point);
+    const head = this.#endBeside(touched, pdf);
     if (compareEnds(anchor, head) !== 0) this.#moveTo({ anchor, head });
   }
 
@@ -569,14 +567,13 @@ export class ReaderSelection implements Disposable {
 
   #charNear(
     view: PageView,
-    point: Point,
+    [x, y]: readonly [number, number],
     reach = Number.POSITIVE_INFINITY,
   ): CharPlace | null {
     const state = this.#state;
     const pageIndex = view.id - 1;
     const columns = this.#text?.columns(pageIndex);
     if (!columns) return null;
-    const [x, y] = pagePoint(view, point.x, point.y);
     const near = nearestChar(
       columns,
       { x, y },
@@ -612,11 +609,9 @@ export class ReaderSelection implements Disposable {
   }
 
   #endBeside(
-    view: PageView,
     { pageIndex, index }: CharPlace,
-    point: Point,
+    [x, y]: readonly [number, number],
   ): TextEnd {
-    const [x, y] = pagePoint(view, point.x, point.y);
     return {
       pageIndex,
       offset: offsetBeside(this.#text!.get(pageIndex)!, index, { x, y }),

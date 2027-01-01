@@ -20,6 +20,10 @@ it("lists the matches by chapter with those of an extension, goes on from the ma
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   });
 
+  expect(report.canvas).toEqual([
+    { scale: 0.5, aboveBar: true, secondPage: true },
+    { scale: 1.5, aboveBar: true, secondPage: true },
+  ]);
   const list = {
     groups: [
       "Start of the document1",
