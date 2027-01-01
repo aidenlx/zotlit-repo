@@ -24,9 +24,10 @@ export class MockVault implements VaultSource {
   getConfig(key: "newLinkFormat"): LinkFormat;
   getConfig(key: string): boolean;
   getConfig(key: string): string | boolean {
-    if (key === "newLinkFormat") return "absolute";
+    if (key === "newLinkFormat") return this.newLinkFormat;
     return key === "attachmentFolderPath" ? "/" : false;
   }
+  newLinkFormat: LinkFormat = "absolute";
   readonly root = makeFolder("", null, this);
   readonly files = new Map<string, TFile>();
   readonly folders = new Map<string, TFolder>([["", this.root]]);
