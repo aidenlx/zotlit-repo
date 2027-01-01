@@ -928,9 +928,8 @@ describe.skipIf(!reachable)("Account", () => {
         "the storage row to keep the last number after a read failed",
       );
       await storageShots("read-failed");
-      await reloadPlugin();
-
       cloud.startExportMonth(researcher.id);
+      await reloadPlugin();
       await reopenSettings();
       await rowShows(
         storageRowName,
