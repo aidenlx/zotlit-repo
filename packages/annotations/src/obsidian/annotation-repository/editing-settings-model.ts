@@ -14,6 +14,7 @@ export interface EditingRowModel {
   enable: ActionState;
   check: ActionState;
   forget: ActionState;
+  tellsRemembered: boolean;
   countsDown: boolean;
 }
 
@@ -49,6 +50,7 @@ export function editingRowModel({
       shown: remembered,
       disabled: checking || capability.kind === "authorizing",
     },
+    tellsRemembered: remembered && capability.kind === "read-only",
     countsDown: capability.kind === "cooldown",
   };
 }

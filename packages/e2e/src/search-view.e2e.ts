@@ -171,16 +171,8 @@ const failNextSearch = (text: string) =>
     { text },
   );
 
-/** Presses Enter while an input method composes the text, then commits the text. */
 async function composeWithEnter(text: string): Promise<void> {
-  const window = await walk.focusedWindow(run.vaultId);
-  await walk.inWindow(window, (session) =>
-    session.send("Input.imeSetComposition", {
-      text,
-      selectionStart: text.length,
-      selectionEnd: text.length,
-    }),
-  );
+  await walk.compose(run.vaultId, text);
   await walk.press(run.vaultId, "Enter");
   await walk.type(run.vaultId, text);
 }

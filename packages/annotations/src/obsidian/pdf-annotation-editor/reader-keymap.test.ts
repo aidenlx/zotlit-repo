@@ -1,114 +1,73 @@
-// @vitest-environment happy-dom
+import { resolve } from "node:path";
+import { expect, it } from "vitest";
 
-import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
-import { afterEach, expect, it, vi } from "vitest";
+import { runInElectron } from "@zotlit/electron-renderer";
+import { obsidianSetup, obsidianStandIn } from "@zotlit/pdf-reader/test/vite";
 
-import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
+import type { HistoryKeysReport } from "./__fixtures__/history-keys.browser.ts";
+import { historyStepOf } from "./reader-keymap.ts";
 
-import { createTextDraftArea } from "./text-draft.ts";
+const UNDO = {
+  altKey: false,
+  ctrlKey: true,
+  key: "z",
+  metaKey: false,
+  repeat: false,
+  shiftKey: false,
+};
+const REDO = { ...UNDO, key: "y" };
+const ON_PAGES = { inText: false, isMacOS: false };
 
-import {
-  annotation,
-  pageView,
-  readerOverZotero,
-} from "#__fixtures__/pdf-annotation-editor.ts";
-import { textFieldWording } from "#obsidian/annot-view/card-controls.ts";
-import { createFieldEditor } from "#obsidian/annot-view/field-editor.ts";
-
-const MARK: AnnotationRecord = annotation("PARA7777", "highlight", {
-  pageIndex: 0,
-  rects: [[100, 600, 500, 640]],
-});
-
-async function setup(isMacOS: boolean) {
-  const stack = new AsyncDisposableStack();
-  const containerEl = document.body.appendChild(document.createElement("div"));
-  stack.defer(() => containerEl.remove());
-  const page = pageView();
-  containerEl.append(page.div);
-  const reader = await readerOverZotero(stack, {
-    containerEl,
-    page,
-    records: [MARK],
-    isMacOS,
-  });
-  return {
-    ...reader,
-    containerEl,
-    [Symbol.asyncDispose]: () => stack.disposeAsync(),
-  };
-}
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-it("steps once for a held key", async () => {
-  await using h = await setup(false);
-
-  h.key({ key: "z", ctrlKey: true });
-  h.key({ key: "z", ctrlKey: true, repeat: true });
-  h.key({ key: "z", ctrlKey: true, repeat: true });
-
-  expect(h.stepped).toEqual(["undo"]);
-});
-
-it("leaves the history keys to a text field they were typed into", async () => {
-  await using h = await setup(false);
-  const textarea = h.containerEl.appendChild(
-    document.createElement("textarea"),
+it("holds each repeat of the undo key of macOS", () => {
+  const repeated = { ...UNDO, ctrlKey: false, metaKey: true, repeat: true };
+  expect(historyStepOf(repeated, { inText: false, isMacOS: true })).toBe(
+    "held",
   );
-
-  h.key({ key: "z", ctrlKey: true }, textarea);
-  h.key({ key: "y", ctrlKey: true }, textarea);
-
-  expect(h.stepped).toEqual([]);
 });
 
-it("leaves the history keys to the comment editor holding focus", async () => {
-  await using h = await setup(false);
-  const parent = h.containerEl.appendChild(document.createElement("div"));
-  using editor = createFieldEditor({
-    app: editorApp(),
-    parent,
-    surface: "popup",
-    wording: textFieldWording("comment"),
-    text: "Worth citing",
-    readOnly: false,
-    onChange: vi.fn(),
-    onEscape: vi.fn(),
-    onSubmit: vi.fn(),
-    onBlur: vi.fn(),
-  });
-  const { view } = editor;
-  view.dispatch({
-    changes: { from: view.state.doc.length, insert: " twice" },
-    userEvent: "input.type",
-  });
-
-  h.key({ key: "z", ctrlKey: true }, view.contentDOM);
-
-  expect(view.state.doc.toString()).toBe("Worth citing");
-  expect(h.stepped).toEqual([]);
-
-  h.key({ key: "z", ctrlKey: true });
-  expect(h.stepped).toEqual(["undo"]);
+it("leaves the history keys to the text that holds the focus", () => {
+  const inText = { ...ON_PAGES, inText: true };
+  expect(historyStepOf(UNDO, inText)).toBeNull();
+  expect(historyStepOf(REDO, inText)).toBeNull();
+  expect(historyStepOf(REDO, ON_PAGES)).toBe("redo");
 });
 
-it("leaves the history keys to a Text Draft holding focus", async () => {
-  await using h = await setup(false);
-  const area = h.containerEl.appendChild(
-    createTextDraftArea(
-      document,
-      { input: vi.fn(), finish: vi.fn() },
-      editorApp(),
-    ),
+it("leaves a key that is no history key", () => {
+  expect(historyStepOf({ ...UNDO, ctrlKey: false }, ON_PAGES)).toBeNull();
+});
+
+it("steps from the pages and the cards, and leaves the key to text that is written in them", async () => {
+  const entry = resolve(
+    import.meta.dirname,
+    "__fixtures__/history-keys.browser.ts",
   );
+  const report = await runInElectron({
+    entry,
+    name: "historyKeysTrial",
+    marker: "HISTORY_KEYS_RESULT",
+    plugins: [obsidianSetup(entry)],
+    alias: obsidianStandIn,
+  });
 
-  h.key({ key: "z", ctrlKey: true }, area);
-  h.key({ key: "y", ctrlKey: true }, area);
-  expect(h.stepped).toEqual([]);
-
-  h.key({ key: "y", ctrlKey: true });
-  expect(h.stepped).toEqual(["redo"]);
-});
+  const stepped = { steps: 1, taken: true };
+  const held = { steps: 0, taken: true };
+  const left = { steps: 0, taken: false };
+  expect(report).toEqual({
+    reader: {
+      surface: stepped,
+      held,
+      textarea: left,
+      editor: left,
+      body: stepped,
+      outside: stepped,
+    },
+    cards: {
+      surface: stepped,
+      held,
+      textarea: left,
+      editor: left,
+      body: stepped,
+      outside: left,
+    },
+  } satisfies HistoryKeysReport);
+}, 60_000);

@@ -96,6 +96,8 @@ export type OverlayPageView = { div: HTMLElement } & {
     Partial<Pick<PageViewport, "clone">>;
 };
 
+export type PageGeometry = Pick<OverlayPageView, "viewport">;
+
 export interface AnnotationOverlayOptions {
   annotations: readonly PdfPageAnnotation[];
   pending?: readonly PendingStroke[];
@@ -384,10 +386,10 @@ export interface MarkTarget {
 }
 
 export function markTargets(
-  page: OverlayPageView,
+  page: PageGeometry,
   annotations: readonly PdfPageAnnotation[],
 ): MarkTarget[] {
-  const unitPage = toPageUnits(page);
+  const unitPage = unitPageOf(page);
   return annotations.flatMap((placement): MarkTarget[] => {
     if (isInk(placement)) {
       const target = inkTarget(unitPage, placement);
@@ -399,7 +401,7 @@ export function markTargets(
 }
 
 function inkTarget(
-  page: OverlayPage,
+  page: UnitPage,
   { annotation, position }: PdfPageAnnotation & { position: PdfInkPosition },
 ): MarkTarget | null {
   const paths = position.paths.map((path) => pagePoints(page, path));
@@ -423,25 +425,25 @@ function inkTarget(
   };
 }
 
-export function unitPointOf(view: OverlayPageView, [x, y]: PdfPoint): Point {
-  const [px, py] = viewportPoint(toPageUnits(view).viewport, x, y);
+export function unitPointOf(view: PageGeometry, [x, y]: PdfPoint): Point {
+  const [px, py] = viewportPoint(unitPageOf(view).viewport, x, y);
   return { x: px, y: py };
 }
 
-export function unitsPerPixel(view: OverlayPageView): number {
+export function unitsPerPixel(view: PageGeometry): number {
   return pageUnitSize(view).width / view.viewport.width;
 }
 
-export function pixelsPerPdfPoint(view: OverlayPageView): number {
-  const page = toPageUnits(view);
+export function pixelsPerPdfPoint(view: PageGeometry): number {
+  const page = unitPageOf(view);
   return (view.viewport.width / page.viewport.width) * page.unitsPerPdfPoint;
 }
 
-export function pageUnitSize(page: OverlayPageView): {
+export function pageUnitSize(page: PageGeometry): {
   width: number;
   height: number;
 } {
-  const { viewport } = toPageUnits(page);
+  const { viewport } = unitPageOf(page);
   return { width: viewport.width, height: viewport.height };
 }
 
@@ -495,7 +497,7 @@ function isInk(
   return placement.rects.length === 0 && placement.position.kind === "pdf-ink";
 }
 
-function pagePoints(page: OverlayPage, path: readonly number[]): PagePoint[] {
+function pagePoints(page: UnitPage, path: readonly number[]): PagePoint[] {
   const points: PagePoint[] = [];
   for (let index = 0; index + 1 < path.length; index += 2) {
     const [x, y] = viewportPoint(page.viewport, path[index]!, path[index + 1]!);
@@ -504,7 +506,7 @@ function pagePoints(page: OverlayPage, path: readonly number[]): PagePoint[] {
   return points;
 }
 
-function layoutOf(page: OverlayPage, position: PdfTextPosition) {
+function layoutOf(page: UnitPage, position: PdfTextPosition) {
   return freeTextLayout(
     (x, y) => {
       const [left, top] = viewportPoint(page.viewport, x, y);
@@ -516,7 +518,7 @@ function layoutOf(page: OverlayPage, position: PdfTextPosition) {
 }
 
 function hitRectsOf(
-  page: OverlayPage,
+  page: UnitPage,
   { position, rects }: PdfPageAnnotation,
 ): PageRect[] {
   if (rects.length > 0) {
@@ -808,13 +810,16 @@ function viewportPoint(
   return [point[0]!, point[1]!];
 }
 
-interface OverlayPage {
-  document: Document;
+interface UnitPage {
   unitsPerPdfPoint: number;
   viewport: Pick<
     PageViewport,
     "width" | "height" | "rotation" | "convertToViewportPoint"
   >;
+}
+
+interface OverlayPage extends UnitPage {
+  document: Document;
 }
 
 interface DrawingPage extends OverlayPage {
@@ -826,19 +831,19 @@ function drawingPageOf(page: OverlayPageView, font: MeasuredFont): DrawingPage {
 }
 
 function toPageUnits(page: OverlayPageView): OverlayPage {
-  const document_ = page.div.ownerDocument;
-  const { viewport } = page;
+  return { ...unitPageOf(page), document: page.div.ownerDocument };
+}
+
+function unitPageOf({ viewport }: PageGeometry): UnitPage {
   const base = viewport.clone?.({ scale: 1 });
   if (base)
     return {
-      document: document_,
       viewport: base,
       unitsPerPdfPoint: base.userUnit,
     };
 
   const total = viewport.scale * viewport.userUnit;
   return {
-    document: document_,
     unitsPerPdfPoint: 1,
     viewport: {
       width: viewport.width / total,
@@ -853,7 +858,7 @@ function toPageUnits(page: OverlayPageView): OverlayPage {
 }
 
 function pdfRectToPage(
-  viewport: OverlayPage["viewport"],
+  viewport: UnitPage["viewport"],
   rect: PdfRect,
 ): PageRect {
   const [x1, y2] = viewportPoint(viewport, rect[0], rect[1]);

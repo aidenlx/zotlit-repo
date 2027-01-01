@@ -533,6 +533,144 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           await closeCommentEditor();
         }, 120000);
 
+        it("keeps the marked text and the open tag field above the keyboard of a phone at each of its steps", async () => {
+          await selectMark();
+          const { roomWithoutMark } = await obRun(
+            vaultId!,
+            async (
+              { page: pageHelpers },
+              {
+                attachmentPath,
+                historyKey,
+              }: { attachmentPath: string; historyKey: "PUPR5FG5" },
+            ) => {
+              const view = pageHelpers.pdfView(attachmentPath)!;
+              pageHelpers.pageContainer(view).scrollTop = 0;
+              getSelection()!.removeAllRanges();
+              pageHelpers.press(
+                document.querySelector<HTMLElement>(
+                  ".zt-pdf-mark-popup [data-zt-verb='tags']",
+                ),
+                "tags of the mark",
+              );
+              const field = await pageHelpers.until("the tag field", () =>
+                document.querySelector<HTMLElement>(
+                  ".zt-pdf-mark-popup .zt-annot-tag-input",
+                ),
+              );
+              field.focus();
+              const mark = view.containerEl.querySelector<SVGGraphicsElement>(
+                `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(historyKey)}]`,
+              )!;
+              return {
+                roomWithoutMark:
+                  Math.floor(mark.getBoundingClientRect().top) - 24,
+              };
+            },
+            { attachmentPath, historyKey },
+          );
+          await using restore = new AsyncDisposableStack();
+          restore.defer(async () => {
+            await obRun(
+              vaultId!,
+              async () => {
+                document.documentElement.style.removeProperty(
+                  "--keyboard-height",
+                );
+                document
+                  .querySelector<HTMLElement>(".app-container")!
+                  .style.removeProperty("height");
+              },
+              undefined,
+            );
+          });
+          const leaveRoom = async (
+            room: number,
+            marked: "scrolled into view" | "any",
+          ) => {
+            await obRun(
+              vaultId!,
+              async (_context, { room }: { room: number }) => {
+                document.documentElement.style.setProperty(
+                  "--keyboard-height",
+                  `${innerHeight - room}px`,
+                );
+                document
+                  .querySelector<HTMLElement>(".app-container")!
+                  .style.setProperty("height", `${room}px`);
+              },
+              { room },
+            );
+            await obRunUntil(
+              vaultId!,
+              async (
+                { page: pageHelpers },
+                {
+                  attachmentPath,
+                  historyKey,
+                  marked,
+                  room,
+                }: {
+                  attachmentPath: string;
+                  historyKey: "PUPR5FG5";
+                  marked: "scrolled into view" | "any";
+                  room: number;
+                },
+              ) => {
+                const view = pageHelpers.pdfView(attachmentPath)!;
+                const field = document.querySelector<HTMLElement>(
+                  ".zt-pdf-mark-popup .zt-annot-tag-input",
+                );
+                const mark = view.containerEl.querySelector<SVGGraphicsElement>(
+                  `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(historyKey)}]`,
+                );
+                if (!field) return "no tag field";
+                const inside = (
+                  { top, bottom }: DOMRect,
+                  box: { top: number; bottom: number },
+                ) => top >= box.top - 1 && bottom <= box.bottom + 1;
+                const fieldBox = field.getBoundingClientRect();
+                const popupBox = field
+                  .closest(".zt-pdf-mark-popup")!
+                  .getBoundingClientRect();
+                const pages = pageHelpers.pageContainer(view);
+                const { top, bottom } = pages.getBoundingClientRect();
+                const underBar = Number.parseFloat(
+                  getComputedStyle(pages).paddingBottom,
+                );
+                const paper = { top, bottom: bottom - underBar };
+                const { scrollTop } = pages;
+                const markBox = mark?.getBoundingClientRect() ?? null;
+                const placed =
+                  inside(fieldBox, popupBox) &&
+                  inside(popupBox, { top: 0, bottom: room }) &&
+                  (marked === "any" ||
+                    (scrollTop > 0 &&
+                      markBox !== null &&
+                      inside(markBox, paper)));
+                return (
+                  placed ||
+                  JSON.stringify({
+                    fieldBox,
+                    popupBox,
+                    markBox,
+                    paper,
+                    scrollTop,
+                  })
+                );
+              },
+              { attachmentPath, historyKey, marked, room },
+              {
+                ready: (value) => value === true,
+                what: `the tag field and the marked text to stand in ${room} pixels above the keyboard`,
+              },
+            );
+          };
+
+          await leaveRoom(roomWithoutMark, "scrolled into view");
+          await leaveRoom(60, "any");
+        }, 120000);
+
         it("shows the new comment from the moment a blur closes its editor", async () => {
           await selectMark();
           await openCommentEditor();
@@ -685,6 +823,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               metaKey?: boolean;
               shiftKey?: boolean;
             },
+            focus: "card" | "body" = "card",
           ) =>
             obRun(
               vaultId!,
@@ -692,10 +831,12 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 { app },
                 {
                   historyKey,
+                  focus,
                   keyName,
                   keyModifiers,
                 }: {
                   historyKey: "PUPR5FG5";
+                  focus: "card" | "body";
                   keyName: string;
                   keyModifiers: {
                     ctrlKey?: boolean;
@@ -725,7 +866,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                   bubbles: true,
                   cancelable: true,
                 });
-                Object.defineProperty(event, "target", { value: card });
+                if (focus === "body") card.blur();
+                Object.defineProperty(event, "target", {
+                  value: document.activeElement,
+                });
                 const names = [];
                 if (event.ctrlKey) names.push("Ctrl");
                 if (event.metaKey) names.push("Meta");
@@ -741,12 +885,13 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                   false;
                 return { handled };
               },
-              { historyKey, keyName: key, keyModifiers: modifiers },
+              { historyKey, focus, keyName: key, keyModifiers: modifiers },
             );
 
-          const undoOnCard = () => pressOnCard("z", { [platformKey]: true });
+          const undoOnCard = (focus?: "card" | "body") =>
+            pressOnCard("z", { [platformKey]: true }, focus);
 
-          it("puts back a colour the card picked, for the reader's undo key and for the card's own undo key", async () => {
+          it("puts back a colour the card picked, for the reader's undo key and for the card's own undo key, also after a press that left the focus on no card", async () => {
             await pickOnCard();
 
             expect(await undoKey()).toEqual({ handled: true });
@@ -778,6 +923,14 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             await pickOnCard();
 
             expect(await undoOnCard()).toEqual({ handled: true });
+
+            expect(
+              await waitFor(async () => (await storedColor()) === seedColor),
+            ).toBe(true);
+
+            await pickOnCard();
+
+            expect(await undoOnCard("body")).toEqual({ handled: true });
 
             expect(
               await waitFor(async () => (await storedColor()) === seedColor),

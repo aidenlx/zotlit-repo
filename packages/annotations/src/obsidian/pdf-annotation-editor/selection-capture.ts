@@ -13,13 +13,32 @@ import {
 
 import type { Point } from "./hit-test.ts";
 import type { OverlayPageView } from "./render.ts";
-import { pageContentBox } from "./surface.ts";
 
 export interface ClientBox {
   left: number;
   top: number;
   right: number;
   bottom: number;
+}
+
+export function pageContentBox(div: HTMLElement): {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+} {
+  const rect = div.getBoundingClientRect();
+  const { clientLeft: x, clientTop: y } = div;
+  return {
+    left: rect.left + x,
+    top: rect.top + y,
+    right: rect.right - x,
+    bottom: rect.bottom - y,
+    width: rect.width - 2 * x,
+    height: rect.height - 2 * y,
+  };
 }
 
 export interface SelectionPage extends TextLayerSelection {
@@ -253,7 +272,7 @@ function boxOf(rect: DOMRect): ClientBox {
   return { left, top, right, bottom };
 }
 
-function pdfRectsOf(
+export function pdfRectsOf(
   box: ClientBox,
   transform: readonly number[],
   rects: readonly ClientBox[],

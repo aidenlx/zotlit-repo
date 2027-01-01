@@ -1,6 +1,6 @@
 import type { CommentEdit } from "#core/annot-view/comment-format.ts";
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
-import type { Extension } from "@codemirror/state";
+import type { Extension, TransactionSpec } from "@codemirror/state";
 import type { Range } from "@codemirror/state";
 import {
   Annotation,
@@ -176,17 +176,8 @@ export function createFieldEditor(opts: FieldEditorOptions): FieldEditor {
   return {
     view,
     setText(text) {
-      const edit = diff(view.state.doc.toString(), text);
-      if (!edit) return;
-      const { anchor, head } = selOf(view);
-      view.dispatch({
-        changes: edit,
-        selection: {
-          anchor: Math.min(anchor, text.length),
-          head: Math.min(head, text.length),
-        },
-        annotations: [external.of(true), Transaction.addToHistory.of(false)],
-      });
+      const change = externalTextChange(view.state, text);
+      if (change) view.dispatch(change);
     },
     setReadOnly(value) {
       view.dispatch({
@@ -199,6 +190,23 @@ export function createFieldEditor(opts: FieldEditorOptions): FieldEditor {
       label.remove();
     },
   };
+}
+
+export function externalTextChange(
+  { doc, selection: { main } }: EditorState,
+  text: string,
+): TransactionSpec | null {
+  const changes = diff(doc.toString(), text);
+  return (
+    changes && {
+      changes,
+      selection: {
+        anchor: Math.min(main.anchor, text.length),
+        head: Math.min(main.head, text.length),
+      },
+      annotations: [external.of(true), Transaction.addToHistory.of(false)],
+    }
+  );
 }
 
 const FORMAT_COMMANDS: Record<string, MarkupFormat> = {

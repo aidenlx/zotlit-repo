@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
 import type {
   OpenOutcome,
@@ -7,10 +6,8 @@ import type {
 import { it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, PubSub, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import type { App, ConfirmationModal } from "obsidian";
 import { expect, vi } from "vitest";
 
-import { answerConfirmation } from "@zotlit/obsidian-kit/__fixtures__/confirm.ts";
 import {
   noticeContentOf,
   testNotifier,
@@ -28,11 +25,13 @@ import {
   unreachable,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
+import type { DiscardAnswer, DiscardQuestion } from "./discard-question.ts";
 import { presentOnlineZotero } from "./edit-access.ts";
 import { presentLocalZotero } from "./local-access.ts";
 import { UnsentSender } from "./sender.ts";
@@ -71,6 +70,24 @@ const READ_ONLY = {
   groups: {},
 } as const;
 
+interface Answers {
+  readonly asked: DiscardQuestion[];
+  readonly ask: (question: DiscardQuestion) => Effect.Effect<DiscardAnswer>;
+}
+
+function answering(
+  ...given: readonly (DiscardAnswer | Effect.Effect<DiscardAnswer>)[]
+): Answers {
+  const asked: DiscardQuestion[] = [];
+  return {
+    asked,
+    ask: (question) => {
+      const answer = given[asked.push(question) - 1]!;
+      return typeof answer === "string" ? Effect.succeed(answer) : answer;
+    },
+  };
+}
+
 const libraryOf = (
   online: Effect.Success<ReturnType<typeof onlineRepository>>,
   access: EditAccess,
@@ -78,7 +95,9 @@ const libraryOf = (
     opened = [],
     revealAnnotation = null,
     present = presentOnlineZotero({ access: Effect.succeed(access) }),
+    answers = answering("keep"),
   }: {
+    readonly answers?: Answers;
     readonly present?: PresentZotero;
     readonly opened?: OpenTarget[];
     readonly revealAnnotation?: AnnotationViewReveal["Service"]["revealAnnotation"];
@@ -86,7 +105,7 @@ const libraryOf = (
 ) =>
   UnsentLibrary.pipe(
     Effect.provide(
-      layerUnsentLibrary(present, stubService<App>("App", {})).pipe(
+      layerUnsentLibrary(present, answers.ask).pipe(
         Layer.provide([
           Layer.succeed(UnsentAnnotations, online.unsent),
           Layer.succeed(UnsentSender, online.sender),
@@ -296,7 +315,8 @@ it.effect(
          delete from groups; delete from libraries where libraryID = 2;`,
       );
 
-      const { changes, open } = yield* libraryOf(online, KNOWN);
+      const answers = answering("keep", "discard");
+      const { changes, open } = yield* libraryOf(online, KNOWN, { answers });
       const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
       expect(state).toMatchObject({
         summary: { waiting: 0, notAllowed: 3, decisions: 0 },
@@ -312,13 +332,14 @@ it.effect(
         annotationKey: second.annotationKeys[0],
       };
       const left = () => disk.records().map(({ key }) => key);
-      for (const yes of [false, true]) {
-        expect(left()).toEqual(made);
-        using question = answerConfirmation(yes);
-        yield* open(target);
-        expect(question.opened).toHaveBeenCalledOnce();
-      }
+      yield* open(target);
+      expect(left()).toEqual(made);
+      yield* open(target);
       expect(left()).toEqual([made[0], made[2]]);
+      expect(answers.asked).toMatchObject([
+        { name: "Second note" },
+        { name: "Second note" },
+      ]);
     }),
 );
 
@@ -343,24 +364,18 @@ it.effect("asks again when the user typed on during the question", () =>
        delete from items where libraryID = 2;
        delete from groups; delete from libraries where libraryID = 2;`,
     );
-    const { open } = yield* libraryOf(online, KNOWN);
-
-    const context = yield* Effect.context<never>();
-    const type = Effect.runSyncWith(context);
-    using question = answerConfirmation(true);
-    const answersYes = question.opened.getMockImplementation()!;
-    const asked: (string | null)[] = [];
-    question.opened.mockImplementation(function (this: ConfirmationModal) {
-      asked.push(this.contentEl.textContent);
-      if (asked.length > 1) return this.close();
-      type(service.editTextField("comment", annotationKey, "First and later"));
-      answersYes.call(this);
-    });
+    const answers = answering(
+      service
+        .editTextField("comment", annotationKey, "First and later")
+        .pipe(Effect.as("discard" as const)),
+      "keep",
+    );
+    const { open } = yield* libraryOf(online, KNOWN, { answers });
     yield* open({ attachmentKey: GROUP_ATTACHMENT, annotationKey });
 
-    expect(asked).toEqual([
-      expect.not.stringContaining("later"),
-      expect.stringContaining("First and later"),
+    expect(answers.asked).toMatchObject([
+      { name: "First" },
+      { name: "First and later" },
     ]);
     yield* TestClock.adjust("500 millis");
     expect(disk.records()).toMatchObject([
@@ -391,16 +406,11 @@ it.effect("names the tags of an annotation with no other words", () =>
     zotero.api.leaveGroup(GROUP_ID);
     yield* onlineLibrary.checkAccess;
     yield* online.sync(6, removeGroup);
-    const { open } = yield* libraryOf(online, KNOWN);
-    using question = answerConfirmation(false);
-    let asked: string | null = null;
-    question.opened.mockImplementation(function (this: ConfirmationModal) {
-      asked = this.contentEl.textContent;
-      this.close();
-    });
+    const answers = answering("keep");
+    const { open } = yield* libraryOf(online, KNOWN, { answers });
     yield* open({ attachmentKey: GROUP_ATTACHMENT, annotationKey });
 
-    expect(asked).toContain("methods, to read");
+    expect(answers.asked).toMatchObject([{ name: "methods, to read" }]);
   }),
 );
 
@@ -460,14 +470,14 @@ it.effect.each([
       const { online, ...target } = yield* stuck;
       yield* online.sync(6, removePdf);
       const access = yield* online.onlineLibrary.access;
-      const { changes, open } = yield* libraryOf(online, access);
+      const answers = answering("discard");
+      const { changes, open } = yield* libraryOf(online, access, { answers });
       const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
       expect(state).toMatchObject({
         toDecide: [{ label: "mine", annotationKeys: [target.annotationKey] }],
       });
-      using question = answerConfirmation(true);
       yield* open(target);
-      expect(question.opened).toHaveBeenCalledOnce();
+      expect(answers.asked).toHaveLength(1);
       expect(online.disk.records()).toEqual([]);
     }),
 );
@@ -480,9 +490,11 @@ it.effect("offers to connect again where the key lost My Library", () =>
     yield* online.onlineLibrary.checkAccess;
     yield* online.sync(6, removePdf);
     const access = yield* online.onlineLibrary.access;
+    const answers = answering("connect");
     const { open, changes, editAccessRequests } = yield* libraryOf(
       online,
       access,
+      { answers },
     );
     const asked = yield* Stream.runHead(editAccessRequests).pipe(
       Effect.forkChild({ startImmediately: true }),
@@ -495,10 +507,11 @@ it.effect("offers to connect again where the key lost My Library", () =>
       ...accessPrompt(unsent!),
       annotationKey: target.annotationKey,
     });
-    using question = answerConfirmation("beside");
     yield* open(target);
-    expect(question.opened).toHaveBeenCalledOnce();
     yield* Fiber.join(asked);
+    expect(answers.asked).toMatchObject([
+      { connectLabel: accessPrompt(unsent!)!.action },
+    ]);
     expect(online.disk.records()).toHaveLength(1);
   }),
 );
@@ -508,7 +521,9 @@ it.effect("tells the answer to the access that the question asks for", () =>
     const { online, ...target } = yield* noPermission;
     yield* online.sync(6, removePdf);
     const access = yield* online.onlineLibrary.access;
-    const library = yield* libraryOf(online, access);
+    const library = yield* libraryOf(online, access, {
+      answers: answering("connect"),
+    });
     const answer = { kind: "known", access: READ_ONLY } as const;
     const notifier = testNotifier();
     yield* Layer.build(
@@ -537,7 +552,6 @@ it.effect("tells the answer to the access that the question asks for", () =>
         ]),
       ),
     );
-    using _question = answerConfirmation("beside");
     yield* library.open(target);
     yield* TestClock.adjust("1 second");
     const titles = notifier.notices.map(
@@ -589,6 +603,7 @@ it.effect(
 
 const localOf = Effect.fnUntraced(function* (
   records: readonly UnsentAnnotation[],
+  answers?: Answers,
 ) {
   const online = yield* onlineRepository({ disk: deviceDisk(records) });
   let serverID: string | null = "ThisComputer";
@@ -609,7 +624,7 @@ const localOf = Effect.fnUntraced(function* (
     changes: Stream.never,
     capabilityChanges: Stream.never,
   });
-  const library = yield* libraryOf(online, KNOWN, { present });
+  const library = yield* libraryOf(online, KNOWN, { present, answers });
   return {
     ...library,
     disk: online.disk,
@@ -640,13 +655,16 @@ it.effect(
     Effect.gen(function* () {
       const record = yield* unsentComment;
       const saved = yield* savedComment;
-      const { changes, left, discard, disk } = yield* localOf([
-        { ...record, target: "ThisComputer" },
-        { ...record, target: "OtherDatabase" },
-        { ...record, target: "OtherDatabase", key: "SECOND01" },
-        { ...record, target: USER_ID },
-        { ...saved, target: 7 },
-      ]);
+      const { changes, left, discard, disk } = yield* localOf(
+        [
+          { ...record, target: "ThisComputer" },
+          { ...record, target: "OtherDatabase" },
+          { ...record, target: "OtherDatabase", key: "SECOND01" },
+          { ...record, target: USER_ID },
+          { ...saved, target: 7 },
+        ],
+        answering("keep", "discard"),
+      );
       const now = Effect.map(
         Stream.runCollect(Stream.take(changes, 1)),
         ([state]) => state,
@@ -661,13 +679,8 @@ it.effect(
       });
       (yield* expected(left)).toMatchObject({ count: 0 });
 
-      for (const [yes, records] of [
-        [false, 5],
-        [true, 3],
-      ] as const) {
-        using question = answerConfirmation(yes);
+      for (const records of [5, 3]) {
         yield* discard("OtherDatabase");
-        expect(question.opened).toHaveBeenCalledOnce();
         expect(disk.records()).toHaveLength(records);
       }
       (yield* expected(now)).toMatchObject({
@@ -867,22 +880,29 @@ it.effect(
       const copy = copyOf(record)!;
       const text = "Rule after rule. ".repeat(20);
       const mark = markUnit({ ...markOf(copy.fields), text });
-      const { discard } = yield* localOf([
-        {
-          ...record,
-          target: "OtherDatabase",
-          server: { ...copy, fields: { ...copy.fields, mark } },
-        },
-      ]);
-      using question = answerConfirmation(false);
-      let asked: string | null = null;
-      question.opened.mockImplementation(function (this: ConfirmationModal) {
-        asked = this.contentEl.textContent;
-        this.close();
-      });
+      const answers = answering("keep");
+      const { discard } = yield* localOf(
+        [
+          {
+            ...record,
+            target: "OtherDatabase",
+            server: { ...copy, fields: { ...copy.fields, mark } },
+          },
+        ],
+        answers,
+      );
       yield* discard("OtherDatabase");
 
-      expect(asked).toMatch(/check this again.*to read.*Rule after rule/);
+      expect(answers.asked).toMatchObject([
+        {
+          changes: [
+            {
+              edits: stringMatching(/check this again.*to read/),
+              quote: stringMatching(/^Rule after rule/),
+            },
+          ],
+        },
+      ]);
     }),
 );
 

@@ -1,79 +1,62 @@
-// @vitest-environment happy-dom
+import { history, undo } from "@codemirror/commands";
+import { EditorState } from "@codemirror/state";
+import { resolve } from "node:path";
+import type { Plugin } from "vite";
+import { expect, it } from "vitest";
 
-import { expect, it, vi } from "vitest";
+import { runInElectron } from "@zotlit/electron-renderer";
+import { obsidianSetup, obsidianStandIn } from "@zotlit/pdf-reader/test/vite";
 
-import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
+import type { SavesOnLeave } from "./__fixtures__/editor-sheet.browser.ts";
+import { externalTextChange } from "./field-editor.ts";
 
-import { textFieldWording } from "./card-controls.ts";
-import type { EditorSheetProps, EditorSheetStatus } from "./editor-sheet.ts";
-import { renderEditorSheet } from "./editor-sheet.ts";
+import { stateEditor } from "#__fixtures__/annot-view/editor.ts";
 
-const AUTOMATIC: EditorSheetStatus = {
-  hint: null,
-  manual: false,
-  readOnly: false,
-  saveDisabled: false,
+/** `tokenClassNodeProp` stands only in the `@codemirror/language` that Obsidian ships. */
+const obsidianLanguage: Plugin = {
+  name: "obsidian-language",
+  transform: (code, id) =>
+    id.includes("/@codemirror/language/")
+      ? `${code}\nexport const tokenClassNodeProp = undefined;`
+      : null,
 };
 
-function sheet(
-  props: Partial<Omit<EditorSheetProps, "app">> = {},
-  status: EditorSheetStatus = AUTOMATIC,
-  app = editorApp(),
-) {
-  const el = document.body.appendChild(document.createElement("div"));
-  const built = renderEditorSheet(
-    el,
-    {
-      app,
-      surface: "popup",
-      field: textFieldWording("comment"),
-      value: "",
-      onSubmit: vi.fn(),
-      onCancel: vi.fn(),
-      ...props,
-    },
-    status,
+it("saves on leaving only while the save is automatic and the editor writes", async () => {
+  const entry = resolve(
+    import.meta.dirname,
+    "__fixtures__/editor-sheet.browser.ts",
   );
-  return {
-    app,
-    el,
-    sheet: built,
-    [Symbol.dispose]() {
-      built[Symbol.dispose]();
-      el.remove();
-    },
-  };
-}
+  const report = await runInElectron({
+    entry,
+    name: "editorSheetTrial",
+    marker: "EDITOR_SHEET_RESULT",
+    plugins: [obsidianSetup(entry), obsidianLanguage],
+    alias: obsidianStandIn,
+    focused: true,
+  });
 
-it("saves on leaving only while the save is automatic and the editor writes", () => {
-  const onLeave = vi.fn();
-  using mounted = sheet(
-    { surface: "card", onLeave },
-    {
-      ...AUTOMATIC,
-      manual: true,
-    },
-  );
-  const leave = () =>
-    mounted.sheet.editor.view.contentDOM.dispatchEvent(new FocusEvent("blur"));
-
-  leave();
-  mounted.sheet.update({ ...AUTOMATIC, readOnly: true, saveDisabled: true });
-  leave();
-  mounted.sheet.update(AUTOMATIC);
-  leave();
-
-  expect(onLeave).toHaveBeenCalledOnce();
-});
+  expect(report).toEqual({
+    failed: 0,
+    readOnly: 0,
+    automatic: 1,
+  } satisfies SavesOnLeave);
+}, 60_000);
 
 it("keeps the place of the selection when the text changes from outside, up to its new end", () => {
-  using mounted = sheet({ value: "one two three" });
-  const { editor } = mounted.sheet;
-  editor.view.contentDOM.blur();
-  editor.view.dispatch({ selection: { anchor: 5, head: 11 } });
+  const editor = stateEditor({
+    doc: "one two three",
+    selection: { anchor: 5, head: 11 },
+    extensions: [history()],
+  });
 
-  editor.setText("1 2 one");
+  editor.dispatch(externalTextChange(editor.state, "1 2 one")!);
 
-  const { anchor, head } = editor.view.state.selection.main;
+  const { anchor, head } = editor.state.selection.main;
   expect({ anchor, head }).toEqual({ anchor: 5, head: 7 });
+  expect(undo(editor)).toBe(false);
+});
+
+it("changes nothing for the text that the editor holds", () => {
+  const state = EditorState.create({ doc: "one two" });
+  expect(externalTextChange(state, "one two")).toBeNull();
 });

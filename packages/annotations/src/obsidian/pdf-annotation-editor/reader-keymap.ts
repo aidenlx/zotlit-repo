@@ -55,6 +55,15 @@ export function historyVerbOf(
   return chord?.verb ?? null;
 }
 
+export function historyStepOf(
+  event: HistoryKeystroke & Pick<KeyboardEvent, "repeat">,
+  { inText, isMacOS }: { inText: boolean; isMacOS: boolean },
+): HistoryVerb | "held" | null {
+  if (inText) return null;
+  const verb = historyVerbOf(event, isMacOS);
+  return verb && event.repeat ? "held" : verb;
+}
+
 export interface ReaderKeymapVerbs {
   escape: () => boolean;
   undo: () => void;
@@ -78,10 +87,12 @@ export function mountReaderKeymap(
   });
   for (const { modifiers, key } of historyChords(platform.isMacOS)) {
     scope.register([...modifiers], key, (event) => {
-      if (inTextEntry(event.target)) return;
-      const verb = historyVerbOf(event, platform.isMacOS);
-      if (!verb) return;
-      if (!event.repeat) verbs[verb]();
+      const step = historyStepOf(event, {
+        inText: inTextEntry(event.target),
+        isMacOS: platform.isMacOS,
+      });
+      if (!step) return;
+      if (step !== "held") verbs[step]();
       return false;
     });
   }

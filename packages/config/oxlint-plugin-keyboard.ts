@@ -230,6 +230,19 @@ function onTextElement(attr: JsxAttribute): boolean {
   );
 }
 
+const CREATES_ELEMENT: ReadonlySet<string> = new Set([
+  "createEl",
+  "createElement",
+]);
+
+function createsTextElement(init: AstNode | undefined): boolean {
+  return (
+    init?.type === "CallExpression" &&
+    CREATES_ELEMENT.has(memberName(init.callee) ?? "") &&
+    TEXT_TAGS.has(String(init.arguments?.[0]?.value))
+  );
+}
+
 function isFunction(node: AstNode | null | undefined): boolean {
   return (
     node?.type === "ArrowFunctionExpression" ||
@@ -250,7 +263,7 @@ export const imeGuard: Rule = {
     type: "problem",
     docs: {
       description:
-        "Report a key handler of an input, a textarea or a contenteditable element that acts on Enter or Escape and never asks composing() whether an input method is composing.",
+        "Report a key handler of an input, a textarea or a contenteditable element, or of a Scope that an input or a textarea holds while it has the focus, that acts on Enter or Escape and never asks composing() whether an input method is composing.",
     },
     messages: {
       composing:
@@ -263,6 +276,17 @@ export const imeGuard: Rule = {
     const handlers = new Set<AstNode>();
     const acting = new Set<AstNode>();
     const guarded = new Set<AstNode>();
+    const textScopes = new Set<AstNode>();
+    const scopeKeys: { readonly scope: AstNode; readonly handler: AstNode }[] =
+      [];
+    const declarationOf = (node: AstNode | undefined): AstNode | undefined =>
+      node?.type === "Identifier"
+        ? definitionOf(context, node)?.node
+        : undefined;
+    const initOf = (node: AstNode | undefined): AstNode | undefined =>
+      node?.type === "Identifier"
+        ? constOf(definitionOf(context, node))?.init
+        : undefined;
     const handlerOf = (expression: AstNode | undefined): AstNode | null => {
       if (isFunction(expression)) return expression!;
       if (expression?.type !== "Identifier") return null;
@@ -293,10 +317,33 @@ export const imeGuard: Rule = {
       },
       CallExpression(node) {
         const call = node as AstNode;
-        if (calleeName(call) === "composing")
-          for (const around of functionsAround(call)) guarded.add(around);
+        const [first, second, third] = call.arguments ?? [];
+        switch (calleeName(call)) {
+          case "composing":
+            for (const around of functionsAround(call)) guarded.add(around);
+            break;
+          case "holdScopeWhileFocused": {
+            const scope = declarationOf(second);
+            if (scope && createsTextElement(initOf(first)))
+              textScopes.add(scope);
+            break;
+          }
+          case "register": {
+            const scope = declarationOf(call.callee?.object);
+            const handler = handlerOf(third);
+            if (scope && handler && COMMIT_KEYS.has(second?.value))
+              scopeKeys.push({ scope, handler });
+            break;
+          }
+          default:
+        }
       },
       "Program:exit"() {
+        for (const { scope, handler } of scopeKeys)
+          if (textScopes.has(scope)) {
+            handlers.add(handler);
+            acting.add(handler);
+          }
         for (const handler of handlers)
           if (acting.has(handler) && !guarded.has(handler))
             context.report({ node: handler as never, messageId: "composing" });

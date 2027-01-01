@@ -5,14 +5,19 @@ import type { ViewUpdate } from "@codemirror/view";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-export function stateEditor(config: EditorStateConfig): EditorView {
+export function stateEditor(
+  config: EditorStateConfig,
+  win = new EventTarget(),
+): EditorView {
   let state = EditorState.create(config);
   let connected = true;
   const dom = stubService<HTMLElement>("HTMLElement", {
     get isConnected() {
       return connected;
     },
-    ownerDocument: document,
+    ownerDocument: stubService<Document>("Document", {
+      defaultView: win as Document["defaultView"],
+    }),
     remove() {
       connected = false;
     },

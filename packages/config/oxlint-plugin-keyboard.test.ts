@@ -104,6 +104,9 @@ tester.run("ime-guard", imeGuard, {
     '<button onKeyDown={(e) => { if (e.key === "Enter") open(); }} />',
     '<SearchInput onKeyDown={(e) => { if (e.key === "Escape") close(); }} />',
     'const onKey = (e) => { if (composing(e) || e.key !== "Enter") return; save(); };\n<textarea onKeyDown={onKey} />;',
+    'const area = win.createEl("textarea");\nconst scope = new Scope(app.scope);\nscope.register([], "Escape", (e) => { if (composing(e)) return; finish(); });\nholdScopeWhileFocused(area, scope, { keymap });',
+    'const button = win.createEl("button");\nconst scope = new Scope(app.scope);\nscope.register([], "Enter", () => button.click());\nholdScopeWhileFocused(button, scope, { keymap });',
+    'const area = win.createEl("textarea");\nconst scope = new Scope(app.scope);\nconst menuKeys = new Scope(app.scope);\nmenuKeys.register([], "Escape", () => menu.hide());\nholdScopeWhileFocused(area, scope, { keymap });',
     {
       code: '<input onKeyDown={(e) => e.key === "Enter" && save()} />',
       filename: "/repo/packages/ui/src/field.test.tsx",
@@ -115,6 +118,7 @@ tester.run("ime-guard", imeGuard, {
     '<div contentEditable onKeyDown={function (e) { if (e.key === "Enter") e.preventDefault(); }} />',
     'const onKey = (e) => { if (e.key === "Escape") close(); };\n<input onKeyDown={onKey} />;',
     'function onKey(e) { if (e.key === "Enter") save(); }\n<input onKeyDown={onKey} />;',
+    'const area = win.createEl("textarea");\nconst scope = new Scope(app.scope);\nscope.register([], "Escape", () => finish());\nholdScopeWhileFocused(area, scope, { keymap });',
   ].map((code) =>
     typeof code === "string" ? { code, errors: unguarded } : code,
   ),

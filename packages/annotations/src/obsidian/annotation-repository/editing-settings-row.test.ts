@@ -1,22 +1,36 @@
-// @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Context, Deferred, Effect, Queue, Stream } from "effect";
+import { resolve } from "node:path";
 
-import {
-  ButtonComponent,
-  renderRow,
-} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { runInElectron } from "@zotlit/electron-renderer";
+import { obsidianSetup, obsidianStandIn } from "@zotlit/pdf-reader/test/vite";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import { zoteroEditingRow } from "./editing-settings-row.ts";
+import type { EditingRowPresses } from "./__fixtures__/editing-settings-row.browser.ts";
+import type { EditingRowView } from "./editing-settings-row.ts";
+import { followEditing } from "./editing-settings-row.ts";
 import { CapabilityNotices } from "./notices.ts";
 import { AnnotationRepository } from "./service.ts";
 
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
+
+function rowView() {
+  const pressed = new Map<string, () => void>();
+  const button = (verb: string) => ({
+    onClick: (press: () => void) => pressed.set(verb, press),
+  });
+  return {
+    press: (verb: keyof EditingRowView["buttons"]) => pressed.get(verb)!(),
+    buttons: {
+      check: button("check"),
+      enable: button("enable"),
+      forget: button("forget"),
+    },
+    show: () => {},
+  };
+}
 
 it.effect(
   "keeps reading the remembered key after one keystore read fails",
@@ -58,12 +72,13 @@ it.effect(
           ),
         ),
       );
-      const setting = renderRow(
-        zoteroEditingRow(
-          stubService<SettingTabContext>("SettingTabContext", { tab }),
-        ),
+      const stop = tab.mount(
+        followEditing({
+          ...rowView(),
+          run: (effect, label) => tab.run(effect, label),
+        }),
       );
-      yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
+      yield* Effect.addFinalizer(() => Effect.sync(stop));
       const item = yield* Queue.take(remembered);
       expect(item).toBe(1);
 
@@ -104,35 +119,46 @@ it.effect("keeps the check running when it is pressed again", () =>
         ),
       ),
     );
-    const setting = renderRow(
-      zoteroEditingRow(
-        stubService<SettingTabContext>("SettingTabContext", {
-          tab: {
-            ...tab,
-            run: (effect, label) =>
-              tab.run(
-                effect.pipe(Effect.ensuring(Queue.offer(ran, undefined))),
-                label,
-              ),
-          },
-        }),
-      ),
+    const view = rowView();
+    const stop = tab.mount(
+      followEditing({
+        ...view,
+        run: (effect, label) =>
+          tab.run(
+            effect.pipe(Effect.ensuring(Queue.offer(ran, undefined))),
+            label,
+          ),
+      }),
     );
-    yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
-    const check = setting.components.find(
-      (control): control is ButtonComponent =>
-        control instanceof ButtonComponent &&
-        control.text === m.settings_zotero_editing_check(),
-    )!;
+    yield* Effect.addFinalizer(() => Effect.sync(stop));
     yield* Queue.take(probes);
 
-    check.click();
+    view.press("check");
     yield* Queue.take(probes);
 
-    check.click();
+    view.press("check");
     yield* Queue.take(ran);
 
     const size = yield* Queue.size(probes);
     expect(size).toBe(0);
   }),
 );
+
+it("starts the check and forgets the key from the buttons of the row", async () => {
+  const entry = resolve(
+    import.meta.dirname,
+    "__fixtures__/editing-settings-row.browser.ts",
+  );
+  const report = await runInElectron({
+    entry,
+    name: "editingRowTrial",
+    marker: "EDITING_ROW_RESULT",
+    plugins: [obsidianSetup(entry)],
+    alias: obsidianStandIn,
+  });
+
+  expect(report).toEqual({
+    check: ["check"],
+    forget: ["forget"],
+  } satisfies EditingRowPresses);
+}, 60_000);

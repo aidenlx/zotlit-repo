@@ -8,7 +8,7 @@ import { composing } from "@zotlit/ui/ime.ts";
 
 import { readingAngle } from "./free-text-layout.ts";
 import type { TextDraft } from "./reader-surface-state.ts";
-import type { MeasuredFont, OverlayPageView } from "./render.ts";
+import type { MeasuredFont, PageGeometry } from "./render.ts";
 import {
   darken,
   pageUnitSize,
@@ -50,32 +50,48 @@ export function createTextDraftArea(
   return area;
 }
 
+export function textDraftBox(
+  page: PageGeometry,
+  {
+    box: [left, bottom, right, top],
+    fontSize,
+  }: Pick<TextDraft, "box" | "fontSize">,
+) {
+  const unit = pageUnitSize(page);
+  const corner = unitPointOf(page, [left, top]);
+  return {
+    leftPercent: (corner.x / unit.width) * 100,
+    topPercent: (corner.y / unit.height) * 100,
+    width: right - left,
+    height: top - bottom,
+    fontSize,
+    angle: readingAngle(
+      (x, y) => {
+        const { x: px, y: py } = unitPointOf(page, [x, y]);
+        return [px, py];
+      },
+      left,
+      top,
+    ),
+    scale: pixelsPerPdfPoint(page),
+  };
+}
+
 export function placeTextDraft(
   area: HTMLTextAreaElement,
-  page: OverlayPageView,
+  page: PageGeometry,
   { draft, font }: { draft: TextDraft; font: MeasuredFont },
 ): void {
-  const scale = pixelsPerPdfPoint(page);
-  const unit = pageUnitSize(page);
-  const [left, bottom, right, top] = draft.box;
-  const corner = unitPointOf(page, [left, top]);
-  const angle = readingAngle(
-    (x, y) => {
-      const { x: px, y: py } = unitPointOf(page, [x, y]);
-      return [px, py];
-    },
-    left,
-    top,
-  );
+  const box = textDraftBox(page, draft);
   area.setCssProps({
-    "--zt-text-draft-left": `${(corner.x / unit.width) * 100}%`,
-    "--zt-text-draft-top": `${(corner.y / unit.height) * 100}%`,
-    "--zt-text-draft-width": `${right - left}px`,
-    "--zt-text-draft-height": `${top - bottom}px`,
-    "--zt-text-draft-angle": `${angle}deg`,
-    "--zt-text-draft-scale": String(scale),
+    "--zt-text-draft-left": `${box.leftPercent}%`,
+    "--zt-text-draft-top": `${box.topPercent}%`,
+    "--zt-text-draft-width": `${box.width}px`,
+    "--zt-text-draft-height": `${box.height}px`,
+    "--zt-text-draft-angle": `${box.angle}deg`,
+    "--zt-text-draft-scale": String(box.scale),
     "--zt-text-draft-font-family": font.family,
-    "--zt-text-draft-font-size": `${draft.fontSize}px`,
+    "--zt-text-draft-font-size": `${box.fontSize}px`,
     "--zt-text-draft-color": darken(draft.color),
   });
   if (area.value !== draft.text) area.value = draft.text;

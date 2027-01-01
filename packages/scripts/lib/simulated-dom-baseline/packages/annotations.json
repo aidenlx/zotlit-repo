@@ -1,31 +1,15 @@
 {
   "cases": {
-    "packages/annotations/src/core/annot-view/comment-format.test.ts": 15,
-    "packages/annotations/src/obsidian/annot-view/actions.test.ts": 17,
-    "packages/annotations/src/obsidian/annot-view/async-insert.test.ts": 38,
-    "packages/annotations/src/obsidian/annot-view/editor-sheet.test.ts": 2,
+    "packages/annotations/src/core/annot-view/comment-format.test.ts": 3,
     "packages/annotations/src/obsidian/annot-view/excerpt-parts.test.ts": 2,
-    "packages/annotations/src/obsidian/annot-view/history.test.ts": 3,
-    "packages/annotations/src/obsidian/annotation-repository/editing-settings-row.test.ts": 2,
-    "packages/annotations/src/obsidian/annotation-repository/notices-handle.test.ts": 2,
-    "packages/annotations/src/obsidian/annotation-repository/notices.test.ts": 21,
-    "packages/annotations/src/obsidian/annotation-repository/online/unsent-library.test.ts": 21,
-    "packages/annotations/src/obsidian/pdf-annotation-editor/borrow.test.ts": 5,
     "packages/annotations/src/obsidian/pdf-annotation-editor/creation.test.ts": 118,
     "packages/annotations/src/obsidian/pdf-annotation-editor/lifecycle.test.ts": 7,
-    "packages/annotations/src/obsidian/pdf-annotation-editor/mark-popup-host.test.ts": 10,
-    "packages/annotations/src/obsidian/pdf-annotation-editor/reader-keymap.test.ts": 4,
-    "packages/annotations/src/obsidian/pdf-annotation-editor/render.test.ts": 26,
-    "packages/annotations/src/obsidian/pdf-annotation-editor/selection-capture.test.ts": 8,
+    "packages/annotations/src/obsidian/pdf-annotation-editor/render.test.ts": 17,
     "packages/annotations/src/obsidian/pdf-annotation-editor/selection.test.ts": 63,
-    "packages/annotations/src/obsidian/pdf-annotation-editor/service.test.ts": 46,
-    "packages/annotations/src/obsidian/pdf-annotation-editor/text-draft.test.ts": 4,
-    "packages/annotations/src/obsidian/reader-connection/service.test.ts": 13
+    "packages/annotations/src/obsidian/pdf-annotation-editor/service.test.ts": 46
   },
   "polls": {
-    "packages/annotations/src/obsidian/annot-view/actions.test.ts": 5,
     "packages/annotations/src/obsidian/pdf-annotation-editor/creation.test.ts": 10,
-    "packages/annotations/src/obsidian/pdf-annotation-editor/mark-popup-host.test.ts": 4,
     "packages/annotations/src/obsidian/pdf-annotation-editor/selection.test.ts": 13,
     "packages/annotations/src/obsidian/pdf-annotation-editor/service.test.ts": 4
   }

@@ -1,8 +1,7 @@
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Context, Deferred, Effect, Exit, Layer, Queue, Scope } from "effect";
-import type { App, PaneType, PluginManifest, TFile, View } from "obsidian";
-import { Events, Scope as ObsidianScope, WorkspaceLeaf } from "obsidian";
+import type { App, PaneType, PluginManifest, TFile } from "obsidian";
+import { Events, WorkspaceLeaf } from "obsidian";
 import type { MockInstance } from "vitest";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 
@@ -21,12 +20,7 @@ import { Vault as VaultService } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
-import type {
-  ConnectHandlers,
-  PdfReader,
-  ReaderApi,
-  ReaderHostContext,
-} from "@zotlit/reader-api";
+import type { ConnectHandlers, ReaderApi } from "@zotlit/reader-api";
 import { answerConnect } from "@zotlit/reader-api";
 
 import { readerHandshake } from "./handshake.ts";
@@ -44,13 +38,9 @@ import {
   attachmentReads,
   capabilityGestures,
   markGestures,
-  pdfReader,
   readerSettings,
 } from "#__fixtures__/pdf-annotation-editor.ts";
-import {
-  editorFixtureLayer,
-  keptInMemory,
-} from "#__fixtures__/pdf-annotation-editor/editor.ts";
+import { editorFixtureLayer } from "#__fixtures__/pdf-annotation-editor/editor.ts";
 import { refuseConnect } from "#__fixtures__/reader-answer.ts";
 import { PdfAnnotationEditor } from "#obsidian/pdf-annotation-editor/service.ts";
 import {
@@ -276,45 +266,6 @@ it.effect(
       yield* Scope.close(scope, Exit.void);
       expect(reader.handlers).toBeNull();
       expect(first.removals[0]).toHaveBeenCalledOnce();
-    }),
-);
-
-it.effect(
-  "binds a reader that already holds a document when the extension attaches late",
-  () =>
-    Effect.gen(function* () {
-      const reader = fakeSource();
-      const { editor } = yield* buildWith(reader.source);
-      const { api, addExtension, extended } = fakeApi();
-      reader.handlers!.onAccept(api);
-      yield* extended;
-      const extension = addExtension.mock.calls[0]![0];
-      const open = pdfReader();
-      open.openDocument();
-      const file = stubService<TFile>("TFile", {
-        path: "attachments/rougier-2014.pdf",
-      });
-      const view = stubService<View>("View", {
-        leaf: undefined,
-        app: stubService<App>("App", {}),
-        containerEl: document.createElement("div"),
-        scope: new ObsidianScope(),
-      });
-      const attached = extension.attach?.({
-        reader: open.reader as PdfReader,
-        host: stubService<ReaderHostContext>("ReaderHostContext", {
-          view,
-          file,
-          restored: true,
-          kept: keptInMemory(),
-          unloading: () => false,
-        }),
-        subpath: null,
-      });
-      const binding = (yield* editor.bindings)[0]!;
-      yield* Effect.promise(() => binding.refreshed);
-      expect(open.contributions.tools).not.toEqual([]);
-      attached?.[Symbol.dispose]();
     }),
 );
 

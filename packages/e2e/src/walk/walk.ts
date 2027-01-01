@@ -327,6 +327,18 @@ export async function type(
   return { window };
 }
 
+export async function compose(vaultId: string, text: string): Promise<Acted> {
+  const window = await focusedWindow(vaultId);
+  await inWindow(window, (session) =>
+    session.send("Input.imeSetComposition", {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    }),
+  );
+  return { window };
+}
+
 export async function fill(
   vaultId: string,
   loc: Loc,

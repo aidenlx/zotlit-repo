@@ -96,6 +96,7 @@ export interface CapabilityNoticePorts {
         readonly view: Effect.Effect<Pick<LibrarySourceView, "status">>;
       })
     | null;
+  readonly liveRegion?: () => Pick<LiveRegion, "say"> & Disposable;
 }
 
 export function layerCapabilityNotices(
@@ -133,7 +134,7 @@ export function layerCapabilityNotices(
       let message: { annotationKey: string; notice: NoticeHandle } | null =
         null;
       const liveRegion = yield* Effect.acquireDisposable(
-        Effect.sync(() => new LiveRegion()),
+        Effect.sync(ports.liveRegion ?? (() => new LiveRegion())),
       );
       const openEditingSettings = Effect.sync(() =>
         ports.openEditingSettings(),
