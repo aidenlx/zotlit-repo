@@ -1,5 +1,6 @@
 import type { PdfEngine } from "#/core/index.ts";
 
+import { testHost } from "#test/host.ts";
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
   addStyle,
@@ -39,6 +40,14 @@ const ZOOMS = {
     cursorShare: [0.5, 0.6],
     wheel: [-NOTCH, -NOTCH, NOTCH, NOTCH],
   },
+  "in and out, below the last page": {
+    width: 968,
+    zoom: 1.5,
+    scrolledShare: [0.5, 0.995],
+    cursorShare: [0.5, 0.98],
+    coveredPx: 120,
+    wheel: [-NOTCH, NOTCH],
+  },
   "in and out, with a pinch on a trackpad": {
     width: 968,
     zoom: 1.5,
@@ -69,14 +78,23 @@ async function zoomPane(
     readonly width: number;
     readonly zoom: number;
     readonly scrolledShare: Point;
+    readonly coveredPx?: number;
   },
 ): Promise<ZoomPane> {
+  const edge = { covered: options.coveredPx ?? 0, keyboard: 0 };
   const mounted = mountFixture(engine, {
     source: bytesSource("equal.pdf", pagesPdf(4)),
+    host: {
+      ...testHost(),
+      lowerEdge: { get: () => edge, subscribe: () => () => {} },
+    },
   });
   const { reader, element } = mounted;
   const { container } = reader;
-  addStyle(element, `width: ${options.width}px; height: 800px;`);
+  addStyle(
+    element,
+    `position: fixed; bottom: 0; width: ${options.width}px; height: 800px;`,
+  );
   await within("ready", reader.whenReady());
   reader.set({ zoom: options.zoom });
   await within("settled", reader.settled());
@@ -100,8 +118,14 @@ async function zoomPane(
       return [left + clientWidth * x, top + clientHeight * y];
     },
     trackPdfPoint: (from) => {
+      const start = onPage(from);
+      const nearest: Point = [
+        Math.min(Math.max(start[0], 0), page.viewport.width),
+        Math.min(Math.max(start[1], 0), page.viewport.height),
+      ];
+      const gap = [start[0] - nearest[0], start[1] - nearest[1]] as const;
       const [left = 0, top = 0] = page.viewport.convertToPdfPoint(
-        ...onPage(from),
+        ...nearest,
       ) as number[];
       const scales = new Set([reader.state.get().scale]);
       let movedPoints = 0;
@@ -116,7 +140,8 @@ async function zoomPane(
           ) as number[];
           movedPoints = Math.max(
             movedPoints,
-            Math.hypot(pointX - x, pointY - y) / (scale * PIXELS_PER_POINT),
+            Math.hypot(pointX + gap[0] - x, pointY + gap[1] - y) /
+              (scale * PIXELS_PER_POINT),
           );
         },
         result: () => ({ movedPoints, scales: scales.size }),

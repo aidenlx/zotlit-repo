@@ -7,7 +7,7 @@ import type { Zoom } from "./__fixtures__/zoom.browser.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
-it("keeps the text under the cursor, or between two fingers that move, when a person zooms in and out, also near the right side and at the end of the PDF", async () => {
+it("keeps the text under the cursor, or between two fingers that move, when a person zooms in and out, also near the right side, at the end of the PDF and below its last page", async () => {
   const zooms = (await runInElectron({
     entry: resolve(import.meta.dirname, "__fixtures__/zoom.browser.ts"),
     name: "pdfReaderZoomTrial",
