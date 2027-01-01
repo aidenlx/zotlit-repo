@@ -29,6 +29,17 @@ runs:
           turbo-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}${{ inputs.turbo-cache-scope }}-
           turbo-${{ runner.os }}-
 
+    - name: Restore the pinned downloads
+      if: inputs.bootstrap == 'true'
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: |
+          ~/.cache/zotlit/pinned-files
+          ~/Library/Caches/zotlit/pinned-files
+          ~/AppData/Local/zotlit/pinned-files
+        key: pinned-files-${{ runner.os }}-${{ hashFiles('packages/scripts/lib/fixture/build.ts', 'packages/scripts/lib/fixture/spec.ts') }}
+        restore-keys: pinned-files-${{ runner.os }}-
+
     - name: Record toolchain identity
       shell: bash
       run: echo "ZOTLIT_TOOLCHAIN=node-$(node --version)" >> "$GITHUB_ENV"
