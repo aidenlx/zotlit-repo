@@ -90,6 +90,25 @@ export class Surroundings implements Disposable {
     });
   }
 
+  freePaper(): Sides {
+    const { scroller } = this.#options;
+    const { left, top, bottom, width } = scroller.getBoundingClientRect();
+    // A canvas draws its cards at a scale.
+    const scale = width / scroller.offsetWidth;
+    const { paddingBottom } = getComputedStyle(scroller);
+    const { clientWidth, clientHeight } =
+      scroller.ownerDocument.documentElement;
+    return freeArea({
+      paper: { left, top, right: left + scroller.clientWidth * scale, bottom },
+      window: { width: clientWidth, height: clientHeight },
+      covered: { ...NO_SIDES, bottom: this.#edge.covered },
+      docked: {
+        ...NO_SIDES,
+        bottom: Number.parseFloat(paddingBottom) * scale,
+      },
+    });
+  }
+
   stepped(): void {
     const { root, shell } = this.#options;
     root.dataset.zprForm = shell.state.form;

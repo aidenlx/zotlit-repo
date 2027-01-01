@@ -245,7 +245,9 @@ target is 36 px high, because its room comes from the reading area.
 - A new state moves no control that is already there. Show it in a place that
   is kept for it, or in a line of its own.
 - An open card or panel fits in the free area, also with the keyboard open.
-  Its body scrolls, and its Close and its row of actions stay in view.
+  Its body scrolls, and its Close and its row of actions stay in view. A card
+  takes that area from `Surroundings.freePaper` and its place from `byMark` and
+  `withinPane` (`src/core/chrome/panel-place.ts`).
 - The text at the upper edge of the view stays there when the layout changes:
   the pane, the zoom, the spread or the size of a page. The reader keeps the
   place as a point of the PDF (`src/core/viewer/place.ts`), not as an offset.
@@ -282,6 +284,7 @@ target is 36 px high, because its room comes from the reading area.
 
 **Held by:** `zotlit-css/no-raw-inset` and `pnpm lint:styles` for the safe
 areas, `src/core/shell/surroundings.test.ts` for the root attributes,
+`src/core/annotations/card-place.test.ts` for the place of a card,
 `src/core/viewer/place.test.ts` for the current page and the place, and
 `src/core/input/zoom.test.ts` for the two fingers.
 Review holds the rest.

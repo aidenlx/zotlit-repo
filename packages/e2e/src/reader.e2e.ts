@@ -2100,7 +2100,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               '[data-zpr-part="annotation-popup"]:focus',
             ),
           );
-          await page.trusted(win).key("Escape");
+          page.press(
+            cardByKey.querySelector<HTMLElement>(
+              '[data-zpr-part="annotation-close"]',
+            ),
+            "the popup's Close",
+          );
           await page.until(
             "the popup of Enter to close",
             () => !cardByKey.isConnected,
