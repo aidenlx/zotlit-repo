@@ -12,7 +12,7 @@ import {
   confirmDiscardIn,
 } from "#obsidian/annotation-repository/online/discard-question.ts";
 
-const QUESTION: DiscardQuestion = {
+const ONE_ANNOTATION: DiscardQuestion = {
   kind: "annotation",
   title: "Not in Zotero",
   name: "worth quoting",
@@ -21,9 +21,19 @@ const QUESTION: DiscardQuestion = {
   connectLabel: "Connect again",
 };
 
+const ALL_CHANGES: DiscardQuestion = {
+  kind: "target",
+  title: "1 change",
+  changes: [{ edits: "Comment: mine", quote: "this process" }],
+  words: [],
+};
+
 type Press = "discard" | "connect" | "cancel";
 
-export type DiscardAnswers = Readonly<Record<Press, DiscardAnswer>>;
+export interface DiscardAnswers {
+  readonly annotation: Readonly<Record<Press, DiscardAnswer>>;
+  readonly target: Readonly<Record<Exclude<Press, "connect">, DiscardAnswer>>;
+}
 
 function pressWhenOpen(press: Press): void {
   const buttons: ((event: MouseEvent) => unknown)[] = [];
@@ -44,13 +54,19 @@ function pressWhenOpen(press: Press): void {
 
 export async function run(): Promise<DiscardAnswers> {
   const ask = askToDiscard(confirmDiscardIn(editorApp()));
-  const answer = (press: Press) => {
+  const answer = (question: DiscardQuestion, press: Press) => {
     pressWhenOpen(press);
-    return Effect.runPromise(ask(QUESTION));
+    return Effect.runPromise(ask(question));
   };
   return {
-    discard: await answer("discard"),
-    connect: await answer("connect"),
-    cancel: await answer("cancel"),
+    annotation: {
+      discard: await answer(ONE_ANNOTATION, "discard"),
+      connect: await answer(ONE_ANNOTATION, "connect"),
+      cancel: await answer(ONE_ANNOTATION, "cancel"),
+    },
+    target: {
+      discard: await answer(ALL_CHANGES, "discard"),
+      cancel: await answer(ALL_CHANGES, "cancel"),
+    },
   };
 }

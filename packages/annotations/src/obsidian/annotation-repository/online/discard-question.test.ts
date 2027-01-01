@@ -108,8 +108,7 @@ it("gives back the button that the user presses in the dialog", async () => {
   });
 
   expect(report).toEqual({
-    discard: "discard",
-    connect: "connect",
-    cancel: "keep",
+    annotation: { discard: "discard", connect: "connect", cancel: "keep" },
+    target: { discard: "discard", cancel: "keep" },
   } satisfies DiscardAnswers);
 }, 60_000);
