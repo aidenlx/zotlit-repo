@@ -206,6 +206,17 @@ describe("itemToCsl: date variables", () => {
     ["1499-00-00 ca. 1499", { "date-parts": [[1499]], circa: true }],
     ["circa 1999", { "date-parts": [[1999]], circa: true }],
     ["1876-00-00 1876-1879", { "date-parts": [[1876], [1879]] }],
+    ["0000-00-00 0000", { "date-parts": [[0]] }],
+    ["0000-00-00 -0001/0000", { "date-parts": [[-1], [0]] }],
+    [
+      "0000-00-00 Summer 1200 BCE",
+      { "date-parts": [[-1200]], season: "Summer" },
+    ],
+    ["0000-00-00 Summer 429 BCE", { "date-parts": [[-429]], season: "Summer" }],
+    ["0000-01-10 January 10, 200 BCE", { "date-parts": [[-200, 1, 10]] }],
+    ['1637-00-00 "1637 and 1662"', { literal: "1637 and 1662" }],
+    ["1637-00-00 “1637 and 1662”", { literal: "1637 and 1662" }],
+    ["2026-00-00 2026/2021", { literal: "2026/2021" }],
     [
       "2021-01-01 2021-01-01/2021-02-03~",
       {
