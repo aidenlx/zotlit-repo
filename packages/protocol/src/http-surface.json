@@ -100,6 +100,34 @@
         }
       }
     },
+    "POST /zotlit/files/download": {
+      "fields": {
+        "files": {
+          "items": {
+            "type": "string isPattern {\"source\":\"^([23456789A-NP-Z]{8})(?:g(\\\\d{1,15}))?$\",\"flags\":\"\"}"
+          }
+        },
+        "start": {
+          "type": "boolean"
+        }
+      }
+    },
+    "POST /zotlit/files/download answer": {
+      "fields": {
+        "downloading": {
+          "items": {
+            "fields": {
+              "key": {
+                "type": "string isPattern {\"source\":\"^([23456789A-NP-Z]{8})(?:g(\\\\d{1,15}))?$\",\"flags\":\"\"}"
+              },
+              "percent": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    },
     "PUT /literature-notes": {
       "fields": {
         "items": {

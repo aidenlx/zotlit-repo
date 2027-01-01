@@ -5,6 +5,8 @@ declare namespace Zotero {
     id: number;
     key: string;
     libraryID: number;
+    /** `libraryID/key`. */
+    libraryKey: string;
     parentItemID: number | false;
     topLevelItem: Item;
     isRegularItem(): boolean;
@@ -14,6 +16,8 @@ declare namespace Zotero {
     isPDFAttachment(): boolean;
     getAttachments(): number[];
     getNotes(): number[];
+    isStoredFileAttachment(): boolean;
+    attachmentSyncState: number;
   }
   interface CollectionTreeRow {
     ref: { libraryID: number; key?: string };
@@ -25,6 +29,10 @@ declare namespace Zotero {
     get(id: number): Item | false;
     get(ids: number[]): Item[];
     getIDFromLibraryAndKey(libraryID: number, key: string): number | false;
+    getByLibraryAndKeyAsync(
+      libraryID: number,
+      key: string,
+    ): Promise<Item | false>;
   };
   const Libraries: {
     userLibraryID: number;
@@ -34,6 +42,9 @@ declare namespace Zotero {
       | { libraryType: string; libraryID: number; libraryTypeID: number }
       | false;
   };
-  const Groups: { getGroupIDFromLibraryID(id: number): number };
+  const Groups: {
+    getGroupIDFromLibraryID(id: number): number;
+    getLibraryIDFromGroupID(groupID: number): number | false;
+  };
   const DB: { queryAsync(sql: string): Promise<Record<string, unknown>[]> };
 }

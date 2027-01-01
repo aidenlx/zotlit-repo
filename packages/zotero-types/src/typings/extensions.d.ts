@@ -1,5 +1,6 @@
 // Zotero host extensions derived from Zotero 9.0.3 and Zotero 10 sources.
-// Sources: xpcom/sync/syncRunner.js, xpcom/storage/{storageLocal,webdav}.js,
+// Sources: xpcom/sync/syncRunner.js,
+// xpcom/storage/{storageLocal,storageRequest,storageResult,webdav}.js,
 // preferences/preferences_sync.jsx, xpcom/reader.js, xpcom/pluginAPI/menuManager.js.
 // Zotero 10 OSKeyStore: xpcom/osKeyStore.js at 7371c34cab8819b44df8d2ca8aaa1c914ea95b1e.
 // Credit: Corporation for Digital Scholarship, AGPL-3.0-or-later.
@@ -15,10 +16,46 @@ declare global {
     Runner: {
       getStorageController(mode: "webdav"): WebdavStorageController;
       resetStorageController(mode: "webdav"): void;
+      /** `false`: Zotero is offline, has no API key, or has a storage that it did not verify. */
+      downloadFile(
+        item: Zotero.Item,
+        /** Zotero 9 to 11 read it in the same turn in which they begin the transfer. */
+        requestCallbacks?: { readonly onStart?: StorageTransfer | undefined },
+      ): Promise<StorageResult | false>;
+      readonly syncInProgress: boolean;
     };
     Storage: {
-      Local: { resetAllSyncStates(libraryID: number): Promise<void> };
+      Local: {
+        readonly SYNC_STATE_TO_DOWNLOAD: number;
+        readonly SYNC_STATE_FORCE_DOWNLOAD: number;
+        getEnabledForLibrary(libraryID: number): boolean;
+        resetAllSyncStates(libraryID: number): Promise<void>;
+      };
+      Result: new () => StorageResult;
+      Request: {
+        readonly prototype: StorageRequest;
+        /** Zotero 11: each running download by its `name`. It gives `null` when the download failed. */
+        _runningDownloads?: Map<string, Promise<StorageResult | null>>;
+      };
+      /** The percentage from the first byte on, and `false` while no byte comes. */
+      getItemDownloadProgress(item: Zotero.Item): number | false;
     };
+  }
+
+  interface StorageRequest {
+    readonly type: "download" | "upload";
+    /** The `libraryKey` of the item. */
+    readonly name: string;
+    _onStart?: StorageTransfer[];
+    start(): Promise<StorageResult>;
+  }
+
+  type StorageTransfer = (request: StorageRequest) => Promise<StorageResult>;
+
+  interface StorageResult {
+    /** `true` when a file came or went, and `false` when the storage has no file. */
+    localChanges: boolean;
+    updateFromResults(results: readonly StorageResult[]): void;
   }
 
   interface WebdavStorageController {
