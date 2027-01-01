@@ -6,7 +6,7 @@ import { pressTop } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { pressBack } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 
 import { obsidianHost } from "#/obsidian/host.ts";
-import { installStyles, pause, until } from "#test/reader.ts";
+import { installStyles, observeFor, pause, until } from "#test/reader.ts";
 import { TRIAL_PLATFORM } from "#test/trial-host.ts";
 
 export interface SheetReport {
@@ -20,10 +20,15 @@ export interface SheetReport {
     Record<string, { readonly calls: string[]; readonly focusBack: boolean }>
   >;
   readonly heldBackPresses: number;
+  readonly scrolledByHandTo: number;
   readonly left: { readonly menus: number; readonly scopes: number };
 }
 
 const REST_TO_AVOID_FLICK_MS = 150;
+
+const KEYBOARD_PX = 200;
+
+const OBSIDIAN_KEYBOARD_SCROLL_MS = 150;
 
 const OBSIDIAN_STAND_IN_CSS = `
   body { margin: 0; --view-header-height: 44px; --touch-size-m: 44px; --safe-area-inset-top: 0px;
@@ -136,10 +141,45 @@ export async function run(): Promise<SheetReport> {
     { modal: true },
   );
   await close("hide", (handle) => handle.hide());
+
+  const form = document.createElement("div");
+  const field = document.createElement("input");
+  field.style.marginTop = "150vh";
+  form.append(field);
+  const obsidianScrolled = Promise.withResolvers<void>();
+  window.addEventListener("keyboardWillShow", ({ timeStamp }) => {
+    const frame = (time: number) => {
+      form.parentElement!.scrollTop = 0;
+      if (time - timeStamp < OBSIDIAN_KEYBOARD_SCROLL_MS)
+        requestAnimationFrame(frame);
+      else obsidianScrolled.resolve();
+    };
+    requestAnimationFrame(frame);
+  });
+  const typing = open({ body: form, opensAt: "full" });
+  await still();
+  field.focus({ preventScroll: true });
+  const scroller = form.parentElement!;
+  const keyboard = `${KEYBOARD_PX}px`;
+  document.documentElement.style.setProperty("--keyboard-height", keyboard);
+  document.body.style.setProperty("--zotlit-sheet-covered-bottom", keyboard);
+  window.dispatchEvent(new Event("keyboardWillShow"));
+  await obsidianScrolled.promise;
+  await until(
+    "the focused field above the keyboard",
+    () => field.getBoundingClientRect().bottom <= innerHeight - KEYBOARD_PX,
+  );
+  scroller.scrollTop = 0;
+  await observeFor(100, "the place of the scroll by hand");
+  const scrolledByHandTo = scroller.scrollTop;
+  typing.handle.hide();
+  await until("hidden", () => typing.calls.includes("hidden"));
+
   return {
     topShares: { opened, held, pulledUp, refused },
     closes,
     heldBackPresses,
+    scrolledByHandTo,
     left: {
       menus: document.body.childElementCount - 1,
       scopes: app.scopes.length,

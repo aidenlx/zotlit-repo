@@ -14,7 +14,7 @@ import {
 
 const entry = resolve(import.meta.dirname, "__fixtures__/sheet.browser.ts");
 
-it("stands where a pull leaves it, stays open when the reader refuses to close it, and tells the reader what closed it", async () => {
+it("stands where a pull leaves it, stays open when the reader refuses to close it, tells the reader what closed it, and shows its focused field above the keyboard until a person scrolls", async () => {
   const report = (await runInElectron({
     entry,
     name: "pdfReaderSheetTrial",
@@ -42,5 +42,6 @@ it("stands where a pull leaves it, stays open when the reader refuses to close i
     hide: closed("hidden"),
   });
   expect(report.heldBackPresses).toBe(1);
+  expect(report.scrolledByHandTo).toBe(0);
   expect(report.left).toEqual({ menus: 0, scopes: 0 });
 }, 90_000);

@@ -10,6 +10,8 @@ import type {
 import { dragOffset, releaseVelocity, settle } from "@zotlit/ui/sheet-drag.ts";
 
 import { BackStep } from "./back-step.ts";
+import type { Extent } from "./field-scroll-delta.ts";
+import { fieldScrollDelta } from "./field-scroll-delta.ts";
 import { keyboardHeight } from "./keyboard-height.ts";
 import { observeResize } from "./observe-resize.ts";
 import { pointerDrag } from "./pointer-drag.ts";
@@ -63,14 +65,70 @@ export function hideNavbar(app: App): () => void {
   };
 }
 
-/** The keyboard of a phone does not resize the window, so the browser leaves a focused field behind it. `scroller` pads its end by the height of the keyboard, and that change of its content box starts the scroll. */
-export function keepFocusAboveKeyboard(scroller: HTMLElement): () => void {
-  const size = observeResize(scroller, [scroller], () => {
-    const { activeElement } = scroller.doc;
-    if (keyboardHeight(scroller.doc) > 0 && scroller.contains(activeElement))
-      activeElement?.scrollIntoView({ block: "nearest" });
-  });
-  return () => size[Symbol.dispose]();
+const scrolls = (el: Element) =>
+  ["auto", "scroll"].includes(el.win.getComputedStyle(el).overflowY);
+
+function caretOf(field: Element): Extent | undefined {
+  const selection = field.doc.getSelection();
+  if (!selection?.anchorNode || !field.contains(selection.anchorNode)) return;
+  const range = selection.getRangeAt(0);
+  const [caret] = range.getClientRects();
+  if (caret) return caret;
+  // The caret of an empty line has no box, so its line stands for it.
+  const { startContainer: line } = range;
+  return line instanceof Element ? line.getBoundingClientRect() : undefined;
+}
+
+function roomOf(scroller: Element, field: Element): Extent {
+  const { top, bottom } = scroller.getBoundingClientRect();
+  const { win } = scroller;
+  const covered = win.getComputedStyle(scroller).paddingBottom;
+  const margin = Number.parseFloat(win.getComputedStyle(field).scrollMarginTop);
+  return {
+    top: top + margin,
+    bottom: bottom - Number.parseFloat(covered) - margin,
+  };
+}
+
+const OBSIDIAN_KEYBOARD_SCROLL_MS = 150;
+
+/** The keyboard of a phone does not resize the window, so the browser leaves a focused field behind it. */
+export function keepFocusAboveKeyboard(body: HTMLElement): () => void {
+  const showField = () => {
+    const field = body.doc.activeElement;
+    if (!field || !body.contains(field) || keyboardHeight(body.doc) === 0)
+      return;
+    for (
+      let el = field.parentElement;
+      el && body.contains(el);
+      el = el.parentElement
+    )
+      if (scrolls(el))
+        el.scrollTop += fieldScrollDelta({
+          field: field.getBoundingClientRect(),
+          caret: caretOf(field),
+          room: roomOf(el, field),
+        });
+  };
+  const roomChange = observeResize(body, [body], showField);
+  // The tap that moves the focus places the caret and clicks after this event.
+  const onFocusMove = () => body.win.requestAnimationFrame(showField);
+  // In the frames after this event, Obsidian scrolls the box too, to a place that it measured before the sheet made room. This callback runs after Obsidian's in each frame.
+  const onKeyboard = () => {
+    const end = performance.now() + OBSIDIAN_KEYBOARD_SCROLL_MS;
+    const frame = (time: number) => {
+      showField();
+      if (time < end) body.win.requestAnimationFrame(frame);
+    };
+    body.win.requestAnimationFrame(frame);
+  };
+  body.addEventListener("focusin", onFocusMove);
+  body.win.addEventListener("keyboardWillShow", onKeyboard);
+  return () => {
+    roomChange[Symbol.dispose]();
+    body.removeEventListener("focusin", onFocusMove);
+    body.win.removeEventListener("keyboardWillShow", onKeyboard);
+  };
 }
 
 export interface SheetDrag {
