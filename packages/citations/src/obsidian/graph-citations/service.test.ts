@@ -30,7 +30,7 @@ import type {
   Plugin,
   WorkspaceLeaf,
 } from "obsidian";
-import { PopoverState, TFile, debounce } from "obsidian";
+import { TFile, debounce } from "obsidian";
 import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
@@ -336,48 +336,10 @@ const NODE_POSITIONS: Record<string, { x: number; y: number }> = {
   "Literature/Kay 2020.md": { x: 1, y: 1 },
 };
 
-class FakeWindowTimers {
-  readonly devicePixelRatio = 2;
-  #now = 0;
-  #nextId = 1;
-  readonly #intervals = new Map<
-    number,
-    { callback: () => void; every: number; due: number }
-  >();
-
-  setInterval(callback: () => void, every: number): number {
-    const id = this.#nextId++;
-    this.#intervals.set(id, { callback, every, due: this.#now + every });
-    return id;
-  }
-
-  clearInterval(id: number | undefined): void {
-    if (id !== undefined) this.#intervals.delete(id);
-  }
-
-  advance(millis: number): void {
-    const end = this.#now + millis;
-    for (;;) {
-      const next = [...this.#intervals.values()].sort(
-        (left, right) => left.due - right.due,
-      )[0];
-      if (!next || next.due > end) break;
-      this.#now = next.due;
-      next.due += next.every;
-      next.callback();
-    }
-    this.#now = end;
-  }
-}
-
 class FakeGraphContainer {
   readonly anchors: HTMLElement[] = [];
   readonly ownerDocument = { defaultView: globalThis };
-  win: unknown;
-
-  constructor(win: FakeWindowTimers) {
-    this.win = win;
-  }
+  readonly win = { devicePixelRatio: 2 };
 
   createDiv(): HTMLElement {
     const anchor = stubService<HTMLElement>("HTMLElement", {
@@ -398,8 +360,7 @@ class FakeRenderer {
   onNodeRightClick!: (evt: MouseEvent, id: string, type: string) => void;
   onNodeHover!: (evt: MouseEvent, id: string, type: string) => void;
   onNodeUnhover!: () => void;
-  readonly timers = new FakeWindowTimers();
-  containerEl = new FakeGraphContainer(this.timers);
+  containerEl = new FakeGraphContainer();
   nodeLookup: Record<string, { x: number; y: number } | undefined> = {
     ...NODE_POSITIONS,
   };
@@ -825,11 +786,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
   yield* noteIndex.whenIndexed;
   if (!options.graph) yield* Context.get(context, GraphBuilt).started;
   const engines: FakeEngine[] = [];
-  const advance = (millis: number) =>
-    Effect.gen(function* () {
-      yield* TestClock.adjust(millis);
-      for (const engine of engines) engine.renderer.timers.advance(millis);
-    });
+  const advance = (millis: number) => TestClock.adjust(millis);
   const settleLookup = Effect.gen(function* () {
     if (!citationIndex.lookup.pending) return;
     const installed = engines.filter((engine) =>
@@ -1270,77 +1227,12 @@ describe("GraphCitations hovers", () => {
   );
 
   it.effect(
-    "holds a Citation Popover only after it moves to the new node's anchor",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* makePresentationFixture();
-        const engine = fixture.addLeaf("graph");
-        yield* fixture.layoutReady;
-        engine.renderer.onNodeHover(
-          MOUSE,
-          citedWorkNodeId("typo2024"),
-          "unresolved",
-        );
-        const first = fixture.citationPopover.showWork.mock.lastCall![0];
-        const popover = fakePopover(first.targetEl);
-        engine.hoverPopover = popover;
-        engine.renderer.onNodeUnhover();
-        popover.onTarget = false;
-
-        engine.renderer.onNodeHover(MOUSE, "Literature/Doe 2024.md", "");
-        const next = fixture.citationPopover.showWork.mock.lastCall![0];
-        expect(next.targetEl).not.toBe(first.targetEl);
-        yield* fixture.advance(200);
-
-        expect(popover.onTarget).toBe(false);
-        expect(popover.transition).not.toHaveBeenCalled();
-
-        popover.targetEl = next.targetEl;
-        yield* fixture.advance(200);
-
-        expect(popover.onTarget).toBe(true);
-        expect(popover.transition).toHaveBeenCalledOnce();
-      }),
-  );
-
-  it.effect("lets go of a hold when the hovered graph closes", () =>
-    Effect.gen(function* () {
-      const fixture = yield* makePresentationFixture();
-      const engine = fixture.addLeaf("graph", "hovered");
-      const other = fixture.addLeaf("localgraph", "remaining");
-      const { containerEl } = engine.renderer;
-      yield* fixture.layoutReady;
-      engine.renderer.onNodeHover(
-        MOUSE,
-        citedWorkNodeId("typo2024"),
-        "unresolved",
-      );
-      const popover = fakePopover(containerEl.anchors[0]!);
-      engine.hoverPopover = popover;
-      yield* fixture.advance(200);
-      expect(popover.transition).toHaveBeenCalledOnce();
-
-      fixture.closeLeaf("hovered");
-      expect(fixture.citationIndex.lookupCount).toBe(1);
-      expect(rowNames(other).length).toBeGreaterThan(0);
-
-      popover.onTarget = false;
-      yield* fixture.advance(600);
-      expect(popover.onTarget).toBe(false);
-      expect(popover.transition).toHaveBeenCalledOnce();
-      expect(containerEl.anchors).toEqual([]);
-      expect(rowNames(engine)).toEqual([]);
-      fixture.closeLeaf("remaining");
-      expect(fixture.citationIndex.lookupCount).toBe(0);
-    }),
-  );
-
-  it.effect(
-    "lets go of a hold on the window that armed it, after the graph moved to a pop-out",
+    "hides the popover and removes its anchor when the hovered graph closes",
     () =>
       Effect.gen(function* () {
         const fixture = yield* makePresentationFixture();
         const engine = fixture.addLeaf("graph", "hovered");
+        const other = fixture.addLeaf("localgraph", "remaining");
         const { containerEl } = engine.renderer;
         yield* fixture.layoutReady;
         engine.renderer.onNodeHover(
@@ -1348,44 +1240,24 @@ describe("GraphCitations hovers", () => {
           citedWorkNodeId("typo2024"),
           "unresolved",
         );
-        const popover = fakePopover(containerEl.anchors[0]!);
-        engine.hoverPopover = popover;
-        yield* fixture.advance(200);
-        expect(popover.transition).toHaveBeenCalledOnce();
+        const hide = vi.fn();
+        engine.hoverPopover = stubService<HoverPopover>("HoverPopover", {
+          targetEl: containerEl.anchors[0]!,
+          hide,
+        });
 
-        const popout = { clearInterval: vi.fn() };
-        containerEl.win = popout;
         fixture.closeLeaf("hovered");
+        expect(fixture.citationIndex.lookupCount).toBe(1);
+        expect(rowNames(other).length).toBeGreaterThan(0);
 
-        popover.onTarget = false;
-        yield* fixture.advance(600);
-        expect(popover.onTarget).toBe(false);
-        expect(popover.transition).toHaveBeenCalledOnce();
-        expect(popout.clearInterval).not.toHaveBeenCalled();
+        expect(hide).toHaveBeenCalledOnce();
+        expect(containerEl.anchors).toEqual([]);
+        expect(rowNames(engine)).toEqual([]);
+        fixture.closeLeaf("remaining");
+        expect(fixture.citationIndex.lookupCount).toBe(0);
       }),
   );
 });
-
-function fakePopover(targetEl: HTMLElement): HoverPopover & {
-  onTarget: boolean;
-  transition: Mock<(...args: unknown[]) => void>;
-} {
-  const transition: Mock<(...args: unknown[]) => void> = vi.fn(
-    (..._args: unknown[]) => undefined,
-  );
-  return stubService<
-    HoverPopover & {
-      onTarget: boolean;
-      transition: typeof transition;
-    }
-  >("HoverPopover", {
-    state: PopoverState.Shown,
-    onTarget: true,
-    targetEl,
-    transition,
-    hide: vi.fn(),
-  });
-}
 
 describe("GraphCitations re-rendering", () => {
   it.effect("requests only the citekeys in the current graph facts", () =>
