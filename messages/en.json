@@ -2336,7 +2336,7 @@
   "settings_attachment_folder_name": "Attachment folder",
   "settings_attachment_folder_desc": "Where copied images are stored. Leave empty to use Obsidian's default.",
   "settings_attachment_approved_name": "Approved folders",
-  "settings_attachment_approved_desc": "ZotLit copies images only from Zotero’s own folders and from the folders that you add here. When a note needs an image from another place, ZotLit does not write the note and tells you which folder to add.",
+  "settings_attachment_approved_desc": "ZotLit copies images only from Zotero’s own folders and from the folders that you add here. When images are copied into the vault, ZotLit does not write a note that needs an image from another place, and tells you which folder to add.",
   "settings_attachment_approved_policy_name": "Notes that you already have",
   "settings_attachment_approved_policy_desc": "Some notes can still link to images that ZotLit did not copy. After you add a folder, import the note again to copy them.",
   "settings_attachment_approved_empty": "No approved folders yet.",
