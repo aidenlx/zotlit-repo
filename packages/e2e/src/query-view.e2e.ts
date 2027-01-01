@@ -2999,9 +2999,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await obRun(
       run.vaultId,
       async ({ page: pageHelpers }, { liveView }) => {
-        const { pick, trusted, until } = pageHelpers;
+        const { pick, until } = pageHelpers;
         const el = await pageHelpers.revealQueryView(liveView);
-        await until("the window takes keys", () => activeWindow === el.win);
         await pick(
           await until("the row of the new sort", () =>
             el.doc.querySelector<HTMLButtonElement>(
@@ -3011,7 +3010,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "type",
           "Sort property",
         );
-        await trusted(el.win).key("Down");
+        await pick(
+          await until("the focus on the direction of the new sort", () =>
+            el.doc.activeElement?.matches(
+              '[data-query-popover="sort"] [data-sort-direction]',
+            )
+              ? (el.doc.activeElement as HTMLSelectElement)
+              : null,
+          ),
+          "DESC",
+          "Sort direction",
+        );
       },
       { liveView },
     );
