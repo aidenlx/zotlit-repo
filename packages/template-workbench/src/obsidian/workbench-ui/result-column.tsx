@@ -76,12 +76,7 @@ export interface ResultBodyProps {
 
 type ResultReading = Pick<
   ResultBodyProps,
-  | "result"
-  | "annotationResult"
-  | "retained"
-  | "mode"
-  | "staleReason"
-  | "showManaged"
+  "result" | "annotationResult" | "retained" | "mode" | "staleReason"
 >;
 
 function readResult({
@@ -90,7 +85,6 @@ function readResult({
   retained = null,
   mode,
   staleReason,
-  showManaged,
 }: ResultReading) {
   const showAnnotation = mode === "annotation";
   const showNote = mode === "note";
@@ -110,9 +104,7 @@ function readResult({
         ? source?.citation
         : showAnnotation
           ? source?.annotation
-          : showManaged
-            ? source?.managedRegion
-            : source?.creationBody) ?? null;
+          : source?.creationBody) ?? null;
   const output = outputOf(showAnnotation ? annotationResult : result);
   const pendingState = pendingView(
     { staleReason, result, retained },
@@ -185,7 +177,6 @@ export function ResultBody({
       retained,
       mode,
       staleReason,
-      showManaged,
     });
   const pending = (
     <p data-part="pending" className="zt:text-sm zt:text-muted-foreground">

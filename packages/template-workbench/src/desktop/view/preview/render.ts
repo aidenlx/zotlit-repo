@@ -66,6 +66,7 @@ import {
   parsePlainTemplateDocument,
 } from "@zotlit/templates/facade";
 import type { FrontmatterMergeConflictHandler } from "@zotlit/templates/frontmatter-merge";
+import { replaceManagedRegion } from "@zotlit/templates/obsidian";
 
 import { restoreTemplateData } from "#core/render/index.ts";
 import {
@@ -469,6 +470,14 @@ const renderPreviewProfileEffect = Effect.fn(
     | VaultError,
     ViewServices
   > {
+    const indexedKey = request.snapshot.item.indexedKey;
+    const sample = request.snapshot.provenance.kind === "sample";
+    const noteIndex = yield* NoteIndex;
+    if (!sample) yield* noteIndex.whenIndexed;
+    const existing = sample
+      ? null
+      : ((yield* noteIndex.getNotesByItemKey(indexedKey))[0] ?? null);
+    sourcePath = existing?.path ?? "";
     const document = deps.templates.prepareLiteratureNoteTemplateSource(
       request.source,
     );
@@ -476,8 +485,6 @@ const renderPreviewProfileEffect = Effect.fn(
     const manifest = document.manifest;
     const profile = bindUnvalidatedDraftProfile(settings, manifest);
     const dataDeps = { ...deps, dataSettings: profile.settings };
-    const indexedKey = request.snapshot.item.indexedKey;
-    const sample = request.snapshot.provenance.kind === "sample";
     const restoreRoot = (root: "note" | "filename"): object =>
       restoreTemplateData(
         request.snapshot.roots[root],
@@ -561,10 +568,6 @@ const renderPreviewProfileEffect = Effect.fn(
           position: index + 1,
         });
     });
-    const existing = sample
-      ? null
-      : ((yield* (yield* NoteIndex).getNotesByItemKey(indexedKey))[0] ?? null);
-    sourcePath = existing?.path ?? "";
     const file = sourcePath
       ? yield* (yield* Vault).getFileByPath(sourcePath)
       : null;
@@ -584,18 +587,18 @@ const renderPreviewProfileEffect = Effect.fn(
       frontmatterBlock = stringifyYaml(written);
     }
     const frontmatter = parseYaml(frontmatterBlock) as Record<string, unknown>;
-    const created =
+    const created = () =>
       composed.outcome === "composed"
         ? composed.body
         : document.renderForCreate(updating ? buildContext() : context);
-    const managed = document.renderForUpdate(
-      updating ? context : buildContext(),
-    );
-    const { body } = previewBaseline(
-      original,
-      created,
-      updating ? managed : null,
-    );
+    let body =
+      original === null ? created() : previewBaseline(original, "", null).body;
+    let managed = updating ? null : document.renderForUpdate(buildContext());
+    if (updating && document.hasManagedBlock)
+      body = replaceManagedRegion(body, () => {
+        managed = document.renderForUpdate(context)!;
+        return managed;
+      }).content;
     let annotation: string | null = null;
     let annotationCitation: string | null = null;
     const selectedAnnotation = request.annotation;

@@ -24,6 +24,8 @@ import {
 } from "#__fixtures__/view/preview/render.ts";
 import { propertyText } from "#obsidian/workbench-ui/property-list.tsx";
 
+const BREAK = '<% throw new Error("This part cannot render") %>';
+
 const EXPECTED_BLOCK = `title: Better figures
 tags:
   - review
@@ -223,6 +225,79 @@ describe("Note Preview fidelity against the real create and update paths", () =>
       expect(preview.creationBody).toBe(note.body);
     },
   );
+
+  it.each([
+    {
+      part: "the managed section",
+      note: "has no managed region",
+      existing: STAMPED_NOTE.replace(
+        /%%zt-managed%%[\s\S]*%%\/zt-managed%%\n/,
+        "",
+      ),
+      source: reversingSource().replace(
+        "{% managed %}",
+        `{% managed %}${BREAK}`,
+      ),
+    },
+    {
+      part: "the text before the managed section",
+      note: "has a managed region",
+      existing: STAMPED_NOTE,
+      source: reversingSource().replace(
+        "{% managed %}",
+        `${BREAK}{% managed %}`,
+      ),
+    },
+  ])(
+    "shows the note that an update writes when $part cannot render and the note $note",
+    async ({ existing, source }) => {
+      await using fixture = await createRenderFixture({
+        existing,
+        javascript: true,
+      });
+      const note = splitNote(await realUpdate(fixture, source, existing));
+      const preview = await renderPreviewProfile(fixture.deps, {
+        source,
+        snapshot: fixture.snapshot,
+        mode: "update",
+      });
+
+      expect(preview.diagnostics).toEqual([]);
+      expect(preview.creationBody).toBe(note.body);
+      expect(preview.managedRegion !== null).toBe(
+        existing.includes("%%zt-managed%%"),
+      );
+      expect(parse(preview.frontmatterBlock!)).toEqual(parse(note.block));
+    },
+  );
+
+  it("names the item's note when the preview of a new note cannot render", async () => {
+    await using fixture = await createRenderFixture({ existing: SAVED_NOTE });
+    const result = await renderPreviewProfile(fixture.deps, {
+      source: PROFILE_SOURCE.replace(
+        "Personal space.",
+        '{{ "x" | pandoc_cite }}',
+      ),
+      snapshot: fixture.snapshot,
+      mode: "create",
+    });
+    expect(result.creationBody).toBeNull();
+    expect(result.sourcePath).toBe("notes/paper.md");
+  });
+
+  it("shows the updated note when the note index finishes after the preview starts", async () => {
+    await using fixture = await createRenderFixture({
+      existing: SAVED_NOTE,
+      lateIndex: true,
+    });
+    const result = await renderPreviewProfile(fixture.deps, {
+      source: PROFILE_SOURCE,
+      snapshot: fixture.snapshot,
+      mode: "update",
+    });
+    expect(result.sourcePath).toBe("notes/paper.md");
+    expect(result.creationBody).toContain("Personal introduction.");
+  });
 
   it.each(["create", "update"] as const)(
     "marks each annotation of the %s preview when the template reverses lists in place",

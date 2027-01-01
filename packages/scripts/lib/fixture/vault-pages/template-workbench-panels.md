@@ -874,6 +874,53 @@ Expected: after step 2, the caption reads "On demand" and the panel says the
 preview is behind your edits. Step 3 renders the edit. In step 4, the panel
 shows the part of the note kept up to date, then its Markdown source.
 
+## The preview of an updated note shows what an update writes
+
+The note of "Within-library duplicate, first item" has a managed block
+(`%%zt-managed%%`). The note of "Alpha of the personal library" has none. The
+entries below are in **More options** of the Preview.
+
+1. Show the Preview, and choose "Within-library duplicate, first item". Select
+   **Preview as updated note**.
+2. In the note body, add the line `{{ "x" | pandoc_cite }}` above
+   `{% managed %}`.
+3. Select **Preview as new note**.
+4. Select **Preview as updated note** again. Then move the line under
+   `{% managed %}`.
+5. Keep the line there, and choose "Alpha of the personal library".
+6. Select **Preview updated section only**.
+7. In the Name and folder tab, change the note name to
+   `{{ "x" | pandoc_cite }}`.
+8. In the note body, remove the line, `{% managed %}` and
+   `{% endmanaged %}`. Choose "Within-library duplicate, first item".
+9. Select **Preview as new note**, then **Preview updated section only**.
+10. Select **Show problem** in the Preview.
+
+The steps change `templates/zotlit-profile.books.md`. Run `pnpm fixture`
+afterwards to get the Books Profile back.
+
+Expected:
+
+- After steps 1 and 2, the Preview shows the heading of the note,
+  "Within-library duplicate, first item", not "Book profile: …", and the
+  property `fixture-kind` with `reference/article`. Step 2 adds no problem, as
+  an update does not write the text above the managed block.
+- After step 3, the Preview says "Could not render the template." and "Could
+  not make a preview.", as a new note holds that text.
+- In step 4, the entry is available, and the updated note shows again with no
+  problem. When the line is under `{% managed %}`, the problem shows, as the
+  update renders the managed block.
+- After step 5, the Preview shows the heading "Alpha of the personal library"
+  and `fixture-kind` with no problem, as the note has no managed block to
+  replace.
+- After step 6, it reads "The profile or the note has no managed block, so an
+  update changes only the properties."
+- After each of steps 7, 8 and 9, "Could not render the template." stands
+  above the same sentence, and the Preview does not say "Could not make a
+  preview."
+- After step 10, the Name and folder tab opens, as the problem is in the note
+  name.
+
 ## A problem reaches the editor
 
 1. Show the Preview, and choose "Alpha of the personal library".
