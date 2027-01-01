@@ -77,7 +77,7 @@ import { annotationCitations, readParsedNote } from "./parsed-note.ts";
 import type { Citation, ResolvedNote } from "./query.ts";
 import { groupCitations } from "./query.ts";
 import type { CitationOccurrence, CitationSyntax } from "./scan.ts";
-import { occurrencesEqual } from "./scan.ts";
+import { compareCitationOrder, occurrencesEqual } from "./scan.ts";
 import type { ReferenceSourceJoin } from "./sources.ts";
 import { readReferenceSources } from "./sources.ts";
 
@@ -579,7 +579,7 @@ function makeCitationIndex() {
           ...citekeys,
           ...wikilinks.occurrences,
           ...annotations,
-        ].sort((a, b) => a.position.start.offset - b.position.start.offset);
+        ].sort(compareCitationOrder);
         yield* resolveEach([...citekeys, ...annotations], lookup);
         const citations = groupCitations(
           ordered,

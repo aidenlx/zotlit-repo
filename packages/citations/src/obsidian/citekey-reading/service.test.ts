@@ -592,10 +592,10 @@ describe("CitekeyReading", () => {
           yield* h.process(el, h.sectionCtx({ from: end, to: end }));
           const [definition, inline] = el.querySelectorAll("li");
           expect(h.renders.in(definition!)).toEqual([
-            rendered("occurrence 2").content,
+            rendered("occurrence 1").content,
           ]);
           expect(h.renders.in(inline!)).toEqual([
-            rendered("occurrence 1").content,
+            rendered("occurrence 2").content,
           ]);
         }),
     );

@@ -34,10 +34,7 @@ type Anchor = Pick<SourceLocation, "offset"> & Partial<SourceLocation>;
 
 export const NO_CITATIONS = textDigest("");
 
-export function citationDigest(
-  text: string,
-  record: Omit<AnchoredFields, "citekeys">,
-): string {
+export function citationDigest(text: string, record: AnchoredFields): string {
   const source = ({ start, end }: SourcePosition) =>
     text.slice(start.offset, end.offset);
   const parts: (readonly [number, string])[] = [
@@ -68,6 +65,16 @@ export function citationDigest(
         [position.start.offset, `x${source(position)}`] as const,
     ),
   ];
+  for (const occurrences of [
+    record.citekeys,
+    record.wikilinks,
+    record.annotations,
+  ]) {
+    for (const { footnoteRef, position } of occurrences) {
+      if (footnoteRef !== undefined)
+        parts.push([footnoteRef, `f${source(position)}`]);
+    }
+  }
   return textDigest(
     parts
       .sort((a, b) => a[0] - b[0])

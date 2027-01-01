@@ -181,6 +181,28 @@ it.effect("rejects an expected source while no source is known", () =>
 );
 
 it.effect(
+  "lists a work first cited in a footnote before later body citations",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* setup(
+        "One.[^n] Then [@doe2024]. Again [@roe2025].\n\n[^n]: See [@roe2025, p. 3].",
+      );
+      const output = yield* h
+        .command("zotlit:references")
+        .handler(cliInput({ file: "draft.md" }));
+      expect(JSON.parse(output)).toMatchObject({
+        entries: [
+          {
+            refNumber: 1,
+            occurrences: [{ raw: "roe2025" }, { raw: "roe2025" }],
+          },
+          { refNumber: 2, occurrences: [{ raw: "doe2024" }] },
+        ],
+      });
+    }),
+);
+
+it.effect(
   "reports References, Cited By and Annotation uses in source order with one-based positions",
   () =>
     Effect.gen(function* () {

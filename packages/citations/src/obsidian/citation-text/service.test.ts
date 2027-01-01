@@ -45,7 +45,10 @@ import { citationKey, literalSummaryOf } from "./present.ts";
 
 import { changeSignal, reached, record } from "#__fixtures__/change-signal.ts";
 import { groupLabel } from "#__fixtures__/citation-groups.ts";
-import { annotationRows } from "#__fixtures__/citation-index/annotations.ts";
+import {
+  annotationRows,
+  annotationUri,
+} from "#__fixtures__/citation-index/annotations.ts";
 import {
   createCitationIndexHarness,
   DatabaseStub,
@@ -684,6 +687,34 @@ describe("CitationText over wikilink Citations", () => {
       },
     };
   }
+
+  it.effect(
+    "places a footnote wikilink and citekey at the reference in written order",
+    () =>
+      Effect.promise(async () => {
+        const body = `One.[^n] Then [@alpha].\n\n[^n]: [[${LIT}]] and [@alpha, p. 9].`;
+        const { service, citationRequests, dispose } = await makeHarness({
+          body,
+          links: [link(LIT, body.indexOf("[["))],
+          notes,
+          settings: WIKILINK_CITATIONS,
+        });
+        const { formatted } = await readText(service);
+        expect(citationRequests).toEqual([
+          {
+            citations: [
+              `[@${LIT_KEY}]`,
+              `[@${ALPHA_KEY}, p.\u00a09]`,
+              `[@${ALPHA_KEY}]`,
+            ],
+          },
+        ]);
+        expect(formatted.get("[@alpha, p. 9]")?.[0]?.start).toBe(
+          body.lastIndexOf("[@"),
+        );
+        await dispose();
+      }),
+  );
 
   it.effect.each([
     { target: LIT, citekey: "alpha", spelling: "alpha" },
@@ -1444,6 +1475,7 @@ describe("CitationText over the stored citation record", () => {
       { "draft.md": body },
       {
         zoteroRows: annotationRows,
+        settings: { "citation.annotation-citations": true },
         wrapClient: (client) => ({
           ...client,
           parse: (request, isCurrent) => {
@@ -1569,6 +1601,21 @@ describe("CitationText over the stored citation record", () => {
     await using fresh = await openNote(body, { style });
     return fresh.opened?.formatted;
   }
+
+  it.effect(
+    "renumbers a footnote annotation when its reference moves past a citekey",
+    () =>
+      Effect.promise(async () => {
+        const definition = `\n\n[^n]: [](${annotationUri})`;
+        await using note = await openNote(
+          `One.[^n] Then [@roe2025].${definition}`,
+          { style: numericStyle },
+        );
+        expect(firstText(note.opened?.formatted.get("[@roe2025]"))).toBe("[2]");
+        const moved = await note.edit(`One. Then [@roe2025].[^n]${definition}`);
+        expect(firstText(moved?.formatted.get("[@roe2025]"))).toBe("[1]");
+      }),
+  );
 
   const REPEATED = "Intro [@doe2024] and later [@doe2024] with [@roe2025].";
 

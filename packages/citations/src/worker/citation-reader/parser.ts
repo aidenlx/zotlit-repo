@@ -59,7 +59,7 @@ interface State {
   readonly macros: Def<Macro> | null;
   readonly keys: Def<Target> | null;
   readonly headerKeys: Def<string> | null;
-  readonly notes: Def<Block[]> | null;
+  readonly notes: Def<{ blocks: Block[]; from: number; to: number }> | null;
 }
 
 interface InlineMemo {
@@ -151,7 +151,7 @@ export class Parser {
       (header === undefined ? undefined : { url: header })
     );
   }
-  noteBlocks(ref: string): Block[] | undefined {
+  noteDefinition(ref: string) {
     return find(this.st.notes, ref);
   }
 
@@ -1139,10 +1139,16 @@ export class Parser {
     return ref;
   }
   #note(out: Inline[]): boolean {
+    const start = this.i;
     const ref = this.#noteMarker();
     if (ref === null) return false;
     this.#set({ noteNum: this.st.noteNum + 1 });
-    out.push({ t: "NoteRef", ref, noteNum: this.st.noteNum });
+    out.push({
+      t: "NoteRef",
+      start: rootOffset(this.src, start),
+      ref,
+      noteNum: this.st.noteNum,
+    });
     return true;
   }
 
@@ -2471,6 +2477,7 @@ export class Parser {
   }
 
   #noteBlock(): boolean {
+    const start = this.i;
     return this.#attempt(() => {
       const col = this.#column(this.i);
       if (!this.#skipNonindentSpaces()) return false;
@@ -2520,6 +2527,8 @@ export class Parser {
         }
       }
       chunk.text("\n\n", this.i - 1);
+      const from = rootOffset(this.src, start);
+      const to = rootOffset(this.src, this.i - 1) + 1;
       this.#blanklines();
       this.#retainTextDepth++;
       this.#set({ inNote: true });
@@ -2529,7 +2538,7 @@ export class Parser {
       this.#retainTextDepth--;
       this.#set({
         inNote: false,
-        notes: { key: ref, value: blocks, next: this.st.notes },
+        notes: { key: ref, value: { blocks, from, to }, next: this.st.notes },
       });
       return true;
     }) as boolean;

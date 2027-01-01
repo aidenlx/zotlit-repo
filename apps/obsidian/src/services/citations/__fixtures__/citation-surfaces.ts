@@ -48,6 +48,7 @@ import { inlineText } from "@zotlit/citations/obsidian/pandoc/inline-content.tsx
 import { copiedBibliographyText } from "@zotlit/citations/obsidian/references/copied-bibliography.ts";
 import { holdReferencesModel, makeReferencesModel } from "@zotlit/citations/obsidian/references/model.ts";
 import { documentPresentationTitle, documentPresentationBody, documentProfileRecovery } from "@zotlit/citations/obsidian/references/References.tsx";
+import type { DocumentCitations } from "@zotlit/citations/obsidian/citation-text/present.ts";
 import { firstText } from "@zotlit/citations/__fixtures__/citation-text.ts";
 import { citationTextFixture } from "@zotlit/citations/__fixtures__/citation-text.ts";
 import { CitationText } from "@zotlit/citations/obsidian/citation-text/service.ts";
@@ -160,10 +161,14 @@ export interface CitationVaultOptions {
   documentLanguage?: unknown;
   documentProperties?: Record<string, unknown>;
   zoteroHoldsWork?: boolean;
+  works?: Record<string, CitedWork>;
+  draftBody?: string;
+  exportBody?: string;
 }
 
 export interface CitationVault extends AsyncDisposable {
   citationText(citekey?: string): Promise<string | undefined>;
+  documentCitations(): Promise<DocumentCitations | null>;
   sidebarText(): Promise<string>;
   minimalSidebarText(): Promise<string>;
   popoverText(citekey?: string): Promise<string>;
@@ -196,11 +201,13 @@ export async function openCitationVault({
   documentLanguage,
   documentProperties = {},
   zoteroHoldsWork = true,
+  works = { [KEY_A]: CITED_WORK, [KEY_B]: SECOND_CITED_WORK },
+  draftBody = DRAFT_BODY,
+  exportBody = EXPORT_BODY,
 }: CitationVaultOptions): Promise<CitationVault> {
   resetCitationSurfaceMocks();
   if (zoteroHoldsWork) {
-    citedWorks.set(KEY_A, CITED_WORK);
-    citedWorks.set(KEY_B, SECOND_CITED_WORK);
+    for (const [key, work] of Object.entries(works)) citedWorks.set(key, work);
   }
 
   await using stack = new AsyncDisposableStack();
@@ -223,7 +230,7 @@ export async function openCitationVault({
   });
   const harness = stack.use(
     await createCitationIndexHarness(
-      { [DRAFT]: DRAFT_BODY, [EXPORT_NOTE]: EXPORT_BODY },
+      { [DRAFT]: draftBody, [EXPORT_NOTE]: exportBody },
       {
         settingsService: settings,
         zoteroRows: zoteroRows([...citedWorks.values()]),
@@ -232,7 +239,7 @@ export async function openCitationVault({
     ),
   );
   harness.metadataCache.fileCache.set(EXPORT_NOTE, {
-    links: [link(LINKPATH)],
+    links: exportBody.includes(LINKPATH) ? [link(LINKPATH)] : [],
   });
   const declared: { style: unknown; language: unknown } = {
     style: documentStyle,
@@ -250,8 +257,8 @@ export async function openCitationVault({
     harness.vault.write(
       harness.metadataCache.files.get(EXPORT_NOTE)!,
       typeof declared.language === "string"
-        ? `---\nlang: ${JSON.stringify(declared.language)}\n---\n\n${EXPORT_BODY}`
-        : EXPORT_BODY,
+        ? `---\nlang: ${JSON.stringify(declared.language)}\n---\n\n${exportBody}`
+        : exportBody,
     );
     for (const path of [DRAFT, EXPORT_NOTE]) {
       harness.metadataCache.setFrontmatter(
@@ -425,6 +432,9 @@ export async function openCitationVault({
     async citationText(citekey = CITATION_KEY) {
       const text = await citationText.bridge.runPromise(citationText.read(harness.draft.path));
       return firstText(text?.formatted.get(`@${citekey}`));
+    },
+    async documentCitations() {
+      return citationText.bridge.runPromise(citationText.read(harness.draft.path));
     },
     async sidebarText() {
       await settle(() => expect(copyOffered()).toBe(true));
