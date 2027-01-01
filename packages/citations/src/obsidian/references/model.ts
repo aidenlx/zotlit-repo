@@ -106,18 +106,24 @@ export function makeReferencesModel() {
     const followed: Stream.Stream<
       FollowedReferences | null,
       unknown,
-      CitationIndex
+      CitationIndex | CitationText
     > = !selection.ready
       ? Stream.make(null)
       : file
         ? Stream.unwrap(
-            Effect.map(CitationIndex, (index) =>
-              Stream.map(index.followDocument(file), ({ set, shifts }) => ({
-                ...selection,
-                set,
-                shifts,
-              })),
-            ),
+            Effect.gen(function* () {
+              const index = yield* CitationIndex;
+              const text = yield* CitationText;
+              yield* text.holdList(file.path);
+              return Stream.map(
+                index.followDocument(file),
+                ({ set, shifts }) => ({
+                  ...selection,
+                  set,
+                  shifts,
+                }),
+              );
+            }),
           )
         : Stream.make({ ...selection, set: null, shifts: [] });
     return followed.pipe(

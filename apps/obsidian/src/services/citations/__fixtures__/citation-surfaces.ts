@@ -165,10 +165,13 @@ export interface CitationVaultOptions {
   draftBody?: string;
   exportBody?: string;
   sidebarOpen?: boolean;
+  onMode?: (mode: number) => void;
   onCitationEntries?: (count: number) => void;
 }
 
 export interface CitationVault extends AsyncDisposable {
+  editDraft(body: string): Promise<void>;
+  snapshot(source: string): Promise<{ citation: string | undefined; entries: string[] }>;
   citationText(citekey?: string): Promise<string | undefined>;
   documentCitations(): Promise<DocumentCitations | null>;
   sidebarText(): Promise<string>;
@@ -207,6 +210,7 @@ export async function openCitationVault({
   draftBody = DRAFT_BODY,
   exportBody = EXPORT_BODY,
   sidebarOpen = true,
+  onMode,
   onCitationEntries,
 }: CitationVaultOptions): Promise<CitationVault> {
   resetCitationSurfaceMocks();
@@ -290,7 +294,10 @@ export async function openCitationVault({
       engine: {
         ...engine,
         citations: (request) => engine.citations(request).pipe(
-          Effect.tap(({ entries }) => Effect.sync(() => onCitationEntries?.(entries.length))),
+          Effect.tap(({ entries, entryOrder }) => Effect.sync(() => {
+            onCitationEntries?.(entries.length);
+            onMode?.(request.includeBibliography ? 1 : entryOrder ? 2 : 0);
+          })),
         ),
       },
       zoteroPref: { dataDir, moves: Stream.empty },
@@ -448,6 +455,28 @@ export async function openCitationVault({
   let exportAttempts = 0;
   const held = stack.move();
   return {
+    async editDraft(body) {
+      const invalidated = Promise.withResolvers<void>();
+      const stop = subscribe(citationText.runtime, citationText.runtime.runSync(CitationText).events, (event) => {
+        if (event.type === "changed" && event.path === DRAFT) invalidated.resolve();
+      });
+      try {
+        harness.metadataCache.change(harness.draft, body);
+        await invalidated.promise;
+      } finally {
+        stop();
+      }
+    },
+    async snapshot(source) {
+      return citationText.bridge.runPromise(Effect.gen(function* () {
+        const list = yield* citationText.read(DRAFT, { includeBibliography: true });
+        const text = yield* citationText.peek(DRAFT);
+        return {
+          citation: firstText(text?.value.formatted.get(source)),
+          entries: list?.bibliography?.entries.map(entry => inlineText(entry.content)) ?? [],
+        };
+      }));
+    },
     async citationText(citekey = CITATION_KEY) {
       const text = await citationText.bridge.runPromise(citationText.read(harness.draft.path));
       return firstText(text?.formatted.get(source(citekey)));

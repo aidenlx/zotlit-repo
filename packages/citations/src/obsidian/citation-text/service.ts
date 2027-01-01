@@ -93,6 +93,7 @@ export class CitationText extends Context.Service<
     readonly current: Effect.Effect<CitationTextState>;
     readonly changes: Stream.Stream<CitationTextState>;
     readonly events: Stream.Stream<CitationTextEvent>;
+    holdList(path: string): Effect.Effect<void, never, Scope.Scope>;
     peek(
       path: string,
       options?: CitationReadOptions,
@@ -179,11 +180,27 @@ export const layerCitationText = (open?: OpenDocuments) =>
         ),
       );
 
+      const readers = new Map<string, number>();
+      const holdList = Effect.fn("CitationText.holdList")((path: string) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            readers.set(path, (readers.get(path) ?? 0) + 1);
+          }),
+          () =>
+            Effect.sync(() => {
+              const remaining = (readers.get(path) ?? 1) - 1;
+              if (remaining === 0) readers.delete(path);
+              else readers.set(path, remaining);
+            }),
+        ),
+      );
+
       const peek = Effect.fn("CitationText.peek")(function* (
         path: string,
-        { includeBibliography = false }: CitationReadOptions = {},
+        { includeBibliography: requested = false }: CitationReadOptions = {},
       ) {
         if (stopped) return null;
+        const includeBibliography = requested || readers.has(path);
         if ((yield* fileAt(path)) === null) {
           drop(path);
           return null;
@@ -201,9 +218,10 @@ export const layerCitationText = (open?: OpenDocuments) =>
 
       const read = Effect.fn("CitationText.read")(function* (
         path: string,
-        { includeBibliography = false }: CitationReadOptions = {},
+        { includeBibliography: requested = false }: CitationReadOptions = {},
       ) {
         if (stopped) return null;
+        const includeBibliography = requested || readers.has(path);
         const text = yield* queries.read(
           documentKey(path, includeBibliography),
           ({ signal }) =>
@@ -671,6 +689,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
           Stream.takeUntil((value) => value.stopped),
         ),
         events: Stream.fromPubSub(bus),
+        holdList,
         peek,
         read,
       };

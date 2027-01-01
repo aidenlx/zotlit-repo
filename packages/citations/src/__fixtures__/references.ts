@@ -114,6 +114,7 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
           ),
       }),
       Layer.mock(CitationText, {
+        holdList: () => Effect.void,
         events: text.stream,
         peek: () => Effect.sync(() => heldCitations),
         read:

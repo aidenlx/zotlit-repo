@@ -118,3 +118,61 @@ it(
     expect(entries).toEqual([0, 2]);
   },
 );
+
+const PAGE = "[@second, p. 1]\n\n[@first]\n";
+const EDITED = "[@second, p. 12]\n\n[@first]\n";
+
+it.each([
+  { edit: "page", body: EDITED, mode: 0, year: "2020b" },
+  {
+    edit: "move",
+    body: "[@first]\n\n[@second, p. 1]\n",
+    mode: 1,
+    year: "2020a",
+  },
+])(
+  "renders a $edit edit once in mode $mode and publishes matching year letters",
+  { timeout: TIMEOUT },
+  async ({ body, mode, year }) => {
+    const modes: number[] = [];
+    await using vault = await openCitationVault({
+      styles: { "year-letters.csl": STYLE },
+      settings: { "citation.references-style": STYLE_ID },
+      works: { [FIRST.work.key]: FIRST, [SECOND.work.key]: SECOND },
+      draftBody: PAGE,
+      onMode: (value) => modes.push(value),
+    });
+    await vault.sidebarText();
+    await vault.citationText("first");
+    modes.length = 0;
+    await vault.editDraft(body);
+    const snapshot = await vault.snapshot("[@first]");
+    expect.soft(snapshot.citation).toBe(`Doe ${year}`);
+    expect.soft(snapshot.entries).toContain(`Doe ${year} First article`);
+    await vault.sidebarText();
+    await vault.citationText("first");
+    expect(modes).toEqual([mode]);
+  },
+);
+
+it(
+  "reuses note serials after a page edit with the list closed",
+  { timeout: TIMEOUT },
+  async () => {
+    const modes: number[] = [];
+    await using vault = await openCitationVault({
+      styles: {
+        "year-letters.csl": STYLE.replace('class="in-text"', 'class="note"'),
+      },
+      settings: { "citation.references-style": STYLE_ID },
+      works: { [FIRST.work.key]: FIRST, [SECOND.work.key]: SECOND },
+      draftBody: PAGE,
+      sidebarOpen: false,
+      onMode: (value) => modes.push(value),
+    });
+    await vault.citationText("first");
+    await vault.editDraft(EDITED);
+    await vault.citationText("first");
+    expect(modes).toEqual([2, 0]);
+  },
+);

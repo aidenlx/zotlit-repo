@@ -36,6 +36,7 @@ export interface FormatRequest {
 
 export interface CitationsRequest extends FormatRequest {
   readonly includeBibliography?: boolean;
+  readonly hasEntryOrder?: boolean;
   readonly citations: readonly CitationGroup[];
 }
 
@@ -135,7 +136,8 @@ export const makeCitationEngine = Effect.fnUntraced(function* <E>({
       const { citations } = request;
       const bibliography = request.includeBibliography
         ? "entries"
-        : request.style.kind === "xml" &&
+        : !request.hasEntryOrder &&
+            request.style.kind === "xml" &&
             styleUsesEntrySerials(request.style.xml)
           ? "order"
           : undefined;

@@ -24,6 +24,7 @@ import {
 import { ProfileStyles } from "./profile-styles.ts";
 import type {
   BibliographyRenderState,
+  NoteRender,
   NoteRenderRequest,
   ReadOptions,
   RenderPresentation,
@@ -152,7 +153,10 @@ export const layerBibliographyRender = Layer.effect(
       function* (
         { items, citations }: NoteRenderRequest,
         style: RenderStyle,
-        includeBibliography: boolean,
+        {
+          includeBibliography,
+          listKey,
+        }: { includeBibliography: boolean; listKey: readonly unknown[] },
       ) {
         if (
           items.length === 0 ||
@@ -166,14 +170,21 @@ export const layerBibliographyRender = Layer.effect(
           ),
           ...engineStyle(style),
         };
-        const result =
+        const cached =
+          queries.client.getQueryState<Omit<NoteRender, "citations">>(listKey);
+        const held = cached?.isInvalidated ? undefined : cached?.data;
+        const reuse =
+          held && (!includeBibliography || held.entryOrder === undefined);
+        const result: Omit<NoteRender, "hasEntryMarkers"> =
           citations !== undefined && citations.length > 0
             ? yield* engine.citations({
                 ...request,
                 citations,
-                includeBibliography,
+                includeBibliography: includeBibliography && !reuse,
+                hasEntryOrder: reuse === true,
               })
             : { citations: [], entries: yield* engine.bibliography(request) };
+        if (held && reuse) return { ...held, citations: result.citations };
         const hasEntryMarkers =
           (style.kind === "installed" && styleHasEntryMarkers(style.xml)) ||
           result.entries.some((entry) => entry.marker !== undefined);
@@ -184,6 +195,17 @@ export const layerBibliographyRender = Layer.effect(
             hasEntryMarkers,
           }),
         );
+        if (
+          citations !== undefined &&
+          citations.length > 0 &&
+          (includeBibliography || result.entryOrder)
+        ) {
+          queries.client.setQueryData(listKey, {
+            entries: result.entries,
+            entryOrder: result.entryOrder,
+            hasEntryMarkers,
+          });
+        }
         return { ...result, hasEntryMarkers };
       },
       Effect.tapError((error) =>
@@ -211,19 +233,28 @@ export const layerBibliographyRender = Layer.effect(
         const includeBibliography =
           request.citations === undefined ||
           request.includeBibliography === true;
-        return yield* queries.readFresh(
+        const listKey = [
+          BIBLIOGRAPHY_RENDER,
+          prepared.request,
+          prepared.style,
+          request.items,
           [
-            BIBLIOGRAPHY_RENDER,
-            prepared.request,
-            prepared.style,
-            request.items,
-            request.citations ?? [],
-            includeBibliography,
+            ...new Set(
+              request.citations?.flatMap((group) =>
+                group.map((item) => item.citationId),
+              ),
+            ),
           ],
+        ];
+        return yield* queries.readFresh(
+          [...listKey, request.citations ?? [], includeBibliography],
           ({ signal }) =>
-            runPromise(run(request, prepared.style, includeBibliography), {
-              signal,
-            }),
+            runPromise(
+              run(request, prepared.style, { includeBibliography, listKey }),
+              {
+                signal,
+              },
+            ),
         );
       }),
     });
