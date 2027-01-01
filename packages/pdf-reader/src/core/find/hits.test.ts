@@ -139,6 +139,10 @@ it.each([
   ["采用AI气候模型。", /AI|气候/g, ["AI", "气候"], [2]],
   ["このネコはねる。", /ネコ|ねる/g, ["ネコ", "ねる"], [2]],
   ["เขาไปดูหนัง", /ไป|ดู/g, ["ไป", "ดู"], [3]],
+  ["부산 지역 연구 결과입니다.", /산|연구/g, ["산", "연구"], []],
+  ["부산 지역 연구 자료입니다.", /부산|연구/g, ["부산", "연구"], [0]],
+  ["Un café noir.", /é|noir/g, ["é", "noir"], []],
+  ["Une e\u0301tude récente.", /e\u0301t|récente/g, ["ét", "récente"], []],
   ["They offer help. A form of help.", /of|help/g, ["of", "help"], [24]],
   [
     "It is a system. This paper has an effect on it.",
