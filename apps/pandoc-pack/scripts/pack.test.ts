@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -13,7 +13,7 @@ import { writeContainer } from "@zotlit/scripts/shell/pack-build";
 import { pandocPackContents } from "./pack.ts";
 import { exportWorkerScript } from "./worker.ts";
 
-const PANDOC_VERSION = "3.15";
+const PANDOC_VERSION = manifest.packEntries["pandoc-engine"].version;
 const PANDOC_BINARY = new TextEncoder().encode("\0asm pretend pandoc");
 const WORKER_SCRIPT = "servePandoc(self);\n";
 const PANDOC_COPYRIGHT = "Pandoc\nCopyright (C) 2006-2024 John MacFarlane\n";
@@ -32,6 +32,23 @@ const PINS = {
 
 async function pandocFolder() {
   const folder = await mkdtemp(join(tmpdir(), "zotlit-pandoc-"));
+  await writeFile(
+    join(folder, "provenance.json"),
+    JSON.stringify({ tag: PANDOC_VERSION }),
+  );
+  await writeFile(
+    join(folder, "NOTICE.md"),
+    "https://github.com/aidenlx/pandoc-zotlit/tree/example",
+  );
+  await writeFile(
+    join(folder, "THIRD-PARTY-LICENSES.txt"),
+    "/* Haskell licences */",
+  );
+  await mkdir(join(folder, "licenses"));
+  await writeFile(
+    join(folder, "licenses", "COPYING"),
+    "Linked library licence",
+  );
   await writeFile(join(folder, "COPYRIGHT"), PANDOC_COPYRIGHT);
   await writeFile(join(folder, "COPYING.md"), PANDOC_COPYING);
   await writeFile(join(folder, "pandoc.wasm"), PANDOC_BINARY);
@@ -72,7 +89,11 @@ describe("the Pandoc Pack", () => {
     const text = new TextDecoder().decode(pack);
     expect(text).toContain("Copyright (C) 2006-2024 John MacFarlane");
     expect(text).toContain("GNU GENERAL PUBLIC LICENSE");
-    expect(text).toContain("https://github.com/jgm/pandoc/tree/3.15");
+    expect(text).toContain(
+      "https://github.com/aidenlx/pandoc-zotlit/tree/example",
+    );
+    expect(text).toContain("/* Haskell licences * /");
+    expect(text).toContain("Linked library licence");
   });
 
   it("refuses Pandoc bytes that differ from the pin", async () => {

@@ -1,7 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 
-import { pandocRelease } from "@zotlit/pandoc-pack/pandoc-release.ts";
 import type { PandocMessage } from "@zotlit/pandoc-pack/worker/protocol.ts";
 import { servePandoc } from "@zotlit/pandoc-pack/worker/serve.ts";
 
@@ -11,7 +9,7 @@ import { PandocExportEngine } from "#obsidian/pandoc/engine.ts";
 
 export async function readPandocBinary(): Promise<Uint8Array<ArrayBuffer>> {
   return Uint8Array.from(
-    await readFile(join(await pandocRelease(), "pandoc.wasm")),
+    await readFile(new URL(import.meta.resolve("@zotlit/pandoc/pandoc.wasm"))),
   );
 }
 

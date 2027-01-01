@@ -27,7 +27,7 @@ updates or uninstalls the pack while it runs.
 | Action | Expected result |
 | --- | --- |
 | Open **Settings → ZotLit → Citations** with the pack installed and turned off. | The row says **Ready, from ZotLit Pandoc Pack** and the pack's version. It has one button, **Open in Community plugins**, which opens the page of ZotLit Pandoc Pack (`obsidian://show-plugin?id=zotlit-pandoc`). |
-| Read the row's description. | It says that ZotLit Pandoc Pack redistributes Pandoc under the GNU General Public License, version 2 or later. The link **Pandoc source code** goes to `https://github.com/jgm/pandoc`. |
+| Read the row's description. | It says that ZotLit Pandoc Pack redistributes Pandoc under the GNU General Public License, version 2 or later. The link **Pandoc source code** goes to `https://github.com/aidenlx/pandoc-zotlit`. |
 | Remove the pack, then open the row. | The row says ZotLit Pandoc Pack is not installed, with the button **Install** and the size of the download. |
 | Select **Install**. | Obsidian downloads the pack and the row says **Ready**. The version of a development build has no release: use the console change of the page `resource-pack-session.md` to install the build folder. |
 | In the pack file, change `"compat":1` on line 1 to `"compat":0`. Open the row. | The row says the installed pack is too old, with the button **Update**. |

@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import {
   copyFile,
+  cp,
   mkdir,
   mkdtemp,
+  mkdtempDisposable,
   readFile,
   rm,
   writeFile,
@@ -12,6 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 
+import pandoc from "@zotlit/pandoc/provenance.json" with { type: "json" };
 import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
 import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
@@ -22,6 +25,7 @@ import { sqliteEngine, treeBuild } from "@zotlit/search-tokenizer/libraries.ts";
 import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
 import { treeDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 
+import { citeprocEntry } from "./citeproc.ts";
 import type { ResourcePackOptions } from "./pack.ts";
 import { resourcePackContents } from "./pack.ts";
 
@@ -90,7 +94,7 @@ const citeproc = await mkdtemp(join(tmpdir(), "zotlit-citeproc-"));
 afterAll(() => rm(citeproc, { recursive: true, force: true }));
 for (const [file, content] of Object.entries({
   "module.wasm": CITATION_MODULE,
-  "provenance.json": JSON.stringify({ tag: "3.15-zotlit.9" }),
+  "provenance.json": JSON.stringify(pandoc),
   ...CITATION_LICENCES,
 })) {
   await mkdir(dirname(join(citeproc, file)), { recursive: true });
@@ -99,7 +103,7 @@ for (const [file, content] of Object.entries({
 
 const MANIFEST_PINS = {
   ...manifest.packEntries,
-  citeproc: { version: "3.15-zotlit.9", sha256: sha256(CITATION_MODULE) },
+  citeproc: { version: pandoc.tag, sha256: sha256(CITATION_MODULE) },
 };
 
 const PINS = {
@@ -174,7 +178,7 @@ describe("buildResourcePack", () => {
         searchTokenizer: tokenizer.packageDir,
         tree: tokenizer.tree(),
       });
-    const pack = await build("3.15-zotlit.9");
+    const pack = await build(pandoc.tag);
 
     const read = await readPinned(pack, "citeproc");
     expect(read.ok && Array.from(read.bytes)).toEqual(
@@ -188,8 +192,22 @@ describe("buildResourcePack", () => {
     expect(text).toContain(
       "licenses/gmp/COPYINGv2:\n\nThe licence of the GMP library",
     );
-    await expect(build("3.15-zotlit.8")).rejects.toThrow(
-      'The installed @zotlit/citeproc is 3.15-zotlit.9, and the pin of "citeproc" is 3.15-zotlit.8',
+    await expect(build("other")).rejects.toThrow(
+      `The installed @zotlit/citeproc is ${pandoc.tag}, and the pin of "citeproc" is other`,
+    );
+  });
+
+  it("refuses a citation module built from a different commit than Pandoc", async () => {
+    await using folder = await mkdtempDisposable(
+      join(tmpdir(), "zotlit-citeproc-"),
+    );
+    await cp(citeproc, folder.path, { recursive: true });
+    await writeFile(
+      join(folder.path, "provenance.json"),
+      JSON.stringify({ tag: pandoc.tag, commit: "other" }),
+    );
+    await expect(citeprocEntry(PINS, folder.path)).rejects.toThrow(
+      `@zotlit/citeproc uses other and @zotlit/pandoc uses ${pandoc.commit}`,
     );
   });
 
