@@ -921,6 +921,27 @@ Expected:
 - After step 10, the Name and folder tab opens, as the problem is in the note
   name.
 
+## The preview follows the note of the chosen item
+
+The item "Alpha of the lab archive" has no Literature Note. The entries below are
+in **More options** of the Preview.
+
+1. Show the Preview, and choose "Alpha of the lab archive". Open **More
+   options**.
+2. In the Library View, open the menu of the same item, and select **Create
+   literature note**. Then open **More options** of the Preview again.
+3. Select **Preview as updated note**.
+4. Clear **Automatically refresh preview**, and delete the new note. Open **More
+   options** again.
+
+Expected:
+
+- In step 1, **Preview as updated note** is turned off, as the item has no note.
+- In step 2, the entry is available, with no **Reload preview data** in between.
+- After step 3, the Preview shows the note with its Properties.
+- In step 4, the entry is turned off again, also while the Preview waits for
+  **Run**.
+
 ## A problem reaches the editor
 
 1. Show the Preview, and choose "Alpha of the personal library".
