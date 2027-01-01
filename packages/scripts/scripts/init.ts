@@ -33,6 +33,13 @@ if (pandocRelease.exitCode !== 0)
     "warning: this worktree has no Pandoc release, so the Pandoc Pack build and the tests of the Pandoc Engine download it when they run.",
   );
 
+const citationGold =
+  await $`node packages/citations/scripts/citation-gold.ts prefetch`.nothrow();
+if (citationGold.exitCode !== 0)
+  console.warn(
+    "warning: the citation gold set will download its styles, locales and citeproc-js when it runs.",
+  );
+
 if (process.env.GITHUB_ACTIONS !== "true") {
   const electron =
     await $`node packages/electron-renderer/node_modules/electron/install.js`.nothrow();

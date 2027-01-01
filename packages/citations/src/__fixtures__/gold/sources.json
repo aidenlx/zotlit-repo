@@ -1,0 +1,127 @@
+{
+  "cmos-shop-talk-6.119": {
+    "title": "Section 6.119 in the Spotlight, CMOS Shop Talk",
+    "url": "https://cmosshoptalk.com/2017/02/22/section-6-119-in-the-spotlight",
+    "edition": "Chicago 16"
+  },
+  "csl-1.0.2": {
+    "title": "Citation Style Language specification",
+    "url": "https://docs.citationstyles.org/en/stable/specification.html",
+    "edition": "1.0.2"
+  },
+  "gbt7714-2015": {
+    "title": "GB/T 7714—2015 信息与文献 参考文献著录规则",
+    "url": "https://lib.tsinghua.edu.cn/wj/GBT7714-2015.pdf",
+    "edition": "2015"
+  },
+  "gengo-kenkyu-2022": {
+    "title": "Information for Contributors to Gengo Kenkyu",
+    "url": "https://www.ls-japan.org/modules/documents/LSJpapers/e-gkstyle202207.pdf",
+    "edition": "March 2022"
+  },
+  "ieee-editorial-style": {
+    "title": "IEEE Editorial Style Manual",
+    "url": "https://journals.ieeeauthorcenter.ieee.org/your-role-in-article-production/ieee-editorial-style-manual/",
+    "edition": "29 July 2024"
+  },
+  "ieee-reference-guide-2022": {
+    "title": "IEEE Reference Guide",
+    "url": "https://ieee-pes.org/wp-content/uploads/2023/04/IEEE_Reference_Guide-12Aug2022.pdf",
+    "edition": "12 August 2022"
+  },
+  "ku-cmos18": {
+    "title": "Chicago Manual of Style, guide of the University of Kansas",
+    "url": "https://writing.ku.edu/chicago-manual-style",
+    "edition": "Chicago 18"
+  },
+  "mla-style-center": {
+    "title": "Works cited: citations by format, MLA Style Center",
+    "url": "https://style.mla.org/works-cited/citations-by-format/",
+    "edition": "MLA 9"
+  },
+  "nature-formatting-guide": {
+    "title": "Formatting guide",
+    "url": "https://www.nature.com/nature/for-authors/formatting-guide",
+    "edition": "read in January 2027"
+  },
+  "nlm-samples": {
+    "title": "Samples of Formatted References for Authors of Journal Articles",
+    "url": "https://www.nlm.nih.gov/bsd/uniform_requirements.html",
+    "edition": "read in January 2027"
+  },
+  "pandoc-manual": {
+    "title": "Pandoc User’s Guide",
+    "url": "https://github.com/jgm/pandoc/blob/c453b08d4f3aa2251c4b123db1d6a5c8589d0cae/MANUAL.txt",
+    "edition": "c453b08d4f3a"
+  },
+  "sist02-2007": {
+    "title": "SIST 02-2007 参照文献の書き方",
+    "url": "http://www.ryoon.net/~ryoon/JST-SISTs/SIST02-2007.pdf",
+    "edition": "2007"
+  },
+  "style:apa": {
+    "title": "CSL style apa",
+    "url": "https://github.com/citation-style-language/styles/blob/aacbd108c10dcefc7a0bf8c3280fd26fcb472eff/apa.csl",
+    "edition": "aacbd108c10d"
+  },
+  "style:chicago-notes-bibliography": {
+    "title": "CSL style chicago-notes-bibliography",
+    "url": "https://github.com/citation-style-language/styles/blob/aacbd108c10dcefc7a0bf8c3280fd26fcb472eff/chicago-notes-bibliography.csl",
+    "edition": "aacbd108c10d"
+  },
+  "style:elsevier-harvard": {
+    "title": "CSL style elsevier-harvard",
+    "url": "https://github.com/citation-style-language/styles/blob/aacbd108c10dcefc7a0bf8c3280fd26fcb472eff/elsevier-harvard.csl",
+    "edition": "aacbd108c10d"
+  },
+  "style:harvard-cite-them-right": {
+    "title": "CSL style harvard-cite-them-right",
+    "url": "https://github.com/citation-style-language/styles/blob/aacbd108c10dcefc7a0bf8c3280fd26fcb472eff/harvard-cite-them-right.csl",
+    "edition": "aacbd108c10d"
+  },
+  "style:modern-language-association": {
+    "title": "CSL style modern-language-association",
+    "url": "https://github.com/citation-style-language/styles/blob/aacbd108c10dcefc7a0bf8c3280fd26fcb472eff/modern-language-association.csl",
+    "edition": "aacbd108c10d"
+  },
+  "style:nature": {
+    "title": "CSL style nature",
+    "url": "https://github.com/citation-style-language/styles/blob/aacbd108c10dcefc7a0bf8c3280fd26fcb472eff/nature.csl",
+    "edition": "aacbd108c10d"
+  },
+  "style:nlm-citation-sequence": {
+    "title": "CSL style nlm-citation-sequence",
+    "url": "https://github.com/citation-style-language/styles/blob/aacbd108c10dcefc7a0bf8c3280fd26fcb472eff/nlm-citation-sequence.csl",
+    "edition": "aacbd108c10d"
+  },
+  "style:sist02": {
+    "title": "CSL style sist02",
+    "url": "https://github.com/citation-style-language/styles/blob/aacbd108c10dcefc7a0bf8c3280fd26fcb472eff/sist02.csl",
+    "edition": "aacbd108c10d"
+  },
+  "sydney-apa7": {
+    "title": "APA 7 guide of the University of Sydney library",
+    "url": "https://www.library.sydney.edu.au/content/dam/library/documents/support/apa_7th_1205221.pdf",
+    "edition": "APA 7"
+  },
+  "trinity-cmos18-author-date": {
+    "title": "Chicago author-date, guide of Trinity University",
+    "url": "https://lib.trinity.edu/wp-content/uploads/2025/04/18th-Edition_Chicago_Author_Date-Style.pdf",
+    "edition": "Chicago 18"
+  },
+  "trinity-cmos18-notes": {
+    "title": "Chicago notes and bibliography, guide of Trinity University",
+    "url": "https://lib.trinity.edu/wp-content/uploads/2025/04/18th-Edition_Chicago-Notes-Bibliography-Style.pdf",
+    "edition": "Chicago 18"
+  },
+  "vu-apa7": {
+    "title": "APA 7th Referencing, library guide of Victoria University",
+    "url": "https://libraryguides.vu.edu.au/apa-referencing",
+    "edition": "APA 7"
+  },
+  "zotero-rich-text": {
+    "title": "How do I use rich text formatting, like italics and sub/superscript, in titles?",
+    "url": "https://www.zotero.org/support/kb/rich_text_bibliography",
+    "edition": "read in January 2027"
+  }
+}
