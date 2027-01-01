@@ -11,7 +11,7 @@ import { fixedLoad } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 
-import { attachmentImportFixture } from "./__fixtures__.ts";
+import { attachmentImportFixture } from "./__fixtures__/attachment-import.ts";
 import { approvedFoldersPage } from "./approved-folders.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";

@@ -7,7 +7,7 @@ import {
   ROUGIER_ANNOTATIONS,
   rootOk,
   SERVER_ID,
-} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 
 import type { AnnotationRepository } from "./service.ts";
 

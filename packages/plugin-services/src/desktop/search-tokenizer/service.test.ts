@@ -1,5 +1,5 @@
 import type { PackLibraryDevice } from "#desktop/managed-binary/pack-library.ts";
-import type { PackDevicePorts } from "#obsidian/managed-binary/__fixtures__.ts";
+import type { PackDevicePorts } from "#obsidian/managed-binary/__fixtures__/managed-binary.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
 import type { FileSystem, Scope } from "effect";
@@ -43,7 +43,7 @@ import {
   layerPackDevice,
   packDevice,
   packFile,
-} from "#obsidian/managed-binary/__fixtures__.ts";
+} from "#obsidian/managed-binary/__fixtures__/managed-binary.ts";
 
 const LIBRARY = hostLibrary();
 const HOST_CASES =

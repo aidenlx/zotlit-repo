@@ -5,7 +5,7 @@ import { expect } from "vitest";
 
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 
-import { buildUseLedger, ledgerHost } from "./__fixtures__.ts";
+import { buildUseLedger, ledgerHost } from "./__fixtures__/use-ledger.ts";
 import type { Ledger } from "./service.ts";
 
 it.effect("keeps a throwing listener subscribed for later Uses", () =>

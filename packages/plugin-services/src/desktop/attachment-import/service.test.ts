@@ -22,8 +22,8 @@ import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 
-import type { AttachmentImportFixtureOptions } from "./__fixtures__.ts";
-import { attachmentImportFixture } from "./__fixtures__.ts";
+import type { AttachmentImportFixtureOptions } from "./__fixtures__/attachment-import.ts";
+import { attachmentImportFixture } from "./__fixtures__/attachment-import.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 

@@ -16,7 +16,7 @@ import { itemCopy } from "@zotlit/annotations/obsidian/annotation-repository/onl
 import { layerFakeFetch } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { layerZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
-import { inMemoryCredentials } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+import { inMemoryCredentials } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 
 import {
   api,

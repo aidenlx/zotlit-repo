@@ -14,7 +14,7 @@ import {
   layerPackDevice,
   packDevice,
   packFile,
-} from "./managed-binary/__fixtures__.ts";
+} from "./managed-binary/__fixtures__/managed-binary.ts";
 
 const NAME = "zotlit-language-zh-cn";
 const chinese = await readFile(`${MESSAGES_DIRECTORY}/zh-CN.json`);

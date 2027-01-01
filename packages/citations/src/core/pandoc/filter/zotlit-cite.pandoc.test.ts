@@ -39,7 +39,7 @@ import {
 import {
   CLI_FILTER,
   SANDBOX_FILTER,
-} from "#core/pandoc/filter/__fixtures__.ts";
+} from "#core/pandoc/filter/__fixtures__/filter.ts";
 
 stubParseXmlAsStandalone();
 

@@ -27,7 +27,7 @@ import {
   profileRowServices,
   stubInertElementFactories,
   testSettingTab,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/setting-tab.ts";
 
 import { features } from "#features.ts";
 import { host } from "#host.ts";

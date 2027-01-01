@@ -63,7 +63,7 @@ import {
   cache,
   createNoteHost,
   noteIndexOver,
-} from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/note-index/__fixtures__/note-index.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { lookupAnswerFor } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";

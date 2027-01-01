@@ -1,4 +1,4 @@
-import { packDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { packDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
 

@@ -20,7 +20,7 @@ import {
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { AttachmentResolver, layerAttachmentResolver } from "./service.ts";
+import { AttachmentResolver, layerAttachmentResolver } from "#obsidian/attachment-resolver/service.ts";
 
 import { layerQueryClients, QueryClients } from "#core/query-client/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";

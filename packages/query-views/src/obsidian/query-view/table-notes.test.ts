@@ -17,7 +17,7 @@ import {
   cache,
   createNoteHost,
   startup,
-} from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/note-index/__fixtures__/note-index.ts";
 import { stubbedReads } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 
 import { makeNotesHost } from "#__fixtures__/query-view/notes-host.ts";

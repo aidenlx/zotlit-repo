@@ -11,7 +11,7 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { layerZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import type { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 
-import { layerZoteroLocalApi, ZoteroLocalApi } from "./service.ts";
+import { layerZoteroLocalApi, ZoteroLocalApi } from "#obsidian/zotero-local-api/service.ts";
 
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 

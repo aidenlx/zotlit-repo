@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Redacted, Schema, Stream } from "effect";
 import { readFileSync } from "node:fs";
 
-import { memorySocket } from "./__fixtures__.ts";
+import { memorySocket } from "./__fixtures__/memory-socket.ts";
 import type { StreamConnection } from "./index.ts";
 import { STREAM_ORIGIN, StreamEvent, topicLibrary } from "./index.ts";
 

@@ -27,7 +27,7 @@ const on = (files: string[], ...rules: Entry[]): OxlintOverride => ({
 
 const TESTS = ["**/*.test.{ts,tsx}"];
 const WORKFLOW_JOURNEYS = ["**/e2e/src/*.e2e.ts", "**/*.mobile.e2e.ts"];
-const FIXTURES = ["**/__fixtures__/**", "**/__fixtures__.ts"];
+const FIXTURES = ["**/__fixtures__/**"];
 const TRIALS = ["**/*.browser.ts"];
 
 const outsideTrials = (override: OxlintOverride): OxlintOverride => ({
@@ -126,11 +126,7 @@ export const testRules = {
     on(["src/**/*.test.{ts,tsx}"], "zotlit-effect-tests/no-notice-mock"),
     outsideTrials(
       on(
-        [
-          "src/**/*.test.{ts,tsx}",
-          "src/**/__fixtures__.ts",
-          "src/**/__fixtures__/**",
-        ],
+        ["src/**/*.test.{ts,tsx}", "src/**/__fixtures__/**"],
         ["zotlit-effect-tests/typed-fake", { stubService: true }],
       ),
     ),

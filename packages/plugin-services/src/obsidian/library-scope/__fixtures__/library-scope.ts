@@ -11,7 +11,7 @@ import {
 } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { layerLibraryScope, LibraryScope } from "./service.ts";
+import { layerLibraryScope, LibraryScope } from "#obsidian/library-scope/service.ts";
 
 import { layerTestSettings } from "#__fixtures__/settings.ts";
 import { layerQueryClients } from "#core/query-client/service.ts";

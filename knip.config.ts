@@ -196,6 +196,6 @@ export default ({ production }: { production?: boolean }): KnipConfig =>
     ? {
         ...config,
         ignoreWorkspaces: ["packages/{cloud-testing,db-testing,e2e,scripts}"],
-        vitest: { entry: ["**/*.{test,bench}.ts", "**/__fixtures__{/**,.ts}"] },
+        vitest: { entry: ["**/*.{test,bench}.ts", "**/__fixtures__/**"] },
       }
     : config;

@@ -13,7 +13,7 @@ import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-sto
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { resolverFixture } from "@zotlit/plugin-services/obsidian/attachment-resolver/__fixtures__.ts";
+import { resolverFixture } from "@zotlit/plugin-services/obsidian/attachment-resolver/__fixtures__/attachment-resolver.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type { ConnectHandlers, ReaderApi } from "@zotlit/reader-api";
 

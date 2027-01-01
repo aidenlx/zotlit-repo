@@ -15,7 +15,7 @@ import {
   layerLibraryScopeOf,
   layerTestItemLookup,
   scopeState,
-} from "#obsidian/item-lookup/__fixtures__.ts";
+} from "#obsidian/item-lookup/__fixtures__/item-lookup.ts";
 import { ONLINE_STATUS_ROW } from "#obsidian/item-lookup/search-component.ts";
 import { ItemLookup } from "#obsidian/item-lookup/service.ts";
 import { searchIndexLine } from "#obsidian/search-index/settings-row.ts";

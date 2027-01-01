@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 
-import { buildLocalServer } from "./__fixtures__.ts";
+import { buildLocalServer } from "./__fixtures__/local-server.ts";
 
 import { platformSettings } from "#__fixtures__/platform-settings.ts";
 

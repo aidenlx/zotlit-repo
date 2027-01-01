@@ -15,7 +15,7 @@ import {
   buildItemLookup,
   layerTestItemLookup,
   scopeState,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/item-lookup.ts";
 import { searchGuidance } from "./guidance.ts";
 import { bindItemLookup } from "./handle.ts";
 import { SearchComponent } from "./search-component.ts";

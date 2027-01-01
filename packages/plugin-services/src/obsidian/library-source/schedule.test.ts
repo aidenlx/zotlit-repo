@@ -9,7 +9,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { sleepArmed } from "./__fixtures__.ts";
+import { sleepArmed } from "./__fixtures__/library-source.ts";
 import type { StreamSignal } from "./schedule.ts";
 import { runSyncSchedule } from "./schedule.ts";
 

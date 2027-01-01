@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { ANNOTATIONS, ITEMS } from "@zotlit/item-query";
 
-import { editorStates } from "./__fixtures__.ts";
+import { editorStates } from "./__fixtures__/language.ts";
 import { datasetVocabulary } from "./expression-vocabulary.ts";
 import type { ExpressionVocabulary } from "./filter-expression-completion.ts";
 import {

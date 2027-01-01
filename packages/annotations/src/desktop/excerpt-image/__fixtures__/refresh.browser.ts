@@ -9,7 +9,7 @@ import type { ExcerptEntry } from "#obsidian/excerpt-image/service.ts";
 import type { ExcerptStore } from "#obsidian/excerpt-image/store.ts";
 import { Effect } from "effect";
 
-import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
+import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__/query-client.ts";
 
 import { excerptKey } from "#desktop/excerpt-image/key.ts";
 

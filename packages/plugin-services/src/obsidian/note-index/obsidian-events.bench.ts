@@ -7,7 +7,11 @@ import { expect } from "vitest";
 
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import { cache, createNoteHost, noteIndexOf } from "./__fixtures__.ts";
+import {
+  cache,
+  createNoteHost,
+  noteIndexOf,
+} from "./__fixtures__/note-index.ts";
 
 it.effect("measures metadata event dispatch", () =>
   Effect.gen(function* () {

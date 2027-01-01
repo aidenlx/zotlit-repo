@@ -9,12 +9,12 @@ import { bytesRange } from "@zotlit/resource-pack/reader.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
 
-import type { OldStoreDirectory } from "./old-store-cleanup.ts";
-import type { PackBinary, PackBinaryApi } from "./pack-binary.ts";
-import { layerPackBinary } from "./pack-binary.ts";
-import type { PackInstallState } from "./pack-install.ts";
-import type { RequiredPackPorts, PandocPackPorts } from "./pack-platform.ts";
-import { pinIn, ResourcePackPlatform } from "./pack-platform.ts";
+import type { OldStoreDirectory } from "#obsidian/managed-binary/old-store-cleanup.ts";
+import type { PackBinary, PackBinaryApi } from "#obsidian/managed-binary/pack-binary.ts";
+import { layerPackBinary } from "#obsidian/managed-binary/pack-binary.ts";
+import type { PackInstallState } from "#obsidian/managed-binary/pack-install.ts";
+import type { RequiredPackPorts, PandocPackPorts } from "#obsidian/managed-binary/pack-platform.ts";
+import { pinIn, ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
 
 import { PACKS } from "#core/managed-binary/resource-pack.ts";
 

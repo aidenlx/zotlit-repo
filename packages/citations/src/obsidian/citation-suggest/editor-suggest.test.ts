@@ -21,7 +21,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { LogRecord } from "@zotlit/plugin-kernel/effect-log.ts";
-import { buildItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/__fixtures__.ts";
+import { buildItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/__fixtures__/item-lookup.ts";
 import type {
   SearchRow,
   SearchTarget,

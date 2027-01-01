@@ -39,7 +39,7 @@ import { layerMetadataCacheFrom } from "@zotlit/obsidian-kit/obsidian-metadata-c
 import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
+import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__/query-client.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { lookupAnswerFor } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import {

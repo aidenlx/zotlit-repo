@@ -20,7 +20,7 @@ import {
   noteIndexOf,
   noteIndexOver,
   startup,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/note-index.ts";
 import type { NoteIndexChange } from "./service.ts";
 import { NoteIndex } from "./service.ts";
 

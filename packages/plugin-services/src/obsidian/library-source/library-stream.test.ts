@@ -16,7 +16,7 @@ import { STREAM_ORIGIN, StreamCloseReasons } from "@zotlit/zotero-api";
 import type { MemoryWebSocket } from "@zotlit/zotero-api/memory-socket";
 import { memoryStreamServer } from "@zotlit/zotero-api/memory-socket";
 
-import { sleepArmed } from "./__fixtures__.ts";
+import { sleepArmed } from "./__fixtures__/library-source.ts";
 import type { LibraryVersion } from "./library-stream.ts";
 import { libraryStream } from "./library-stream.ts";
 import type { StreamSignal } from "./schedule.ts";

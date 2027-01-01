@@ -28,7 +28,7 @@ import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
-import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
+import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__/query-client.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";

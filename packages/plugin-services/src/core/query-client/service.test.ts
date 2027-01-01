@@ -5,7 +5,10 @@ import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it as plainIt, vi } from "vitest";
 
-import { queryClientsFixture, queryClientsOf } from "./__fixtures__.ts";
+import {
+  queryClientsFixture,
+  queryClientsOf,
+} from "./__fixtures__/query-client.ts";
 import type { Held } from "./service.ts";
 
 setFlagsFromString("--expose-gc");

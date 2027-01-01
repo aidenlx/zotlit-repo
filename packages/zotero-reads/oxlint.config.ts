@@ -24,11 +24,7 @@ const withoutWorkerLayer = (message: string): DummyRuleMap => ({
   ],
 });
 
-const NOT_TESTS = [
-  "src/**/*.test.ts",
-  "src/**/__fixtures__/**",
-  "src/**/__fixtures__.ts",
-];
+const NOT_TESTS = ["src/**/*.test.ts", "src/**/__fixtures__/**"];
 
 export default defineConfig({
   extends: [baseConfig],

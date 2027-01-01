@@ -18,11 +18,11 @@ import type { AvailableLibrary } from "@zotlit/zotero-reads/contract/library-sco
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
-import type { ItemLookupHandle } from "./handle.ts";
-import { bindItemLookup } from "./handle.ts";
-import type { SearchComponent } from "./search-component.ts";
-import { layerSearchComponentInEngine } from "./search-component.ts";
-import { ItemLookup, layerItemLookup } from "./service.ts";
+import type { ItemLookupHandle } from "#obsidian/item-lookup/handle.ts";
+import { bindItemLookup } from "#obsidian/item-lookup/handle.ts";
+import type { SearchComponent } from "#obsidian/item-lookup/search-component.ts";
+import { layerSearchComponentInEngine } from "#obsidian/item-lookup/search-component.ts";
+import { ItemLookup, layerItemLookup } from "#obsidian/item-lookup/service.ts";
 
 import { LibraryScope } from "#obsidian/library-scope/service.ts";
 import { UseLedger } from "#obsidian/use-ledger/service.ts";

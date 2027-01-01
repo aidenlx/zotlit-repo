@@ -65,7 +65,7 @@ import {
   cache,
   createNoteHost,
   noteIndexOf,
-} from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/note-index/__fixtures__/note-index.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";

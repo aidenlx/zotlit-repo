@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Stream } from "effect";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
-import { buildLibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/__fixtures__.ts";
+import { buildLibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/__fixtures__/library-scope.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { createTemplateHost } from "#__fixtures__/template.ts";
 import { Template } from "#obsidian/template/service.ts";

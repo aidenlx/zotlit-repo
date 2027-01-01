@@ -1,8 +1,8 @@
 import { Deferred, Effect, Exit, Queue } from "effect";
 import { Socket } from "effect/socket";
 
-import type { StreamConnection } from "./stream.ts";
-import { connectStream } from "./stream.ts";
+import type { StreamConnection } from "#stream.ts";
+import { connectStream } from "#stream.ts";
 
 type Listener = (event: Socket.WebSocketEvent) => void;
 

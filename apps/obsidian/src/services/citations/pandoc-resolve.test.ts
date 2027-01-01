@@ -10,7 +10,7 @@ import { describe, expect, vi } from "vitest";
 
 import { stubParseXmlAsStandalone } from "@zotlit/citations/__fixtures__/pandoc/csl-xml.ts";
 import { runFileEffect } from "@zotlit/citations/__fixtures__/pandoc/file-effects.ts";
-import { CLI_FILTER } from "@zotlit/citations/core/pandoc/filter/__fixtures__.ts";
+import { CLI_FILTER } from "@zotlit/citations/core/pandoc/filter/__fixtures__/filter.ts";
 import type { CslResponse } from "@zotlit/citations/desktop/pandoc/csl.ts";
 import {
   CSL_COMMAND,

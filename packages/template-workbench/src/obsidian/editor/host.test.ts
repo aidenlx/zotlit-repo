@@ -13,7 +13,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import { createTemplateWorkbenchHost } from "./host.tsx";
 
-import { editorStates } from "#core/language/__fixtures__.ts";
+import { editorStates } from "#core/language/__fixtures__/language.ts";
 import { liquidTemplate } from "#core/language/index.ts";
 import {
   NO_MATCH_DATA,

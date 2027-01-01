@@ -9,7 +9,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { documentFocus, editorStates } from "./__fixtures__.ts";
+import { documentFocus, editorStates } from "./__fixtures__/language.ts";
 import type { FieldPopupKeys } from "./field-popup.ts";
 import { fieldPopupKeyHost } from "./field-popup.ts";
 import type { ExpressionVocabulary } from "./filter-expression-completion.ts";

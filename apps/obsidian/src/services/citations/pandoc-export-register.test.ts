@@ -86,7 +86,7 @@ import {
   packBinary,
   packDevice,
   packFile,
-} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 import { PackEntryRefused } from "@zotlit/plugin-services/obsidian/managed-binary/pack-entry.ts";
 import { packPrompt } from "@zotlit/plugin-services/obsidian/managed-binary/pack-prompt.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";

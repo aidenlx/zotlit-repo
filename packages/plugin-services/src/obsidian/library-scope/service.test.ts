@@ -16,7 +16,7 @@ import type {
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { libraryScopeFixture } from "./__fixtures__.ts";
+import { libraryScopeFixture } from "./__fixtures__/library-scope.ts";
 import { scopeChanges } from "./service.ts";
 import { LIBRARY_SCOPE_KEY } from "./service.ts";
 

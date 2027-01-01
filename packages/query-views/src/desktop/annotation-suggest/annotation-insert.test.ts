@@ -21,14 +21,14 @@ import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
 import {
   buildUseLedger,
   ledgerHost,
-} from "@zotlit/plugin-services/obsidian/use-ledger/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/use-ledger/__fixtures__/use-ledger.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import {
   annotationPage,
   rootOk,
   ROUGIER_ANNOTATIONS,
-} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
-import type { ZoteroAnswers } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
+import type { ZoteroAnswers } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 
 import { insertAnnotation } from "./annotation-insert.ts";
 import type { AnnotationHit } from "./annotation-search.ts";

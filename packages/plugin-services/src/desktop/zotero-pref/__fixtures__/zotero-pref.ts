@@ -7,8 +7,8 @@ import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
-import { layerZoteroPref, ZoteroPrefFiles } from "./layer.ts";
-import { zoteroProfilesRoot } from "./profile-root.ts";
+import { layerZoteroPref, ZoteroPrefFiles } from "#desktop/zotero-pref/layer.ts";
+import { zoteroProfilesRoot } from "#desktop/zotero-pref/profile-root.ts";
 
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { electronAppData } from "#desktop/zotero-pref/__fixtures__/electron-app-data.ts";

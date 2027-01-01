@@ -15,7 +15,7 @@ import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-h
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { FIELD_LITERATURE_NOTE_PROFILE } from "@zotlit/plugin-kernel/constants.ts";
-import { attachmentImportFixture } from "@zotlit/plugin-services/desktop/attachment-import/__fixtures__.ts";
+import { attachmentImportFixture } from "@zotlit/plugin-services/desktop/attachment-import/__fixtures__/attachment-import.ts";
 import { AttachmentCopyError } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
 import type {
   AttachmentImport,

@@ -11,7 +11,7 @@ import {
   layerPackDevice,
   packDevice,
   packFile,
-} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__/managed-binary.ts";
 import { gateTexts } from "@zotlit/plugin-shell/obsidian/__fixtures__/gate-texts.ts";
 import { READER_MESSAGES_DIRECTORY } from "@zotlit/reader-messages/language-pack-options";
 import { runtime } from "@zotlit/reader-messages/runtime.ts";

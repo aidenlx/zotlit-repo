@@ -9,8 +9,8 @@ import { expect, it, vi } from "vitest";
 
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import type { OriginTree } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__.ts";
-import { originPools } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__.ts";
+import type { OriginTree } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__/library-source.ts";
+import { originPools } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__/library-source.ts";
 import {
   CONSENTED_ACCOUNT_KEY,
   PENDING_REMOVAL_KEY,

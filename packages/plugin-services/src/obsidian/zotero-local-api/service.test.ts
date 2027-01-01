@@ -9,7 +9,7 @@ import type {
   ClientOptions,
   WireAnnotation,
   ZoteroAnswers,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/zotero-local-api.ts";
 import {
   annotationPage,
   ATTACHMENT_KEY,
@@ -23,7 +23,7 @@ import {
   SERVER_ID,
   serverChanged,
   unreachable,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/zotero-local-api.ts";
 import type { LocalApiResult, ZoteroLocalApi } from "./service.ts";
 
 const listed = (

@@ -1,5 +1,5 @@
-import type { SettingsOverrides } from "#obsidian/settings/__fixtures__.ts";
-import type { SettingsFixture } from "#obsidian/settings/__fixtures__.ts";
+import type { SettingsOverrides } from "#obsidian/settings/__fixtures__/settings.ts";
+import type { SettingsFixture } from "#obsidian/settings/__fixtures__/settings.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
@@ -48,7 +48,7 @@ import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
+import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__/zotero-pref.ts";
 import {
   anyOf,
   notStringMatching,
@@ -59,7 +59,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { stubEveryStyleStandalone } from "./__fixtures__/style-parser.ts";
 
-import { buildSeededSettings } from "#obsidian/settings/__fixtures__.ts";
+import { buildSeededSettings } from "#obsidian/settings/__fixtures__/settings.ts";
 
 beforeAll(stubEveryStyleStandalone);
 

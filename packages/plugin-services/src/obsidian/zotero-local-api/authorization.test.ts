@@ -5,7 +5,10 @@ import { expect, it, vi } from "vitest";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 
-import type { ClientOptions, ZoteroAnswers } from "./__fixtures__.ts";
+import type {
+  ClientOptions,
+  ZoteroAnswers,
+} from "./__fixtures__/zotero-local-api.ts";
 import {
   authorized,
   denied,
@@ -17,7 +20,7 @@ import {
   unreachable,
   writeAccepted,
   SERVER_ID,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/zotero-local-api.ts";
 import type { LocalWrite, ZoteroLocalApi } from "./service.ts";
 
 const ITEM_PATCH: LocalWrite = {

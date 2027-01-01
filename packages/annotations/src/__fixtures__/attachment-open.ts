@@ -11,8 +11,8 @@ import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import {
   DATA_DIR as RESOLVER_DATA_DIR,
   openResolver,
-} from "@zotlit/plugin-services/obsidian/attachment-resolver/__fixtures__.ts";
-import type { ResolverHarnessOptions } from "@zotlit/plugin-services/obsidian/attachment-resolver/__fixtures__.ts";
+} from "@zotlit/plugin-services/obsidian/attachment-resolver/__fixtures__/attachment-resolver.ts";
+import type { ResolverHarnessOptions } from "@zotlit/plugin-services/obsidian/attachment-resolver/__fixtures__/attachment-resolver.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 

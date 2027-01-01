@@ -4,7 +4,7 @@ import { Effect, Layer, Stream } from "effect";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import type { inMemoryCredentials } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+import type { inMemoryCredentials } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 import {
   layerZoteroLocalApi,
   ZoteroLocalApi,

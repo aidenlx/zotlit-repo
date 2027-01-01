@@ -9,7 +9,7 @@ import {
   damagedPack,
   packDevice,
   packFile,
-} from "./__fixtures__.ts";
+} from "./__fixtures__/managed-binary.ts";
 import { requiredEntry } from "./required-entry.ts";
 
 const NAME = "zotero-reads-worker";
