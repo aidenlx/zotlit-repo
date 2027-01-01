@@ -40,6 +40,7 @@ import type {
 import { BibliographyRender } from "./render-cache.ts";
 
 import { styleHasEntryMarkers } from "#core/pandoc/csl-style.ts";
+import { prepareItems } from "#core/pandoc/prepare-items.ts";
 import { CitationEngine } from "#obsidian/citation-engine/service.ts";
 
 const BIBLIOGRAPHY_RENDER = "bibliography-render";
@@ -182,7 +183,10 @@ export const layerBibliographyRender = Layer.effect(
       function* (items: readonly CslItemData[], style: RenderStyle) {
         if (items.length === 0) return { entries: [], hasEntryMarkers: false };
         const entries = yield* engine.bibliography({
-          items,
+          items: prepareItems(
+            items,
+            style.kind === "installed" ? style.xml : undefined,
+          ),
           ...engineStyle(style),
         });
         const hasEntryMarkers =
@@ -208,7 +212,10 @@ export const layerBibliographyRender = Layer.effect(
         if (citations.length === 0) return [];
         const rendered = yield* engine.citations({
           citations,
-          items,
+          items: prepareItems(
+            items,
+            style.kind === "installed" ? style.xml : undefined,
+          ),
           ...engineStyle(style),
         });
         yield* Effect.logDebug("Citations rendered").pipe(
