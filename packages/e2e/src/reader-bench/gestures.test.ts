@@ -1,25 +1,56 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import type { Point } from "./gestures.ts";
 import {
   centerOf,
   pinchFingers,
   pinchSpan,
   touchableArea,
+  touchPage,
 } from "./gestures.ts";
 
 describe("touchableArea", () => {
-  it("keeps both fingers of a pinch on the page of an iPhone, above the lower bar of the reader", () => {
-    const page = touchableArea({
-      box: [0, 72, 375, 667],
-      paddingBottom: 169,
-      windowHeight: 667,
-    });
+  it.each([
+    [
+      "the lower bar of the reader on an iPhone",
+      { box: [0, 72, 375, 667], paddingBottom: 169, windowHeight: 667 },
+      497,
+    ],
+    [
+      "the gesture zone of a turned iPhone where the reader covers nothing",
+      { box: [0, 52, 667, 375], paddingBottom: 0, windowHeight: 375 },
+      327,
+    ],
+  ] as const)("keeps both fingers of a pinch above %s", (_, pane, end) => {
+    const page = touchableArea(pane);
     const { near, far } = pinchSpan(page);
-    const fingers = pinchFingers(centerOf(page), [far, near]);
-    const bar = { top: 497 };
-    for (const [, , y] of fingers.flat()) {
-      expect(y).toBeGreaterThan(72);
-      expect(y).toBeLessThan(bar.top);
+    for (const [, , y] of pinchFingers(centerOf(page), [far, near]).flat()) {
+      expect(y).toBeGreaterThan(pane.box[1]);
+      expect(y).toBeLessThan(end);
     }
+  });
+});
+
+describe("touchPage", () => {
+  const bar = '<div data-zpr-part="bar">';
+  const pinch = pinchFingers([188, 324], [465, 141]);
+  const phone = (top: number) => ({
+    coversAt: async (points: readonly Point[]) =>
+      points.map(([, y]) => (y < top ? null : bar)),
+    send: vi.fn(async () => {}),
+  });
+
+  it("sends no finger of a pinch with one finger on the lower bar", async () => {
+    const over = phone(556);
+    await expect(touchPage(pinch, over)).rejects.toThrow(
+      `a finger at 188, 557 is not on the page but on ${bar}: nothing was sent to the screen`,
+    );
+    expect(over.send).not.toHaveBeenCalled();
+  });
+
+  it("sends a pinch that is on the page", async () => {
+    const clear = phone(600);
+    await touchPage(pinch, clear);
+    expect(clear.send).toHaveBeenCalledOnce();
   });
 });

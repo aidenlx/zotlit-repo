@@ -3,7 +3,7 @@ import type { App } from "obsidian";
 import type { PdfReader } from "@zotlit/pdf-reader";
 import type { PdfReaderView } from "@zotlit/pdf-reader/obsidian";
 
-import type { Pane } from "./gestures.ts";
+import type { Pane, Point } from "./gestures.ts";
 import type {
   AuditRecording,
   PinchRecording,
@@ -21,6 +21,7 @@ export interface PageProbe {
   open(path: string): Promise<Opened>;
   close(): void;
   goTo(page: number): Promise<boolean>;
+  coversAt(points: readonly Point[]): (string | null)[];
   start(mode: GestureMode): void;
   drawn(): Promise<boolean>;
   still(): Promise<number>;
@@ -431,6 +432,13 @@ export function installPageProbe(): true {
       await rest(350);
       return sharp;
     },
+    coversAt: (points) =>
+      points.map(([x, y]) => {
+        const element = document.elementFromPoint(x, y);
+        if (scroller.contains(element)) return null;
+        const part = element?.closest("[data-zpr-part]") ?? element;
+        return part?.outerHTML.slice(0, 120) ?? "nothing of the window";
+      }),
     start(mode) {
       if (mode === "audit") countLayouts();
       gesture = newGesture(mode);

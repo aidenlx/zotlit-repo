@@ -8,11 +8,13 @@ import type { Finger } from "./gestures.ts";
 import {
   flickFingers,
   flickThenPinch,
-  touchableArea,
   pinchFingers,
+  touchableArea,
+  touchPage,
 } from "./gestures.ts";
 import type { MemorySample } from "./memory.ts";
 import { epochMs, parseAndroidSample, parseIosSample } from "./memory.ts";
+import { probe } from "./scenarios.ts";
 import type { MemoryMonitor, Stage } from "./stage.ts";
 
 interface Phone {
@@ -91,6 +93,11 @@ export async function phoneStage(
   };
   const phone = await live.connect();
   const android = phone.device.platform === "android";
+  const sendPinch = (fingers: readonly Finger[]) =>
+    touchPage(fingers, {
+      coversAt: (points) => probe(phone, "coversAt", points),
+      send: () => phone.touch(...fingers),
+    });
   await phone.relaunch();
   await phone.vault();
   for (const paper of papers)
@@ -117,12 +124,12 @@ export async function phoneStage(
       ),
     eval: (code) => phone.eval(code),
     touchable: touchableArea,
-    pinch: (at, span) => phone.touch(...pinchFingers(at, span)),
+    pinch: (at, span) => sendPinch(pinchFingers(at, span)),
     // A fling of Android goes farther with each stroke, so each one up is sent alone there.
     strokes: { 1: IOS_STROKES, [-1]: android ? 1 : IOS_STROKES_UP },
     flick: (at, height, move) => phone.touch(...flickFingers(at, height, move)),
     flickThenPinch: (at, height, span) =>
-      phone.touch(...flickThenPinch(at, height, span)),
+      sendPinch(flickThenPinch(at, height, span)),
     hasGpuProcess: !android,
     watchMemory: () => watchMemory(phone),
   };

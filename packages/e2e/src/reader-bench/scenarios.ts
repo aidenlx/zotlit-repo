@@ -53,9 +53,9 @@ const KEEP_MS = 2000;
 const TOP_SCREENS = 13;
 
 export const probe = <T>(
-  stage: Stage,
+  stage: Pick<Stage, "eval">,
   member: keyof PageProbe,
-  ...args: readonly (string | number)[]
+  ...args: readonly (string | number | readonly Point[])[]
 ): Promise<T> =>
   stage.eval<T>(
     `globalThis.__readerBench.${member}(${args.map((arg) => JSON.stringify(arg)).join(", ")})`,
