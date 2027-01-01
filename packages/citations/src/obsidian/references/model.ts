@@ -386,7 +386,7 @@ function loadReferences(
       includeBibliography: true,
     });
     if (!result) return minimal(true, null);
-    const held = yield* text.peek(document.path);
+    const held = yield* text.peek(document.path, { includeBibliography: true });
     const failed = held?.status === "failed";
     if (!result.bibliography) return minimal(failed, missingStyle());
     const formatted = renderedEntries(result.bibliography.entries);

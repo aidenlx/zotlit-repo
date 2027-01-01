@@ -810,35 +810,70 @@ describe("CitationText over wikilink Citations", () => {
 
 describe("CitationText staleness", () => {
   it.effect(
-    "gets the list when its reader joins an unfinished citation render",
+    "returns the list even when a concurrent citation refresh falls back to held text",
     () =>
       Effect.promise(async () => {
-        const first = Promise.withResolvers<readonly RenderedCitation[]>();
+        const refresh = Promise.withResolvers<readonly RenderedCitation[]>();
+        let calls = 0;
         const h = await makeHarness({
           body: "[@alpha]",
-          formatCitations: () => first.promise,
+          formatCitations: async () =>
+            ++calls === 2 ? refresh.promise : [rendered("Alpha")],
         });
         try {
           const { service } = h;
-          service.bridge.runSync(service.peek(NOTE.path));
-          await h.progress.until(() => h.citationRequests.length === 1);
-          const list = service.bridge.runPromise(
-            service.read(NOTE.path, { includeBibliography: true }),
-          );
-          first.resolve([rendered("Alpha")]);
-          expect((await list)?.bibliography?.entries).toHaveLength(1);
-          expect((await readText(service)).bibliography?.entries).toHaveLength(
-            1,
-          );
+          const read = (includeBibliography = false) =>
+            service.bridge.runPromise(
+              service.read(NOTE.path, { includeBibliography }),
+            );
+          const held = await read();
           h.rendersInvalidated();
+          const text = read();
+          await h.progress.until(() => calls === 2);
+          const list = read(true);
+          refresh.reject(new Error("Citation refresh failed"));
+          expect(await text).toBe(held);
           expect(
-            (await service.bridge.runPromise(service.read(NOTE.path)))
-              ?.bibliography,
-          ).toBeUndefined();
+            (await list)?.bibliography?.entries.map(({ id }) => id),
+          ).toEqual([ALPHA_KEY]);
         } finally {
           await h.dispose();
         }
       }),
+  );
+
+  it.effect("keeps the list when an unfinished citation render completes", () =>
+    Effect.promise(async () => {
+      const first = Promise.withResolvers<readonly RenderedCitation[]>();
+      let pending = true;
+      const h = await makeHarness({
+        body: "[@alpha]",
+        formatCitations: async () =>
+          pending ? first.promise : [rendered("Alpha")],
+      });
+      try {
+        const { service } = h;
+        const text = service.bridge.runPromise(service.read(NOTE.path));
+        await h.progress.until(() => h.citationRequests.length === 1);
+        pending = false;
+        const list = () =>
+          service.bridge.runPromise(
+            service.read(NOTE.path, { includeBibliography: true }),
+          );
+        const references = await list();
+        expect(references?.bibliography?.entries).toHaveLength(1);
+        first.resolve([rendered("Alpha")]);
+        expect((await text)?.bibliography).toBeUndefined();
+        expect(await list()).toBe(references);
+        h.rendersInvalidated();
+        expect(
+          (await service.bridge.runPromise(service.read(NOTE.path)))
+            ?.bibliography,
+        ).toBeUndefined();
+      } finally {
+        await h.dispose();
+      }
+    }),
   );
 
   it.effect(

@@ -83,16 +83,23 @@ export interface CitationTextState {
   readonly stopped: boolean;
 }
 
+interface CitationReadOptions {
+  includeBibliography?: boolean;
+}
+
 export class CitationText extends Context.Service<
   CitationText,
   {
     readonly current: Effect.Effect<CitationTextState>;
     readonly changes: Stream.Stream<CitationTextState>;
     readonly events: Stream.Stream<CitationTextEvent>;
-    peek(path: string): Effect.Effect<Held<DocumentCitations> | null>;
+    peek(
+      path: string,
+      options?: CitationReadOptions,
+    ): Effect.Effect<Held<DocumentCitations> | null>;
     read(
       path: string,
-      options?: { includeBibliography?: boolean },
+      options?: CitationReadOptions,
     ): Effect.Effect<DocumentCitations | null>;
   }
 >()("zotlit/citation-text/CitationText") {}
@@ -172,44 +179,36 @@ export const layerCitationText = (open?: OpenDocuments) =>
         ),
       );
 
-      const peek = Effect.fn("CitationText.peek")(function* (path: string) {
+      const peek = Effect.fn("CitationText.peek")(function* (
+        path: string,
+        { includeBibliography = false }: CitationReadOptions = {},
+      ) {
         if (stopped) return null;
         if ((yield* fileAt(path)) === null) {
           drop(path);
           return null;
         }
+        const key = documentKey(path, includeBibliography);
         yield* Effect.forkIn(
-          queries.ask(documentKey(path), ({ signal }) =>
-            bridge.runPromise(readPath(path), { signal }),
+          queries.ask(key, ({ signal }) =>
+            bridge.runPromise(readPath(path, includeBibliography), { signal }),
           ),
           scope,
           { startImmediately: true },
         );
-        return yield* queries.peek<DocumentCitations>(documentKey(path));
+        return yield* queries.peek<DocumentCitations>(key);
       });
 
       const read = Effect.fn("CitationText.read")(function* (
         path: string,
-        { includeBibliography = false }: { includeBibliography?: boolean } = {},
+        { includeBibliography = false }: CitationReadOptions = {},
       ) {
         if (stopped) return null;
-        const key = documentKey(path);
-        const fetch = () =>
-          queries.read(key, ({ signal }) =>
+        const text = yield* queries.read(
+          documentKey(path, includeBibliography),
+          ({ signal }) =>
             bridge.runPromise(readPath(path, includeBibliography), { signal }),
-          );
-        let text = yield* fetch();
-        // A list reader can join an in-flight citation-only read.
-        if (includeBibliography && text && text.bibliography === undefined) {
-          const state = queries.client.getQueryState(key);
-          if (
-            state?.data === text &&
-            state.status === "success" &&
-            state.fetchStatus === "idle"
-          )
-            yield* queries.invalidate(key);
-          text = yield* fetch();
-        }
+        );
         if (stopped) return null;
         if ((yield* fileAt(path)) !== null) return text;
         drop(path);
@@ -224,7 +223,8 @@ export const layerCitationText = (open?: OpenDocuments) =>
           path === undefined ? [CITATION_TEXT] : documentKey(path);
         if (
           path !== undefined &&
-          queries.client.getQueryState(queryKey) === undefined
+          queries.client.getQueryCache().find({ queryKey, exact: false }) ===
+            undefined
         ) {
           return;
         }
@@ -238,18 +238,25 @@ export const layerCitationText = (open?: OpenDocuments) =>
         shifts: CitationShifts,
       ) {
         if (stopped) return;
-        const queryKey = documentKey(path);
-        const state = queries.client.getQueryState<DocumentCitations>(queryKey);
-        if (state === undefined) return;
-        const moved =
-          state.fetchStatus === "idle" &&
-          state.data !== undefined &&
-          anchorsOf.get(path) === shifts.from
-            ? shiftedCitations(state.data, shifts.runs)
-            : null;
-        if (moved === null) return yield* invalidate(path);
+        const updates = [];
+        for (const queryKey of [documentKey(path), documentKey(path, true)]) {
+          const state =
+            queries.client.getQueryState<DocumentCitations>(queryKey);
+          if (!state || (state.isInvalidated && state.fetchStatus === "idle"))
+            continue;
+          const moved =
+            state.fetchStatus === "idle" &&
+            state.data !== undefined &&
+            anchorsOf.get(path) === shifts.from
+              ? shiftedCitations(state.data, shifts.runs)
+              : null;
+          if (moved === null) return yield* invalidate(path);
+          updates.push({ queryKey, moved });
+        }
+        if (updates.length === 0) return;
         anchorsOf.set(path, shifts.to);
-        queries.client.setQueryData(queryKey, moved);
+        for (const { queryKey, moved } of updates)
+          queries.client.setQueryData(queryKey, moved);
       });
 
       function frontmatterChanged(path: string, cache: CachedMetadata) {
@@ -291,12 +298,12 @@ export const layerCitationText = (open?: OpenDocuments) =>
 
       const readPath = Effect.fn("CitationText.readPath")(function* (
         path: string,
-        includeBibliography?: boolean,
+        includeBibliography: boolean,
       ) {
         const file = yield* fileAt(path);
         if (file === null)
           return yield* FileNotFound.make({ path, cause: undefined });
-        return yield* readDocument(file, includeBibliography ?? false).pipe(
+        return yield* readDocument(file, includeBibliography).pipe(
           Effect.tapError((error) =>
             log("warn", "Cannot read the citations of a document", {
               path,
@@ -691,8 +698,10 @@ function shiftedCitations(
   return { ...held, formatted };
 }
 
-function documentKey(path: string): [string, string] {
-  return [CITATION_TEXT, path];
+function documentKey(path: string, includeBibliography = false) {
+  return includeBibliography
+    ? [CITATION_TEXT, path, "bibliography"]
+    : [CITATION_TEXT, path];
 }
 
 function pathOf(key: readonly unknown[]): string {
