@@ -45,7 +45,7 @@ export function busyReason(
   limit = BUSY_LOAD_LIMIT,
 ): string | undefined {
   if (loadAverage < limit) return undefined;
-  return `the machine is busy: the 1-minute load average is ${loadAverage.toFixed(1)}, at or above ${limit}, so a time would measure the other work. Nothing was measured; run again when the machine is idle.`;
+  return `the 1-minute load average is ${loadAverage.toFixed(1)}, at or above ${limit}. The measured Obsidian runs on this Mac, so its times would include the other work. Nothing was measured: run again at a load under ${limit}.`;
 }
 
 export function pluginStartupMs(
@@ -159,13 +159,13 @@ export function startupVerdict(
   if (endLoad >= maxLoad) {
     return {
       usable: false,
-      reason: `not usable: the 1-minute load average is ${endLoad.toFixed(1)} at the end, at or above ${maxLoad}, so the start-up times include the other work. This is not a pass or a fail; run again when the machine is idle.`,
+      reason: `not usable: the 1-minute load average is ${endLoad.toFixed(1)} at the end, at or above ${maxLoad}, so the start-up times include the other work. This is not a pass or a fail; run again at a load under ${maxLoad}.`,
     };
   }
   if (check && maxLoad > BUSY_LOAD_LIMIT) {
     return {
       usable: false,
-      reason: `not usable: --max-load ${maxLoad} is above ${BUSY_LOAD_LIMIT}, so the start-up times can include other work. This is not a pass or a fail; run again without --max-load when the machine is idle.`,
+      reason: `not usable: --max-load ${maxLoad} is above ${BUSY_LOAD_LIMIT}, so the start-up times can include other work. This is not a pass or a fail; run again without --max-load at a load under ${BUSY_LOAD_LIMIT}.`,
     };
   }
   return { usable: true, ...startupCheck(summary, budgets) };

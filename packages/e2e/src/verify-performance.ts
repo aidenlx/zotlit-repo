@@ -13,6 +13,7 @@ import { worktreeId } from "./disk-gc.ts";
 import { E2E_PERFORMANCE_ENV, performanceFiles } from "./performance-mode.ts";
 import { E2E_RESULTS_ENV, newE2eResultsDir } from "./results-dir.ts";
 import { WORKTREE_LABEL } from "./run-container-args.ts";
+import { BUSY_LOAD_LIMIT } from "./startup-record.ts";
 
 refuseFullRun({
   command: "pnpm e2e:performance",
@@ -60,7 +61,7 @@ const runs = [
   "--filter",
   `label=${WORKTREE_LABEL}=${worktreeId(root)}`,
 ];
-const settled = () => docker(runs) === "" && loadavg()[0]! < 6;
+const settled = () => docker(runs) === "" && loadavg()[0]! < BUSY_LOAD_LIMIT;
 for (let wait = 0; !settled(); wait++) {
   if (wait === 60) {
     console.error(

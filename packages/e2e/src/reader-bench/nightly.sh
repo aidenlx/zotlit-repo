@@ -28,7 +28,7 @@ for device in iphone ipad pixel; do
   last=$logs/$device
   [ -f "$last" ] || echo "$new" >"$last"
   base=$(cat "$last")
-  if mise run reader-bench -- --device "$device" --baselined --base "$base" --new . --wait 1m --settle 30; then
+  if mise run reader-bench -- --device "$device" --baselined --base "$base" --new . --wait 31m; then
     echo "$new" >"$last"
   else
     echo "nightly: $device ended with $?"

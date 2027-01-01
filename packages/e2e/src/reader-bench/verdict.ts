@@ -12,6 +12,8 @@ import type { Side } from "./plan.ts";
 import { startsCool, VISITS_OF_A_BUILD } from "./plan.ts";
 import type { Samples } from "./recording.ts";
 
+import { BUSY_LOAD_LIMIT } from "#startup-record.ts";
+
 export interface Visit {
   readonly side: Side;
   readonly samples: Samples;
@@ -173,7 +175,10 @@ export function judge(
 export const onBusyMac = (judged: JudgedCell): JudgedCell => ({
   ...judged,
   verdict: "not usable",
-  reasons: ["--max-load let the run start on a busy Mac", ...judged.reasons],
+  reasons: [
+    `--max-load is above ${BUSY_LOAD_LIMIT}, so the times of this desktop run can include the other work of this Mac`,
+    ...judged.reasons,
+  ],
 });
 
 export function overall(cells: readonly JudgedCell[]): Verdict {

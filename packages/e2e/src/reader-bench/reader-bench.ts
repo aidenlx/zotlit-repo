@@ -21,6 +21,8 @@ import {
   sameDevice,
 } from "./baseline.ts";
 import { buildOf, CHANGED, digestOf, trunkOf } from "./builds.ts";
+import type { LoadGate } from "./load-gate.ts";
+import { loadGateOf } from "./load-gate.ts";
 import { ENOUGH_RUNS } from "./noise.ts";
 import type { DeviceName, Hold, ScenarioName } from "./plan.ts";
 import {
@@ -37,7 +39,7 @@ import type { Job, SessionResult } from "./session.ts";
 import type { CellResult, Verdict, Visit } from "./verdict.ts";
 import { brokenBy, judge, onBusyMac, overall } from "./verdict.ts";
 
-import { BUSY_LOAD_LIMIT, busyReason } from "#startup-record.ts";
+import { BUSY_LOAD_LIMIT } from "#startup-record.ts";
 
 const BASELINE = join(import.meta.dirname, "baseline.json");
 const POLL_MS = 15_000;
@@ -91,19 +93,19 @@ const options = await yargs(hideBin(process.argv))
   .option("settle", {
     type: "number",
     default: 10,
-    describe: "minutes that each hold waits for a quiet Mac",
+    describe:
+      "for --device desktop: minutes that each hold waits for a load under --max-load",
   })
   .option("max-load", {
     type: "number",
     default: BUSY_LOAD_LIMIT,
     describe:
-      "refuse at or above this 1-minute load average; a higher value gives no verdict and only shows that the tool works",
+      "for --device desktop: start under this 1-minute load average; a higher value gives no verdict and only shows that the tool works",
   })
   .option("store", {
     type: "boolean",
     default: false,
-    describe:
-      "add the run to baseline.json, with one build on both sides. A commit with a changed reader starts a new set of runs. A budget only gets stricter: the maintainer edits the file to raise one",
+    describe: `add the run to baseline.json, with one build on both sides. A commit with a changed reader starts a new set of runs. A budget only gets stricter: the maintainer edits the file to raise one. A desktop run stores at a load under ${BUSY_LOAD_LIMIT}, a phone or iPad run at any load`,
   })
   .option("baselined", {
     type: "boolean",
@@ -147,9 +149,14 @@ const options = await yargs(hideBin(process.argv))
       "run is not usable, and a page lost in the new build fails it: run it again",
       "before you believe a fail with that one reason, so plan two to four holds.",
       "",
-      `Refuses with exit ${EXIT_ADMISSION_BLOCKED} while the 1-minute load average is at or above ${BUSY_LOAD_LIMIT}`,
-      "or another session has the device. Other exits: 1 a build got worse or is",
-      "over a budget, 3 a cell gives no verdict.",
+      "A phone or iPad run starts at any load of this Mac, because the reader and its",
+      "clock are on the device. The report records the load.",
+      `A desktop run waits for a 1-minute load average under ${BUSY_LOAD_LIMIT}, because the reader runs`,
+      "on this Mac.",
+      "",
+      `Exits: ${EXIT_ADMISSION_BLOCKED} another session kept the device for --wait, or a desktop run found`,
+      "the load too high for --settle; 1 a build got worse or is over a budget; 3 a",
+      "cell gives no verdict.",
       "",
       'After "not usable", let the device rest and run again. Extra script heats the',
       "iphone, so a real loss can end that way too: take two in a row after a change",
@@ -173,8 +180,11 @@ if (options.floors) {
   process.exit();
 }
 if (device === "desktop") refuseAgentOnHost("reader-bench");
-if (options.store && options.maxLoad > BUSY_LOAD_LIMIT)
-  throw new Error("--store needs a quiet Mac: leave out --max-load");
+const loadGate = loadGateOf(options);
+if (options.store && loadGate?.givesNoVerdict)
+  throw new Error(
+    `a desktop run with --store starts at a load under ${BUSY_LOAD_LIMIT}: leave out --max-load`,
+  );
 const root = await getWorkspaceRoot(import.meta.dirname);
 const scratch = join(root, ".scratch", "reader-bench");
 const cells = cellsOf({
@@ -203,14 +213,6 @@ if (!files.every((file) => existsSync(file)))
 const started = Temporal.Now.instant().toString().slice(0, 19);
 const out = join(scratch, "runs", `${started.replaceAll(":", "-")}-${device}`);
 await mkdir(out, { recursive: true });
-
-async function quiet(end: number): Promise<string | undefined> {
-  for (;;) {
-    const reason = busyReason(loadavg()[0]!, options.maxLoad);
-    if (!reason || performance.now() > end) return reason;
-    await delay(POLL_MS);
-  }
-}
 
 async function hold(index: number, { cells: held, order }: Hold) {
   const job: Job = {
@@ -253,6 +255,20 @@ async function hold(index: number, { cells: held, order }: Hold) {
   );
 }
 
+async function holdUnder(gate: LoadGate, index: number, held: Hold) {
+  const end = performance.now() + options.settle * 60_000;
+  for (;;) {
+    const busy = gate.refusal(loadavg()[0]!);
+    const code = busy ? EXIT_ADMISSION_BLOCKED : await hold(index, held);
+    if (code !== EXIT_ADMISSION_BLOCKED) return code;
+    if (performance.now() > end) {
+      if (busy) console.error(`reader-bench: ${busy}`);
+      return code;
+    }
+    await delay(POLL_MS);
+  }
+}
+
 const holds = holdsOf(cells);
 const visits = new Map<string, readonly Visit[]>();
 let version: SessionResult["version"] | undefined;
@@ -261,13 +277,9 @@ for (const [index, held] of holds.entries()) {
   console.log(
     `Hold ${index + 1} of ${holds.length}: ${held.cells.map(cellName).join(", ")}; ${held.order.join(", then ")}`,
   );
-  const end = performance.now() + options.settle * 60_000;
-  // The Mac can become busy while the hold waits for its device.
-  do {
-    const busy = await quiet(end);
-    if (busy) console.error(`reader-bench: ${busy}`);
-    stopped = busy ? EXIT_ADMISSION_BLOCKED : await hold(index, held);
-  } while (stopped === EXIT_ADMISSION_BLOCKED && performance.now() < end);
+  stopped = await (loadGate
+    ? holdUnder(loadGate, index, held)
+    : hold(index, held));
   const kept = await readFile(join(out, `hold-${index}.json`), "utf8").catch(
     () => null,
   );
@@ -297,7 +309,7 @@ if (version) {
       result,
       kept && boundsOf(kept, isSameReader(kept, reader)),
     );
-    return options.maxLoad > BUSY_LOAD_LIMIT ? onBusyMac(cell) : cell;
+    return loadGate?.givesNoVerdict ? onBusyMac(cell) : cell;
   });
   const report = reportOf(
     {

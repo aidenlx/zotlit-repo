@@ -58,12 +58,12 @@ it.each([
   expect(report).toContain(floor);
 });
 
-it("names a metric that can lose half of its value in a pass with one stored run", () => {
+const reportOfPhone = (load: Visit["load"]) => {
   const visits = (["base", "new", "new", "base"] as const).map(
     (side): Visit => ({
       side,
       samples: { scrollGapDown: [17, 17, 40, 40] },
-      load: [2, 3],
+      load,
       loopMs: [100, 100],
       lost: 0,
       gestures: 4,
@@ -76,7 +76,7 @@ it("names a metric that can lose half of its value in a pass with one stored run
   };
   const version = { model: "iPad", os: "27", webView: "27" };
   const result = { cell: "scroll/text/0", visits };
-  const report = reportOf(
+  return reportOf(
     {
       device: "ipad",
       version,
@@ -93,8 +93,18 @@ it("names a metric that can lose half of its value in a pass with one stored run
     [result],
     [judge(result, boundsOf(kept))],
   );
+};
+
+it("names a metric that can lose half of its value in a pass with one stored run", () => {
+  const report = reportOfPhone([2, 3]);
   expect(report).toContain("scroll/text/0: pass");
   expect(report).toMatch(
     /\*\*Blind in this run:.* scroll down: median frame gap \(fails from 46 ms\)/,
   );
+});
+
+it("gives a phone run its verdict at a high load of the Mac and shows that load", () => {
+  const report = reportOfPhone([13.8, 12.1]);
+  expect(report).toContain("scroll/text/0: pass");
+  expect(report).toContain("load of the Mac 12.1-13.8");
 });

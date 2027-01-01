@@ -173,7 +173,7 @@ describe("judge", () => {
     expect(few(1)).toBeGreaterThan(few(2));
   });
 
-  it("gives no verdict to a run that started on a busy Mac", () => {
+  it("gives no verdict to a desktop run with a raised load limit", () => {
     expect(onBusyMac(judge(run(600, 600, 600), stored))).toMatchObject({
       verdict: "not usable",
     });
