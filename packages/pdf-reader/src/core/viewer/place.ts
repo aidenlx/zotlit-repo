@@ -80,7 +80,7 @@ export class ReadingPlace {
 
   cause(): PageChangeCause {
     if (this.#running) return this.#running.cause;
-    return this.#settled && this.#isAt(this.#settled)
+    return this.#settled && this.#isAtClamped(this.#settled)
       ? this.#settled.cause
       : "user";
   }
@@ -273,9 +273,19 @@ export class ReadingPlace {
       settled !== null &&
       this.#running === null &&
       !this.#isHidden() &&
-      !this.#isAt(settled) &&
+      !this.#isAtClamped(settled) &&
       !this.#isReset(settled)
     );
+  }
+
+  /** When a pane grows, iOS sends the scroll event of the clamp before `holdAfterResize` runs. */
+  #isAtClamped({ left, top }: Settled): boolean {
+    const { scrollWidth, scrollHeight, clientWidth, clientHeight } =
+      this.#scroller;
+    return this.#isAt({
+      left: Math.min(left, scrollWidth - clientWidth),
+      top: Math.min(top, scrollHeight - clientHeight),
+    });
   }
 
   /** Obsidian attaches a pane again to split it. The offset is then 0 before `holdAfterResize` runs, and a scroll event of an earlier move can still come. */
