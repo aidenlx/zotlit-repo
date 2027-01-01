@@ -3340,15 +3340,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await wideWindow(cleanup);
     const block = `${activeLeaf} .block-language-zotquery`;
     const searchField = `${block} [data-query-search] [role="searchbox"]`;
+    const blockStillDrawing = `${block}:not(:has([data-query-table-row="item"], [data-query-diagnostic]))`;
     const typeSearch = async (nth: number, text: string) => {
       const button = { sel: `${block} [data-query-toolbar="search"]`, nth };
       await walk.sees(run.vaultId, button, 30_000);
-      // The rows of a block move the blocks below it.
-      await walk.gone(
-        run.vaultId,
-        { sel: `${block}:not(:has([data-query-table-row="item"]))` },
-        30_000,
-      );
+      await walk.gone(run.vaultId, { sel: blockStillDrawing }, 30_000);
       await walk.click(run.vaultId, button);
       await walk.sees(run.vaultId, { sel: `${searchField}:focus` });
       await walk.type(run.vaultId, text);
@@ -3388,11 +3384,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         more: '    filters:\n      and:\n        - nope("x")\n',
       });
       await using _ = await openScratchNote(path, `Above.\n\n${text}`);
-      await walk.click(run.vaultId, {
-        sel: `${block} [data-query-toolbar="search"]`,
-      });
-      await walk.sees(run.vaultId, { sel: `${searchField}:focus` });
-      await walk.type(run.vaultId, "data");
+      await typeSearch(0, "data");
       await walk.sees(run.vaultId, {
         sel: block,
         textIncludes: run.m.query_view_failed(),
