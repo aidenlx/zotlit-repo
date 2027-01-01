@@ -1,6 +1,8 @@
 import { EditorView } from "@codemirror/view";
 import { Effect } from "effect";
 import type {
+  Editor,
+  EditorRange,
   LivePreviewWidget,
   MarkdownPostProcessorContext,
   MarkdownView,
@@ -50,27 +52,50 @@ function lineStart(text: string, line: number): number {
 export function rerenderReadingViews(views: readonly MarkdownView[]): number {
   for (const view of views) {
     view.previewMode.rerender(true);
-    rerenderLivePreviewBlocks(view.editor.cm);
+    rerenderLivePreviewBlocks(view.editor);
   }
   return views.length;
 }
 
-/** The reading renderer also draws these blocks, and Obsidian keeps each one until its text changes. */
-function rerenderLivePreviewBlocks(cm: EditorView): void {
+const FIND_MATCH = "obsidian-search-match-highlight";
+
+/**
+ * The reading renderer also draws these blocks, and Obsidian keeps each one until its text changes.
+ * Obsidian takes a table or callout with a find match out of the decorations, so the matches are off meanwhile.
+ */
+function rerenderLivePreviewBlocks(editor: Editor): void {
+  const { cm } = editor;
+  const matches: EditorRange[] = [];
+  for (const { from, to, value } of decorationsIn(cm)) {
+    const { class: style } = value.spec as { class?: string };
+    if (style !== FIND_MATCH) continue;
+    matches.push({
+      from: editor.offsetToPos(from),
+      to: editor.offsetToPos(to),
+    });
+  }
+  editor.addHighlights([], FIND_MATCH, true);
+  for (const { value } of decorationsIn(cm)) {
+    const { widget } = value.spec as { widget?: LivePreviewWidget };
+    if (widget === undefined) continue;
+    for (const cell of widget.rows?.flat() ?? []) {
+      cell.dirty = true;
+      widget.rerenderCell?.(cell);
+    }
+    widget.child?.previewMode?.renderer.rerender(true);
+    if (widget.clazz === "cm-callout") widget.text = "";
+  }
+  editor.addHighlights(matches, FIND_MATCH);
+}
+
+/** Obsidian gives its blocks and find matches as sets. Its Vim search marks matches with the same class, through a function. */
+function* decorationsIn(cm: EditorView) {
   for (const source of cm.state.facet(EditorView.decorations)) {
-    const decorations = typeof source === "function" ? source(cm) : source;
-    for (const cursor = decorations.iter(); cursor.value; cursor.next()) {
-      const { widget } = cursor.value.spec as { widget?: LivePreviewWidget };
-      if (widget === undefined) continue;
-      for (const cell of widget.rows?.flat() ?? []) {
-        cell.dirty = true;
-        widget.rerenderCell?.(cell);
-      }
-      widget.child?.previewMode?.renderer.rerender(true);
-      if (widget.clazz === "cm-callout") widget.text = "";
+    if (typeof source === "function") continue;
+    for (const cursor = source.iter(); cursor.value; cursor.next()) {
+      yield { from: cursor.from, to: cursor.to, value: cursor.value };
     }
   }
-  cm.dispatch({});
 }
 
 interface LiveSection {

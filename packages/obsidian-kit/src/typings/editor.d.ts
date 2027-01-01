@@ -36,6 +36,12 @@ declare module "obsidian" {
     /** Resolves the token from its position. */
     getClickableTokenAt(pos: EditorPosition): ClickableToken | null;
     cm: import("@codemirror/view").EditorView;
+    /** Marks the ranges with a class, and first removes the marks of that class when `replace` is set. */
+    addHighlights(
+      ranges: EditorRange[],
+      style: string,
+      replace?: boolean,
+    ): void;
   }
   interface MarkdownView {
     /** Present in reading mode too; `getMode()` tells the mode. */
