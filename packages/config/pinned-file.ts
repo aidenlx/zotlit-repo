@@ -1,5 +1,12 @@
-import { createHash, randomUUID } from "node:crypto";
-import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import {
+  copyFile,
+  mkdir,
+  mkdtempDisposable,
+  readFile,
+  rename,
+  writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -47,7 +54,7 @@ export async function pinnedFile(
 
   const bytes = await download(url, retryDelaysMs).catch((error: unknown) => {
     throw new Error(
-      `Cannot download ${url}, and ${path} does not hold it. Connect to the network and run the command again.`,
+      `Cannot download ${url}: ${reasonOf(error)}. Run the command again to download it again.`,
       { cause: error },
     );
   });
@@ -58,9 +65,10 @@ export async function pinnedFile(
     );
 
   await mkdir(dirname(path), { recursive: true });
-  const temporary = `${path}.${randomUUID()}`;
-  await writeFile(temporary, bytes);
-  await rename(temporary, path);
+  await using temporary = await mkdtempDisposable(`${path}.`);
+  const complete = join(temporary.path, basename(path));
+  await writeFile(complete, bytes);
+  await rename(complete, path);
   return path;
 }
 
@@ -75,6 +83,12 @@ export async function copyPinnedFiles(
 
 const sha256Of = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
+
+function reasonOf(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const reason = error.message || (error as NodeJS.ErrnoException).code;
+  return error.cause ? `${reason}: ${reasonOf(error.cause)}` : `${reason}`;
+}
 
 async function download(
   url: string,
