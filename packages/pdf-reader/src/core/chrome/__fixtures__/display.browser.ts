@@ -1,14 +1,10 @@
-import type {
-  LowerEdge,
-  PopoverCloseReason,
-  PopoverRequest,
-} from "#/core/host.ts";
+import type { LowerEdge, PopoverCloseReason } from "#/core/host.ts";
 import type { PdfEngine, ReaderZoom } from "#/core/index.ts";
 import type { Mounted } from "#test/reader.ts";
+import type { Shown } from "#test/surfaces.ts";
 
 import { cell } from "#test/contributions.ts";
 import { testHost } from "#test/host.ts";
-import { plainPopover } from "#test/popover.ts";
 import {
   addStyle,
   fixtureSource,
@@ -22,6 +18,7 @@ import {
   until,
   within,
 } from "#test/reader.ts";
+import { watchSurfaces } from "#test/surfaces.ts";
 
 export interface DisplayReport {
   readonly keys: {
@@ -96,10 +93,14 @@ function key(name: string): void {
   target.dispatchEvent(new KeyboardEvent("keyup", event));
 }
 
-async function openDisplay({ reader }: Mounted): Promise<void> {
+async function openDisplay(
+  { reader, host }: Mounted,
+  next = watchSurfaces(host),
+): Promise<Shown> {
   await within("open", reader.whenReady());
+  const shown = next();
   part(reader, "display").click();
-  await until("the panel", () => panel() !== null);
+  return within("the panel", shown);
 }
 
 async function zoomFrom(mounted: Mounted): Promise<DisplayReport["zoom"]> {
@@ -125,19 +126,12 @@ async function zoomFrom(mounted: Mounted): Promise<DisplayReport["zoom"]> {
 }
 
 async function closedBy(engine: PdfEngine): Promise<DisplayReport["closedBy"]> {
-  let ask: PopoverRequest["onCloseRequest"];
-  const host = testHost();
-  Object.assign(host, {
-    popover: (request: PopoverRequest) => {
-      ask = request.onCloseRequest;
-      return plainPopover(request);
-    },
-  });
-  using mounted = mountFixture(engine, { source: SOURCE, host });
+  using mounted = mountFixture(engine, { source: SOURCE });
+  const next = watchSurfaces(mounted.host);
   const closes = async (reason: PopoverCloseReason) => {
-    await openDisplay(mounted);
-    ask!(reason);
-    await until(`${reason} to close the panel`, () => panel() === null);
+    const { request, hidden } = await openDisplay(mounted, next);
+    request.onCloseRequest!(reason);
+    await within(`${reason} closes the panel`, hidden);
     return panel() === null;
   };
   return {
@@ -168,20 +162,18 @@ async function narrow(engine: PdfEngine): Promise<DisplayReport["narrow"]> {
     const { left, right } = element.getBoundingClientRect();
     return [Math.round(left), Math.round(right)];
   };
-  await until("the panel in the pane", () => sides(panel()!)[1] > 0);
   return { pane: sides(mounted.reader.root), panel: sides(panel()!) };
 }
 
 async function moved(engine: PdfEngine): Promise<DisplayReport["moved"]> {
   using other = openWindow();
   using mounted = mountFixture(engine, { source: SOURCE });
-  await openDisplay(mounted);
+  const next = watchSurfaces(mounted.host);
+  await openDisplay(mounted, next);
+  const again = next();
   other.document.body.append(mounted.element);
   mounted.reader.windowMigrated();
-  await until(
-    "the panel in the new window",
-    () => panel(other.document) !== null,
-  );
+  await within("the panel in the new window", again);
   return {
     leftBehind: panel() !== null,
     inTheNewWindow: panel(other.document) !== null,
@@ -190,12 +182,12 @@ async function moved(engine: PdfEngine): Promise<DisplayReport["moved"]> {
 
 async function closedByATransform(engine: PdfEngine): Promise<boolean> {
   using mounted = mountFixture(engine, { source: SOURCE });
-  await openDisplay(mounted);
+  const { hidden } = await openDisplay(mounted);
   await observeFor(100, "a panel at rest stays open");
   if (panel() === null) return false;
   mounted.element.style.transform = "translate(0, -40px)";
-  await until("the move to close the panel", () => panel() === null);
-  return true;
+  await within("the move closes the panel", hidden);
+  return panel() === null;
 }
 
 async function focusOver(engine: PdfEngine): Promise<DisplayReport["focus"]> {
@@ -263,46 +255,53 @@ async function covered(engine: PdfEngine): Promise<DisplayReport["covered"]> {
     element,
     "position: fixed; bottom: 0; left: 0; width: 480px; height: 400px;",
   );
-  let paneHeight = 400;
   await within("open", reader.whenReady());
   reader.set({ zoom: "page-fit" });
   await within("the whole page", reader.settled());
-  const page = () => reader.pageAt(0)!.div.offsetHeight;
-  const before = page();
-  edge.set({ covered: 100, keyboard: 0 });
-  await until("the page to fit above the bar", () => page() < before);
-  const room = () =>
-    part(reader, "bar").getBoundingClientRect().top -
-    reader.container.getBoundingClientRect().top;
-  const fitted = page();
-  const fitsAboveABar = fills(fitted, room());
-  const type = async (keyboard: number) => {
+  const pageHeight = () => reader.pageAt(0)!.div.offsetHeight;
+  const fillsTheRoom = () =>
+    fills(
+      pageHeight(),
+      part(reader, "bar").getBoundingClientRect().top -
+        reader.container.getBoundingClientRect().top,
+    );
+  const fitsAgain = async (change: () => void) => {
+    change();
+    await within("the new fit", reader.settled());
+    return fillsTheRoom();
+  };
+  const fitsAboveABar = await fitsAgain(() =>
+    edge.set({ covered: 100, keyboard: 0 }),
+  );
+  const fitted = pageHeight();
+  const resize = (paneHeight: number, keyboard: number) => {
     // Obsidian makes its app shorter by the keyboard.
     element.style.bottom = `${keyboard}px`;
     element.style.height = `${paneHeight - keyboard}px`;
     edge.set({ covered: Math.max(100, keyboard), keyboard });
-    await observeFor(200, `the page with a keyboard of ${keyboard}px`);
-    return page();
   };
-  const typing = await type(200);
-  const closed = await type(0);
-  await type(200);
-  paneHeight = 300;
-  const resized = await type(150);
-  await type(0);
-  const fitsOnceClosed = fills(page(), room());
+  const keepsTheFit = async (paneHeight: number, keyboard: number) => {
+    resize(paneHeight, keyboard);
+    await observeFor(200, "the keyboard changes no fit");
+    return pageHeight() === fitted;
+  };
+  const whileOpen = await keepsTheFit(400, 200);
+  const closed = await keepsTheFit(400, 0);
+  await keepsTheFit(400, 200);
+  const keepsItAtANewSize = await keepsTheFit(300, 150);
+  const fitsOnceClosed = await fitsAgain(() => resize(300, 0));
 
   edge.set({ covered: 100, keyboard: 100 });
   element.style.height = "400px";
   await observeFor(200, "a new size under the keyboard");
-  edge.set({ covered: 100, keyboard: 0 });
-  await observeFor(200, "the closed keyboard");
-  const fitsAPaneThatItLeftAsItWas = fills(page(), room());
+  const fitsAPaneThatItLeftAsItWas = await fitsAgain(() =>
+    edge.set({ covered: 100, keyboard: 0 }),
+  );
   return {
     fitsAboveABar,
     keyboard: {
-      keepsTheFit: typing === fitted && closed === fitted,
-      keepsItAtANewSize: resized === fitted,
+      keepsTheFit: whileOpen && closed,
+      keepsItAtANewSize,
       fitsOnceClosed,
       fitsAPaneThatItLeftAsItWas,
     },
@@ -326,7 +325,7 @@ export async function run(): Promise<DisplayReport> {
     "the zoom",
     stateWhere(wide.reader, (state) => state.zoom !== "page-width"),
   );
-  await until("the pressed fit", () => pressed().includes("Whole page"));
+  await within("the fit", wide.reader.settled());
   const keys = {
     reachedByArrow,
     zoomAfterEnter: zoom,
@@ -343,7 +342,7 @@ export async function run(): Promise<DisplayReport> {
       platform: { phone: true, touchScreen: true },
     }),
   });
-  await openDisplay(phone);
+  const { hidden } = await openDisplay(phone);
   const before = phone.reader.state.get().themed;
   const inSheet = panel()!.closest("[role='dialog']") !== panel();
   panel()!.querySelector<HTMLElement>("[role='switch'] input")!.click();
@@ -352,7 +351,7 @@ export async function run(): Promise<DisplayReport> {
     stateWhere(phone.reader, (state) => state.themed !== before),
   );
   button("Close").click();
-  await until("the panel goes", () => panel() === null);
+  await within("Close closes the panel", hidden);
   return {
     keys,
     zoom: zoomed,
