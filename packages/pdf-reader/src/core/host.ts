@@ -148,6 +148,7 @@ export interface ReaderHost {
     set(key: string, value: unknown): void;
   };
   readonly ownTextSelection?: boolean;
+  notify?(message: string): void;
   /** Width in CSS pixels, at each side of the window, where the system takes a sideways drag for itself. */
   readonly systemEdge?: number;
   hanCutter?(): WordCutter | undefined;

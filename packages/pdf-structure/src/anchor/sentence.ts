@@ -10,7 +10,7 @@ import { pageText } from "./page-run.ts";
 import { median } from "#printed-lines.ts";
 import { isWordBreakingHyphen } from "#text-selection.ts";
 
-const LONGEST_PASSAGE_CHARACTERS = 600;
+export const LONGEST_PASSAGE_CHARACTERS = 600;
 
 const cutsBesideHeadAndFoot = (lines: readonly PlacedLine[]): number[] =>
   lines.flatMap(({ start }, at) => {
@@ -134,6 +134,15 @@ function continues(left: Part, right: Part): boolean {
   );
 }
 
+export function pageSentences(chars: readonly StructuredChar[]) {
+  let result = divided.get(chars);
+  if (!result) {
+    result = dividePage(chars);
+    divided.set(chars, result);
+  }
+  return result;
+}
+
 export function sentenceAt(
   pageIndex: number,
   index: number,
@@ -141,13 +150,7 @@ export function sentenceAt(
 ): PdfSpan | null {
   const page = (at: number) => {
     const chars = charsOf(at);
-    if (!chars || chars.length === 0) return null;
-    let result = divided.get(chars);
-    if (!result) {
-      result = dividePage(chars);
-      divided.set(chars, result);
-    }
-    return result;
+    return chars && pageSentences(chars);
   };
   const here = page(pageIndex);
   const part = here?.parts.find(
@@ -170,7 +173,7 @@ export function sentenceAt(
   return span;
 }
 
-export const tooLongForSentence = (span: PdfSpan): boolean =>
+const tooLongForSentence = (span: PdfSpan): boolean =>
   span.reduce((sum, run) => sum + run.end - run.start, 0) >
   LONGEST_PASSAGE_CHARACTERS;
 

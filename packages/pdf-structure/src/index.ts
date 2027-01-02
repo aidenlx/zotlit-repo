@@ -11,6 +11,7 @@ export {
   parseAnchorSubpath,
 } from "@zotlit/shared/anchor-link";
 export { passageLabel } from "@zotlit/shared/passage-label";
+export { isGarbled } from "@zotlit/shared/page-quality";
 export { sentencesOf } from "@zotlit/shared/sentence";
 export { foldChinese } from "@zotlit/shared/text-norm";
 
@@ -23,9 +24,10 @@ export type {
 export type { AnchorDocument, WrittenAnchor } from "#anchor/resolve.ts";
 export { PdfAnchorResolver } from "#anchor/resolve.ts";
 export {
+  LONGEST_PASSAGE_CHARACTERS,
+  pageSentences,
   sentenceAt,
   sentencesAround,
-  tooLongForSentence,
 } from "#anchor/sentence.ts";
 export { positionOfSpan } from "#anchor/zotero-interop.ts";
 export type {
@@ -75,7 +77,9 @@ export type {
 } from "#text-selection.ts";
 export {
   annotatableText,
+  isWordBreakingHyphen,
   joinLines,
+  joinPages,
   layerRange,
   offsetsByRects,
   readableChars,

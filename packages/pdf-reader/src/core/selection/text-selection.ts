@@ -1,8 +1,10 @@
 import type { PdfAnnotation } from "#/core/annotations/annotations.ts";
 import type { Held } from "#/core/document/lifetime.ts";
 import type { ReaderHost } from "#/core/host.ts";
+import type { HoldUnit } from "#/core/persist/settings.ts";
 import type { HandleEnd, Point } from "#/core/selection/overlay.ts";
 import type { PageChars } from "#/core/selection/page-chars.ts";
+import type { SentenceIssue } from "#/core/selection/sentence.ts";
 import type { TextEnd, TextSpan } from "#/core/selection/span.ts";
 import type {
   ContextTarget,
@@ -17,18 +19,22 @@ import type { PageRange } from "@zotlit/pdf-structure";
 import {
   endWithBrackets,
   isVertical,
-  joinLines,
+  isWordBreakingHyphen,
+  joinPages,
   layerRange,
   nearestChar,
   offsetBeside,
+  pageSentences,
   textRange,
   wordAt,
 } from "@zotlit/pdf-structure";
 
 import { isTextMarkup, pagePoint } from "#/core/annotations/annotations.ts";
 import { forkIn, reportFailure } from "#/core/internal/scheduler.ts";
+import { readHoldUnit } from "#/core/persist/settings.ts";
 import { renderBar } from "#/core/selection/bar.tsx";
 import { besideEnd, SelectionOverlay } from "#/core/selection/overlay.ts";
+import { sentenceUnder } from "#/core/selection/sentence.ts";
 import {
   acrossWords,
   compareEnds,
@@ -47,6 +53,15 @@ const SCROLL_EDGE = 48;
 const SCROLL_SLOP = SCROLL_EDGE / 2;
 const SCROLL_STEP = 14;
 
+const ISSUE = {
+  long: "pdf_reader_hold_long",
+  formula: "pdf_reader_hold_formula",
+  table: "pdf_reader_hold_table",
+  spacing: "pdf_reader_hold_spacing",
+  unreadable: "pdf_reader_hold_unreadable",
+  scan: "pdf_reader_hold_scan",
+} as const satisfies Record<SentenceIssue, string>;
+
 const OWN_PRESS =
   "a, button, input, textarea, select, [data-zpr-part='annotation-popup']";
 
@@ -60,12 +75,13 @@ type State =
   | {
       readonly kind: "pressing";
       readonly press: PointerEvent;
+      readonly unit: HoldUnit;
       readonly kept: TextSpan | null;
     }
   | {
       readonly kind: "dragging";
       readonly pointerId: number;
-      readonly by: "word" | "character";
+      readonly by: HoldUnit | "character" | "handle";
       readonly origin: TextSpan;
       readonly span: TextSpan;
       readonly fromVertical: boolean;
@@ -196,7 +212,14 @@ export class ReaderSelection implements Disposable {
     if (state.kind !== "selected" || length === undefined) return;
     const [first, last] = orderedEnds(state.span);
     if (last.pageIndex > pageIndex)
-      this.#settle({ anchor: first, head: { pageIndex, offset: length } });
+      this.#settle({
+        ...state.span,
+        anchor: first,
+        head: {
+          pageIndex,
+          offset: rangeOnPage(state.span, pageIndex, length).to,
+        },
+      });
   }
 
   reset(): void {
@@ -269,7 +292,9 @@ export class ReaderSelection implements Disposable {
     const span = this.#span;
     this.#overlay.draw(
       span,
-      !(state.kind === "dragging" && state.by === "word"),
+      state.kind !== "dragging" ||
+        state.by === "character" ||
+        state.by === "handle",
     );
     const barFor =
       state.kind === "selected" && this.#barHiders === 0 ? state.span : null;
@@ -307,13 +332,48 @@ export class ReaderSelection implements Disposable {
     if (this.#overlay.bar.contains(target) || target.closest(OWN_PRESS)) return;
     const view = this.#pageUnder(pointOf(event));
     if (!view) return;
-    this.#state = { kind: "pressing", press: event, kept: this.#span };
-    this.#load([view.id - 1], () => {});
+    const unit =
+      event.pointerType === "mouse" ? "word" : readHoldUnit(this.#deps.host);
+    this.#state = { kind: "pressing", press: event, kept: this.#span, unit };
+    const pageIndex = view.id - 1;
+    if (unit === "sentence") this.#prepare(pageIndex);
+    else this.#load([pageIndex], () => {});
     if (event.pointerType === "mouse") return;
     this.#timer = this.#window.setTimeout(
       () => this.#longPressed(event),
       LONG_PRESS_MS,
     );
+  }
+
+  #prepare(pageIndex: number): void {
+    const held = this.#deps.held();
+    if (!held) return;
+    for (const at of [pageIndex, pageIndex - 1, pageIndex + 1]) {
+      if (at < 0 || at >= held.headless.proxy.numPages) continue;
+      const loaded = held.chars.get(at);
+      if (loaded) {
+        pageSentences(loaded);
+        continue;
+      }
+      this.#load([at], () => {
+        const chars = held.chars.get(at);
+        const state = this.#state;
+        if (!chars || (state.kind !== "pressing" && state.kind !== "dragging"))
+          return;
+        pageSentences(chars);
+        if (state.kind === "dragging" && state.by === "sentence")
+          this.#replaceSentence(state.touched);
+      });
+    }
+  }
+
+  #sentence({ pageIndex, index }: CharPlace) {
+    return sentenceUnder(pageIndex, index, (at) => this.#text?.get(at) ?? null);
+  }
+
+  #replaceSentence(touched: CharPlace): void {
+    const next = this.#sentence(touched);
+    if (next.by === "sentence") this.#moveTo(next.span);
   }
 
   #grab(event: PointerEvent, end: HandleEnd): void {
@@ -328,9 +388,9 @@ export class ReaderSelection implements Disposable {
       {
         kind: "dragging",
         pointerId: event.pointerId,
-        by: "character",
+        by: event.pointerType === "mouse" ? "character" : "handle",
         origin: { anchor, head: anchor },
-        span: { anchor, head },
+        span: { ...span, anchor, head },
         fromVertical: this.#isVertical(from),
         touched: this.#charBeside(head, end),
         began,
@@ -379,12 +439,18 @@ export class ReaderSelection implements Disposable {
         if (menu) this.#deps.openContextMenu(menu);
         return;
       }
+      const picked = state.unit === "sentence" ? this.#sentence(touched) : null;
+      if (picked?.by === "word") {
+        const { host } = this.#deps;
+        host.notify?.(host.t(ISSUE[picked.reason]));
+      }
+      const span = picked?.by === "sentence" ? picked.span : word;
       this.#drag({
         kind: "dragging",
         pointerId: press.pointerId,
-        by: "word",
-        origin: word,
-        span: word,
+        by: picked?.by === "sentence" ? "sentence" : "word",
+        origin: span,
+        span,
         fromVertical: this.#isVertical(touched),
         touched,
         began: point,
@@ -434,9 +500,10 @@ export class ReaderSelection implements Disposable {
     if (state.kind !== "dragging" || state.pointerId !== event.pointerId)
       return;
     if (
-      state.by === "word" &&
+      (state.by === "word" || state.by === "sentence") &&
       !state.movedTo &&
-      distance(point, state.began) <= TOUCH_SLOP
+      distance(point, state.began) <=
+        (state.by === "sentence" ? MOUSE_SLOP : TOUCH_SLOP)
     )
       return;
     this.#state = { ...state, movedTo: point };
@@ -490,6 +557,25 @@ export class ReaderSelection implements Disposable {
     this.#overlay.magnify(view, point);
     const pageIndex = view.id - 1;
     const { anchor } = state.origin;
+    const pdf = pagePoint(view, point.x, point.y);
+    if (state.by === "sentence") {
+      if (!this.#text?.get(pageIndex)) {
+        this.#load([pageIndex], () => this.#extend());
+        return;
+      }
+      const touched = this.#charNear(view, pdf, 0);
+      if (!touched) return;
+      this.#state = { ...state, touched };
+      if (state.touched.pageIndex !== pageIndex) this.#prepare(pageIndex);
+      if (
+        !contains(state.span, {
+          anchor: { pageIndex, offset: touched.index },
+          head: { pageIndex, offset: touched.index + 1 },
+        })
+      )
+        this.#replaceSentence(touched);
+      return;
+    }
     const missing: number[] = [];
     for (
       let index = Math.min(anchor.pageIndex, pageIndex);
@@ -501,7 +587,6 @@ export class ReaderSelection implements Disposable {
       this.#load(missing, () => this.#extend());
       return;
     }
-    const pdf = pagePoint(view, point.x, point.y);
     const touched = this.#charNear(view, pdf);
     if (!touched) return;
     this.#state = { ...state, touched };
@@ -511,8 +596,17 @@ export class ReaderSelection implements Disposable {
       );
       return;
     }
-    const head = this.#endBeside(touched, pdf);
-    if (compareEnds(anchor, head) !== 0) this.#moveTo({ anchor, head });
+    let head = this.#endBeside(touched, pdf);
+    if (state.by === "handle") {
+      const word = this.#wordOf(touched);
+      if (
+        touched.index >= word.anchor.offset &&
+        touched.index < word.head.offset
+      )
+        head = compareEnds(word.anchor, anchor) < 0 ? word.anchor : word.head;
+    }
+    if (compareEnds(anchor, head) !== 0)
+      this.#moveTo({ ...state.span, anchor, head });
   }
 
   #moveTo(span: TextSpan): void {
@@ -678,12 +772,17 @@ export class ReaderSelection implements Disposable {
 
   #selectedText(span: TextSpan): SelectedText {
     const pages = this.#selectedRanges(span)
-      .map(({ pageIndex, chars, from, to }) => ({
-        pageIndex,
-        ...textRange(chars, from, to),
-      }))
+      .map(({ pageIndex, chars, from, to }) => {
+        const last = chars[to - 1];
+        return {
+          pageIndex,
+          ...textRange(chars, from, to),
+          ...(last?.ignorable === true &&
+            isWordBreakingHyphen(last.c) && { continuesWord: true }),
+        };
+      })
       .filter(({ rects }) => rects.length > 0);
-    return { text: joinLines(pages.map(({ text }) => text)), pages };
+    return { text: joinPages(pages), pages };
   }
 
   #load(pageIndexes: readonly number[], loaded: () => void): void {

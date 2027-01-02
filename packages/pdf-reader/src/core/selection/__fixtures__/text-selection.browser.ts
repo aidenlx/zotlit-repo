@@ -6,6 +6,7 @@ import type {
 import type { FixturePdf } from "#test/fixtures.ts";
 import type { TestHost } from "#test/host.ts";
 
+import { writeHoldUnit } from "#/core/persist/settings.ts";
 import { testHost } from "#test/host.ts";
 import { buildPdf, bytesSource } from "#test/pdf.ts";
 import {
@@ -23,6 +24,7 @@ import {
 type Point = readonly [x: number, y: number];
 
 export interface TextSelectionReport {
+  readonly sentences: readonly (string | null)[];
   readonly word: string | null;
   readonly wordAgain: string | null;
   readonly dragged: string | null;
@@ -299,10 +301,14 @@ const middle = (box: DOMRect): Point => [
 async function mounted(
   name: FixturePdf | WholeDocumentSource,
   extension?: ReaderExtension<null>,
-  systemEdge?: number,
+  { systemEdge, wordMode = true }: {
+    systemEdge?: number;
+    wordMode?: boolean;
+  } = {},
 ) {
   const source = typeof name === "string" ? fixtureSource(name) : name;
   const host: TestHost = testHost(source.name);
+  if (wordMode) writeHoldUnit(host, "word");
   const fixture = mountFixture(engine, {
     source,
     host: Object.assign(host, { ownTextSelection: true, systemEdge }),
@@ -313,6 +319,32 @@ async function mounted(
   await within("settled", reader.settled());
   await within("page 1", reader.whenRendered(0));
   return { fixture, reader, host, hand: new Hand(reader) };
+}
+
+async function sentences() {
+  const { fixture, reader, hand } = await mounted(
+    bytesSource("stamped.pdf", stampedPaper()),
+    undefined,
+    { wordMode: false },
+  );
+  using _ = fixture;
+  await reader.navigate({ pageIndex: 6 });
+  await within("page 7", reader.whenRendered(6));
+  await within("settled", reader.settled());
+  const center = (text: string) => middle(boxOf(reader, 6, text));
+  const first = center("claim");
+  const last = center("next");
+  const press = await hand.press(first);
+  await press.move(last);
+  await press.move([last[0], last[1] + 50]);
+  const moved = await press.lift();
+  reader.textSelection?.clear();
+  const back = await hand.press(first);
+  await back.move(last);
+  await back.move(first);
+  const returned = await back.lift();
+  const shorter = await hand.moveEnd("end", [center("its")]);
+  return [moved, returned, shorter];
 }
 
 async function gestures() {
@@ -758,7 +790,7 @@ async function besideSystemEdge(): Promise<TextSelectionReport["systemEdge"]> {
   const { fixture, reader, hand } = await mounted(
     bytesSource("stamped.pdf", stampedPaper()),
     undefined,
-    systemEdge,
+    { systemEdge },
   );
   using _ = fixture;
   reader.set({ zoom: 2 });
@@ -987,6 +1019,7 @@ export async function run(): Promise<TextSelectionReport> {
   engine = testEngine();
   try {
     return {
+      sentences: await sentences(),
       ...(await gestures()),
       turned: await turned(),
       columns: await columns(),

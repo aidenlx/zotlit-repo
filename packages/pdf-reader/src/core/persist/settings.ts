@@ -18,6 +18,17 @@ const THEMED_KEY = "themed";
 const PAGE_LABELS_KEY = "page-labels";
 const TOOL_KEY = "tool";
 const TOOL_BAR_KEY = "tool-bar";
+const HOLD_UNIT_KEY = "hold-unit";
+const HoldUnit = Schema.Literals(["sentence", "word"]);
+export type HoldUnit = typeof HoldUnit.Type;
+
+export function readHoldUnit(host: StorageHost): HoldUnit {
+  return read(host, HOLD_UNIT_KEY, HoldUnit) ?? "sentence";
+}
+
+export function writeHoldUnit(host: StorageHost, unit: HoldUnit): void {
+  host.storage.set(HOLD_UNIT_KEY, unit);
+}
 
 const Sidebar = Schema.Struct({
   panel: Schema.Union([

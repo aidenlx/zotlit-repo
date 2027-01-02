@@ -11,6 +11,7 @@ import { Menu, setIcon, TExternalFile } from "obsidian";
 
 import { BackStep } from "@zotlit/obsidian-kit/back-step.ts";
 import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { PinnedHoverPopover } from "@zotlit/obsidian-kit/pinned-hover-popover.ts";
 import type { WordCutter } from "@zotlit/pdf-structure";
 import type { ShownPdf } from "@zotlit/reader-api";
@@ -215,6 +216,9 @@ export function obsidianHost(
       return () => app.workspace.offref(ref);
     },
     ownTextSelection: platform.isMobile,
+    notify: (message) => {
+      new BaseNotice(message);
+    },
     systemEdge: platform.isAndroidApp ? ANDROID_BACK_EDGE : 0,
     hanCutter: () => hanCutter(app),
   };

@@ -88,6 +88,7 @@ export interface PageText {
   readonly pageIndex: number;
   readonly rects: readonly Rect[];
   readonly text: string;
+  readonly continuesWord?: boolean;
 }
 
 function rectsFromChars(chars: readonly StructuredChar[]): Rect[] {
@@ -510,6 +511,16 @@ function placementOf(
   };
 }
 
+export const joinPages = (pages: readonly PageText[]): string =>
+  pages
+    .map(({ text }, at) => {
+      const before = pages[at - 1];
+      return !before || before.continuesWord
+        ? text
+        : lineJoin(before.text, text) + text;
+    })
+    .join("");
+
 /** An annotation of Zotero covers one page, or that page and the next. */
 export function annotatableText(
   pages: readonly PageText[],
@@ -523,7 +534,7 @@ export function annotatableText(
       pageIndex: first.pageIndex,
       rects: [...first.rects],
       ...(next && { nextPageRects: [...next.rects] }),
-      text: joinLines(next ? [first.text, next.text] : [first.text]),
+      text: next ? joinPages([first, next]) : first.text,
     },
     trimmed: placed.length > (next ? 2 : 1),
   };

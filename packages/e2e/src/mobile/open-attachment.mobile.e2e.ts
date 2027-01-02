@@ -14,6 +14,7 @@ import {
   savedLogcat,
   screenshot,
   nativeElement,
+  tap,
   tapElement,
   waitForDevice,
 } from "./android.ts";
@@ -1079,6 +1080,33 @@ describe("Open an attachment on Android", () => {
     await capture("mark-bare");
 
     const line = "Ten Simple Rules for Better Figures";
+    const body = await wordOnScreen(
+      FIRST.name,
+      "Scientific visualization",
+      "visualization",
+    );
+    const atBody = { x: (body.left + body.right) / 2, y: body.middleY };
+    await swipe(atBody, atBody, 800);
+    const sentence = await waitForDevice(() => selectedInPdf(FIRST.name), {
+      ready: ({ text }) => text !== null,
+      what: "a long press to select the opening sentence",
+    });
+    expect(sentence.text).toBe(
+      "Scientific visualization is classically defined as the process of graphically displaying scientific data.",
+    );
+    await tap('[data-zpr-part="display"]', "");
+    const units = '[aria-labelledby="zpr-display-hold"] button';
+    await waitForDevice(
+      () =>
+        inObsidian(({ all }, selector) => {
+          const button = all(selector).at(-1);
+          button?.scrollIntoView({ block: "nearest" });
+          return !!button;
+        }, units),
+      { ready: Boolean, what: "the hold setting in Display" },
+    );
+    await tap(units, "Word");
+    await tap('[data-zpr-part="panel-close"]', "");
     const touched = await wordOnScreen(FIRST.name, line, "Simple");
     const finger = {
       x: (touched.left + touched.right) / 2,
@@ -1095,9 +1123,8 @@ describe("Open an attachment on Android", () => {
     });
     expect(await openMenu(), "a long press opens no menu").toBeNull();
     const end = await wordOnScreen(FIRST.name, line, "Better");
-    const next = await wordOnScreen(FIRST.name, line, "Figures");
     const { handle } = pressed;
-    const target = (end.right + next.left) / 2 + handle!.fromEnd;
+    const target = (end.left + end.right) / 2 + handle!.fromEnd;
     const at = (x: number) => `${Math.round(x)} ${Math.round(handle!.y)}`;
     // `input swipe` can end some pixels before the target, and Android carries a fast last move past it.
     await adb([
