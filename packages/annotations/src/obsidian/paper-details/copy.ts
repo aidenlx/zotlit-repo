@@ -115,6 +115,7 @@ export function failureText(
     case "timed-out":
       return m.paper_details_failed_timed_out();
     case "error":
+    case "unknown":
       return m.paper_details_failed_unclear();
   }
 }
@@ -137,6 +138,7 @@ export function undoRefusalText(reason: UndoRefusal): string {
       return m.paper_details_failed_companion();
     case "timed-out":
     case "error":
+    case "unknown":
       return m.paper_details_undo_refused_unclear();
   }
 }
