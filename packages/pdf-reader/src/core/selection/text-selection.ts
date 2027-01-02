@@ -512,6 +512,16 @@ export class ReaderSelection implements Disposable {
     )
       return;
     this.#state = { ...state, movedTo: point };
+    if (state.by === "sentence" || state.by === "handle") {
+      if (this.#previewFrame !== null) return;
+      this.#window.cancelAnimationFrame(this.#frame);
+      this.#previewFrame = this.#window.requestAnimationFrame(() => {
+        this.#previewFrame = null;
+        this.#extend();
+        this.#scrollAtEdge();
+      });
+      return;
+    }
     this.#extend();
     this.#scrollAtEdge();
   }
@@ -520,8 +530,10 @@ export class ReaderSelection implements Disposable {
     const state = this.#state;
     if (state.kind === "pressing" && state.press.pointerId === event.pointerId)
       this.#settle(null);
-    if (state.kind === "dragging" && state.pointerId === event.pointerId)
+    if (state.kind === "dragging" && state.pointerId === event.pointerId) {
+      if (this.#previewFrame !== null) this.#extend();
       this.endGesture();
+    }
   }
 
   #cancel(event: PointerEvent): void {
@@ -566,14 +578,7 @@ export class ReaderSelection implements Disposable {
     };
     const view = this.#pageUnder(point);
     if (!view) return;
-    if (state.by === "sentence" || state.by === "handle") {
-      this.#cancelPreview();
-      this.#previewFrame = this.#window.requestAnimationFrame(() => {
-        this.#previewFrame = null;
-        this.#overlay.magnify(view, point);
-        this.#overlay.draw(this.#span, state.by === "handle");
-      });
-    } else this.#overlay.magnify(view, point);
+    this.#overlay.magnify(view, point);
     const pageIndex = view.id - 1;
     const { anchor } = state.origin;
     const pdf = pagePoint(view, point.x, point.y);
@@ -637,7 +642,7 @@ export class ReaderSelection implements Disposable {
     )
       return;
     this.#state = { ...state, span };
-    if (this.#previewFrame === null) this.draw();
+    this.draw();
   }
 
   #scrollAtEdge(): void {

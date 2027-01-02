@@ -204,7 +204,7 @@ class Hand {
 
   async press(at: Point): Promise<{
     move(to: Point): Promise<void>;
-    lift(): Promise<string | null>;
+    lift(to?: Point): Promise<string | null>;
   }> {
     const id = nextPointer++;
     pointer("pointerdown", at, { id });
@@ -267,8 +267,9 @@ class Hand {
         await frame();
         await frame();
       },
-      lift: async () => {
-        this.clickAllowed = liftAllowsClick(at, id);
+      lift: async (to?: Point) => {
+        if (to) pointer("pointermove", to, { id });
+        this.clickAllowed = liftAllowsClick(to ?? at, id);
         await frame();
         return this.text;
       },
@@ -341,8 +342,7 @@ async function sentences() {
   reader.textSelection?.clear();
   const back = await hand.press(first);
   await back.move(last);
-  await back.move(first);
-  const returned = await back.lift();
+  const returned = await back.lift(first);
   const shorter = await hand.moveEnd("end", [center("its")]);
   return [moved, returned, shorter];
 }
