@@ -42,6 +42,36 @@ import {
 } from "./reader-gestures.ts";
 import * as walk from "./walk/walk.ts";
 
+const TOOL_SETTINGS = [
+  "reader.ink-width",
+  "reader.text-font-size",
+  "reader.annotation-colors",
+] as const;
+
+async function keepToolSettings(): Promise<AsyncDisposable> {
+  const before = await obRun(
+    vaultId!,
+    ({ zotlit }, { keys }) => {
+      const { bridge, settings } = zotlit.services;
+      const now = bridge.runSync(settings.current);
+      return Object.fromEntries(keys.map((key) => [key, now[key]]));
+    },
+    { keys: TOOL_SETTINGS },
+  );
+  return {
+    [Symbol.asyncDispose]: async () => {
+      await obRun(
+        vaultId!,
+        ({ zotlit }, { before }) => {
+          const { bridge, settings } = zotlit.services;
+          bridge.runSync(settings.update(before));
+        },
+        { before },
+      );
+    },
+  };
+}
+
 describe.skipIf(!baseUrl)("Paired Run", () => {
   registerPairedRun();
 
@@ -415,6 +445,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               annotationPageLabel: string;
               annotationSortIndex: string;
               annotationComment: string;
+              annotationColor: string;
             };
           };
           return {
@@ -692,6 +723,61 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               ),
             ).toBeNull();
           }
+        }, 120000);
+
+        it("draws with the color and the width set in the panel of the tool, also after a reopen of the PDF", async () => {
+          await using _settings = await keepToolSettings();
+          const draw = async () => {
+            const before = await annotationKeys();
+            await press(CURVE);
+            await release(CURVE.at(-1)!);
+            const key = await freshKey(before);
+            const { data, position } = await storedInk(key);
+            return { key, color: data.annotationColor, width: position.width };
+          };
+          await armInk([150, 355]);
+          await obRun(
+            vaultId!,
+            async ({ page }, { attachmentPath }) => {
+              const view = page.pdfView(attachmentPath)!;
+              const panel = await page.openToolPanel(view, "ink");
+              page.press(
+                panel.querySelector<HTMLElement>('[aria-label="Green"]'),
+                "Green",
+              );
+              const width = panel.querySelector("input")!;
+              width.focus();
+              width.value = "6.5";
+              width.dispatchEvent(new InputEvent("input", { bubbles: true }));
+              width.dispatchEvent(
+                new KeyboardEvent("keydown", {
+                  key: "Enter",
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              );
+            },
+            { attachmentPath },
+          );
+
+          const first = await draw();
+          expect(first).toMatchObject({ color: "#5fb236", width: 6.5 });
+          const inZotero = async () =>
+            readerAnnotation({
+              rdp,
+              attachmentKey: attachment.key,
+              annotationKey: first.key,
+            });
+          expect(await waitFor(async () => (await inZotero()) !== null)).toBe(
+            true,
+          );
+          expect(JSON.parse((await inZotero())!.position)).toMatchObject({
+            width: 6.5,
+          });
+
+          await reopenPdfView(vaultId!, attachmentPath);
+          await armInk([150, 355]);
+          expect(await draw()).toMatchObject({ color: "#5fb236", width: 6.5 });
         }, 120000);
 
         it("creates a new Annotation from a stroke pressed on the seeded ink, and leaves the seed unselected", async () => {
@@ -1339,6 +1425,44 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
             expect(await annotationKeys()).toEqual(before);
           }
+        }, 120000);
+
+        it("types in the size set in the panel of the tool, also after a reopen of the PDF", async () => {
+          await using _settings = await keepToolSettings();
+          const typed = async (text: string) => {
+            const before = await annotationKeys();
+            expect((await click(CLEAR)).draft).toBe(true);
+            await typeAndEscape(text);
+            const key = await freshAnnotationKey(rdp, {
+              item: ATTACHMENT_ITEM,
+              before,
+            });
+            const data = await storedAnnotation(api, serverID, key);
+            return JSON.parse(data.annotationPosition) as { fontSize: number };
+          };
+          await armText(CLEAR);
+          await obRun(
+            vaultId!,
+            async ({ page }, { attachmentPath }) => {
+              const view = page.pdfView(attachmentPath)!;
+              const panel = await page.openToolPanel(view, "text");
+              const slider = panel.querySelector('[role="slider"]')!;
+              slider.dispatchEvent(
+                new KeyboardEvent("keydown", {
+                  key: "PageUp",
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              );
+            },
+            { attachmentPath },
+          );
+          expect(await typed("Larger")).toMatchObject({ fontSize: 19 });
+          await eraseMade();
+
+          await reopenPdfView(vaultId!, attachmentPath);
+          await armText(CLEAR);
+          expect(await typed("Larger again")).toMatchObject({ fontSize: 19 });
         }, 120000);
 
         it("creates the draft that a press elsewhere on the page, the textarea's blur, a tool change or the close of the PDF view finishes, and nothing from a draft left empty", async () => {
