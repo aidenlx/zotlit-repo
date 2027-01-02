@@ -2,6 +2,7 @@ import type {
   BlockSnapshot,
   IndexedNote,
 } from "#obsidian/query-view/block-write.ts";
+import { EditorView } from "@codemirror/view";
 import type {
   HoverParent,
   MarkdownPostProcessorContext,
@@ -38,7 +39,9 @@ const IN_COMMENT = ".zt-annot-comment";
 
 type QueryBlockPlugin = Pick<
   Plugin,
-  "registerEvent" | "registerMarkdownCodeBlockProcessor"
+  | "registerEditorExtension"
+  | "registerEvent"
+  | "registerMarkdownCodeBlockProcessor"
 >;
 
 export function registerQueryBlock(
@@ -51,6 +54,12 @@ export function registerQueryBlock(
       for (const pane of previews)
         if (pane.hoverPopover === null) previews.delete(pane);
       previews.add(hoverParent);
+    }),
+  );
+  plugin.registerEditorExtension(
+    EditorView.updateListener.of(({ view, docChanged }) => {
+      const mounted = widgets.get(view.scrollDOM);
+      if (mounted) for (const block of mounted) block.editorUpdated(docChanged);
     }),
   );
   plugin.registerMarkdownCodeBlockProcessor(
@@ -76,6 +85,7 @@ interface BlockCommit {
   filterOpen: boolean;
 }
 
+const widgets = new WeakMap<HTMLElement, Set<QueryBlock>>();
 const commits = new WeakMap<HTMLElement, BlockCommit>();
 
 class QueryBlock extends MarkdownRenderChild {
@@ -84,6 +94,7 @@ class QueryBlock extends MarkdownRenderChild {
   readonly #pane: BlockPane;
   readonly #previews: Iterable<HoverParent>;
   #source: string;
+  #line: number | undefined;
   #expected: string | undefined;
   #host: NoteQueryHost | null = null;
   #note: TFile | null = null;
@@ -148,6 +159,13 @@ class QueryBlock extends MarkdownRenderChild {
       view: this.#source,
     });
     const pane = this.#ctx.containerEl;
+    if (pane && section) {
+      this.#line = section.lineStart;
+      const mounted = widgets.get(pane) ?? new Set<QueryBlock>();
+      widgets.set(pane, mounted);
+      mounted.add(this);
+      this.register(() => mounted.delete(this));
+    }
     const commit = pane && commits.get(pane);
     if (pane && commit) {
       commits.delete(pane);
@@ -164,6 +182,16 @@ class QueryBlock extends MarkdownRenderChild {
     this.addChild(host);
     host.setText(this.#source);
     this.#host = host;
+  }
+
+  editorUpdated(docChanged: boolean): void {
+    const section = this.#ctx.getSectionInfo(this.containerEl);
+    if (!section) return;
+    if (docChanged) this.#expected = section.text;
+    if (section.lineStart === this.#line) return;
+    this.#line = section.lineStart;
+    this.#host?.setText(this.#source);
+    this.#host?.resetBlock();
   }
 
   /** An embed of a part of the note draws it from these texts too. */

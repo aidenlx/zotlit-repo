@@ -3361,21 +3361,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         path,
         `| Topic | Status |\n| ----- | ------ |\n| Recall | read |\n\n${blocks()}`,
       );
+      await typeSearch(1, "data");
       await walk.click(run.vaultId, {
         sel: `${activeLeaf} .cm-table-widget td`,
       });
       await walk.type(run.vaultId, "Later ");
-      await walk.press(run.vaultId, "Escape");
-      await obRunUntil(
-        run.vaultId,
-        ({ app }, { path }) => app.vault.adapter.read(path),
-        { path },
-        {
-          ready: (text) => text.includes("Later "),
-          what: "the edited table on disk",
-        },
-      );
-      await typeSearch(1, "data");
       await saveSearch();
       const text = await fileBecomes(path, {
         end: blocks("    search: data\n"),
@@ -3431,7 +3421,20 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await walk.click(run.vaultId, {
         sel: `${activeLeaf} .cm-preview-code-block .edit-block-button`,
       });
-      await walk.gone(run.vaultId, { sel: searchField });
+      // The click on the field makes Obsidian draw the blocks again a moment later. One callback sends both, so that Enter comes before that.
+      await obRun(
+        run.vaultId,
+        async ({ page }, { searchField }) => {
+          const field = [
+            ...document.querySelectorAll<HTMLElement>(searchField),
+          ].find((el) => el.isShown())!;
+          const input = page.trusted(field.win);
+          await input.click(field);
+          await input.key("Enter");
+        },
+        { searchField },
+      );
+      await walk.sees(run.vaultId, { sel: blockHeader, nth: 1 });
       await sortLowerBlock();
       await fileBecomes(path, `Above.\n\n${equal}\nBelow.\n\n${sorted}`);
     }
@@ -3441,7 +3444,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await using _ = await openScratchNote(path, equalBlocks);
       await typeSearch(0, "data");
       await deleteUpper();
-      await walk.gone(run.vaultId, { sel: searchField });
+      await saveSearch();
       await sortLowerBlock();
       await fileBecomes(path, `Above.\n\n\nBelow.\n\n${sorted}`);
     }

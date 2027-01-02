@@ -1,3 +1,7 @@
+import type { Extension } from "@codemirror/state";
+import { EditorState } from "@codemirror/state";
+import type { ViewUpdate } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { Context } from "effect";
 import type { App, MarkdownPostProcessorContext, Plugin } from "obsidian";
 import { Component, Scope } from "obsidian";
@@ -41,10 +45,14 @@ function openBlock(cleanup: DisposableStack, text: string, embedded = false) {
     ...hostAppParts(host.app),
     scope: new Scope(),
   });
+  const extensions: Extension[] = [];
   let draw!: Parameters<Plugin["registerMarkdownCodeBlockProcessor"]>[1];
   const plugin = stubService<Plugin>("Plugin", {
     app,
     registerEvent: () => {},
+    registerEditorExtension: (extension) => {
+      extensions.push(extension);
+    },
     registerMarkdownCodeBlockProcessor: (_, processor) => {
       draw = processor;
       return () => {};
@@ -85,7 +93,8 @@ function openBlock(cleanup: DisposableStack, text: string, embedded = false) {
   cleanup.use(
     vi.spyOn(NoteQueryHost.prototype, "onload").mockImplementation(() => {}),
   );
-  const show = async (section: string, source = code, lineStart = 0) => {
+  const show = async (section: string, source = code, start = 0) => {
+    let lineStart = start;
     const owner = new Component();
     owner.load();
     cleanup.defer(() => owner.unload());
@@ -107,7 +116,14 @@ function openBlock(cleanup: DisposableStack, text: string, embedded = false) {
     host.metadataCache.announceAll();
     const field = Reflect.get(el, "zotlitQueryView") as QueryView;
     owner.register(field.document.follow());
-    return { owner, field };
+    const moveTo = (line: number) => {
+      lineStart = line;
+      const state = EditorState.create({ doc: section, extensions });
+      const view = stubService<EditorView>("editor", { scrollDOM: pane });
+      for (const notify of state.facet(EditorView.updateListener))
+        notify(stubService<ViewUpdate>("update", { view, docChanged: false }));
+    };
+    return { owner, field, moveTo };
   };
 
   return { host, show };
@@ -116,6 +132,18 @@ function openBlock(cleanup: DisposableStack, text: string, embedded = false) {
 const filter = 'comment.icontains("abc")';
 const updated = `${code}\n    filters: ${filter}`;
 const saved = shown.replace(code, updated);
+
+it("drops the pick and search when Live Preview moves the widget to an equal block without editing the note", async () => {
+  using cleanup = new DisposableStack();
+  const text = `${shown}\n\n${shown}`;
+  const { show } = openBlock(cleanup, text);
+  const { field, moveTo } = await show(text);
+  field.pickView("Beta");
+  field.typeSearch("stress");
+  moveTo(shown.split("\n").length + 1);
+  expect(field.document.viewName).toBe("Alpha");
+  expect(field.unsavedSearch).toBeNull();
+});
 
 it("clears the pick and search when Obsidian reuses a section after a deletion", async () => {
   using cleanup = new DisposableStack();

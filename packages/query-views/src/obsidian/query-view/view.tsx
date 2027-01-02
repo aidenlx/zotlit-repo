@@ -669,7 +669,7 @@ export class QueryView extends Component implements HistorySurface {
           <QueryTaskProvider
             value={(task, failed) => this.runTask(task, failed)}
           >
-            <QueryViewBody key={this.#draw} view={this} />
+            <QueryViewBody draw={this.#draw} view={this} />
           </QueryTaskProvider>
         </ViewRegistryProvider>,
       );
@@ -1606,7 +1606,7 @@ function GroupButton({ view }: { view: QueryView }) {
   );
 }
 
-function QueryViewBody({ view }: { view: QueryView }) {
+function QueryViewBody({ view, draw }: { view: QueryView; draw: number }) {
   const search = useSearchBar(view);
   const find = useFindBar();
   const shows = useQueryViewState(view, bodyShows);
@@ -1627,6 +1627,7 @@ function QueryViewBody({ view }: { view: QueryView }) {
       {!view.hostsToolbar && (
         <div
           className="zt:@container zt:flex zt:min-h-(--size-4-10) zt:shrink-0 zt:flex-nowrap zt:items-center zt:gap-(--size-2-2) zt:overflow-hidden zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:ps-(--zt-query-toolbar-inset-start,var(--size-2-1)) zt:pe-(--zt-query-toolbar-inset-end,var(--size-2-1)) zt:group-data-mobile/root:min-h-(--touch-size-l) zt:in-[.print]:hidden"
+          key={draw}
           role="toolbar"
           aria-labelledby={toolbarName}
         >
