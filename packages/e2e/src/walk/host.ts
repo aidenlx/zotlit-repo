@@ -29,6 +29,7 @@ import { latestSession, postReport } from "./report.ts";
 import { WALK_SOCKET_ENV } from "./socket.ts";
 import { WALK_ASK_PERMISSION_ENV, WALK_ENV } from "./walk-mode.ts";
 
+import { GPU_ENV, renderingNotice } from "#gpu-mode.ts";
 import { HOLD_ENV, HOLD_FILE } from "#hold-mode.ts";
 
 const HELP = String.raw`Walk the plugin the way a user does, and record each step.
@@ -40,7 +41,9 @@ const HELP = String.raw`Walk the plugin the way a user does, and record each ste
                                       edit permission, so the first edit shows Obsidian's notice whose Allow editing
                                       action opens Zotero's permission window; --android starts Obsidian on the
                                       Android emulator of this Mac with no container, signed in to the local
-                                      stand-in of ZotLit Cloud with a small online library
+                                      stand-in of ZotLit Cloud with a small online library;
+                                      with ${GPU_ENV}=1 a desktop walk draws Obsidian on the GPU of this Mac, for
+                                      WebGL or a drawing profile (no WebGPU)
   mise run walk look [<css>]          list the visible named controls: role "name" <element> in <view type>;
                                       an element with no role shows its tag in place of the role
   mise run walk shot <name>           save a screenshot of the main window and print its path; on Android the
@@ -289,6 +292,7 @@ async function start({
   console.log(
     `Starting the Run Container; the log is ${join(results, "launcher.log")}`,
   );
+  console.log(renderingNotice(process.env));
   const held = join(results, HOLD_FILE);
   while (!existsSync(held)) {
     if (!alive(launcher.pid!))
