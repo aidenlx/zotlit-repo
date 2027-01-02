@@ -1,6 +1,7 @@
 import { EditorState } from "@codemirror/state";
 import type {
   App,
+  CachedMetadata,
   Command,
   Debouncer,
   GraphOptionListener,
@@ -278,6 +279,11 @@ export class Plugin extends Component {
     this.app = app;
     this.manifest = manifest;
   }
+}
+
+export function resolveSubpath(cache: CachedMetadata, subpath: string) {
+  const footnote = cache.footnotes?.find(({ id }) => subpath === `#[^${id}]`);
+  return footnote ? { type: "footnote", footnote, ...footnote.position } : null;
 }
 
 export class MarkdownRenderChild extends Component {

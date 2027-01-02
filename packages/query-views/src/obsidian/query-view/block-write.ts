@@ -336,6 +336,7 @@ export class BlockPane {
 export async function saveNote(
   app: BlockWriteApp,
   sourcePath: string,
+  _editor?: TextFileView,
 ): Promise<void> {
   const file = app.vault.getFileByPath(sourcePath);
   if (file) await loadedTextFileView(app, file)?.save();

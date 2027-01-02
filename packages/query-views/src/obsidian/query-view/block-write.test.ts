@@ -52,14 +52,14 @@ describe("findCodeRange", () => {
       now: `top line\n${here}\nend\n`,
     },
     {
-      name: "with other text above and below",
+      name: "moved to another line",
       snapshot: one,
-      now: `new\ntop\n\n${here}\nother end\n`,
+      now: `new\ntop\n\n${block}\nother end\n`,
     },
     {
       name: "indented, with a longer closing fence",
       snapshot: one,
-      now: `- ${here.replace("\n```", "\n  ```` ")}\n`,
+      now: `top\n- ${block.replace("\n```", "\n  ```` ")}\n`,
     },
     {
       name: "the lower of two equal blocks in an unchanged text",
@@ -69,22 +69,22 @@ describe("findCodeRange", () => {
     {
       name: "the lower of two equal blocks, with a new text above all of the old one",
       snapshot: lower,
-      now: `---\na: b\n---\ntop\n${block}\nmid\n${here}\nend\n`,
+      now: `---\na: b\n---\ntop\n${block}\nmid\n${block}\nend\n`,
     },
     {
       name: "one of two equal blocks, with a changed line above",
       snapshot: lower,
-      now: `top line\n${block}\nmid\n${block}\nend\n`,
+      now: `top line\n${block}\nmid\n${here}\nend\n`,
     },
     {
       name: "one of two equal blocks, because a copy came below it",
       snapshot: one,
-      now: `top line\n${block}\n${block}\nend\n`,
+      now: `top line\n${here}\n${block}\nend\n`,
     },
     {
       name: "in a text that the note holds twice now",
       snapshot: one,
-      now: `${one.text}${one.text}`,
+      now: `${one.text.replace(code, "HERE")}${one.text}`,
     },
     { name: "gone", snapshot: one, now: "top\nend\n" },
     {
@@ -217,6 +217,20 @@ describe("replaceInNote", () => {
     await expect(replaceInNote(host.app, at, EDIT)).rejects.toThrow();
     expect(host.text(PATH)).toBe(changed);
   });
+});
+
+it("saves a filter from the second Live Preview editor while the first still has the previous text", async () => {
+  const host = createObsidianHost({ [PATH]: NOTE });
+  const file = host.file(PATH);
+  host.openInEditor(file);
+  const right = host.openInEditor(file);
+  const edited = NOTE.replace(
+    OLD,
+    `${OLD}\n    filters: 'comment.icontains("de")'`,
+  );
+  right.edit(edited);
+  await saveNote(host.app, PATH, right);
+  expect(host.text(PATH)).toBe(edited);
 });
 
 describe("BlockPane in Reading view", () => {

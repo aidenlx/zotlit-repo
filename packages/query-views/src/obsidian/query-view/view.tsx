@@ -436,6 +436,7 @@ export class QueryView extends Component implements HistorySurface {
     first: PromiseWithResolvers<void>;
   } | null = null;
   #subscriptions: DisposableStack | null = null;
+  filterOpen = false;
   #rendered = false;
   readonly #cards = new DrawLatch(
     () => this.#layout.store.getState().annotations,

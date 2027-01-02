@@ -25,7 +25,10 @@ import {
   withGroupName,
 } from "#core/query-view/query-file.ts";
 
-export type DocumentHost = Pick<QueryViewHost, "text" | "onSelectView">;
+export type DocumentHost = Pick<
+  QueryViewHost,
+  "text" | "textInNote" | "onSelectView"
+>;
 
 export interface ShownChange {
   renamed?: boolean;

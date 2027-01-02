@@ -38,6 +38,7 @@ function open(
     save?: QueryFileStorage["write"];
     canSave?: QueryFileStorage["canWrite"];
     failsForGood?: boolean;
+    textInNote?: boolean;
     text?: QueryFileText;
   } = {},
   wanted: string | null = null,
@@ -59,6 +60,7 @@ function open(
   const document = new QueryFileDocument(
     {
       text: fileText,
+      textInNote: host.textInNote ?? false,
       onSelectView: (name) => selected.push(name),
     },
     {
@@ -347,6 +349,29 @@ describe("two Query Views of one file", () => {
 });
 
 describe("saving an edit", () => {
+  it("runs a block filter from the draft and saves only the last value on commit", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { document, saved, shows } = open(FILE, { textInNote: true }, "Blue");
+    const before = shows();
+    for (const word of ["a", "ab", "abc"]) {
+      const filter = `comment.icontains("${word}")`;
+      document.setFilters("view", filter);
+      vi.advanceTimersByTime(850);
+      expect(document.view?.filters).toBe(filter);
+      expect(saved).toEqual([]);
+    }
+    expect(shows()).toBeGreaterThan(before);
+    await document.flush();
+    await document.flush();
+    expect(saved).toEqual([`${FILE}    filters: comment.icontains("abc")\n`]);
+  });
+
+  it("still saves a Query File filter immediately", () => {
+    const { document, saved } = open(FILE);
+    document.setFilters("all", 'comment.icontains("x")');
+    expect(saved).toHaveLength(1);
+  });
+
   it("saves typed text once, after the delay from the last key, and a menu choice at once", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { document, saved } = open(FILE);
