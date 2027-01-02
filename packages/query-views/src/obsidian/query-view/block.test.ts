@@ -242,6 +242,30 @@ it("keeps the refused value marked unsaved when another tab changed the block", 
   expect(field.unsavedLine).toBe("open-note");
 });
 
+it.each(["upper", "lower"])(
+  "keeps the refused sort unsaved when the index catches up with an edit to the %s of two equal blocks",
+  async (which) => {
+    using cleanup = new DisposableStack();
+    const first = `# Head\n\n${shown}\n\n# Next\n\n`;
+    const text = first + shown;
+    const { host, show } = openBlock(cleanup, text);
+    const start = which === "upper" ? 2 : first.split("\n").length - 1;
+    const { field } = await show(text, code, start);
+    const editor = host.openInEditor(host.file(path));
+    const changed = shown.replace("Alpha", "Gamma");
+    const outside =
+      which === "upper" ? text.replace(shown, changed) : first + changed;
+    editor.edit(outside);
+    const sort = [{ property: "title", direction: "ASC" }] as const;
+    field.document.editView({ sort });
+    await field.flush();
+    await editor.save();
+    expect(host.text(path)).toBe(outside);
+    expect(field.unsavedLine).toBe("open-note");
+    expect(field.document.view?.sort).toEqual(sort);
+  },
+);
+
 it.each([false, true])(
   "saves the indented footnote and leaves an equal body query alone with the source open %s",
   async (open) => {
