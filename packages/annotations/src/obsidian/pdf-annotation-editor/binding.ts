@@ -56,7 +56,7 @@ import type { TextRotation } from "./geometry-edit.ts";
 import { isRangeGrip, rangeHandles } from "./geometry-edit.ts";
 import type { HostedReader } from "./hosted-reader.ts";
 import type { MarkLandingMiss, MarkLandingTarget } from "./mark-landing.ts";
-import { decideMarkLanding } from "./mark-landing.ts";
+import { decideMarkLanding, markTarget } from "./mark-landing.ts";
 import { MarkPopupHost } from "./mark-popup-host.ts";
 import type { BindingWrites, CreateFailure, WriteRun } from "./operations.ts";
 import {
@@ -573,8 +573,8 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   }
 
   #navigate(annotationKey: string): void {
-    const pageIndex = pageOfMark(this.#marks, annotationKey);
-    if (pageIndex === null || !this.#attached) {
+    const target = markTarget(this.#marks, annotationKey);
+    if (!target || !this.#attached) {
       this.#bridge.runSync(
         Effect.logDebug("No page holds this annotation").pipe(
           Effect.annotateLogs({
@@ -586,7 +586,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       );
       return;
     }
-    void this.#reader.navigate({ pageIndex });
+    void this.#reader.navigate(target);
   }
 
   attachDocument(): void {
@@ -1150,25 +1150,11 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     const ask = this.#landingAsk;
     return this.refreshed.then(() => {
       if (this.#surfaces.disposed || ask !== this.#landingAsk) return;
-      const pageIndex = pageOfMark(this.#marks, annotationKey);
-      if (pageIndex === null || !this.#attached) {
-        this.#bridge.runSync(
-          Effect.logDebug("No page holds this annotation").pipe(
-            Effect.annotateLogs({
-              path: this.filePath,
-              annotationKey,
-            }),
-            withLogCategory("pdf-annotation-editor"),
-          ),
-        );
-        return;
-      }
-      this.#landing = { annotationKey, pageIndex };
-      if (this.#rendered().has(pageIndex)) {
-        this.#applyLanding();
-        return;
-      }
-      void this.#reader.navigate({ pageIndex });
+      const target = markTarget(this.#marks, annotationKey);
+      if (!target || !this.#attached) return;
+      this.#landing = { annotationKey, pageIndex: target.pageIndex };
+      void this.#reader.navigate(target);
+      if (this.#rendered().has(target.pageIndex)) this.#applyLanding();
     });
   }
 
@@ -1226,9 +1212,9 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
         withLogCategory("pdf-annotation-editor"),
       ),
     );
-    if (landing.kind === "wait")
-      void this.#reader.navigate({ pageIndex: landing.pageIndex });
-    else this.#applyLanding();
+    const { pageIndex, top, left } = landing;
+    void this.#reader.navigate({ pageIndex, top, left, continuation: true });
+    if (landing.kind === "select") this.#applyLanding();
   }
 
   #applyLanding(): void {
@@ -1417,17 +1403,6 @@ function createFailureText({ reason, mayHaveArrived }: CreateFailure): string {
   return mayHaveArrived
     ? m.pdf_create_unconfirmed()
     : m.pdf_create_failed({ reason });
-}
-
-function pageOfMark(
-  marks: ReadonlyMap<number, readonly PdfPageAnnotation[]>,
-  key: string,
-): number | null {
-  for (const [pageIndex, placements] of marks) {
-    if (placements.some(({ annotation }) => annotation.key === key))
-      return pageIndex;
-  }
-  return null;
 }
 
 function pagesDrawing(

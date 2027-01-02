@@ -526,7 +526,10 @@ describe("the edges", () => {
     expect(backPlace(near)).toBe("chip");
     expect(backPlace(run(near, "target-leaves"))).toBe("line");
     expect(backPlace(from("tight", "follow-link", "target-leaves"))).toBeNull();
-    expect(run(near, "go-back")).toEqual(shellAt("phone"));
+    expect(step(near, { type: "go-back" })).toEqual({
+      state: shellAt("phone"),
+      effects: [{ kind: "history-back" }],
+    });
   });
 
   it("Back goes after the arrow of Obsidian, whose bar stays", () => {

@@ -173,6 +173,10 @@ export default class ReaderProbePlugin extends Plugin {
     });
   }
 
+  async jump(): Promise<void> {
+    await this.reader?.navigate({ pageIndex: 1, left: 32, top: 400 });
+  }
+
   scrollPages(pixels: number): {
     readonly moved: number;
     readonly canvasInReader: boolean;

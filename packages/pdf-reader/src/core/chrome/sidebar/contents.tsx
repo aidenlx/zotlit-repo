@@ -128,13 +128,13 @@ export function Contents(props: {
     else next.add(index);
     change({ folded: next });
   };
-  const go = (index: number) => {
+  const go = (index: number, key: boolean) => {
     const { dest, url, action, items } = sections[index]!.node;
     change({ wentTo: index });
     setReached(index);
     if (url) actions.openUrl(url);
     else if (action) actions.runAction(action);
-    else if (dest !== null && dest !== "") actions.goToDestination(dest);
+    else if (dest !== null && dest !== "") actions.goToDestination(dest, key);
     else if (items.length > 0 && !searches) fold(index, folded.has(index));
   };
   const reachable = rows.some(({ index }) => index === reached)
@@ -145,7 +145,7 @@ export function Contents(props: {
     const element = (target as Element).closest<HTMLElement>("[data-index]");
     if (!element || ctrlKey || metaKey || altKey) return;
     const index = Number(element.dataset.index);
-    if (key === "Enter" || key === " ") go(index);
+    if (key === "Enter" || key === " ") go(index, true);
     else {
       const move = treeMove(
         rows.map((row) => ({
@@ -281,7 +281,7 @@ export function Contents(props: {
                     ? pageText(pageLabels, showPageLabels, place.pageIndex)
                     : null
                 }
-                onPress={() => go(index)}
+                onPress={() => go(index, false)}
                 onFold={
                   folding === "none" || searches
                     ? undefined

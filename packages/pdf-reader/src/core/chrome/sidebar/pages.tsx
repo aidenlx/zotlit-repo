@@ -79,9 +79,9 @@ function Thumbnail(props: {
         aria-label={name}
         aria-current={current ? "page" : undefined}
         className="zpr:group zpr:relative zpr:block zpr:w-full zpr:focus-visible:outline-2 zpr:focus-visible:outline-offset-2 zpr:focus-visible:outline-accent"
-        onClick={() => {
+        onClick={(event) => {
           actions.send({ type: "go-from-list" });
-          actions.goToPage(pageIndex);
+          actions.goToPage(pageIndex, "thumbnail", event.detail === 0);
         }}
         onContextMenu={(event) => {
           event.preventDefault();

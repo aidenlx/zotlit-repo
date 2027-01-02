@@ -221,6 +221,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
           engine: options.engine,
           source: sourceOf(request.file),
           host: obsidianHost(layer, {
+            view,
             pdf: { file: request.file },
             sourcePath: request.sourcePath,
             element: request.element,
@@ -260,6 +261,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
           engine: options.engine,
           source: frontFirst.readsAfterFront(source, () => own),
           host: obsidianHost(layer, {
+            view,
             pdf: { source: hostContext.source },
             sourcePath: null,
             element,

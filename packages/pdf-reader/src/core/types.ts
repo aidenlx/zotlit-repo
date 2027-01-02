@@ -62,7 +62,13 @@ export interface MountOptions<H = unknown> {
 
 export type NavigationTarget =
   | string
-  | { readonly pageIndex: number; readonly top?: number }
+  | { readonly place: ReaderPlace }
+  | {
+      readonly pageIndex: number;
+      readonly top?: number;
+      readonly left?: number;
+      readonly continuation?: boolean;
+    }
   | { readonly dest: string };
 
 export type NavigateOutcome =
