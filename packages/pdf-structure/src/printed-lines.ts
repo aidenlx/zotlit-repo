@@ -153,12 +153,15 @@ function sameLeading(above: Line["facts"], below: Line["facts"]) {
   );
 }
 
-function stacked(above: Line["facts"], below: Line["facts"]) {
+function aligned(above: Line["facts"], below: Line["facts"]) {
   return (
-    above.font === below.font &&
     Math.abs(above.box[0] - below.box[0]) < above.fontSize &&
     sameLeading(above, below)
   );
+}
+
+function stacked(above: Line["facts"], below: Line["facts"]) {
+  return above.font === below.font && aligned(above, below);
 }
 
 function sidebars(lines: readonly Line[]) {
@@ -344,7 +347,7 @@ export function lineRoles(lines: readonly Line[]): LineRole[] {
     const display = displayIssue(text);
     const startsBlock =
       !before || before.endsParagraph || END.test(before.text);
-    if (display || !before || before.endsParagraph || !stacked(before, facts))
+    if (display || !before || before.endsParagraph || !aligned(before, facts))
       caption = false;
     if (
       (table.has(lines[at + 1]!) &&

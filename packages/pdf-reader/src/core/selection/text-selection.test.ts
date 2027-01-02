@@ -37,7 +37,7 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
   expect(gestures).toEqual({
     sentences: {
       selections: [
-        "And the next",
+        "And the next.",
         "A claim with its source [16].",
         "A claim with its",
         "mass",

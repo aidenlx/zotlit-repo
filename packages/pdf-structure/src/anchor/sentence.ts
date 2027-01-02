@@ -54,13 +54,24 @@ function sentencesOn(readable: readonly StructuredChar[]): TextRange[] {
 
 interface Part extends TextRange {
   readonly text: string;
+  readonly preceding: string;
+  readonly crossesColumn: boolean;
+  readonly lastLine: number;
   readonly size: number;
+  readonly mixedFace: boolean;
+  readonly closed: boolean;
   readonly role: LineRole;
   issue: "formula" | "table" | "interrupted" | null;
 }
 
-const CONTINUATION =
-  /^[\p{Ll},;)]|^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u;
+export interface SentenceCandidate {
+  readonly runs: PdfSpan;
+  readonly parts: readonly Part[];
+  readonly edge: boolean;
+}
+
+const CONTINUATION = /^[\p{Ll}\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana},;)]/u;
+const QUANTITY_OR_CLOSE = /^[\p{N}\p{Pe}\p{Pf}%％‰°℃℉µμ]/u;
 
 const HAN = /\p{sc=Han}/u;
 const INLINE_PERIOD = /(?<=\b(?:[Ff]igs?|[Rr]efs?|vs|[a-z]\.[a-z]))\.(?=\s)/gu;
@@ -135,10 +146,23 @@ const UNCERTAIN_START = /^[\p{Ps}\p{Pi}\p{sc=Greek}\p{Sm}"\d]/u;
 function uncertainBoundary(left: Part, right: Part) {
   return (
     UNCERTAIN_END.test(left.text) ||
-    (END.test(left.text) &&
+    (left.closed &&
       UNCERTAIN_START.test(right.text) &&
       !(/。(?:\[\d+\])?$/u.test(left.text) && NUMBERED_START.test(right.text)))
   );
+}
+
+function continuity(left: Part, right: Part) {
+  if (uncertainBoundary(left, right)) return "interrupted";
+  if (left.closed) return "break";
+  if (
+    left.issue ||
+    right.issue ||
+    Math.abs(left.size - right.size) >= 1 ||
+    !(CONTINUATION.test(right.text) || QUANTITY_OR_CLOSE.test(right.text))
+  )
+    return "interrupted";
+  return "join";
 }
 
 function dividePage(chars: readonly StructuredChar[]) {
@@ -156,12 +180,14 @@ function dividePage(chars: readonly StructuredChar[]) {
       marker && from + marker.length < to ? from + marker.length : from;
     const text = source.slice(start, to).trim();
     const role = roles[line]!;
+    const { font, fontSize } = lines[line]!.facts;
+    const closed = END.test(text);
     const after = roles[last + 1];
     let issue: Part["issue"] = null;
     if (role === "formula" || role === "table") issue = role;
     else if (
       role === "body" &&
-      ((to >= lines[last]!.end && !END.test(text) && after === "formula") ||
+      ((to >= lines[last]!.end && !closed && after === "formula") ||
         (from === lines[line]!.start &&
           roles[line - 1] === "formula" &&
           CONTINUATION.test(text)))
@@ -173,30 +199,49 @@ function dividePage(chars: readonly StructuredChar[]) {
       start: offsets[start]!,
       end: offsets[to - 1]! + 1,
       text,
-      size: lines[line]!.facts.fontSize,
+      preceding: parts.at(-1)?.text ?? "",
+      crossesColumn: false,
+      lastLine: last,
+      size: fontSize,
+      mixedFace: lines
+        .slice(line + 1, last + 1)
+        .some(
+          ({ facts }) =>
+            facts.font !== font || Math.abs(facts.fontSize - fontSize) >= 0.5,
+        ),
+      closed,
       role,
       issue,
     };
     if (role === "body" && previous) {
       const adjacent = parts.at(-1) === previous;
-      const column =
-        adjacent &&
-        line > 0 &&
-        from === lines[line]!.start &&
-        changesColumn(lines[line - 1]!, lines[line]!);
-      const edge = continuation(previous, part);
-      if (column && edge === "join") {
+      const above = lines[previous.lastLine]!;
+      const column = changesColumn(above, lines[line]!);
+      const edge = column ? continuity(previous, part) : null;
+      if (adjacent && column && edge === "join") {
         previous = {
           ...previous,
           end: part.end,
+          lastLine: last,
+          crossesColumn: true,
+          closed,
+          mixedFace:
+            previous.mixedFace ||
+            part.mixedFace ||
+            above.facts.font !== font ||
+            Math.abs(previous.size - fontSize) >= 0.5,
           text: `${previous.text}\n${part.text}`,
         };
         parts[parts.length - 1] = previous;
         continue;
       }
       if (
-        (adjacent && edge === "interrupted") ||
-        (parts.at(-1)?.role === "caption" && edge !== "break")
+        (column && edge !== "break") ||
+        (adjacent && !column && uncertainBoundary(previous, part)) ||
+        (!column &&
+          parts.at(-1)?.role === "caption" &&
+          !previous.closed &&
+          CONTINUATION.test(text))
       ) {
         previous.issue ??= "interrupted";
         part.issue ??= "interrupted";
@@ -217,14 +262,6 @@ const divided = new WeakMap<
   ReturnType<typeof dividePage>
 >();
 
-function continuation(left: Part, right: Part) {
-  if (uncertainBoundary(left, right)) return "interrupted";
-  if (END.test(left.text) || !CONTINUATION.test(right.text)) return "break";
-  if (left.issue || right.issue || Math.abs(left.size - right.size) >= 1)
-    return "interrupted";
-  return "join";
-}
-
 export function pageSentences(chars: readonly StructuredChar[]) {
   let result = divided.get(chars);
   if (!result) {
@@ -238,7 +275,7 @@ export function sentenceAt(
   pageIndex: number,
   index: number,
   charsOf: (pageIndex: number) => readonly StructuredChar[] | null,
-): PdfSpan | Part["issue"] {
+): SentenceCandidate | Part["issue"] {
   const page = (at: number) => {
     const chars = charsOf(at);
     return chars && pageSentences(chars);
@@ -254,22 +291,32 @@ export function sentenceAt(
     start,
     end,
   });
-  const current = run(pageIndex, part);
-  const before =
-    part === here.first && pageIndex > 0 ? page(pageIndex - 1)?.last : null;
+  const runs: [PdfRun, ...PdfRun[]] = [run(pageIndex, part)];
+  const parts = [part];
+  if (part === here.first && pageIndex > 0) {
+    const before = page(pageIndex - 1)?.last;
+    if (!before) return "interrupted";
+    const edge = continuity(before, part);
+    if (edge === "interrupted") return edge;
+    if (edge === "join") {
+      runs.unshift(run(pageIndex - 1, before));
+      parts.unshift(before);
+    }
+  }
   const after = part === here.last ? page(pageIndex + 1)?.first : null;
-  const span: [PdfRun, ...PdfRun[]] = [current];
-  if (before) {
-    const edge = continuation(before, part);
-    if (edge === "interrupted") return edge;
-    if (edge === "join") span.unshift(run(pageIndex - 1, before));
-  }
   if (after) {
-    const edge = continuation(part, after);
+    const edge = continuity(part, after);
     if (edge === "interrupted") return edge;
-    if (edge === "join") span.push(run(pageIndex + 1, after));
+    if (edge === "join") {
+      runs.push(run(pageIndex + 1, after));
+      parts.push(after);
+    }
   }
-  return span;
+  return {
+    runs,
+    parts,
+    edge: part === here.first || part === here.last || part.crossesColumn,
+  };
 }
 
 const tooLongForSentence = (span: PdfSpan): boolean =>

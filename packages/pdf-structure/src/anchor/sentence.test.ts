@@ -51,9 +51,14 @@ function charsOf(...lines: (string | RestOfRow)[]): StructuredChar[] {
 const lettersOf = (chars: readonly StructuredChar[]) =>
   chars.map(({ c }) => c).join("");
 
+function spanAt(...args: Parameters<typeof sentenceAt>) {
+  const picked = sentenceAt(...args);
+  return picked === null || typeof picked === "string" ? picked : picked.runs;
+}
+
 function picked(chars: StructuredChar[], word: string) {
   const index = lettersOf(chars).indexOf(word);
-  const span = sentenceAt(0, index, (page) => (page === 0 ? chars : null));
+  const span = spanAt(0, index, (page) => (page === 0 ? chars : null));
   if (span === null || typeof span === "string") return span;
   const [{ start, end }] = span;
   return lettersOf(chars.slice(start, end));
@@ -72,8 +77,8 @@ it("joins across a page past aligned table cells and their wrapped lines", () =>
     ),
   ];
   const read = (page: number) => pages[page] ?? null;
-  expect(sentenceAt(1, 0, read)).toBe("table");
-  expect(sentenceAt(0, 0, read)).toEqual(
+  expect(spanAt(1, 0, read)).toBe("table");
+  expect(spanAt(0, 0, read)).toEqual(
     placeOf(pages, ["We discuss", "relationships between concepts."]),
   );
 });
@@ -91,11 +96,28 @@ it("joins past a table title and group labels between rows", () => {
     char.baseline === 700 ? { ...char, fontName: "Times-Bold" } : char,
   );
   const pages = [charsOf("We found no increase in"), table];
-  expect(
-    sentenceAt(1, table.length - 1, (page) => pages[page] ?? null),
-  ).toEqual(
+  expect(spanAt(1, table.length - 1, (page) => pages[page] ?? null)).toEqual(
     placeOf(pages, ["We found no increase in", "perioperative morbidity."]),
   );
+});
+
+it("joins past a caption whose bold label changes face before the end of a word", () => {
+  const figure = charsOf(
+    "Figure 1. Experimental treat-",
+    "ments. The two groups are shown.¶",
+    "and survival was measured.",
+  ).map((char) =>
+    char.baseline === 700 ? { ...char, fontName: "Times-Bold" } : char,
+  );
+  const pages = [charsOf("Samples were collected"), figure];
+  const expected = placeOf(pages, [
+    "Samples were collected",
+    "and survival was measured.",
+  ]);
+  for (const { pageIndex, start } of expected)
+    expect(spanAt(pageIndex, start, (page) => pages[page] ?? null)).toEqual(
+      expected,
+    );
 });
 
 it("joins past multiple sentences in one figure caption", () => {
@@ -107,7 +129,7 @@ it("joins past multiple sentences in one figure caption", () => {
     ),
     charsOf("nanomaterials and devices."),
   ];
-  expect(sentenceAt(1, 0, (page) => pages[page] ?? null)).toEqual(
+  expect(spanAt(1, 0, (page) => pages[page] ?? null)).toEqual(
     placeOf(pages, ["Design of", "nanomaterials and devices."]),
   );
 });
@@ -121,7 +143,7 @@ it("skips a second footer fragment on the same baseline", () => {
     ],
     charsOf("nanomaterials matters."),
   ];
-  expect(sentenceAt(1, 0, (page) => pages[page] ?? null)).toEqual(
+  expect(spanAt(1, 0, (page) => pages[page] ?? null)).toEqual(
     placeOf(pages, ["The design of", "nanomaterials matters."]),
   );
 });
@@ -379,7 +401,7 @@ it("joins the main column past a running head and a smaller sidebar", () => {
     "metabolism and growth.",
   ]);
   for (const { pageIndex, start } of expected)
-    expect(sentenceAt(pageIndex, start, (page) => pages[page] ?? null)).toEqual(
+    expect(spanAt(pageIndex, start, (page) => pages[page] ?? null)).toEqual(
       expected,
     );
 });
@@ -405,8 +427,8 @@ it("declines a continuation when the previous page ends in smaller type", () => 
     })),
   ];
   const read = (page: number) => pages[page] ?? null;
-  expect(sentenceAt(0, 0, read)).toBe("interrupted");
-  expect(sentenceAt(1, 0, read)).toBe("interrupted");
+  expect(spanAt(0, 0, read)).toBe("interrupted");
+  expect(spanAt(1, 0, read)).toBe("interrupted");
 });
 
 it("joins a Chinese word across a bottom folio extracted first", () => {
@@ -414,7 +436,7 @@ it("joins a Chinese word across a bottom folio extracted first", () => {
     charsOf("研究覆盖了全部学¶"),
     [...shifted("3¶", -20), ...charsOf("校。", "结果如下。")],
   ];
-  expect(sentenceAt(1, 1, (page) => pages[page] ?? null)).toEqual(
+  expect(spanAt(1, 1, (page) => pages[page] ?? null)).toEqual(
     placeOf(pages, ["研究覆盖了全部学", "校。"]),
   );
 });
@@ -429,7 +451,7 @@ it("keeps the body line nearest a folio across a change in leading", () => {
     ],
     charsOf("户的习惯影响使用频率。"),
   ];
-  expect(sentenceAt(1, 0, (page) => pages[page] ?? null)).toEqual(
+  expect(spanAt(1, 0, (page) => pages[page] ?? null)).toEqual(
     placeOf(pages, ["研究表明，短视频用", "户的习惯影响使用频率。"]),
   );
 });
@@ -437,8 +459,8 @@ it("keeps the body line nearest a folio across a change in leading", () => {
 it("declines a page break before a detached citation", () => {
   const pages = [charsOf("适用范围受限。"), charsOf("[13]其核心变量有限。")];
   const read = (page: number) => pages[page] ?? null;
-  expect(sentenceAt(1, 5, read)).toBe("interrupted");
-  expect(sentenceAt(0, 0, read)).toBe("interrupted");
+  expect(spanAt(1, 5, read)).toBe("interrupted");
+  expect(spanAt(0, 0, read)).toBe("interrupted");
 });
 
 it("keeps a wrapped software version with the Chinese sentence", () => {
@@ -457,7 +479,7 @@ it("skips Chinese sources below a count that continues on the next page", () => 
     "2 数据来源于年鉴。",
   ).map((char) => (char.baseline < 690 ? { ...char, fontSize: 6 } : char));
   const pages = [first, charsOf("个月。")];
-  expect(sentenceAt(1, 0, (page) => pages[page] ?? null)).toEqual(
+  expect(spanAt(1, 0, (page) => pages[page] ?? null)).toEqual(
     placeOf(pages, ["支付能力极差达22", "个月。"]),
   );
 });
@@ -470,7 +492,7 @@ it("skips the full footnote when joining an unfinished sentence", () => {
     "list the bibliography.¶",
   ).map((char) => (char.baseline < 690 ? { ...char, fontSize: 6 } : char));
   const pages = [first, charsOf("each other.")];
-  expect(sentenceAt(1, 0, (page) => pages[page] ?? null)).toEqual(
+  expect(spanAt(1, 0, (page) => pages[page] ?? null)).toEqual(
     placeOf(pages, ["The communities were isolated from", "each other."]),
   );
 });
@@ -484,7 +506,7 @@ it("keeps a two-line opening paragraph above a gap in the body", () => {
       ...shifted("清晰。", -40),
     ],
   ];
-  expect(sentenceAt(0, 0, (page) => pages[page] ?? null)).toEqual(
+  expect(spanAt(0, 0, (page) => pages[page] ?? null)).toEqual(
     placeOf(pages, ["尽可能扩", "大数据的应用范围。"]),
   );
 });
@@ -501,7 +523,7 @@ it("joins past two footer lines extracted before the body", () => {
       ...shifted("More follows.", 14),
     ],
   ];
-  expect(sentenceAt(0, 0, (page) => pages[page] ?? null)).toEqual(
+  expect(spanAt(0, 0, (page) => pages[page] ?? null)).toEqual(
     placeOf(pages, ["This has been studied", "in psychology."]),
   );
 });
@@ -517,7 +539,7 @@ it("keeps the first line under a split running head", () => {
     ],
   ];
   expect(
-    sentenceAt(
+    spanAt(
       1,
       lettersOf(pages[1]!).indexOf("户"),
       (page) => pages[page] ?? null,
@@ -533,7 +555,7 @@ it("joins over a page past a running head extracted last", () => {
     ],
     charsOf("相关系数。"),
   ];
-  expect(sentenceAt(1, 0, (page) => pages[page] ?? null)).toEqual(
+  expect(spanAt(1, 0, (page) => pages[page] ?? null)).toEqual(
     placeOf(pages, ["在分析中使用", "相关系数。"]),
   );
 });
@@ -718,13 +740,13 @@ it("joins the same sentence from either page past a footnote, folio, head and ca
     "ment in a lake.",
   ]);
   for (const { pageIndex, start } of expected)
-    expect(sentenceAt(pageIndex, start, read)).toEqual(expected);
+    expect(spanAt(pageIndex, start, read)).toEqual(expected);
   expect(
-    sentenceAt(0, expected[0].start, (page) => (page === 0 ? pages[0]! : null)),
+    spanAt(0, expected[0].start, (page) => (page === 0 ? pages[0]! : null)),
   ).toEqual([expected[0]]);
 });
 
-it("follows a sentence into the next column but stops at a new paragraph on another page", () => {
+it("follows a sentence into the next column but declines an ambiguous page break", () => {
   const left = charsOf("This is the last line of");
   const right = charsOf("the first column. Methods").map((char) => ({
     ...char,
@@ -732,12 +754,20 @@ it("follows a sentence into the next column but stops at a new paragraph on anot
   }));
   const pages = [[...left, ...right], charsOf("The results follow.")];
   const read = (page: number) => pages[page] ?? null;
-  expect(sentenceAt(0, left.length, read)).toEqual(
+  expect(spanAt(0, left.length, read)).toEqual(
     placeOf(pages, ["This is the last line of the first column."]),
   );
-  expect(sentenceAt(0, pages[0]!.length - 1, read)).toEqual(
-    placeOf(pages, ["Methods"]),
-  );
+  expect(spanAt(0, pages[0]!.length - 1, read)).toBe("interrupted");
+  expect(spanAt(1, 0, read)).toBe("interrupted");
+});
+
+it("keeps a percentage with the clause on the previous page from either side", () => {
+  const pages = [charsOf("The rate rose by"), charsOf("8.3% in a year.")];
+  const expected = placeOf(pages, ["The rate rose by", "8.3% in a year."]);
+  for (const { pageIndex, start } of expected)
+    expect(spanAt(pageIndex, start, (page) => pages[page] ?? null)).toEqual(
+      expected,
+    );
 });
 
 it("keeps Chinese punctuation when the next page continues an unfinished sentence", () => {
@@ -745,7 +775,7 @@ it("keeps Chinese punctuation when the next page continues an unfinished sentenc
     charsOf("风停了。我们发现"),
     charsOf("湖水结冰了。雪融化了。"),
   ];
-  expect(sentenceAt(1, 1, (page) => pages[page] ?? null)).toEqual(
+  expect(spanAt(1, 1, (page) => pages[page] ?? null)).toEqual(
     placeOf(pages, ["我们发现", "湖水结冰了。"]),
   );
 });

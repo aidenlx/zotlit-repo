@@ -1,4 +1,8 @@
-import type { PdfSpan, StructuredChar } from "@zotlit/pdf-structure";
+import type {
+  PdfSpan,
+  SentenceCandidate,
+  StructuredChar,
+} from "@zotlit/pdf-structure";
 import {
   displayIssue,
   isLostText,
@@ -45,29 +49,67 @@ export type SentenceIssue =
 
 type Picked =
   | { readonly by: "none" }
-  | { readonly by: "word"; readonly reason: SentenceIssue }
-  | { readonly by: "sentence"; readonly span: TextSpan };
+  | {
+      readonly by: "word";
+      readonly reason: SentenceIssue;
+      readonly doubt: number | null;
+    }
+  | {
+      readonly by: "sentence";
+      readonly span: TextSpan;
+      readonly doubt: number;
+    };
+
+const WORD_AT = 3;
+const WEIGHTS = {
+  nonBody: 3,
+  unfinished: 3,
+  initial: 3,
+  edge: 2,
+  shortStop: 1,
+  number: 1,
+  face: 1,
+} as const;
+
+function sentenceDoubt({ parts, edge }: SentenceCandidate): number {
+  if (parts[0]!.role === "heading") return 0;
+  const stops = parts.flatMap(({ text, preceding }) => [preceding, text]);
+  return (
+    (parts.some((p) => p.role !== "body") ? WEIGHTS.nonBody : 0) +
+    (parts.at(-1)!.closed ? 0 : WEIGHTS.unfinished) +
+    (stops.some((text) => /\p{Lu}\.$/u.test(text)) ? WEIGHTS.initial : 0) +
+    (edge ? WEIGHTS.edge : 0) +
+    (stops.some((text) => /(?:\b[A-Za-z]{1,3}|\p{Lu})\.$/u.test(text))
+      ? WEIGHTS.shortStop
+      : 0) +
+    (parts.some((p) => /^\d|[%％]/u.test(p.text)) ? WEIGHTS.number : 0) +
+    (parts.some((p) => p.mixedFace) ? WEIGHTS.face : 0)
+  );
+}
 
 export function sentenceUnder(
   pageIndex: number,
   index: number,
   charsOf: (at: number) => readonly StructuredChar[] | null,
 ): Picked {
-  const runs = sentenceAt(pageIndex, index, charsOf);
-  if (runs === null) return { by: "none" };
-  if (typeof runs === "string")
+  const candidate = sentenceAt(pageIndex, index, charsOf);
+  if (candidate === null) return { by: "none" };
+  if (typeof candidate === "string")
     return {
       by: "word",
-      reason: invisible(charsOf(pageIndex)![index]!) ? "scan" : runs,
+      reason: invisible(charsOf(pageIndex)![index]!) ? "scan" : candidate,
+      doubt: null,
     };
+  const { runs } = candidate;
+  const doubt = sentenceDoubt(candidate);
   const reason = sentenceIssue(
     runs.flatMap(({ pageIndex, start, end }) =>
       charsOf(pageIndex)!.slice(start, end),
     ),
   );
-  return reason
-    ? { by: "word", reason }
-    : { by: "sentence", span: spanOf(runs) };
+  if (reason || doubt >= WORD_AT)
+    return { by: "word", reason: reason ?? "interrupted", doubt };
+  return { by: "sentence", span: spanOf(runs), doubt };
 }
 
 function spanOf(runs: PdfSpan): TextSpan {

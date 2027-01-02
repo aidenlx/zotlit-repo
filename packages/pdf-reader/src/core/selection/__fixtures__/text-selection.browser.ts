@@ -609,10 +609,10 @@ function stampedPaper(): Uint8Array {
     ],
     [text(72, 580, "Some words before a page with no text")],
     [],
-    [text(72, 720, "The text after a page that has none")],
+    [text(72, 720, "The text after a page that has none.")],
     [
       text(72, 746, "mass = 3."),
-      text(72, 720, "A claim with its source [16]. And the next"),
+      text(72, 720, "A claim with its source [16]. And the next."),
     ],
   ];
   return buildPdf([

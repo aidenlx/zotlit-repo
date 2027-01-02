@@ -23,6 +23,7 @@ export type {
 } from "#anchor/page-run.ts";
 export type { AnchorDocument, WrittenAnchor } from "#anchor/resolve.ts";
 export { PdfAnchorResolver } from "#anchor/resolve.ts";
+export type { SentenceCandidate } from "#anchor/sentence.ts";
 export {
   LONGEST_PASSAGE_CHARACTERS,
   displayIssue,
