@@ -105,9 +105,9 @@ export function writeItem(
   const stored = library.items.get(key);
   checkVersion(version, stored?.version ?? 0);
   const itemType = sent.itemType ?? stored?.data.itemType;
-  return itemType === "document" || itemType === "attachment"
-    ? writePaperOrFile(library, { key, ...sent, itemType }, writer)
-    : writeAnnotation(library, { key, ...sent }, writer);
+  return itemType === undefined || ["annotation", "note"].includes(itemType)
+    ? writeAnnotation(library, { key, ...sent }, writer)
+    : writePaperOrFile(library, { key, ...sent, itemType }, writer);
 }
 
 const PAPER_FIELDS = new Set([
@@ -254,7 +254,7 @@ function checkFields(
   if (next.itemType !== "annotation" || unknown !== undefined)
     throw refuse(
       501,
-      `The fake Zotero API writes annotations, files and documents only, and no '${unknown ?? next.itemType}'`,
+      `The fake Zotero API writes annotations, files and papers only, and no '${unknown ?? next.itemType}'`,
     );
   const {
     annotationText,

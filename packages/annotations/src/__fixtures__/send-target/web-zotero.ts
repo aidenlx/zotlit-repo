@@ -59,6 +59,11 @@ export const webZotero = Effect.gen(function* () {
         return key;
       }),
     addTag: (key, tag) => Effect.sync(() => put(key, { tags: [{ tag }] })),
+    addToCollection: (key, collection) =>
+      Effect.sync(() => {
+        const held = library.items.get(key)!.data.collections ?? [];
+        put(key, { collections: [...new Set([...held, collection])] });
+      }),
   };
   return contract;
 });

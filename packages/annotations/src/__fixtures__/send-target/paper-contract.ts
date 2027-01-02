@@ -129,6 +129,31 @@ export const PAPER_CONTRACT: Readonly<Record<string, Case>> = {
     },
   ),
 
+  "keeps a paper in the collections that the user chose for it":
+    Effect.fnUntraced(function* (zotero) {
+      const { links, read, shows, attached, inbox } =
+        yield* openPapers(zotero);
+      const other = yield* zotero.makeCollection;
+      const paper = yield* zotero.makeItem({ itemType: "book", title: "A book" });
+      const { link } = yield* attached(paper);
+      const { collections: fromZotero } = yield* read(paper);
+      for (const collection of [inbox, other])
+        yield* zotero.addToCollection(paper, collection);
+      const undone = yield* links.undo(link);
+      expect(undone).toMatchObject({ _tag: "Undone" });
+      const chosen = [inbox, other].filter((key) => !fromZotero.includes(key));
+      yield* shows(paper, { collections: chosen });
+
+      const filed = yield* zotero.makeItem({
+        itemType: "book",
+        title: "A filed book",
+        collections: [inbox],
+      });
+      const { link: toFiled } = yield* attached(filed);
+      yield* links.undo(toFiled);
+      yield* shows(filed, { collections: [inbox] });
+    }),
+
   "makes a paper with a title for a file, and moves it to the trash":
     Effect.fnUntraced(function* (zotero) {
       const { links, read, shows, attachedToNew, inbox, file } =

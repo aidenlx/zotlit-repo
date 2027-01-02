@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import { assert, describe, expect } from "vitest";
 
 import { SERVER_ID } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
+import type { ZoteroConnection } from "@zotlit/plugin-services/obsidian/zotero-writes/connection.ts";
 import { connectOnline } from "@zotlit/plugin-services/obsidian/zotero-writes/online.ts";
 import {
   layerPaperLinks,
@@ -45,6 +46,40 @@ describe.each(Object.entries(TARGETS))("%s", (_name, zotero) => {
       yield* gives(links.attachToNew(file, "A paper"), "error");
       yield* TestClock.adjust("1 second");
       yield* gives(links.attachToNew(file, "A paper"), "has-parent");
+    }),
+  );
+
+  it.effect("tells that a file got its paper when a later read fails", () =>
+    Effect.gen(function* () {
+      const at = yield* zotero;
+      let isWritten = false;
+      const connection = Effect.map(
+        at.sendTarget.connection,
+        (now): ZoteroConnection | null =>
+          now && {
+            ...now,
+            readItem: (key) =>
+              isWritten
+                ? Effect.succeed({
+                    answer: { kind: "no-answer" },
+                    pauseMs: null,
+                  })
+                : now.readItem(key),
+            writeItems: (key, writes) =>
+              Effect.tap(now.writeItems(key, writes), () =>
+                Effect.sync(() => {
+                  isWritten = true;
+                }),
+              ),
+          },
+      );
+      const { attached } = yield* openPapers({
+        ...at,
+        sendTarget: { ...at.sendTarget, connection },
+      });
+      const paper = yield* at.makeItem({ itemType: "book", title: "A book" });
+      const { link } = yield* attached(paper);
+      expect(link.paper).toEqual({ _tag: "Existing", gained: [] });
     }),
   );
 

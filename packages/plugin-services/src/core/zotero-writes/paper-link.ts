@@ -16,10 +16,7 @@ export const PaperLink = Schema.Struct({
   fileCollections: CollectionKeys,
   paper: Schema.Union([
     Schema.TaggedStruct("New", { version: Schema.Int }),
-    /**
-     * `gained`: the desktop Zotero puts the paper into the collections that the
-     * file leaves. These are the ones that the paper was not in.
-     */
+    /** `gained`: the collections that the paper got from the file. */
     Schema.TaggedStruct("Existing", { gained: CollectionKeys }),
   ]),
 });

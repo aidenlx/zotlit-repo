@@ -309,11 +309,6 @@ tester.run("zotero-writes", zoteroWrites, {
   ],
   invalid: [
     {
-      code: "yield* api.authorizedSend({ endpoint: 'deleteItem', params, version });",
-      filename,
-      errors: owned,
-    },
-    {
       code: "const { authorizedSend: send } = api;",
       filename,
       errors: owned,

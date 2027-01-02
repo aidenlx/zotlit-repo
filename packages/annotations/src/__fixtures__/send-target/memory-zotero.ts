@@ -258,6 +258,14 @@ export const memoryZotero = Effect.gen(function* () {
         const { data } = items.get(`users/0/${key}`)!;
         put(`users/0/${key}`, { ...data, tags: [{ tag }] });
       }),
+    addToCollection: (key, collection) =>
+      Effect.sync(() => {
+        const { data } = items.get(`users/0/${key}`)!;
+        const collections = [
+          ...new Set([...(data.collections ?? []), collection]),
+        ];
+        put(`users/0/${key}`, { ...data, collections });
+      }),
   };
   return { ...contract, api, app, readOnly, missing, requests };
 });

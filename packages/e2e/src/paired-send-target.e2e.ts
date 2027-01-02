@@ -124,6 +124,12 @@ const pairedZotero = Effect.gen(function* () {
         item.addTag(${JSON.stringify(tag)});
         await item.saveTx();
         return true;`),
+    addToCollection: (itemKey, collection) =>
+      run(`const { userLibraryID } = Zotero.Libraries;
+        const item = Zotero.Items.getByLibraryAndKey(userLibraryID, "${itemKey}");
+        item.addToCollection("${collection}");
+        await item.saveTx();
+        return true;`),
   };
   return contract;
 });

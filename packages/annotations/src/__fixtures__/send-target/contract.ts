@@ -59,6 +59,7 @@ export interface ContractZotero {
     data: Pick<ItemData, "itemType"> & Partial<ItemData>,
   ): Effect.Effect<string>;
   addTag(key: string, tag: string): Effect.Effect<void>;
+  addToCollection(key: string, collection: string): Effect.Effect<void>;
 }
 
 export const NO_HTTP = layerFakeFetch(() => {

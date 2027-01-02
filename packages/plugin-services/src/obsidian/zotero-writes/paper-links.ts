@@ -96,8 +96,14 @@ const makePaperLinks = Effect.fnUntraced(function* (
           putUnder(file, paper.key),
         ]);
         const { version } = yield* zotero.taken(attachmentKey, moved!);
+        // The desktop Zotero puts the paper into the collections of the file, and zotero.org does not.
+        const paperNow = yield* zotero
+          .read(paperKey)
+          .pipe(Effect.orElseSucceed(() => null));
         const gained = file.collections.filter(
-          (key) => !paper.collections.includes(key),
+          (key) =>
+            paperNow?.collections.includes(key) &&
+            !paper.collections.includes(key),
         );
         return {
           _tag: "Done",
