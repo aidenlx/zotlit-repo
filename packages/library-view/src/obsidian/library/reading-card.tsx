@@ -19,6 +19,7 @@ import {
 import { AnnotList } from "@zotlit/annotations/obsidian/annot-view/AnnotView.tsx";
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
+import { annotationsOfItems } from "@zotlit/item-query";
 import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
 import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
@@ -92,9 +93,9 @@ import { FILTER_CHIP_LINE_CLASS, TAG_CHIP_CLASS } from "#core/library/chip.ts";
 import { TOUCH_TARGET_CLASS } from "#core/library/touch.ts";
 import { waitForReads } from "#obsidian/library/model.ts";
 
-function readingCardQueryText(): string {
+function readingCardQueryText(key: string): string {
   return serializeQueryFile({
-    filters: "item == this.item",
+    filters: annotationsOfItems([key]),
     views: [
       {
         type: "annotations",
@@ -151,10 +152,7 @@ export class ReadingCard extends Component {
     this.query = new QueryView(deps, {
       scope: this.#scope,
       sourcePath: () => "",
-      context: () => {
-        const { key } = this.state;
-        return key === null ? undefined : { item: key };
-      },
+      context: () => undefined,
       libraries: () => cardLibraries(this.state.key),
       text: new QueryFileText({ write: () => {} }),
       layout: { onEscape: host.onEscape },
@@ -229,8 +227,7 @@ export class ReadingCard extends Component {
     const { key } = this.state;
     if (key === null || this.#annotationsOf === key) return;
     this.#annotationsOf = key;
-    this.query.setText(readingCardQueryText());
-    this.query.contextChanged();
+    this.query.setText(readingCardQueryText(key));
   }
 
   #countCitingPapers(): void {
@@ -647,7 +644,11 @@ function CardBody({ card }: { card: ReadingCard }) {
           data-library-card-action="more"
           onClick={(event: ReactMouseEvent<HTMLElement>) =>
             host.menu(
-              { indexedKey: key, pdf: item?.pdf ?? false },
+              {
+                indexedKey: key,
+                pdf: item?.pdf ?? false,
+                isStandalone: item?.itemType === "attachment",
+              },
               event.currentTarget,
             )
           }

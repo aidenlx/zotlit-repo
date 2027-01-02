@@ -129,6 +129,24 @@ describe("searchAnnotations", () => {
     expect(await h.search("n<30")).toEqual(["RULESANN"]);
   });
 
+  it("keeps the places of the papers from newer PDFs with no paper", async () => {
+    await using h = await setup();
+    h.sqlite.exec(`
+      with recursive n(i) as (select 10 union all select i + 1 from n where i < 39)
+      insert into items (itemTypeID, dateAdded, dateModified, libraryID, key)
+        select itemTypeID, '2030-01-01 00:00:00', '2030-01-01 00:00:00', 1,
+            case typeName when 'attachment' then 'FREEPD' else 'FREEAN' end || i
+          from n join itemTypesCombined on typeName in ('attachment', 'annotation');
+      insert into itemAttachments (itemID, linkMode, contentType)
+        select itemID, 0, 'application/pdf' from items where key like 'FREEPD%';
+      insert into itemAnnotations (itemID, parentItemID, type, text, color, sortIndex, position, isExternal)
+        select a.itemID, f.itemID, 1, 'Rule one', '#5fb236', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}', 0
+          from items as a join items as f on f.key = 'FREEPD' || substr(a.key, 7)
+          where a.key like 'FREEAN%';
+    `);
+    expect(await h.search("rule")).toEqual(["RULESANN"]);
+  });
+
   it("needs every word, each in the text or the comment", async () => {
     await using h = await setup();
     expect(await h.search("rule use")).toEqual(["RULESANN"]);

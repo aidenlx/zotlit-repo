@@ -127,6 +127,8 @@ const config = {
     "packages/db": {
       entry: ["scripts/*.ts!"],
       includeEntryExports: true,
+      // The statements read a view by its name, and no module imports it.
+      ignore: ["src/views/*.sql"],
     },
     "packages/pdf-reader": {
       entry: [

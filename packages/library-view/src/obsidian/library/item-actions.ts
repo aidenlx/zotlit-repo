@@ -87,6 +87,7 @@ export interface ItemActions {
   openPdf(indexedKey: string, pane: PaneType | boolean): void;
   stopPdf(indexedKey: string): void;
   insertCitation(indexedKey: string, target?: CitationTarget): void;
+  refuseCitation(): void;
   copyCitationKey(indexedKey: string): void;
   copyLink(link: string): void;
   showInZotero(indexedKey: string): void;
@@ -192,6 +193,12 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
             yield* (yield* UseLedger).record(indexedKey, "cited");
         }),
       ),
+    refuseCitation: () =>
+      run(
+        Notifier.use((notifier) =>
+          notifier.show(m.library_view_no_citation_key()),
+        ),
+      ),
     copyCitationKey: (indexedKey) =>
       run(
         Effect.gen(function* () {
@@ -247,13 +254,22 @@ export const openItemPdf = Effect.fnUntraced(function* (
     deps.opens.value.openOrJoin(indexedKey, pane);
     return;
   }
+  const item = yield* readActionItem(indexedKey);
   const disk = yield* VaultDiskOption;
-  const branch = Option.isNone(disk) ? "first-pdf" : "pdf-picker";
+  const diskBranch = Option.isNone(disk) ? "first-pdf" : "pdf-picker";
+  const branch = item === null ? "standalone-file" : diskBranch;
   yield* Effect.logDebug("Open PDF chose how to open the Item").pipe(
     Effect.annotateLogs({ branch, indexedKey }),
   );
+  if (item === null) {
+    yield* deps.opener.open(
+      { kind: "attachment", attachmentKey: indexedKey },
+      pane,
+    );
+    return;
+  }
   if (Option.isNone(disk)) {
-    const attachmentKey = yield* firstPdf(indexedKey);
+    const attachmentKey = yield* firstPdf(item);
     if (attachmentKey === null) {
       yield* Notifier.use((notifier) =>
         notifier.show(m.notice_no_pdf_attachment()),
@@ -273,9 +289,7 @@ export const openItemPdf = Effect.fnUntraced(function* (
   });
 });
 
-const firstPdf = Effect.fnUntraced(function* (indexedKey: string) {
-  const item = yield* readActionItem(indexedKey);
-  if (!item) return null;
+const firstPdf = Effect.fnUntraced(function* (item: Item) {
   const { reads } = yield* ZoteroReads;
   const attachments = yield* reads.AttachmentsOf({ itemIDs: [item.itemID] });
   return (

@@ -123,7 +123,7 @@ it.each(
       dataset: ANNOTATIONS,
       subject: "tags",
       values: '"method", "missing"',
-      any: 7,
+      any: 8,
       all: 0,
     },
     ...[ATTACHMENTS, ANNOTATIONS].flatMap((dataset) => [
@@ -155,7 +155,7 @@ it.each(
       subject: "value.tags",
       relation: "annotations",
       values: '"method", "missing"',
-      any: 1,
+      any: 2,
       all: 0,
     },
     {
@@ -163,7 +163,7 @@ it.each(
       subject: "value.tags",
       relation: "annotations",
       values: '"method", "missing"',
-      any: 2,
+      any: 3,
       all: 0,
     },
     {

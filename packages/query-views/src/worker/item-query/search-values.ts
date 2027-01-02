@@ -88,7 +88,10 @@ const eachRow = (
         write: (rows: readonly QueryRow[]) =>
           Effect.sync(() => {
             for (const row of rows) {
-              const item = row.itemIndexedKey ?? row.indexedKey;
+              const item =
+                row.itemIndexedKey ??
+                row.attachmentIndexedKey ??
+                row.indexedKey;
               take(row, { item, paper: paperOf?.get(item) ?? item });
             }
           }),

@@ -410,10 +410,6 @@ export function answerView(
       rowsWithPageText: view.rowsWithPageText,
       countMode: view.countMode,
       context: view.context,
-      annotationSource:
-        view.context?.attachment && view.context.item === undefined
-          ? "standalone"
-          : undefined,
       libraries: available.map(queryLibrary),
       citingLibraries: inScope.map(queryLibrary),
     };

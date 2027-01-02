@@ -4,7 +4,7 @@ import type { CreatorName } from "./creator-names.ts";
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { readRows } from "./database.ts";
 import { paperCreators } from "./sql/paperCreators.sql";
-import { readPapersNewestFirst } from "./top-papers.ts";
+import { readTopLevelItemsNewestFirst } from "./top-papers.ts";
 
 import { jsonList } from "#queries/_shared.ts";
 
@@ -30,12 +30,12 @@ export const readCreators = (
 /** A search that runs beside the read of a library takes turns with it, and gets the worker after each chunk. A chunk of 250 papers made that search wait twice as long. */
 const PAPERS_IN_CHUNK = 100;
 
-/** The creators of all papers of the Libraries that are not in the trash. `take` gets one paper at a time, in the order dateModified desc, key, then Library as in `libraries`. */
+/** The creators of all top-level items of the Libraries that are not in the trash. `take` gets one item at a time, in the order dateModified desc, key, then Library as in `libraries`. */
 export const readLibraryCreators = Effect.fnUntraced(function* (
   libraries: readonly { libraryID: number }[],
   take: (itemID: number, creators: readonly CreatorName[]) => void,
 ): Effect.fn.Return<void, ItemQueryReaderError, ItemQueryDatabase> {
-  const papers = yield* readPapersNewestFirst(
+  const papers = yield* readTopLevelItemsNewestFirst(
     libraries.map(({ libraryID }) => libraryID),
   );
   for (let from = 0; from < papers.length; from += PAPERS_IN_CHUNK) {

@@ -125,6 +125,7 @@ async function run(
     libraries?: ItemQueryRequest["libraries"];
     annotation?: boolean;
     attachment?: boolean;
+    standalone?: boolean;
     relation?: boolean;
     bound?: boolean;
     sweep?: boolean;
@@ -135,6 +136,7 @@ async function run(
     libraries = [BULK_LIBRARY],
     annotation = false,
     attachment = false,
+    standalone = false,
     relation = false,
     bound = false,
     sweep = false,
@@ -147,12 +149,12 @@ async function run(
       ? "bounded"
       : attachment
         ? "attachments"
-        : annotation
-          ? "annotations"
-          : "items";
-  const { db, sqlite } = await database(
-    request.annotationSource === "standalone" ? "standalone" : copy,
-  );
+        : standalone
+          ? "standalone"
+          : annotation
+            ? "annotations"
+            : "items";
+  const { db, sqlite } = await database(copy);
   const query = collectQuery(
     relation
       ? ITEMS
@@ -167,7 +169,7 @@ async function run(
     },
   );
   return runEffect(
-    request.search === undefined
+    request.search === undefined && request.countMode === undefined
       ? query
       : query.pipe(
           Effect.provideService(ItemQuerySearch, {
@@ -286,6 +288,7 @@ const PLAN_PATHS: readonly {
   request: Request;
   annotation?: boolean;
   attachment?: boolean;
+  standalone?: boolean;
   relation?: boolean;
   bound?: boolean;
   sweep?: boolean;
@@ -379,15 +382,17 @@ const PLAN_PATHS: readonly {
   {
     name: "the Annotation View of a standalone group PDF",
     annotation: true,
+    standalone: true,
     request: {
-      annotationSource: "standalone",
       context: { attachment: "BULKPDF2g2718" },
       filter: "attachment == this.attachment",
       fields: ["text"],
       limit: 10,
     },
     reads: {
-      "standalone-annotations": [500, 500, 500, 500, 500, 100],
+      "parent-leaf-candidate-set": [1],
+      "parent-child-candidate-set": [2600],
+      "annotation-universe-rows": [500, 500, 500, 500, 500, 100],
       "annotation-details": [10],
     },
   },
@@ -971,6 +976,21 @@ const PLAN_PATHS: readonly {
     },
   },
   {
+    name: "a page of the newest Items that a filter keeps",
+    request: {
+      filter: 'title.contains("Bulk")',
+      fields: ["title"],
+      sort: [{ field: "dateModified", direction: "desc" }],
+      limit: 10,
+      countMode: "at-least",
+    },
+    reads: {
+      "standalone-attachments": [0],
+      "universe-rows": [238],
+      "hydrate-chunk": [238, 10],
+    },
+  },
+  {
     name: "a search of Items",
     request: { search: "bulk", fields: ["title"], limit: 10 },
     result: { returnedCount: 10, truncated: true },
@@ -1121,6 +1141,7 @@ describe("the Items one statement reads", () => {
       reads,
       annotation,
       attachment,
+      standalone,
       relation,
       bound,
       sweep,
@@ -1131,6 +1152,7 @@ describe("the Items one statement reads", () => {
         libraries,
         annotation,
         attachment,
+        standalone,
         relation,
         bound,
         sweep,
@@ -1680,19 +1702,19 @@ it.each([
     dataset: ITEMS,
     field: "attachments",
     reader: "item-attachments",
-    chunks: 5,
+    chunks: 6,
   },
   {
     dataset: ITEMS,
     field: "annotations",
     reader: "item-annotations",
-    chunks: 5,
+    chunks: 6,
   },
   {
     dataset: ATTACHMENTS,
     field: "annotations",
     reader: "attachment-annotations",
-    chunks: 2,
+    chunks: 3,
   },
 ] as const)(
   "loads only the named Relation List on $dataset.id: $field",

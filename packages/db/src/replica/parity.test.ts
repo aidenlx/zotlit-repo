@@ -28,6 +28,12 @@ import {
 import {
   ItemQueryDatabase,
   readActivitySignals,
+  readAnnotationScanPage,
+  readAttachmentAnnotations,
+  readAttachmentScanPage,
+  readItemAnnotations,
+  readItemAttachments,
+  readScanPage,
   readTaggedPapers,
 } from "#item-query/index.ts";
 import {
@@ -522,6 +528,57 @@ describe("the replica built from Web API records of the scenario database, on no
       }),
   );
 
+  effectIt.effect(
+    "gives the same rows and Relation Lists to the three Query Datasets, a standalone file included",
+    () =>
+      Effect.gen(function* () {
+        const read = (side: Side, ref: string) =>
+          Effect.gen(function* () {
+            const page = { libraryID: lib(side, ref), afterItemID: 0 };
+            const items = yield* readScanPage(page);
+            const attachments = yield* readAttachmentScanPage(page);
+            const annotations = yield* readAnnotationScanPage(page);
+            const tops = items.map(({ itemID }) => itemID);
+            const files = attachments.map(({ itemID }) => itemID);
+            return Object.fromEntries(
+              Object.entries({
+                items,
+                attachments,
+                annotations,
+                filesOfItems: yield* readItemAttachments(tops),
+                marksOfItems: yield* readItemAnnotations(tops),
+                marksOfFiles: yield* readAttachmentAnnotations(files),
+              }).map(([name, rows]) => [
+                name,
+                rows
+                  .map((row) => ({
+                    key: row.key,
+                    itemType: row.itemType,
+                    parent: ("parent" in row && row.parent?.key) || null,
+                  }))
+                  .toSorted((a, b) => a.key.localeCompare(b.key)),
+              ]),
+            );
+          }).pipe(
+            Effect.provideService(ItemQueryDatabase, { client: side.db }),
+          );
+        for (const ref of LIBRARIES) {
+          const rows = yield* read(desktop, ref);
+          const ofReplica = yield* read(replica, ref);
+          expect(ofReplica, ref).toEqual(rows);
+          if (ref !== "user") continue;
+          const solo = {
+            key: "PDF2SOLO",
+            itemType: "attachment",
+            parent: null,
+          };
+          expect(rows.items).toContainEqual(solo);
+          expect(rows.attachments).toContainEqual(solo);
+          expect(rows.filesOfItems).toContainEqual(solo);
+        }
+      }),
+  );
+
   effectIt.effect("gives the same papers for a tag of their records", () =>
     Effect.gen(function* () {
       for (const side of [desktop, replica]) {
@@ -532,7 +589,7 @@ describe("the replica built from Web API records of the scenario database, on no
         }).pipe(Effect.provideService(ItemQueryDatabase, { client: side.db }));
         expect(
           papers!.map((itemID) => side.items.get(itemID)!).toSorted(),
-        ).toEqual(["user/ANN2SOLO", "user/ART2FULL", "user/TRS2SHED"]);
+        ).toEqual(["user/ART2FULL", "user/PDF2SOLO", "user/TRS2SHED"]);
       }
     }),
   );

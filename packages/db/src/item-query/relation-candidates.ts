@@ -30,7 +30,7 @@ export function readRelationCandidateSet(chunk: {
   if (relation === "item-attachments")
     return readItemIDs("relation-candidate-set", relationAttachments(params));
   const column =
-    relation === "item-annotations" ? "parentItemID" : "attachmentID";
+    relation === "item-annotations" ? "topLevelItemID" : "attachmentID";
   return Effect.map(
     readRows("relation-candidate-set", relationAnnotations(params)),
     (rows) => [...new Set(rows.map((row) => row[column]))],

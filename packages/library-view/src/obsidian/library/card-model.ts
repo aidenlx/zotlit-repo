@@ -4,6 +4,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { createContext, useContext } from "react";
 
+import { annotationsOfItems } from "@zotlit/item-query";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -97,8 +98,7 @@ export function makeCardModel(row: (key: string) => Values | null) {
           query
             .run({
               from: "annotations",
-              filter: "item == this.item",
-              context: { item: key },
+              filter: annotationsOfItems([key]),
               fields: [...QUOTE_PATHS],
               limit: QUOTED,
               libraries: cardLibraries(key),

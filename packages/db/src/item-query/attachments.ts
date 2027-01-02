@@ -8,7 +8,7 @@ import type { TagCandidateLeaf, KeysCandidateLeaf } from "./candidate-leaf.ts";
 import { countInWindows } from "./candidate-set.ts";
 import { childHasKey, readChildCandidates } from "./child-candidates.ts";
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
-import { readRows } from "./database.ts";
+import { readItemIDs, readRows } from "./database.ts";
 import { HYDRATE_CHUNK_SIZE } from "./hydrate-chunk.ts";
 import type { ScanPage, ScanRow } from "./scan-page.ts";
 import {
@@ -24,21 +24,23 @@ import type { AttachmentScanPageRow } from "./sql/attachmentScanPage.sql";
 import { attachmentScanPage } from "./sql/attachmentScanPage.sql";
 import { attachmentUniverseRows } from "./sql/attachmentUniverseRows.sql";
 import { itemAttachments } from "./sql/itemAttachments.sql";
+import { standaloneAttachments } from "./sql/standaloneAttachments.sql";
 import { tagNames } from "./sql/tagNames.sql";
 
 import { readTimestamp } from "#lib/zt-timestamp.ts";
 import { jsonList } from "#queries/_shared.ts";
 
-export interface AttachmentScanRow<
-  Parent extends ScanRow | null = ScanRow,
-> extends ScanRow {
+export interface AttachmentScanRow extends ScanRow {
   libraryID: number;
   lastRead: number | null;
-  parent: Parent;
+  parent: ScanRow | null;
 }
 
 const toScanRow = (row: AttachmentScanPageRow): AttachmentScanRow =>
   childRow("attachment", row);
+
+export const topLevelIDOfAttachment = (row: AttachmentScanRow): number =>
+  row.parent?.itemID ?? row.itemID;
 
 export function readAttachmentScanPage(page: ScanPage) {
   return readRows(
@@ -69,6 +71,9 @@ export function readAttachmentUniverseRows(chunk: {
   );
 }
 
+export const readStandaloneAttachmentIDs = (libraryID: number) =>
+  readItemIDs("standalone-attachments", standaloneAttachments({ libraryID }));
+
 export function readItemAttachments(
   itemIDs: readonly number[],
   after?: AttachmentScanRow,
@@ -83,7 +88,7 @@ export function readItemAttachments(
     "item-attachments",
     itemAttachments({
       itemIDs: jsonList(itemIDs),
-      afterParentID: after?.parent.itemID ?? 0,
+      afterParentID: after ? topLevelIDOfAttachment(after) : 0,
       afterKey: after?.key ?? "",
       afterItemID: after?.itemID ?? 0,
       limit: SCAN_PAGE_SIZE,
@@ -108,7 +113,7 @@ export interface HydratedAttachment {
 }
 
 export function readAttachmentHydrateChunk(chunk: {
-  rows: readonly AttachmentScanRow<ScanRow | null>[];
+  rows: readonly AttachmentScanRow[];
   details?: boolean;
   tags?: boolean;
 }): Effect.Effect<
@@ -199,10 +204,9 @@ function leafCondition(
   }
 }
 
-const CANDIDATES = sql.raw(`from itemAttachments as c
-  join items as i on i.itemID = c.itemID
-  join items as p on p.itemID = c.parentItemID
-  join itemTypesCombined as t on t.itemTypeID = p.itemTypeID`);
+const CANDIDATES = sql.raw(
+  "from itemAttachments as c join items as i on i.itemID = c.itemID",
+);
 
 export const readAttachmentCandidateSet = Effect.fnUntraced(function* ({
   libraryID,

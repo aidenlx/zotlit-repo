@@ -192,7 +192,7 @@ export interface SeededWork {
 export interface SeededAttachment {
   readonly itemID: number;
   readonly key: string;
-  readonly parentItemID: number;
+  readonly parentItemID: number | null;
   readonly path: string | null;
   readonly linkMode: number;
 }

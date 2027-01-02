@@ -18,10 +18,8 @@ import { annotationRowCount } from "./sql/annotationRowCount.sql";
 import type { AnnotationScanPageRow } from "./sql/annotationScanPage.sql";
 import { annotationScanPage } from "./sql/annotationScanPage.sql";
 import { annotationUniverseRows } from "./sql/annotationUniverseRows.sql";
-import type { AttachmentAnnotationsRow } from "./sql/attachmentAnnotations.sql";
 import { attachmentAnnotations } from "./sql/attachmentAnnotations.sql";
 import { itemAnnotations } from "./sql/itemAnnotations.sql";
-import { standaloneAnnotations } from "./sql/standaloneAnnotations.sql";
 import { tagNames } from "./sql/tagNames.sql";
 
 import { annotationTypeIDs, annotationTypeToName } from "#lib/zt-annot.ts";
@@ -29,60 +27,22 @@ import { annotationColorsForName } from "#lib/zt-color.ts";
 import { readTimestamp } from "#lib/zt-timestamp.ts";
 import { jsonList } from "#queries/_shared.ts";
 
-export interface AnnotationScanRow<
-  Parent extends ScanRow | null = ScanRow,
-> extends ScanRow {
+export interface AnnotationScanRow extends ScanRow {
   libraryID: number;
   attachmentID: number;
   attachmentKey: string;
   attachmentDateAdded: number | null;
   attachmentDateModified: number | null;
   attachmentLastRead: number | null;
-  parent: Parent;
+  parent: ScanRow | null;
   sortIndex: string;
-}
-
-export function readStandaloneAnnotations(page: {
-  libraryID: number;
-  key: string;
-  afterItemID: number;
-  limit: number;
-}) {
-  return readRows(
-    "standalone-annotations",
-    standaloneAnnotations(page),
-    (row): AnnotationScanRow<null> => ({
-      ...row,
-      itemType: "annotation",
-      parent: null,
-    }),
-  );
 }
 
 const toScanRow = (row: AnnotationScanPageRow): AnnotationScanRow =>
   childRow("annotation", row);
 
-const toAttachmentScanRow = ({
-  parentItemID,
-  parentKey,
-  parentItemType,
-  parentDateAdded,
-  parentDateModified,
-  ...row
-}: AttachmentAnnotationsRow): AnnotationScanRow<ScanRow | null> => ({
-  ...row,
-  itemType: "annotation",
-  parent:
-    parentItemID === null || parentKey === null || parentItemType === null
-      ? null
-      : {
-          itemID: parentItemID,
-          key: parentKey,
-          itemType: parentItemType,
-          dateAdded: parentDateAdded,
-          dateModified: parentDateModified,
-        },
-});
+export const topLevelIDOfAnnotation = (row: AnnotationScanRow): number =>
+  row.parent?.itemID ?? row.attachmentID;
 
 export function readAnnotationScanPage(page: ScanPage) {
   return readRows(
@@ -113,14 +73,18 @@ export function readAnnotationUniverseRows(chunk: {
   );
 }
 
-function readRelationAnnotations<Row extends AnnotationScanRow<ScanRow | null>>(
+function readRelationAnnotations(
   itemIDs: readonly number[],
   relation: {
-    readonly after: Row | undefined;
-    readonly outerID: (row: Row) => number;
+    readonly after: AnnotationScanRow | undefined;
+    readonly outerID: (row: AnnotationScanRow) => number;
     readonly read: (
       page: Parameters<typeof attachmentAnnotations>[0],
-    ) => Effect.Effect<Row[], ItemQueryReaderError, ItemQueryDatabase>;
+    ) => Effect.Effect<
+      AnnotationScanRow[],
+      ItemQueryReaderError,
+      ItemQueryDatabase
+    >;
   },
 ) {
   if (itemIDs.length > HYDRATE_CHUNK_SIZE)
@@ -128,7 +92,7 @@ function readRelationAnnotations<Row extends AnnotationScanRow<ScanRow | null>>(
       `Item Query reads Annotations in relation chunks of at most ${HYDRATE_CHUNK_SIZE} parent IDs`,
       new RangeError("A relation chunk holds at most 250 parent IDs."),
     );
-  if (itemIDs.length === 0) return Effect.succeed([] as Row[]);
+  if (itemIDs.length === 0) return Effect.succeed([] as AnnotationScanRow[]);
   const { after } = relation;
   return relation.read({
     itemIDs: jsonList(itemIDs),
@@ -147,14 +111,14 @@ export const readItemAnnotations = (
 ) =>
   readRelationAnnotations(itemIDs, {
     after,
-    outerID: (row) => row.parent.itemID,
+    outerID: topLevelIDOfAnnotation,
     read: (page) =>
       readRows("item-annotations", itemAnnotations(page), toScanRow),
   });
 
 export const readAttachmentAnnotations = (
   itemIDs: readonly number[],
-  after?: AnnotationScanRow<ScanRow | null>,
+  after?: AnnotationScanRow,
 ) =>
   readRelationAnnotations(itemIDs, {
     after,
@@ -163,7 +127,7 @@ export const readAttachmentAnnotations = (
       readRows(
         "attachment-annotations",
         attachmentAnnotations(page),
-        toAttachmentScanRow,
+        toScanRow,
       ),
   });
 
@@ -205,7 +169,7 @@ export interface HydratedAnnotation {
 }
 
 export function readAnnotationHydrateChunk(chunk: {
-  rows: readonly AnnotationScanRow<ScanRow | null>[];
+  rows: readonly AnnotationScanRow[];
   details?: boolean;
   tags?: boolean;
 }): Effect.Effect<
@@ -308,12 +272,9 @@ function leafCondition(
   }
 }
 
-const CANDIDATES = sql.raw(`from itemAnnotations as c
-  join items as i on i.itemID = c.itemID
-  join itemAttachments as a on a.itemID = c.parentItemID
-  join items as f on f.itemID = a.itemID
-  join items as p on p.itemID = a.parentItemID
-  join itemTypesCombined as t on t.itemTypeID = p.itemTypeID`);
+const CANDIDATES = sql.raw(
+  "from itemAnnotations as c join items as i on i.itemID = c.itemID",
+);
 
 export const readAnnotationCandidateSet = Effect.fnUntraced(function* ({
   libraryID,

@@ -104,6 +104,7 @@ export async function searchAnnotations(
     {
       from: "items",
       filter: and([
+        'itemType != "attachment"',
         `annotations.filter(${and(annotationConditions(terms, (name) => `value.${name}`)) ?? "true"}).length > 0`,
         ...tokens.paper.map(
           (paper) =>

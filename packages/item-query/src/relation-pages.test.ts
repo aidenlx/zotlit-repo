@@ -142,7 +142,7 @@ it.each(COPIES)(
       { client: copy.db },
     ).finally(() => spy.mockRestore());
     if (!Exit.isSuccess(run.exit)) throw new Error(String(run.exit.cause));
-    expect(run.exit.value.map((row) => row.parent.itemID)).toEqual(
+    expect(run.exit.value.map((row) => row.parent?.itemID)).toEqual(
       [...marked]
         .reverse()
         .flatMap((id) => Array<number>(MARKS_PER_PAPER).fill(id)),
@@ -235,7 +235,7 @@ it.each(
     const chunk = relationChunk();
     const ids = [last!, empty!, second!, first!];
     const read: Effect.Effect<
-      readonly { readonly parent: { readonly itemID: number } }[],
+      readonly { readonly parent: { readonly itemID: number } | null }[],
       ItemQueryReaderError,
       ItemQueryDatabase
     > =
@@ -244,7 +244,7 @@ it.each(
         : relatedItemNotes(chunk, ids);
     const run = await runEffect(read, { client: copy.db });
     if (!Exit.isSuccess(run.exit)) throw new Error(String(run.exit.cause));
-    expect(run.exit.value.map((row) => row.parent.itemID)).toEqual([
+    expect(run.exit.value.map((row) => row.parent?.itemID)).toEqual([
       ...Array<number>(100).fill(last!),
       ...Array<number>(250).fill(second!),
       ...Array<number>(250).fill(first!),

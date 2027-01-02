@@ -17,7 +17,7 @@ import {
 } from "./index.ts";
 
 it.effect(
-  "reads only live Attachments of top-level live Items in the Target Library",
+  "reads only live Attachments that are top-level or belong to a live top-level Item of the Target Library",
   () =>
     Effect.gen(function* () {
       const scenario = yield* scenarioDatabase({ annotations: true });
@@ -33,6 +33,14 @@ it.effect(
         "URL2LIVE",
         "WEB2LIVE",
         "PDF2LINK",
+        "PDF2SOLO",
+      ]);
+      expect(rows.map((row) => row.parent?.key ?? null)).toEqual([
+        "ART2FULL",
+        "ART2FULL",
+        "ART2FULL",
+        "ART2FULL",
+        null,
       ]);
       const attachmentScanPage = yield* run(
         readAttachmentScanPage({
@@ -43,7 +51,7 @@ it.effect(
       );
       expect(attachmentScanPage).toEqual([rows[1]]);
       const attachmentRowCount = yield* run(readAttachmentRowCount(1));
-      expect(attachmentRowCount).toBe(4);
+      expect(attachmentRowCount).toBe(5);
       expect(
         (yield* run(
           readAttachmentScanPage({
@@ -215,7 +223,7 @@ it.effect(
           "PDF2GRUP",
         ],
       });
-      expect(liveResult).toEqual(["PDF2LIVE"]);
+      expect(liveResult).toEqual(["PDF2LIVE", "PDF2SOLO"]);
       const groupKeys = yield* live(SCENARIO_LIBRARIES.group.libraryID, {
         kind: "keys",
         keys: ["PDF2LIVE", "PDF2GRUP"],
@@ -285,7 +293,7 @@ it.effect.each([
         );
         expect(rows.map((row) => row.key)).toEqual(
           value === expected
-            ? ["PDF2LIVE", "URL2LIVE", "WEB2LIVE", "PDF2LINK"]
+            ? ["PDF2LIVE", "URL2LIVE", "WEB2LIVE", "PDF2LINK", "PDF2SOLO"]
             : [],
         );
       }

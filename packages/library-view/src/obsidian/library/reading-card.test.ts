@@ -18,6 +18,7 @@ import {
   counts,
   heldCitingPapers,
 } from "@zotlit/query-views/__fixtures__/citing-papers.ts";
+import { openScenarioQueries } from "@zotlit/query-views/__fixtures__/scenario-queries.ts";
 import {
   citedCount,
   listOf,
@@ -36,7 +37,11 @@ import { makeLibraryHost } from "#__fixtures__/library.ts";
 beforeAll(() => setMockPlatform({ isMacOS: true }));
 afterAll(resetMockPlatform);
 
-async function openCard() {
+async function openCard(
+  queries: Layer.Layer<QueryService> = Layer.mock(QueryService, {
+    run: () => Effect.never,
+  }),
+) {
   await using stack = new AsyncDisposableStack();
   const { counting, listing, layer } = heldCitingPapers();
   const scope = Effect.runSync(
@@ -59,7 +64,7 @@ async function openCard() {
           ),
           changes: SubscriptionRef.changes(scope),
         }),
-        Layer.mock(QueryService, { run: () => Effect.never }),
+        queries,
       ),
     }),
   );
@@ -107,6 +112,27 @@ async function openCard() {
     [Symbol.asyncDispose]: () => lifetime.disposeAsync(),
   };
 }
+
+it("lists the annotations of a PDF with no paper in its quotes and its list", async () => {
+  using scenario = openScenarioQueries();
+  // The card finds the library by the key, and PDF2SOLO is no Zotero key.
+  scenario.sqlite.exec(
+    "update items set key = 'PDF2STAN' where key = 'PDF2SOLO'",
+  );
+  await using h = await openCard(scenario.layer);
+  h.card.show("PDF2STAN");
+  h.card.showDisclosures({ allFields: false, annotations: true });
+  await vi.waitFor(() => {
+    expect(h.card.state.item?.quotes.map(({ key }) => key)).toEqual([
+      "ANN2SOLO",
+    ]);
+    expect(
+      h.card.query.state
+        .getState()
+        .results?.records.map(({ row }) => row.indexedKey),
+    ).toEqual(["ANN2SOLO"]);
+  });
+});
 
 describe("the citing papers of the Reading Card", () => {
   it("closes the list at the next selection, and drops the late answers for the paper before it", async () => {

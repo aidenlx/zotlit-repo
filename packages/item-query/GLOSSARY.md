@@ -17,11 +17,11 @@ The readers and record loading of one Query Dataset: its candidate sets, scan pa
 _Avoid_: dataset runner, executor
 
 **Item Query**:
-The Query Dataset of Items: a query over the top-level, non-trashed Items of its Target Libraries. It contains one optional Filter Expression, selected fields, sort fields, and an optional result limit. The Items of all its Target Libraries are filtered, sorted, and limited as one set. An Item reaches its Attachments and its Annotations through Relation Lists.
+The Query Dataset of Items: a query over the top-level, non-trashed Items of its Target Libraries: the Items and the standalone Attachments. A standalone Attachment has the item type `attachment`, no creators and no Citation Key, and its `attachments` list holds itself. An Item Query contains one optional Filter Expression, selected fields, sort fields, and an optional result limit. The Items of all its Target Libraries are filtered, sorted, and limited as one set. An Item reaches its Attachments and its Annotations through Relation Lists.
 _Avoid_: Base Query, Zotero Query, DB Query
 
 **Attachment Query**:
-The Query Dataset of Attachments: a query over the non-trashed Attachments of top-level, non-trashed Items in its Target Libraries. An Attachment of no Item (a standalone Attachment) is outside the universe, so every row has a parent Item. An Attachment reaches its parent Item and its Annotations through Relation Lists.
+The Query Dataset of Attachments: a query over the non-trashed Attachments in its Target Libraries that are standalone or belong to a non-trashed Item. The parent Item of a standalone Attachment is null. An Attachment reaches its parent Item and its Annotations through Relation Lists.
 _Avoid_: file query, PDF query (Attachments can be PDF, EPUB, snapshot, or a link with no file)
 
 **File Type**:
@@ -29,18 +29,18 @@ The kind of an Attachment: `pdf` for a PDF, `epub` for an EPUB, `web` for a web 
 _Avoid_: file kind, MIME type (the stored content type)
 
 **Annotation Query**:
-The Query Dataset of Annotations: a query over the non-trashed Annotations of the non-trashed Attachments of top-level, non-trashed Items in its Target Libraries. It selects Annotations through one Filter Expression, which reads Annotation fields and, through Relation Lists, the parent Attachment and the parent Item, and returns one Annotation Row per Annotation. A sibling of Item Query and Attachment Query: the three share Target Libraries, the result envelope, and the Query Clock.
+The Query Dataset of Annotations: a query over the non-trashed Annotations on the Attachments of Attachment Query in its Target Libraries. It selects Annotations through one Filter Expression, which reads Annotation fields and, through Relation Lists, the parent Attachment and the parent Item, and returns one Annotation Row per Annotation. A sibling of Item Query and Attachment Query: the three share Target Libraries, the result envelope, and the Query Clock.
 _Avoid_: PDF annotation query (Attachments can be PDF, EPUB, or snapshot), annotation search, highlight query
 
 **Parent Record**:
-The single record that a record belongs to: the Item of an Attachment, or the Attachment and the Item of an Annotation. A dotted path reaches a Parent Record, such as `item.title`.
+The single record that a record belongs to: the Item of an Attachment, or the Attachment and the Item of an Annotation. A standalone Attachment and its Annotations have no Item, so `item` is null for them. A dotted path reaches a Parent Record, such as `item.title`.
 
 **Relation List**:
 A list-valued field of a Query Dataset that holds one element for each related source row. In projection, a `creators` element is a creator with `family`, `given`, `literal`, `fullName`, and `role`. A `collections` element is text. A `tags` element is text on Attachments and Annotations, and a tag with `name` and `type` on Items. In Filter Expressions, `creators`, `tags`, and `collections` have text elements. The element is a record of another Query Dataset for `attachments` and `annotations` on an Item and `annotations` on an Attachment. The element of `notes` on an Item is a Child Note record: its Indexed Key, key, title, dates, Library, and parent `item`. Child Notes in the trash are not in the list, and no Query Dataset reads Child Notes as rows. A Relation List is read in a Filter Expression with the list methods of the language and in a Projection Path by element; it is never vectorized implicitly. The parent of an Attachment (`item`) and the parents of an Annotation (`attachment`, `item`) are single records, read with dotted paths such as `item.title`. Relations run in both directions, so a question can start at any of the three datasets.
 _Avoid_: join, relation (alone), child list, link
 
 **Annotation Row**:
-One Annotation in the result of an Annotation Query. It carries the Annotation's Indexed Key, its parent Attachment and parent Item identities, and a flat map from each requested Projection Path to its value. Its position and Excerpt Image are available on request rather than by default.
+One Annotation in the result of an Annotation Query. It carries the Annotation's Indexed Key, the identity of its parent Attachment, the identity of its parent Item when it has one, and a flat map from each requested Projection Path to its value. Its position and Excerpt Image are available on request rather than by default.
 _Avoid_: annotation entry, annotation object, highlight row
 
 **Query Result**:

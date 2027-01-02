@@ -24,6 +24,7 @@ const shownFor = (
     title: { text: key, ranges: [] },
     meta: { creators: null, year: null },
     pdf: true,
+    isStandalone: false,
     matchCount: 0,
     matchCountAtLeast: false,
     hits,

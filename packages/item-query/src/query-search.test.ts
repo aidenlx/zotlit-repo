@@ -11,10 +11,7 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type {
-  SearchModelOptions,
-  SearchUnit,
-} from "./__fixtures__/search-model.ts";
+import type { SearchModelOptions } from "./__fixtures__/search-model.ts";
 import {
   readSearchUnits,
   searchModel,
@@ -218,7 +215,7 @@ describe("the search of a request", () => {
 
 describe("the rows of a search", () => {
   it.each([
-    { dataset: ITEMS, keys: ["ART2FULL", "ART2FULLg4815"] },
+    { dataset: ITEMS, keys: ["ART2FULL", "ART2FULLg4815", "PDF2SOLO"] },
     {
       dataset: ANNOTATIONS,
       keys: [
@@ -228,11 +225,15 @@ describe("the rows of a search", () => {
         "ANN2INK2",
         "ANN2LINK",
         "ANN2NOTE",
+        "ANN2SOLO",
         "ANN2TEXT",
         "ANN2UNDR",
       ],
     },
-    { dataset: ATTACHMENTS, keys: ["PDF2LINK", "PDF2GRUPg4815", "PDF2LIVE"] },
+    {
+      dataset: ATTACHMENTS,
+      keys: ["PDF2LINK", "PDF2GRUPg4815", "PDF2LIVE", "PDF2SOLO"],
+    },
   ])(
     "takes the row of a matched annotation on $dataset.id",
     async ({ dataset, keys }) => {
@@ -637,7 +638,7 @@ describe("the kinds of a search", () => {
 
   function scenarioMatches(
     kinds: readonly SearchKind[],
-    keeps: (paper: SearchUnit) => boolean = () => true,
+    keeps: (top: { libraryID: number }) => boolean = () => true,
   ) {
     const units = readSearchUnits(annotated.sqlite);
     const trashed = new Set(
@@ -647,18 +648,24 @@ describe("the kinds of a search", () => {
         }[]
       ).map(({ itemID }) => itemID),
     );
-    const papers = new Map(
-      units
-        .filter(
-          (unit) =>
-            unit.kind === "item" && !trashed.has(unit.itemID) && keeps(unit),
-        )
-        .map((paper) => [paper.itemID, paper]),
+    const topLevel = new Map(
+      (
+        annotated.sqlite
+          .prepare(
+            `select i.itemID, i.key, i.libraryID from items as i
+              join itemTypesCombined as t on t.itemTypeID = i.itemTypeID
+              left join itemAttachments as a on a.itemID = i.itemID
+              where t.typeName not in ('annotation', 'note') and a.parentItemID is null`,
+          )
+          .all() as { itemID: number; key: string; libraryID: number }[]
+      )
+        .filter((top) => !trashed.has(top.itemID) && keeps(top))
+        .map((top) => [top.itemID, top]),
     );
     const matched = units.filter(
       (unit) =>
         kinds.includes(unit.kind) &&
-        papers.has(unit.parentItemID) &&
+        topLevel.has(unit.parentItemID) &&
         [unit.itemID, unit.attachmentID].every(
           (itemID) => itemID === null || !trashed.has(itemID),
         ) &&
@@ -667,7 +674,7 @@ describe("the kinds of a search", () => {
         ),
     );
     const indexedKey = (itemID: number) => {
-      const { key, libraryID } = papers.get(itemID)!;
+      const { key, libraryID } = topLevel.get(itemID)!;
       const { groupID } = [personal, group].find(
         (library) => library.libraryID === libraryID,
       )!;
@@ -752,7 +759,7 @@ describe("the kinds of a search", () => {
     ).toMatchObject(
       scenarioMatches(
         ["annotation", "abstract"],
-        (paper: SearchUnit) => paper.libraryID === personal.libraryID,
+        ({ libraryID }) => libraryID === personal.libraryID,
       ),
     );
   });
@@ -796,8 +803,8 @@ describe("the kinds of a search", () => {
   it.each([
     {
       searchKinds: ["item", "annotation"],
-      papers: ["ART2FULL", "ART2FULLg4815"],
-      found: { annotation: { count: 9, atLeast: false } },
+      papers: ["ART2FULL", "ART2FULLg4815", "PDF2SOLO"],
+      found: { annotation: { count: 10, atLeast: false } },
     },
     { searchKinds: ["abstract"], papers: [], found: {} },
   ] as const)(

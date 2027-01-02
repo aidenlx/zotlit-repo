@@ -191,13 +191,16 @@ const PAPERS = [
   "TIE2CCCC",
   "UNI2CDE2",
 ];
+const ROWS = [...PAPERS, "PDF2SOLO"].toSorted();
 const without = (...removed: string[]) =>
   PAPERS.filter((key) => !removed.includes(key));
+const withoutRows = (...removed: string[]) =>
+  ROWS.filter((key) => !removed.includes(key));
 
 describe("the keys of a condition", () => {
   it.each([
     ["Tag：methods", ["ALS2CNFL", "ART2FULL"]],
-    ["-tag:methods", without("ALS2CNFL", "ART2FULL")],
+    ["-tag:methods", withoutRows("ALS2CNFL", "ART2FULL")],
   ])(
     "reads %j in any letter case, with - to exclude and ： as :",
     async (search, expected) => {
@@ -313,7 +316,7 @@ describe("a value that does not exist", () => {
   it("removes no row when it is excluded", async () => {
     expect(
       await keys(ITEMS, "-tag:to -type:novel -color:pink -collection:old"),
-    ).toEqual(PAPERS);
+    ).toEqual(ROWS);
   });
 
   it("marks a tag, a collection, a type and a color name that no Target Library has, and no hex value", async () => {
@@ -488,7 +491,7 @@ describe("the same key more than one time", () => {
 
   it("excludes each excluded value", async () => {
     expect(await keys(ITEMS, "-type:book,report")).toEqual(
-      without("BK2MNTH2", "GRP2BK22g4815", "RPT2NDTE"),
+      withoutRows("BK2MNTH2", "GRP2BK22g4815", "RPT2NDTE"),
     );
   });
 });
@@ -753,7 +756,10 @@ describe("the conditions on the match, with words", () => {
       ["ART2FULL", 1, ["ART2FULL"]],
       ["ART2FULLg4815", 1, ["ART2FULL"]],
     ]);
-    expect(await keys(ITEMS, "excerpt -color:red")).toEqual(["ART2FULL"]);
+    expect(await keys(ITEMS, "excerpt -color:red")).toEqual([
+      "ART2FULL",
+      "PDF2SOLO",
+    ]);
   });
 
   it("keep an annotation that has the tag, and no match whose annotation and paper lack it", async () => {
@@ -763,6 +769,7 @@ describe("the conditions on the match, with words", () => {
     expect(await matched(ITEMS, "excerpt tag:method")).toEqual([
       ["ART2FULL", every - linked.length, expect.not.arrayContaining(linked)],
       ["ART2FULLg4815", 1, ["ANN2GRUP"]],
+      ["PDF2SOLO", 1, ["ANN2SOLO"]],
     ]);
     expect(await keys(ITEMS, "exact tag:method")).toEqual([]);
   });

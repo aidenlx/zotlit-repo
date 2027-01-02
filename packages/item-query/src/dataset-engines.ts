@@ -20,10 +20,9 @@ import {
   readParentCandidateSet,
   readRelationCandidateSet,
   readScanPage,
-  readStandaloneAnnotations,
   readUniverseRows,
 } from "@zotlit/db/item-query";
-import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
+import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { lowerAnnotationCandidate } from "./annotation-candidates.ts";
 import type { QueryAnnotation } from "./annotation-fields.ts";
@@ -215,23 +214,7 @@ export const ANNOTATION_ENGINE: QueryEngine = queryEngine<
         citingLibraries: request.citingLibraries,
         sources,
       });
-      const standalone =
-        request.annotationSource === "standalone" &&
-        plan.query.context?.attachment
-          ? parseIndexedKey(plan.query.context.attachment)
-          : null;
       const run: DatasetRun<QueryAnnotation> = {
-        readBoundPage: standalone
-          ? (library, afterItemID, limit) =>
-              library.groupID === standalone.groupID
-                ? readStandaloneAnnotations({
-                    libraryID: library.libraryID,
-                    key: standalone.key,
-                    afterItemID,
-                    limit,
-                  })
-                : Effect.succeed([])
-          : undefined,
         scan: hydration.scan,
         projection: hydration.projection,
         matches: (item) => !filter || isMatch(filter.root, item, clock),

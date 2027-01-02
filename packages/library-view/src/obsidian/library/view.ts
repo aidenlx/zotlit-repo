@@ -321,11 +321,18 @@ export class LibraryView extends ItemView {
         menuOf({
           indexedKey: key,
           pdf: values !== null && holdsPdf(values),
+          isStandalone: values?.itemType === "attachment",
         }).showAtMouseEvent(event);
       },
       drag: (key, event) => {
         menuAfterStillDrag(event.nativeEvent);
-        drag(key, event);
+        drag(
+          {
+            indexedKey: key,
+            isStandalone: this.#rowValues(key)?.itemType === "attachment",
+          },
+          event,
+        );
       },
       shown: (rows) => {
         this.#listed = rows;

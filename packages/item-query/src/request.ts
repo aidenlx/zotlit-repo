@@ -99,7 +99,6 @@ export interface ItemQueryRequest {
   /** For a search with cites: or citedby: without -. On Items, one gives one row for a paper that the library has more than once: its first match in the scan, whatever the sort. each gives a row for each matching item. On each dataset, each also gives paperOf in the summary. The default is one. */
   readonly copies?: "one" | "each" | undefined;
   readonly context?: QueryContext | undefined;
-  readonly annotationSource?: "standalone";
   readonly formulas?: Readonly<Record<string, string>> | undefined;
   readonly onFormulaFault?: FormulaFaultPolicy | undefined;
 }

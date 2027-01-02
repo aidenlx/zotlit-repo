@@ -2406,6 +2406,7 @@ const DATASETS: readonly DatasetCase[] = [
       "ANN2IMAG",
       "ANN2LINK",
       "ANN2HGHT",
+      "ANN2SOLO",
     ],
   },
 ];

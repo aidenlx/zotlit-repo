@@ -26,7 +26,7 @@ const RECENT: AnswerViewJob = {
 };
 
 it.effect(
-  "ranks a paper by a read that its PDF got before the PDF had a paper",
+  "ranks a PDF with no paper by its read, and then the paper that it gets",
   () =>
     Effect.gen(function* () {
       const scenario = yield* Effect.acquireRelease(
@@ -46,8 +46,8 @@ it.effect(
       );
       fileUnder("null");
       const before = yield* newest;
-      expect(before).not.toMatchObject([
-        { values: { lastActivitySource: "use" } },
+      expect(before).toMatchObject([
+        { indexedKey: "PDF2LIVE", values: { lastActivitySource: "use" } },
       ]);
 
       fileUnder(

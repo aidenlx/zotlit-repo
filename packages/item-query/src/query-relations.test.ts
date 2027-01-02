@@ -115,9 +115,13 @@ it.each([
   );
   if (marks.exit._tag === "Failure") throw Cause.squash(marks.exit.cause);
   const expected = [
-    ...new Set(marks.exit.value.rows!.map((row) => row.itemIndexedKey)),
+    ...new Set(
+      marks.exit.value.rows!.map(
+        (row) => row.itemIndexedKey ?? row.attachmentIndexedKey,
+      ),
+    ),
   ];
-  expect(expected).toEqual(["ART2FULL"]);
+  expect(expected).toEqual(["ART2FULL", "PDF2SOLO"]);
   const { exit } = await runEffect(
     collectQuery(ITEMS, {
       libraries,
@@ -191,6 +195,7 @@ it("finds papers with no usable PDF on this machine", async () => {
     ["BK2MNTH2", []],
     ["CHP2YEAR", []],
     ["CNF2TEXT", []],
+    ["PDF2SOLO", [null]],
     ["RPT2NDTE", []],
     ["TIE2AAAA", []],
     ["TIE2BBBB", []],
@@ -211,7 +216,11 @@ it("finds papers with yellow marks inside their files, with value and index boun
     { client: scenario.db },
   );
   if (exit._tag === "Failure") throw Cause.squash(exit.cause);
-  expect(exit.value.rows!.map((row) => row.indexedKey)).toEqual(["ART2FULL"]);
+  expect(exit.value.rows!.map((row) => row.indexedKey)).toEqual([
+    "ART2FULL",
+    "PDF2SOLO",
+  ]);
+  expect(exit.value.rows![1]!.values["annotations.length"]).toBe(1);
   expect(exit.value.rows![0]!.values["annotations.length"]).toBe(12);
   expect(
     exit.value.rows![0]!.values["attachments[].annotations[].text"],
@@ -284,7 +293,7 @@ it.each([
   [
     "papers with marks tagged method",
     'annotations.filter(value.tags.contains("method") && value.dateModified.year == 2024).length > 0',
-    ["ART2FULL"],
+    ["ART2FULL", "PDF2SOLO"],
   ],
   [
     "papers with no Attachment",
@@ -299,7 +308,7 @@ it.each([
   [
     "papers with marks reached through a map",
     'attachments.map(value.annotations).flat().filter(value.color == "#ffd400").length > 0',
-    ["ART2FULL"],
+    ["ART2FULL", "PDF2SOLO"],
   ],
 ] as const)("finds %s", async (_question, filter, keys) => {
   const { exit } = await runEffect(
@@ -492,6 +501,7 @@ it("lists the number of marks on each file", async () => {
   ).toEqual([
     ["PDF2LINK", 6],
     ["PDF2LIVE", 6],
+    ["PDF2SOLO", 1],
     ["URL2LIVE", 0],
     ["WEB2LIVE", 0],
   ]);
@@ -627,7 +637,10 @@ it("recognizes the same file through repeated list reads", async () => {
     { client: scenario.db },
   );
   if (exit._tag === "Failure") throw Cause.squash(exit.cause);
-  expect(exit.value.rows!.map((row) => row.indexedKey)).toEqual(["ART2FULL"]);
+  expect(exit.value.rows!.map((row) => row.indexedKey)).toEqual([
+    "ART2FULL",
+    "PDF2SOLO",
+  ]);
 });
 
 it.each([
@@ -730,7 +743,7 @@ it.each([
     ITEMS,
     '!attachments.filter(value.contentType == "application/pdf").isEmpty()',
     "attachment-candidate-set",
-    ["ART2FULL"],
+    ["ART2FULL", "PDF2SOLO"],
   ],
   [
     ITEMS,
@@ -742,13 +755,13 @@ it.each([
     ITEMS,
     'annotations.filter(value.color == "#ffd400").length >= 1',
     "annotation-candidate-set",
-    ["ART2FULL"],
+    ["ART2FULL", "PDF2SOLO"],
   ],
   [
     ITEMS,
     '!annotations.filter(value.type == "highlight").isEmpty()',
     "annotation-candidate-set",
-    ["ART2FULL"],
+    ["ART2FULL", "PDF2SOLO"],
   ],
   [
     ATTACHMENTS,
@@ -760,13 +773,13 @@ it.each([
     ATTACHMENTS,
     'annotations.filter(value.tags.contains("method")).length >= 1',
     "annotation-candidate-set",
-    ["PDF2LINK", "PDF2LIVE"],
+    ["PDF2LINK", "PDF2LIVE", "PDF2SOLO"],
   ],
   [
     ATTACHMENTS,
     '!annotations.filter(value.color == "#ffd400").isEmpty()',
     "annotation-candidate-set",
-    ["PDF2LINK", "PDF2LIVE"],
+    ["PDF2LINK", "PDF2LIVE", "PDF2SOLO"],
   ],
 ] as const)(
   "uses the element dataset's reader for %s %s",
@@ -1016,10 +1029,10 @@ it("groups papers by each tag name across two Libraries, with overlapping counts
     ["tie", 3, ["TIE2AAAA", "TIE2BBBB"]],
     ["to-read", 3, ["ART2FULL", "ART2FULLg4815"]],
     ["To-Read", 1, ["ART2FULL"]],
-    [null, 3, ["CHP2YEAR", "CNF2TEXT"]],
+    [null, 4, ["CHP2YEAR", "CNF2TEXT"]],
   ]);
   expect(exit.value).toMatchObject({
-    totalCount: 12,
+    totalCount: 13,
     returnedCount: 13,
     truncated: true,
   });
@@ -1044,20 +1057,21 @@ it("puts a paper in a file-type group once, however many files of that type it h
       rows.length,
     ]),
   ).toEqual([
-    ["pdf", 2, 2],
+    ["pdf", 3, 3],
     ["web", 1, 1],
     [null, 10, 10],
   ]);
   expect(exit.value.groups![0]!.rows.map((row) => row.indexedKey)).toEqual([
     "ART2FULL",
     "ART2FULLg4815",
+    "PDF2SOLO",
   ]);
   expect(exit.value.groups![1]!.rows[0]!.values).toEqual({
     "attachments[].fileType": ["pdf", "pdf", "web", "web"],
   });
   expect(exit.value).toMatchObject({
-    totalCount: 12,
-    returnedCount: 13,
+    totalCount: 13,
+    returnedCount: 14,
     truncated: false,
   });
 });
@@ -1077,27 +1091,27 @@ it.each([
       ["Teaching/Methods", 1],
       ["Thesis", 1],
       ["Thesis/Methods", 2],
-      [null, 8],
+      [null, 9],
     ],
-    totalCount: 12,
+    totalCount: 13,
   },
   {
     dataset: "attachments",
     group: "tags[]",
     groups: [
       ["attachment-method", 1],
-      [null, 4],
+      [null, 5],
     ],
-    totalCount: 5,
+    totalCount: 6,
   },
   {
     dataset: "attachments",
     group: "item.collections[]",
     groups: [
       ["Thesis/Methods", 4],
-      [null, 1],
+      [null, 2],
     ],
-    totalCount: 5,
+    totalCount: 6,
   },
   {
     dataset: "annotations",
@@ -1106,17 +1120,18 @@ it.each([
       ["methods", 12],
       ["to-read", 13],
       ["To-Read", 12],
+      [null, 1],
     ],
-    totalCount: 13,
+    totalCount: 14,
   },
   {
     dataset: "annotations",
     group: "tags[]",
     groups: [
-      ["method", 8],
+      ["method", 9],
       [null, 5],
     ],
-    totalCount: 13,
+    totalCount: 14,
   },
 ] as const)(
   "groups the records of $dataset by the element path $group",

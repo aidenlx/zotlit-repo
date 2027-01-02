@@ -172,7 +172,7 @@ describe("readScanPage", () => {
     expect(error).toBeInstanceOf(ItemQueryDatabaseError);
     expect(error).toMatchObject({
       _tag: "ItemQueryDatabaseError",
-      query: stringMatching(/^select i\.itemID[^]+from items as i/),
+      query: stringMatching(/^select i\.itemID[^]+from items as top/),
     });
     expect(
       Redacted.value((error as ItemQueryDatabaseError).cause),

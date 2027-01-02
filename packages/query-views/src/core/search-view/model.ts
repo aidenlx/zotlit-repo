@@ -81,6 +81,7 @@ export interface Paper {
   readonly title: Marked;
   readonly meta: PaperMeta;
   readonly pdf: boolean;
+  readonly isStandalone: boolean;
   readonly matchCount: number;
   readonly matchCountAtLeast: boolean;
   readonly hits: readonly Hit[];

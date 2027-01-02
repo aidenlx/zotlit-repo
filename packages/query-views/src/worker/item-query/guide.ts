@@ -608,7 +608,8 @@ ${
 `
 }  {"indexedKey","values"}; values has one entry for each path in
   request.fields. Attachment Rows also have itemIndexedKey. Annotation Rows
-  also have attachmentIndexedKey and itemIndexedKey.
+  also have attachmentIndexedKey and itemIndexedKey. A standalone attachment
+  and its annotations have no itemIndexedKey.
   A grouped response has totalCount and groups in place of rows. Each group
   has value, count, and rows. count and totalCount are before the per-group
   limit. totalCount is the number of matched records. returnedCount is the
@@ -735,12 +736,18 @@ const datasetsSection = (
 
   Choose the dataset that represents one result row. from=items (the default)
   reads top-level Items outside the trash: start here for papers and books.
-  from=attachments reads non-trashed Attachments of top-level, non-trashed
-  Items: start here for files and links. Every Attachment has a parent Item,
-  reached through item. from=annotations reads non-trashed Annotations on
-  non-trashed Attachments of top-level, non-trashed Items: start here for
-  highlights, notes, images, and ink. Standalone Attachments are outside the
-  three datasets.
+  from=attachments reads the Attachments of these Items: start here for
+  files and links. from=annotations reads the Annotations on these
+  Attachments: start here for highlights, notes, images, and ink. Attachments
+  and Annotations in the trash are left out.
+  A standalone Attachment, such as a PDF with no parent Item, is in the three
+  datasets. As an Item it has itemType "attachment", its own title, no
+  creators and no citation key; its attachments list holds the file itself,
+  and its annotations list holds the marks of the file. On its Attachment row
+  and on its Annotations, item is null. Files with no parent Item, and papers
+  without these files:
+    ${example({ from: "attachments", filter: "item == null" })}
+    ${example({ filter: 'itemType != "attachment"' })}
   Items reach their files through attachments and all their marks through
   annotations. Attachments reach their marks through annotations and their
   parent Item through item. Annotations reach both parents through item and

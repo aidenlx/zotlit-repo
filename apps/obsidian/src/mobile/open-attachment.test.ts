@@ -872,13 +872,15 @@ function standOf(stand: Stand) {
             ItemsByIndexedKeys: (({ indexedKeys }) =>
               Effect.succeed(
                 new Map(
-                  indexedKeys.map((key) => [
-                    key,
-                    stubService<Item>("Item", {
-                      itemID: key === OTHER_ITEM_KEY ? 8 : 7,
+                  indexedKeys
+                    .filter((key) => key !== ATTACHMENT_KEY)
+                    .map((key) => [
                       key,
-                    }),
-                  ]),
+                      stubService<Item>("Item", {
+                        itemID: key === OTHER_ITEM_KEY ? 8 : 7,
+                        key,
+                      }),
+                    ]),
                 ),
               )) as LibrarySource["Service"]["reads"]["ItemsByIndexedKeys"],
             AttachmentsOf: (({ itemIDs }) =>
@@ -3707,6 +3709,22 @@ it.effect(
         yield* Deferred.succeed(gate, undefined);
       }).pipe(Effect.provide(t.layer));
     }),
+);
+
+it.effect("opens the row of a PDF with no paper as the PDF itself", () =>
+  Effect.gen(function* () {
+    servePdf();
+    const t = standOf({ device: cloudChosen() });
+    return yield* Effect.gen(function* () {
+      const { openItem } = yield* MobileOpens;
+      openItem(ATTACHMENT_KEY, false);
+      while (t.pendings.length === 0) yield* Effect.yieldNow;
+      expect(t.pendings[0]?.source).toMatchObject({
+        key: ATTACHMENT_KEY,
+        name: "Zotero 2020.pdf",
+      });
+    }).pipe(Effect.provide(t.layer));
+  }),
 );
 
 it.effect(

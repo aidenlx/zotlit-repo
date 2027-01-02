@@ -73,6 +73,7 @@ it("projects all four link modes, null file rules, Tags, and parent fields", asy
   expect(exit.value.rows!.map((row) => row.indexedKey)).toEqual([
     "PDF2LINK",
     "PDF2LIVE",
+    "PDF2SOLO",
     "URL2LIVE",
     "WEB2LIVE",
   ]);
@@ -90,6 +91,13 @@ it("projects all four link modes, null file rules, Tags, and parent fields", asy
     'item.custom["review.status"]': "done",
     "item.collections": ["Thesis/Methods"],
     "item.creators[].fullName": ["Ada Lovelace", "World Health Organization"],
+  });
+  expect(rows.PDF2SOLO).toMatchObject({
+    title: "standaloneAttachment",
+    linkMode: "imported_file",
+    'item.custom["review.status"]': null,
+    "item.collections": null,
+    "item.creators[].fullName": null,
   });
   expect(rows.URL2LIVE).toMatchObject({
     linkMode: "linked_url",
@@ -197,6 +205,7 @@ it("sorts parent scalar fields and rejects a file path sort", async () => {
     "PDF2LINK",
     "URL2LIVE",
     "WEB2LIVE",
+    "PDF2SOLO",
   ]);
   const rejected = await run([{ field: "path", direction: "asc" }]);
   expect(rejected.exit._tag).toBe("Failure");
@@ -399,7 +408,7 @@ it("groups Attachments by type and parent Citation Key with null last and per-gr
   const types = await query("contentType");
   if (types.exit._tag === "Failure") throw new Error(String(types.exit.cause));
   expect(types.exit.value).toMatchObject({
-    totalCount: 5,
+    totalCount: 6,
     returnedCount: 3,
     truncated: true,
   });
@@ -410,7 +419,7 @@ it("groups Attachments by type and parent Citation Key with null last and per-gr
       rows.length,
     ]),
   ).toEqual([
-    ["application/pdf", 3, 1],
+    ["application/pdf", 4, 1],
     ["text/html", 1, 1],
     [null, 1, 1],
   ]);
@@ -418,7 +427,7 @@ it("groups Attachments by type and parent Citation Key with null last and per-gr
   if (papers.exit._tag === "Failure")
     throw new Error(String(papers.exit.cause));
   expect(papers.exit.value).toMatchObject({
-    totalCount: 5,
+    totalCount: 6,
     returnedCount: 2,
     truncated: true,
   });
@@ -430,7 +439,7 @@ it("groups Attachments by type and parent Citation Key with null last and per-gr
     ]),
   ).toEqual([
     ["review2024", 4, 1],
-    [null, 1, 1],
+    [null, 2, 1],
   ]);
 });
 
@@ -511,13 +520,14 @@ it("groups and sorts Attachment file types in text order", async () => {
     "epub",
     "other",
     "pdf",
+    "pdf",
     "web",
   ]);
   const grouped = await read("fileType");
   expect(grouped.groups!.map(({ value, count }) => [value, count])).toEqual([
     ["epub", 1],
     ["other", 1],
-    ["pdf", 1],
+    ["pdf", 2],
     ["web", 1],
   ]);
 });
@@ -551,6 +561,7 @@ it("projects Zotero lastRead seconds as instants and sorts never-read Attachment
     ];
     expect(JSON.parse(JSON.stringify(exit.value.rows))).toEqual([
       ...(direction === "asc" ? read : read.toReversed()),
+      { indexedKey: "PDF2SOLO", values: { lastRead: null } },
       {
         indexedKey: "URL2LIVE",
         itemIndexedKey: "ART2FULL",
