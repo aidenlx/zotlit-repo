@@ -74,6 +74,27 @@ it("counts the text that the page does not show", async () => {
   });
 });
 
+it("reads a formula across Greek and symbol fonts with Latin glyph names", async () => {
+  const record = await recordOf(
+    onePage(
+      "BT /F1 10 Tf 72 700 Td (U) Tj /F2 10 Tf <f0> Tj /F3 10 Tf (q) Tj /F2 10 Tf <debc> Tj ET",
+      {
+        font: `${HELVETICA}
+          /F2 << /Type /Font /Subtype /Type1 /BaseFont /BBJGKN+AdvP4C4E74
+            /Encoding << /Differences [188 /onequarter 222 /Thorn 240 /eth] >> /ToUnicode 5 0 R >>
+          /F3 << /Type /Font /Subtype /Type1 /BaseFont /BAOGFJ+AdvTTcd7bcd39 /Encoding /WinAnsiEncoding >>`,
+        objects: [
+          contentStream(
+            "begincmap 1 begincodespacerange <bc> <fe> endcodespacerange 3 beginbfchar <bc> <00bc> <de> <00de> <f0> <00f0> endbfchar endcmap",
+          ),
+        ],
+      },
+    ),
+  );
+
+  expect(firstPage(record).lines[0]!.text).toBe("U(θ)=");
+});
+
 it("counts a letter with no Unicode value, and not the bullets of symbol fonts", async () => {
   const toUnicode =
     "/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 3 beginbfchar <41> <F09F> <42> <F0B7> <43> <F062> endbfchar endcmap end";
