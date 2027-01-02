@@ -45,8 +45,10 @@ stubParseXml();
 
 const pandocBin = process.env.PANDOC_BIN ?? "pandoc";
 const noPandoc =
+  process.env.GITHUB_ACTIONS === undefined &&
   process.env.PANDOC_BIN === undefined &&
   spawnSync(pandocBin, ["--version"]).error !== undefined;
+const noShellScripts = process.platform === "win32";
 
 const workspaceRoot = join(
   import.meta.dirname,
@@ -636,7 +638,7 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
     await writeFile(cli.response, JSON.stringify(RESOLVE_MAP));
   }
 
-  describe("cli variant", () => {
+  describe.skipIf(noShellScripts)("cli variant", () => {
     let cli: Cli;
     beforeAll(async () => {
       cli = await setupCli(workspace);
