@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { GPU_RENDER_NODE } from "./gpu-mode.ts";
 import type { RunContainerInput } from "./run-container-args.ts";
 import { runContainerArgs } from "./run-container-args.ts";
 
@@ -161,6 +162,15 @@ describe("runContainerArgs", () => {
       ).toEqual([]);
     },
   );
+
+  it("gives the guest the render node of the GPU only when the run asks for it", () => {
+    const devices = (hostEnv: RunContainerInput["hostEnv"]) => {
+      const args = runContainerArgs({ ...base, hostEnv });
+      return args.filter((_, index) => args[index - 1] === "--device");
+    };
+    expect(devices({})).toEqual([]);
+    expect(devices({ ZOTLIT_E2E_GPU: "1" })).toEqual([GPU_RENDER_NODE]);
+  });
 
   it("limits the CPUs of the container, except in a performance run", () => {
     expect(runContainerArgs(base)).toContain("--cpus=4");

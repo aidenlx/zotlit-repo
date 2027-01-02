@@ -1,4 +1,5 @@
 import { EXCHANGE_PDFS_ENV } from "./annotation-exchange.ts";
+import { GPU_RENDER_NODE, GPU_ENV, gpuRequested } from "./gpu-mode.ts";
 import { HOLD_ENV } from "./hold-mode.ts";
 import { E2E_PERFORMANCE_ENV } from "./performance-mode.ts";
 import {
@@ -49,6 +50,9 @@ export function runContainerArgs(input: RunContainerInput): string[] {
     "--memory=4g",
     ...(input.cpus === undefined ? [] : [`--cpus=${input.cpus}`]),
     "--shm-size=1g",
+    ...(gpuRequested(input.hostEnv)
+      ? ["--device", GPU_RENDER_NODE, "--env", GPU_ENV]
+      : []),
     "--name",
     `zotlit-e2e-${worktree.slice(0, 12)}-${input.ownerPid}`,
     "--label",

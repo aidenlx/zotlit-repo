@@ -42,6 +42,7 @@ import {
   worktreeId,
   worktreeVolumeName,
 } from "./disk-gc.ts";
+import { GPU_ENV, renderingNotice } from "./gpu-mode.ts";
 import { HOLD_ENV, HOLD_FILE } from "./hold-mode.ts";
 import { E2E_PERFORMANCE_ENV, otherMachine } from "./performance-mode.ts";
 import { formatRepeatReport, writeRepeatReport } from "./repeat-report.ts";
@@ -87,6 +88,8 @@ The image holds Zotero, Better BibTeX and the translators that their first start
 An agent names one journey file and a case with -t, or holds the run, and does not repeat it. Another run of an agent exits ${EXIT_FULL_RUN}, unless ${FULL_RUN_ENV} is release or maintainer.
 
 Set ${HOLD_ENV}=1 to inspect the guest while you write a journey. After each case and its afterEach hooks, the run writes ${HOLD_FILE} to the evidence folder and waits until you delete it. The file names the case, its state, the container, the open vault ids, and the Paired Zotero debugger port (null in the desktop project). \`docker exec <container> <command>\` runs in the guest copy of the worktree with the guest's display and Obsidian CLI socket; /results is the evidence folder.
+
+Set ${GPU_ENV}=1 to let Obsidian draw on the GPU of this Mac, to test WebGL or to profile drawing. WebGPU gets no adapter, because the Vulkan driver of OrbStack has no robustBufferAccess: test it in the Obsidian of the host. It needs OrbStack 2.3.0 or later. Obsidian must reach the GPU, or the run fails at its start. Zotero draws in software in each run. Check a result that CI must repeat without it.
 
 Set ${VNC_ENV}=<port> to watch over VNC at 127.0.0.1. Evidence goes to .scratch/e2e-results or the folder named in ${E2E_RESULTS_ENV}.
 
@@ -230,6 +233,7 @@ const results = resolve(e2eResultsDir());
 const createdResults = mkdirSync(results, { recursive: true });
 publishE2eResultsDir(results);
 console.log(`E2E evidence: ${results}`);
+console.log(renderingNotice(process.env));
 
 const uid = process.getuid?.() ?? 1000;
 const gid = process.getgid?.() ?? 1000;

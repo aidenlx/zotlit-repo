@@ -18,6 +18,13 @@ import {
 } from "@zotlit/scripts/obsidian-cli";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
+import type { GpuFeatureStatus } from "./gpu-mode.ts";
+import {
+  GPU_ENV,
+  GPU_LAUNCH,
+  featuresOffGpu,
+  gpuRequested,
+} from "./gpu-mode.ts";
 import { OBSIDIAN_VERSION, OBSIDIAN_VERSION_PAIR } from "./obsidian-version.ts";
 import { e2eResultsDir } from "./results-dir.ts";
 
@@ -65,10 +72,12 @@ export default async function setup() {
     );
     await using output = await open(log, "w");
     const launch = obsidianLaunch();
+    const gpu = !native && gpuRequested(process.env);
     const child = spawn(
       launch.binary,
       [
         ...launch.args,
+        ...(gpu ? GPU_LAUNCH.args : []),
         ...(native
           ? [
               "--enable-logging=stderr",
@@ -79,7 +88,10 @@ export default async function setup() {
           : []),
         `--remote-debugging-port=${DEFAULT_CDP_PORT}`,
       ],
-      { stdio: ["ignore", output.fd, output.fd] },
+      {
+        stdio: ["ignore", output.fd, output.fd],
+        env: gpu ? { ...process.env, ...GPU_LAUNCH.env } : process.env,
+      },
     );
     let launchError: Error | undefined;
     child.on("error", (error) => {
@@ -112,10 +124,28 @@ export default async function setup() {
       `code=localStorage.setItem("most-recently-installed-version", ${JSON.stringify(OBSIDIAN_VERSION)});localStorage.setItem("enable-plugin-${HOST_VAULT}", "true");true`,
     ]);
     await checkPaint(root);
+    if (gpu) await checkGpu(call);
     process.env.ZOTLIT_E2E_OBSIDIAN_READY = "1";
   } catch (cause) {
     throw new Error(`Obsidian setup failed. See ${log}`, { cause });
   }
+}
+
+async function checkGpu(
+  call: (args: string[]) => Promise<string>,
+): Promise<void> {
+  const reply = await call([
+    `vault=${HOST_VAULT}`,
+    "eval",
+    'code=JSON.stringify(require("@electron/remote").app.getGPUFeatureStatus())',
+  ]);
+  const off = featuresOffGpu(
+    JSON.parse(reply.slice(reply.indexOf("{"))) as GpuFeatureStatus,
+  );
+  if (off.length > 0)
+    throw new Error(
+      `${GPU_ENV}=1, but Obsidian does not draw on the GPU (${off.join(", ")}). Run without ${GPU_ENV} to draw in software.`,
+    );
 }
 
 async function checkPaint(root: string): Promise<void> {

@@ -25,6 +25,7 @@ RUN node -p 'require("node:tls").rootCertificates.join("\n")' > /tmp/snapshot-ca
         libnss3 \
         libxt6t64 \
         lsof \
+        mesa-vulkan-drivers \
         scrot \
         x11-apps \
         x11-utils \
