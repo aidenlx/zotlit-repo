@@ -114,6 +114,8 @@ it("pulls a flat line only after a few pixels along it, and takes a tap for the 
   seen = [];
   fireEvent.pointerDown(line(), at(310, 20));
   fireEvent.pointerUp(line(), at(310, 20));
+  expect(seen).toEqual([]);
+  fireEvent.click(line(), at(310, 20));
   expect(seen).toEqual([0.75]);
 });
 
@@ -129,6 +131,7 @@ it("takes no swipe away from a flat line for a tap, also when the finger comes b
   fireEvent.pointerDown(line(), at(310, 20));
   fireEvent.pointerMove(line(), at(310, 12));
   fireEvent.pointerUp(line(), at(310, 12));
+  fireEvent.click(line(), at(310, 12));
   expect(seen).toEqual([0.75]);
 
   seen = [];
@@ -137,6 +140,7 @@ it("takes no swipe away from a flat line for a tap, also when the finger comes b
     fireEvent.pointerMove(line(), at(312, -280));
     fireEvent.pointerMove(line(), at(310, lift));
     fireEvent.pointerUp(line(), at(310, lift));
+    fireEvent.click(line(), at(310, lift));
   }
   expect(seen).toEqual([]);
 });

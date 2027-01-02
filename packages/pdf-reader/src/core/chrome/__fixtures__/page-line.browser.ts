@@ -114,6 +114,7 @@ function pull(
   line.dispatchEvent(point("pointerdown", from, pointerType));
   line.dispatchEvent(point("pointermove", to, pointerType));
   line.dispatchEvent(point("pointerup", to, pointerType));
+  line.dispatchEvent(point("click", to, pointerType));
 }
 
 const pageIndexOf = (reader: PdfReader) => reader.state.get().pageIndex;

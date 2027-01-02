@@ -1,4 +1,9 @@
-import type { ComponentPropsWithoutRef, PointerEvent, RefObject } from "react";
+import type {
+  ComponentPropsWithoutRef,
+  MouseEvent,
+  PointerEvent,
+  RefObject,
+} from "react";
 import { useRef, useState } from "react";
 
 import type { Grip, Orientation, ProgressStep } from "./model.ts";
@@ -60,6 +65,7 @@ export function ProgressLine({
 }: ProgressLineProps) {
   const [held, setHeld] = useState(false);
   const hold = useRef<Hold | null>(null);
+  const tap = useRef<Hold | null>(null);
   const vertical = orientation === "vertical";
 
   const changeHeld = (next: boolean) => {
@@ -67,7 +73,7 @@ export function ProgressLine({
     setHeld(next);
     onHeldChange?.(next);
   };
-  const slide = (event: PointerEvent<HTMLElement>, { grip }: Hold) =>
+  const slide = (event: MouseEvent<HTMLElement>, { grip }: Hold) =>
     onSlide(
       progressAt(pointerOn(event.currentTarget, event, orientation), grip),
     );
@@ -120,6 +126,7 @@ export function ProgressLine({
       }}
       onPointerDown={(event) => {
         if (event.button !== 0 || hold.current) return;
+        tap.current = null;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         const { clientX: x, clientY: y, pointerId } = event;
@@ -151,7 +158,11 @@ export function ProgressLine({
         const pressed = pressBy(event);
         if (!pressed) return;
         letGo();
-        if (pressed.phase === "tap") slide(event, pressed);
+        if (pressed.phase === "tap") tap.current = pressed;
+      }}
+      onClick={(event) => {
+        if (tap.current) slide(event, tap.current);
+        tap.current = null;
       }}
       onPointerCancel={(event) => {
         if (pressBy(event)) letGo();
