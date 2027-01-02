@@ -1080,13 +1080,23 @@ describe("Open an attachment on Android", () => {
     await capture("mark-bare");
 
     const line = "Ten Simple Rules for Better Figures";
+    const title = await wordOnScreen(FIRST.name, line, "Simple");
     const body = await wordOnScreen(
       FIRST.name,
-      "Scientific visualization",
+      "visualization",
       "visualization",
     );
-    const atBody = { x: (body.left + body.right) / 2, y: body.middleY };
-    await swipe(atBody, atBody, 800);
+    const point = ({ left, right, middleY }: typeof title) =>
+      `${Math.round((left + right) / 2)} ${Math.round(middleY)}`;
+    await adb([
+      "shell",
+      [
+        `input motionevent DOWN ${point(title)}`,
+        "sleep 0.8",
+        `input motionevent MOVE ${point(body)}`,
+        `input motionevent UP ${point(body)}`,
+      ].join("; "),
+    ]);
     const sentence = await waitForDevice(() => selectedInPdf(FIRST.name), {
       ready: ({ text }) => text !== null,
       what: "a long press to select the opening sentence",
@@ -1094,18 +1104,27 @@ describe("Open an attachment on Android", () => {
     expect(sentence.text).toBe(
       "Scientific visualization is classically defined as the process of graphically displaying scientific data.",
     );
+    await adb(["shell", `input tap ${point(title)}`]);
+    await noticeLeaves(m.notice_account_signed_in());
     await tap('[data-zpr-part="display"]', "");
-    const units = '[aria-labelledby="zpr-display-hold"] button';
-    await waitForDevice(
-      () =>
-        inObsidian(({ all }, selector) => {
-          const button = all(selector).at(-1);
-          button?.scrollIntoView({ block: "nearest" });
-          return !!button;
-        }, units),
-      { ready: Boolean, what: "the hold setting in Display" },
+    let previousTop = "";
+    const [x, y] = await waitForDevice(
+      () => pointOf('[role="dialog"][data-detent] .menu-grabber'),
+      {
+        ready: ([, top]) => {
+          const still = top === previousTop;
+          previousTop = top;
+          return still;
+        },
+        what: "the Display sheet to finish opening",
+      },
     );
-    await tap(units, "Word");
+    await swipe(
+      { x: Number(x), y: Number(y) },
+      { x: Number(x), y: Number(y) / 4 },
+      600,
+    );
+    await tap('[aria-labelledby="zpr-display-hold"] button', "Word");
     await tap('[data-zpr-part="panel-close"]', "");
     const touched = await wordOnScreen(FIRST.name, line, "Simple");
     const finger = {
