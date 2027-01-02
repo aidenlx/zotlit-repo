@@ -1,11 +1,6 @@
 import { Effect, Layer, Option } from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import type {
-  CompletePaperDetailsResponse,
-  PaperDetailsSource,
-  UndoPaperDetailsResponse,
-} from "@zotlit/protocol";
 
 import { companionApiClient } from "./companion-api-client.ts";
 
