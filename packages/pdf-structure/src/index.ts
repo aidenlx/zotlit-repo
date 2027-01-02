@@ -25,6 +25,7 @@ export type { AnchorDocument, WrittenAnchor } from "#anchor/resolve.ts";
 export { PdfAnchorResolver } from "#anchor/resolve.ts";
 export {
   LONGEST_PASSAGE_CHARACTERS,
+  displayIssue,
   pageSentences,
   sentenceAt,
   sentencesAround,

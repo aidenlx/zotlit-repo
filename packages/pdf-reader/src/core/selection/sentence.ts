@@ -1,5 +1,6 @@
 import type { PdfSpan, StructuredChar } from "@zotlit/pdf-structure";
 import {
+  displayIssue,
   isLostText,
   isGarbled,
   sentenceAt,
@@ -15,8 +16,6 @@ type Glyph = Pick<
 
 const RUN_TOGETHER =
   /[\p{sc=Latin}\p{sc=Greek}\p{sc=Cyrillic}\p{sc=Arabic}]{24}/u;
-const FORMULA = /[=∑∫√≤≥≡∂∏∞±×→]/u;
-const CELLS = /(?:^|\s)(?:[−+-]?\d+(?:[.,]\d+)?%?\s+){2}[−+-]?\d/u;
 
 export function sentenceIssue(chars: readonly Glyph[]) {
   if (
@@ -36,14 +35,15 @@ export function sentenceIssue(chars: readonly Glyph[]) {
   if (chars.some(isLostText) || isGarbled(lines)) return "unreadable";
   if (RUN_TOGETHER.test(text)) return "spacing";
   for (const line of lines) {
-    if (FORMULA.test(line) && (line.match(/\p{L}{3,}/gu)?.length ?? 0) < 3)
-      return "formula";
-    if (CELLS.test(line)) return "table";
+    const issue = displayIssue(line);
+    if (issue) return issue;
   }
   return null;
 }
 
-export type SentenceIssue = NonNullable<ReturnType<typeof sentenceIssue>>;
+export type SentenceIssue =
+  | NonNullable<ReturnType<typeof sentenceIssue>>
+  | "interrupted";
 
 type Picked =
   | { readonly by: "none" }
@@ -56,7 +56,8 @@ export function sentenceUnder(
   charsOf: (at: number) => readonly StructuredChar[] | null,
 ): Picked {
   const runs = sentenceAt(pageIndex, index, charsOf);
-  if (!runs) return { by: "none" };
+  if (runs === null) return { by: "none" };
+  if (typeof runs === "string") return { by: "word", reason: runs };
   const reason = sentenceIssue(
     runs.flatMap(({ pageIndex, start, end }) =>
       charsOf(pageIndex)!.slice(start, end),

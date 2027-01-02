@@ -39,6 +39,7 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
       "And the next",
       "A claim with its source [16].",
       "A claim with its",
+      "mass",
     ],
     word: "resume",
     wordAgain: "naive",

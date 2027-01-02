@@ -56,6 +56,7 @@ const SCROLL_STEP = 14;
 const ISSUE = {
   long: "pdf_reader_hold_long",
   formula: "pdf_reader_hold_formula",
+  interrupted: "pdf_reader_hold_interrupted",
   table: "pdf_reader_hold_table",
   spacing: "pdf_reader_hold_spacing",
   unreadable: "pdf_reader_hold_unreadable",
@@ -82,6 +83,7 @@ type State =
       readonly kind: "dragging";
       readonly pointerId: number;
       readonly by: HoldUnit | "character" | "handle";
+      readonly issue?: SentenceIssue | null;
       readonly origin: TextSpan;
       readonly span: TextSpan;
       readonly fromVertical: boolean;
@@ -369,13 +371,23 @@ export class ReaderSelection implements Disposable {
     }
   }
 
-  #sentence({ pageIndex, index }: CharPlace) {
-    return sentenceUnder(pageIndex, index, (at) => this.#text?.get(at) ?? null);
+  #sentence(touched: CharPlace) {
+    const picked = sentenceUnder(
+      touched.pageIndex,
+      touched.index,
+      (at) => this.#text?.get(at) ?? null,
+    );
+    if (picked.by === "none") return null;
+    if (picked.by === "sentence") return { span: picked.span, issue: null };
+    const { host } = this.#deps;
+    if (this.#state.kind !== "dragging" || this.#state.issue !== picked.reason)
+      host.notify?.(host.t(ISSUE[picked.reason]));
+    return { span: this.#wordOf(touched), issue: picked.reason };
   }
 
   #replaceSentence(touched: CharPlace): void {
     const next = this.#sentence(touched);
-    if (next.by === "sentence") this.#moveTo(next.span);
+    if (next) this.#moveTo(next.span, next.issue);
   }
 
   #grab(event: PointerEvent, end: HandleEnd): void {
@@ -444,16 +456,12 @@ export class ReaderSelection implements Disposable {
         return;
       }
       const picked = state.unit === "sentence" ? this.#sentence(touched) : null;
-      if (picked?.by === "word") {
-        const { host } = this.#deps;
-        host.notify?.(host.t(ISSUE[picked.reason]));
-      }
-      const span =
-        picked?.by === "sentence" ? picked.span : this.#wordOf(touched);
+      const span = picked?.span ?? this.#wordOf(touched);
       this.#drag({
         kind: "dragging",
         pointerId: press.pointerId,
-        by: picked?.by === "sentence" ? "sentence" : "word",
+        by: state.unit,
+        issue: picked?.issue ?? null,
         origin: span,
         span,
         fromVertical: this.#isVertical(touched),
@@ -633,15 +641,16 @@ export class ReaderSelection implements Disposable {
       this.#moveTo({ ...state.span, anchor, head });
   }
 
-  #moveTo(span: TextSpan): void {
+  #moveTo(span: TextSpan, issue: SentenceIssue | null = null): void {
     const state = this.#state;
     if (state.kind !== "dragging") return;
     if (
+      (state.issue ?? null) === issue &&
       compareEnds(state.span.anchor, span.anchor) === 0 &&
       compareEnds(state.span.head, span.head) === 0
     )
       return;
-    this.#state = { ...state, span };
+    this.#state = { ...state, span, issue };
     this.draw();
   }
 

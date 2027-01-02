@@ -76,48 +76,130 @@ function sentencesOn(readable: readonly StructuredChar[]): TextRange[] {
 interface Part extends TextRange {
   readonly text: string;
   readonly size: number;
-  readonly aside: boolean;
+  readonly role:
+    | "body"
+    | "caption"
+    | "heading"
+    | "margin"
+    | "formula"
+    | "table";
+  issue: "formula" | "table" | "interrupted" | null;
 }
 
-const CAPTION = /^(?:(?:fig(?:ure)?|table)\.?\s*\d|[图圖表]\s*\d)/iu;
-const NOTE = /^(?:\d{1,3}[.)]?|[*†‡])\s+\p{Lu}/u;
+const CAPTION =
+  /^(?:(?:fig(?:ure)?|table)\.?\s*\d+[a-z]?|[图圖表]\s*\d+)\s*(?:[.:：。](?!\d)|$)/iu;
+const PANELS = /^(?:\([a-z]\)\s*)+$/iu;
+const NOTE = /^(?:\d{1,3}|[*†‡])\s*\p{Lu}/u;
+const SECTION =
+  /^(?:[一二三四五六七八九十百]+、|\d+(?:\.\d+)*[.、]\s*\p{sc=Han})/u;
+const BULLET = /^(?:[•●▪◦‣]|\(\d+\)(?=\s+\p{Lu}))\s*/u;
+const EQUATION_NUMBER = /^\(\d+[a-z]?\)$/u;
+const SERIES = /,\s*(?:\.\s+[.·]\s*[.·]|·\s*·\s*·)/u;
+const STOP = /(?:\betc|(?<=\s)\p{Lu})\.\s+(?=\p{Lu})/gu;
 const FOLIO = /^\s*[-–—]?\s*\d+\s*[-–—]?\s*$/u;
 const END = /[.!?。！？]["”’')\]）」』]*(?:\s?\[[\d, –-]+\]|\d+)?$/u;
 const CONTINUATION =
   /^[\p{Ll},;)]|^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u;
 
+const FORMULA = /[=∑∫√≤≥≡∂∏∞±×→]/u;
+const CELLS = /(?:^|\s)(?:[−+-]?\d+(?:[.,]\d+)?%?\s+){2}[−+-]?\d/u;
+
+export function displayIssue(line: string) {
+  if (CELLS.test(line)) return "table";
+  if (FORMULA.test(line) && (line.match(/\p{L}{3,}/gu)?.length ?? 0) < 3)
+    return "formula";
+  return null;
+}
+
+function lineRoles(lines: readonly PlacedLine[]): Part["role"][] {
+  const size = median(lines.map(({ facts }) => facts.fontSize));
+  let caption = false;
+  return lines.map(({ facts }, at) => {
+    const { text, fontSize } = facts;
+    const before = lines[at - 1]?.facts;
+    if (before && (before.endsParagraph || END.test(before.text)))
+      caption = false;
+    if (
+      CAPTION.test(text) ||
+      (before?.endsParagraph && /^[图圖表]\s*\d+\s/u.test(text))
+    )
+      caption = true;
+    if (caption || PANELS.test(text)) return "caption";
+    if (SECTION.test(text) && facts.endsParagraph) return "heading";
+    if (
+      ((at === 0 || at === lines.length - 1) &&
+        (FOLIO.test(text) || fontSize < size - 1)) ||
+      (at === 0 && facts.endsParagraph && /\d$/u.test(text)) ||
+      (at >= lines.length / 2 - 1 &&
+        NOTE.test(text) &&
+        (fontSize < size || before?.endsParagraph))
+    )
+      return "margin";
+    if (EQUATION_NUMBER.test(text) || SERIES.test(text)) return "formula";
+    return displayIssue(text) ?? "body";
+  });
+}
+
 function dividePage(chars: readonly StructuredChar[]) {
   const { source, offsets, lines } = printedPage(chars);
-  const size = median(lines.map(({ facts }) => facts.fontSize));
-  const aside = lines.map(({ facts }, at) => {
-    const first = at === 0;
-    const last = at === lines.length - 1;
-    return (
-      CAPTION.test(facts.text) ||
-      ((first || last) &&
-        (FOLIO.test(facts.text) || facts.fontSize < size - 1)) ||
-      (first && facts.endsParagraph && /\d$/u.test(facts.text)) ||
-      (at >= lines.length / 2 - 1 &&
-        NOTE.test(facts.text) &&
-        (facts.fontSize < size || lines[at - 1]?.facts.endsParagraph === true))
-    );
+  const roles = lineRoles(lines);
+  const cuts = new Set<number>();
+  for (const [at, { start, facts }] of lines.entries()) {
+    if (roles[at] !== roles[at - 1] || BULLET.test(facts.text)) cuts.add(start);
+  }
+  for (const match of source.matchAll(STOP)) {
+    const at = match.index;
+    if (
+      match[0].startsWith("etc") ||
+      chars[offsets[at]!]!.fontName !== chars[offsets[at + 1]!]!.fontName
+    )
+      cuts.add(at + match[0].length);
+  }
+  const ranges = splitAt(
+    { source, offsets, lines },
+    [...cuts].sort((a, b) => a - b),
+  );
+  const parts = ranges.map(({ start: from, end: to }): Part => {
+    const line = lineIndexAt({ lines }, from);
+    const last = lineIndexAt({ lines }, to - 1);
+    const marker = source.slice(from, to).match(BULLET)?.[0];
+    const start =
+      marker && from + marker.length < to ? from + marker.length : from;
+    const text = source.slice(start, to).trim();
+    const role = roles[line]!;
+    const after = roles[last + 1];
+    let issue: Part["issue"] = null;
+    if (role === "formula" || role === "table") issue = role;
+    else if (
+      role === "body" &&
+      to >= lines[last]!.end &&
+      !END.test(text) &&
+      after === "formula"
+    )
+      issue = "formula";
+    return {
+      start: offsets[start]!,
+      end: offsets[to - 1]! + 1,
+      text,
+      size: lines[line]!.facts.fontSize,
+      role,
+      issue,
+    };
   });
-  const cuts = lines.flatMap(({ start }, at) =>
-    at > 0 && (aside[at] || aside[at - 1]) ? [start] : [],
-  );
-  const parts = splitAt({ source, offsets, lines }, cuts).map(
-    ({ start: from, end: to }): Part => {
-      const line = lineIndexAt({ lines }, from);
-      return {
-        start: offsets[from]!,
-        end: offsets[to - 1]! + 1,
-        text: source.slice(from, to).trim(),
-        size: lines[line]!.facts.fontSize,
-        aside: aside[line]!,
-      };
-    },
-  );
-  const body = parts.filter((part) => !part.aside);
+  const body: Part[] = [];
+  for (const [at, part] of parts.entries()) {
+    if (part.role !== "body") continue;
+    const previous = body.at(-1);
+    if (
+      previous &&
+      parts[at - 1]?.role === "caption" &&
+      continues(previous, part)
+    ) {
+      previous.issue = "interrupted";
+      part.issue = "interrupted";
+    }
+    body.push(part);
+  }
   return { parts, first: body[0], last: body.at(-1) };
 }
 
@@ -147,7 +229,7 @@ export function sentenceAt(
   pageIndex: number,
   index: number,
   charsOf: (pageIndex: number) => readonly StructuredChar[] | null,
-): PdfSpan | null {
+): PdfSpan | Part["issue"] {
   const page = (at: number) => {
     const chars = charsOf(at);
     return chars && pageSentences(chars);
@@ -157,6 +239,7 @@ export function sentenceAt(
     ({ start, end }) => start <= index && index < end,
   );
   if (!here || !part) return null;
+  if (part.issue) return part.issue;
   const run = (at: number, { start, end }: Part): PdfRun => ({
     pageIndex: at,
     start,
@@ -167,9 +250,10 @@ export function sentenceAt(
     part === here.first && pageIndex > 0 ? page(pageIndex - 1)?.last : null;
   const after = part === here.last ? page(pageIndex + 1)?.first : null;
   const span: [PdfRun, ...PdfRun[]] = [current];
-  if (before && continues(before, part))
+  if (before && !before.issue && continues(before, part))
     span.unshift(run(pageIndex - 1, before));
-  if (after && continues(part, after)) span.push(run(pageIndex + 1, after));
+  if (after && !after.issue && continues(part, after))
+    span.push(run(pageIndex + 1, after));
   return span;
 }
 

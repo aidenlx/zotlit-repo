@@ -344,7 +344,9 @@ async function sentences() {
   await back.move(last);
   const returned = await back.lift(first);
   const shorter = await hand.moveEnd("end", [center("its")]);
-  return [moved, returned, shorter];
+  reader.textSelection?.clear();
+  const fallback = await (await hand.press(first)).lift(center("mass"));
+  return [moved, returned, shorter, fallback];
 }
 
 async function gestures() {
@@ -599,7 +601,10 @@ function stampedPaper(): Uint8Array {
     [text(72, 580, "Some words before a page with no text")],
     [],
     [text(72, 720, "The text after a page that has none")],
-    [text(72, 720, "A claim with its source [16]. And the next")],
+    [
+      text(72, 746, "mass = 3."),
+      text(72, 720, "A claim with its source [16]. And the next"),
+    ],
   ];
   return buildPdf([
     "<< /Type /Catalog /Pages 2 0 R >>",

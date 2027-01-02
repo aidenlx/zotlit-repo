@@ -3653,6 +3653,7 @@
   "pdf_reader_hold_word": "单词",
   "pdf_reader_hold_long": "这段文字太长，难以断句，已按词选择。",
   "pdf_reader_hold_formula": "这里可能是公式，已按词选择。",
+  "pdf_reader_hold_interrupted": "这里的句子不完整，已按词选择。",
   "pdf_reader_hold_table": "这里可能是表格，已按词选择。",
   "pdf_reader_hold_spacing": "这里缺少单词间的空格，已按词选择。",
   "pdf_reader_hold_unreadable": "有些字符无法识别，已按词选择。",

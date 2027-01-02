@@ -51,6 +51,90 @@ function charsOf(...lines: (string | RestOfRow)[]): StructuredChar[] {
 const lettersOf = (chars: readonly StructuredChar[]) =>
   chars.map(({ c }) => c).join("");
 
+function picked(chars: StructuredChar[], word: string) {
+  const index = lettersOf(chars).indexOf(word);
+  const span = sentenceAt(0, index, (page) => (page === 0 ? chars : null));
+  if (span === null || typeof span === "string") return span;
+  const [{ start, end }] = span;
+  return lettersOf(chars.slice(start, end));
+}
+
+it("keeps prose across a figure reference at a line break", () => {
+  const chars = charsOf(
+    "As shown in",
+    "Figure 5(c), the run-",
+    "ning time fell. Ice melts.",
+  );
+  expect(picked(chars, "shown")).toBe(
+    "AsshowninFigure5(c),therun-ningtimefell.",
+  );
+});
+
+it("ends a sentence after etc. or a variable but keeps an author's initials", () => {
+  const chars = charsOf(
+    "We tracked ice, snow, etc. A. Marsh measured R. Ice melts.",
+  ).map((char) => (char.c === "R" ? { ...char, fontName: "Math" } : char));
+  expect(picked(chars, "Marsh")).toBe("A.MarshmeasuredR.");
+});
+
+it("separates an interrupted column from figure labels and a caption", () => {
+  const chars = charsOf(
+    "The groups fall¶",
+    "(a) (b) (c)¶",
+    "Figure 1: Sites.¶",
+    "into two categories.",
+  );
+  expect(picked(chars, "groups")).toBe("interrupted");
+  expect(picked(chars, "categories")).toBe("interrupted");
+});
+
+it("starts the Chinese paragraph after its section heading", () => {
+  expect(
+    picked(charsOf("二、社区建设的现实困境¶", "从民办高校的实践看。"), "实践"),
+  ).toBe("从民办高校的实践看。");
+});
+
+it("ends a list introduction before the first bullet", () => {
+  const chars = charsOf("The conditions are:¶", "• Water freezes.");
+  expect(picked(chars, "conditions")).toBe("Theconditionsare:");
+  expect(picked(chars, "Water")).toBe("Waterfreezes.");
+});
+
+it("keeps an attached footnote number and its note out of unfinished prose", () => {
+  const chars = charsOf(
+    "The first case is express-¶",
+    "14We thank the reviewers.¶",
+    "9",
+  );
+  expect(picked(chars, "case")).toBe("Thefirstcaseisexpress-");
+});
+
+it("declines an unfinished definition that leads into a display", () => {
+  expect(
+    picked(charsOf("The heatmaps are¶", "H = max(a, b)"), "heatmaps"),
+  ).toBe("formula");
+});
+
+it("declines a mathematical series split inside a spaced ellipsis", () => {
+  expect(
+    picked(
+      charsOf("Consider the last arguments x, y, . . . , z."),
+      "arguments",
+    ),
+  ).toBe("formula");
+});
+
+it("keeps prose between a display equation and numeric rows", () => {
+  const chars = charsOf(
+    "Figure 2. Annual rainfall patterns.",
+    "velocity = v + u",
+    "The rivers freeze in winter.¶",
+    "λ 0.1 0.5 1.0",
+    "AP 6 7 8",
+  );
+  expect(picked(chars, "rivers")).toBe("Theriversfreezeinwinter.");
+});
+
 it("joins the same sentence from either page past a footnote, folio, head and caption", () => {
   const pages = [
     charsOf("Ice melts. Marsh et al. found sedi-¶", "1 A note.¶", "42"),
