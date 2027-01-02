@@ -88,27 +88,14 @@ function trackPinchFingers(
 ): void {
   const { viewport, scroller, signal } = target;
   const options = { passive: false, signal };
-  type Point = readonly [x: number, y: number];
-  const atLastTouchStart = new Map<number, Point>();
-  let pageAfterThumb: Point | undefined;
-  const fingersIn = (event: TouchEvent) => {
-    const onPage: Touch[] = [];
-    const beside: Touch[] = [];
-    for (const touch of event.touches) {
-      const node = touch.target as Node;
-      if (scroller.contains(node)) onPage.push(touch);
-      else if (viewport.contains(node)) beside.push(touch);
-    }
-    return {
-      onPage,
-      beside,
-      page: onPage.length === 1 ? onPage[0] : undefined,
-    };
-  };
-  const moved = (slop: number) => (touch: Touch) => {
-    const from = atLastTouchStart.get(touch.identifier);
+  const beside = new Map<number, readonly [x: number, y: number]>();
+  let page: { id: number; x: number; y: number } | undefined;
+  const joining = (touch: Touch) => {
+    const from = beside.get(touch.identifier);
     if (!from) return false;
-    return Math.hypot(touch.clientX - from[0], touch.clientY - from[1]) > slop;
+    return (
+      Math.hypot(touch.clientX - from[0], touch.clientY - from[1]) > CHROME_SLOP
+    );
   };
   const track = (event: TouchEvent, fingers: readonly Touch[]) =>
     onTouchStart({
@@ -121,46 +108,56 @@ function trackPinchFingers(
   viewport.addEventListener(
     "touchstart",
     (event) => {
-      atLastTouchStart.clear();
-      for (const { identifier, clientX, clientY } of event.touches)
-        atLastTouchStart.set(identifier, [clientX, clientY]);
-      pageAfterThumb = undefined;
-      if (!scroller.contains(event.target as Node)) return;
-      const { onPage, page, beside } = fingersIn(event);
-      if (page && beside.length > 0 && isChromium())
-        pageAfterThumb = atLastTouchStart.get(page.identifier);
-      track(event, onPage);
+      page = undefined;
+      beside.clear();
+      const onPage: Touch[] = [];
+      for (const touch of event.touches) {
+        const node = touch.target as Node;
+        if (scroller.contains(node)) onPage.push(touch);
+        else if (viewport.contains(node))
+          beside.set(touch.identifier, [touch.clientX, touch.clientY]);
+      }
+      if (scroller.contains(event.target as Node)) track(event, onPage);
+      const finger = onPage[0];
+      if (finger && onPage.length === 1 && beside.size > 0)
+        page = { id: finger.identifier, x: finger.clientX, y: finger.clientY };
     },
     options,
   );
   viewport.addEventListener(
     "touchmove",
     (event) => {
-      if (atLastTouchStart.size === 0 && !pageAfterThumb) return;
-      const { page, beside } = fingersIn(event);
       if (!page) return;
-      const joining = beside.filter(moved(CHROME_SLOP));
-      if (joining.length > 0) {
-        atLastTouchStart.clear();
-        pageAfterThumb = undefined;
-        track(event, [page, ...joining]);
-        return;
-      }
-      if (atLastTouchStart.size > 0) {
-        if (!moved(PAGE_SLOP)(page)) {
-          if (isChromium() && beside.length > 0) event.preventDefault();
+      const { id } = page;
+      const touches = [...event.touches];
+      const finger = touches.find((touch) => touch.identifier === id);
+      if (!finger) return;
+      const dx = finger.clientX - page.x;
+      const dy = finger.clientY - page.y;
+      if (beside.size > 0) {
+        const moving = touches.filter(joining);
+        if (moving.length > 0) {
+          page = undefined;
+          track(event, [finger, ...moving]);
           return;
         }
-        atLastTouchStart.clear();
+        if (Math.hypot(dx, dy) <= PAGE_SLOP) {
+          if (isChromium() && event.cancelable) event.preventDefault();
+          return;
+        }
+        beside.clear();
       }
-      if (!pageAfterThumb || !target.enabled() || event.defaultPrevented)
+      if (
+        !isChromium() ||
+        !event.cancelable ||
+        event.defaultPrevented ||
+        !target.enabled()
+      )
         return;
-      if (event.cancelable) event.preventDefault();
-      target.pan(
-        page.clientX - pageAfterThumb[0],
-        page.clientY - pageAfterThumb[1],
-      );
-      pageAfterThumb = [page.clientX, page.clientY];
+      event.preventDefault();
+      target.pan(dx, dy);
+      page.x = finger.clientX;
+      page.y = finger.clientY;
     },
     options,
   );

@@ -35,30 +35,26 @@ it("zooms with two fingers also when one starts on the lower bar or a thumb rest
   }
 });
 
-it("scrolls by the page finger alone when a thumb landed on the bar first", () => {
+it("scrolls by the page finger alone with a thumb on the bar in either order", () => {
   showReport();
-  expect(report.thumbFirst).toEqual([
-    { distance: 120, scaleFactor: 1 },
-    { distance: 120, scaleFactor: 1 },
-  ]);
+  for (const { distance, scaleFactor } of Object.values(report.scrolls)) {
+    expect(distance).toBe(120);
+    expect(scaleFactor).toBe(1);
+  }
 });
 
-it("leaves the gesture to the browser when the second finger rests, moves too late or is beside the reader", () => {
+it("leaves the gesture to the browser when a finger rests outside the reader", () => {
   showReport();
-  const events = expect.stringMatching(/mm$/) as string;
-  const scroll = { scaleFactor: 1, events };
-  expect(report.scrolls).toEqual({
-    thumbRests: scroll,
-    thumbSlipsLater: scroll,
-    besideTheReader: scroll,
-  });
+  expect(report.besideTheReader.scaleFactor).toBe(1);
+  expect(report.besideTheReader.events).toMatch(/mm$/);
 });
 
 it("prevents no event of a scroll on iOS, which would then not scroll at all", () => {
   showReport();
-  const { scaleFactor, events } = report.thumbRestsOnIos;
-  expect(scaleFactor).toBe(1);
-  expect(events).toMatch(/^ssm+$/);
+  for (const { scaleFactor, events } of report.thumbRestsOnIos) {
+    expect(scaleFactor).toBe(1);
+    expect(events).toMatch(/^ssm+$/);
+  }
 });
 
 it("gives the page its next press after a pinch from the bar", () => {

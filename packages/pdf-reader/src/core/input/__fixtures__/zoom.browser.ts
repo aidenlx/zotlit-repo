@@ -27,12 +27,12 @@ export interface ZoomReport {
   >;
   readonly scrolls: Readonly<
     Record<
-      "thumbRests" | "thumbSlipsLater" | "besideTheReader",
-      Gesture
+      "thumbFirst" | "thumbMovedBefore" | "pageFirst",
+      { distance: number; scaleFactor: number }
     >
   >;
-  readonly thumbFirst: readonly { distance: number; scaleFactor: number }[];
-  readonly thumbRestsOnIos: Gesture;
+  readonly besideTheReader: Gesture;
+  readonly thumbRestsOnIos: readonly Gesture[];
   readonly pressAfterAPinch: boolean;
 }
 
@@ -181,40 +181,32 @@ export async function run(): Promise<ZoomReport> {
     fromAButton: await pinchFrom(middleOf(part(reader, "display"))),
   };
   const pressAfterAPinch = pressArrives(reader.container, onThePage);
-  const thumbRests = () =>
-    gesture(reader, (fingers) => {
-      fingers.down(onThePage);
-      fingers.down(onTheBar);
-      fingers.moveBy(120, 2);
-    });
-  const thumbFirst = [];
-  for (const drift of [0, 40]) {
+  const swipe = async (first: "thumb" | "moving thumb" | "page") => {
     let start = 0;
-    const { scaleFactor } = await gesture(reader, (fingers) => {
+    const { scaleFactor, events } = await gesture(reader, (fingers) => {
+      if (first === "page") fingers.down(onThePage);
       fingers.down(onTheBar);
-      if (drift > 0) fingers.moveBy(drift);
+      if (first === "moving thumb") fingers.moveBy(40);
+      if (first !== "page") fingers.down(onThePage);
       start = reader.container.scrollTop;
-      fingers.down(onThePage);
-      fingers.moveBy(0, -60);
-      fingers.moveBy(20, -60);
+      for (const slip of [2, 20]) {
+        if (first === "page") fingers.moveBy(-60, slip);
+        else fingers.moveBy(slip, -60);
+      }
     });
-    thumbFirst.push({ distance: reader.container.scrollTop - start, scaleFactor });
-  }
-  const scrolls = {
-    thumbRests: await thumbRests(),
-    thumbSlipsLater: await gesture(reader, (fingers) => {
-      fingers.down(onThePage);
-      fingers.down(onTheBar);
-      fingers.moveBy(60, 0);
-      fingers.moveBy(60, 20);
-    }),
-    besideTheReader: await gesture(reader, (fingers) => {
-      fingers.down([bar.right + 50, bar.top]);
-      fingers.down(onThePage);
-      fingers.moveBy(-60, 60);
-    }),
+    return { distance: reader.container.scrollTop - start, scaleFactor, events };
   };
+  const scrolls = {
+    thumbFirst: await swipe("thumb"),
+    thumbMovedBefore: await swipe("moving thumb"),
+    pageFirst: await swipe("page"),
+  };
+  const besideTheReader = await gesture(reader, (fingers) => {
+    fingers.down([bar.right + 50, bar.top]);
+    fingers.down(onThePage);
+    fingers.moveBy(-60, 60);
+  });
   FeatureTest.setPlatform({ ...FeatureTest.platform, isChromium: false });
-  const thumbRestsOnIos = await thumbRests();
-  return { pinches, scrolls, thumbFirst, thumbRestsOnIos, pressAfterAPinch };
+  const thumbRestsOnIos = [await swipe("page"), await swipe("thumb")];
+  return { pinches, scrolls, besideTheReader, thumbRestsOnIos, pressAfterAPinch };
 }

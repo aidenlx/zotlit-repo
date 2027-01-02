@@ -110,7 +110,7 @@ export function ProgressLine({
       aria-valuemax={max}
       aria-valuenow={value}
       aria-valuetext={valueText}
-      style={{ touchAction: vertical ? "none" : "pan-y" }}
+      style={{ touchAction: "none" }}
       onKeyDown={(event) => {
         const { altKey, ctrlKey, metaKey, shiftKey } = event;
         if (altKey || ctrlKey || metaKey || shiftKey) return;
