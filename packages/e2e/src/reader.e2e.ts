@@ -1899,7 +1899,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           { path: CHROME_PDF },
           { timeoutMs: 30_000 },
         );
-      // pdf.js names a fully visible page first, so in a tall narrow pane page 2 can be its page while page 1 is at the top.
       const pageReached = (pageIndex: number) =>
         obRunUntil(
           vaultId,
@@ -1911,7 +1910,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             );
             return {
               place: reader?.position()?.place?.pageIndex ?? null,
-              pageNumber: reader?.state.get().pageIndex ?? null,
+              mostVisiblePageIndex: reader?.state.get().pageIndex ?? null,
               pane: pane && [pane.offsetWidth, pane.offsetHeight],
               scrollTop: reader?.container.scrollTop ?? null,
             };
