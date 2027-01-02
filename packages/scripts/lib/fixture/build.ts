@@ -978,6 +978,8 @@ function seedItemData(
 
 export const FIXTURE_LOCAL_API_SERVER_ID = "zotlitserver";
 
+export const FIXTURE_COMPANION_TOKEN = "zotlit-fixture-local-token";
+
 export const FIXTURE_LOCAL_API_WRITE_KEY = "zotlitFixtureWriteAuthorization1";
 
 function writeLocalApiAuthorizations(
@@ -1008,6 +1010,7 @@ function fixtureZoteroPrefs(
     "intl.regional_prefs.use_os_locales": false,
     "extensions.zotero.useDataDir": true,
     "extensions.zotero.dataDir": layout.dataDir,
+    "extensions.zotero.zotlit.localToken": FIXTURE_COMPANION_TOKEN,
     "network.protocol-handler.external.obsidian": true,
     ...BETTER_BIBTEX_PREFS,
     ...(options.localApi && {

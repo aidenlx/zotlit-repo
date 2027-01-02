@@ -26,6 +26,7 @@ beforeEach(async () => {
       get(key: string) {
         if (key === "extensions.zotlit.notify") return enabled;
         if (key === "extensions.zotlit.notify-url") return url;
+        if (key === "extensions.zotero.zotlit.localToken") return "test-token";
       },
     },
     File: {
@@ -57,11 +58,12 @@ async function senderFactory() {
     hostName: Effect.succeed("host"),
   });
   const runtime = ManagedRuntime.make(
-    layerNotifySender.pipe(
+    layerNotifySender("2.3.0").pipe(
       Layer.provide(
         Layer.mergeAll(
           env,
           layerZoteroFiles,
+          layerZoteroPrefs,
           layerCompanionPrefs.pipe(Layer.provide(layerZoteroPrefs)),
           layerCompanionHttpClient,
         ),
@@ -149,4 +151,35 @@ it("logs a warning and sends nothing for a notify URL with no scheme", async () 
       properties: objectContaining({ error: anyOf(TypeError) }),
     }),
   );
+});
+
+it("sends a notify event to ObsidianApi with the version and bearer token", async () => {
+  readDataDir.mockImplementationOnce(() => "/data");
+  fetch.mockImplementationOnce(() =>
+    Promise.resolve(new Response(null, { status: 204 })),
+  );
+  const createSender = await senderFactory();
+
+  await createSender()({
+    event: "reader/active",
+    itemID: 11,
+    attachmentID: 22,
+    selected: [33],
+  });
+
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const [url, init] = fetch.mock.calls[0] as [URL, RequestInit];
+  expect(url.toString()).toBe("http://localhost/zotlit/v1/notify");
+  const headers = new Headers(init.headers);
+  expect(headers.get("x-zotlit-client-version")).toBe("2.3.0");
+  expect(headers.get("authorization")).toBe("Bearer test-token");
+  const body = await new Response(init.body).text();
+  expect(JSON.parse(body)).toEqual({
+    event: "reader/active",
+    itemID: 11,
+    attachmentID: 22,
+    selected: [33],
+    profilePath: "/profile",
+    dataPath: "/data",
+  });
 });

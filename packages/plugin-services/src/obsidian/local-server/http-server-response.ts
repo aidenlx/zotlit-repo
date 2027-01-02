@@ -24,12 +24,3 @@ export const text = (body: string, options?: Options): HttpServerResponse => ({
   },
   body,
 });
-
-export const jsonUnsafe = (
-  body: unknown,
-  options?: Pick<Options, "status">,
-): HttpServerResponse => ({
-  status: options?.status ?? 200,
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify(body),
-});

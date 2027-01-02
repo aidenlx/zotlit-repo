@@ -244,6 +244,7 @@ const repoLayer = defineConfig({
         "zotlit-owners/wasi-shim": "error",
         "zotlit-owners/zotero-server-endpoints": "error",
         "zotlit-owners/companion-route-path": "error",
+        "zotlit-owners/local-server-http": "error",
         "zotlit-owners/zotero-writes": "error",
       },
     },

@@ -68,7 +68,7 @@ it("names no entry of a ZotLit submenu 'in Obsidian', since the submenu scopes i
     },
   });
   await using runtime = ManagedRuntime.make(
-    layerCompanionMenus.pipe(Layer.provide(layerMenuKit)),
+    layerCompanionMenus("2.3.0").pipe(Layer.provide(layerMenuKit)),
   );
   await runtime.runPromise(Effect.void);
 

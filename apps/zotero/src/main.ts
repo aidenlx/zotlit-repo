@@ -95,7 +95,7 @@ const layerCompanion = (
   hooks: MainWindowHooks,
 ) =>
   layerFeatures(data, reason).pipe(
-    Layer.provide(layerNoteStatus),
+    Layer.provide(layerNoteStatus(data.version)),
     Layer.provide(layerDatabaseStatus),
     Layer.provide(layerCompanionApi(data.version)),
     Layer.provide(layerSettingsPane),
@@ -107,8 +107,8 @@ const layerCompanion = (
             layerCloud(__CLOUD_LINE__, data.version),
           ),
     ),
-    Layer.provide(layerCompanionMenus),
-    Layer.provide(layerNotify),
+    Layer.provide(layerCompanionMenus(data.version)),
+    Layer.provide(layerNotify(data.version)),
     Layer.provide(layerKit),
     Layer.provide(layerPrefPane(data.id)),
     Layer.provide(layerL10n),

@@ -49,7 +49,12 @@ beforeEach(() => {
   });
   vi.stubGlobal("Zotero", {
     getMainWindows: () => mainWindows,
-    Prefs: { get: () => "http://localhost:9091" },
+    Prefs: {
+      get: (key: string) =>
+        key === "extensions.zotero.zotlit.localToken"
+          ? "test-token"
+          : "http://localhost:9091",
+    },
     Profile: { dir: "/profile" },
     DataDirectory: { dir: "/data" },
     File: { pathToFileURI: (path: string) => `file://${path}` },
@@ -79,10 +84,11 @@ async function startNoteStatus() {
   const { layerCompanionPrefs } = await import("#prefs/index.ts");
   const hooks = new MainWindowHooks();
   const runtime = ManagedRuntime.make(
-    layerNoteStatus.pipe(
+    layerNoteStatus("2.3.0").pipe(
       Layer.provide(
         Layer.mergeAll(
           layerCompanionHttpClient,
+          layerZoteroPrefs,
           layerItemTree,
           layerLibrary,
           layerMainWindows(hooks),
@@ -114,6 +120,11 @@ it("marks the items that Obsidian names", async () => {
 
   expect(cell({ key: "ABCD2345", libraryID: 1 })).toBe("1");
   expect(cell({ key: "WXYZ6789", libraryID: 1 })).toBe("");
+  const [url, init] = fetch.mock.calls[0] as [URL, RequestInit];
+  expect(String(url)).toBe("http://localhost:9091/zotlit/v1/literature-notes");
+  const headers = new Headers(init.headers);
+  expect(headers.get("x-zotlit-client-version")).toBe("2.3.0");
+  expect(headers.get("authorization")).toBe("Bearer test-token");
 });
 
 it("asks Obsidian again on an activation 5 seconds after the last request", async () => {

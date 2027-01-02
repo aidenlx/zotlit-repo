@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { SOURCE_MISMATCH_STATUS } from "@zotlit/protocol";
-
 const itemIDs = Array.from({ length: 300 }, (_, i) => 1_000_000 + i);
 const items = itemIDs.map((id) => ({ id }) as Zotero.Item);
 const changeHeadline = vi.fn();
@@ -24,6 +22,7 @@ beforeEach(async () => {
     Prefs: {
       get(key: string) {
         if (key === "extensions.zotlit.notify-url") return "http://localhost";
+        if (key === "extensions.zotero.zotlit.localToken") return "test-token";
       },
     },
     File: { pathToFileURI: (path: string) => `file://${path}` },
@@ -41,11 +40,39 @@ beforeEach(async () => {
 
 afterEach(() => vi.unstubAllGlobals());
 
+const problem = (status: number, body: Record<string, unknown>) =>
+  Response.json(body, {
+    status,
+    headers: { "content-type": "application/problem+json" },
+  });
+
+const UNAUTHORIZED = problem(401, {
+  type: "https://zotlit.com/problems/unauthorized",
+  status: 401,
+  title: "The access token is not valid.",
+  code: "unauthorized",
+});
+
+const ONLINE_LIBRARY = problem(409, {
+  type: "https://zotlit.com/problems/online_library",
+  status: 409,
+  title: "ZotLit on this computer uses the online library.",
+  code: "online_library",
+});
+
+const UPDATE_REQUIRED = problem(426, {
+  type: "https://zotlit.com/problems/client_update_required",
+  status: 426,
+  title: "This version of ZotLit is too old.",
+  code: "client_update_required",
+  minimum_version: "2.3.0",
+});
+
 async function obsidianLinks() {
   const { Effect, Layer } = await import("effect");
   const { layerObsidianLinks, ObsidianLinks } = await import("./obsidian.ts");
   const { layerMenuKit } = await import("./__fixtures__/menu-kit.ts");
-  const layer = layerObsidianLinks.pipe(Layer.provide(layerMenuKit));
+  const layer = layerObsidianLinks("2.3.0").pipe(Layer.provide(layerMenuKit));
   const links = await Effect.runPromise(
     Effect.provide(Effect.service(ObsidianLinks), layer),
   );
@@ -61,11 +88,9 @@ async function obsidianLinks() {
   };
 }
 
-it("shows the source mismatch when Obsidian discards a batch update", async () => {
+it("shows the source mismatch when Obsidian rejects the bearer token on a batch update", async () => {
   const { updateManyInObsidian } = await obsidianLinks();
-  fetch.mockResolvedValueOnce(
-    new Response(null, { status: SOURCE_MISMATCH_STATUS }),
-  );
+  fetch.mockResolvedValueOnce(UNAUTHORIZED.clone());
 
   await updateManyInObsidian(items);
 
@@ -78,11 +103,9 @@ it("shows the source mismatch when Obsidian discards a batch update", async () =
   );
 });
 
-it("shows the source mismatch when Obsidian discards a batch import", async () => {
+it("shows the source mismatch when Obsidian rejects the bearer token on a batch import", async () => {
   const { importManyInObsidian } = await obsidianLinks();
-  fetch.mockResolvedValueOnce(
-    new Response(null, { status: SOURCE_MISMATCH_STATUS }),
-  );
+  fetch.mockResolvedValueOnce(UNAUTHORIZED.clone());
 
   await importManyInObsidian(itemIDs, "note");
 
@@ -113,12 +136,7 @@ it.each([
 ])(
   "names the online library when Obsidian reads it and discards a batch $action",
   async ({ send }) => {
-    fetch.mockResolvedValueOnce(
-      Response.json(
-        { reason: "online-library" },
-        { status: SOURCE_MISMATCH_STATUS },
-      ),
-    );
+    fetch.mockResolvedValueOnce(ONLINE_LIBRARY.clone());
 
     await send();
 
@@ -131,21 +149,18 @@ it.each([
   },
 );
 
-it("shows the source mismatch when Obsidian names a different database", async () => {
+it("shows the protocol mismatch when Obsidian needs a newer Companion", async () => {
   const { updateManyInObsidian } = await obsidianLinks();
-  fetch.mockResolvedValueOnce(
-    Response.json(
-      { reason: "other-database" },
-      { status: SOURCE_MISMATCH_STATUS },
-    ),
-  );
+  fetch.mockResolvedValueOnce(UPDATE_REQUIRED.clone());
 
   await updateManyInObsidian(items);
 
   expect(changeHeadline).toHaveBeenLastCalledWith(
-    "zotlit-source-mismatch-title",
+    "zotlit-protocol-incompatible-title",
   );
-  expect(addDescription).toHaveBeenCalledWith("zotlit-source-mismatch-message");
+  expect(addDescription).toHaveBeenCalledWith(
+    "zotlit-protocol-incompatible-message",
+  );
 });
 
 it("shows the handoff when Obsidian accepts a batch update", async () => {
@@ -160,6 +175,15 @@ it("shows the handoff when Obsidian accepts a batch update", async () => {
   expect(addDescription).toHaveBeenCalledWith(
     "zotlit-batch-update-sent-message",
   );
+  const [url, init] = fetch.mock.calls[0] as [URL, RequestInit];
+  expect(String(url)).toBe("http://localhost/zotlit/v1/literature-notes");
+  const headers = new Headers(init.headers);
+  expect(headers.get("x-zotlit-client-version")).toBe("2.3.0");
+  expect(headers.get("authorization")).toBe("Bearer test-token");
+  await expect(new Response(init.body).json()).resolves.toEqual({
+    items: itemIDs,
+    scope: "full",
+  });
 });
 
 it("closes the notice when the Companion stops before Obsidian answers a batch update", async () => {

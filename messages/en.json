@@ -2502,8 +2502,6 @@
   "notice_attachment_space_clear_none": "No other downloaded PDFs are on this device.",
   "settings_failed_attachment_space_clear": "Could not clear the PDFs",
   "notice_protocol_invalid": "ZotLit cannot open this link, because a part of it is missing or wrong. Copy the link again.",
-  "notice_protocol_update_obsidian": "Update ZotLit in Obsidian to use this version of ZotLit Companion, the Zotero add-on.",
-  "notice_protocol_update_zotero": "Update ZotLit Companion, the Zotero add-on, to use this version of ZotLit.",
   "notice_installer_update_needed": "Update Obsidian to use {plugin}",
   "notice_installer_update_explanation": "The automatic updater cannot update a part of Obsidian that {plugin} needs. To update it:",
   "notice_installer_update_step_download": "Download the latest Obsidian installer.",

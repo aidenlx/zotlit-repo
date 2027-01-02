@@ -4,11 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import {
-  PROTOCOL_VERSION,
-  PROTOCOL_VERSION_HEADER,
-  SOURCE_ID_HEADER,
-} from "@zotlit/protocol";
-import {
   ATTACHMENTS,
   COLLECTIONS,
   DEMO_ITEMS,
@@ -2020,26 +2015,29 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
     const server = (await obRun(
       run.vaultId,
-      async ({ zotlit }) => {
+      async ({ app, zotlit }) => {
         const services = zotlit.services;
         const settings = services.bridge.runSync(services.settings.current);
+        const token = await services.bridge.runPromise(
+          services.zoteroPref.get("zotlit.localToken"),
+        );
         return {
           hostname: settings["server.hostname"],
           port: services.bridge.runSync(services.localServer.effectivePort),
-          sourceId: services.bridge.runSync(services.zoteroPref.current)
-            .sourceId,
+          token: typeof token === "string" ? token : "",
+          version: app.plugins.plugins.zotlit?.manifest.version ?? "",
         };
       },
       undefined,
-    )) as { hostname: string; port: number; sourceId: string };
+    )) as { hostname: string; port: number; token: string; version: string };
     const pushed = await fetch(
-      `http://${server.hostname}:${server.port}/literature-notes`,
+      `http://${server.hostname}:${server.port}/zotlit/v1/literature-notes`,
       {
         method: "PUT",
         headers: {
           "content-type": "application/json",
-          [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
-          [SOURCE_ID_HEADER]: server.sourceId,
+          "x-zotlit-client-version": server.version,
+          authorization: `Bearer ${server.token}`,
         },
         body: JSON.stringify({
           items: [...creating, booksProfileTargetItem, targetItem].map(
@@ -2559,22 +2557,25 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     const server = (await obRun(
       run.vaultId,
-      async ({ zotlit }) => {
+      async ({ app, zotlit }) => {
         const services = zotlit.services;
+        const token = await services.bridge.runPromise(
+          services.zoteroPref.get("zotlit.localToken"),
+        );
         return {
           port: services.bridge.runSync(services.localServer.effectivePort),
-          sourceId: services.bridge.runSync(services.zoteroPref.current)
-            .sourceId,
+          token: typeof token === "string" ? token : "",
+          version: app.plugins.plugins.zotlit?.manifest.version ?? "",
         };
       },
       undefined,
-    )) as { port: number; sourceId: string };
+    )) as { port: number; token: string; version: string };
     const liveUpdate = await fetch(
-      `http://127.0.0.1:${server.port}/literature-notes`,
+      `http://127.0.0.1:${server.port}/zotlit/v1/literature-notes`,
       {
         headers: {
-          [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
-          [SOURCE_ID_HEADER]: server.sourceId,
+          "x-zotlit-client-version": server.version,
+          authorization: `Bearer ${server.token}`,
         },
       },
     );

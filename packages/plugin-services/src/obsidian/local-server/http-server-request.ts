@@ -1,6 +1,8 @@
 import type { Effect } from "effect";
 import { Schema } from "effect";
 
+import type { HttpServerResponse } from "./http-server-response.ts";
+
 export class RequestError extends Schema.TaggedError<
   RequestError,
   { readonly brand: unique symbol }
@@ -14,6 +16,10 @@ export interface HttpServerRequest {
   readonly headers: Readonly<Record<string, string | undefined>>;
   readonly text: Effect.Effect<string, RequestError>;
 }
+
+export type Handler<E> = (
+  request: HttpServerRequest,
+) => Effect.Effect<HttpServerResponse, E>;
 
 const tryDecode = (text: string): string => {
   try {

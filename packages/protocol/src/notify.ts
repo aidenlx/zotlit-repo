@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, SchemaTransformation } from "effect";
 
 const debugDirs = {
   profilePath: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
@@ -31,6 +31,23 @@ export const readerInactiveSchema = Schema.Struct({
   event: Schema.Literal("reader/inactive"),
 });
 
+const UNKNOWN_EVENT =
+  /^(?!db\/updated$|reader\/annot-select$|reader\/active$|reader\/inactive$)/u;
+
+const unknownEvent = Schema.Struct({
+  ...debugDirs,
+  event: Schema.String.pipe(
+    Schema.check(Schema.isPattern(UNKNOWN_EVENT)),
+    Schema.decodeTo(
+      Schema.Literal("unknown"),
+      SchemaTransformation.transform<"unknown", string>({
+        decode: () => "unknown",
+        encode: (value) => value,
+      }),
+    ),
+  ),
+});
+
 export type DbUpdated = typeof dbUpdatedSchema.Type;
 export type ReaderAnnotSelect = typeof readerAnnotSelectSchema.Type;
 export type ReaderActive = typeof readerActiveSchema.Type;
@@ -41,6 +58,7 @@ export const notifyEventSchema = Schema.Union([
   readerAnnotSelectSchema,
   readerActiveSchema,
   readerInactiveSchema,
+  unknownEvent,
 ]);
 
 export type NotifyEvent = typeof notifyEventSchema.Type;

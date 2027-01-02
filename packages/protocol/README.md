@@ -2,32 +2,10 @@
 
 Shared wire contracts for the Zotero companion and Obsidian plugin.
 
-## Protocol version
+## Contracts
 
-`src/version.ts` exports `PROTOCOL_VERSION`, a hand-bumped integer for the
-**Ephemeral HTTP Request** wire format. The `obsidian://zotlit/*` URL transport
-is unversioned and permanent, and `CompanionApi` gauges a client by its
-version header — see `GLOSSARY.md`.
+- `src/url.ts` — the unversioned `obsidian://zotlit/*` Public URI Links. After a change, regenerate `src/wire-format.test.ts` with `pnpm --filter @zotlit/protocol exec vitest run src/wire-format.test.ts -u` and review its diff.
+- `src/obsidian-api.ts` — the typed `ObsidianApi` that the Companion calls on the plugin's Local Server. After a change, regenerate `src/obsidian-api.openapi.json` with `pnpm --filter @zotlit/protocol exec vitest run src/obsidian-api.test.ts -u` and review its diff.
+- `src/companion-api.ts` — the typed `CompanionApi` that the plugin calls on the Companion. After a change, regenerate `src/companion-api.openapi.json` with `pnpm --filter @zotlit/protocol exec vitest run src/companion-api.test.ts -u` and review its diff.
 
-After changing an Ephemeral HTTP Request shape (`src/notify.ts`,
-`src/note-status.ts` or the `*RequestSchema` bodies in `src/url.ts`):
-
-1. Update `src/http-surface.json`, and review its diff:
-
-   ```sh
-   pnpm --filter @zotlit/protocol exec vitest run src/wire-format.test.ts src/http-surface.test.ts -u
-   ```
-
-2. Commit, then compare it with the latest plugin and Companion releases. The
-   check says whether the change in the file needs a bump of `PROTOCOL_VERSION`:
-
-   ```sh
-   pnpm lint:format-versions
-   ```
-
-After changing `CompanionApi`, regenerate its OpenAPI document in
-`src/companion-api.openapi.json`:
-
-```sh
-pnpm --filter @zotlit/protocol exec vitest run src/companion-api.test.ts -u
-```
+See `GLOSSARY.md` for the compatibility vocabulary and transport boundaries.

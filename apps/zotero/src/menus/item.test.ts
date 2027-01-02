@@ -71,7 +71,7 @@ beforeEach(() => {
     Effect.scoped(
       Layer.build(
         layerItemMenu.pipe(
-          Layer.provide(layerObsidianLinks),
+          Layer.provide(layerObsidianLinks("2.3.0")),
           Layer.provide(layerMenuKit),
         ),
       ),

@@ -8,6 +8,7 @@ import {
   companionRoutePath,
   fileMenu,
   libraryLogSink,
+  localServerHttp,
   vaultFileBytes,
   wasiShim,
   zoteroProfile,
@@ -326,6 +327,10 @@ tester.run("companion-route-path", companionRoutePath, {
       filename: join(repo, "packages/protocol/src/companion-api.ts"),
     },
     {
+      code: 'export const OBSIDIAN_API_PREFIX = "/zotlit/v1";',
+      filename: join(repo, "packages/protocol/src/obsidian-api.ts"),
+    },
+    {
       code: 'const link = "obsidian://zotlit/open?item=42";',
       filename,
     },
@@ -343,6 +348,49 @@ tester.run("companion-route-path", companionRoutePath, {
     {
       code: "const route = `/zotlit/v1/paper-details/undo`;",
       filename,
+      errors: owned,
+    },
+  ],
+});
+
+tester.run("local-server-http", localServerHttp, {
+  valid: [
+    {
+      code: 'import { createServer } from "node:http";\ncreateServer(handler);',
+      filename: join(
+        repo,
+        "packages/plugin-services/src/desktop/local-server/listen.ts",
+      ),
+    },
+    {
+      code: "const listener: RequestListener = (incoming, outgoing) => {};",
+      filename: join(
+        repo,
+        "packages/plugin-services/src/desktop/local-server/node-http-server.ts",
+      ),
+    },
+    {
+      code: "HttpRouter.toWebHandler(appLayer);",
+      filename: join(
+        repo,
+        "packages/plugin-services/src/desktop/local-server/obsidian-api.ts",
+      ),
+    },
+  ],
+  invalid: [
+    {
+      code: 'import { createServer } from "node:http";\ncreateServer(handler).listen(9091);',
+      filename: join(repo, "packages/plugin-services/src/desktop/probe.ts"),
+      errors: [...owned, ...owned],
+    },
+    {
+      code: "const listener: RequestListener = (incoming, outgoing) => {};",
+      filename: join(repo, "apps/obsidian/src/obsidian/probe.ts"),
+      errors: owned,
+    },
+    {
+      code: "HttpRouter.toHttpEffect(routes, { guard });",
+      filename: join(repo, "apps/obsidian/src/obsidian/probe.ts"),
       errors: owned,
     },
   ],
