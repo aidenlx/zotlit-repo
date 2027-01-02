@@ -59,6 +59,84 @@ function picked(chars: StructuredChar[], word: string) {
   return lettersOf(chars.slice(start, end));
 }
 
+it("joins across a page past aligned table cells and their wrapped lines", () => {
+  const pages = [
+    charsOf("We discuss"),
+    charsOf(
+      "Climate           global warming¶",
+      "                  or heat¶",
+      "Youth             young people¶",
+      "                  or students¶",
+      "relationships between concepts.",
+      "The results follow.",
+    ),
+  ];
+  const read = (page: number) => pages[page] ?? null;
+  expect(sentenceAt(1, 0, read)).toBe("table");
+  expect(sentenceAt(0, 0, read)).toEqual(
+    placeOf(pages, ["We discuss", "relationships between concepts."]),
+  );
+});
+
+it("keeps a wrapped figure number at the end of a claim", () => {
+  const chars = charsOf(
+    "The steps are outlined in",
+    "Figure 2. We repeat them.",
+  );
+  expect(picked(chars, "steps")).toBe("ThestepsareoutlinedinFigure2.");
+});
+
+it("keeps initials inside a parenthesized list of numbered citations", () => {
+  const chars = charsOf(
+    "已有研究(杨等[1],D. Tsegaye 等[2],Turner 等[3])给出解释。",
+  );
+  expect(picked(chars, "Turner")).toBe(
+    "已有研究(杨等[1],D.Tsegaye等[2],Turner等[3])给出解释。",
+  );
+});
+
+it("leaves stacked short indented headings above the paragraph", () => {
+  const chars = charsOf(
+    "本文讨论了文化产业的发展。¶",
+    "   二、理论基础",
+    "   (一)文献综述",
+    "   文化与旅游在多个层面交融。",
+  );
+  expect(picked(chars, "交融")).toBe("文化与旅游在多个层面交融。");
+});
+
+it("keeps a place name after a false paragraph break in the same column", () => {
+  const chars = charsOf(
+    "Several countries reported declines,",
+    "most severely in¶",
+    "Hong Kong at -6.54%. Growth resumed.",
+  );
+  expect(picked(chars, "Hong")).toBe(
+    "Severalcountriesreporteddeclines,mostseverelyinHongKongat-6.54%.",
+  );
+});
+
+it("ends a cited claim even without a space before the next one", () => {
+  const chars = charsOf("Trade rose (Lee et al., 2020).In Asia it fell.");
+  expect(picked(chars, "Asia")).toBe("InAsiaitfell.");
+});
+
+it("separates a Chinese date from the previous claim", () => {
+  const chars = charsOf("规模扩大。20 世纪初开始种植。");
+  expect(picked(chars, "规模")).toBe("规模扩大。");
+  expect(picked(chars, "种植")).toBe("20世纪初开始种植。");
+});
+
+it("keeps a wrapped decimal amount in a Chinese paragraph", () => {
+  const chars = charsOf(
+    "表 1 显示,在学总规模由",
+    "4002.00 万人增至 4846.00 万人。¶",
+  );
+  expect(picked(chars, "增至")).toBe(
+    "表1显示,在学总规模由4002.00万人增至4846.00万人。",
+  );
+});
+
 it("keeps the sentence above a numbered heading", () => {
   const chars = charsOf(
     "The results are plausible.¶",
