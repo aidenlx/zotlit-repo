@@ -78,6 +78,16 @@ it("joins across a page past aligned table cells and their wrapped lines", () =>
   );
 });
 
+it("leaves a centered final row with the aligned numeric column", () => {
+  const chars = charsOf(
+    "First row             0.293 0.068",
+    "Next item             0.046 0.011",
+    "   Last               0.078 0.018",
+    "根据表中结果可知，项目有效。",
+  );
+  expect(picked(chars, "结果")).toBe("根据表中结果可知，项目有效。");
+});
+
 it("keeps a wrapped figure number at the end of a claim", () => {
   const chars = charsOf(
     "The steps are outlined in",
@@ -359,6 +369,55 @@ it("joins a Chinese word across a bottom folio extracted first", () => {
   expect(sentenceAt(1, 1, (page) => pages[page] ?? null)).toEqual(
     placeOf(pages, ["研究覆盖了全部学", "校。"]),
   );
+});
+
+it("skips the full footnote when joining an unfinished sentence", () => {
+  const first = charsOf(
+    "Languages evolve.",
+    "The communities were isolated from¶",
+    "1In the following we",
+    "list the bibliography.¶",
+  ).map((char) => (char.baseline < 690 ? { ...char, fontSize: 6 } : char));
+  const pages = [first, charsOf("each other.")];
+  expect(sentenceAt(1, 0, (page) => pages[page] ?? null)).toEqual(
+    placeOf(pages, ["The communities were isolated from", "each other."]),
+  );
+});
+
+it("joins past two footer lines extracted before the body", () => {
+  const footer = charsOf("Author name", "Journal              386¶").map(
+    (char) => ({ ...char, fontSize: 6 }),
+  );
+  const pages = [
+    charsOf("This has been studied"),
+    [
+      ...footer,
+      ...shifted("in psychology.", 28),
+      ...shifted("More follows.", 14),
+    ],
+  ];
+  expect(sentenceAt(0, 0, (page) => pages[page] ?? null)).toEqual(
+    placeOf(pages, ["This has been studied", "in psychology."]),
+  );
+});
+
+it("keeps the first line under a split running head", () => {
+  const pages = [
+    charsOf("短视频用"),
+    [
+      ...shifted("Journal            Vol 1¶", 12),
+      ...charsOf("户的习惯影响使用频率。"),
+      ...shifted("研究继续。", -20),
+      ...shifted("结论如下。", -39),
+    ],
+  ];
+  expect(
+    sentenceAt(
+      1,
+      lettersOf(pages[1]!).indexOf("户"),
+      (page) => pages[page] ?? null,
+    ),
+  ).toEqual(placeOf(pages, ["短视频用", "户的习惯影响使用频率。"]));
 });
 
 it("joins over a page past a running head extracted last", () => {
