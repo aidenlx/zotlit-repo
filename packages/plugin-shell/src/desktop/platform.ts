@@ -132,7 +132,10 @@ export const desktopPlatform = defineFeature({
     ),
     serviceGroup(
       "ZoteroPaperDetails",
-      { provides: [ZoteroPaperDetails], requires: [ZoteroHttp, ZoteroPref] },
+      {
+        provides: [ZoteroPaperDetails],
+        requires: [ZoteroHttp, ZoteroPref, LibrarySource],
+      },
       layerZoteroPaperDetails,
     ),
     serviceGroup(
