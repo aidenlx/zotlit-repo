@@ -13,6 +13,13 @@ const skipped = (attachmentKey: string, reason: string) =>
     Effect.annotateLogs({ attachmentKey, reason }),
   );
 
+const stateAfterProbe = (api: ZoteroLocalApi["Service"]) =>
+  Effect.filterOrElse(
+    api.state,
+    (held) => held.kind === "available",
+    () => Effect.andThen(api.probe, api.state),
+  );
+
 export const writeReadUse = Effect.fn("writeReadUse")(function* ({
   attachmentKey,
   instant,
@@ -25,28 +32,26 @@ export const writeReadUse = Effect.fn("writeReadUse")(function* ({
   const api = yield* ZoteroLocalApi;
   const reads = yield* ZoteroReads;
   const parsed = parseIndexedKey(attachmentKey);
-  const state = yield* api.state;
-  if (
-    !parsed ||
-    parsed.groupID !== null ||
-    state.kind !== "available" ||
-    !state.authorized
-  ) {
+  if (!parsed || parsed.groupID !== null) {
     return yield* skipped(
       attachmentKey,
-      !parsed
-        ? "invalid attachment"
-        : parsed.groupID !== null
-          ? "group attachment"
-          : state.kind !== "available"
-            ? "unavailable"
-            : "unauthorized",
+      !parsed ? "invalid attachment" : "group attachment",
     );
   }
-  if (resolvedServerID === null || resolvedServerID !== state.source.serverID) {
+  if (resolvedServerID === null) {
     return yield* skipped(attachmentKey, "resolved source differs");
   }
   yield* Effect.gen(function* () {
+    const state = yield* stateAfterProbe(api);
+    if (state.kind !== "available" || !state.authorized) {
+      return yield* skipped(
+        attachmentKey,
+        state.kind !== "available" ? "unavailable" : "unauthorized",
+      );
+    }
+    if (resolvedServerID !== state.source.serverID) {
+      return yield* skipped(attachmentKey, "resolved source differs");
+    }
     const { serverID } = yield* Effect.scoped(
       Effect.flatMap(reads.snapshot, (snapshot) =>
         snapshot.DatabaseIdentity({}),
