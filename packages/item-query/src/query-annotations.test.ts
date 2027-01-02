@@ -31,7 +31,7 @@ beforeAll(() => {
 });
 afterAll(() => scenario.close());
 
-it("filters a standalone PDF's annotations without inventing a parent paper", async () => {
+const standaloneRows = async (filter: string, fields: readonly string[]) => {
   using standalone = openScenarioDatabase(connectClient, { annotations: true });
   standalone.sqlite.exec(
     "update items set key = 'PDF2FREE' where key = 'PDF2SOLO'",
@@ -41,13 +41,27 @@ it("filters a standalone PDF's annotations without inventing a parent paper", as
       libraries: [SCENARIO_LIBRARIES.personal],
       annotationSource: "standalone",
       context: { attachment: "PDF2FREE" },
-      filter: 'attachment == this.attachment && tags.contains("method")',
-      fields: ["colorName", "attachment.title", "item.title"],
-    }),
+      filter: `attachment == this.attachment && ${filter}`,
+      fields,
+    }).pipe(
+      Effect.provideService(AttachmentFileResolver, ({ key }) =>
+        Effect.succeed({ path: `/files/${key}.pdf`, exists: true }),
+      ),
+    ),
     { client: standalone.db },
   );
   if (exit._tag === "Failure") throw new Error(String(exit.cause));
-  expect(exit.value.rows).toStrictEqual([
+  return exit.value.rows;
+};
+
+it("filters a standalone PDF's annotations without inventing a parent paper", async () => {
+  expect(
+    await standaloneRows('tags.contains("method")', [
+      "colorName",
+      "attachment.title",
+      "item.title",
+    ]),
+  ).toStrictEqual([
     {
       indexedKey: "ANN2SOLO",
       attachmentIndexedKey: "PDF2FREE",
@@ -58,6 +72,29 @@ it("filters a standalone PDF's annotations without inventing a parent paper", as
       },
     },
   ]);
+});
+
+it("finds the file of a standalone PDF", async () => {
+  expect(
+    await standaloneRows(
+      "attachment.exists == true && attachment.path != null",
+      ["attachment.path"],
+    ),
+  ).toMatchObject([
+    {
+      indexedKey: "ANN2SOLO",
+      values: { "attachment.path": "/files/PDF2FREE.pdf" },
+    },
+  ]);
+});
+
+it("filters on the annotations of a standalone PDF", async () => {
+  expect(
+    await standaloneRows(
+      'attachment.annotations.filter(value.type == "highlight" && value.item == null).length == 1',
+      ["type"],
+    ),
+  ).toMatchObject([{ indexedKey: "ANN2SOLO", values: { type: "highlight" } }]);
 });
 
 it("projects every parent creator and Annotation Tag with []", async () => {
@@ -555,7 +592,7 @@ it("warns on definite cross-type inequality while preserving every evaluated mat
 
 async function passReaders(
   request: Omit<ItemQueryRequest, "libraries">,
-  resolve: (indexedKey: string) => void = () => {},
+  resolve: (key: string) => void = () => {},
 ) {
   const scan: string[] = [];
   const projection: string[] = [];
@@ -574,7 +611,7 @@ async function passReaders(
       AttachmentFileResolver,
       (attachment) =>
         Effect.sync(() => {
-          resolve(attachment.indexedKey);
+          resolve(attachment.key);
           return { path: "/file.pdf", exists: true };
         }),
     ),

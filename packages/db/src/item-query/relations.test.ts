@@ -9,7 +9,11 @@ import {
 } from "@zotlit/db-testing/scenario";
 
 import { scenarioDatabase } from "./__fixtures__/scenario-database.ts";
-import type { AnnotationScanRow } from "./index.ts";
+import type {
+  AnnotationScanRow,
+  ItemQueryReaderError,
+  ScanRow,
+} from "./index.ts";
 import {
   ItemQueryDatabase,
   readItemAttachments,
@@ -19,7 +23,7 @@ import {
 } from "./index.ts";
 
 it.effect(
-  "reads a paper's files and marks in source order, excluding trash and standalone files",
+  "reads a paper's files and marks in source order, and the marks of a standalone file with no paper, excluding trash",
   () =>
     Effect.gen(function* () {
       const scenario = yield* scenarioDatabase({ annotations: true });
@@ -52,9 +56,14 @@ it.effect(
       expect(
         (yield* run(readItemAnnotations(ids))).map((row) => row.key),
       ).toEqual(marks);
-      expect(
-        (yield* run(readAttachmentAnnotations(ids))).map((row) => row.key),
-      ).toEqual([...marks.slice(6), ...marks.slice(0, 6)]);
+      const ofFiles = yield* run(readAttachmentAnnotations(ids));
+      expect(ofFiles.map((row) => [row.key, row.parent?.key ?? null])).toEqual([
+        ...[...marks.slice(6), ...marks.slice(0, 6)].map((key) => [
+          key,
+          "ART2FULL",
+        ]),
+        ["ANN2SOLO", null],
+      ]);
     }),
 );
 
@@ -111,15 +120,26 @@ it.effect("reads a long Relation List in keyset pages of 500 rows", () =>
       marks.slice(500, 1_000),
       marks.slice(1_000),
     ];
-    for (const read of [
-      (after?: AnnotationScanRow) => readItemAnnotations([paper], after),
-      (after?: AnnotationScanRow) => readAttachmentAnnotations([pdf], after),
-    ]) {
+    const threePages = Effect.fnUntraced(function* <
+      Row extends { key: string },
+    >(
+      read: (
+        after?: Row,
+      ) => Effect.Effect<Row[], ItemQueryReaderError, ItemQueryDatabase>,
+    ) {
       const first = yield* run(read());
       const second = yield* run(read(first.at(-1)));
       const third = yield* run(read(second.at(-1)));
-      expect([first, second, third].map(keys)).toEqual(pages);
-    }
+      return [first, second, third].map(keys);
+    });
+    const ofPaper = yield* threePages<AnnotationScanRow>((after) =>
+      readItemAnnotations([paper], after),
+    );
+    expect(ofPaper).toEqual(pages);
+    const ofPdf = yield* threePages<AnnotationScanRow<ScanRow | null>>(
+      (after) => readAttachmentAnnotations([pdf], after),
+    );
+    expect(ofPdf).toEqual(pages);
 
     const files = yield* run(readItemAttachments([paper]));
     expect(keys(files)).toEqual(["BULKPDF2", ...fileKeys]);

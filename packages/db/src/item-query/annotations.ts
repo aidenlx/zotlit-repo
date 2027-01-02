@@ -18,6 +18,7 @@ import { annotationRowCount } from "./sql/annotationRowCount.sql";
 import type { AnnotationScanPageRow } from "./sql/annotationScanPage.sql";
 import { annotationScanPage } from "./sql/annotationScanPage.sql";
 import { annotationUniverseRows } from "./sql/annotationUniverseRows.sql";
+import type { AttachmentAnnotationsRow } from "./sql/attachmentAnnotations.sql";
 import { attachmentAnnotations } from "./sql/attachmentAnnotations.sql";
 import { itemAnnotations } from "./sql/itemAnnotations.sql";
 import { standaloneAnnotations } from "./sql/standaloneAnnotations.sql";
@@ -61,6 +62,28 @@ export function readStandaloneAnnotations(page: {
 const toScanRow = (row: AnnotationScanPageRow): AnnotationScanRow =>
   childRow("annotation", row);
 
+const toAttachmentScanRow = ({
+  parentItemID,
+  parentKey,
+  parentItemType,
+  parentDateAdded,
+  parentDateModified,
+  ...row
+}: AttachmentAnnotationsRow): AnnotationScanRow<ScanRow | null> => ({
+  ...row,
+  itemType: "annotation",
+  parent:
+    parentItemID === null || parentKey === null || parentItemType === null
+      ? null
+      : {
+          itemID: parentItemID,
+          key: parentKey,
+          itemType: parentItemType,
+          dateAdded: parentDateAdded,
+          dateModified: parentDateModified,
+        },
+});
+
 export function readAnnotationScanPage(page: ScanPage) {
   return readRows(
     "annotation-scan-page",
@@ -90,45 +113,59 @@ export function readAnnotationUniverseRows(chunk: {
   );
 }
 
-function readRelationAnnotations(
-  level: "item" | "attachment",
+function readRelationAnnotations<Row extends AnnotationScanRow<ScanRow | null>>(
   itemIDs: readonly number[],
-  after: AnnotationScanRow | undefined,
+  relation: {
+    readonly after: Row | undefined;
+    readonly outerID: (row: Row) => number;
+    readonly read: (
+      page: Parameters<typeof attachmentAnnotations>[0],
+    ) => Effect.Effect<Row[], ItemQueryReaderError, ItemQueryDatabase>;
+  },
 ) {
   if (itemIDs.length > HYDRATE_CHUNK_SIZE)
     return cannotFail(
       `Item Query reads Annotations in relation chunks of at most ${HYDRATE_CHUNK_SIZE} parent IDs`,
       new RangeError("A relation chunk holds at most 250 parent IDs."),
     );
-  if (itemIDs.length === 0) return Effect.succeed([] as AnnotationScanRow[]);
-  const page = {
+  if (itemIDs.length === 0) return Effect.succeed([] as Row[]);
+  const { after } = relation;
+  return relation.read({
     itemIDs: jsonList(itemIDs),
-    afterOuterID:
-      (level === "item" ? after?.parent.itemID : after?.attachmentID) ?? 0,
+    afterOuterID: after ? relation.outerID(after) : 0,
     afterAttachmentKey: after?.attachmentKey ?? "",
     afterSortIndex: after?.sortIndex ?? "",
     afterKey: after?.key ?? "",
     afterItemID: after?.itemID ?? 0,
     limit: SCAN_PAGE_SIZE,
-  };
-  return level === "item"
-    ? readRows("item-annotations", itemAnnotations(page), toScanRow)
-    : readRows(
-        "attachment-annotations",
-        attachmentAnnotations(page),
-        toScanRow,
-      );
+  });
 }
 
 export const readItemAnnotations = (
   itemIDs: readonly number[],
   after?: AnnotationScanRow,
-) => readRelationAnnotations("item", itemIDs, after);
+) =>
+  readRelationAnnotations(itemIDs, {
+    after,
+    outerID: (row) => row.parent.itemID,
+    read: (page) =>
+      readRows("item-annotations", itemAnnotations(page), toScanRow),
+  });
 
 export const readAttachmentAnnotations = (
   itemIDs: readonly number[],
-  after?: AnnotationScanRow,
-) => readRelationAnnotations("attachment", itemIDs, after);
+  after?: AnnotationScanRow<ScanRow | null>,
+) =>
+  readRelationAnnotations(itemIDs, {
+    after,
+    outerID: (row) => row.attachmentID,
+    read: (page) =>
+      readRows(
+        "attachment-annotations",
+        attachmentAnnotations(page),
+        toAttachmentScanRow,
+      ),
+  });
 
 /** The annotations with the type, the text, the comment and the position of an earlier annotation of the same row. */
 export const readAnnotationCopies = (rows: readonly (readonly number[])[]) =>

@@ -24,7 +24,10 @@ export interface RelationChunk {
   readonly values: WeakMap<object, Map<number, readonly unknown[]>>;
   readonly attachments: Map<number, readonly AttachmentScanRow[]>;
   readonly itemAnnotations: Map<number, readonly AnnotationScanRow[]>;
-  readonly attachmentAnnotations: Map<number, readonly AnnotationScanRow[]>;
+  readonly attachmentAnnotations: Map<
+    number,
+    readonly AnnotationScanRow<ScanRow | null>[]
+  >;
   readonly notes: Map<number, readonly NoteScanRow[]>;
 }
 
