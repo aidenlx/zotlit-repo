@@ -4,7 +4,7 @@ import { expect } from "vitest";
 
 import { annotationKeys } from "./e2e-run-fixture.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
-import { cli } from "./obsidian-cli.ts";
+import { cli, cliCommand } from "./obsidian-cli.ts";
 import type {
   AnnotationLeaf,
   PagePdfReaderView,
@@ -852,28 +852,87 @@ export async function verifyPdfReads(
     },
     undefined,
   );
-  expect(
-    await obRun(
-      vaultId,
-      async ({ zotlit }) => {
-        return Object.fromEntries(
-          Object.entries(
-            zotlit.services.bridge.runSync(zotlit.services.useLedger.current),
-          ).map(
-            ([key, value]) =>
-              [
-                key,
-                {
-                  ...value,
-                  instant: Temporal.Instant.fromEpochMilliseconds(
-                    value.instant.epochMilliseconds,
-                  ).toString(),
-                },
-              ] as const,
-          ),
-        );
+  const afterStandalone = await obRun(
+    vaultId,
+    async ({ zotlit }) => {
+      return Object.fromEntries(
+        Object.entries(
+          zotlit.services.bridge.runSync(zotlit.services.useLedger.current),
+        ).map(
+          ([key, value]) =>
+            [
+              key,
+              {
+                ...value,
+                instant: Temporal.Instant.fromEpochMilliseconds(
+                  value.instant.epochMilliseconds,
+                ).toString(),
+              },
+            ] as const,
+        ),
+      );
+    },
+    undefined,
+  );
+  const { [attachmentKey]: standaloneRead, ...others } = afterStandalone;
+  expect(standaloneRead?.kind).toBe("read");
+  expect(others).toEqual(beforeStandalone);
+
+  db.prepare("UPDATE itemAttachments SET parentItemID=? WHERE itemID=?").run(
+    attachment.parentItemID,
+    attachment.itemID,
+  );
+  await obRun(
+    vaultId,
+    async ({ app, zotlit }) => {
+      const s = zotlit.services;
+      await s.bridge.runPromise(s.zoteroReads.refresh);
+      app.commands.executeCommandById("zotlit:open-library-view");
+    },
+    undefined,
+  );
+  await obRunUntil(
+    vaultId,
+    async ({ app }) => {
+      const view = (
+        app.workspace.getLeavesOfType(
+          "zotlit-library",
+        ) as (import("obsidian").WorkspaceLeaf & {
+          view: import("@zotlit/library-view/obsidian/library/view.ts").LibraryView;
+        })[]
+      )[0]?.view;
+      await view?.query?.settled;
+      const row = view?.contentEl.querySelector<HTMLElement>(
+        "[data-query-papers-row]",
+      );
+      return {
+        key: row?.getAttribute("data-query-papers-row") ?? null,
+        reason:
+          row?.querySelector<HTMLElement>("[data-query-papers-title]")
+            ?.parentElement?.lastElementChild?.textContent ?? "",
+      };
+    },
+    undefined,
+    {
+      what: "the read of the standalone PDF on its new paper in Recent",
+      ready: (row) =>
+        row.key === itemKey && / read .* in Obsidian$/u.test(row.reason),
+    },
+  );
+  const { rows } = JSON.parse(
+    await cliCommand(vaultId, "zotlit:query", {
+      args: {
+        from: "items",
+        fields: "lastActivity",
+        sort: "-lastActivity",
+        limit: "1",
       },
-      undefined,
-    ),
-  ).toEqual(beforeStandalone);
+    }),
+  ) as { rows: { indexedKey: string; values: { lastActivity: string } }[] };
+  expect(rows).toMatchObject([
+    {
+      indexedKey: itemKey,
+      values: { lastActivity: standaloneRead!.instant },
+    },
+  ]);
 }

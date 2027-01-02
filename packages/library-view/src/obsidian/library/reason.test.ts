@@ -6,6 +6,8 @@ import { recentReason } from "./reason.ts";
 
 import { holdNow, useAt } from "#__fixtures__/library.ts";
 
+const PAPER = "ART2FULL";
+
 afterEach(() => vi.restoreAllMocks());
 
 it.each([
@@ -31,12 +33,14 @@ it.each([
       lastActivity: "2025-01-01T12:00:00Z",
       lastActivitySource: "read",
     },
-    use: useAt("opened", "2025-01-01T00:00:00Z"),
+    ledger: { [PAPER]: useAt("opened", "2025-01-01T00:00:00Z") },
     expected: "read 12 hours ago in Zotero",
   },
-])("describes $name", ({ fields, use, expected }) => {
+])("describes $name", ({ fields, ledger = {}, expected }) => {
   holdNow("2025-01-02T00:00:00Z");
-  expect(recentReason(fields, use)).toBe(expected);
+  expect(recentReason({ indexedKey: PAPER, values: fields }, ledger)).toBe(
+    expected,
+  );
 });
 
 it.each([
@@ -46,7 +50,7 @@ it.each([
       lastActivity: "2024-12-01T00:00:00Z",
       lastActivitySource: "use",
     },
-    use: useAt("cited", "2025-01-01T00:00:00Z"),
+    ledger: { [PAPER]: useAt("cited", "2025-01-01T00:00:00Z") },
   },
   {
     name: "an invalid activity instant",
@@ -62,10 +66,12 @@ it.each([
 ] satisfies {
   name: string;
   fields: Readonly<Record<string, string>>;
-  use?: ReturnType<typeof useAt>;
-}[])("leaves out $name", ({ fields, use }) => {
+  ledger?: Readonly<Record<string, ReturnType<typeof useAt>>>;
+}[])("leaves out $name", ({ fields, ledger = {} }) => {
   holdNow("2025-01-02T00:00:00Z");
-  expect(recentReason(fields, use)).toBeNull();
+  expect(
+    recentReason({ indexedKey: PAPER, values: fields }, ledger),
+  ).toBeNull();
 });
 
 it("uses the winning Use kind when its instant matches", () => {
@@ -75,10 +81,35 @@ it("uses the winning Use kind when its instant matches", () => {
     lastActivitySource: "use",
   };
   const reasons = (["opened", "cited"] satisfies UseKind[]).map((kind) =>
-    recentReason(fields, useAt(kind, "2025-01-01T00:00:00Z")),
+    recentReason(
+      { indexedKey: PAPER, values: fields },
+      {
+        OTHER234: useAt("read", "2025-01-01T00:00:00Z"),
+        [PAPER]: useAt(kind, "2025-01-01T00:00:00Z"),
+      },
+    ),
   );
   expect(reasons).toEqual([
     "opened 1 day ago in Obsidian",
     "cited 1 day ago in Obsidian",
   ]);
+});
+
+it("names the read of a PDF that got its paper after the read", () => {
+  holdNow("2025-01-02T00:00:00Z");
+  expect(
+    recentReason(
+      {
+        indexedKey: PAPER,
+        values: {
+          lastActivity: "2025-01-01T00:00:00Z",
+          lastActivitySource: "use",
+        },
+      },
+      {
+        [PAPER]: useAt("opened", "2024-12-01T00:00:00Z"),
+        PDF2LIVE: useAt("read", "2025-01-01T00:00:00Z"),
+      },
+    ),
+  ).toBe("read 1 day ago in Obsidian");
 });

@@ -499,8 +499,8 @@ describe("the replica built from Web API records of the scenario database, on no
   });
 
   effectIt.effect.each([
-    ["user", 37, 2] as const,
-    ["group:4815", 6, 1] as const,
+    ["user", 37, 6] as const,
+    ["group:4815", 6, 2] as const,
   ])(
     "gives the same activity signals for each item of the %s library",
     ([ref, count, withChildren]) =>

@@ -251,12 +251,14 @@ const CHILDREN_SEED = `
     (5008, 5, '${day(8)}', '${day(8)}', 1, 'MARK0005'),
     (5009, 4, '${day(3)}', '${day(3)}', 1, 'NOTE0005'),
     (5010, 3, '${day(1)}', '${day(1)}', 1, 'ATTACH06'),
-    (5011, 5, '${day(9)}', '${day(9)}', 1, 'TRASH006');
+    (5011, 5, '${day(9)}', '${day(9)}', 1, 'TRASH006'),
+    (5012, 3, '${day(1)}', '${day(1)}', 1, 'ATTACH77');
   insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path, lastRead) values
     (5001, 1, 0, 'application/pdf', 'storage:one.pdf', ${seconds(5)}),
     (5003, 3, 0, 'application/pdf', 'storage:three.pdf', null),
     (5007, 5, 0, 'application/pdf', 'storage:five.pdf', ${seconds(9)}),
-    (5010, 6, 0, 'application/pdf', 'storage:six.pdf', ${seconds(1)});
+    (5010, 6, 0, 'application/pdf', 'storage:six.pdf', ${seconds(1)}),
+    (5012, 7, 0, 'application/pdf', 'storage:seven.pdf', null);
   insert into itemNotes (itemID, parentItemID, note, title) values
     (5002, 2, '<div class="zotero-note znv1"><p>Note two</p></div>', 'Note two'),
     (5005, 4, '<div class="zotero-note znv1"><p>Trashed note</p></div>', 'Trashed note'),
@@ -272,7 +274,7 @@ const CHILDREN_SEED = `
 const CHILD_SEED = matchRuleSeed(MATCH_RULE_PAPERS) + CHILDREN_SEED;
 const paper = (index: number) => MATCH_RULE_PAPERS[index]!.key;
 const BY_ACTIVITY = [2, 0, 1, 4, 3, 5].map(paper);
-const USED = { [formatIndexedKey(paper(6), undefined)]: instant(7) };
+const USED = { ATTACH77: instant(7) };
 const CITED = [formatIndexedKey(paper(7), undefined)];
 const RECENT = [paper(7), paper(6), ...BY_ACTIVITY];
 

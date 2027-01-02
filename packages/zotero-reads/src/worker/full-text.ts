@@ -1,7 +1,7 @@
 import { Effect, Number as Num, Order } from "effect";
 
 import { regex } from "@zotlit/config/regex";
-import { resolveIndexedKeyLibraryIn } from "@zotlit/db";
+import { getUsesByPaper, resolveIndexedKeyLibraryIn } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import {
   boundedPhrase,
@@ -246,7 +246,8 @@ const recentHits = Effect.fnUntraced(function* <E>(
   readWith: ReadWith<E>,
   request: FullTextRequest,
 ) {
-  const { libraryIDs, limit } = request;
+  const { libraryIDs, limit, cited } = request;
+  const uses = yield* readWith((db) => getUsesByPaper(db, request.uses ?? {}));
   const groups = yield* readWith(searchLibraryGroups);
   const groupOf = new Map(
     groups.map((library) => [library.libraryID, library.groupID]),
@@ -255,7 +256,7 @@ const recentHits = Effect.fnUntraced(function* <E>(
     ...row,
     indexedKey: formatIndexedKey(row.key, groupOf.get(row.libraryID)),
   });
-  const named = [...(request.cited ?? []), ...Object.keys(request.uses ?? {})]
+  const named = [...(cited ?? []), ...Object.keys(uses)]
     .map((indexedKey) => resolveIndexedKeyLibraryIn(groups, indexedKey))
     .filter(
       (found): found is { key: string; libraryID: number } =>
@@ -269,16 +270,18 @@ const recentHits = Effect.fnUntraced(function* <E>(
   const latest = yield* readWith((db) =>
     searchRecent(db, { libraryIDs, limit }),
   );
-  return pickRecent(latest.map(recent), (key) => byKey.get(key), request).map(
-    ({ itemID, libraryID, key }) => ({
-      itemID,
-      libraryID,
-      key,
-      matches: [] as SearchMatches,
-      fieldMatches: [],
-      citationKeyPrefix: 0,
-    }),
-  );
+  return pickRecent(latest.map(recent), (key) => byKey.get(key), {
+    limit,
+    uses,
+    cited,
+  }).map(({ itemID, libraryID, key }) => ({
+    itemID,
+    libraryID,
+    key,
+    matches: [] as SearchMatches,
+    fieldMatches: [],
+    citationKeyPrefix: 0,
+  }));
 });
 
 export const fullTextSearch = Effect.fnUntraced(function* <E>(

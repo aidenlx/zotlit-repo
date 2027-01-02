@@ -1521,7 +1521,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   });
 
-  it("records PDF reads from every open route and page changes, preserves restored reads, and excludes standalone Attachments", async () => {
+  it("records PDF reads from every open route and page changes, preserves restored reads, and gives the reads of a standalone Attachment to the paper that it gets", async () => {
     await verifyPdfReads(run.vaultId, e2eFixture.databasePath, reloadWindow);
   }, 180000);
 

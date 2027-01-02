@@ -1,7 +1,11 @@
 import { Effect, Redacted, Schema } from "effect";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
-import { readDatabaseState, readLibraries } from "@zotlit/db/item-query";
+import {
+  readDatabaseState,
+  readLibraries,
+  readUsesByPaper,
+} from "@zotlit/db/item-query";
 import type {
   ItemQueryDatabase,
   ItemQueryDatabaseError,
@@ -281,7 +285,7 @@ function runQuery<A, E, R>(
     const identity = yield* env.identity;
     const { available, inScope } = yield* targetLibraries(named, job.scope);
     const request: ItemQueryRequest = {
-      ...(job.uses ? { uses: job.uses } : {}),
+      ...(job.uses ? { uses: yield* readUsesByPaper(job.uses) } : {}),
       filter: decoded.filter,
       search: decoded.search,
       searchKinds: decoded.searchKinds,
@@ -392,7 +396,7 @@ export function answerView(
     const before = yield* state;
     const { available, inScope } = yield* targetLibraries(named, job.scope);
     const request: ItemQueryRequest = {
-      ...(job.uses ? { uses: job.uses } : {}),
+      ...(job.uses ? { uses: yield* readUsesByPaper(job.uses) } : {}),
       search: view.search,
       searchKinds: view.searchKinds,
       filter: view.filter,

@@ -561,11 +561,11 @@ The newest instant at which the researcher worked on an Item, on one timeline fr
 _Avoid_: last modified, last used, recency (alone)
 
 **Use**:
-An action in Obsidian that puts an Item in front of the researcher or into their writing: opening its Literature Note by any route, coming back to that note's tab, reading its PDF (opening, closing, or turning pages at most once in five minutes, as Zotero's reader records a read), inserting a citation of it, or copying its citation key. Each Use has a kind (opened, read, cited) that the reason of a Recent row names. Writing or updating notes in a batch, a view following the active note, selecting a row, a hover preview and Show in Library are not Uses.
+An action in Obsidian that puts an Item, or a PDF that has no parent Item, in front of the researcher or into their writing: opening its Literature Note by any route, coming back to that note's tab, reading its PDF (opening, closing, or turning pages at most once in five minutes, as Zotero's reader records a read), inserting a citation of it, or copying its citation key. Each Use has a kind (opened, read, cited) that the reason of a Recent row names. Writing or updating notes in a batch, a view following the active note, selecting a row, a hover preview and Show in Library are not Uses.
 _Avoid_: touch, visit, access
 
 **Use Ledger**:
-The record of the last Use of each Item, kept per vault on each device and never synced. Reading crosses devices through Zotero's own `lastRead` instead.
+The record of the last Use of each Item, kept per vault on each device and never synced. A read of a PDF that has no parent Item is kept under the PDF. When the PDF has a parent Item later, a query counts that read for the parent, and the ledger does not change. Reading crosses devices through Zotero's own `lastRead` instead.
 _Avoid_: history, usage log, recents
 
 ### Note content

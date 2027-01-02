@@ -6,7 +6,7 @@ it("records opens and closes, and limits page reads per Attachment to five minut
   let now = Temporal.Instant.from("2026-10-19T00:00:00Z");
   const recorded: {
     attachmentKey: string;
-    itemKey: string;
+    itemKey: string | null;
     instant: Temporal.Instant;
   }[] = [];
   const reads = new PdfReads({
@@ -38,11 +38,11 @@ it("records opens and closes, and limits page reads per Attachment to five minut
   expect(recorded[3]?.instant.toString()).toBe("2026-10-19T00:05:01Z");
 });
 
-it("keeps Attachments independent, excludes standalone reads and preserves a delayed open's instant", () => {
+it("keeps Attachments independent, standalone ones too, and preserves a delayed open's instant", () => {
   const now = Temporal.Instant.from("2026-10-19T00:10:00Z");
   const recorded: {
     attachmentKey: string;
-    itemKey: string;
+    itemKey: string | null;
     instant: Temporal.Instant;
   }[] = [];
   const reads = new PdfReads({
@@ -82,6 +82,8 @@ it("keeps Attachments independent, excludes standalone reads and preserves a del
   expect(recorded.map((r) => [r.attachmentKey, r.instant.toString()])).toEqual([
     ["PDFABCDE", "2026-10-19T00:10:00Z"],
     ["PDFOTHER", "2026-10-19T00:10:00Z"],
+    ["PDFALONE", "2026-10-19T00:10:00Z"],
+    ["PDFALONE", "2026-10-19T00:10:00Z"],
     ["PDFABCDE", "2026-10-19T00:00:00Z"],
   ]);
 });

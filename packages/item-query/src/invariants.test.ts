@@ -276,6 +276,7 @@ const LOOKUP_READERS: ReadonlySet<string> = new Set([
   "tag-values",
   "tag-names",
   "tag-use",
+  "use-papers",
 ]);
 
 const PLAN_PATHS: readonly {
