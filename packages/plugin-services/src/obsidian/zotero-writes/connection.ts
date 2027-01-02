@@ -3,9 +3,13 @@ import type {
   ItemRead,
   ItemWrite,
   ItemWritten,
+  SettingRead,
+  SettingWritten,
   Target,
 } from "#core/zotero-writes/answers.ts";
 import type { Effect } from "effect";
+
+import type { Setting } from "@zotlit/zotero-api";
 
 export interface ZoteroReply<Answer> {
   readonly answer: Answer;
@@ -29,6 +33,16 @@ export interface ZoteroConnection {
     indexedKey: string,
     version: number,
   ) => Effect.Effect<ZoteroReply<ItemDeleted>>;
+  /** Reads a synced setting of My Library. */
+  readonly readSetting: (
+    name: string,
+  ) => Effect.Effect<ZoteroReply<SettingRead>>;
+  readonly writeSetting: (
+    name: string,
+    setting: Setting,
+  ) => Effect.Effect<ZoteroReply<SettingWritten>>;
+  /** What Zotero told last about My Library. Sends no request. */
+  readonly writesMyLibrary: Effect.Effect<boolean>;
   readonly whyForbidden: (
     indexedKey: string,
   ) => Effect.Effect<"read-only" | "unauthorized">;

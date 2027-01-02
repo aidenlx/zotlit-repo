@@ -60,6 +60,13 @@ export interface ContractZotero {
   ): Effect.Effect<string>;
   addTag(key: string, tag: string): Effect.Effect<void>;
   addToCollection(key: string, collection: string): Effect.Effect<void>;
+  readonly makeGroupFile: Effect.Effect<string>;
+  /** In seconds, as this Zotero shows it for the file. */
+  lastRead(attachmentKey: string): Effect.Effect<number | null>;
+  /** Zotero 10 serves no synced settings. */
+  readonly hasSettings: boolean;
+  /** Zotero 9 has no Local API that writes. */
+  readonly hasWrites: boolean;
 }
 
 export const NO_HTTP = layerFakeFetch(() => {

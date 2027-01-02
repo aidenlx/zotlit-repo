@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/users/0/settings/lastRead_g7_RGRPDF24",
+    "headers": {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+      "Cache-Control": "no-cache",
+      "Zotero-Server-ID": "zotlitserver"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "last-modified-version": "1",
+    "zotero-api-version": "3",
+    "zotero-schema-version": "48",
+    "zotero-server-id": "zotlitserver"
+  },
+  "body": "{\n    \"value\": 1789573942,\n    \"version\": 1\n}"
+}

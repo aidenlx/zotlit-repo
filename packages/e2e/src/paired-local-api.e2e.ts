@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import type { Settings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { clearNotices, obRun, obRunUntil, waitFor } from "./obsidian-cli.ts";
@@ -96,7 +97,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
     ).toEqual({ profile: true, listed: true, installed: true });
   });
 
-  it("writes a PDF read back to Zotero without modifying its parent", async () => {
+  it("reads PDFs of My Library and a group back to Zotero on Zotero 11, My Library only on 10, and neither on 9", async () => {
     const readItem = async (key: string) => {
       const reply = await zoteroFetch(api, `users/0/items/${key}`);
       expect(reply.status).toBe(200);
@@ -109,12 +110,20 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
     const attachmentBefore = await readItem(attachment.key);
     const saved = await obRun(
       vaultId!,
-      async ({ app }) => {
+      async ({ app, zotlit }) => {
         return {
           layout: JSON.stringify(app.workspace.getLayout()),
           ledger: JSON.stringify(
             app.loadLocalStorage("zotlit-use-ledger") ?? null,
           ),
+          log: {
+            "log.level": zotlit.services.bridge.runSync(
+              zotlit.services.settings.current,
+            )["log.level"],
+            "log.to-file": zotlit.services.bridge.runSync(
+              zotlit.services.settings.current,
+            )["log.to-file"],
+          },
         };
       },
       undefined,
@@ -125,10 +134,27 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         vaultId!,
         async (
           { app, zotlit },
-          { saved }: { saved: { layout: string; ledger: string } },
+          {
+            saved,
+          }: {
+            saved: {
+              layout: string;
+              ledger: string;
+              log: {
+                "log.level": Settings["log.level"];
+                "log.to-file": boolean;
+              };
+            };
+          },
         ) => {
           await app.workspace.changeLayout(JSON.parse(saved.layout));
           app.workspace.requestActiveLeafEvents.run();
+          zotlit.services.bridge.runSync(
+            zotlit.services.settings.update(saved.log),
+          );
+          await zotlit.services.bridge.runPromise(
+            zotlit.services.settings.flush,
+          );
           const oldServices = zotlit.services;
           await app.plugins.disablePlugin("zotlit");
           const stillOpen = () =>
@@ -168,50 +194,221 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         await zotlit.services.bridge.runPromise(
           zotlit.services.zoteroLocalApi.probe,
         );
+        zotlit.services.bridge.runSync(
+          zotlit.services.settings.update({
+            "log.level": "trace",
+            "log.to-file": true,
+          }),
+        );
+        await zotlit.services.bridge.runPromise(zotlit.services.settings.flush);
       },
       undefined,
     );
     await clearNotices(vaultId!);
     await openPdfWithAnnotationView(vaultId!, { attachmentPath, cleanup });
-    let recorded: { instant: string } | null;
+    const recordedUse = (key: string) =>
+      obRun(
+        vaultId!,
+        async ({ zotlit }, { key }) => {
+          const use = zotlit.services.bridge.runSync(
+            zotlit.services.useLedger.current,
+          )[key];
+          return use
+            ? {
+                instant: Temporal.Instant.fromEpochMilliseconds(
+                  use.instant.epochMilliseconds,
+                ).toString(),
+              }
+            : null;
+        },
+        { key },
+      );
+    const written = serverID !== "";
+    const skippedLog = (key: string) =>
+      obRun(
+        vaultId!,
+        async ({ app, page }, { key }: { key: string }) => {
+          const plugin = app.plugins.plugins
+            .zotlit as import("obsidian").Plugin;
+          const dir = plugin.manifest.dir;
+          if (!dir) return false;
+          const text = await app.vault.adapter
+            .read(`${dir}/zotlit.log.jsonl`)
+            .catch(() => "");
+          return text
+            .split("\n")
+            .filter(Boolean)
+            .some((line) => {
+              const record = page.json<{
+                message: string;
+                properties?: { attachmentKey?: string };
+              }>(line);
+              return (
+                record.message === "Read write-back skipped" &&
+                (record.properties?.attachmentKey ?? "").toLowerCase() ===
+                  key.toLowerCase()
+              );
+            });
+        },
+        { key },
+      );
+    let recorded: { instant: string } | null = null;
     let stored = attachmentBefore;
     expect(
       await waitFor(async () => {
-        recorded = await obRun(
-          vaultId!,
-          async ({ zotlit }) => {
-            const use = zotlit.services.bridge.runSync(
-              zotlit.services.useLedger.current,
-            ).RUGIER24;
-            return use
-              ? {
-                  instant: Temporal.Instant.fromEpochMilliseconds(
-                    use.instant.epochMilliseconds,
-                  ).toString(),
-                }
-              : null;
-          },
-          undefined,
-        );
+        if (!recorded) recorded = await recordedUse("RUGIER24");
         if (!recorded) return false;
+        if (!written) return skippedLog(attachment.key);
         stored = await readItem(attachment.key);
         return (
           stored.data.lastRead ===
-            Math.floor(
+            Math.round(
               Temporal.Instant.from(recorded.instant).epochMilliseconds / 1000,
             ) && stored.version > attachmentBefore.version
         );
       }),
     ).toBe(true);
+    expect(recorded).not.toBeNull();
+    if (!written) stored = await readItem(attachment.key);
+    expect(stored.data.lastRead).toBe(
+      written
+        ? Math.round(
+            Temporal.Instant.from(recorded!.instant).epochMilliseconds / 1000,
+          )
+        : attachmentBefore.data.lastRead,
+    );
+    expect(stored.version > attachmentBefore.version).toBe(written);
     expect((await readItem("RUGIER24")).data.dateModified).toBe(
       before.data.dateModified,
     );
-    expect(stored.version).toBeGreaterThan(attachmentBefore.version);
     await verifyPdfReadSource(vaultId!, {
       vaultPath: environment!.vaultPath,
       api,
       cleanup,
+      expectedReasons:
+        serverID === ""
+          ? ["resolved source differs", "unavailable"]
+          : ["resolved source differs"],
     });
+    const rdp = authorizationFixture!.rdp;
+    const rdpItemLastRead = (key: string) =>
+      rdp.json<number | null>(`(() => {
+        const item = Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID, ${JSON.stringify(key)});
+        return item ? item.attachmentLastRead : null;
+      })()`);
+    expect(await rdpItemLastRead(attachment.key)).toBe(
+      written
+        ? Math.round(
+            Temporal.Instant.from(recorded!.instant).epochMilliseconds / 1000,
+          )
+        : (attachmentBefore.data.lastRead ?? null),
+    );
+    const groupID = 4200309;
+    const myLibraryPath = await rdp.json<string>(
+      `Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID, ${JSON.stringify(attachment.key)}).attachmentPath`,
+    );
+    const groupKey = await rdp.json<string>(`(async () => {
+      const libraryID = Zotero.Groups.getLibraryIDFromGroupID(${groupID});
+      const item = new Zotero.Item("attachment");
+      item.libraryID = libraryID;
+      item.fromJSON({
+        itemType: "attachment", linkMode: "imported_file",
+        contentType: "application/pdf", title: "Group scan", filename: "group-scan.pdf",
+      });
+      await item.saveTx();
+      await Zotero.DB.executeTransaction(async () => {
+        await Zotero.DB.queryAsync(
+          "UPDATE itemAttachments SET linkMode = 2, path = ? WHERE itemID = ?",
+          [${JSON.stringify(myLibraryPath)}, item.id],
+        );
+      });
+      return item.key;
+    })()`);
+    const groupIndexed = `${groupKey}g${groupID}`;
+    const groupSetting = `lastRead_g${groupID}_${groupKey}`;
+    const groupWrites = await rdp.json<boolean>(
+      `!!Zotero.Server.Endpoints["/api/users/:userID/settings/:settingKey"]`,
+    );
+    await obRun(
+      vaultId!,
+      async ({ app, zotlit }) => {
+        const oldServices = zotlit.services;
+        await app.plugins.disablePlugin("zotlit");
+        const stillOpen = () =>
+          !oldServices.bridge.closed() ||
+          oldServices.bridge.runSync(oldServices.pdfAnnotationEditor.bindings)
+            .length > 0;
+        for (let i = 0; i < 200 && stillOpen(); i++)
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        if (stillOpen()) throw new Error("The ZotLit services did not close");
+        await app.plugins.enablePlugin("zotlit");
+      },
+      undefined,
+    );
+    await obRun(
+      vaultId!,
+      async ({ app, page }) => {
+        app.workspace
+          .getLeavesOfType(page.reader.viewType)
+          .forEach((l) => l.detach());
+      },
+      undefined,
+    );
+    await obRunUntil(
+      vaultId!,
+      ({ zotlit }) =>
+        zotlit.services.bridge.runSync(
+          zotlit.services.pdfAnnotationEditor.bindings,
+        ).length === 0,
+      undefined,
+      { what: "the PDF annotation editor bindings to close" },
+    );
+    await clearNotices(vaultId!);
+    await openPdfWithAnnotationView(vaultId!, {
+      attachmentPath,
+      cleanup,
+      subpath: `#zt-attachment=${groupIndexed}`,
+      attachmentKey: groupIndexed,
+    });
+    let groupRecorded: { instant: string } | null = null;
+    let groupValue: number | null = null;
+    expect(
+      await waitFor(async () => {
+        if (!groupRecorded) groupRecorded = await recordedUse(groupIndexed);
+        if (!groupRecorded) return false;
+        if (!groupWrites) return skippedLog(groupIndexed);
+        groupValue = await rdp.json<number | null>(
+          `Zotero.SyncedSettings.get(Zotero.Libraries.userLibraryID, ${JSON.stringify(groupSetting)}) ?? null`,
+        );
+        return (
+          groupValue ===
+          Math.round(
+            Temporal.Instant.from(groupRecorded.instant).epochMilliseconds /
+              1000,
+          )
+        );
+      }),
+    ).toBe(true);
+    expect(groupRecorded).not.toBeNull();
+    const groupExpected = groupWrites
+      ? Math.round(
+          Temporal.Instant.from(groupRecorded!.instant).epochMilliseconds /
+            1000,
+        )
+      : null;
+    groupValue = await rdp.json<number | null>(
+      `Zotero.SyncedSettings.get(Zotero.Libraries.userLibraryID, ${JSON.stringify(groupSetting)}) ?? null`,
+    );
+    expect(groupValue).toBe(groupExpected);
+    const version = await rdp.json<string>("Zotero.version");
+    console.log(
+      "LAST_READ_TABLE",
+      JSON.stringify({
+        version,
+        myLibrary: await rdpItemLastRead(attachment.key),
+        group: groupValue,
+      }),
+    );
   });
 
   describe("Tier 1 — the Local API read contract", () => {

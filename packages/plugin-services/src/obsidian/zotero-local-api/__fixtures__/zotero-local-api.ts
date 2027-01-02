@@ -161,10 +161,12 @@ export interface ZoteroAnswers {
   authorize?: (request: ZoteroRequest) => Response | Promise<Response>;
   item?: (request: ZoteroRequest) => Response | Promise<Response>;
   items?: (request: ZoteroRequest) => Response | Promise<Response>;
+  setting?: (request: ZoteroRequest) => Response | Promise<Response>;
   write?: (request: ZoteroRequest) => Response | Promise<Response>;
 }
 
 const ITEM_PATH = /^\/api\/(?:users|groups)\/\d+\/items\/[^/]+$/;
+const SETTING_PATH = /^\/api\/users\/\d+\/settings(?:\/[^/]+)?$/;
 const ITEMS_PATH = /^\/api\/(?:users|groups)\/\d+\/items$/;
 
 export function fakeZotero(answers: ZoteroAnswers = {}): {
@@ -217,6 +219,8 @@ export function fakeZotero(answers: ZoteroAnswers = {}): {
           const children = answers.children ?? (() => annotationPage([]));
           return children(childrenRequest(url));
         }
+        if (SETTING_PATH.test(url.pathname))
+          return (answers.setting ?? noEndpoint)(request);
         const write = answers.write ?? (() => writeAccepted());
         if (
           answers.item &&
@@ -362,10 +366,11 @@ export function notFound(): Response {
   });
 }
 
-export function patchedItemGone(): Response {
-  return new Response("itemType property not provided", {
-    status: 400,
-    headers: { ...API_HEADERS, "Content-Type": "text/plain" },
+/** Zotero 10 for a synced setting. */
+export function noEndpoint(): Response {
+  return new Response("No endpoint found\n", {
+    status: 404,
+    headers: { "Content-Type": "text/plain" },
   });
 }
 
@@ -445,13 +450,6 @@ export function staleVersion(): Response {
       headers: { ...API_HEADERS, "Content-Type": "text/plain" },
     },
   );
-}
-
-export function staleVersionPatch(): Response {
-  return new Response("item version mismatch: expected 0, found 2", {
-    status: 412,
-    headers: { ...API_HEADERS, "Content-Type": "text/plain" },
-  });
 }
 
 type InMemoryRecord = { serverID: string; key?: string; unconfirmed?: true };

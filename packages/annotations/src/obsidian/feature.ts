@@ -19,6 +19,7 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { ZoteroPaperDetails } from "@zotlit/plugin-services/obsidian/zotero-files/paper-details.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { LastReads } from "@zotlit/plugin-services/obsidian/zotero-writes/last-reads.ts";
 import { PaperLinks } from "@zotlit/plugin-services/obsidian/zotero-writes/paper-links.ts";
 import {
   defineFeature,
@@ -177,11 +178,11 @@ export const annotations = defineFeature({
           AnnotationRepository,
           AttachmentResolver,
           CapabilityNotices,
+          LastReads,
           NoteIndex,
           ReaderConnection,
           UseLedger,
           VaultDiskOption,
-          ZoteroLocalApi,
           ZoteroPref,
           ZoteroReads,
         ],

@@ -319,10 +319,10 @@ tester.run("zotero-writes", zoteroWrites, {
       errors: [...owned, ...owned],
     },
     {
-      code: "client.localWrite.updateItem(request);",
+      code: "client.localWrite.writeSetting(request);",
       filename: join(
         repo,
-        "packages/plugin-services/src/obsidian/zotero-writes/paper-links.ts",
+        "packages/plugin-services/src/obsidian/zotero-writes/last-reads.ts",
       ),
       errors: owned,
     },

@@ -45,7 +45,6 @@ import {
   SERVER_ID,
   testClockAtNow,
   staleVersion,
-  staleVersionPatch,
   unreachable,
   writeAccepted,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
@@ -734,14 +733,6 @@ export function zoteroLibrary(
       ? createUnchanged(key)
       : createAccepted(keep(written));
   };
-  const patch = (request: ZoteroRequest): Response => {
-    const standing = held.get(keyOf(request));
-    if (!standing) return notFound();
-    const sent = JSON.parse(request.body ?? "{}") as SentAnnotation;
-    if (sent.version !== standing.version) return staleVersionPatch();
-    keep(writtenTo(standing, sent));
-    return writeAccepted(libraryVersion);
-  };
   return {
     answers: {
       root: () => (running ? rootOk() : unreachable()),
@@ -769,7 +760,7 @@ export function zoteroLibrary(
           erase(key);
           return writeAccepted(libraryVersion);
         }
-        return patch(request);
+        throw new Error(`The repository sent a ${request.method}`);
       },
     } satisfies ZoteroAnswers,
     at(key: string): WireAnnotation | null {

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { regex } from "@zotlit/config/regex";
-import type { ItemData, Tag } from "@zotlit/zotero-api";
+import type { ItemData, Setting, Tag } from "@zotlit/zotero-api";
 import { isItemKey } from "@zotlit/zotero-types/keys";
 
 import type { FakeItemMeta, FakeLibrary, FakeUser } from "./fake-zotero-api.ts";
@@ -84,7 +84,7 @@ export function checkDelete(
   if (!stored && expected > 0)
     throw refuse(412, `Item not found (expected version ${header})`);
   if (stored && stored.version > expected)
-    throw modified(expected, stored.version);
+    throw modified("Item", expected, stored.version);
 }
 
 interface Written {
@@ -117,6 +117,7 @@ const PAPER_FIELDS = new Set([
   "parentItem",
   "collections",
   "deleted",
+  "lastRead",
 ]);
 
 function writePaperOrFile(
@@ -128,6 +129,8 @@ function writePaperOrFile(
   const unknown = Object.keys(sent).find((name) => !PAPER_FIELDS.has(name));
   if (unknown !== undefined)
     throw refuse(501, `The fake Zotero API writes no '${unknown}' here`);
+  const { lastRead } = sent;
+  if (lastRead !== undefined) checkLastRead(library, sent.itemType, lastRead);
   const stored = library.items.get(key)?.data;
   const {
     deleted,
@@ -166,6 +169,45 @@ function writePaperOrFile(
   });
   library.items.get(key)!.meta = meta;
   return { key, changed: true };
+}
+
+function checkLastRead(
+  { ref }: FakeLibrary,
+  itemType: string,
+  lastRead: unknown,
+): void {
+  if (itemType !== "attachment")
+    throw refuse(400, "'lastRead' is valid only for attachment items");
+  if (ref.type !== "user")
+    throw refuse(400, "'lastRead' is valid only for user library items");
+  if (!Number.isInteger(lastRead))
+    throw refuse(400, "'lastRead' must be a Unix timestamp integer");
+}
+
+/** zotero.org stores a setting that is equal to the held one as no change. */
+export function writeSetting(
+  library: FakeLibrary,
+  name: string,
+  body: string,
+): void {
+  const { value, version } = JSON.parse(body) as Partial<Setting>;
+  const held = library.settings.get(name);
+  const expected = Number(version);
+  if (!held && expected > 0)
+    throw refuse(412, `Setting not found (expected version ${expected})`);
+  if (held && version === undefined)
+    throw refuse(
+      428,
+      "Either If-Unmodified-Since-Version or object version property must be provided for key-based writes",
+    );
+  if (held && held.version > expected)
+    throw modified("Setting", expected, held.version);
+  if (!name.startsWith("lastRead_"))
+    throw refuse(501, `The fake Zotero API writes no setting '${name}'`);
+  if (!Number.isInteger(value)) throw refuse(400, "'value' must be an integer");
+  if (library.ref.type !== "user")
+    throw refuse(400, "lastRead can only be set in user library");
+  if (held?.value !== value) library.putSetting(name, value);
 }
 
 function writeAnnotation(
@@ -221,10 +263,14 @@ function writeAnnotation(
   return { key, changed: true };
 }
 
-function modified(expected: number, found: number): WriteRefusal {
+function modified(
+  object: "Item" | "Setting",
+  expected: number,
+  found: number,
+): WriteRefusal {
   return refuse(
     412,
-    `Item has been modified since specified version (expected ${expected}, found ${found})`,
+    `${object} has been modified since specified version (expected ${expected}, found ${found})`,
   );
 }
 
@@ -235,7 +281,7 @@ function checkVersion(version: unknown, found: number): void {
       "Either If-Unmodified-Since-Version or 'version' property must be provided for 'key'-based writes",
     );
   const expected = Number(version);
-  if (found > expected) throw modified(expected, found);
+  if (found > expected) throw modified("Item", expected, found);
   if (expected > 0 && found === 0)
     throw refuse(
       404,

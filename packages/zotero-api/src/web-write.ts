@@ -7,6 +7,7 @@ import {
   PaperDraft,
   WriteResult,
 } from "./local-write.ts";
+import { Setting } from "./object.ts";
 import { refusal } from "./refusal.ts";
 import { Source } from "./source.ts";
 import { common, library, refusals, versioned } from "./web-api.ts";
@@ -52,11 +53,41 @@ export const WebWrite = HttpApiGroup.make("webWrite").add(
     "zotero-dataserver@318c442:model/Items.inc.php:1907",
     "zotero-dataserver@318c442:model/Items.inc.php:1699",
     "zotero-dataserver@318c442:model/Items.inc.php:1811",
+    "zotero-dataserver@318c442:model/Items.inc.php:1864",
+    "zotero-dataserver@318c442:model/Items.inc.php:2466",
+    "zotero-dataserver@318c442:model/Items.inc.php:2471",
+    "zotero-dataserver@318c442:model/Items.inc.php:2478",
     "zotero-dataserver@318c442:model/Results.inc.php:79",
     "zotero-dataserver@318c442:model/Results.inc.php:83",
     "zotero-dataserver@318c442:model/Results.inc.php:86",
     "zotero-dataserver@318c442:model/Results.inc.php:91",
     "zotero-dataserver@318c442:model/Results.inc.php:93",
+  ]),
+  HttpApiEndpoint.put(
+    "writeSetting",
+    "/:libraryType/:libraryID/settings/:settingKey",
+    {
+      params: { ...library, settingKey: Schema.NonEmptyString },
+      payload: Setting,
+      success: HttpApiSchema.WithHeaders(HttpApiSchema.NoContent, versioned),
+      error: [
+        ...refusals,
+        refusal("BadRequest", 400),
+        refusal("PreconditionFailed", 412),
+      ],
+    },
+  ).annotate(Source, [
+    ...common,
+    "zotero-dataserver@318c442:include/config/routes.inc.php:103",
+    "zotero-dataserver@318c442:controllers/SettingsController.php:44",
+    "zotero-dataserver@318c442:controllers/SettingsController.php:82",
+    "zotero-dataserver@318c442:controllers/SettingsController.php:105",
+    "zotero-dataserver@318c442:controllers/SettingsController.php:117",
+    "zotero-dataserver@318c442:controllers/ApiController.php:1253",
+    "zotero-dataserver@318c442:controllers/ApiController.php:1266",
+    "zotero-dataserver@318c442:model/Settings.inc.php:37",
+    "zotero-dataserver@318c442:model/Settings.inc.php:245",
+    "zotero-dataserver@318c442:model/Setting.inc.php:140",
   ]),
   HttpApiEndpoint.delete(
     "deleteItem",

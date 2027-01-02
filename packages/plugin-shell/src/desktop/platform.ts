@@ -66,6 +66,10 @@ import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-b
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { ZoteroPaperDetails } from "@zotlit/plugin-services/obsidian/zotero-files/paper-details.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import {
+  layerLastReads,
+  LastReads,
+} from "@zotlit/plugin-services/obsidian/zotero-writes/last-reads.ts";
 import { connectLocal } from "@zotlit/plugin-services/obsidian/zotero-writes/local.ts";
 import {
   layerPaperLinks,
@@ -150,6 +154,16 @@ export const desktopPlatform = defineFeature({
       },
       Layer.unwrap(
         Effect.map(ZoteroLocalApi, (api) => layerPaperLinks(connectLocal(api))),
+      ),
+    ),
+    serviceGroup(
+      "LastReads",
+      {
+        provides: [LastReads],
+        requires: [HttpClient.HttpClient, ZoteroLocalApi, ZoteroReads],
+      },
+      Layer.unwrap(
+        Effect.map(ZoteroLocalApi, (api) => layerLastReads(connectLocal(api))),
       ),
     ),
     serviceGroup(

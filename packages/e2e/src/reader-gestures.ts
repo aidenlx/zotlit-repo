@@ -116,9 +116,13 @@ export async function openPdfWithAnnotationView(
   {
     attachmentPath,
     cleanup,
+    subpath = "",
+    attachmentKey,
   }: {
     attachmentPath: string;
     cleanup: AsyncDisposableStack;
+    subpath?: string;
+    attachmentKey?: string;
   },
 ): Promise<void> {
   const layout = await obRun(
@@ -139,23 +143,28 @@ export async function openPdfWithAnnotationView(
   });
   await obRun(
     vaultId,
-    async ({ app, zotlit }, { attachmentPath }) => {
+    async ({ app, zotlit }, { attachmentPath, subpath }) => {
       const file = app.vault.getFileByPath(attachmentPath)!;
       const s = zotlit.services;
       await s.bridge.runPromise(
-        s.pdfReader.open(file, { subpath: "", pane: "tab" }),
+        s.pdfReader.open(file, { subpath, pane: "tab" }),
       );
     },
-    { attachmentPath },
+    { attachmentPath, subpath },
   );
   await obRunUntil(
     vaultId,
-    async ({ zotlit }, { attachmentPath }) => {
-      return !!zotlit.services.bridge
+    async ({ zotlit }, { attachmentPath, attachmentKey }) => {
+      const binding = zotlit.services.bridge
         .runSync(zotlit.services.pdfAnnotationEditor.bindings)
-        .find((b) => b.filePath === attachmentPath)?.session;
+        .find((b) => b.filePath === attachmentPath);
+      if (!binding?.session) return false;
+      return (
+        attachmentKey === undefined ||
+        binding.session.target?.attachmentKey === attachmentKey
+      );
     },
-    { attachmentPath },
+    { attachmentPath, attachmentKey },
     {
       what: "the PDF annotation editor binding for the attachment to open a session",
     },

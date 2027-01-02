@@ -1,7 +1,7 @@
 {
   "request": {
-    "method": "PATCH",
-    "path": "/api/users/0/items/K8UU7HWY",
+    "method": "POST",
+    "path": "/api/users/0/settings",
     "headers": {
       "Zotero-Allowed-Request": "1",
       "Zotero-API-Version": "3",
@@ -9,13 +9,13 @@
       "Zotero-Server-ID": "zotlitserver",
       "Content-Type": "application/json"
     },
-    "body": "{\"version\":2,\"annotationComment\":\"patched\"}"
+    "body": "{\"lastRead_g7_RGRPDF24\":{\"value\":1789573942,\"version\":0}}"
   },
   "status": 204,
   "headers": {
-    "last-modified-version": "3",
+    "last-modified-version": "1",
     "zotero-api-version": "3",
-    "zotero-schema-version": "44",
+    "zotero-schema-version": "48",
     "zotero-server-id": "zotlitserver"
   },
   "body": ""

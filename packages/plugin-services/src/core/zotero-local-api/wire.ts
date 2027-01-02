@@ -8,8 +8,8 @@ import type {
   AnnotationDraft,
   Item,
   ItemChange,
-  ItemPatch,
   PaperDraft,
+  Setting,
   WriteResult,
 } from "@zotlit/zotero-api";
 
@@ -51,8 +51,6 @@ export type LocalItem = Item;
 
 export type LocalWriteResult = typeof WriteResult.Type;
 
-export type LocalItemPatch = typeof ItemPatch.Type;
-
 export interface LibraryParams {
   readonly libraryType: "users" | "groups";
   readonly libraryID: number;
@@ -73,9 +71,9 @@ export type LocalWrite =
       )[];
     }
   | {
-      readonly endpoint: "updateItem";
-      readonly params: ItemParams;
-      readonly payload: LocalItemPatch;
+      readonly endpoint: "writeSetting";
+      readonly params: LibraryParams;
+      readonly payload: Readonly<Record<string, Setting>>;
     }
   | {
       readonly endpoint: "deleteItem";
@@ -157,9 +155,7 @@ export function failureOf(
   const body = error.text.trim();
   switch (error._tag) {
     case "BadRequest":
-      return body === "itemType property not provided"
-        ? { kind: "not-found" }
-        : invalid(`400 ${body}`);
+      return invalid(`400 ${body}`);
     case "Unauthorized":
       return { kind: "unauthorized" };
     case "Forbidden":
@@ -170,7 +166,9 @@ export function failureOf(
         ? { kind: "library-read-only" }
         : invalid(`403 ${body}`);
     case "NotFound":
-      return { kind: "not-found" };
+      return body === "No endpoint found"
+        ? { kind: "incompatible-zotero" }
+        : { kind: "not-found" };
     case "PreconditionFailed":
       return body.includes("Zotero-Server-ID does not match")
         ? { kind: "server-changed" }

@@ -23,10 +23,10 @@ import {
 } from "./__fixtures__/zotero-local-api.ts";
 import type { LocalWrite, ZoteroLocalApi } from "./service.ts";
 
-const ITEM_PATCH: LocalWrite = {
-  endpoint: "updateItem",
+const ITEM_DELETE: LocalWrite = {
+  endpoint: "deleteItem",
   params: { libraryType: "users", libraryID: 0, itemKey: "PUPR5FG5" },
-  payload: { version: 11 },
+  version: 11,
 };
 
 it("asks Zotero under the one Client Name, and only when a gesture asks", async () => {
@@ -65,12 +65,7 @@ it("refuses an Allow, and keeps no key to send", async () => {
 
   const grant = await bridge.runPromise(service.authorize);
   const sent = requests.length;
-  const write = await bridge.runPromise(
-    service.authorizedSend({
-      ...ITEM_PATCH,
-      payload: { version: 11, annotationColor: "#ff6666" },
-    }),
-  );
+  const write = await bridge.runPromise(service.authorizedSend(ITEM_DELETE));
 
   expect(grant).toEqual({ failure: { kind: "not-remembered" } });
   expect(confirmGrant).not.toHaveBeenCalled();
@@ -90,7 +85,7 @@ it("refuses an Always Allow that the device cannot save", async () => {
 
   const grant = await bridge.runPromise(service.authorize);
   const sent = requests.length;
-  const write = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
+  const write = await bridge.runPromise(service.authorizedSend(ITEM_DELETE));
 
   expect(grant).toEqual({ failure: { kind: "not-saved" } });
   expect(credentials.record).toBeNull();
@@ -106,8 +101,8 @@ it("writes an Always Allow to the store and never holds it in memory", async () 
   });
 
   const grant = await bridge.runPromise(service.authorize);
-  await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
-  await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
+  await bridge.runPromise(service.authorizedSend(ITEM_DELETE));
+  await bridge.runPromise(service.authorizedSend(ITEM_DELETE));
 
   expect(grant).toEqual({ value: undefined });
   expect(credentials.record).toEqual({
@@ -117,7 +112,7 @@ it("writes an Always Allow to the store and never holds it in memory", async () 
   expect(credentials.read).toHaveBeenCalledTimes(3);
   expect(
     requests
-      .filter(({ method }) => method === "PATCH")
+      .filter(({ method }) => method === "DELETE")
       .map(({ headers }) => headers.get("zotero-api-key")),
   ).toEqual([
     "XmplApiKey0000000000000000000001",
@@ -161,7 +156,7 @@ it.each(rememberedGrants)(
 
     const grant = await bridge.runPromise(service.authorize);
     const sent = requests.length;
-    const write = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
+    const write = await bridge.runPromise(service.authorizedSend(ITEM_DELETE));
 
     expect(grant).toEqual({ failure: { kind: "not-confirmed" } });
     expect(confirmGrant).toHaveBeenCalledOnce();
@@ -305,7 +300,7 @@ it("keeps editing off and the earlier key unused when the researcher declines it
 
   const grant = await bridge.runPromise(service.authorize);
   const sent = requests.length;
-  const write = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
+  const write = await bridge.runPromise(service.authorizedSend(ITEM_DELETE));
 
   expect(grant).toEqual({ failure: { kind: "not-confirmed" } });
   expect(credentials.writes).toEqual([]);
@@ -447,12 +442,12 @@ it("marks one library read-only for the session, and stops sending to it", async
   });
   await bridge.runPromise(service.authorize);
 
-  const refused = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
-  const again = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
+  const refused = await bridge.runPromise(service.authorizedSend(ITEM_DELETE));
+  const again = await bridge.runPromise(service.authorizedSend(ITEM_DELETE));
 
   expect(refused).toEqual({ failure: { kind: "library-read-only" } });
   expect(again).toEqual({ failure: { kind: "library-read-only" } });
-  expect(requests.filter(({ method }) => method === "PATCH")).toHaveLength(1);
+  expect(requests.filter(({ method }) => method === "DELETE")).toHaveLength(1);
   expect(
     bridge.runSync(service.writeStateFor("PUPR5FG5")).libraryReadOnly,
   ).toBe(true);
@@ -470,7 +465,7 @@ it("lets the next Capability Probe retire a read-only library, and says so", asy
   const retired = vi.fn();
   stack.defer(bridge.subscribe(service.writeRefusalsRetired, retired));
   await bridge.runPromise(service.authorize);
-  await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
+  await bridge.runPromise(service.authorizedSend(ITEM_DELETE));
 
   expect(
     bridge.runSync(service.writeStateFor("PUPR5FG5")).libraryReadOnly,
@@ -497,7 +492,7 @@ it("invalidates the record keyless when Zotero rejects the key", async () => {
   );
   await bridge.runPromise(service.probe);
 
-  const refused = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
+  const refused = await bridge.runPromise(service.authorizedSend(ITEM_DELETE));
 
   expect(refused).toEqual({ failure: { kind: "unauthorized" } });
   expect(credentials.writes).toEqual([{ serverID: SERVER_ID }]);
@@ -661,10 +656,10 @@ it("answers a write with no session without reaching Zotero", async () => {
   });
   await bridge.runPromise(service.probe);
 
-  const refused = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
+  const refused = await bridge.runPromise(service.authorizedSend(ITEM_DELETE));
 
   expect(refused).toEqual({ failure: { kind: "unreachable" } });
-  expect(requests.filter(({ method }) => method === "PATCH")).toHaveLength(0);
+  expect(requests.filter(({ method }) => method === "DELETE")).toHaveLength(0);
 });
 
 it("drops the Remembered Authorization when the settings row forgets it", async () => {
@@ -718,7 +713,7 @@ it("disables editing when a remembered grant was removed outside ZotLit", async 
   await bridge.runPromise(service.probe);
   await credentials.forget();
   const sent = requests.length;
-  expect(await bridge.runPromise(service.authorizedSend(ITEM_PATCH))).toEqual({
+  expect(await bridge.runPromise(service.authorizedSend(ITEM_DELETE))).toEqual({
     failure: { kind: "unauthorized" },
   });
   expect(capabilityInput(service, bridge).authorized).toBe(false);
@@ -739,7 +734,7 @@ it("does not know the outcome of a write when the connection breaks", async () =
     { key: "XmplApiKey0000000000000000000001" },
   );
   await bridge.runPromise(service.probe);
-  expect(await bridge.runPromise(service.authorizedSend(ITEM_PATCH))).toEqual({
+  expect(await bridge.runPromise(service.authorizedSend(ITEM_DELETE))).toEqual({
     failure: { kind: "unknown-outcome" },
   });
 });
@@ -767,12 +762,12 @@ it("keeps the write key out of the log when Zotero's HTTP server does not answer
   );
 
   await bridge.runPromise(service.authorize);
-  const write = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
+  const write = await bridge.runPromise(service.authorizedSend(ITEM_DELETE));
 
   expect(write).toEqual({ failure: { kind: "unreachable" } });
   expect(
     requests
-      .find(({ method }) => method === "PATCH")
+      .find(({ method }) => method === "DELETE")
       ?.headers.get("zotero-api-key"),
   ).toBe(key);
   expect(logs.records.length).toBeGreaterThan(0);

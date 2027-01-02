@@ -2,6 +2,8 @@ import type {
   ItemDeleted,
   ItemRead,
   RequestFailure,
+  SettingRead,
+  SettingWritten,
   WriteFailure,
 } from "#core/zotero-writes/answers.ts";
 import type { LibrarySource } from "#obsidian/library-source/tag.ts";
@@ -17,7 +19,7 @@ import type { ZoteroConnection, ZoteroReply } from "./connection.ts";
 import type { WebApiClient } from "./web-api-client.ts";
 import { webApiClient } from "./web-api-client.ts";
 
-import { itemsWritten } from "#core/zotero-writes/answers.ts";
+import { itemsWritten, NO_SETTING } from "#core/zotero-writes/answers.ts";
 import { itemKeyOf } from "#core/zotero-writes/item-key.ts";
 
 const TIMEOUT = "60 seconds";
@@ -38,10 +40,11 @@ export const connectOnline = Effect.fnUntraced(function* ({
 
   const groupOf = (indexedKey: string) =>
     parseIndexedKey(indexedKey)?.groupID ?? null;
+  const myLibrary = { libraryType: "users" as const, libraryID: userID };
   const libraryOf = (indexedKey: string) => {
     const groupID = groupOf(indexedKey);
     return groupID === null
-      ? { libraryType: "users" as const, libraryID: userID }
+      ? myLibrary
       : { libraryType: "groups" as const, libraryID: groupID };
   };
 
@@ -125,6 +128,24 @@ export const connectOnline = Effect.fnUntraced(function* ({
         }),
         writeFailure,
       ),
+    readSetting: (name) =>
+      ask(
+        ({ webApi }) =>
+          webApi.setting({ params: { ...myLibrary, settingKey: name } }),
+        ({ body }): SettingRead => ({ kind: "setting", ...body }),
+        (status) => (status === 404 ? NO_SETTING : requestFailure(status)),
+      ),
+    writeSetting: (name, setting) =>
+      ask(
+        ({ webWrite }) =>
+          webWrite.writeSetting({
+            params: { ...myLibrary, settingKey: name },
+            payload: setting,
+          }),
+        (): SettingWritten => ({ kind: "written" }),
+        writeFailure,
+      ),
+    writesMyLibrary: Effect.succeed(now.access.library?.access === "edit"),
     whyForbidden: (indexedKey) =>
       Effect.map(checkAccess, (answer) => {
         const groupID = groupOf(indexedKey);
@@ -135,6 +156,15 @@ export const connectOnline = Effect.fnUntraced(function* ({
         return isReadOnly ? "read-only" : "unauthorized";
       }),
   };
+});
+
+/** For a library on disk, which syncs nothing that tells the access of the key. */
+export const checkAndConnectOnline = Effect.fnUntraced(function* (
+  source: Parameters<typeof connectOnline>[0],
+) {
+  const { kind } = yield* source.access;
+  if (kind === "unknown") yield* source.checkAccess;
+  return yield* connectOnline(source);
 });
 
 const hasText = Schema.is(Schema.Struct({ text: Schema.String }));

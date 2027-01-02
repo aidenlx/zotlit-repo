@@ -36,8 +36,7 @@ import { libraryTagNames } from "@zotlit/plugin-services/obsidian/database/libra
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
-import { writeReadUse } from "@zotlit/plugin-services/obsidian/zotero-local-api/last-read.ts";
-import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { LastReads } from "@zotlit/plugin-services/obsidian/zotero-writes/last-reads.ts";
 import type {
   ReaderExtension,
   ReaderHostContext,
@@ -116,7 +115,7 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
       const settings = yield* PluginSettings;
       const ledger = yield* UseLedger;
       const zoteroReads = yield* ZoteroReads;
-      const api = yield* ZoteroLocalApi;
+      const lastReads = yield* LastReads;
       const notices = yield* CapabilityNotices;
       const notifier = yield* Notifier;
       const annotationNotes = yield* AnnotationNoteActions;
@@ -156,14 +155,11 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
             ),
           );
           void bridge.runPromiseExit(
-            writeReadUse({
+            lastReads.record({
               attachmentKey,
               serverID,
               instant: fromInstant(instant),
-            }).pipe(
-              Effect.provideService(ZoteroReads, zoteroReads),
-              Effect.provideService(ZoteroLocalApi, api),
-            ),
+            }),
           );
         },
       });

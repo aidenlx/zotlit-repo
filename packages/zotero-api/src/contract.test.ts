@@ -21,7 +21,7 @@ const read = (path: string): unknown =>
 
 const Recorded = Schema.Struct({
   request: Schema.Struct({
-    method: Schema.Literals(["GET", "POST", "PATCH", "DELETE"]),
+    method: Schema.Literals(["GET", "POST", "PUT", "DELETE"]),
     path: Schema.String,
   }),
   status: Schema.Int,
@@ -65,6 +65,10 @@ const decoders = {
     group: "localRead",
     endpoint: "children",
   }),
+  "localRead.setting": decoder(ZoteroLocalApi, {
+    group: "localRead",
+    endpoint: "setting",
+  }),
   "localRead.cslItems": decoder(ZoteroLocalApi, {
     group: "localRead",
     endpoint: "cslItems",
@@ -77,9 +81,9 @@ const decoders = {
     group: "localWrite",
     endpoint: "createItems",
   }),
-  "localWrite.updateItem": decoder(ZoteroLocalApi, {
+  "localWrite.writeSetting": decoder(ZoteroLocalApi, {
     group: "localWrite",
-    endpoint: "updateItem",
+    endpoint: "writeSetting",
   }),
   "localWrite.deleteItem": decoder(ZoteroLocalApi, {
     group: "localWrite",
@@ -119,10 +123,11 @@ const outcomes: Record<string, (name: string) => Effect.Effect<string>> = {
   "localRead.root": settle(decoders["localRead.root"]),
   "localRead.item": settle(decoders["localRead.item"]),
   "localRead.children": settle(decoders["localRead.children"]),
+  "localRead.setting": settle(decoders["localRead.setting"]),
   "localRead.cslItems": settle(decoders["localRead.cslItems"]),
   "localWrite.authorize": settle(decoders["localWrite.authorize"]),
   "localWrite.createItems": settle(decoders["localWrite.createItems"]),
-  "localWrite.updateItem": settle(decoders["localWrite.updateItem"]),
+  "localWrite.writeSetting": settle(decoders["localWrite.writeSetting"]),
   "localWrite.deleteItem": settle(decoders["localWrite.deleteItem"]),
   "betterBibtex.ready": settle(decoders["betterBibtex.ready"]),
   "betterBibtex.citationKey": settle(decoders["betterBibtex.citationKey"]),
@@ -479,23 +484,39 @@ describe("the answers of a Paired Zotero 10.0.8 with Better BibTeX 9.0.64", () =
       }),
   );
 
-  it.effect("reads the library version after an update and a delete", () =>
+  it.effect("reads the library version after a delete", () =>
     Effect.gen(function* () {
-      const update = decoders["localWrite.updateItem"];
       const remove = decoders["localWrite.deleteItem"];
-      const updated = yield* update(response("localWrite.updateItem"));
       const deleted = yield* remove(response("localWrite.deleteItem"));
-      const conflict = yield* Effect.flip(
-        update(response("localWrite.updateItem.conflict")),
-      );
       const missing = yield* Effect.flip(
         remove(response("localWrite.deleteItem.not-found")),
       );
-      expect(updated.headers["last-modified-version"]).toBe(3);
       expect(deleted.headers["last-modified-version"]).toBe(4);
-      expect(conflict).toMatchObject({ _tag: "PreconditionFailed" });
       expect(missing).toMatchObject({ _tag: "NotFound" });
     }),
+  );
+
+  it.effect(
+    "reads a synced setting, and the version that a write gave it",
+    () =>
+      Effect.gen(function* () {
+        const read = decoders["localRead.setting"];
+        const write = decoders["localWrite.writeSetting"];
+        const written = yield* write(response("localWrite.writeSetting"));
+        const held = yield* read(response("localRead.setting"));
+        const conflict = yield* Effect.flip(
+          write(response("localWrite.writeSetting.conflict")),
+        );
+        const missing = yield* Effect.flip(
+          read(response("localRead.setting.not-found")),
+        );
+        expect(held.body).toEqual({
+          value: 1789573942,
+          version: written.headers["last-modified-version"],
+        });
+        expect(conflict).toMatchObject({ _tag: "PreconditionFailed" });
+        expect(missing).toMatchObject({ _tag: "NotFound" });
+      }),
   );
 
   it.effect("reads the results and the error envelope of Better BibTeX", () =>

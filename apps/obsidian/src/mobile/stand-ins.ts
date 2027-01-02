@@ -45,7 +45,14 @@ import { librarySync } from "@zotlit/plugin-services/obsidian/library-source/syn
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { ZoteroPaperDetails } from "@zotlit/plugin-services/obsidian/zotero-files/paper-details.ts";
-import { connectOnline } from "@zotlit/plugin-services/obsidian/zotero-writes/online.ts";
+import {
+  layerLastReads,
+  LastReads,
+} from "@zotlit/plugin-services/obsidian/zotero-writes/last-reads.ts";
+import {
+  checkAndConnectOnline,
+  connectOnline,
+} from "@zotlit/plugin-services/obsidian/zotero-writes/online.ts";
 import {
   layerPaperLinks,
   PaperLinks,
@@ -137,6 +144,18 @@ export const mobileStandIns = [
     Layer.unwrap(
       Effect.map(LibrarySource, (source) =>
         layerPaperLinks(connectOnline(source)),
+      ),
+    ),
+  ),
+  serviceGroup(
+    "LastReads",
+    {
+      provides: [LastReads],
+      requires: [HttpClient.HttpClient, LibrarySource, ZoteroReads],
+    },
+    Layer.unwrap(
+      Effect.map(LibrarySource, (source) =>
+        layerLastReads(checkAndConnectOnline(source)),
       ),
     ),
   ),

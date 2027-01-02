@@ -7,6 +7,7 @@ import {
   GroupRoles,
   Item,
   KeyDescription,
+  Setting,
   VersionMap,
 } from "./object.ts";
 import { refusal } from "./refusal.ts";
@@ -284,6 +285,24 @@ export const WebApi = HttpApiGroup.make("webApi").add(
     "zotero-dataserver@318c442:model/Setting.inc.php:189",
     "zotero-dataserver@318c442:controllers/ApiController.php:1319",
     "zotero-dataserver@318c442:controllers/ApiController.php:1326",
+  ]),
+  HttpApiEndpoint.get(
+    "setting",
+    "/:libraryType/:libraryID/settings/:settingKey",
+    {
+      params: { ...library, settingKey: Schema.NonEmptyString },
+      success: HttpApiSchema.WithHeaders(Setting, versioned),
+      error: refusals,
+    },
+  ).annotate(Source, [
+    ...common,
+    "zotero-dataserver@318c442:include/config/routes.inc.php:103",
+    "zotero-dataserver@318c442:controllers/SettingsController.php:37",
+    "zotero-dataserver@318c442:controllers/SettingsController.php:66",
+    "zotero-dataserver@318c442:controllers/SettingsController.php:120",
+    "zotero-dataserver@318c442:controllers/SettingsController.php:121",
+    "zotero-dataserver@318c442:model/Setting.inc.php:188",
+    "zotero-dataserver@318c442:model/Setting.inc.php:189",
   ]),
   HttpApiEndpoint.get(
     "fileViewUrl",

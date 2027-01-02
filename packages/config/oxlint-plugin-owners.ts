@@ -156,7 +156,7 @@ export const zoteroWrites = owned({
     "packages/plugin-services/src/obsidian/zotero-writes/local.ts",
     "packages/plugin-services/src/obsidian/zotero-writes/online.ts",
     "packages/zotero-api/src/",
-    // These two hold the local write client. `writeLastRead` sends through it, outside the targets: today ZotLit writes the time of a read only to the local Zotero, though zotero.org takes it too.
+    // They define `authorizedSend`.
     "packages/plugin-services/src/obsidian/zotero-local-api/session.ts",
     "packages/plugin-services/src/obsidian/zotero-local-api/service.ts",
     "packages/e2e/src/",

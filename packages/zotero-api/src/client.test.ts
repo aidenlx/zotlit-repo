@@ -346,49 +346,6 @@ describe("the client", () => {
   );
 
   it.effect(
-    "sends each field of a Geometry Edit in the PATCH, so a moved annotation reaches Zotero",
-    () => {
-      const server = serve(
-        () =>
-          new Response(null, {
-            status: 204,
-            headers: { "last-modified-version": "9" },
-          }),
-      );
-      const patch = {
-        version: 8,
-        annotationPosition: '{"pageIndex":0,"rects":[[1,2,3,4]]}',
-        annotationSortIndex: "00000|000040|00100",
-        annotationText: "moved",
-      };
-      return server
-        .run(
-          Effect.gen(function* () {
-            const client = yield* makeClient(ZoteroLocalApi, {
-              baseUrl: localOrigin(23119),
-            });
-            return yield* client.localWrite.updateItem({
-              params: {
-                libraryType: "users",
-                libraryID: 0,
-                itemKey: "AAAAAAAA",
-              },
-              headers: { "zotero-server-id": "zotlitserver" },
-              payload: patch,
-            });
-          }),
-        )
-        .pipe(
-          Effect.map((written) => {
-            expect(server.sent[0]!.method).toBe("PATCH");
-            expect(JSON.parse(server.sent[0]!.body)).toEqual(patch);
-            expect(written.headers["last-modified-version"]).toBe(9);
-          }),
-        );
-    },
-  );
-
-  it.effect(
     "sends annotationType first in a created annotation, because Zotero applies the fields in key order",
     () => {
       const server = serve(

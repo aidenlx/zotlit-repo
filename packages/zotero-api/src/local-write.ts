@@ -1,4 +1,4 @@
-import { Schema, SchemaGetter, SchemaTransformation, Struct } from "effect";
+import { Schema, SchemaGetter, SchemaTransformation } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import { retryAfterMs, RetryDelay } from "@zotlit/shared/retry-delay";
@@ -11,7 +11,7 @@ import {
   server,
   unsupported,
 } from "./local-read.ts";
-import { Item } from "./object.ts";
+import { Item, Setting } from "./object.ts";
 import { refusal } from "./refusal.ts";
 import { Source } from "./source.ts";
 
@@ -81,17 +81,6 @@ export const AnnotationDraft = Schema.Struct({
   version: Schema.Int,
 });
 
-export const ItemPatch = Schema.Struct({
-  version: Schema.Int,
-  annotationColor: optional(Schema.String),
-  annotationComment: optional(Schema.String),
-  annotationText: optional(Schema.String),
-  annotationSortIndex: optional(Schema.String),
-  annotationPosition: optional(Schema.String),
-  tags: optional(Schema.Array(Tag)),
-  lastRead: optional(Schema.Int),
-});
-
 /** A paper that has a title only, as Zotero's own "Create Parent Item" makes it. */
 export const PaperDraft = Schema.Struct({
   key: Schema.NonEmptyString,
@@ -104,8 +93,16 @@ export type PaperDraft = typeof PaperDraft.Type;
 
 /** Zotero keeps each field that a change does not name. */
 export const ItemChange = Schema.Struct({
-  ...Struct.omit(ItemPatch.fields, ["lastRead"]),
   key: Schema.NonEmptyString,
+  version: Schema.Int,
+  annotationColor: optional(Schema.String),
+  annotationComment: optional(Schema.String),
+  annotationText: optional(Schema.String),
+  annotationSortIndex: optional(Schema.String),
+  annotationPosition: optional(Schema.String),
+  tags: optional(Schema.Array(Tag)),
+  /** Zotero takes it for a file of My Library only. */
+  lastRead: optional(Schema.Int),
   parentItem: optional(
     Schema.Union([Schema.NonEmptyString, Schema.Literal(false)]),
   ),
@@ -216,6 +213,8 @@ export const LocalWrite = HttpApiGroup.make("localWrite").add(
     "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:5942",
     "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:5956",
     "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:1954",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:5728",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:3843",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1288",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:696",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:342",
@@ -234,30 +233,54 @@ export const LocalWrite = HttpApiGroup.make("localWrite").add(
     "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:6020",
     "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:6034",
     "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:2007",
+    "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:5806",
+    "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:3921",
   ]),
-  HttpApiEndpoint.patch("updateItem", itemPath, {
-    params: item,
-    headers: writing,
-    payload: ItemPatch,
-    success: HttpApiSchema.WithHeaders(HttpApiSchema.NoContent, written),
-    error: [...writeRefusals, refusal("BadRequest", 400)],
-  }).annotate(Source, [
+  HttpApiEndpoint.post(
+    "writeSetting",
+    "/api/:libraryType/:libraryID/settings",
+    {
+      params: localLibrary,
+      headers: writing,
+      payload: Schema.Record(Schema.String, Setting),
+      success: HttpApiSchema.WithHeaders(HttpApiSchema.NoContent, written),
+      error: [
+        ...writeRefusals,
+        refusal("NotFound", 404),
+        refusal("BadRequest", 400),
+      ],
+    },
+  ).annotate(Source, [
     ...gate,
     ...auth,
-    "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:1226",
-    "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:2232",
-    "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:2168",
-    "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:2179",
-    "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:5794",
-    "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:5795",
-    "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:317",
-    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1456",
-    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2657",
-    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2594",
-    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2605",
-    "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:5872",
-    "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:5873",
-    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:342",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1016",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1019",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1046",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1048",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1058",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1073",
+    // Zotero 10 has GET only on settings; a POST answers 400 (Endpoint does not support method).
+    "zotero@10.0.0:chrome/content/zotero/xpcom/server/server.js:408",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:2231",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:3844",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:4039",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:3979",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/attachmentReadObserver.js:55",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/sync/syncLocal.js:1885",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/sync/syncLocal.js:1960",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2336",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2379",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2393",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2397",
+    "zotero@05bb142:chrome/content/zotero/xpcom/syncedSettings.js:40",
+    "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:2284",
+    "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:3921",
+    "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:4117",
+    "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:4057",
+    "zotero@05bb142:chrome/content/zotero/xpcom/attachmentReadObserver.js:55",
+    "zotero@05bb142:chrome/content/zotero/xpcom/attachmentReadObserver.js:114",
+    "zotero@05bb142:chrome/content/zotero/xpcom/sync/syncLocal.js:2066",
+    "zotero@05bb142:chrome/content/zotero/xpcom/sync/syncLocal.js:2141",
   ]),
   HttpApiEndpoint.delete("deleteItem", itemPath, {
     params: item,

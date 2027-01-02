@@ -5,6 +5,7 @@ import { newItemKey } from "@zotlit/plugin-services/core/zotero-writes/item-key.
 
 import type { ContractZotero } from "./contract.ts";
 
+import { GROUP_ID } from "#__fixtures__/annotation-repository.ts";
 import { onlineRepository, USER_ID, WRITE_ALL } from "#__fixtures__/online-annotations.ts";
 import { itemCopy } from "#obsidian/annotation-repository/online/units.ts";
 import { zoteroOrg } from "#obsidian/annotation-repository/online/zotero-org.ts";
@@ -64,6 +65,18 @@ export const webZotero = Effect.gen(function* () {
         const held = library.items.get(key)!.data.collections ?? [];
         put(key, { collections: [...new Set([...held, collection])] });
       }),
+    makeGroupFile: Effect.sync(() => `${newItemKey()}g${GROUP_ID}`),
+    lastRead: (attachmentKey) =>
+      Effect.sync(() => {
+        const [key, groupID] = attachmentKey.split("g");
+        const held =
+          groupID === undefined
+            ? library.items.get(key!)?.data.lastRead
+            : library.settings.get(`lastRead_g${groupID}_${key}`)?.value;
+        return (held as number | undefined) ?? null;
+      }),
+    hasSettings: true,
+    hasWrites: true,
   };
   return contract;
 });

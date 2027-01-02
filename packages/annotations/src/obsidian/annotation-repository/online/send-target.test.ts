@@ -5,7 +5,10 @@ import { assert, describe, expect } from "vitest";
 
 import { SERVER_ID } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 import type { ZoteroConnection } from "@zotlit/plugin-services/obsidian/zotero-writes/connection.ts";
-import { connectOnline } from "@zotlit/plugin-services/obsidian/zotero-writes/online.ts";
+import {
+  checkAndConnectOnline,
+  connectOnline,
+} from "@zotlit/plugin-services/obsidian/zotero-writes/online.ts";
 import {
   layerPaperLinks,
   PaperLinks,
@@ -20,6 +23,11 @@ import {
   PDF,
   typed,
 } from "#__fixtures__/send-target/contract.ts";
+import {
+  LAST_READ_CONTRACT,
+  openLastReads,
+  READ_SECOND,
+} from "#__fixtures__/send-target/last-read-contract.ts";
 import { memoryZotero } from "#__fixtures__/send-target/memory-zotero.ts";
 import {
   gives,
@@ -35,7 +43,8 @@ const TARGETS = {
 };
 
 describe.each(Object.entries(TARGETS))("%s", (_name, zotero) => {
-  for (const [title, run] of Object.entries({ ...CONTRACT, ...PAPER_CONTRACT }))
+  const cases = { ...CONTRACT, ...PAPER_CONTRACT, ...LAST_READ_CONTRACT };
+  for (const [title, run] of Object.entries(cases))
     it.effect(title, () => Effect.flatMap(zotero, (at) => run(at)));
 
   it.effect("makes one new paper when the answer is lost", () =>
@@ -182,6 +191,26 @@ describe("a file without a paper", () => {
     }),
   );
 });
+
+it.effect(
+  "gives the first read to zotero.org when no sync told the access of the key, and names a schema that shows the read to an Android",
+  () =>
+    Effect.gen(function* () {
+      const { zotero, onlineLibrary } = yield* onlineRepository({
+        knownAccess: null,
+      });
+      const read = yield* openLastReads(checkAndConnectOnline(onlineLibrary), {
+        database: { userID: USER_ID, serverID: null },
+        http: zotero.layer,
+      });
+      yield* read(PDF);
+      expect(zotero.library.items.get(PDF)?.data.lastRead).toBe(READ_SECOND);
+      const schemas = zotero.api.requests.map(({ headers }) =>
+        Number(headers["zotero-schema-version"]),
+      );
+      expect(Math.min(...schemas)).toBeGreaterThanOrEqual(44);
+    }),
+);
 
 describe("the Zotero of this computer", () => {
   it.effect(
