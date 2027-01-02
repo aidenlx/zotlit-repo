@@ -127,6 +127,17 @@ it("separates a Chinese date from the previous claim", () => {
   expect(picked(chars, "种植")).toBe("20世纪初开始种植。");
 });
 
+it("keeps the reference before a Chinese date with its claim", () => {
+  const chars = charsOf("规模扩大。[13]20 世纪初开始种植。");
+  expect(picked(chars, "规模")).toBe("规模扩大。[13]");
+  expect(picked(chars, "种植")).toBe("20世纪初开始种植。");
+});
+
+it("keeps a page number inside a year and page citation", () => {
+  const chars = charsOf("Play is voluntary (2001, p. 6). Rules follow.");
+  expect(picked(chars, "voluntary")).toBe("Playisvoluntary(2001,p.6).");
+});
+
 it("keeps a wrapped decimal amount in a Chinese paragraph", () => {
   const chars = charsOf(
     "表 1 显示,在学总规模由",
