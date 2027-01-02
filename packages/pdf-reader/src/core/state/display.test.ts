@@ -28,6 +28,24 @@ const optionsOf = (rows: readonly DisplayRow[]) =>
   rows.flatMap((row) => (row.kind === "choice" ? row.options : []));
 
 describe("displayRows", () => {
+  it("explains a missing pair of columns and enables the fit when a pair is nearby", () => {
+    const choices: (ReaderIntent | "explained")[] = [];
+    for (const available of [false, true]) {
+      const rows = rowsAt(
+        {},
+        {
+          form: "phone",
+          columns: { available, explain: () => choices.push("explained") },
+          set: (intent) => choices.push(intent),
+        },
+      );
+      const option = optionsOf(rows).find(({ id }) => id === "column")!;
+      expect(option.unavailable).toBe(!available);
+      option.choose();
+    }
+    expect(choices).toEqual(["explained", { zoom: "column" }]);
+  });
+
   it.each([
     { form: "wide", pages: ["pages"] },
     { form: "side", pages: ["pages"] },

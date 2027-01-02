@@ -230,6 +230,7 @@ class Reader<H> {
   );
   readonly #annotations = new PageAnnotations();
   readonly #selection: ReaderSelection | null;
+  #waitingForHit: number | null = null;
   #popup: {
     readonly id: string;
     readonly pageIndex: number;
@@ -673,6 +674,8 @@ class Reader<H> {
     this.#navigation.leavePassage();
     const view = this.#pages.view(match.pageIndex);
     const isDrawn = view !== null && isPainted(view);
+    this.#waitingForHit =
+      !isDrawn && this.#navigation.columns.active ? match.pageIndex : null;
     this.#viewer.selectMatch(match, { scroll: !isDrawn });
     if (!isDrawn) return;
     const mark = view.div.querySelector(".textLayer .highlight.selected");
@@ -1460,7 +1463,8 @@ class Reader<H> {
 
   #rendered(page: ReaderPage): void {
     this.#navigation.rendered(page);
-    if (this.#navigation.columns.active) {
+    if (this.#waitingForHit === page.pageIndex) {
+      this.#waitingForHit = null;
       const mark = page.textLayer?.querySelector(".highlight.selected");
       if (mark) this.#navigation.columns.target(page.pageIndex, mark);
     }

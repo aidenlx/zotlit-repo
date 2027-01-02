@@ -398,15 +398,16 @@ export class Navigation {
     if (!this.#held) return;
     const { atoms, viewer } = this.#options;
     const { zoom } = atoms.state.get();
-    const resize = () =>
+    const resize = () => {
       this.#place.holdAfterResize(() => {
         if (fit && typeof zoom !== "number" && zoom !== "column")
           this.#applyZoom(zoom);
       });
+      if (fit && zoom === "column") this.columns.resize();
+    };
     if (paper && fit && typeof zoom !== "number")
       this.#keepReadingLine(paper, resize);
     else resize();
-    if (fit && zoom === "column") this.columns.resize();
     // pdf.js draws nothing for a scale that stays the same, also when more pages came into view.
     viewer.pdfViewer.update();
   }

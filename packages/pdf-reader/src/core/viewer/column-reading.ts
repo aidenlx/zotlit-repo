@@ -1,8 +1,10 @@
+import type { DocumentLifetime } from "#/core/document/lifetime.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { PageChars } from "#/core/selection/page-chars.ts";
 import type { Columns, Side } from "#/core/shell/columns.ts";
 import type { Shell } from "#/core/shell/shell.ts";
 import type { ReaderAtoms } from "#/core/state/atoms.ts";
+import type { ReaderPlace } from "#/core/types.ts";
 
 import type { PageRegistry } from "./pages.ts";
 import type { ReadingPlace } from "./place.ts";
@@ -18,6 +20,7 @@ interface Options {
   readonly scroller: HTMLElement;
   readonly host: ReaderHost;
   readonly pages: PageRegistry;
+  readonly lifetime: DocumentLifetime<ReaderPlace>;
 }
 interface Aim {
   readonly pageIndex: number;
@@ -34,6 +37,7 @@ export class ColumnReading {
   #here: { pageIndex: number; columns: Columns | null } | null = null;
   #aim: Aim | null = null;
   #available = false;
+
   constructor(options: Options, place: ReadingPlace) {
     this.#options = options;
     this.#place = place;
@@ -69,7 +73,8 @@ export class ColumnReading {
     const { pageIndex, pageCount } = this.#options.atoms.state.get();
     for (const index of [pageIndex, pageIndex + 1, pageIndex - 1]) {
       if (index >= 0 && index < pageCount && (await chars.reading(index))) {
-        if (chars === this.#chars) this.#available = true;
+        if (chars !== this.#chars) return false;
+        this.#available = true;
         return true;
       }
     }
@@ -100,9 +105,11 @@ export class ColumnReading {
       const { pageIndex } = aim;
       this.#here = { pageIndex, columns };
       this.#align(aim);
+      if (this.pending) return;
       const { atoms, pages, host } = this.#options;
       const { pageCount } = atoms.state.get();
       if (columns) {
+        this.#available = true;
         const page = pages.page(pageIndex);
         if (page)
           drawColumnSteps(page, columns, {
@@ -111,6 +118,7 @@ export class ColumnReading {
             next: (side) => this.#step(pageIndex, side, 1),
           });
       }
+      this.#options.lifetime.check();
       for (const index of [pageIndex - 1, pageIndex + 1]) {
         if (index >= 0 && index < pageCount) void chars.reading(index);
       }
@@ -158,7 +166,8 @@ export class ColumnReading {
       return;
     }
     const index =
-      side ?? ((left ?? 0) > (columns[0][2] + columns[1][0]) / 2 ? 1 : 0);
+      side ??
+      (left !== undefined && left >= columns[1][0] - MARGIN - 1 ? 1 : 0);
     const [x, , right, high] = columns[index];
     const scale = columnScale(
       scroller.clientWidth,
@@ -176,8 +185,14 @@ export class ColumnReading {
   }
 
   resize(): void {
-    if (this.#here)
-      this.#align({ pageIndex: this.#here.pageIndex, side: this.#side() ?? 0 });
+    if (!this.#here || this.#aim) return;
+    const { pageIndex } = this.#here;
+    const point = this.#place.point();
+    this.#align(
+      point?.pageIndex === pageIndex
+        ? point
+        : { pageIndex, side: this.#side() ?? 0 },
+    );
   }
 
   target(pageIndex: number, element: Element): void {
@@ -248,7 +263,11 @@ export class ColumnReading {
           return;
         const window = scroller.ownerDocument.defaultView!;
         const timer = window.setTimeout(() => {
-          if (this.#free() && this.#here?.columns) this.resize();
+          if (this.#free() && this.#here?.columns && !this.#aim)
+            this.#align({
+              pageIndex: this.#here.pageIndex,
+              side: this.#side() ?? 0,
+            });
         }, 140);
         stop = () => window.clearTimeout(timer);
       },

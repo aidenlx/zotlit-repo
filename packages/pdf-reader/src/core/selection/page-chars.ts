@@ -2,11 +2,7 @@ import type { ReaderDocument } from "#/core/document/document.ts";
 import type { Columns } from "#/core/shell/columns.ts";
 import type { PDFPageProxy, TextContent } from "#/pdfjs.ts";
 
-import type {
-  AnchorPage,
-  StructuredChar,
-  TextColumn,
-} from "@zotlit/pdf-structure";
+import type { StructuredChar, TextColumn } from "@zotlit/pdf-structure";
 import {
   isVertical,
   readableChars,
@@ -69,10 +65,11 @@ export class PageChars {
   }
 
   async #readColumns(pageIndex: number): Promise<Columns | null> {
-    await this.load(pageIndex);
-    const columns = this.columns(pageIndex);
+    const text = await this.readWithoutKeeping(pageIndex);
+    if (!text) return null;
     const page = await this.#document.page(pageIndex);
-    if (!page || !columns) return null;
+    if (!page) return null;
+    const columns = this.columns(pageIndex) ?? textColumns(text.chars);
     return readingColumns(page, columns, () =>
       page.getOperatorList({ annotationMode: AnnotationMode.ENABLE_FORMS }),
     );
@@ -88,7 +85,9 @@ export class PageChars {
     return loading;
   }
 
-  async readWithoutKeeping(pageIndex: number): Promise<AnchorPage | null> {
+  async readWithoutKeeping(
+    pageIndex: number,
+  ): Promise<Pick<PageText, "chars"> | null> {
     await this.#loading.get(pageIndex);
     const loaded = this.get(pageIndex);
     if (loaded) return { chars: loaded };

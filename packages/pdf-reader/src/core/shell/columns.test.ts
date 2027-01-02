@@ -42,7 +42,7 @@ it("keeps a single column and short side notes at page width without reading ima
   };
   expect(await readingColumns(page, [left], read)).toBeNull();
   expect(
-    await readingColumns(page, [left, group(310, 230, { count: 6 })], read),
+    await readingColumns(page, [left, group(310, 230, { count: 7 })], read),
   ).toBeNull();
 });
 
