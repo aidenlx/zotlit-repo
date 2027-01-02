@@ -355,6 +355,13 @@ async function withPassageLine(
   const line = () => part(reader, "passage-bar").getBoundingClientRect();
   const overLowerEdge = () =>
     part(reader, "viewport").getBoundingClientRect().bottom - line().bottom;
+  await until(
+    "the notice of the passage that the page does not have",
+    () =>
+      reader.root.querySelector(
+        '[data-zpr-part="passage-bar"][data-kind="unresolvable"]',
+      ) !== null,
+  );
   const bar = await atRest(part(reader, "tool-bar"));
   const overBarPx = bar.top - line().bottom;
   const barAtBottom = overLowerEdge();
