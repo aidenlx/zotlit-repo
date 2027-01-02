@@ -4,6 +4,7 @@ import { logText } from "@zotlit/shared/log-text";
 
 import { layerCloud } from "./cloud/index.ts";
 import { ADDON_ID, DEV_READY_FILE_NAME } from "./constant.ts";
+import { layerFileDownload } from "./files/download.ts";
 import { layerApplicationBlur } from "./kit/application-blur.ts";
 import type { BootstrapReason } from "./kit/bootstrap-reasons.ts";
 import { BOOTSTRAP_REASONS } from "./kit/bootstrap-reasons.ts";
@@ -28,6 +29,8 @@ import { layerZoteroPrefs } from "./kit/prefs.ts";
 import { layerProgressNotice } from "./kit/progress-notice.ts";
 import { layerReaderKit } from "./kit/reader.ts";
 import { completeSandboxGlobals } from "./kit/sandbox.ts";
+import { layerZoteroServer } from "./kit/server.ts";
+import { layerStoredFiles } from "./kit/stored-files.ts";
 import { layerZoteroWindows } from "./kit/windows.ts";
 import { layerLogging } from "./lib/logger.ts";
 import { layerCompanionMenus } from "./menus/index.ts";
@@ -78,6 +81,8 @@ const layerKit = Layer.mergeAll(
   layerDialogs,
   layerItemTree,
   layerProgressNotice,
+  layerZoteroServer,
+  layerStoredFiles,
 ).pipe(
   Layer.provideMerge(
     layerApplicationBlur.pipe(Layer.provideMerge(layerZoteroWindows)),
@@ -92,6 +97,7 @@ const layerCompanion = (
   layerFeatures(data, reason).pipe(
     Layer.provide(layerNoteStatus),
     Layer.provide(layerDatabaseStatus),
+    Layer.provide(layerFileDownload),
     Layer.provide(layerSettingsPane),
     Layer.provide(
       __CLOUD_LINE__ === null

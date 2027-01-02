@@ -7,6 +7,7 @@
   "author": "AidenLx",
   "type": "module",
   "exports": {
+    "./build": "./scripts/build.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -21,6 +22,7 @@
     "@zotlit/citeproc": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/electron-renderer": "workspace:*",
+    "@zotlit/jsquash-webp": "catalog:",
     "@zotlit/pandoc": "catalog:",
     "@zotlit/pdf-outline": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
@@ -32,7 +34,6 @@
     "yargs": "catalog:"
   },
   "authorUrl": "https://github.com/aidenlx",
-  "mainBytes": 9175418,
   "obsidian": {
     "id": "zotlit-resources",
     "name": "ZotLit Resource Pack",
@@ -44,8 +45,8 @@
   },
   "packEntries": {
     "citeproc": {
-      "version": "3.15-zotlit.6",
-      "sha256": "28479f508f1cec84ef53f9115533c92cc6920bb892d5beed2cd6ec41d6cec834"
+      "version": "3.15-zotlit.12",
+      "sha256": "8f7505f7e3dcc6123855085d1571cb24c11c53531b751da506ec7e36a8354544"
     },
     "pdf-outline-runtime": {
       "version": "1.0.0",
@@ -58,6 +59,10 @@
     "pdf-outline-tree": {
       "version": "1.0.0",
       "sha256": "9c09cfc9133a2b2ce34c806fbccd801a478103e0411f21670b412b2b19f2e674"
+    },
+    "webp-encoder-wasm": {
+      "version": "0.0.0-g733991edf75b",
+      "sha256": "819793ce8a11cee0de45defbf99d9282422c5799a76679fe7dd6ced0ec57b707"
     }
   }
 }

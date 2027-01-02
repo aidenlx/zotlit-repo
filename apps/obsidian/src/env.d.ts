@@ -47,6 +47,11 @@ declare module "virtual:citation-engine-worker" {
   export default script;
 }
 
+declare module "virtual:webp-encoder-worker" {
+  const script: import("@zotlit/resource-pack/script.ts").PackScript;
+  export default script;
+}
+
 declare module "virtual:attachment-store-worker" {
   const script: import("@zotlit/resource-pack/script.ts").PackScript;
   export default script;

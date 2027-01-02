@@ -12,7 +12,19 @@ declare module "obsidian" {
     /** Back sets it, so that the change records no history entry. */
     popstate?: boolean;
   }
+  interface HistoryEntry {
+    title: string;
+    icon: string;
+    state: ViewState;
+    eState: Record<string, unknown>;
+  }
+  interface LeafHistory {
+    readonly backHistory: readonly HistoryEntry[];
+    readonly forwardHistory: readonly HistoryEntry[];
+  }
   interface WorkspaceLeaf {
+    getHistoryState(): HistoryEntry;
+    serialize(): Record<string, unknown>;
     /** Refreshes the tab title and tooltip, apart from the content header. In a handoff, run it after `done`. */
     updateHeader(): void;
     /** A history entry is the view descriptor and the ephemeral state together. */
@@ -20,8 +32,9 @@ declare module "obsidian" {
     /** Closes the view and opens it again with the same state. */
     rebuildView(): Promise<void>;
     /** Back pops the last entry of `backHistory` and shows it with `popstate`. */
-    history: {
-      readonly backHistory: readonly unknown[];
+    history: LeafHistory & {
+      serialize(): LeafHistory;
+      deserialize(saved: LeafHistory): void;
       back(): Promise<void>;
     };
     /** A handoff of a view keeps the serialized id, group and pin. */
@@ -62,6 +75,10 @@ declare module "obsidian" {
     };
   }
   interface Workspace {
+    deserializeLayout(
+      layout: Record<string, unknown>,
+      side: string | null,
+    ): Promise<WorkspaceItem | null>;
     /** The pointer is on a link. A page preview can follow, also later when the user presses Mod. */
     on(
       name: "hover-link",

@@ -3125,6 +3125,35 @@ Annotation.`,
       "Rougier, Nicolas P., Michael Droettboom, and Philip E. Bourne. 2014.",
     );
 
+    const saved = await obRun(
+      vaultId,
+      async ({ app, page }, { path }) => {
+        const { view } = page
+          .leavesOfType("markdown")
+          .find(({ view }) => view.file?.path === path)!;
+        const { editor } = view;
+        const pageNumber = editor.getValue().indexOf("1]");
+        editor.setCursor(editor.offsetToPos(pageNumber));
+        editor.replaceRange(
+          "27",
+          editor.offsetToPos(pageNumber),
+          editor.offsetToPos(pageNumber + 1),
+        );
+        editor.setCursor({ line: 0, ch: 0 });
+        await page.until(
+          "the new page number in the formatted citation",
+          () =>
+            view.contentEl.querySelector(".zt-citation")?.textContent ===
+            "(Rougier et al. 2014, 27)",
+        );
+        const beforeSave = await app.vault.read(view.file!);
+        await view.save();
+        return beforeSave;
+      },
+      { path },
+    );
+    expect(saved).toContain("[@rougier2014, p. 1]");
+
     await obRun(
       vaultId,
       ({ app }, { path, style }) =>
@@ -3136,7 +3165,7 @@ Annotation.`,
         ),
       { path, style: "http://www.zotero.org/styles/ieee" },
     );
-    await formatted("[1, p. 1]", "N. P. Rougier, M. Droettboom");
+    await formatted("[1, p. 27]", "N. P. Rougier, M. Droettboom");
   });
 
   it("keeps a switched note's subfolder under the target Profile's folder", async () => {

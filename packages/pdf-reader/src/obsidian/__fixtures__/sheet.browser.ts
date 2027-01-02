@@ -21,6 +21,7 @@ export interface SheetReport {
     readonly held: number;
     readonly pulledUp: number;
     readonly refused: number;
+    readonly withField: number;
   };
   readonly closes: Readonly<
     Record<string, { readonly calls: string[]; readonly focusBack: boolean }>
@@ -128,6 +129,14 @@ export async function run(): Promise<SheetReport> {
   kept.handle.hide();
   await until("hidden", () => kept.calls.includes("hidden"));
 
+  const searchField = document.createElement("input");
+  searchField.type = "search";
+  const writing = open({ body: searchField });
+  searchField.focus();
+  const withField = await still();
+  writing.handle.hide();
+  await until("hidden", () => writing.calls.includes("hidden"));
+
   const closes: Record<string, SheetReport["closes"][string]> = {};
   const close = async (
     name: string,
@@ -227,7 +236,7 @@ export async function run(): Promise<SheetReport> {
   await until("hidden", () => typing.calls.includes("hidden"));
 
   return {
-    topShares: { opened, held, pulledUp, refused },
+    topShares: { opened, held, pulledUp, refused, withField },
     closes,
     heldBackPresses,
     scrolledByHandTo,

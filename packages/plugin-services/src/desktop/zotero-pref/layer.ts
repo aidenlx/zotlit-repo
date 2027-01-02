@@ -6,13 +6,17 @@ import type {
 } from "#core/zotero-pref/service.ts";
 import type { PlatformError } from "effect";
 import {
+  Cache,
   Cause,
   Context,
+  Duration,
   Effect,
+  Exit,
   Fiber,
   FiberHandle,
   FileSystem,
   Layer,
+  Option,
   PubSub,
   Schema,
   SubscriptionRef,
@@ -56,6 +60,8 @@ export class ZoteroPrefFiles extends Context.Service<
   ZoteroPrefFiles,
   {
     read(path: string): Effect.Effect<string, PlatformError.PlatformError>;
+    /** Differs after the file changed. */
+    version(path: string): Effect.Effect<string, PlatformError.PlatformError>;
     readonly profilesRoot: Effect.Effect<string, PlatformError.PlatformError>;
   }
 >()("zotlit/zotero-pref/ZoteroPrefFiles") {}
@@ -70,6 +76,14 @@ export const layerZoteroPrefFiles = Layer.effect(
       ),
       read: Effect.fn("ZoteroPrefFiles.read")(function* (path: string) {
         return yield* fs.readFileString(path);
+      }),
+      version: Effect.fn("ZoteroPrefFiles.version")(function* (path: string) {
+        const { mtime, size } = yield* fs.stat(path);
+        const changedAt = Option.match(mtime, {
+          onNone: () => "",
+          onSome: (date) => date.getTime(),
+        });
+        return `${changedAt}/${size}`;
       }),
     });
   }),
@@ -109,6 +123,25 @@ export const layerZoteroPref = Layer.effect(
       return { root, profiles };
     });
 
+    const lastRead = new Map<string, ZoteroPrefValues["prefs"]>();
+    const parsed = yield* Cache.makeWith(
+      ({ path }: { path: string; version: string }) =>
+        Effect.map(files.read(path), (content) => parsePrefsJs(content)),
+      {
+        capacity: 1,
+        timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : 0),
+      },
+    );
+    const readPrefs = Effect.fn("ZoteroPref.readPrefs")(function* (
+      profileDir: string,
+    ) {
+      const path = join(profileDir, PREFS_FILENAME);
+      const version = yield* files.version(path);
+      const prefs = yield* Cache.get(parsed, { path, version });
+      lastRead.set(profileDir, prefs);
+      return prefs;
+    });
+
     const reload = Effect.fn("ZoteroPref.reload")(function* (
       overrideDir: string | null,
     ) {
@@ -123,8 +156,7 @@ export const layerZoteroPref = Layer.effect(
             });
           profileDir = resolveProfileDir(root, profile);
         }
-        const readResult = yield* files.read(join(profileDir, PREFS_FILENAME));
-        return parsePrefsJs(readResult);
+        return yield* readPrefs(profileDir);
       }).pipe(Effect.exit);
       if (loaded._tag === "Success") {
         yield* SubscriptionRef.update(state, (before) =>
@@ -223,7 +255,16 @@ export const layerZoteroPref = Layer.effect(
       current,
       changes: SubscriptionRef.changes(state),
       get: Effect.fn("ZoteroPref.get")(function* (name: string) {
-        return (yield* current).prefs.get(PREF_BRANCH + name);
+        const { prefs, resolvedProfileDir } = yield* current;
+        const now =
+          resolvedProfileDir === null
+            ? prefs
+            : yield* readPrefs(resolvedProfileDir).pipe(
+                Effect.orElseSucceed(
+                  () => lastRead.get(resolvedProfileDir) ?? prefs,
+                ),
+              );
+        return now.get(PREF_BRANCH + name);
       }),
       setDataDir,
       setProfileDir,

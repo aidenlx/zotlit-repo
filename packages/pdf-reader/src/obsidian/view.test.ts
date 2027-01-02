@@ -285,7 +285,10 @@ it("is a view of a tab's history: names its page for Back and Forward as a retur
       subpath: "#page=3",
       place: { pageIndex: 2, left: -20, top: 500, zoom: 1.6 },
     },
-    movedWhileShown: ['navigate:"#page=2":history', 'navigate:"#page=2":link'],
+    movedWhileShown: [
+      'navigate:{"place":{"pageIndex":2,"left":-20,"top":500,"zoom":1.6}}:history',
+      'navigate:"#page=2":link',
+    ],
     aimedWhileResolving: ["mount:paper.pdf:restored=true:#page=2"],
     returnedWhileResolving: [
       "mount:paper.pdf:restored=true:#page=2:place=1,-20,500,1.6",

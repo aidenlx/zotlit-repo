@@ -12,7 +12,7 @@ import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts"
 import { latestSlot } from "@zotlit/obsidian-kit/view-runner.ts";
 import { observeExit } from "@zotlit/plugin-kernel/fiber-exit.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { refusedFilesNotice } from "@zotlit/plugin-services/obsidian/zotero-files/notice.ts";
+import { zoteroFilesNotice } from "@zotlit/plugin-services/obsidian/zotero-files/notice.ts";
 
 import type {
   AnnotationInsertOutcome,
@@ -71,7 +71,7 @@ export function insertOutcomeMessage(
     case "fallback":
       return outcome.landed ? m.annot_view_inserted_plain() : null;
     case "refused":
-      return refusedFilesNotice(m.annot_view_insert_failed(), outcome.error);
+      return zoteroFilesNotice(m.annot_view_insert_failed(), outcome.error);
     case "profile-error": {
       const { diagnostic, message } = outcome.error;
       return diagnostic.code === "unknown-literature-note-profile"

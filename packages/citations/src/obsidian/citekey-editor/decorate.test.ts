@@ -75,6 +75,58 @@ describe("isFootnoteTokenClass", () => {
 });
 
 describe("citationRanges", () => {
+  it("leaves an open group in source while keeping standalone and closed citations", () => {
+    const text =
+      "@first [@ke\n\n[@doe2024, p. 4. Other work [@smith; @lee].\n\n[see\n@a; @b\n\n[@key, p. 4 \\]\n\n[@other, p. 4 see `[x]`\n\n[@last] and @author";
+    expect(citationRanges(text).map((group) => group.source)).toEqual([
+      "@first",
+      "[@smith; @lee]",
+      "@a",
+      "@b",
+      "[@last]",
+      "@author",
+    ]);
+  });
+
+  it("keeps narrative citations after literal brackets in code and prose", () => {
+    const text =
+      "The character `[` appears in @ioannidis2005.\n\nA literal \\[ before @rougier2014.";
+    expect(citationRanges(text).map((group) => group.source)).toEqual([
+      "@ioannidis2005",
+      "@rougier2014",
+    ]);
+  });
+
+  it("ends an open group at its Markdown block or table cell", () => {
+    const text = [
+      "- Draft [@rougier2014, p. 4\n- As @ioannidis2005 observed.",
+      '```python\nprint("[")\n```\nAs @smith observed.',
+      "Draft [@a\n  \nAs @lee observed.",
+      "| Draft | Final |\n| --- | --- |\n| [@b | As @doe observed. |",
+    ].join("\n\n");
+    expect(citationRanges(text).map((group) => group.source)).toEqual([
+      "@ioannidis2005",
+      "@smith",
+      "@lee",
+      "@doe",
+    ]);
+  });
+
+  it("ends an open group before the next definition or unindented prose", () => {
+    const text = [
+      "Notes.[^1][^2]",
+      "",
+      "[^1]: Draft [@rougier2014, p. 4;",
+      "    @continued;",
+      "[^2]: As @ioannidis2005 observed. Draft [@other;",
+      "@smith observed.",
+    ].join("\n");
+    expect(citationRanges(text).map((group) => group.source)).toEqual([
+      "@ioannidis2005",
+      "@smith",
+    ]);
+  });
+
   it("reads a cluster whole and a bare key on its own", () => {
     expect(
       citationRanges("Blah [see @a, p. 3; @b] and @c.").map(

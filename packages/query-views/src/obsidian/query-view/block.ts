@@ -9,18 +9,15 @@ import type {
   Plugin,
   TFile,
 } from "obsidian";
-import { editorInfoField, MarkdownRenderChild } from "obsidian";
+import { MarkdownRenderChild } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { BlockSlot, SlottedBlock } from "./block-searches.ts";
-import { blockPlace, BlockSearches, queryBlocks } from "./block-searches.ts";
 import { NoteQueryHost } from "./note-host.ts";
 import { inPreview, renderPreviewPlaceholder } from "./preview-placeholder.ts";
 import { QueryFileText } from "./query-file-text.ts";
 import type { QueryViewDeps } from "./view.tsx";
-import { noticeLostSearch } from "./view.tsx";
 
 import {
   parseQueryFile,
@@ -30,6 +27,8 @@ import {
   BlockPane,
   codeStartsLine,
   indentAs,
+  partialEmbedOf,
+  withBlockEdit,
   replaceInNote,
   saveNote,
   snapshotOf,
@@ -49,35 +48,18 @@ export function registerQueryBlock(
   plugin: QueryBlockPlugin,
   deps: QueryViewDeps,
 ): void {
-  const searches = new BlockSearches(noticeLostSearch);
-  const { metadataCache, workspace } = deps.app;
-  plugin.registerEvent(
-    metadataCache.on("changed", (note, text) =>
-      searches.follow(note, queryBlocks(text), { saved: true }),
-    ),
-  );
   const previews = new Set<HoverParent>();
   plugin.registerEvent(
-    workspace.on("hover-link", ({ hoverParent }) => {
+    deps.app.workspace.on("hover-link", ({ hoverParent }) => {
       for (const pane of previews)
         if (pane.hoverPopover === null) previews.delete(pane);
       previews.add(hoverParent);
     }),
   );
-  // Obsidian gives the whole text of the note here before it saves the note. An editor can hold only a part of it, such as one table cell or one footnote.
-  plugin.registerEvent(
-    workspace.on("quick-preview", (note, text) =>
-      searches.follow(note, queryBlocks(text)),
-    ),
-  );
-  // An editor tells of its own pane only, which can get this text after the event above.
   plugin.registerEditorExtension(
-    EditorView.updateListener.of(({ docChanged, state, view }) => {
-      const pane = view.scrollDOM;
-      const note = state.field(editorInfoField, false)?.file;
-      if (docChanged && note)
-        searches.follow(note, queryBlocks(state.doc.toString()), { pane });
-      searches.dropMoved(pane);
+    EditorView.updateListener.of(({ view, docChanged }) => {
+      const mounted = widgets.get(view.scrollDOM);
+      if (mounted) for (const block of mounted) block.editorUpdated(docChanged);
     }),
   );
   plugin.registerMarkdownCodeBlockProcessor(
@@ -86,7 +68,6 @@ export function registerQueryBlock(
       const block = new QueryBlock(el, deps, {
         ctx,
         source,
-        searches,
         previews,
       });
       ctx.addChild(block);
@@ -95,13 +76,26 @@ export function registerQueryBlock(
   );
 }
 
-class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
+interface BlockCommit {
+  note: TFile;
+  text: string;
+  section: BlockSnapshot;
+  link: string | null;
+  view: string | null;
+  filterOpen: boolean;
+}
+
+const widgets = new WeakMap<HTMLElement, Set<QueryBlock>>();
+const commits = new WeakMap<HTMLElement, BlockCommit>();
+
+class QueryBlock extends MarkdownRenderChild {
   readonly #deps: QueryViewDeps;
   readonly #ctx: MarkdownPostProcessorContext;
   readonly #pane: BlockPane;
-  readonly #searches: BlockSearches;
   readonly #previews: Iterable<HoverParent>;
   #source: string;
+  #line: number | undefined;
+  #expected: string | undefined;
   #host: NoteQueryHost | null = null;
   #note: TFile | null = null;
   /** False when Obsidian writes nothing and gives no error. */
@@ -118,12 +112,10 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     {
       ctx,
       source,
-      searches,
       previews,
     }: {
       ctx: MarkdownPostProcessorContext;
       source: string;
-      searches: BlockSearches;
       previews: Iterable<HoverParent>;
     },
   ) {
@@ -132,7 +124,6 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     this.#ctx = ctx;
     this.#pane = new BlockPane(deps.app, { ctx, el });
     this.#source = source;
-    this.#searches = searches;
     this.#previews = previews;
   }
 
@@ -150,8 +141,8 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     }
     const sourcePath = this.#ctx.sourcePath;
     this.#note = this.#deps.app.vault.getFileByPath(sourcePath);
-    if (this.#note) this.#followIndex(this.#note);
     const section = this.#ctx.getSectionInfo(this.containerEl);
+    if (!partialEmbedOf(this.#ctx)) this.#expected = section?.text;
     if (section) this.#writable = codeStartsLine(section, this.#source);
     const text = new QueryFileText({
       write: (file) => this.#save(file),
@@ -159,6 +150,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
       // The user was told that nothing is saved. Obsidian draws the block again right after, and the close of this one flushes it.
       failsForGood: true,
     });
+    if (this.#note) this.#followIndex(this.#note, text);
     this.register(this.#deps.files.saveAtQuit(text).release);
     const host = new NoteQueryHost(this.#deps, {
       el: this.containerEl,
@@ -166,48 +158,70 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
       storage: { text, textInNote: true },
       view: this.#source,
     });
+    const pane = this.#ctx.containerEl;
+    if (pane && section) {
+      this.#line = section.lineStart;
+      const mounted = widgets.get(pane) ?? new Set<QueryBlock>();
+      widgets.set(pane, mounted);
+      mounted.add(this);
+      this.register(() => mounted.delete(this));
+    }
+    const commit = pane && commits.get(pane);
+    if (pane && commit) {
+      commits.delete(pane);
+      if (
+        commit.note === this.#note &&
+        commit.link === this.#link &&
+        commit.section.lineStart === section?.lineStart &&
+        commit.section.text === section.text
+      ) {
+        host.selectView(commit.view);
+        host.filterOpen = commit.filterOpen;
+      }
+    }
     this.addChild(host);
-    host.onSearch((typed) => this.#searches.keep(this, typed));
-    const { slot } = this;
-    const typed = slot && this.#searches.take(slot);
-    if (typed) host.resumeSearch(this.#source, typed);
-    else host.setText(this.#source);
+    host.setText(this.#source);
     this.#host = host;
   }
 
+  editorUpdated(docChanged: boolean): void {
+    const section = this.#ctx.getSectionInfo(this.containerEl);
+    if (!section) return;
+    if (docChanged) this.#expected = section.text;
+    if (section.lineStart === this.#line) return;
+    this.#line = section.lineStart;
+    this.#host?.resetBlock(this.#source);
+  }
+
   /** An embed of a part of the note draws it from these texts too. */
-  #followIndex(note: TFile): void {
+  #followIndex(note: TFile, storage: QueryFileText): void {
     const { metadataCache, vault } = this.#deps.app;
     this.registerEvent(
       metadataCache.on("changed", (changed, text, cache) => {
         if (changed !== note) return;
+        if (this.#expected !== undefined && text !== this.#expected) {
+          const pane = this.#ctx.containerEl;
+          if (pane && commits.get(pane)?.text !== text) commits.delete(pane);
+          if (!storage.hasUnsavedText) this.#host?.resetBlock(this.#source);
+        }
+        this.#expected = text;
         this.#indexed = [{ text, cache }, ...this.#indexed.slice(0, 1)];
       }),
     );
     void vault.cachedRead(note).then((text) => {
       if (this.#indexed.length > 0) return;
+      this.#expected ??= text;
       this.#indexed = [{ text, cache: metadataCache.getFileCache(note) }];
     });
   }
 
   override unload(): void {
     this.#leaving.abort();
-    this.#searches.release(this);
     super.unload();
   }
 
-  /** Also null when Obsidian does not give `containerEl`, which it does not document. A typed search then goes away with its block. */
-  get slot(): BlockSlot | null {
-    const { containerEl: pane } = this.#ctx;
-    const section = this.#ctx.getSectionInfo(this.containerEl);
-    if (this.#leaving.signal.aborted || !pane || !this.#note || !section)
-      return null;
-    const place = blockPlace(section);
-    return place && { pane, note: this.#note, place };
-  }
-
-  dropSearch(): void {
-    this.#host?.discardTypedSearch();
+  get #link(): string | null {
+    return partialEmbedOf(this.#ctx)?.getAttribute("src") ?? null;
   }
 
   get shown(): Promise<void> {
@@ -234,17 +248,44 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     const { app } = this.#deps;
     const { sourcePath } = this.#ctx;
     const edit = { previous, next: text };
+    const pane = this.#ctx.containerEl;
     let inPane = false;
     try {
+      if (!this.#note || app.vault.getFileByPath(sourcePath) !== this.#note)
+        throw new Error("The source note has changed");
+      const snapshot = this.#snapshot;
+      if (snapshot !== null && snapshot !== "unsure")
+        this.#expected = withBlockEdit(snapshot.text, snapshot, edit);
       inPane =
         !this.#leaving.signal.aborted &&
+        !pane?.closest(".markdown-embed") &&
         (await this.#pane.tryWrite(edit, this.#leaving.signal));
-      if (inPane) await saveNote(app, sourcePath);
+      if (inPane) await saveNote(app, sourcePath, this.#pane.editor);
       else {
-        const snapshot = this.#snapshot;
+        const section = this.#ctx.getSectionInfo(this.containerEl);
+        if (
+          pane &&
+          section &&
+          this.#host &&
+          this.#expected !== undefined &&
+          !this.#leaving.signal.aborted
+        ) {
+          commits.set(pane, {
+            note: this.#note,
+            text: this.#expected,
+            link: this.#link,
+            section: {
+              lineStart: section.lineStart,
+              text: withBlockEdit(section.text, section, edit),
+            },
+            view: this.#host.viewName,
+            filterOpen: this.#host.filterOpen,
+          });
+        }
         await replaceInNote(app, { sourcePath, snapshot }, edit);
       }
     } catch (error) {
+      if (pane) commits.delete(pane);
       if (!inPane) this.#source = previous;
       new BaseNotice(m.query_block_save_failed());
       throw error;

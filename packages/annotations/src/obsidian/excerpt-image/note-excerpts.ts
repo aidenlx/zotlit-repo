@@ -22,11 +22,15 @@ import type { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache
 import type { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type {} from "@zotlit/plugin-services/core/attachment-import/settings.ts";
-import { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
+import {
+  uncheckedImagesMessage,
+  ZoteroFilesRefused,
+} from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import type {
+  ZoteroDownloadCancelled,
   ZoteroFileProblem,
   ZoteroFileRefusal,
-  ZoteroFileSubject,
+  ZoteroImageSubject,
 } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import {
   syntheticFile,
@@ -67,7 +71,7 @@ export type ExcerptMarkdownLink = (
 ) => string;
 
 interface PreparedExcerpt {
-  subject: ZoteroFileSubject;
+  subject: ZoteroImageSubject;
   result: MaterializedExcerpt;
   previousLink?: { linkpath: string };
   used: boolean;
@@ -103,7 +107,7 @@ export const excerptMarkdownLink = Effect.zipWith(
 const subjectOf = (
   key: string,
   { pageLabel }: Pick<Annotation, "pageLabel">,
-): ZoteroFileSubject => ({ kind: "annotation", key, pageLabel });
+): ZoteroImageSubject => ({ kind: "annotation", key, pageLabel });
 
 export function noteExcerpts(
   markdownLink: ExcerptMarkdownLink,
@@ -138,6 +142,13 @@ export function noteExcerpts(
       return excerpt.helper;
     },
     refusals: () => refusedExcerpts(candidates.values()),
+    plannedImages: () =>
+      candidates
+        .values()
+        .filter(({ used, result }) => used && result.kind === "planned")
+        .map(({ subject }) => subject)
+        .toArray(),
+    fileNameAfterDownload: () => undefined,
     replaceOldImages: Effect.void,
   };
 }
@@ -146,7 +157,7 @@ export function cardExcerpt(
   markdownLink: ExcerptMarkdownLink,
   options: {
     annotation: AnnotationRecord;
-    materialize: Effect.Effect<MaterializedExcerpt>;
+    materialize: Effect.Effect<MaterializedExcerpt, ZoteroDownloadCancelled>;
   },
 ): PreparedCardExcerpt {
   const { annotation, materialize } = options;
@@ -166,6 +177,7 @@ export function cardExcerpt(
       state.prepared = true;
     }),
     refusals: () => refusedExcerpts([state]),
+    fileNameAfterDownload: () => undefined,
   };
 }
 
@@ -257,6 +269,11 @@ export function settleExcerpt(
       ? previous.linkpathByPath.get(result.path)
       : undefined;
   if (linkpath) candidate.previousLink = { linkpath };
+  if (result.kind === "planned")
+    markInertPlaceholder(
+      candidate.helper,
+      uncheckedImagesMessage([candidate.subject]),
+    );
   if (result.kind === "refused") {
     const { subject } = candidate;
     const { problem } = result;

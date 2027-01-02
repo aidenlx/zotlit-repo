@@ -54,7 +54,7 @@ it("goes with Tab from the page to its links in view, then to the reader's contr
   const stayAtBar = { pageIndex: 1, moved: 0 };
   expect(report.linkAtBar).toEqual({
     above: { at: "page 2: https://example.com/second-below", ...stayAtBar },
-    cut: { at: "page-number", ...stayAtBar },
-    covered: { at: "page-number", ...stayAtBar },
+    cut: { at: "browse", ...stayAtBar },
+    covered: { at: "browse", ...stayAtBar },
   });
 }, 90_000);

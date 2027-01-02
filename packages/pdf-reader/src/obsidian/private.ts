@@ -47,10 +47,6 @@ export interface ScopedWorkspace extends Workspace {
   readonly scope: Scope;
 }
 
-export interface PluginApp extends App {
-  readonly plugins: { readonly plugins: Readonly<Record<string, unknown>> };
-}
-
 export interface ElectronWindow extends Window {
   readonly electron?: {
     readonly remote: {

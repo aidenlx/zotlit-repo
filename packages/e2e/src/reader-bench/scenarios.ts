@@ -1,10 +1,16 @@
 import { setTimeout as delay } from "node:timers/promises";
 
-import type { Box, Point, Span } from "./gestures.ts";
-import { centerOf, pinchSpan } from "./gestures.ts";
+import type { Box, Point, Span, StrokePair } from "./gestures.ts";
+import {
+  centerOf,
+  checkPoints,
+  pinchSpan,
+  strokePlan,
+  strokePoints,
+} from "./gestures.ts";
 import { epochMs, memorySamples, newProcesses } from "./memory.ts";
 import type { GestureMode, Opened, PageProbe } from "./page-probe.ts";
-import type { Cell, ScenarioName } from "./plan.ts";
+import type { ScenarioName } from "./plan.ts";
 import { PAPERS } from "./plan.ts";
 import type {
   AuditRecording,
@@ -27,9 +33,8 @@ export interface Measured {
   readonly raw: readonly unknown[];
 }
 
-export interface Ground {
+export interface Ground extends StrokePair {
   readonly stage: Stage;
-  readonly cell: Cell;
   readonly hz: number;
   /** Waits up to a limit until the device is as fast as at the start. */
   cool(): Promise<void>;
@@ -49,8 +54,6 @@ const MEMORY_CYCLES = 10;
 const SETTLE_MS = 5000;
 const REST_MS = 60_000;
 const KEEP_MS = 2000;
-/** A pull at the top opens the command palette of Obsidian on a phone, and its layer then takes each touch. */
-const TOP_SCREENS = 13;
 
 export const probe = <T>(
   stage: Pick<Stage, "eval">,
@@ -158,8 +161,11 @@ async function pinch(ground: Ground): Promise<Measured> {
 
 async function scroll(ground: Ground): Promise<Measured> {
   const { stage, cell } = ground;
-  const { at, box } = await openPaper(ground);
-  const height = box[3] - box[1];
+  const { box } = await openPaper(ground);
+  const stroke = strokePlan(box, ground, stage.wheelTurns);
+  const points =
+    stage.wheelTurns === undefined ? strokePoints(stroke, 1) : [stroke.at];
+  await checkPoints(points, (each) => probe(stage, "coversAt", each));
   const from = cell.paper === "long" ? PAPERS.long.at : 2;
   const recorded: (readonly [string, ScrollRecording])[] = [];
   for (let run = 0; run < WARM_UP + SCROLL_RUNS; run++) {
@@ -175,10 +181,10 @@ async function scroll(ground: Ground): Promise<Measured> {
         if (
           way === -1 &&
           (await inOneCall<number>(stage, "return bench.top();")) <
-            TOP_SCREENS * height
+            stroke.stopPx
         )
           break;
-        await stage.flick(at, height, {
+        await stage.flick(stroke, {
           strokes: Math.min(strokes, left),
           way,
         });
@@ -204,13 +210,14 @@ async function takeover(ground: Ground): Promise<Measured> {
   const { stage, cell } = ground;
   const { at, box } = await openPaper(ground);
   if (!stage.flickThenPinch) return result([], []);
+  const stroke = strokePlan(box, ground);
   const recorded: PinchRecording[] = [];
   for (let run = 0; run < TAKEOVERS; run++) {
     await inOneCall(
       stage,
       `await bench.goTo(${PAPERS[cell.paper].at}); bench.start("pinch"); return true;`,
     );
-    await stage.flickThenPinch(at, box[3] - box[1], pinchSpan(box));
+    await stage.flickThenPinch(stroke, at, pinchSpan(box));
     recorded.push(
       await inOneCall<PinchRecording>(
         stage,

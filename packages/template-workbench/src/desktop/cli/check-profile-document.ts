@@ -41,6 +41,7 @@ import { NoteContextRead, TemplateDataRead } from "./template-data.ts";
 
 import {
   checkDiagnostic,
+  checkSucceeded,
   checkComposedProfile,
   PROFILE_OUTPUTS,
 } from "#obsidian/cli/check-profile.ts";
@@ -379,7 +380,7 @@ export const checkProfileDocument = Effect.fn(
     return {
       context: profileContext,
       result: {
-        ok: Object.values(checks).every((check) => check.status === "passed"),
+        ok: Object.values(checks).every(checkSucceeded),
         checks,
         rendering: "checked",
       },

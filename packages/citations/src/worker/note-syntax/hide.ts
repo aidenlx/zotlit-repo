@@ -1,12 +1,7 @@
-import type { Source } from "#worker/citation-reader/source.ts";
-
 import { dynamicRegExp } from "@zotlit/config/regex";
 
-import {
-  Chunk,
-  NOTE_TRAILING_BREAKS,
-  rootOffset,
-} from "#worker/citation-reader/source.ts";
+import type { Source } from "./source.ts";
+import { Chunk, NOTE_TRAILING_BREAKS, rootOffset } from "./source.ts";
 
 /** What a rule reads at one place: the text up to `end`. Hidden text is cut out; other text stays, and no rule looks inside it. */
 export interface Token {

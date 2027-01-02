@@ -21,6 +21,7 @@ export const zoteroPrefFixture = Effect.fn("zoteroPrefFixture")(function* (
   overrides: unknown = { profileDir: "/profile" },
   options: {
     onSave?: () => void;
+    version?: () => string;
     profilesRoot?: Effect.Effect<string, PlatformError.PlatformError>;
   } = {},
 ) {
@@ -40,6 +41,7 @@ export const zoteroPrefFixture = Effect.fn("zoteroPrefFixture")(function* (
     Layer.provide(
       Layer.succeed(ZoteroPrefFiles, {
         read,
+        version: () => Effect.sync(() => options.version?.() ?? "1"),
         profilesRoot:
           options.profilesRoot ??
           zoteroProfilesRoot.pipe(Effect.provide(NodeFileSystem.layer)),

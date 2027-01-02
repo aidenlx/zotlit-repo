@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect, Layer, Stream } from "effect";
 import type { App, Workspace } from "obsidian";

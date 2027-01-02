@@ -9,7 +9,9 @@ import type {
   ToolsContribution,
 } from "#/core/extensions/contribution.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
+import type { ListPlace } from "#/core/shell/dock-place.ts";
 import type { Sides } from "#/core/shell/free-area.ts";
+import type { ListPanel } from "#/core/shell/list-tabs.ts";
 import type { DisplayRow } from "#/core/state/display.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
 import type { PlaceLink } from "#/core/subpath/quoted.ts";
@@ -54,11 +56,19 @@ export interface MountOptions<H = unknown> {
   readonly place?: ReaderPlace | null;
   readonly extensions?: readonly ReaderExtension<H>[];
   readonly deferUntilVisible?: boolean;
+  /** An empty element in the header of the view, for the button that opens the list. */
+  readonly listButtonPlace?: HTMLElement;
 }
 
 export type NavigationTarget =
   | string
-  | { readonly pageIndex: number; readonly top?: number }
+  | { readonly place: ReaderPlace }
+  | {
+      readonly pageIndex: number;
+      readonly top?: number;
+      readonly left?: number;
+      readonly continuation?: boolean;
+    }
   | { readonly dest: string };
 
 export type NavigateOutcome =
@@ -138,8 +148,9 @@ export interface ReaderState {
   readonly spread: "none" | "odd" | "even";
   readonly sidebar: {
     readonly open: boolean;
-    readonly panel: "thumbnails" | "outline";
+    readonly panel: ListPanel;
     readonly width: number;
+    readonly place: ListPlace;
   };
   readonly find: FindState;
   readonly themed: boolean;

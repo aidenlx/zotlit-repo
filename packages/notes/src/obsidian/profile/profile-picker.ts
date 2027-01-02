@@ -34,7 +34,7 @@ export interface ProfileDialogPick {
 
 export type ProfilePick = LiteratureNoteProfileChoice | ProfileDialogPick;
 
-type ProfilePickerRow =
+export type ProfilePickerRow =
   | LiteratureNoteProfileChoice
   | { action: "new"; label: string };
 
@@ -94,7 +94,7 @@ export function openLiteratureNoteProfile(
   return modal;
 }
 
-class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
+export class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
   readonly #choices: LiteratureNoteProfileChoice[];
   readonly #resolve: (pick: ProfilePick | undefined) => void;
   #settled = false;
@@ -159,11 +159,15 @@ class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
       button.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
-        this.#settled = true;
-        this.close();
-        this.#resolve({ action: "import" });
+        this.chooseImport();
       });
     } else renderProfileChoice(choice, el);
+  }
+
+  chooseImport(): void {
+    this.#settled = true;
+    this.close();
+    this.#resolve({ action: "import" });
   }
 
   override onChooseSuggestion(choice: ProfilePickerRow): void {

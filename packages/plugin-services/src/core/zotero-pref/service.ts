@@ -35,6 +35,7 @@ export class ZoteroPref extends Context.Service<
   {
     readonly current: Effect.Effect<ZoteroPrefSnapshot>;
     readonly changes: Stream.Stream<ZoteroPrefSnapshot>;
+    /** Reads the file of Zotero again after it changed. `current` has the values of the last load. */
     get(name: string): Effect.Effect<PrefValue | undefined>;
     setProfileDir(dir: string | null): Effect.Effect<void>;
     setDataDir(dir: string | null): Effect.Effect<void>;

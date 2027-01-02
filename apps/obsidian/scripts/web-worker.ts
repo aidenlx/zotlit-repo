@@ -139,8 +139,8 @@ export function attachmentStoreRoot(
   };
 }
 
-export function citationRoot(
-  name: "citation-parse" | "citation-engine",
+export function scriptRoot(
+  name: "citation-parse" | "citation-engine" | "webp-encoder",
   {
     mode,
     pack,

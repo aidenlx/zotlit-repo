@@ -15,7 +15,13 @@ import type { FrontTurn } from "#/obsidian/front-first.ts";
 import type { SavedSource } from "#/obsidian/source-state.ts";
 import type { PdfSourceView } from "#/obsidian/source-view.ts";
 import type { PdfReaderView } from "#/obsidian/view.ts";
-import type { App, Component, TFile, WorkspaceLeaf } from "obsidian";
+import type {
+  App,
+  Component,
+  PlatformInternals,
+  TFile,
+  WorkspaceLeaf,
+} from "obsidian";
 
 import type {
   KeptValues,
@@ -81,7 +87,8 @@ export interface ReaderMounts {
   readonly mountSource: (request: SourceMountRequest) => MountedSource | null;
 }
 
-export interface ReaderPlatform extends EnginePlatform {
+export interface ReaderPlatform
+  extends EnginePlatform, Pick<PlatformInternals, "isFoldable"> {
   readonly isMobile: boolean;
   readonly isPhone: boolean;
   readonly isDesktopApp: boolean;
@@ -195,10 +202,11 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
   const sourceOf = (file: TFile): WatchedSource =>
     vaultSource(options.app, file, options.rangeProbe ?? file.path);
   const loadMounts = async (): Promise<ReaderMounts> => {
-    const [{ mountExtensible }, { obsidianHost }] = await Promise.all([
-      import("#/core/reader.ts"),
-      import("#/obsidian/host.ts"),
-    ]);
+    const [{ mountExtensible }, { addListButtonPlace, obsidianHost }] =
+      await Promise.all([
+        import("#/core/reader.ts"),
+        import("#/obsidian/host.ts"),
+      ]);
     return {
       mount: (request) => {
         if (unloading) return null;
@@ -214,10 +222,13 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
           kept: request.kept,
           unloading: () => unloading,
         };
+        const { view } = request;
+        const listButtonPlace = view ? addListButtonPlace(view) : undefined;
         const mounted = mountExtensible<ObsidianHostContext>(request.element, {
           engine: options.engine,
           source: sourceOf(request.file),
           host: obsidianHost(layer, {
+            view,
             pdf: { file: request.file },
             sourcePath: request.sourcePath,
             element: request.element,
@@ -228,6 +239,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
           place: request.place,
           extensions: [...extensions],
           deferUntilVisible: request.kind !== "view",
+          listButtonPlace,
         });
         const { reader } = mounted;
         readers.set(reader, { extensions: mounted.extensions, hostContext });
@@ -236,6 +248,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
           [Symbol.dispose]: () => {
             readers.delete(reader);
             reader[Symbol.dispose]();
+            listButtonPlace?.remove();
           },
         };
       },
@@ -250,10 +263,12 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
           unloading: () => unloading,
         };
         let own: PdfReader | null = null;
+        const listButtonPlace = addListButtonPlace(view);
         const mounted = mountExtensible<ReaderSourceContext>(element, {
           engine: options.engine,
           source: frontFirst.readsAfterFront(source, () => own),
           host: obsidianHost(layer, {
+            view,
             pdf: { source: hostContext.source },
             sourcePath: null,
             element,
@@ -263,6 +278,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
           subpath,
           place,
           extensions: [...sourceSides.values()],
+          listButtonPlace,
         });
         const { reader } = mounted;
         own = reader;
@@ -278,6 +294,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
             turn[Symbol.dispose]();
             sourceReaders.delete(reader);
             reader[Symbol.dispose]();
+            listButtonPlace?.remove();
           },
         };
       },

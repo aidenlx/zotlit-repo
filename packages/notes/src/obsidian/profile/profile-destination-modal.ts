@@ -65,30 +65,17 @@ export class ProfileDestinationModal extends Modal {
     const footer = dialogFooter(this);
     const create = footerButton(footer, m.settings_profile_add(), async () => {
       if (!draft || draft.constraint || this.#saving) return;
-      this.#saving = true;
       create.setDisabled(true);
       name.setDisabled(true);
       folder.setDisabled(true);
       cancel.setDisabled(true);
-      try {
-        const profile = await draft.create();
-        this.#saving = false;
-        this.#decision.resolve(profile);
-        this.close();
-      } catch (error) {
-        if (isUserStop(error)) return;
-        reason.set(
-          Error.isError(error)
-            ? error.message
-            : m.notice_profile_action_failed(),
-          "error",
-        );
-        this.#saving = false;
-        create.setDisabled(false);
-        name.setDisabled(false);
-        folder.setDisabled(false);
-        cancel.setDisabled(false);
-      }
+      const error = await this.save(draft);
+      if (error === undefined) return;
+      reason.set(error, "error");
+      create.setDisabled(false);
+      name.setDisabled(false);
+      folder.setDisabled(false);
+      cancel.setDisabled(false);
     })
       .setCta()
       .setDisabled(true);
@@ -129,6 +116,25 @@ export class ProfileDestinationModal extends Modal {
     folder.onChange(() => void update());
     name.inputEl.focus();
     void update();
+  }
+
+  async save(
+    draft: Pick<PreparedProfileCreation, "create">,
+  ): Promise<string | undefined> {
+    this.#saving = true;
+    try {
+      const profile = await draft.create();
+      this.#saving = false;
+      this.#decision.resolve(profile);
+      this.close();
+      return undefined;
+    } catch (error) {
+      if (isUserStop(error)) return undefined;
+      this.#saving = false;
+      return Error.isError(error)
+        ? error.message
+        : m.notice_profile_action_failed();
+    }
   }
 
   override close(): void {

@@ -9,5 +9,4 @@ export type {
   BatchProfileChoiceScope,
   BatchModalOptions,
   BatchRunControls,
-  BatchRunResult,
 } from "./types.ts";

@@ -55,7 +55,11 @@ function readerDocument(options: {
   const page: ExcerptCropPage = options.page ?? {
     view: [0, 0, 612, 792],
     getViewport: () => ({ convertToViewportPoint: (x, y) => [x, y] }),
-    render: () => ({ promise: Promise.resolve(), cancel: () => undefined }),
+    render: () => ({
+      promise: Promise.resolve(),
+      cancel: () => undefined,
+      isBlurredByErrors: false,
+    }),
   };
   const document_ = { name: "reader-document" };
   const bytes = vi.fn(async () => options.bytes);
@@ -354,6 +358,7 @@ it.effect("stops waiting on a borrowed page read that never settles", () =>
     const render = vi.fn(() => ({
       promise: Promise.resolve(),
       cancel: vi.fn(),
+      isBlurredByErrors: false,
     }));
     const answered: ExcerptCropPage = {
       view: [0, 0, 612, 792],

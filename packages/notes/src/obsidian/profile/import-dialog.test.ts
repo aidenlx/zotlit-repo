@@ -11,7 +11,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LiteratureNoteTemplateError } from "@zotlit/templates/facade";
 
 import { importProfileDialog } from "./dialogs.ts";
-import { missingImportStyle } from "./import-profile-modal.ts";
+import { missingImportStyle } from "./import-session.ts";
 import { Profile, ProfileOperationError } from "./service.ts";
 
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";

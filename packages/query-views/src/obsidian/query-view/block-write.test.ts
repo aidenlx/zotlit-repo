@@ -82,6 +82,11 @@ describe("findCodeRange", () => {
       now: `top line\n${block}\n${block}\nend\n`,
     },
     {
+      name: "copied below the entire original note",
+      snapshot: one,
+      now: `${one.text}${block}\n`,
+    },
+    {
       name: "in a text that the note holds twice now",
       snapshot: one,
       now: `${one.text}${one.text}`,
@@ -189,6 +194,16 @@ describe("indentAs", () => {
 });
 
 describe("replaceInNote", () => {
+  it("leaves a sync edit on disk while the open editor still shows the old query", async () => {
+    const host = createObsidianHost({ [PATH]: NOTE });
+    const view = host.openInEditor(host.file(PATH));
+    const changed = NOTE.replace("name: All", "name: Replaced");
+    host.vault.contents.set(PATH, changed);
+    await expect(replaceInNote(host.app, at, EDIT)).rejects.toThrow();
+    expect(view.getViewData()).toBe(NOTE);
+    expect(host.text(PATH)).toBe(changed);
+  });
+
   it("changes only the code of the block in the unsaved text of an open note", async () => {
     const host = createObsidianHost({ [PATH]: NOTE });
     const view = openTextFileView(host, host.file(PATH));
@@ -217,6 +232,20 @@ describe("replaceInNote", () => {
     await expect(replaceInNote(host.app, at, EDIT)).rejects.toThrow();
     expect(host.text(PATH)).toBe(changed);
   });
+});
+
+it("saves a filter from the second Live Preview editor while the first still has the previous text", async () => {
+  const host = createObsidianHost({ [PATH]: NOTE });
+  const file = host.file(PATH);
+  host.openInEditor(file);
+  const right = host.openInEditor(file);
+  const edited = NOTE.replace(
+    OLD,
+    `${OLD}\n    filters: 'comment.icontains("de")'`,
+  );
+  right.edit(edited);
+  await saveNote(host.app, PATH, right);
+  expect(host.text(PATH)).toBe(edited);
 });
 
 describe("BlockPane in Reading view", () => {

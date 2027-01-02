@@ -46,6 +46,20 @@ export function pagesPdf(
   return buildPdf(objects);
 }
 
+export function sizedPdf(
+  sizes: readonly (readonly [width: number, height: number])[],
+): Uint8Array {
+  const kids = sizes.map((_, index) => `${3 + index} 0 R`);
+  return buildPdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${sizes.length} >>`,
+    ...sizes.map(
+      ([width, height]) =>
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << >> >>`,
+    ),
+  ]);
+}
+
 export interface PdfLine {
   readonly text: string;
   readonly size: number;

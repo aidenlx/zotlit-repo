@@ -1,14 +1,17 @@
-import type { ZoteroFilesRefused } from "#core/zotero-files/refusal.ts";
+import type { ZoteroFilesError } from "#core/zotero-files/refusal.ts";
 
 import { noticeList } from "@zotlit/obsidian-kit/notice.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 
-export const refusedFilesNotice = (
+export const zoteroFilesNotice = (
   title: string,
-  refused: ZoteroFilesRefused,
+  error: ZoteroFilesError,
 ): NoticeContent => ({
   title,
-  lines: refused.groups.flatMap(({ text, subjects }) =>
-    noticeList(text, subjects),
-  ),
+  lines:
+    error._tag === "ZoteroDownloadCancelled"
+      ? [error.message]
+      : error.groups.flatMap(({ text, subjects }) =>
+          noticeList(text, subjects),
+        ),
 });

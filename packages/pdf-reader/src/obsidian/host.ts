@@ -5,8 +5,8 @@ import type {
   ReaderHost,
 } from "#/core/index.ts";
 import type { ReaderLayer } from "#/obsidian/layer.ts";
-import type { ElectronWindow, PluginApp } from "#/obsidian/private.ts";
-import type { App } from "obsidian";
+import type { ElectronWindow } from "#/obsidian/private.ts";
+import type { App, ItemView } from "obsidian";
 import { Menu, setIcon, TExternalFile } from "obsidian";
 
 import { BackStep } from "@zotlit/obsidian-kit/back-step.ts";
@@ -20,6 +20,9 @@ import {
   wikilinkAlias,
 } from "@zotlit/shared/passage-label";
 
+import { readPlace } from "#/core/persist/position.ts";
+import { withPlace } from "#/obsidian/history.ts";
+import { hostBars } from "#/obsidian/host-bars.ts";
 import { desktopLowerEdge, mobileLowerEdge } from "#/obsidian/lower-edge.ts";
 import { showSheet } from "#/obsidian/sheet.ts";
 import { hostStorage } from "#/obsidian/storage.ts";
@@ -93,33 +96,79 @@ function showPopover(
 
 /** The Android WebView has no dictionary of Chinese words, and this plugin can have one. */
 function hanCutter(app: App): WordCutter | undefined {
-  const patch = (app as PluginApp).plugins.plugins["cm-chs-patch"] as
+  const patch = app.plugins.plugins["cm-chs-patch"] as
     | { cut?: WordCutter }
     | undefined;
   return patch?.cut && ((text) => patch.cut!(text));
 }
 
+/** Obsidian builds the header of a view once, so an element added there stays. */
+export function addListButtonPlace(view: ItemView): HTMLElement | undefined {
+  const arrows = view.containerEl.querySelector(".view-header-nav-buttons");
+  if (!arrows) return undefined;
+  const place = view.containerEl.doc.createElement("div");
+  arrows.after(place);
+  return place;
+}
+
 export function obsidianHost(
   layer: ReaderLayer,
   target: {
+    readonly view?: ItemView | null;
     readonly pdf: ShownPdf;
     readonly sourcePath: string | null;
     readonly element: HTMLElement;
   },
 ): ReaderHost {
   const { app, platform } = layer;
-  const { pdf } = target;
+  const { pdf, view } = target;
+  const leaf = view?.leaf;
   const vaultFile =
     "file" in pdf && !(pdf.file instanceof TExternalFile) ? pdf.file : null;
+  const lowerEdge = platform.isMobile
+    ? mobileLowerEdge(target.element)
+    : desktopLowerEdge(target.element);
+  const phone = platform.isPhone;
   const host: ReaderHost = {
-    platform: { phone: platform.isPhone, touchScreen: platform.isMobile },
+    history: leaf?.getHistoryState
+      ? {
+          capture: () => {
+            const entry = leaf.getHistoryState();
+            const page = readPlace(entry.eState.place)?.pageIndex;
+            return () => {
+              if (page === undefined) return;
+              leaf.recordHistory(
+                withPlace(
+                  entry,
+                  layer.t("pdf_reader_page", { page: page + 1 }),
+                ),
+              );
+              // Obsidian skips a duplicate Back entry before it clears Forward.
+              const { history } = leaf;
+              if (history.forwardHistory.length > 0)
+                history.deserialize({
+                  backHistory: history.backHistory,
+                  forwardHistory: [],
+                });
+              void app.workspace.requestSaveLayout();
+            };
+          },
+          back: () => void leaf.history.back(),
+          arrowVisible: () =>
+            Boolean(
+              view?.containerEl.querySelector<HTMLElement>(
+                ".view-header-nav-buttons > :first-child",
+              )?.offsetWidth,
+            ),
+        }
+      : undefined,
+    platform: { phone, touchScreen: platform.isMobile },
     paneRect: () =>
       target.element
         .closest(".workspace-leaf-content > .view-content")
         ?.getBoundingClientRect(),
-    lowerEdge: platform.isMobile
-      ? mobileLowerEdge(target.element)
-      : desktopLowerEdge(target.element),
+    ...(phone && hostBars(layer, view, lowerEdge)),
+    lowerEdge,
     holdBack: (onBack) => {
       if (!platform.isMobile) return () => {};
       const step = new BackStep(app, onBack);
@@ -132,6 +181,8 @@ export function obsidianHost(
     menu: showMenu,
     popover: (request) => showPopover(app, request),
     sheet: (request) => showSheet(app, request),
+    findWords: async () =>
+      (await import("@zotlit/shared/search-fold")).searchRanges,
     copy: (text) => target.element.win.navigator.clipboard.writeText(text),
     link: (subpath, alias) => {
       if (!vaultFile) {

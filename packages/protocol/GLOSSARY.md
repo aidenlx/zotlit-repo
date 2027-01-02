@@ -9,7 +9,7 @@ An `obsidian://zotlit/<action>?…` link built by ZotLit Companion, the Zotero a
 _Avoid_: protocol URL (ambiguous with the HTTP endpoints), deep link, ephemeral link
 
 **Ephemeral HTTP Request**:
-An HTTP request between the running Companion and the Obsidian listener: `POST /notify` event pushes and `PUT` batch commands the Companion sends, plus the `GET /literature-notes` note-status query it fetches — the protocol's first query-style action, where the Obsidian plugin serves and the Companion consumes the response (`noteStatusResponseSchema`). Generated live and in lockstep with the Companion, so every request carries the `X-Zotlit-Protocol-Version` header and is strictly version-matched — a mismatch is rejected with `426`. The opposite of a Public URI Link in permanence and in gating.
+An HTTP request between the running Companion and the running plugin. The Companion sends `POST /notify` event pushes and `PUT` batch commands to the Obsidian listener, and reads the `GET /literature-notes` note-status query (`noteStatusResponseSchema`). The plugin sends `POST /zotlit/files/download` to the HTTP server of Zotero, where the Companion answers it (`fileDownloadResponseSchema`). Generated live and in lockstep with the Companion, so every request carries the `X-Zotlit-Protocol-Version` header and is strictly version-matched — a mismatch is rejected with `426`. The opposite of a Public URI Link in permanence and in gating.
 _Avoid_: notify call, live link
 
 **Protocol Version**:

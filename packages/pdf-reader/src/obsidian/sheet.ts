@@ -100,6 +100,11 @@ export function showSheet(
     });
     if (started) drag = started;
   });
+  sheet.addEventListener("focusin", ({ target }) => {
+    const full = detents.includes("full") && detent !== "closed";
+    if (full && (target as Element).matches("input[type='search'], textarea"))
+      moveTo("full");
+  });
   backdrop?.addEventListener("mousedown", (event) => event.preventDefault());
   backdrop?.addEventListener("click", () => requestClose("outside"));
 

@@ -1,9 +1,11 @@
 import type { Chapter } from "#/core/shell/progress.ts";
+import type { Shell } from "#/core/shell/shell.ts";
 import type { ReaderAtoms } from "#/core/state/atoms.ts";
 import type { ShownOutline } from "#/core/state/outline.ts";
 import type { PageChangeCause } from "#/core/types.ts";
 import type { ReaderViewer } from "#/core/viewer/viewer.ts";
 
+import { Fold, readingDistance } from "#/core/shell/fold.ts";
 import { chapterAt, progressOf } from "#/core/shell/progress.ts";
 import { clientFrame } from "#/core/viewer/client-frame.ts";
 
@@ -23,16 +25,21 @@ interface ProgressOptions {
   readonly pages: HTMLElement;
   readonly chaptersOf: (outline: ShownOutline) => Promise<readonly Chapter[]>;
   readonly cause: () => PageChangeCause;
+  readonly foldBar: {
+    readonly shell: Shell;
+    readonly root: HTMLElement;
+  } | null;
 }
 
 export class Progress implements Disposable {
   readonly #options: ProgressOptions;
   readonly #bound = new Set<HTMLElement>();
   #running: DisposableStack | null = null;
-  #lengths = { shown: 0, total: 0 };
+  #lengths = { shown: 0, total: 0, pagesHeight: 0 };
   #chapters: readonly Chapter[] = [];
   #starts: readonly number[] = [];
   #progress = 0;
+  readonly #fold = new Fold();
   #rest: number | undefined;
   #cancelFrame: (() => void) | null = null;
 
@@ -42,26 +49,74 @@ export class Progress implements Disposable {
 
   start(): void {
     if (this.#running) return;
-    const { atoms, scroller, pages } = this.#options;
+    const { atoms, scroller, pages, foldBar } = this.#options;
     const window = scroller.ownerDocument.defaultView;
     if (!window) return;
     const running = new DisposableStack();
     this.#running = running;
     const observer = new window.ResizeObserver(() => this.#measure());
     observer.observe(scroller);
-    observer.observe(pages);
+    observer.observe(pages, { box: "border-box" });
     running.defer(() => observer.disconnect());
     let isOfUser = false;
-    let top = 0;
+    let top = scroller.scrollTop;
+    const fold = this.#fold;
+    if (foldBar) {
+      const controller = new AbortController();
+      const passive = { signal: controller.signal, passive: true };
+      let finger = false;
+      const reset = () => {
+        finger = false;
+        fold.reset();
+      };
+      foldBar.root.addEventListener(
+        "pointerdown",
+        (event) => {
+          reset();
+          finger =
+            event.isPrimary &&
+            event.pointerType === "touch" &&
+            scroller.contains(event.target as Node);
+        },
+        { ...passive, capture: true },
+      );
+      scroller.addEventListener(
+        "touchmove",
+        (event) => {
+          if (finger && event.touches.length === 1) fold.touch(event.timeStamp);
+          else reset();
+        },
+        passive,
+      );
+      for (const type of ["wheel", "keydown"])
+        foldBar.root.addEventListener(type, reset, passive);
+      running.defer(() => controller.abort());
+      running.defer(reset);
+    }
     // The reads come first and the writes come after PDF.js in the frame, so a scroll makes no layout again.
-    const scrolled = () => {
-      isOfUser = this.#options.cause() === "user";
-      top = scroller.scrollTop;
+    const scrolled = (event: Event) => {
+      const cause = this.#options.cause();
+      isOfUser = cause === "user";
+      if (foldBar) {
+        const before = top;
+        top = scroller.scrollTop;
+        const { shell } = foldBar;
+        const { shown, total } = this.#lengths;
+        const read = fold.scroll(
+          readingDistance(before, top, total - shown),
+          event.timeStamp,
+          atoms.selected.get() === null ? cause : "selection",
+        );
+        if (read) shell.send(read);
+        else if (cause === "navigate" && shell.state.bar === "thin")
+          shell.send({ type: "touch-thin-line" });
+      }
       const shownIn = scroller.ownerDocument.defaultView;
       if (this.#cancelFrame || !shownIn) return;
       const frame = shownIn.requestAnimationFrame(() => {
         this.#cancelFrame = null;
-        this.#moveTo(top);
+        if (pages.offsetHeight === this.#lengths.pagesHeight)
+          this.#moveTo(scroller.scrollTop);
         this.#showScroll(window, isOfUser);
       });
       this.#cancelFrame = () => shownIn.cancelAnimationFrame(frame);
@@ -99,6 +154,7 @@ export class Progress implements Disposable {
   }
 
   slideTo(progress: number): void {
+    this.#fold.reset();
     const { shown, total } = this.#lengths;
     this.#options.scroller.scrollTo({
       top: progress * Math.max(0, total - shown),
@@ -111,10 +167,10 @@ export class Progress implements Disposable {
   }
 
   #measure(): void {
-    const { atoms, scroller } = this.#options;
+    const { atoms, scroller, pages } = this.#options;
     const { clientHeight: shown, scrollHeight: total } = scroller;
     if (shown === 0 || total === 0) return;
-    this.#lengths = { shown, total };
+    this.#lengths = { shown, total, pagesHeight: pages.offsetHeight };
     const { localY } = clientFrame(scroller);
     const { scrollTop } = scroller;
     this.#starts = this.#chapters.map(

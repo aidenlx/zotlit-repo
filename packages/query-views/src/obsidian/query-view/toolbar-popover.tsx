@@ -23,6 +23,7 @@ export interface ToolbarPopoverProps {
   active?: boolean;
   count?: number;
   hook: string;
+  initiallyOpen?: boolean;
   onOpen?: () => void;
   onClose?: () => void;
   off?: string;
@@ -36,6 +37,7 @@ export function ToolbarPopover({
   active,
   count,
   hook,
+  initiallyOpen,
   onOpen,
   onClose,
   off,
@@ -46,6 +48,10 @@ export function ToolbarPopover({
   const button = useRef<HTMLButtonElement>(null);
   const popover = useRef<PinnedPopoverHandle>(null);
   const body = useRef<HTMLDivElement>(null);
+  const showOnMount = useRef(initiallyOpen);
+  useLayoutEffect(() => {
+    if (showOnMount.current) popover.current?.show();
+  }, []);
   useLayoutEffect(() => {
     if (open && body.current) return keepFocusAboveKeyboard(body.current);
   }, [open]);

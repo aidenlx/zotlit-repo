@@ -1,10 +1,12 @@
 import type { ReaderHost } from "#/core/host.ts";
 import type { BarPlace } from "#/core/shell/edge.ts";
 import type { ToolInHand } from "#/core/shell/removal.ts";
+import type { ShellState } from "#/core/shell/state.ts";
 import type { FindState, ReaderState } from "#/core/types.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { MIN_LIST_PX } from "#/core/shell/dock-place.ts";
 import { EDGES } from "#/core/shell/edge.ts";
 
 type StorageHost = Pick<ReaderHost, "storage">;
@@ -17,11 +19,14 @@ const PAGE_LABELS_KEY = "page-labels";
 const TOOL_KEY = "tool";
 const TOOL_BAR_KEY = "tool-bar";
 
-export const MIN_SIDEBAR_WIDTH = 140;
-
 const Sidebar = Schema.Struct({
-  panel: Schema.Literals(["thumbnails", "outline"]),
+  panel: Schema.Union([
+    Schema.Literals(["thumbnails", "outline"]),
+    Schema.TemplateLiteral([Schema.String, ":", Schema.String]),
+  ]),
   width: Schema.Finite,
+  place: Schema.Literals(["auto", "beside", "over"]),
+  kept: Schema.Boolean,
 });
 
 const FindOptions = Schema.Struct({
@@ -58,17 +63,19 @@ function read<A>(
   );
 }
 
-type SidebarSettings = Pick<ReaderState["sidebar"], "panel" | "width">;
+type SidebarSettings = Omit<ReaderState["sidebar"], "open"> &
+  Pick<ShellState, "kept">;
 
 export function readSidebar(host: StorageHost): SidebarSettings | null {
-  return read(host, SIDEBAR_KEY, Sidebar);
+  const stored = read(host, SIDEBAR_KEY, Sidebar);
+  return stored && { ...stored, width: Math.max(MIN_LIST_PX, stored.width) };
 }
 
 export function writeSidebar(
   host: StorageHost,
-  { panel, width }: SidebarSettings,
+  { panel, width, place, kept }: SidebarSettings,
 ): void {
-  host.storage.set(SIDEBAR_KEY, { panel, width });
+  host.storage.set(SIDEBAR_KEY, { panel, width, place, kept });
 }
 
 export function readFindOptions(host: ReaderHost): FindOptions | null {

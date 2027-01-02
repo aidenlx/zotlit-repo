@@ -41,6 +41,7 @@
     "@zotlit/ui": "workspace:*",
     "class-variance-authority": "catalog:",
     "effect": "catalog:",
+    "monkey-around": "catalog:",
     "preact": "catalog:"
   },
   "devDependencies": {

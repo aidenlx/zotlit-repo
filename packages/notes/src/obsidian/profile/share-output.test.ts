@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { expect } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 
 import type { SaveOutcome } from "@zotlit/host-files/obsidian/service.ts";
 import {
@@ -19,6 +19,32 @@ const plan = {
     id: "Bk3Qn7XvT2Lp" as ProfileId,
   },
 };
+
+it.effect("saves the same Profile bytes that it copies to the clipboard", () =>
+  Effect.gen(function* () {
+    const source = "---\nname: Études\n---\n读书笔记";
+    const writeText = vi.fn(async (_text: string) => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const save = vi.fn<HostFiles["Service"]["save"]>(() =>
+      Effect.succeed(null),
+    );
+    const services = Layer.merge(
+      testNotifier().layer,
+      Layer.mock(HostFiles, { save }),
+    );
+    for (const destination of ["clipboard", "file"] as const)
+      yield* shareOutput({ destination, source }, plan).pipe(
+        Effect.provide(services),
+      );
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(source);
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      name: plan.filename,
+      type: "text/markdown",
+      bytes: new TextEncoder().encode(source),
+    });
+  }),
+);
 
 it.effect.each([
   [

@@ -53,7 +53,7 @@ describe("boundsOf", () => {
     expect([
       drawnOf(stored(quiet, quiet)).budget,
       drawnOf(three).budget?.value,
-      boundsOf(three, false).drawnOut!.budget,
+      boundsOf(three, next).drawnOut!.budget,
     ]).toEqual([undefined, 600, undefined]);
   });
 
@@ -70,6 +70,21 @@ describe("boundsOf", () => {
 });
 
 describe("addRun", () => {
+  it("starts separate samples and budgets when the stroke travel changes", () => {
+    const before = { ...stored(quiet, quiet, quiet), travelPx: 360 };
+    expect(
+      boundsOf(before, { ...before, travelPx: 540 }).drawnOut!.budget,
+    ).toBeUndefined();
+    expect(drawnOf(before).budget?.value).toBe(600);
+    const after = addRun(before, before, { ...quiet, travelPx: 540 });
+    expect(after.travelPx).toBe(540);
+    expect(after.runs).toHaveLength(1);
+    expect(after.budgets).toEqual({});
+    expect(
+      addRun(after, before, { ...quiet, travelPx: 540 }).runs,
+    ).toHaveLength(2);
+  });
+
   it("replaces the runs of another reader, and never makes its budget looser", () => {
     const budget = (value: number) =>
       [1, 2, 3].reduce<StoredCell>(

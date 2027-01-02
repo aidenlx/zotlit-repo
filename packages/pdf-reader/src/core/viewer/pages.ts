@@ -4,6 +4,7 @@ import type {
   PageView,
   ReaderViewer,
 } from "#/core/viewer/viewer.ts";
+import type { PageViewport } from "#/pdfjs.ts";
 
 import { isFinished } from "#/core/viewer/viewer.ts";
 
@@ -24,6 +25,23 @@ const LAYER_CLASS = "zpr:pointer-events-none zpr:absolute zpr:inset-0";
 
 function percent(value: number, total: number): string {
   return `${(100 * value) / total}%`;
+}
+
+export function boxIn(viewport: PageViewport, rect: PdfRect): PageBox {
+  const [x1 = 0, y1 = 0] = viewport.convertToViewportPoint(
+    rect[0],
+    rect[1],
+  ) as number[];
+  const [x2 = 0, y2 = 0] = viewport.convertToViewportPoint(
+    rect[2],
+    rect[3],
+  ) as number[];
+  return {
+    left: percent(Math.min(x1, x2), viewport.width),
+    top: percent(Math.min(y1, y2), viewport.height),
+    width: percent(Math.abs(x2 - x1), viewport.width),
+    height: percent(Math.abs(y2 - y1), viewport.height),
+  };
 }
 
 function place(record: PageRecord): void {
@@ -154,23 +172,7 @@ export class PageRegistry {
         place(record);
         return element;
       },
-      toBox: (rect: PdfRect): PageBox => {
-        const { viewport } = view;
-        const [x1 = 0, y1 = 0] = viewport.convertToViewportPoint(
-          rect[0],
-          rect[1],
-        ) as number[];
-        const [x2 = 0, y2 = 0] = viewport.convertToViewportPoint(
-          rect[2],
-          rect[3],
-        ) as number[];
-        return {
-          left: percent(Math.min(x1, x2), viewport.width),
-          top: percent(Math.min(y1, y2), viewport.height),
-          width: percent(Math.abs(x2 - x1), viewport.width),
-          height: percent(Math.abs(y2 - y1), viewport.height),
-        };
-      },
+      toBox: (rect) => boxIn(view.viewport, rect),
     };
     const record: PageRecord = {
       view,

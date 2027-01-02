@@ -9,8 +9,8 @@ import type {
 import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts";
 import * as toast from "@zotlit/obsidian-kit/toast.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
-import { refusedFilesNotice } from "@zotlit/plugin-services/obsidian/zotero-files/notice.ts";
+import { isZoteroFilesError } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
+import { zoteroFilesNotice } from "@zotlit/plugin-services/obsidian/zotero-files/notice.ts";
 
 import type { BatchImportResult } from "./batch-import.ts";
 import { NoteImportProfileError } from "./service.ts";
@@ -44,8 +44,8 @@ function importErrorNotice(
 ): NoticeMessage {
   return (
     importedNoteProfileErrorNotice(error, options) ??
-    (Schema.is(ZoteroFilesRefused)(error)
-      ? refusedFilesNotice(m.batch_import_failed(), error)
+    (isZoteroFilesError(error)
+      ? zoteroFilesNotice(m.batch_import_failed(), error)
       : m.batch_import_failed())
   );
 }

@@ -13,6 +13,7 @@ import {
   READER_MESSAGES_DIRECTORY,
   TARGET_LOCALE_MESSAGE_PREFIXES,
 } from "@zotlit/reader-messages/language-pack-options";
+import { pack as reader } from "@zotlit/reader-pack/build";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
 import { HOST_MODULES } from "@zotlit/scripts/shell/build";
@@ -29,6 +30,7 @@ import {
 import { floorApis } from "@zotlit/scripts/shell/floor-apis";
 import { floorSyntax } from "@zotlit/scripts/shell/floor-syntax";
 import { obsidianBuildPlugin } from "@zotlit/scripts/shell/host-build";
+import { packReleases } from "@zotlit/scripts/shell/pack-releases";
 import {
   BUNDLE_PACKAGE_DIR,
   PUBLISHED_PLUGINS,
@@ -129,6 +131,7 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
       },
     },
     plugins: [
+      packReleases(isDev ? "development" : "production", { reader }),
       messageSubset,
       floorSyntax(),
       floorApis({ ...READER_FLOOR_APIS, floor: READER_FLOOR }),

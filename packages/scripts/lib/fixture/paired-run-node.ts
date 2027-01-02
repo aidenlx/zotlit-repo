@@ -14,6 +14,7 @@ import type {
   PairedRunPorts,
   PairedRunReady,
 } from "./paired-run.ts";
+import { prepareForZotero9 } from "./zotero-9.ts";
 
 import { DEV_VAULT_CASE_ENV, getDevVaultDir } from "#dev-vault";
 import {
@@ -63,6 +64,7 @@ export function createNodePairedRunPorts({
   }> => {
     await installBetterBibtex(layout.profileDir);
     const applicationDir = await resolveZoteroApp();
+    await prepareForZotero9(applicationDir, layout.dataDir);
     return {
       applicationDir,
       env: {

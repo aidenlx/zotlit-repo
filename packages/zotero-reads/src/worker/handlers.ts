@@ -731,9 +731,13 @@ export function handlersLayer(options: HandlersOptions) {
             });
           }),
 
-        AttachmentSyncStates: ({ libraryID, keys, snapshot }) =>
+        AttachmentSyncStates: ({ attachmentKeys, snapshot }) =>
           withClient(snapshot, (client) =>
-            getAttachmentSyncStates(client, libraryID, keys),
+            rowsByIndexedKey(
+              keyTargets(client, attachmentKeys),
+              (libraryID, keys) =>
+                getAttachmentSyncStates(client, libraryID, keys),
+            ),
           ),
 
         AttachmentsByKeys: ({ libraryID, keys, snapshot }) =>

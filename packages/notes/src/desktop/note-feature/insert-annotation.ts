@@ -75,7 +75,7 @@ export const prepareAnnotationInsert = Effect.fn(
     paths,
   });
   const settings = yield* (yield* PluginSettings).current;
-  const records = yield* zoteroFileRecords(reads, [attachment]);
+  const records = yield* zoteroFileRecords(reads, [attachment.indexedKey]);
   const prepared = yield* (yield* ExcerptPreparation).forCard({
     annotation: a,
     request,
@@ -88,6 +88,7 @@ export const prepareAnnotationInsert = Effect.fn(
   if (!(yield* valid)) return null;
   const files = printedZoteroFiles(paths, {
     annotationImageLink: () => prepared.helper,
+    fileNameAfterDownload: (key) => prepared.fileNameAfterDownload(key),
     refusals: () => prepared.refusals(),
   });
   const resolvers = buildAnnotationResolvers(files);

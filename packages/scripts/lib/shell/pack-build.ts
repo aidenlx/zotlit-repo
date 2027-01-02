@@ -30,6 +30,7 @@ export interface PackContents {
 export interface PackDescription {
   readonly plugin: PackPluginName;
   readonly packageRoot: string;
+  readonly packageJson: { readonly version: string };
   readonly helpSourceLines: readonly string[];
   contents(pins: PackPins, mode: PackMode): Promise<PackContents>;
 }
@@ -82,12 +83,21 @@ export function writeContainer(
   });
 }
 
-export async function buildPack(description: PackDescription): Promise<void> {
-  const { packageRoot } = description;
-  const plugin = PUBLISHED_PLUGINS[description.plugin];
-  const packageJson: unknown = JSON.parse(
-    await readFile(join(packageRoot, "package.json"), "utf8"),
+export async function packContainer(
+  description: PackDescription,
+  mode: PackMode,
+) {
+  const { plugin, packageRoot, packageJson } = description;
+  const pins = PUBLISHED_PLUGINS[plugin].profile.packPins(
+    packageJson,
+    packageRoot,
   );
+  return writeContainer(await description.contents(pins, mode));
+}
+
+export async function buildPack(description: PackDescription): Promise<void> {
+  const { packageRoot, packageJson } = description;
+  const plugin = PUBLISHED_PLUGINS[description.plugin];
   const manifest = parseManifest(packageJson);
   const options = await yargs(hideBin(process.argv))
     .usage(
@@ -113,12 +123,7 @@ export async function buildPack(description: PackDescription): Promise<void> {
   const outDir = join(packageRoot, OUT_DIR[options.mode]);
   const workspaceRoot = await getWorkspaceRoot(packageRoot);
 
-  const pack = await writeContainer(
-    await description.contents(
-      plugin.profile.packPins(packageJson, packageRoot),
-      options.mode,
-    ),
-  );
+  const pack = await packContainer(description, options.mode);
   if (isDev) {
     manifest.version = deriveDevVersion(manifest.version);
     await rm(outDir, { recursive: true, force: true });
