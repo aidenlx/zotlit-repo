@@ -1,14 +1,21 @@
 import { Effect, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
+import { newItemKey } from "@zotlit/plugin-services/core/zotero-writes/item-key.ts";
+
 import type { ContractZotero } from "./contract.ts";
 
-import { onlineRepository, USER_ID } from "#__fixtures__/online-annotations.ts";
+import { onlineRepository, USER_ID, WRITE_ALL } from "#__fixtures__/online-annotations.ts";
 import { itemCopy } from "#obsidian/annotation-repository/online/units.ts";
 import { zoteroOrg } from "#obsidian/annotation-repository/online/zotero-org.ts";
 
 export const webZotero = Effect.gen(function* () {
-  const { zotero, onlineLibrary } = yield* onlineRepository();
+  const { zotero, onlineLibrary } = yield* onlineRepository({
+    key: {
+      ...WRITE_ALL,
+      user: { library: true, write: true, notes: true },
+    },
+  });
   const { api, library } = zotero;
   const wakes = yield* PubSub.unbounded<void>();
   const put = (key: string, data: object) =>
@@ -40,6 +47,18 @@ export const webZotero = Effect.gen(function* () {
     }),
     // A create under the key of a deleted item takes the key from the delete log.
     staysAfterSync: (key) => Effect.sync(() => library.items.has(key)),
+    makeCollection: Effect.sync(() => {
+      const key = newItemKey();
+      library.putCollection({ key, name: key, parentCollection: false });
+      return key;
+    }),
+    makeItem: (data) =>
+      Effect.sync(() => {
+        const key = newItemKey();
+        library.putItem({ ...data, key });
+        return key;
+      }),
+    addTag: (key, tag) => Effect.sync(() => put(key, { tags: [{ tag }] })),
   };
   return contract;
 });

@@ -1,10 +1,17 @@
 import { it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { describe, expect } from "vitest";
+import { assert, describe, expect } from "vitest";
 
 import { SERVER_ID } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
+import { connectOnline } from "@zotlit/plugin-services/obsidian/zotero-writes/online.ts";
+import {
+  layerPaperLinks,
+  PaperLinks,
+} from "@zotlit/plugin-services/obsidian/zotero-writes/paper-links.ts";
 
+import { GROUP_ID } from "#__fixtures__/annotation-repository.ts";
+import { onlineRepository, USER_ID } from "#__fixtures__/online-annotations.ts";
 import {
   aMark,
   CONTRACT,
@@ -13,6 +20,11 @@ import {
   typed,
 } from "#__fixtures__/send-target/contract.ts";
 import { memoryZotero } from "#__fixtures__/send-target/memory-zotero.ts";
+import {
+  gives,
+  openPapers,
+  PAPER_CONTRACT,
+} from "#__fixtures__/send-target/paper-contract.ts";
 import { webZotero } from "#__fixtures__/send-target/web-zotero.ts";
 import { erased } from "#core/unsent-annotation/gestures.ts";
 
@@ -22,8 +34,118 @@ const TARGETS = {
 };
 
 describe.each(Object.entries(TARGETS))("%s", (_name, zotero) => {
-  for (const [title, run] of Object.entries(CONTRACT))
+  for (const [title, run] of Object.entries({ ...CONTRACT, ...PAPER_CONTRACT }))
     it.effect(title, () => Effect.flatMap(zotero, (at) => run(at)));
+
+  it.effect("makes one new paper when the answer is lost", () =>
+    Effect.gen(function* () {
+      const at = yield* zotero;
+      const { links, file } = yield* openPapers(at);
+      yield* at.loseNextAnswer;
+      yield* gives(links.attachToNew(file, "A paper"), "error");
+      yield* TestClock.adjust("1 second");
+      yield* gives(links.attachToNew(file, "A paper"), "has-parent");
+    }),
+  );
+
+  it.effect("does not undo in another Zotero", () =>
+    Effect.gen(function* () {
+      const at = yield* zotero;
+      const { links, attachedToNew } = yield* openPapers(at);
+      const { link } = yield* attachedToNew;
+      const elsewhere = { ...link, target: "OtherZotero1" };
+      yield* gives(links.undo(elsewhere), "unavailable");
+    }),
+  );
+});
+
+describe("a file without a paper", () => {
+  it.effect("tells why the Zotero of this computer took no write", () =>
+    Effect.gen(function* () {
+      const zotero = yield* memoryZotero;
+      const { links, file } = yield* openPapers(zotero);
+      const attach = links.attachToNew(file, "A paper");
+
+      zotero.readOnly.add("users/0");
+      yield* gives(attach, "read-only");
+      yield* gives(attach, "read-only");
+      zotero.readOnly.clear();
+      yield* zotero.api.probe;
+
+      zotero.app.isOpen = false;
+      yield* gives(attach, "unavailable");
+      zotero.app.isOpen = true;
+
+      zotero.app.knowsKey = false;
+      yield* gives(attach, "unauthorized");
+    }),
+  );
+
+  it.effect("keeps a new paper when the key does not show its notes", () =>
+    Effect.gen(function* () {
+      const { zotero, onlineLibrary } = yield* onlineRepository({
+        knownAccess: {
+          userID: USER_ID,
+          library: { access: "edit", notes: false },
+          groups: {},
+        },
+      });
+      const services = yield* Layer.build(
+        layerPaperLinks(connectOnline(onlineLibrary)).pipe(
+          Layer.provide(zotero.layer),
+        ),
+      );
+      const links = yield* PaperLinks.pipe(Effect.provideContext(services));
+      const made = yield* links.attachToNew(PDF, "A paper");
+      assert(made._tag === "Done");
+      const { link, paperKey } = made;
+      zotero.library.putItem({
+        key: "NTEA2345",
+        itemType: "note",
+        parentItem: paperKey,
+      });
+      yield* gives(links.undo(link), "unauthorized");
+      const pdf = zotero.library.items.get(PDF);
+      expect(pdf?.data).toMatchObject({ parentItem: paperKey });
+    }),
+  );
+
+  it.effect("tells why zotero.org took no write", () =>
+    Effect.gen(function* () {
+      const { zotero, onlineLibrary } = yield* onlineRepository({
+        group: { createdBy: {}, userID: USER_ID },
+      });
+      const services = yield* Layer.build(
+        layerPaperLinks(connectOnline(onlineLibrary)).pipe(
+          Layer.provide(zotero.layer),
+        ),
+      );
+      const links = yield* PaperLinks.pipe(Effect.provideContext(services));
+      const attach = links.attachToNew(`${PDF}g${GROUP_ID}`, "A paper");
+      const group = (write: boolean) => ({
+        groups: { [GROUP_ID]: { library: true, write } },
+      });
+
+      const { data, ...held } = zotero.library.group!;
+      const editedBy = (libraryEditing: "members" | "admins") => {
+        zotero.library.group = { ...held, data: { ...data, libraryEditing } };
+      };
+
+      editedBy("members");
+      zotero.give(group(false));
+      yield* gives(attach, "unauthorized");
+      editedBy("admins");
+      zotero.give(group(true));
+      yield* gives(attach, "read-only");
+      zotero.give({ groups: { all: { library: true, write: true } } });
+      yield* gives(attach, "read-only");
+
+      zotero.network.connected = false;
+      yield* gives(attach, "unavailable");
+      zotero.current.apiKey = null;
+      yield* gives(attach, "unavailable");
+    }),
+  );
 });
 
 describe("the Zotero of this computer", () => {

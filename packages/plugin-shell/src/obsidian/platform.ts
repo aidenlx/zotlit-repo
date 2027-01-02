@@ -1,4 +1,5 @@
 import { Effect, Layer } from "effect";
+import { HttpClient } from "effect/http";
 
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
@@ -36,6 +37,7 @@ import {
   LibraryScope,
   scopeChanges,
 } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import {
   layerOldStoreCleanup,
   OldStoreCleanup,
@@ -53,6 +55,12 @@ import {
   ZoteroLocalApi,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { SecretWriteAuthorizationStore } from "@zotlit/plugin-services/obsidian/zotero-local-api/write-authorization.ts";
+import { connectLocal } from "@zotlit/plugin-services/obsidian/zotero-writes/local.ts";
+import { connectOnline } from "@zotlit/plugin-services/obsidian/zotero-writes/online.ts";
+import {
+  layerPaperLinks,
+  PaperLinks,
+} from "@zotlit/plugin-services/obsidian/zotero-writes/paper-links.ts";
 import { acquireReadLease } from "@zotlit/zotero-reads/client/lease.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -107,6 +115,24 @@ export const platform = extendFeature(platformBase, {
               ),
             ),
           });
+        }),
+      ),
+    ),
+    serviceGroup(
+      "PaperLinks",
+      {
+        provides: [PaperLinks],
+        requires: [HttpClient.HttpClient, LibrarySource, ZoteroLocalApi],
+      },
+      Layer.unwrap(
+        Effect.gen(function* () {
+          const source = yield* LibrarySource;
+          const api = yield* ZoteroLocalApi;
+          return layerPaperLinks(
+            source.active === "web-api"
+              ? connectOnline(source)
+              : connectLocal(api),
+          );
         }),
       ),
     ),

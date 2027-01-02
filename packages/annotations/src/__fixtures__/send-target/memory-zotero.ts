@@ -15,6 +15,7 @@ import {
   unreachable,
   writeAccepted,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
+import { newItemKey } from "@zotlit/plugin-services/core/zotero-writes/item-key.ts";
 import type { ItemData } from "@zotlit/zotero-api";
 import { normalizeText } from "@zotlit/zotero-compat";
 
@@ -81,27 +82,47 @@ export const memoryZotero = Effect.gen(function* () {
       key: data.key,
       version: at,
       library: { type: type === "users" ? "user" : "group", id: Number(id), name },
+      meta: { numChildren: childrenOf(library, data.key) },
       data,
     };
   };
 
-  const post = (library: string, sent: ItemData) => {
+  const childrenOf = (library: string, key: string) =>
+    [...items].filter(
+      ([path, { data }]) =>
+        path.startsWith(`${library}/`) &&
+        data.parentItem === key &&
+        data.deleted !== true,
+    ).length;
+  type Saved =
+    | { readonly saved: Stored }
+    | {
+        readonly refused: {
+          readonly key: string;
+          readonly code: number;
+          readonly message: string;
+        };
+      };
+  const save = (library: string, sent: ItemData): Saved => {
     const path = `${library}/${sent.key}`;
     const before = items.get(path);
-    const failed = (code: number, message: string) => ({
-      successful: {},
-      success: {},
-      unchanged: {},
-      failed: { 0: { key: sent.key, code, message } },
+    const refuse = (code: number, message: string) => ({
+      refused: { key: sent.key, code, message },
     });
     if (before && before.version !== sent.version)
-      return failed(412, "item version mismatch");
-    if (!before && sent.version !== 0)
-      return failed(404, "item doesn't exist");
-    const parent = sent.parentItem;
-    if (!before && !items.has(`${library}/${parent}`))
-      return failed(400, `Parent item 1/${parent} not found`);
-    const { deleted, ...next } = { ...before?.data, ...sent };
+      return refuse(412, "item version mismatch");
+    if (!before && sent.version !== 0) return refuse(404, "item doesn't exist");
+    const {
+      deleted,
+      parentItem: parentKey,
+      collections = [],
+      ...next
+    } = { ...before?.data, ...sent };
+    const parentPath = `${library}/${parentKey}`;
+    const isChild = typeof parentKey === "string";
+    const parent = isChild ? items.get(parentPath) : undefined;
+    if (isChild && !parent)
+      return refuse(400, `Parent item 1/${parentKey} not found`);
     const texts = ["annotationText", "annotationComment"] as const;
     for (const name of texts)
       if (next[name] !== undefined) next[name] = normalizeText(next[name]);
@@ -109,16 +130,32 @@ export const memoryZotero = Effect.gen(function* () {
       tag: normalizeText(tag),
       ...(type === 1 && { type }),
     }));
-    const item = put(path, {
-      ...next,
-      ...((deleted === true || deleted === 1) && { deleted: true }),
-    });
+    // The paper comes into the collections that its new file leaves.
+    const held = parent?.data.collections ?? [];
+    const all = new Set([...held, ...(before?.data.collections ?? [])]);
+    if (parent && all.size > held.length)
+      put(parentPath, { ...parent.data, collections: [...all] });
     return {
-      successful: { 0: objectOf(library, item) },
-      success: { 0: sent.key },
-      unchanged: {},
-      failed: {},
+      saved: put(path, {
+        ...next,
+        ...(parent ? { parentItem: parentKey } : { collections }),
+        ...((deleted === true || deleted === 1) && { deleted: true }),
+      }),
     };
+  };
+  const post = (library: string, sent: readonly ItemData[]) => {
+    const successful: Record<string, unknown> = {};
+    const success: Record<string, string> = {};
+    const failed: Record<string, unknown> = {};
+    for (const [index, item] of sent.entries()) {
+      const answer = save(library, item);
+      if ("refused" in answer) failed[index] = answer.refused;
+      else {
+        successful[index] = objectOf(library, answer.saved);
+        success[index] = item.key;
+      }
+    }
+    return { successful, success, unchanged: {}, failed };
   };
   const arrived = () => {
     if (!late || late.at > clock.currentTimeMillisUnsafe()) return;
@@ -156,7 +193,7 @@ export const memoryZotero = Effect.gen(function* () {
       if (readOnly.has(library)) return libraryReadOnly();
       const write = () => {
         if (request.method === "POST") {
-          const [sent] = JSON.parse(request.body!) as [ItemData];
+          const sent = JSON.parse(request.body!) as ItemData[];
           return json(post(library, sent));
         }
         const expected = request.headers.get("if-unmodified-since-version");
@@ -209,6 +246,18 @@ export const memoryZotero = Effect.gen(function* () {
     }),
     staysAfterSync: (key) =>
       Effect.sync(() => !deleteLog.has(`users/0/${key}`)),
+    makeCollection: Effect.sync(() => newItemKey()),
+    makeItem: (data) =>
+      Effect.sync(() => {
+        const key = newItemKey();
+        put(`users/0/${key}`, { ...data, key, version: 0 });
+        return key;
+      }),
+    addTag: (key, tag) =>
+      Effect.sync(() => {
+        const { data } = items.get(`users/0/${key}`)!;
+        put(`users/0/${key}`, { ...data, tags: [{ tag }] });
+      }),
   };
   return { ...contract, api, app, readOnly, missing, requests };
 });

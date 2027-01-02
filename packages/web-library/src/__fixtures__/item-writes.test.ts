@@ -268,6 +268,100 @@ describe("a write of annotations", () => {
   });
 });
 
+describe("a write of a paper and its file", () => {
+  const PAPER = "PAPR2345";
+  const paper = (collections: readonly string[] = []) => ({
+    key: PAPER,
+    version: 0,
+    itemType: "document",
+    title: "A paper",
+    collections,
+  });
+
+  it("puts a file under a paper of the same request, counts it there, and takes it out (model/Items.inc.php:1699, 1811, model/Item.inc.php:4458)", async () => {
+    const { api, post, send } = openApi();
+    api.user.putCollection({
+      key: "CLLC2345",
+      name: "Inbox",
+      parentCollection: false,
+    });
+    const made = await post([
+      paper(["CLLC2345"]),
+      { key: PDF, version: 1, parentItem: PAPER, collections: [] },
+    ]);
+    expect(made.successful).toMatchObject({
+      0: { version: 3, data: { title: "A paper", collections: ["CLLC2345"] } },
+      1: { version: 4, data: { parentItem: PAPER } },
+    });
+    expect(made.successful[1]!.data).not.toHaveProperty("collections");
+    const { text } = await send("GET", `${USER_ITEMS}?itemKey=${PAPER}`);
+    expect(JSON.parse(text)).toMatchObject([
+      { version: 3, meta: { numChildren: 1 } },
+    ]);
+
+    const { successful } = await post([
+      { key: PDF, version: 4, parentItem: false, collections: ["CLLC2345"] },
+      { key: PAPER, version: 3, deleted: 1 },
+    ]);
+    expect(successful[0]!.data).toMatchObject({ collections: ["CLLC2345"] });
+    expect(successful[0]!.data).not.toHaveProperty("parentItem");
+    expect(successful[1]!.data).toMatchObject({ deleted: 1 });
+  });
+
+  it("counts a child in the trash, and a note only for a key that reads notes (model/Item.inc.php:2848, 3057, 4161)", async () => {
+    const { api, addKey, post, send } = openApi();
+    await post([
+      paper(),
+      { key: PDF, version: 1, parentItem: PAPER, collections: [] },
+    ]);
+    api.user.putItem({ key: "NTEA2345", itemType: "note", parentItem: PAPER });
+    api.user.trashItem("NTEA2345");
+    const countFor = async (notes: boolean) => {
+      const reader = addKey({ user: { library: true, notes } });
+      const { text } = await send("GET", `${USER_ITEMS}?itemKey=${PAPER}`, {
+        headers: { "Zotero-API-Key": reader },
+      });
+      const [item] = JSON.parse(text) as [{ meta: { numChildren: number } }];
+      return item.meta.numChildren;
+    };
+    expect(await countFor(true)).toBe(2);
+    expect(await countFor(false)).toBe(1);
+  });
+
+  it.each([
+    {
+      name: "a parent that is not in the library",
+      source: "model/Errors.inc.php:132-134",
+      change: { parentItem: PAPER },
+      code: 409,
+    },
+    {
+      name: "a file as the parent",
+      source: "model/Errors.inc.php:147-154",
+      change: { parentItem: "PDFB2345" },
+      code: 409,
+    },
+    {
+      name: "a collection that is not in the library",
+      source: "model/Item.inc.php:2288",
+      change: { collections: ["CLLC2345"] },
+      code: 409,
+    },
+    {
+      name: "a file under a paper and in a collection",
+      source: "model/Items.inc.php:2174",
+      change: { parentItem: PAPER, collections: ["CLLC2345"] },
+      code: 400,
+    },
+  ])("refuses $name ($source)", async ({ change, code }) => {
+    const { api, post } = openApi();
+    api.user.putItem({ key: "PDFB2345", itemType: "attachment" });
+    const { failed } = await post([{ key: PDF, version: 1, ...change }]);
+    expect(failed).toMatchObject({ 0: { code } });
+    expect(api.user.items.get(PDF)?.version).toBe(1);
+  });
+});
+
 describe("a delete of an annotation", () => {
   it("needs a version, refuses an old one or one of no item, and enters the key in the deletions until a create uses it again (controllers/ApiController.php:1141, 1221, 1253, 1266, model/DataObjects.inc.php:730, model/Item.inc.php:1184)", async () => {
     const { send, post, remove } = openApi();
