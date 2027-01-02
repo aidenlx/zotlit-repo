@@ -157,8 +157,11 @@ export async function run({
     await pressKey("PageDown");
     await within("the scroll of a Page Down", ended);
   }
+  const end = focus();
+  // Chromium scrolls a Page Down by 7/8 of the view, but on macOS by the view less 40 px, so the walk ends at a different place.
+  await reader.navigate({ pageIndex: READ });
   await drawn(READ, 2);
-  const pageDown = { start, end: focus(), tab: (await press(1))[0]! };
+  const pageDown = { start, end, tab: (await press(1))[0]! };
 
   await read(0, 1);
   await press(1);
