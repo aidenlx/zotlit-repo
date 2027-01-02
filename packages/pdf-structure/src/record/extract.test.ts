@@ -92,6 +92,23 @@ it("counts a letter with no Unicode value, and not the bullets of symbol fonts",
   expect(firstPage(record).quality).toMatchObject({ chars: 3, noUnicode: 1 });
 });
 
+it("keeps ≥30 yrs and 95°C across font changes without guessing a degree in a key", async () => {
+  const record = await recordOf(
+    onePage(
+      `BT /F2 10 Tf 72 700 Td <01> Tj /F1 10 Tf (30 yrs) Tj
+       0 -30 Td (95) Tj /F2 7 Tf 3.6 Ts <03> Tj /F1 10 Tf 0 Ts (C) Tj
+       0 -30 Td (Key) Tj /F2 7 Tf 3.6 Ts <03> Tj ET`,
+      {
+        font: `${HELVETICA} /F2 << /Type /Font /Subtype /Type1 /BaseFont /CBGCOM+AdvP4C4E74
+          /FirstChar 1 /LastChar 3 /Widths [770 0 500] /Encoding << /Differences [1 /C21 3 /C14] >> >>`,
+      },
+    ),
+  );
+
+  const lines = firstPage(record).lines.map((line) => line.text);
+  expect(lines).toEqual(["≥30 yrs", "95°C", "Key"]);
+});
+
 it("marks a line that has all its characters outside the clip", async () => {
   const record = await recordOf(
     onePage(
