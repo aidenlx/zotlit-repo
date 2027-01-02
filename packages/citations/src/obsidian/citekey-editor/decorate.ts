@@ -4,7 +4,8 @@ import type {
   KeyStateOf,
 } from "#obsidian/citation-text/present.ts";
 import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
-import { parser, Table } from "@lezer/markdown";
+import type { MarkdownExtension } from "@lezer/markdown";
+import { Table } from "@lezer/markdown";
 
 import type { PandocTextSpan as TextSpan } from "@zotlit/templates/pandoc-citation";
 
@@ -12,6 +13,7 @@ import {
   footnoteDefinition,
   footnoteNode,
 } from "#worker/citation-index/footnote.ts";
+import { maskedText, noteSyntax } from "#worker/citation-index/scan-note.ts";
 
 export interface CitekeyMark extends TextSpan {
   citekey: string;
@@ -48,10 +50,9 @@ export function stateCitekeyMarks(
 
 export interface CitationRange extends TextSpan, CitationSource {}
 
-const markdown = parser.configure([
+const editorSyntax: MarkdownExtension = [
   Table,
   {
-    defineNodes: ["FootnoteMark", footnoteNode],
     parseBlock: [
       {
         ...footnoteDefinition,
@@ -63,58 +64,56 @@ const markdown = parser.configure([
       },
     ],
   },
-]);
-type MarkdownTree = ReturnType<typeof markdown.parse>;
+];
 
-function openGroupStart(
-  text: string,
-  tree: MarkdownTree,
-  { from, to }: { from: number; to: number },
-) {
+function draftBlock(text: string, from: number, to: number) {
   const open: number[] = [];
+  const continuations = new Set<number>();
   for (let at = from; at < to; at++) {
     const char = text[at];
-    if (char === "\\") {
-      at++;
-      continue;
+    if (char === "\\") at++;
+    else if (char === "[") open.push(at);
+    else if (char === "]") open.pop();
+    else if (char === ";") {
+      while (at + 1 < to && text[at + 1]!.trim() === "") at++;
+      continuations.add(at + 1);
     }
-    if (char !== "[" && char !== "]") continue;
-    if (tree.resolve(at, 1).name === "InlineCode") continue;
-    if (char === "[") open.push(at);
-    else open.pop();
   }
-  return open[0] ?? to;
+  return { openings: new Set(open), continuations, draft: false };
+}
+
+function draftClassifier(text: string) {
+  const { tree, hiddenFromKeys } = noteSyntax(text, editorSyntax);
+  const visible = maskedText(text, hiddenFromKeys);
+  const blocks = new Map<number, ReturnType<typeof draftBlock>>();
+  return (start: number) => {
+    let node = tree.resolve(start, 1);
+    while (node.parent && !node.type.is("Block") && node.name !== "TableCell")
+      node = node.parent;
+    let block = blocks.get(node.from);
+    if (!block) {
+      block = draftBlock(visible, node.from, node.to);
+      blocks.set(node.from, block);
+    }
+    block.draft =
+      (visible[start] === "@" || visible.startsWith("-@", start)) &&
+      (block.openings.has(start - 1) ||
+        (block.draft && block.continuations.has(start)));
+    return block.draft;
+  };
 }
 
 export function liveCitations<T extends { start: number }>(
   text: string,
   groups: readonly T[],
 ) {
-  let tree: MarkdownTree | undefined;
-  const openByBlock = new Map<number, number>();
-  const firstBracket = text.indexOf("[");
+  let isDraft: ReturnType<typeof draftClassifier> | undefined;
   const formatted: T[] = [];
   const unclosed: T[] = [];
-  function insideOpenGroup(start: number) {
-    if (firstBracket < 0 || start <= firstBracket || text[start] !== "@")
-      return false;
-    tree ??= markdown.parse(text);
-    let block = tree.resolve(start, 1);
-    while (
-      block.parent &&
-      !block.type.is("Block") &&
-      block.name !== "TableCell"
-    )
-      block = block.parent;
-    let open = openByBlock.get(block.from);
-    if (open === undefined) {
-      open = openGroupStart(text, tree, block);
-      openByBlock.set(block.from, open);
-    }
-    return start >= open;
-  }
   for (const group of groups) {
-    if (insideOpenGroup(group.start)) unclosed.push(group);
+    if (!isDraft && text[group.start - 1] === "[")
+      isDraft = draftClassifier(text);
+    if (isDraft?.(group.start)) unclosed.push(group);
     else formatted.push(group);
   }
   return { formatted, unclosed };

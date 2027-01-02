@@ -81,6 +81,8 @@ describe("citationRanges", () => {
     expect(citationRanges(text).map((group) => group.source)).toEqual([
       "@first",
       "[@smith; @lee]",
+      "@a",
+      "@b",
       "[@last]",
       "@author",
     ]);
@@ -114,10 +116,10 @@ describe("citationRanges", () => {
     const text = [
       "Notes.[^1][^2]",
       "",
-      "[^1]: Draft [@rougier2014, p. 4",
-      "    and @continued",
-      "[^2]: As @ioannidis2005 observed. Draft [@other",
-      "As @smith observed.",
+      "[^1]: Draft [@rougier2014, p. 4;",
+      "    @continued;",
+      "[^2]: As @ioannidis2005 observed. Draft [@other;",
+      "@smith observed.",
     ].join("\n");
     expect(citationRanges(text).map((group) => group.source)).toEqual([
       "@ioannidis2005",

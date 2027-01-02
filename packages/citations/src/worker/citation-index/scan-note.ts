@@ -1,6 +1,6 @@
 import type { Block, Inline } from "#worker/citation-reader/ast.ts";
 import type { Group } from "#worker/citation-reader/groups.ts";
-import type { BlockContext, Line } from "@lezer/markdown";
+import type { BlockContext, Line, MarkdownExtension } from "@lezer/markdown";
 import { InlineContext, parser } from "@lezer/markdown";
 import { decodeHTMLStrict } from "entities/decode";
 
@@ -401,6 +401,43 @@ function displayMathClose(text: string, from: number): number {
   return text.slice(end).trim() === "" ? at : -1;
 }
 
+const hiddenNodes = [
+  "FencedCode",
+  "CodeBlock",
+  "InlineCode",
+  "Math",
+  "Frontmatter",
+  "HTMLBlock",
+  "HTMLTag",
+  "Comment",
+  "CommentBlock",
+  "ProcessingInstruction",
+  "ProcessingInstructionBlock",
+  "LinkReference",
+  "FootnoteMark",
+  "QuoteMark",
+];
+
+export function noteSyntax(text: string, extension?: MarkdownExtension) {
+  const { source, hidden } = hide(noteSource(text), RULES);
+  const syntax = noteParser(text);
+  const tree = (extension ? syntax.configure(extension) : syntax).parse(text);
+  const hiddenFromKeys = hidden.map(({ start, end }) => ({
+    from: start,
+    to: end,
+  }));
+  const fences: { from: number; to: number }[] = [];
+  tree.iterate({
+    enter({ name, from, to }) {
+      if (!hiddenNodes.includes(name)) return;
+      if (name === "FencedCode") fences.push({ from, to });
+      mask(hiddenFromKeys, from, to);
+      return false;
+    },
+  });
+  return { source, hidden, tree, hiddenFromKeys, fences };
+}
+
 export function scanNote(text: string): NoteScanRecord {
   return readNote(text);
 }
@@ -444,44 +481,28 @@ function readNote(
     start: location(starts, from),
     end: location(starts, to),
   });
-  const hiddenFromKeys: { from: number; to: number }[] = [];
-  const { source, hidden } = hide(noteSource(text), RULES);
+  const { source, hidden, tree, hiddenFromKeys, fences } = noteSyntax(text);
   const html: { from: number; to: number }[] = [];
-
-  const tree = noteParser(text).parse(text);
-  tree.iterate({
-    enter({ name, from, to }) {
-      if (
-        ["FencedCode", "CodeBlock", "InlineCode", "Frontmatter"].includes(name)
-      ) {
-        if (name === "FencedCode") {
-          const line = location(starts, from).line;
-          const lineStart = starts[line]!;
-          record.ranges.push({
-            kind: "fenced-code",
-            from,
-            to,
-            lineStart,
-            blankLinePrefix:
-              line === 0 ||
-              text.slice(starts[line - 1], lineStart).trim() === ""
-                ? null
-                : text.slice(lineStart, from).replaceAll(/[^>\t ]/g, " "),
-          });
-        }
-        mask(hiddenFromKeys, from, to);
-
-        return false;
-      }
-    },
-  });
+  for (const { from, to } of fences) {
+    const line = location(starts, from).line;
+    const lineStart = starts[line]!;
+    record.ranges.push({
+      kind: "fenced-code",
+      from,
+      to,
+      lineStart,
+      blankLinePrefix:
+        line === 0 || text.slice(starts[line - 1], lineStart).trim() === ""
+          ? null
+          : text.slice(lineStart, from).replaceAll(/[^>\t ]/g, " "),
+    });
+  }
   const comments = hidden.map(({ rule, start: from, end: to }) => {
     record.ranges.push({
       kind: rule === "front-matter" || rule === "math" ? rule : "comment",
       from,
       to,
     });
-    mask(hiddenFromKeys, from, to);
     return { from, to };
   });
   let commentIndex = 0;
@@ -506,24 +527,7 @@ function readNote(
         mask(hiddenFromKeys, from, to);
         return false;
       }
-      if (
-        [
-          "FencedCode",
-          "CodeBlock",
-          "InlineCode",
-          "Math",
-          "Frontmatter",
-          "HTMLBlock",
-          "HTMLTag",
-          "Comment",
-          "CommentBlock",
-          "ProcessingInstruction",
-          "ProcessingInstructionBlock",
-          "LinkReference",
-          "FootnoteMark",
-        ].includes(name)
-      ) {
-        mask(hiddenFromKeys, from, to);
+      if (hiddenNodes.includes(name)) {
         if (name === "HTMLBlock") html.push({ from, to });
         return false;
       }
@@ -952,7 +956,7 @@ function mask(
   body.push({ from, to });
 }
 
-function maskedText(
+export function maskedText(
   text: string,
   ranges: { from: number; to: number }[],
 ): string {

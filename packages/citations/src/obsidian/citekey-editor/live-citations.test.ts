@@ -1,4 +1,4 @@
-import type { Block, Citation } from "#worker/citation-engine/ast.ts";
+import type { Citation, Inline } from "#worker/citation-engine/ast.ts";
 import { beforeAll, expect, it } from "vitest";
 
 import { createPandocRuntime } from "@zotlit/pandoc-pack/worker/runtime.ts";
@@ -6,6 +6,7 @@ import { createPandocRuntime } from "@zotlit/pandoc-pack/worker/runtime.ts";
 import { liveCitations } from "./decorate.ts";
 
 import { readPandocBinary } from "#__fixtures__/pandoc/export-engine.ts";
+import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
 import { scanNote } from "#worker/citation-index/scan-note.ts";
 import { MARKDOWN_READER } from "#worker/reader.ts";
 
@@ -14,35 +15,35 @@ beforeAll(async () => {
   reader = await createPandocRuntime(await readPandocBinary(), () => {});
 });
 
-function cites(markdown: string, open: boolean, endsDefinition: boolean) {
+function compare(markdown: string, drafts: readonly string[]) {
+  const note = new ParsedNote(markdown, scanNote(markdown));
+  const input = note.exportInput();
   const { stdout } = reader.convert({
     options: { from: MARKDOWN_READER, to: "json" },
-    stdin: markdown,
+    stdin: input.markdown,
     files: {},
   });
   const formatted: (readonly Citation[])[] = [];
   const unclosed: (readonly Citation[])[] = [];
-  JSON.parse(stdout, (_, node: Block | null) => {
-    if (node?.t !== "Para" && node?.t !== "Plain" && node?.t !== "Header")
-      return node;
-    const inlines = node.t === "Header" ? node.c[2] : node.c;
-    let draft = false;
-    for (const inline of inlines) {
-      if (endsDefinition && inline.t === "SoftBreak") draft = false;
-      if (inline.t !== "Cite") continue;
-      const group = inline.c[0];
-      const first = group[0]!;
-      if (open && first.citationId === "draft") draft = true;
-      if (draft && first.citationMode.t === "AuthorInText")
-        unclosed.push(group);
+  JSON.parse(stdout, (_, node: Inline | null) => {
+    if (node?.t === "Cite") {
+      const group = node.c[0].map((item) => ({
+        ...item,
+        citationId: input.literalKeys.get(item.citationId) ?? item.citationId,
+      }));
+      if (drafts.includes(group[0]!.citationId)) unclosed.push(group);
       else formatted.push(group);
     }
     return node;
   });
-  return {
+  const live = liveCitations(markdown, note.record.citations);
+  expect({
+    formatted: live.formatted.map((group) => identity(group.pandoc)),
+    unclosed: live.unclosed.map((group) => identity(group.pandoc)),
+  }).toEqual({
     formatted: formatted.map(identity),
     unclosed: unclosed.map(identity),
-  };
+  });
 }
 
 const table = "| Draft | Final |\n| --- | --- |\n";
@@ -68,7 +69,7 @@ const structures = [
   ["next row", `${table}| DRAFT | text |\n| NEXT | text |`],
   ["below table", `${table}| DRAFT | text |\nNEXT`],
   ["next definition", "Notes.[^1][^2]\n\n[^1]: DRAFT\n[^2]: NEXT"],
-  ["unindented prose", `${footnote}DRAFT\nNEXT`, true],
+  ["unindented prose", `${footnote}DRAFT\nNEXT`],
   ["after footnote", `${footnote}DRAFT\n\nNEXT`],
   ["footnote continuation", `${footnote}DRAFT\n    NEXT`],
   ["fence", "```python\nprint('[ DRAFT')\n```\nNEXT"],
@@ -102,18 +103,42 @@ function identity(group: readonly Citation[]) {
   ]);
 }
 
-for (const [name, template, endsDefinition = false] of structures) {
+for (const [name, template] of structures) {
   it.each(variants)(`${name} with %s citation`, (variant, draft) => {
     const markdown = template
       .replace("DRAFT", draft)
       .replace("NEXT", narrative);
-    const { formatted, unclosed } = liveCitations(
-      markdown,
-      scanNote(markdown).citations,
-    );
-    expect({
-      formatted: formatted.map((group) => identity(group.pandoc)),
-      unclosed: unclosed.map((group) => identity(group.pandoc)),
-    }).toEqual(cites(markdown, variant === "open", endsDefinition));
+    compare(markdown, variant === "open" ? ["draft"] : []);
   });
 }
+
+it.each([
+  ["inline interval", `The probability lies in $[0,1)$. ${narrative}`, []],
+  ["display math", `$$\nx \\in [0,1)\n$$\n${narrative}`, []],
+  ["Obsidian comment", `%% Draft [@draft, p. 4 %% ${narrative}`, []],
+  ["HTML comment", `<!-- Draft [@draft, p. 4 --> ${narrative}`, []],
+  ["stray bracket", `The symbol [ opens a group. ${narrative}`, []],
+  ["suppressed draft", "Draft [-@draft, p. 4 and [@final].", ["draft"]],
+  ["second key", "Draft [@draft, p. 4; @second", ["draft", "second"]],
+  ["suppressed second key", "Draft [@draft; -@second", ["draft", "second"]],
+  [
+    "indented continuation",
+    `${footnote}[@draft;\n    @second`,
+    ["draft", "second"],
+  ],
+  ["unindented continuation", `${footnote}[@draft;\n@final`, ["draft"]],
+  ["commented closer", "Draft [@draft %% ] %% and @final", ["draft"]],
+  ["HTML closer", "Draft [@draft <!-- ] --> and @final", ["draft"]],
+  ["math closer", "Draft [@draft $(0,1]$ and @final", ["draft"]],
+  ["quoted continuation", "> [@draft;\n> @second", ["draft", "second"]],
+  ["separate paragraphs", "[@draft;\n\n@final", ["draft"]],
+  ["end of draft", "[@draft and @final; @other", ["draft"]],
+  ["escaped opener", "Literal \\[@final", []],
+  ["escaped separator", "[@draft\\; @final", ["draft"]],
+  ["unclosed prefix", "[see @final; @other", []],
+  [
+    "three keys",
+    "[-@draft; @second; -@third and @final",
+    ["draft", "second", "third"],
+  ],
+] as const)("%s", (_, markdown, drafts) => compare(markdown, drafts));
