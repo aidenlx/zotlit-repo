@@ -5,8 +5,7 @@ declare namespace Zotero {
     | { firstName: string; lastName: string }
     | { name: string }
   );
-  class Item {
-    constructor(itemType: string);
+  interface Item {
     id: number;
     key: string;
     libraryID: number;

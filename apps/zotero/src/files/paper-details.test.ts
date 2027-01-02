@@ -24,7 +24,6 @@ import { WalCheckpoint } from "#notify/freshness.ts";
 const DOI = "10.3389/frai.2024.1447171";
 const FROM_FILE: PaperDetailsSource = { source: "file" };
 const FROM_DOI: PaperDetailsSource = { source: "identifier", text: DOI };
-const FROM_TITLE: PaperDetailsSource = { source: "title", title: "Typed" };
 
 const ROW_FAILED = 3;
 const ROW_SUCCEEDED = 4;
@@ -205,7 +204,6 @@ const zoteroStarts = () => {
     Groups: {
       getLibraryIDFromGroupID: (id: number) => (id === 17 ? 2 : false),
     },
-    Item,
     Items: {
       get: (ids: number[]) => ids.map((id) => items.get(id)!),
       getByLibraryAndKeyAsync: async (libraryID: number, key: string) =>
@@ -362,23 +360,6 @@ it("gives the key of a paper in a group library", async () => {
   });
 });
 
-it("makes a document of a title, with no network", async () => {
-  offline = true;
-  expect(await complete(FROM_TITLE)).toMatchObject({
-    filename: "Typed.pdf",
-    canUndo: true,
-    parent: { itemType: "document", title: "Typed" },
-  });
-  expect(await undo()).toMatchObject({ status: "undone" });
-  expect(library()).toEqual([file]);
-});
-
-it("leaves the file extension out of a title", async () => {
-  expect(await complete({ source: "title", title: "scan.pdf" })).toMatchObject({
-    parent: { title: "scan" },
-  });
-});
-
 it("tells that Zotero did not rename the file", async () => {
   renames = false;
   expect(await complete(FROM_DOI)).toMatchObject({
@@ -438,16 +419,13 @@ it.each<[string, () => void]>([
 ])("refuses a file that is %s", async (reason, change) => {
   change();
   const before = library();
-  for (const from of [FROM_FILE, FROM_DOI, FROM_TITLE])
+  for (const from of [FROM_FILE, FROM_DOI])
     expect(await complete(from)).toEqual(failed(reason));
   expect(library()).toEqual(before);
 });
 
 it("makes one paper for two requests at a time", async () => {
-  const answers = await Promise.all([
-    complete(FROM_TITLE),
-    complete(FROM_TITLE),
-  ]);
+  const answers = await Promise.all([complete(FROM_DOI), complete(FROM_DOI)]);
   expect(answers).toEqual([
     expect.objectContaining({ status: "done" }),
     failed("has-parent"),

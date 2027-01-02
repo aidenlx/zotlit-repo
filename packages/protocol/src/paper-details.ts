@@ -21,11 +21,6 @@ export const completePaperDetailsRequestSchema = Schema.Struct({
       source: Schema.Literal("identifier"),
       text: Schema.NonEmptyString,
     }),
-    /** A new paper with this title only. It needs no network. */
-    Schema.Struct({
-      source: Schema.Literal("title"),
-      title: Schema.NonEmptyString,
-    }),
   ]),
 });
 
