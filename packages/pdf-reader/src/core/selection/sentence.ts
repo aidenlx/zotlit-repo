@@ -17,13 +17,11 @@ type Glyph = Pick<
 const RUN_TOGETHER =
   /[\p{sc=Latin}\p{sc=Greek}\p{sc=Cyrillic}\p{sc=Arabic}]{24}/u;
 
+const invisible = ({ renderingMode }: Glyph) =>
+  renderingMode === 3 || renderingMode === 7;
+
 export function sentenceIssue(chars: readonly Glyph[]) {
-  if (
-    chars.every(
-      ({ renderingMode }) => renderingMode === 3 || renderingMode === 7,
-    )
-  )
-    return "scan";
+  if (chars.every(invisible)) return "scan";
   if (chars.length > LONGEST_PASSAGE_CHARACTERS) return "long";
   const text = chars
     .map(
@@ -57,7 +55,11 @@ export function sentenceUnder(
 ): Picked {
   const runs = sentenceAt(pageIndex, index, charsOf);
   if (runs === null) return { by: "none" };
-  if (typeof runs === "string") return { by: "word", reason: runs };
+  if (typeof runs === "string")
+    return {
+      by: "word",
+      reason: invisible(charsOf(pageIndex)![index]!) ? "scan" : runs,
+    };
   const reason = sentenceIssue(
     runs.flatMap(({ pageIndex, start, end }) =>
       charsOf(pageIndex)!.slice(start, end),

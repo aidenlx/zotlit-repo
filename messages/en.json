@@ -3816,7 +3816,7 @@
   "pdf_reader_hold_word": "Word",
   "pdf_reader_hold_long": "This passage is too long to identify a sentence, so a word is selected.",
   "pdf_reader_hold_formula": "This looks like a formula, so a word is selected.",
-  "pdf_reader_hold_interrupted": "The sentence is interrupted, so a word is selected.",
+  "pdf_reader_hold_interrupted": "The sentence boundary is unclear, so a word is selected.",
   "pdf_reader_hold_table": "This looks like a table, so a word is selected.",
   "pdf_reader_hold_spacing": "Spaces are missing here, so a word is selected.",
   "pdf_reader_hold_unreadable": "Some letters are unreadable, so a word is selected.",

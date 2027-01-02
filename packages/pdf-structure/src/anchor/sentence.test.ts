@@ -77,6 +77,68 @@ it("ends a sentence after etc. or a variable but keeps an author's initials", ()
   expect(picked(chars, "Marsh")).toBe("A.MarshmeasuredR.");
 });
 
+it("declines both claims across an ambiguous final acronym", () => {
+  const chars = charsOf("They practised in ED. No exclusions applied.");
+  expect(picked(chars, "practised")).toBe("interrupted");
+  expect(picked(chars, "exclusions")).toBe("interrupted");
+});
+
+it("separates a Chinese question from its answer without a space", () => {
+  const chars = charsOf("故乡在哪里?那个岛屿是故乡。");
+  expect(picked(chars, "哪里")).toBe("故乡在哪里?");
+  expect(picked(chars, "岛屿")).toBe("那个岛屿是故乡。");
+});
+
+it("declines a citation boundary even when the page locator wraps", () => {
+  for (const chars of [
+    charsOf("冰块。[1]75 关亚凤。"),
+    charsOf("冰块。", "[2]1 关亚凤。"),
+    charsOf("“冰块。”[3]4 关亚凤。"),
+  ]) {
+    expect(picked(chars, "冰块")).toBe("interrupted");
+    expect(picked(chars, "关亚凤")).toBe("interrupted");
+  }
+});
+
+it("declines terms and dependent clauses after a display", () => {
+  const chars = charsOf(
+    "∑",
+    "mn>mn−1>···m1>0",
+    "H = max(a, b)",
+    "where max is pixel-wise.",
+  );
+  expect(picked(chars, "mn")).toBe("formula");
+  expect(picked(chars, "pixel")).toBe("formula");
+});
+
+it("declines a hidden break before a Greek symbol", () => {
+  const chars = charsOf("Check the chain. φ-nodes select a value.");
+  expect(picked(chars, "chain")).toBe("interrupted");
+  expect(picked(chars, "nodes")).toBe("interrupted");
+});
+
+it("keeps a reference and a raised note inside their clause", () => {
+  const chars = charsOf(
+    "See Ref. [26]. See Ref. [56, 59, 66] 15 and the web [70]. We recall.",
+  );
+  expect(picked(chars, "26")).toBe("SeeRef.[26].");
+  expect(picked(chars, "web")).toBe("SeeRef.[56,59,66]15andtheweb[70].");
+});
+
+it("declines a break before a quotation's parenthetical source", () => {
+  const chars = charsOf("Animals can be bred. (DeMello, 2012: 67–68)");
+  expect(picked(chars, "bred")).toBe("interrupted");
+  expect(picked(chars, "DeMello")).toBe("interrupted");
+});
+
+it("declines a break inside a list of cited names", () => {
+  const chars = charsOf(
+    "Vendors include AMD’s 3DNow! [22], and ARM’s Neon [2].",
+  );
+  expect(picked(chars, "AMD")).toBe("interrupted");
+  expect(picked(chars, "Neon")).toBe("interrupted");
+});
+
 it("separates an interrupted column from figure labels and a caption", () => {
   const chars = charsOf(
     "The groups fall¶",

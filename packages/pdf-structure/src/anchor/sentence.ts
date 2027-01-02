@@ -2,7 +2,7 @@ import type { StructuredChar } from "#chars.ts";
 
 import { withWholeRows } from "@zotlit/db/pdf-text/printed-rows";
 import type { PlacedLine, TextRange } from "@zotlit/shared/sentence";
-import { lineIndexAt, sentencesOf } from "@zotlit/shared/sentence";
+import { isBlockEnd, lineIndexAt, sentencesOf } from "@zotlit/shared/sentence";
 
 import type { PdfRun, PdfSpan } from "./page-run.ts";
 import { pageText } from "./page-run.ts";
@@ -95,7 +95,6 @@ const SECTION =
 const BULLET = /^(?:[•●▪◦‣]|\(\d+\)(?=\s+\p{Lu}))\s*/u;
 const EQUATION_NUMBER = /^\(\d+[a-z]?\)$/u;
 const SERIES = /,\s*(?:\.\s+[.·]\s*[.·]|·\s*·\s*·)/u;
-const STOP = /(?:\betc|(?<=\s)\p{Lu})\.\s+(?=\p{Lu})/gu;
 const FOLIO = /^\s*[-–—]?\s*\d+\s*[-–—]?\s*$/u;
 const END = /[.!?。！？]["”’')\]）」』]*(?:\s?\[[\d, –-]+\]|\d+)?$/u;
 const CONTINUATION =
@@ -125,7 +124,11 @@ function lineRoles(lines: readonly PlacedLine[]): Part["role"][] {
     )
       caption = true;
     if (caption || PANELS.test(text)) return "caption";
-    if (SECTION.test(text) && facts.endsParagraph) return "heading";
+    if (
+      facts.endsParagraph &&
+      (SECTION.test(text) || (fontSize >= size + 1 && /^\d/u.test(text)))
+    )
+      return "heading";
     if (
       ((at === 0 || at === lines.length - 1) &&
         (FOLIO.test(text) || fontSize < size - 1)) ||
@@ -140,25 +143,72 @@ function lineRoles(lines: readonly PlacedLine[]): Part["role"][] {
   });
 }
 
-function dividePage(chars: readonly StructuredChar[]) {
-  const { source, offsets, lines } = printedPage(chars);
-  const roles = lineRoles(lines);
-  const cuts = new Set<number>();
-  for (const [at, { start, facts }] of lines.entries()) {
-    if (roles[at] !== roles[at - 1] || BULLET.test(facts.text)) cuts.add(start);
-  }
-  for (const match of source.matchAll(STOP)) {
-    const at = match.index;
-    if (
-      match[0].startsWith("etc") ||
-      chars[offsets[at]!]!.fontName !== chars[offsets[at + 1]!]!.fontName
-    )
-      cuts.add(at + match[0].length);
-  }
-  const ranges = splitAt(
-    { source, offsets, lines },
-    [...cuts].sort((a, b) => a - b),
+const HAN = /\p{sc=Han}/u;
+const INLINE_PERIOD = /(?<=\b(?:[Ff]igs?|[Rr]efs?|[a-z]\.[a-z]))\.(?=\s)/gu;
+const INITIAL_PERIOD = /(?<=(?<!\S)\p{Lu})\.(?=\s+\p{Lu})/gu;
+
+function endsBlock(line: PlacedLine, next: PlacedLine) {
+  if (BULLET.test(next.facts.text)) return true;
+  if (!isBlockEnd(line, next)) return false;
+  return !(
+    HAN.test(line.facts.text) &&
+    /^\p{Lu}/u.test(next.facts.text) &&
+    HAN.test(next.facts.text) &&
+    !END.test(line.facts.text) &&
+    line.facts.fontSize === next.facts.fontSize
   );
+}
+
+function sentenceRanges(
+  { source, offsets, lines }: ReturnType<typeof printedPage>,
+  roles: readonly Part["role"][],
+  chars: readonly StructuredChar[],
+) {
+  const ranges: TextRange[] = [];
+  const english = new Intl.Segmenter("en", { granularity: "sentence" });
+  const chinese = new Intl.Segmenter("zh", { granularity: "sentence" });
+  let start = 0;
+  for (const [at, line] of lines.entries()) {
+    const next = lines[at + 1];
+    if (next && roles[at] === roles[at + 1] && !endsBlock(line, next)) continue;
+    const block = source
+      .slice(start, line.end)
+      .replaceAll("\n", " ")
+      .replaceAll(INLINE_PERIOD, "·")
+      .replaceAll(INITIAL_PERIOD, (dot, index: number) => {
+        const at = start + index;
+        return chars[offsets[at - 1]!]!.fontName ===
+          chars[offsets[at]!]!.fontName
+          ? "·"
+          : dot;
+      });
+    const segmenter = HAN.test(block) ? chinese : english;
+    for (const { index, segment } of segmenter.segment(block)) {
+      const from = start + index;
+      const end = from + segment.trimEnd().length;
+      if (end > from) ranges.push({ start: from, end });
+    }
+    start = next?.start ?? source.length;
+  }
+  return ranges;
+}
+
+const UNRESOLVED_STOP = /(?:\D\.\d|[.!?。！？]\s*[\p{sc=Greek}\p{Sm}])/u;
+const UNCERTAIN_END = /(?:\p{Lu}{2,}\.|[\p{Ps}\p{Pi}]|[.!?。！？][”’"」』])$/u;
+const UNCERTAIN_START = /^[\p{Ps}\p{Pi}\p{sc=Greek}\p{Sm}"\d]/u;
+
+function uncertainBoundary(left: Part, right: Part) {
+  return (
+    UNCERTAIN_END.test(left.text) ||
+    (END.test(left.text) && UNCERTAIN_START.test(right.text))
+  );
+}
+
+function dividePage(chars: readonly StructuredChar[]) {
+  const page = printedPage(chars);
+  const { source, offsets, lines } = page;
+  const roles = lineRoles(lines);
+  const ranges = sentenceRanges(page, roles, chars);
   const parts = ranges.map(({ start: from, end: to }): Part => {
     const line = lineIndexAt({ lines }, from);
     const last = lineIndexAt({ lines }, to - 1);
@@ -172,11 +222,13 @@ function dividePage(chars: readonly StructuredChar[]) {
     if (role === "formula" || role === "table") issue = role;
     else if (
       role === "body" &&
-      to >= lines[last]!.end &&
-      !END.test(text) &&
-      after === "formula"
+      ((to >= lines[last]!.end && !END.test(text) && after === "formula") ||
+        (from === lines[line]!.start &&
+          roles[line - 1] === "formula" &&
+          CONTINUATION.test(text)))
     )
       issue = "formula";
+    else if (UNRESOLVED_STOP.test(text)) issue = "interrupted";
     return {
       start: offsets[start]!,
       end: offsets[to - 1]! + 1,
@@ -192,11 +244,11 @@ function dividePage(chars: readonly StructuredChar[]) {
     const previous = body.at(-1);
     if (
       previous &&
-      parts[at - 1]?.role === "caption" &&
-      continues(previous, part)
+      ((parts[at - 1]?.role === "caption" && continues(previous, part)) ||
+        (parts[at - 1] === previous && uncertainBoundary(previous, part)))
     ) {
-      previous.issue = "interrupted";
-      part.issue = "interrupted";
+      previous.issue ??= "interrupted";
+      part.issue ??= "interrupted";
     }
     body.push(part);
   }

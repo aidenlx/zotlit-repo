@@ -73,7 +73,7 @@ const isAllInOtherSize = (sentence: readonly PlacedLine[], next: PlacedLine) =>
   );
 
 /** A heading and the lines of an address have no full stop. */
-const isBlockEnd = (line: PlacedLine, next: PlacedLine): boolean =>
+export const isBlockEnd = (line: PlacedLine, next: PlacedLine): boolean =>
   !line.facts.hyphenDropped &&
   !LOWER_CASE_START.test(next.facts.text) &&
   (line.pageIndex === next.pageIndex
