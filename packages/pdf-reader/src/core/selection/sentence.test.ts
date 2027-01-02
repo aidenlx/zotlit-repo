@@ -34,6 +34,17 @@ it("selects the claims on either side of a stop after an acronym", () => {
   }
 });
 
+it("selects the full claim through a group of raised references", () => {
+  const claim = "Mortality fell.8,12–15";
+  const chars = page(`${claim} Results varied.`).map((char) =>
+    /[\d,–]/u.test(char.c) ? { ...char, baseline: 703, fontSize: 5 } : char,
+  );
+  expect(sentenceUnder(0, 0, (at) => (at === 0 ? chars : null))).toMatchObject({
+    by: "sentence",
+    span: { runs: [{ pageIndex: 0, start: 0, end: claim.length }] },
+  });
+});
+
 it("leaves a percentage on the first line of a new column to the reader", () => {
   const left = page("Earlier trials ended.");
   const right = page("Rates reached 50%. More trials followed.");

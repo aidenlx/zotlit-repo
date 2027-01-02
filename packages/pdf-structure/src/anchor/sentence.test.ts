@@ -265,6 +265,22 @@ it("separates a Chinese date from the previous claim", () => {
   expect(picked(chars, "种植")).toBe("20世纪初开始种植。");
 });
 
+it("keeps a Chinese title with the claim it opens after a full stop", () => {
+  for (const chars of [
+    charsOf("内容有所调整。《新大纲》强调听力。"),
+    charsOf("内容有所调整。¶", "《新大纲》强调听力。"),
+  ]) {
+    expect(picked(chars, "调整")).toBe("内容有所调整。");
+    expect(picked(chars, "听力")).toBe("《新大纲》强调听力。");
+  }
+});
+
+it("starts a new claim at a count of documents after a Chinese full stop", () => {
+  const chars = charsOf("要求有所变化。3部文件均有说明。");
+  expect(picked(chars, "变化")).toBe("要求有所变化。");
+  expect(picked(chars, "文件")).toBe("3部文件均有说明。");
+});
+
 it("separates claims beginning with a Chinese count or year range", () => {
   const chars = charsOf(
     "支出达38.5 亿元。21 个省发放补助。[10]启动银龄计划。2018-2020 年招募教师。",
