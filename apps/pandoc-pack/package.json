@@ -45,8 +45,8 @@
   },
   "packEntries": {
     "pandoc-engine": {
-      "version": "3.15.0-zotlit.10",
-      "sha256": "2f1a0847a8ba6191f30a231cbc4ceec9b62d2ca42f7bc685c12497c508be8364"
+      "version": "3.15.0-zotlit.12",
+      "sha256": "1193a1c8d56508e2aed42a736db4b521bf131b18d18fea1376a2824fe463b534"
     },
     "pandoc-export-worker": {
       "version": "1.0.2",

@@ -45,8 +45,8 @@
   },
   "packEntries": {
     "citeproc": {
-      "version": "3.15-zotlit.10",
-      "sha256": "04e72a07986c6da0558f96715723ed13375778c667d80286e29ab61097c6d798"
+      "version": "3.15-zotlit.12",
+      "sha256": "8f7505f7e3dcc6123855085d1571cb24c11c53531b751da506ec7e36a8354544"
     },
     "pdf-outline-runtime": {
       "version": "1.0.0",
