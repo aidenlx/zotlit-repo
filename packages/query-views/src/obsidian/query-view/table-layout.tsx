@@ -140,7 +140,7 @@ export const TABLE_CHILD_SOURCES: readonly TableChildSource[] = [
     marker: "attachments[].indexedKey",
     load: queried("attachment", (itemKey) => ({
       from: "attachments",
-      filter: `item.indexedKey == ${JSON.stringify(itemKey)}`,
+      filter: `item.indexedKey == ${JSON.stringify(itemKey)} || indexedKey == ${JSON.stringify(itemKey)}`,
       fields: ["title", ...markers("attachment")],
       limit: null,
     })),

@@ -1,6 +1,6 @@
 select i.libraryID,
   coalesce(
-    (select a.parentItemID
+    (select coalesce(a.parentItemID, a.itemID)
       from itemAnnotations as n join itemAttachments as a on a.itemID = n.parentItemID
       where n.itemID = it.itemID),
     (select parentItemID from itemAttachments where itemID = it.itemID),

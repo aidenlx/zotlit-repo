@@ -1,6 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, globSync } from "node:fs";
+import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { readSqlFile } from "@zotlit/config/sql-module";
 import { openLayoutDatabase } from "@zotlit/db-testing/scenario";
 
 import {
@@ -36,8 +38,18 @@ const SEARCH = [
   ...UNIT_DDL,
 ].map(withoutTokenizer);
 
+const VIEWS = globSync(join(import.meta.dirname, "../../src/views/*.sql")).map(
+  (file) =>
+    `create view ${basename(file, ".sql")} as ${readSqlFile(file).text}`,
+);
+
+const ITEM_LAYOUT = [...SEARCH, ...VIEWS];
+
 const LAYOUTS = {
-  "zotero-9": () => ({ sqlite: openLayoutDatabase("lowest"), ddl: SEARCH }),
+  "zotero-9": () => ({
+    sqlite: openLayoutDatabase("lowest"),
+    ddl: ITEM_LAYOUT,
+  }),
   replica: () => ({
     sqlite: new DatabaseSync(":memory:"),
     ddl: [
@@ -46,10 +58,13 @@ const LAYOUTS = {
       ...SYNC_DDL,
       ...BUILD_DDL,
       ...BUILD_ACTIVITY_DDL,
-      ...SEARCH,
+      ...ITEM_LAYOUT,
     ],
   }),
-  "zotero-10": () => ({ sqlite: openLayoutDatabase("highest"), ddl: SEARCH }),
+  "zotero-10": () => ({
+    sqlite: openLayoutDatabase("highest"),
+    ddl: ITEM_LAYOUT,
+  }),
   "pdf-text": () => ({
     sqlite: new DatabaseSync(":memory:"),
     ddl: [...PDF_TEXT_DDL, ...PAGE_INDEX_DDL, CLOUD_HOLDER_DDL].map(

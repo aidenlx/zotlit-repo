@@ -5,6 +5,8 @@ import {
   readHydrateChunk,
   readNonEmptyRelation,
   readPapersWithColors,
+  topLevelIDOfAnnotation,
+  topLevelIDOfAttachment,
 } from "@zotlit/db/item-query";
 import type {
   ActivitySignals,
@@ -146,13 +148,13 @@ export const ITEM_LOADING: LoadingDescriptor<
       needs: (need: FieldNeeds) => need.attachments,
       descriptor: () => ATTACHMENT_LOADING,
       read: relatedAttachments,
-      parentID: (row) => row.parent.itemID,
+      parentID: topLevelIDOfAttachment,
     }),
     annotations: relationList({
       needs: (need: FieldNeeds) => need.annotations,
       descriptor: () => ANNOTATION_LOADING,
       read: relatedItemAnnotations,
-      parentID: (row) => row.parent.itemID,
+      parentID: topLevelIDOfAnnotation,
     }),
     notes: relationList({
       needs: (need: FieldNeeds) => need.notes,

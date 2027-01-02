@@ -1546,10 +1546,12 @@ export const layerMobileTargetOpener = Layer.effectContext(
           indexedKeys: [itemKey],
         });
         const item = items.get(itemKey);
-        if (item === undefined) return null;
-        const attachments = yield* library.reads.AttachmentsOf({
-          itemIDs: [item.itemID],
-        });
+        const attachments = item
+          ? yield* library.reads.AttachmentsOf({ itemIDs: [item.itemID] })
+          : (yield* library.reads.AttachmentSources({
+              attachmentKeys: [itemKey],
+              username: null,
+            })).attachments;
         const pdf = attachments.find(({ contentType, path }) =>
           isPdfAttachment(contentType, path ?? ""),
         );

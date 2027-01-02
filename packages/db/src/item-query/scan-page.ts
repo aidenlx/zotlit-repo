@@ -31,13 +31,26 @@ export interface ScanRow {
 }
 
 interface ParentColumns {
-  parentItemID: number;
+  parentItemID: number | null;
   parentKey: string;
   parentItemType: string;
   parentDateAdded: number | null;
   parentDateModified: number | null;
 }
 
+type ChildRow<Row, Parent> = Omit<Row, keyof ParentColumns> & {
+  itemType: string;
+  parent: Parent;
+};
+
+export function childRow<Row extends ParentColumns & { parentItemID: number }>(
+  itemType: string,
+  row: Row,
+): ChildRow<Row, ScanRow>;
+export function childRow<Row extends ParentColumns>(
+  itemType: string,
+  row: Row,
+): ChildRow<Row, ScanRow | null>;
 export function childRow<Row extends ParentColumns>(
   itemType: string,
   {
@@ -48,14 +61,17 @@ export function childRow<Row extends ParentColumns>(
     parentDateModified,
     ...row
   }: Row,
-) {
-  const parent: ScanRow = {
-    itemID: parentItemID,
-    key: parentKey,
-    itemType: parentItemType,
-    dateAdded: parentDateAdded,
-    dateModified: parentDateModified,
-  };
+): ChildRow<Row, ScanRow | null> {
+  const parent =
+    parentItemID === null
+      ? null
+      : {
+          itemID: parentItemID,
+          key: parentKey,
+          itemType: parentItemType,
+          dateAdded: parentDateAdded,
+          dateModified: parentDateModified,
+        };
   return { ...row, itemType, parent };
 }
 

@@ -20,7 +20,7 @@ const noteAction = (noted: boolean) => {
         trigger: () => {},
       }),
     },
-    { indexedKey: "ABCD2345", pdf: false },
+    { indexedKey: "ABCD2345", pdf: false, isStandalone: false },
   );
   const menu = Menu.instances.at(-1)!;
   for (const item of menu.items.filter(({ section }) => section === "open"))
@@ -43,7 +43,7 @@ const raisedEvents = () => {
         },
       }),
     },
-    { indexedKey: "ABCD2345", pdf: true },
+    { indexedKey: "ABCD2345", pdf: true, isStandalone: false },
   );
   return raised;
 };
@@ -78,7 +78,7 @@ describe("rowMenu", () => {
             trigger: () => {},
           }),
         },
-        { indexedKey: "ABCD2345", pdf: true, hit },
+        { indexedKey: "ABCD2345", pdf: true, isStandalone: false, hit },
       );
       for (const item of Menu.instances.at(-1)!.items)
         if (item.section === "open" || item.section === "clipboard")
@@ -100,6 +100,25 @@ describe("rowMenu", () => {
       [false],
     ]);
     expect(copyLink).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers no citation action for a PDF with no paper", () => {
+    rowMenu(
+      {
+        actions: stubService<ItemActions>("ItemActions", {}),
+        literatureNotes: { find: () => null },
+        workspace: stubService<Pick<Workspace, "trigger">>("Workspace", {
+          trigger: () => {},
+        }),
+      },
+      { indexedKey: "PDFA2345", pdf: true, isStandalone: true },
+    );
+    expect(Menu.instances.at(-1)!.items.map(({ section }) => section)).toEqual([
+      "open",
+      "open",
+      "open",
+      "zotero",
+    ]);
   });
 
   it.each([true, false])(

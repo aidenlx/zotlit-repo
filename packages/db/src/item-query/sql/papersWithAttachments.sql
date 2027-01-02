@@ -1,9 +1,12 @@
+with files as not materialized (
+  select a.itemID, a.parentItemID
+  from itemAttachments as a
+  where a.linkMode in (0, 1, 2, 3)
+    and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)
+)
 select p.itemID
 from items as p
 where p.itemID in (select value from json_each(:itemIDs))
-  and exists (
-    select 1
-    from itemAttachments as a
-    where a.parentItemID = p.itemID
-      and a.linkMode in (0, 1, 2, 3)
-      and not exists (select 1 from deletedItems as d where d.itemID = a.itemID))
+  and (exists (select 1 from files as f where f.parentItemID = p.itemID)
+    or p.itemTypeID = (select itemTypeID from itemTypesCombined where typeName = 'attachment')
+      and exists (select 1 from files as f where f.itemID = p.itemID))

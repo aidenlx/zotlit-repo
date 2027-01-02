@@ -303,7 +303,7 @@ const DATASETS = [
     schemaCommand: "zotlit:query-schema",
     asset: "query",
     params: { limit: "all", fields: '["title","date","creators"]' },
-    returnedCount: 10,
+    returnedCount: 11,
     defaults: {
       fields: ["itemType", "title", "creators", "date", "dateModified"],
       sort: [{ field: "dateModified", direction: "desc" }],

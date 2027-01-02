@@ -74,7 +74,8 @@ export function readOracleUnits(sqlite: DatabaseSync): OracleUnit[] {
         `select n.itemID, i.key, i.libraryID, n.parentItemID as attachmentID, a.parentItemID as paperID,
             n.text, n.comment
           from itemAnnotations as n join items as i on i.itemID = n.itemID
-          left join itemAttachments as a on a.itemID = n.parentItemID`,
+          join itemAttachments as a on a.itemID = n.parentItemID
+          where a.parentItemID is not null`,
       )
       .all() as {
       itemID: number;

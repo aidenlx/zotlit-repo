@@ -22,6 +22,10 @@ export interface TopPapers {
     readonly sortKey: number | null;
   }[];
   readonly totalCount: number;
+  readonly standalone: readonly {
+    readonly itemID: number;
+    readonly libraryID: number;
+  }[];
 }
 
 function newestFirst(a: TopPapersByDateRow, b: TopPapersByDateRow): number {
@@ -60,11 +64,12 @@ export const readTopPapersByDate = Effect.fnUntraced(function* (
   return {
     rows: rows.map((row) => ({ ...row, sortKey: row.date })),
     totalCount,
+    standalone: [],
   };
 });
 
-/** The item IDs of all papers of the Libraries. Papers of one date follow their keys, and papers of one key follow `libraryIDs`. */
-export const readPapersNewestFirst = Effect.fnUntraced(function* (
+/** The IDs of all top-level items of the Libraries. Items of one date follow their keys, and items of one key follow `libraryIDs`. */
+export const readTopLevelItemsNewestFirst = Effect.fnUntraced(function* (
   libraryIDs: readonly number[],
 ): Effect.fn.Return<number[], ItemQueryReaderError, ItemQueryDatabase> {
   const page = { libraryIDs, limit: ITEM_ID_WINDOW_SIZE };
@@ -108,8 +113,12 @@ export const readTopPapersByActivity = (
         limit,
       }),
     ),
-    (rows) => ({
-      rows: rows.map((row) => ({ ...row, sortKey: row.activity })),
-      totalCount: rows[0]?.papers ?? 0,
-    }),
+    (rows) => {
+      const papers = rows.filter((row) => row.isStandalone === 0);
+      return {
+        rows: papers.map((row) => ({ ...row, sortKey: row.activity })),
+        totalCount: papers[0]?.papers ?? 0,
+        standalone: rows.filter((row) => row.isStandalone === 1),
+      };
+    },
   );

@@ -53,13 +53,13 @@ export {
   readItemAnnotations,
   readAttachmentAnnotations,
   readAnnotationScanPage,
-  readStandaloneAnnotations,
   readAllAnnotationsRowCount,
   readAnnotationCandidateSet,
   type AnnotationCandidateLeaf,
   readAnnotationUniverseRows,
   readAnnotationHydrateChunk,
   readAnnotationCopies,
+  topLevelIDOfAnnotation,
   type AnnotationScanRow,
   type AnnotationDetails,
   type HydratedAnnotation,
@@ -67,10 +67,12 @@ export {
 
 export {
   readItemAttachments,
+  readStandaloneAttachmentIDs,
   readAttachmentScanPage,
   readAttachmentUniverseRows,
   readAttachmentRowCount,
   readAttachmentHydrateChunk,
+  topLevelIDOfAttachment,
   type AttachmentScanRow,
   type HydratedAttachment,
 } from "./attachments.ts";

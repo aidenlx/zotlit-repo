@@ -109,9 +109,9 @@ const papersNamed = Effect.fnUntraced(function* (typed: string) {
 
 const LIBRARY_VALUES: { readonly [Key in SearchKey]: [string, number][] } = {
   tag: [
+    ["method", 3],
     ["tie", 3],
     ["to-read", 3],
-    ["method", 2],
     ["methods", 2],
     ["100%_raw\\path", 1],
     ["attachment-method", 1],
@@ -138,6 +138,7 @@ const LIBRARY_VALUES: { readonly [Key in SearchKey]: [string, number][] } = {
     ["journalArticle", 6],
     ["book", 2],
     ["bookSection", 2],
+    ["attachment", 1],
     ["conferencePaper", 1],
     ["report", 1],
   ],
@@ -148,7 +149,7 @@ const LIBRARY_VALUES: { readonly [Key in SearchKey]: [string, number][] } = {
     ["Thesis", 2],
     ["Methods", 4],
   ],
-  color: [["yellow", 2]],
+  color: [["yellow", 3]],
   cites: [
     ["TIE2AAAA", 2],
     ["marsh2014", 2],

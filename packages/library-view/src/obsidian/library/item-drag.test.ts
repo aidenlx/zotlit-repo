@@ -18,15 +18,16 @@ function setup() {
     offref: events.offref.bind(events),
   });
   const insertCitation = vi.fn(() => undefined);
+  const refuseCitation = vi.fn(() => undefined);
   const drag = createItemDrag({
     app: stubService<App>("App", { workspace }),
-    actions: { insertCitation },
+    actions: { insertCitation, refuseCitation },
   });
   const row = document.createElement("div");
   document.body.append(row);
-  const start = (key: string) => {
+  const start = (indexedKey: string, isStandalone = false) => {
     const dataTransfer = transfer();
-    drag(key, { dataTransfer, currentTarget: row });
+    drag({ indexedKey, isStandalone }, { dataTransfer, currentTarget: row });
     return dataTransfer;
   };
   const drop = (dataTransfer: ReturnType<typeof transfer>) => {
@@ -41,11 +42,11 @@ function setup() {
     events.trigger("editor-drop", event, editor, info);
     return { event, editor, info };
   };
-  return { start, drop, insertCitation, row };
+  return { start, drop, insertCitation, refuseCitation, row };
 }
 
-it("inserts the citation of the dragged Item where it lands in the note", () => {
-  const { start, drop, insertCitation } = setup();
+it("inserts the citation of the dragged Item where it lands in the note, and gives the reason for a PDF with no paper", () => {
+  const { start, drop, insertCitation, refuseCitation } = setup();
   const data = start("ABCD2345g4815");
   expect(data.getData("text/plain")).toBe(
     "zotero://select/groups/4815/items/ABCD2345",
@@ -57,6 +58,11 @@ it("inserts the citation of the dragged Item where it lands in the note", () => 
     info,
     at: 42,
   });
+  expect(refuseCitation).not.toHaveBeenCalled();
+
+  drop(start("PDFA2345", true));
+  expect(refuseCitation).toHaveBeenCalledOnce();
+  expect(insertCitation).toHaveBeenCalledOnce();
 });
 
 it("leaves a drop of another drag to the editor", () => {

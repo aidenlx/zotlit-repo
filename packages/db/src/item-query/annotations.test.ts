@@ -16,7 +16,7 @@ import {
 } from "./index.ts";
 
 it.effect(
-  "scans only live annotations of live attached Items, across keyset pages",
+  "scans only live annotations of live files, with a paper or without one, across keyset pages",
   () =>
     Effect.gen(function* () {
       const scenario = yield* scenarioDatabase({ annotations: true });
@@ -39,8 +39,12 @@ it.effect(
         "ANL2INK2",
         "ANL2UNDR",
         "ANL2TEXT",
+        "ANN2SOLO",
         "ANN2BAD2",
       ]);
+      expect(
+        rows.filter((row) => row.parent === null).map((row) => row.key),
+      ).toEqual(["ANN2SOLO"]);
       expect(
         (yield* run(
           readAnnotationScanPage({
@@ -60,7 +64,7 @@ it.effect(
       ).toEqual(["ANN2GRUP"]);
       const excluded = scenario.sqlite
         .prepare(
-          "select itemID from items where key in ('ANN2TRSH', 'ANN2DEAD', 'ANN2GONE', 'ANN2SOLO', 'ANN2GRUP')",
+          "select itemID from items where key in ('ANN2TRSH', 'ANN2DEAD', 'ANN2GONE', 'ANN2GRUP')",
         )
         .all() as { itemID: number }[];
       const annotationUniverseRows = yield* run(
@@ -154,7 +158,7 @@ it.effect("applies a candidate limit after the parent join", () =>
         itemIDs: candidates.itemIDs,
       }),
     );
-    expect(live.every((row) => row.parent.key === "ART2FULL")).toBe(true);
+    expect(live.every((row) => row.parent?.key === "ART2FULL")).toBe(true);
     expect(
       (yield* run(
         readParentCandidateSet({

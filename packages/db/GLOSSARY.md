@@ -11,7 +11,7 @@ A top-level Zotero library entry — journal article, book, thesis, conference p
 _Avoid_: document, record, entry, regular item
 
 **Attachment**:
-A file or URL linked to an Item — typically a PDF, EPUB, or web snapshot. Each Attachment has a Link Mode governing how its file is stored or referenced.
+A file or URL — typically a PDF, EPUB, or web snapshot. It belongs to an Item, or it has no parent Item and is a **standalone Attachment**, which Zotero lists beside the Items. Each Attachment has a Link Mode governing how its file is stored or referenced.
 _Avoid_: file, PDF
 
 **Annotation**:

@@ -30,7 +30,7 @@ export interface RowMenuDeps {
 
 export function rowMenu(
   deps: RowMenuDeps,
-  { indexedKey, pdf, hit }: PaperMenuItem,
+  { indexedKey, pdf, isStandalone, hit }: PaperMenuItem,
 ): Menu {
   const { actions } = deps;
   const menu = new Menu();
@@ -86,13 +86,14 @@ export function rowMenu(
       .setIcon(hasNote ? "notebook-pen" : "file-plus")
       .onClick(() => actions.openNote(indexedKey, false)),
   );
-  menu.addItem((item) =>
-    item
-      .setSection(SECTION.insert)
-      .setTitle(m.library_view_menu_insert_citation())
-      .setIcon("quote")
-      .onClick(() => actions.insertCitation(indexedKey)),
-  );
+  if (!isStandalone)
+    menu.addItem((item) =>
+      item
+        .setSection(SECTION.insert)
+        .setTitle(m.library_view_menu_insert_citation())
+        .setIcon("quote")
+        .onClick(() => actions.insertCitation(indexedKey)),
+    );
   const link = hit?.link;
   if (link)
     menu.addItem((item) =>
@@ -102,13 +103,14 @@ export function rowMenu(
         .setIcon("link")
         .onClick(() => actions.copyLink(link)),
     );
-  menu.addItem((item) =>
-    item
-      .setSection(SECTION.clipboard)
-      .setTitle(m.graph_citations_menu_copy_citekey())
-      .setIcon("copy")
-      .onClick(() => actions.copyCitationKey(indexedKey)),
-  );
+  if (!isStandalone)
+    menu.addItem((item) =>
+      item
+        .setSection(SECTION.clipboard)
+        .setTitle(m.graph_citations_menu_copy_citekey())
+        .setIcon("copy")
+        .onClick(() => actions.copyCitationKey(indexedKey)),
+    );
   menu.addItem((item) =>
     item
       .setSection(SECTION.zotero)

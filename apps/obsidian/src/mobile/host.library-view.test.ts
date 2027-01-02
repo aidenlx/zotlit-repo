@@ -151,7 +151,7 @@ const itemMenuOn = (
       literatureNotes: { find: () => null },
       workspace,
     },
-    { indexedKey, pdf: true, hit },
+    { indexedKey, pdf: true, isStandalone: false, hit },
   );
   return Menu.instances.at(-1)!;
 };

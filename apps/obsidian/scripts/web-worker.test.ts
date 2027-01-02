@@ -419,7 +419,7 @@ describe("the Web Worker root of main.js", () => {
             answers.suggesterView.view.result.rows?.map(
               (row) => row.indexedKey,
             ),
-        ).toEqual(["ANN2LINK", "ANN2UNDR", "ANN2HGHT"]);
+        ).toEqual(["ANN2LINK", "ANN2SOLO", "ANN2UNDR", "ANN2HGHT"]);
         expect(
           answers.collectionCounts.view?.kind === "result" &&
             answers.collectionCounts.view.result.groups?.map(
@@ -429,7 +429,7 @@ describe("the Web Worker root of main.js", () => {
           ["Teaching/Methods", 1],
           ["Thesis", 1],
           ["Thesis/Methods", 2],
-          [null, 7],
+          [null, 8],
         ]);
         expect(answers.customFields).toMatchObject({
           command: QUERY_SCHEMA_COMMAND,

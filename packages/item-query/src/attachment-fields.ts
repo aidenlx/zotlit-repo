@@ -1,7 +1,6 @@
 import { linkModeToName } from "@zotlit/db/domain";
 import type {
   AttachmentScanRow,
-  ScanRow,
   HydratedAttachment,
 } from "@zotlit/db/item-query";
 
@@ -32,7 +31,7 @@ type FieldDefinition = ItemFieldDefinition<QueryAttachment, AttachmentNeeds>;
 
 export interface QueryAttachment {
   readonly annotations?: readonly QueryAnnotation[];
-  readonly scan: AttachmentScanRow<ScanRow | null>;
+  readonly scan: AttachmentScanRow;
   readonly attachment: HydratedAttachment;
   readonly parent?: QueryItem;
   readonly groupID: number | null;

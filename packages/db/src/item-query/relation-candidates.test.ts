@@ -12,7 +12,7 @@ import {
 } from "./index.ts";
 
 it.effect(
-  "maps element candidates to live parents in one statement per chunk",
+  "maps element candidates to live top-level Items in one statement per chunk",
   () =>
     Effect.gen(function* () {
       const scenario = yield* scenarioDatabase({ annotations: true });
@@ -50,8 +50,8 @@ it.effect(
         );
         expect(rows.map((row) => row.key).sort()).toEqual(
           relation === "attachment-annotations"
-            ? ["PDF2LINK", "PDF2LIVE"]
-            : ["ART2FULL"],
+            ? ["PDF2LINK", "PDF2LIVE", "PDF2SOLO"]
+            : ["ART2FULL", "PDF2SOLO"],
         );
         expect(new Set(itemIDs)).toEqual(
           new Set(rows.map((row) => row.itemID)),

@@ -43,7 +43,8 @@ FIELDS
 
 PARENT RECORDS
   Prefix an Item field or Projection Path with item. Prefix an Attachment
-  field or Projection Path with attachment. Both parents are always present.
+  field or Projection Path with attachment. The Attachment is always present.
+  item is null when the Attachment is standalone.
   Annotation and Item conditions can be in one expression:
     ${filter('type == "image" && item.title.contains("Exact")')}
     ${example({ filter: 'type == "highlight" && item.title.contains("Exact")', fields: "text,item.title", limit: "20" })}`;
@@ -81,14 +82,15 @@ SELECT PARENTS
 
 RESULT IDENTITIES
   Every row has indexedKey for the Annotation, attachmentIndexedKey for its
-  Attachment, and itemIndexedKey for its parent Item. Personal-library keys are
-  bare Zotero keys. A group-library key ends with g and the group ID.`;
+  Attachment, and itemIndexedKey for its parent Item, if it has one.
+  Personal-library keys are bare Zotero keys. A group-library key ends with g
+  and the group ID.`;
 
 const FIELDS_SECTION = `FIELDS AND POSITION
 
 PROJECTION PATHS
-  fields='[]' returns only the three row identities. position is available
-  only when requested and stays out of the default row.
+  fields='[]' returns only the row identities. position is available only
+  when requested and stays out of the default row.
     ${example({ filter: 'attachment.indexedKey == "PDF2LIVE"', fields: "position", limit: "all" })}
 
 POSITION KINDS

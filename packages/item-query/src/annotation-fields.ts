@@ -6,7 +6,6 @@ import {
 } from "@zotlit/db/domain";
 import type {
   AnnotationScanRow,
-  ScanRow,
   HydratedAnnotation,
 } from "@zotlit/db/item-query";
 
@@ -43,7 +42,7 @@ import { WORK_UNITS } from "./work-budget.ts";
 type FieldDefinition = ItemFieldDefinition<QueryAnnotation, AnnotationNeeds>;
 
 export interface QueryAnnotation {
-  readonly scan: AnnotationScanRow<ScanRow | null>;
+  readonly scan: AnnotationScanRow;
   readonly annotation: HydratedAnnotation;
   readonly parent?: QueryItem;
   readonly groupID: number | null;

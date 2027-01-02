@@ -122,7 +122,7 @@ const rowsOf = ({ rows }: QueryResult) =>
 const found = async (search: string, setup?: Setup) =>
   rowsOf((await outcome({ search }, setup)).result).toSorted();
 
-const PAPER_COUNT = 12;
+const ROW_COUNT = 13;
 
 describe("the paper that a value names", () => {
   it.each([
@@ -190,9 +190,9 @@ describe("a condition on citations", () => {
 
   it("removes only the papers that it finds when it is excluded, and each item of them", async () => {
     const { result } = await outcome({ search: "-cites:marsh2014Rivers" });
-    expect(rowsOf(result)).toHaveLength(PAPER_COUNT - 2 - COPIES.length);
+    expect(rowsOf(result)).toHaveLength(ROW_COUNT - 2 - COPIES.length);
     const none = await outcome({ search: "-cites:nobody2020" });
-    expect(rowsOf(none.result)).toHaveLength(PAPER_COUNT);
+    expect(rowsOf(none.result)).toHaveLength(ROW_COUNT);
   });
 
   it("is on the paper of an annotation and of a file, where each row stays", async () => {
@@ -451,7 +451,7 @@ describe("the count of the papers that cite a paper", () => {
       const every = valuesOf((await sorted(direction)).result);
       expect(every.slice(0, cited.length)).toEqual(cited);
       expect(every.slice(cited.length).map(([, count]) => count)).toEqual(
-        Array.from({ length: PAPER_COUNT - cited.length }, () => null),
+        Array.from({ length: ROW_COUNT - cited.length }, () => null),
       );
       const first = await sorted(direction, 2);
       expect(valuesOf(first.result)).toEqual(cited.slice(0, 2));

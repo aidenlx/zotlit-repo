@@ -82,13 +82,13 @@ it.effect(
             services: Layer.mock(QueryService, {
               run: (request) =>
                 Effect.promise((signal) => {
-                  const key = request.context?.item ?? request.filter ?? "";
-                  Queue.offerUnsafe(started, key);
+                  const filter = request.filter ?? "";
+                  Queue.offerUnsafe(started, filter);
                   return new Promise<QueryViewOutcome>((resolve) => {
                     signal.addEventListener(
                       "abort",
                       () => {
-                        Queue.offerUnsafe(cancelled, key);
+                        Queue.offerUnsafe(cancelled, filter);
                         resolve(EMPTY);
                       },
                       { once: true },
@@ -110,9 +110,9 @@ it.effect(
       yield* Queue.takeN(started, 4);
       releaseFirst();
       const firstCancelled = yield* Queue.takeN(cancelled, 2);
-      expect(firstCancelled.every((key) => key.includes("AAAA2345"))).toBe(
-        true,
-      );
+      expect(
+        firstCancelled.every((filter) => filter.includes("AAAA2345")),
+      ).toBe(true);
       releaseSecond();
       yield* Queue.takeN(cancelled, 2);
       expect(Queue.sizeUnsafe(started)).toBe(0);

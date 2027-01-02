@@ -30,7 +30,8 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { SearchCloudPages } from "./cloud-pages.ts";
 
 import {
-  answerHitsRequest,
+  answerHitsRequests,
+  joinHits,
   hitsToReopen,
   moreHitsRequest,
   openedOf,
@@ -136,20 +137,16 @@ const answerOf = Effect.fn("SearchView.answer")(function* (
   const withoutFile = yield* files.withoutFile(
     pagePdfKeys(papers.result.rows ?? []),
   );
-  const asked = answerHitsRequest(papers.result);
-  if (asked === null)
-    return {
-      kind: "read",
-      papers: papers.result,
-      hits: null,
-      withoutFile,
-    } satisfies Read;
-  const hits = yield* run(asked);
-  if (hits.kind !== "result") return failedOf(hits);
+  const reads: QueryViewResult[] = [];
+  for (const asked of answerHitsRequests(papers.result)) {
+    const hits = yield* run(asked);
+    if (hits.kind !== "result") return failedOf(hits);
+    reads.push(hits.result);
+  }
   return {
     kind: "read",
     papers: papers.result,
-    hits: hits.result,
+    hits: joinHits(reads),
     withoutFile,
   } satisfies Read;
 });

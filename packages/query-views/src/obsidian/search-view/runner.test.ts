@@ -16,6 +16,7 @@ import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { PageSource } from "./runner.ts";
 import { makeSearchRunner } from "./runner.ts";
 
+import { openScenarioQueries } from "#__fixtures__/scenario-queries.ts";
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 import { askOf, shownOf } from "#core/search-view/model.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
@@ -52,7 +53,9 @@ function heldQueries() {
 async function setup({
   pageSource = "none",
   withoutFile = [],
+  queries: layerQueries,
 }: {
+  readonly queries?: Layer.Layer<QueryService>;
   readonly pageSource?: PageSource;
   readonly withoutFile?: readonly string[];
 } = {}) {
@@ -62,7 +65,7 @@ async function setup({
     Layer.build(
       Layer.mergeAll(
         layerUnreadViewServices,
-        Layer.mock(QueryService, { run: queries.run }),
+        layerQueries ?? Layer.mock(QueryService, { run: queries.run }),
       ) as Layer.Layer<ViewServices>,
     ).pipe(Effect.scoped),
   );
@@ -180,6 +183,21 @@ async function answerMore(
 }
 
 describe("the reads of the Search View", () => {
+  it("lists the matching annotations of a PDF with no paper under it, beside those of a paper", async () => {
+    using scenario = openScenarioQueries();
+    await using h = await setup({ queries: scenario.layer });
+    h.runner.ask(ask("color:yellow"));
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+    expect(hitKeys(h.state(), "PDF2SOLO")).toEqual(["ANN2SOLO"]);
+    expect(hitKeys(h.state(), "ART2FULL")).not.toEqual([]);
+
+    h.runner.moreHits(
+      shownOf(h.state())!.papers.find(({ key }) => key === "PDF2SOLO")!,
+    );
+    await vi.waitFor(() => expect(h.extending().hits.size).toBe(0));
+    expect(hitKeys(h.state(), "PDF2SOLO")).toEqual(["ANN2SOLO"]);
+  });
+
   it("shows the rows of the newest text once both of its reads end, and stops the read of an older text", async () => {
     await using h = await setup();
     h.runner.ask(ask("mem"));

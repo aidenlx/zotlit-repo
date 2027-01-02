@@ -153,12 +153,12 @@ async function setup(
             { itemID: 2, key: NO_CITEKEY.key, title: NO_CITEKEY.title },
           ],
           [
-            { key: "SNAP2345", path: "storage:page.html" },
-            { key: "PDFA2345", path: "storage:vaswani.pdf" },
+            { key: "SNAP2345", path: "storage:page.html", parentItemID: 1 },
+            { key: "PDFA2345", path: "storage:vaswani.pdf", parentItemID: 1 },
+            { key: "SOLO2345", path: "storage:solo.pdf", parentItemID: null },
           ].map((attachment, index) => ({
             ...attachment,
             itemID: 20 + index,
-            parentItemID: 1,
             linkMode: 0,
           })),
         ),
@@ -499,15 +499,16 @@ it("does not show a clipboard outcome after the registry closes", async () => {
   expect(env.record).not.toHaveBeenCalled();
 });
 
-it("gives the PDF to the host's opener where the vault has no folder on disk", async () => {
+it("gives the PDF of a paper, or a PDF with no paper, to the host's opener where the vault has no folder on disk", async () => {
   const env = await setup();
   await env.actions.openPdf(KEY);
-  expect(env.opened).toEqual([
-    {
-      target: { kind: "attachment", attachmentKey: "PDFA2345" },
+  await env.actions.openPdf("SOLO2345");
+  expect(env.opened).toEqual(
+    ["PDFA2345", "SOLO2345"].map((attachmentKey) => ({
+      target: { kind: "attachment", attachmentKey },
       pane: false,
-    },
-  ]);
+    })),
+  );
 });
 
 it("gives Open PDF to the open of the host where it has one, with no read of the paper and no opener", async () => {

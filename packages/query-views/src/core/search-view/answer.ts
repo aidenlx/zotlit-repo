@@ -9,6 +9,7 @@ import { Schema } from "effect";
 
 import type { MatchRange, SearchKind } from "@zotlit/item-query";
 import {
+  annotationsOfItems,
   creatorLineOf,
   keyFilter,
   PAGE_KIND,
@@ -33,6 +34,7 @@ const PAPERS_WITH_PAGE_TEXT = 8;
 
 const PAPER_FIELDS = [
   "title",
+  "itemType",
   "creatorLine",
   "date.year",
   "attachments[].fileType",
@@ -240,22 +242,44 @@ export function hitsRequest(keys: readonly string[]): QueryViewRequest {
   };
 }
 
-export function answerHitsRequest({
+const isStandalone = ({ values }: QueryViewRow) =>
+  values.itemType === "attachment";
+
+export function answerHitsRequests({
   rows = [],
   search,
-}: Pick<QueryViewResult, "rows" | "search">): QueryViewRequest | null {
+}: Pick<QueryViewResult, "rows" | "search">): readonly QueryViewRequest[] {
   if (search?.annotations === undefined || rows.length === 0) {
     const keys = annotationKeys(rows);
-    return keys.length === 0 ? null : hitsRequest(keys);
+    return keys.length === 0 ? [] : [hitsRequest(keys)];
   }
-  const papers = rows.map(({ indexedKey }) => indexedKey);
-  return {
+  const under = (
+    group: string,
+    listed: readonly QueryViewRow[],
+  ): QueryViewRequest => ({
     from: "annotations",
-    filter: `${keyFilter("item.indexedKey", papers)} && ${search.annotations}`,
+    filter: `${keyFilter(
+      group,
+      listed.map(({ indexedKey }) => indexedKey),
+    )} && ${search.annotations}`,
     fields: ANNOTATION_FIELDS,
-    group: "item.indexedKey",
+    group,
     limit: FIRST_HITS,
-  };
+  });
+  const files = rows.filter(isStandalone);
+  const papers = rows.filter((row) => !isStandalone(row));
+  return [
+    ...(papers.length > 0 ? [under("item.indexedKey", papers)] : []),
+    ...(files.length > 0 ? [under("attachment.indexedKey", files)] : []),
+  ];
+}
+
+export function joinHits(
+  reads: readonly QueryViewResult[],
+): QueryViewResult | null {
+  const [first] = reads;
+  if (first?.groups === undefined) return first ?? null;
+  return { ...first, groups: reads.flatMap(({ groups = [] }) => groups) };
 }
 
 export function moreHitsRequest(
@@ -263,20 +287,19 @@ export function moreHitsRequest(
   paper: Paper,
   count = paper.hits.length + MORE_HITS,
 ): QueryViewRequest {
-  const key = JSON.stringify(paper.key);
   return search?.annotations === undefined
     ? {
         from: "items",
         search: ask.search,
         ...kindsRead(ask.kinds, pdfPages),
-        filter: `indexedKey == ${key}`,
+        filter: `indexedKey == ${JSON.stringify(paper.key)}`,
         fields: MATCH_FIELDS,
         otherMatchesShown: count,
         limit: 1,
       }
     : {
         from: "annotations",
-        filter: `item.indexedKey == ${key} && ${search.annotations}`,
+        filter: `${annotationsOfItems([paper.key])} && ${search.annotations}`,
         fields: ANNOTATION_FIELDS,
         limit: count,
       };
@@ -396,6 +419,7 @@ function paperOf(
     title: titleOf(row.values, matchesOf(row)),
     meta: metaOf(row.values),
     pdf: isList(fileTypes) && fileTypes.includes("pdf"),
+    isStandalone: isStandalone(row),
     ...hitsOf(row, annotations, withoutFile),
   };
 }

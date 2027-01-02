@@ -39,7 +39,6 @@ const standaloneRows = async (filter: string, fields: readonly string[]) => {
   const { exit } = await runEffect(
     collectQuery(ANNOTATIONS, {
       libraries: [SCENARIO_LIBRARIES.personal],
-      annotationSource: "standalone",
       context: { attachment: "PDF2FREE" },
       filter: `attachment == this.attachment && ${filter}`,
       fields,
@@ -218,8 +217,8 @@ it("filters and projects the Library selector of Annotations with the same bare 
     rows.find((row) => row.indexedKey === "ANN2HGHTg4815")?.values,
   ).toEqual({ library: "group:4815", "item.library": "group:4815" });
   const personalRows = await query('library == "personal"');
-  expect(rows).toHaveLength(13);
-  expect(personalRows).toHaveLength(12);
+  expect(rows).toHaveLength(14);
+  expect(personalRows).toHaveLength(13);
   expect(new Set(personalRows.map((row) => row.values.library))).toEqual(
     new Set(["personal"]),
   );
@@ -328,18 +327,18 @@ it("combines Annotation fields with parent dates, Tags, and projections", async 
 it.each([
   {
     name: "title",
-    asc: ["PDF2LIVE", "PDF2GRUPg4815", "PDF2LINK"],
-    desc: ["PDF2LINK", "PDF2GRUPg4815", "PDF2LIVE"],
+    asc: ["PDF2LIVE", "PDF2GRUPg4815", "PDF2LINK", "PDF2SOLO"],
+    desc: ["PDF2SOLO", "PDF2LINK", "PDF2GRUPg4815", "PDF2LIVE"],
   },
   {
     name: "fileType",
-    asc: ["PDF2GRUPg4815", "PDF2LINK", "PDF2LIVE"],
-    desc: ["PDF2GRUPg4815", "PDF2LINK", "PDF2LIVE"],
+    asc: ["PDF2GRUPg4815", "PDF2LINK", "PDF2LIVE", "PDF2SOLO"],
+    desc: ["PDF2GRUPg4815", "PDF2LINK", "PDF2LIVE", "PDF2SOLO"],
   },
   {
     name: "dateAdded",
-    asc: ["PDF2LIVE", "PDF2GRUPg4815", "PDF2LINK"],
-    desc: ["PDF2GRUPg4815", "PDF2LINK", "PDF2LIVE"],
+    asc: ["PDF2LIVE", "PDF2GRUPg4815", "PDF2LINK", "PDF2SOLO"],
+    desc: ["PDF2GRUPg4815", "PDF2LINK", "PDF2SOLO", "PDF2LIVE"],
   },
 ])(
   "orders Annotations by the parent Attachment $name as Attachment Query orders their Attachments",
@@ -583,7 +582,7 @@ it("warns on definite cross-type inequality while preserving every evaluated mat
   );
   if (all.exit._tag === "Failure" || comparison.exit._tag === "Failure")
     throw new Error("Expected success");
-  expect(all.exit.value.rows!).toHaveLength(12);
+  expect(all.exit.value.rows!).toHaveLength(13);
   expect(comparison.exit.value.rows!).toEqual(all.exit.value.rows!);
   expect(comparison.exit.value.warnings).toMatchObject([
     { code: "always-true", suggestions: ['!tags.contains("figure")'] },
@@ -803,8 +802,8 @@ it("groups marks by a parent scalar with exact counts and the three most recent 
   );
   if (exit._tag === "Failure") throw new Error(String(exit.cause));
   expect(exit.value).toMatchObject({
-    totalCount: 13,
-    returnedCount: 4,
+    totalCount: 14,
+    returnedCount: 5,
     truncated: true,
   });
   expect(
@@ -816,24 +815,31 @@ it("groups marks by a parent scalar with exact counts and the three most recent 
   ).toEqual([
     ["ART2FULL", 12, ["ANN2LINK", "ANN2BAD2", "ANN2NOTE"]],
     ["ART2FULLg4815", 1, ["ANN2GRUPg4815"]],
+    [null, 1, ["ANN2SOLO"]],
   ]);
   expect(exit.value).not.toHaveProperty("rows");
 });
 
 it.each([
-  { group: "item.citationKey", groups: [[null, 13]] },
-  { group: "item.date.year", groups: [[2020, 13]] },
+  { group: "item.citationKey", groups: [[null, 14]] },
+  {
+    group: "item.date.year",
+    groups: [
+      [2020, 13],
+      [null, 1],
+    ],
+  },
   {
     group: 'item.custom["review.status"]',
     groups: [
       ["done", 12],
-      [null, 1],
+      [null, 2],
     ],
   },
   {
     group: "colorName",
     groups: [
-      ["yellow", 9],
+      ["yellow", 10],
       [null, 4],
     ],
   },
@@ -841,7 +847,7 @@ it.each([
     group: "library",
     groups: [
       ["group:4815", 1],
-      ["personal", 12],
+      ["personal", 13],
     ],
   },
 ])(
@@ -858,8 +864,8 @@ it.each([
     );
     if (exit._tag === "Failure") throw new Error(String(exit.cause));
     expect(exit.value).toMatchObject({
-      totalCount: 13,
-      returnedCount: 13,
+      totalCount: 14,
+      returnedCount: 14,
       truncated: false,
     });
     expect(
@@ -910,6 +916,7 @@ const PERSONAL_MARKS = [
   "ANN2TEXT",
   "ANN2UNDR",
 ].toSorted();
+const ALL_PERSONAL_MARKS = [...PERSONAL_MARKS, "ANN2SOLO"].toSorted();
 
 it.each([
   ['attachment.item.collections.within("Thesis")', PERSONAL_MARKS],
@@ -917,15 +924,15 @@ it.each([
   ['attachment.key == "PDF2LINK"', LINKED_MARKS],
   ['attachment.indexedKey == "PDF2LINK"', LINKED_MARKS],
   ['attachment.title == "linkedAttachment"', LINKED_MARKS],
-  ['attachment.contentType == "application/pdf"', PERSONAL_MARKS],
-  ['attachment.fileType == "pdf"', PERSONAL_MARKS],
-  ["attachment.path == null", PERSONAL_MARKS],
-  ["attachment.exists == false", PERSONAL_MARKS],
+  ['attachment.contentType == "application/pdf"', ALL_PERSONAL_MARKS],
+  ['attachment.fileType == "pdf"', ALL_PERSONAL_MARKS],
+  ["attachment.path == null", ALL_PERSONAL_MARKS],
+  ["attachment.exists == false", ALL_PERSONAL_MARKS],
   ['attachment.tags.contains("attachment-method")', LINKED_MARKS],
-  ['attachment.library == "personal"', PERSONAL_MARKS],
-  ["attachment.dateAdded == attachment.dateAdded", PERSONAL_MARKS],
-  ["attachment.dateModified == attachment.dateModified", PERSONAL_MARKS],
-  ["attachment.annotations.length > 0", PERSONAL_MARKS],
+  ['attachment.library == "personal"', ALL_PERSONAL_MARKS],
+  ["attachment.dateAdded == attachment.dateAdded", ALL_PERSONAL_MARKS],
+  ["attachment.dateModified == attachment.dateModified", ALL_PERSONAL_MARKS],
+  ["attachment.annotations.length > 0", ALL_PERSONAL_MARKS],
 ])(
   "keeps Annotation Parent Records outside Attachment Query: %s",
   async (filter, keys) => {

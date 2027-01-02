@@ -40,6 +40,10 @@ export function keyFilter(
   return except ? `!${oneOf}` : oneOf;
 }
 
+/** The condition that an Annotation is on a file of one of these Items, where a standalone Attachment is an Item. */
+export const annotationsOfItems = (keys: readonly string[]): string =>
+  `(${keyFilter("item.indexedKey", keys)} || ${keyFilter("attachment.indexedKey", keys)})`;
+
 function ungroup(node: ExpressionNode): ExpressionNode {
   return node.type === "group" ? ungroup(node.expression) : node;
 }

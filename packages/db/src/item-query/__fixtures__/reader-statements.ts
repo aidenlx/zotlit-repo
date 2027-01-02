@@ -1,9 +1,9 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { Effect } from "effect";
-import { globSync, readFileSync } from "node:fs";
+import { globSync } from "node:fs";
 import { join } from "node:path";
 
-import { sqlStatement } from "@zotlit/config/sql-module";
+import { readSqlFile } from "@zotlit/config/sql-module";
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import type { Sql } from "@zotlit/sqlite";
 
@@ -83,7 +83,7 @@ export function readerStatementTexts({
     ),
   );
   const fixed = globSync(join(import.meta.dirname, "../sql/*.sql")).map(
-    (file) => sqlStatement(readFileSync(file, "utf8")),
+    readSqlFile,
   );
   return [
     ...new Set(

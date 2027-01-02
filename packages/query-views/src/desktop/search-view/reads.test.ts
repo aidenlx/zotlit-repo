@@ -1,6 +1,9 @@
 import type { Ask } from "#core/search-view/model.ts";
 import type { PdfPages } from "#core/search-view/tables.ts";
-import type { QueryViewRequest } from "#worker/item-query/query-view.ts";
+import type {
+  QueryViewRequest,
+  QueryViewResult,
+} from "#worker/item-query/query-view.ts";
 import type { SearchValuesRequest } from "#worker/item-query/search-values.ts";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -17,8 +20,9 @@ import {
   openSearchDatabase,
 } from "#__fixtures__/item-query/search-scenario.ts";
 import {
-  answerHitsRequest,
+  answerHitsRequests,
   hitsRequest,
+  joinHits,
   moreHitsRequest,
   papersRequest,
   readAnswer,
@@ -84,6 +88,8 @@ async function setup() {
       throw new Error(`the read failed: ${JSON.stringify(outcome)}`);
     return outcome.result;
   };
+  const annotationsOf = async (papers: QueryViewResult) =>
+    joinHits(await Promise.all(answerHitsRequests(papers).map(run)));
   const answer = async (
     typed: string,
     kinds: Ask["kinds"] = [],
@@ -91,20 +97,17 @@ async function setup() {
   ) => {
     const ask = askOf({ typed, kinds, sort: "relevance" });
     const papers = await run(papersRequest(ask, { pdfPages }));
-    const asked = answerHitsRequest(papers);
-    const annotations = asked && (await run(asked));
     return readAnswer(ask, papers, {
-      annotations,
+      annotations: await annotationsOf(papers),
       pdfPages,
       withoutFile: new Set(),
     });
   };
   const more = async (request: QueryViewRequest) => {
     const read = await run(request);
-    const asked = answerHitsRequest(read);
     return {
       result: read,
-      annotations: asked && (await run(asked)),
+      annotations: await annotationsOf(read),
       withoutFile: new Set<string>(),
     };
   };

@@ -613,6 +613,7 @@
   "library_view_menu_insert_citation": "插入引文",
   "library_view_menu_show_in_zotero": "在 Zotero 中显示",
   "library_view_cite_no_note": "请先打开一篇笔记，再插入引文。",
+  "library_view_no_citation_key": "这个文件还没有文献信息，所以没有文献引用标识。",
   "library_view_card_annotations": "标注",
   "library_view_card_more": "更多操作",
   "library_view_card_opening_pdf": "正在打开…",

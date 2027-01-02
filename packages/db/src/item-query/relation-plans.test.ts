@@ -37,10 +37,10 @@ const READERS: readonly (readonly [
   >,
   outer: string,
 ])[] = [
-  ["item-annotations", readItemAnnotations, "p"],
+  ["item-annotations", readItemAnnotations, "top"],
   ["attachment-annotations", readAttachmentAnnotations, "f"],
-  ["item-attachments", readItemAttachments, "p"],
-  ["item-notes", readItemNotes, "p"],
+  ["item-attachments", readItemAttachments, "top"],
+  ["item-notes", readItemNotes, "top"],
 ];
 
 function statementTexts(): Map<string, string> {

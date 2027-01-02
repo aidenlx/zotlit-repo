@@ -15,7 +15,9 @@ const caches = join(root, "../../node_modules/.cache/zotlit-sql");
 
 const inputsHash = createHash("sha256").update(process.version);
 for (const input of [
-  ...globSync("scripts/sql/*.ts", { cwd: root }).toSorted(),
+  ...globSync(["scripts/sql/*.ts", "src/views/*.sql"], {
+    cwd: root,
+  }).toSorted(),
   "src/pdf-text/ddl.ts",
   "src/replica/schema.ts",
   "src/replica/sync-tables.ts",

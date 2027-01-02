@@ -70,6 +70,12 @@ interface SearchViewDeps {
   readonly pdfs: PdfSearch;
 }
 
+const menuItemOf = ({ key, pdf, isStandalone }: Paper): PaperMenuItem => ({
+  indexedKey: key,
+  pdf,
+  isStandalone,
+});
+
 const hitTarget = (hit: Hit): OpenTarget | null => {
   switch (hit.kind) {
     case "annotation":
@@ -297,15 +303,14 @@ export class SearchView extends ItemView {
       },
       openPaper: (paper, event) => this.#openPaper(paper.key, event),
       paperMenu: (paper, row, event) =>
-        showMenu(paperMenu({ indexedKey: paper.key, pdf: paper.pdf }), row, {
+        showMenu(paperMenu(menuItemOf(paper)), row, {
           event,
           first: "[data-search-title]",
         }),
       hitMenu: (paper, hit, { row, event }) => {
         const target = hitTarget(hit);
         const menu = paperMenu({
-          indexedKey: paper.key,
-          pdf: paper.pdf,
+          ...menuItemOf(paper),
           hit: {
             open: target && ((pane) => readers.open(target, pane)),
             isWithoutFile: hit.kind === "page" && hit.isWithoutFile,

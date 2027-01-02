@@ -7,6 +7,8 @@ import {
   readAttachmentAnnotations,
   HYDRATE_CHUNK_SIZE,
   SCAN_PAGE_SIZE,
+  topLevelIDOfAnnotation,
+  topLevelIDOfAttachment,
 } from "@zotlit/db/item-query";
 import type {
   AttachmentScanRow,
@@ -24,10 +26,7 @@ export interface RelationChunk {
   readonly values: WeakMap<object, Map<number, readonly unknown[]>>;
   readonly attachments: Map<number, readonly AttachmentScanRow[]>;
   readonly itemAnnotations: Map<number, readonly AnnotationScanRow[]>;
-  readonly attachmentAnnotations: Map<
-    number,
-    readonly AnnotationScanRow<ScanRow | null>[]
-  >;
+  readonly attachmentAnnotations: Map<number, readonly AnnotationScanRow[]>;
   readonly notes: Map<number, readonly NoteScanRow[]>;
 }
 
@@ -79,7 +78,7 @@ export const relatedAttachments = (
   readCached(chunk.attachments, {
     ids,
     read: readItemAttachments,
-    parentID: (row) => row.parent.itemID,
+    parentID: topLevelIDOfAttachment,
   });
 export const relatedItemAnnotations = (
   chunk: RelationChunk,
@@ -88,7 +87,7 @@ export const relatedItemAnnotations = (
   readCached(chunk.itemAnnotations, {
     ids,
     read: readItemAnnotations,
-    parentID: (row) => row.parent.itemID,
+    parentID: topLevelIDOfAnnotation,
   });
 export const relatedAttachmentAnnotations = (
   chunk: RelationChunk,

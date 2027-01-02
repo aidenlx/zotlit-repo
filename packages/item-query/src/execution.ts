@@ -7,6 +7,7 @@ import {
   HYDRATE_CHUNK_SIZE,
   ITEM_ID_WINDOW_SIZE,
   readMaxItemID,
+  readStandaloneAttachmentIDs,
   readTopPapersByActivity,
   readTopPapersByDate,
   SCAN_PAGE_SIZE,
@@ -75,11 +76,6 @@ export interface RowPlace<S> {
 }
 
 export interface DatasetRun<I extends { scan: ScanRow }> {
-  readonly readBoundPage?: (
-    library: TargetLibrary,
-    afterItemID: number,
-    limit: number,
-  ) => Read<readonly I["scan"][]>;
   readonly scan: Loader<I["scan"], I>;
   readonly projection: Loader<I["scan"], I>;
   readonly matches: (item: I) => boolean;
@@ -350,6 +346,16 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         tuning,
       });
 
+      const takeStandalone = Effect.fnUntraced(function* (
+        index: number,
+        itemIDs: readonly number[],
+      ) {
+        const before = totalCount;
+        yield* takeRows(index, itemIDs);
+        for (const itemID of itemIDs) walked.add(itemID);
+        return totalCount - before;
+      });
+
       const takeNewestPapers = Effect.fnUntraced(function* (
         field: NewestPapersRequest["field"],
         needed: number,
@@ -366,6 +372,12 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           port && (yield* port.newestPapers({ field, limit: readLimit }));
         if (papers === null) return "incomplete";
         const readsAllPapers = papers.length < readLimit;
+        let standalone = 0;
+        for (const [index, { libraryID }] of libraries.entries()) {
+          const itemIDs = yield* readStandaloneAttachmentIDs(libraryID);
+          standalone += yield* takeStandalone(index, itemIDs);
+        }
+        let walkedPapers = 0;
         for (const chunk of Arr.chunksOf(papers, hydrateChunkSize)) {
           for (const [index, { libraryID }] of libraries.entries())
             yield* takeRows(
@@ -375,13 +387,15 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
               ),
             );
           for (const { itemID } of chunk) walked.add(itemID);
-          if (readsAllPapers && walked.size === papers.length) break;
-          if (totalCount >= needed) return "limit-reached";
+          walkedPapers += chunk.length;
+          if (readsAllPapers && walkedPapers === papers.length) break;
+          const found = totalCount - standalone;
+          if (found >= needed) return "limit-reached";
           if (
             walkGivesUp(
               {
-                matches: totalCount,
-                walked: walked.size,
+                matches: found,
+                walked: walkedPapers,
                 needed,
                 bound: readLimit,
               },
@@ -401,6 +415,14 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           libraryIDs: libraries.map(({ libraryID }) => libraryID),
           limit: needed,
         });
+        let standalone = 0;
+        for (const [index, { libraryID }] of libraries.entries())
+          standalone += yield* takeStandalone(
+            index,
+            top.standalone.flatMap((file) =>
+              file.libraryID === libraryID ? [file.itemID] : [],
+            ),
+          );
         const sortKeys = new Map(
           top.rows.map(({ itemID, sortKey }) => [itemID, sortKey]),
         );
@@ -423,7 +445,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
                 ),
               ),
           );
-        totalCount = top.totalCount;
+        totalCount = top.totalCount + standalone;
         return "complete";
       });
 
@@ -439,16 +461,6 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         ? libraries.entries()
         : []) {
         const { libraryID } = library;
-        if (run.readBoundPage) {
-          let after = 0;
-          for (;;) {
-            const page = yield* run.readBoundPage(library, after, scanPageSize);
-            yield* takePage(index, page);
-            if (page.length < scanPageSize) break;
-            after = page.at(-1)!.itemID;
-          }
-          continue;
-        }
         if (search && !tuning.forceScan) {
           yield* takeRows(index, searchRowsOf(search, libraryID));
           continue;
