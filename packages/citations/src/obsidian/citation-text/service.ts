@@ -1,5 +1,6 @@
 import type { OpenDocuments } from "#core/citation-text/open-documents.ts";
 import type { CitationGroup } from "#core/pandoc/citations.ts";
+import type { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
 import type {
   Citation,
   CitationOccurrence,
@@ -93,6 +94,10 @@ export class CitationText extends Context.Service<
     readonly current: Effect.Effect<CitationTextState>;
     readonly changes: Stream.Stream<CitationTextState>;
     readonly events: Stream.Stream<CitationTextEvent>;
+    preview(
+      file: TFile,
+      note: ParsedNote,
+    ): Effect.Effect<DocumentCitations | null>;
     holdList(path: string): Effect.Effect<void, never, Scope.Scope>;
     peek(
       path: string,
@@ -346,6 +351,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
       const readDocument = Effect.fn("CitationText.readDocument")(function* (
         file: TFile,
         includeBibliography: boolean,
+        preview?: ParsedNote,
       ) {
         yield* notes.whenIndexed;
         const {
@@ -354,7 +360,9 @@ export const layerCitationText = (open?: OpenDocuments) =>
           escapes,
           anchors,
           set,
-        } = yield* index.getCitationDocument(file);
+        } = yield* preview
+          ? index.previewDocument(file, preview)
+          : index.getCitationDocument(file);
         const wikilinks = yield* wikilinkCitations(file, body, set);
         const literal = worksByCitekey(set.citations);
         if (set.database === "unreadable")
@@ -438,7 +446,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
         }));
 
         const cache = yield* metadata.fileCache(file);
-        frontmatters.set(file.path, frontmatterOf(cache));
+        if (!preview) frontmatters.set(file.path, frontmatterOf(cache));
         const outcome = yield* profiles.outcome;
         const resolved =
           outcome.state === "ready" &&
@@ -516,7 +524,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
             reading.set(key, entries);
           }
         }
-        anchorsOf.set(file.path, anchors);
+        if (!preview) anchorsOf.set(file.path, anchors);
         yield* log("debug", "Document citations read", {
           path: file.path,
           citations: sources.length,
@@ -706,6 +714,12 @@ export const layerCitationText = (open?: OpenDocuments) =>
           Stream.takeUntil((value) => value.stopped),
         ),
         events: Stream.fromPubSub(bus),
+        preview: Effect.fn("CitationText.preview")(
+          (file: TFile, note: ParsedNote) =>
+            readDocument(file, false, note).pipe(
+              Effect.orElseSucceed(() => null),
+            ),
+        ),
         holdList,
         peek,
         read,

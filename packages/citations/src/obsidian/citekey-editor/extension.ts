@@ -63,6 +63,8 @@ import {
   stateCitekeyMarks,
 } from "./decorate.ts";
 import { htmlCitations } from "./html-widget.ts";
+import type { RenderPreview } from "./preview.ts";
+import { citationPreview } from "./preview.ts";
 
 import { EditorLookup } from "#obsidian/citation-index/editor-lookup.ts";
 import {
@@ -101,7 +103,10 @@ export interface CitekeyEditorHandlers {
     text: string,
     generation: number,
     file: TFile | null,
-  ) => Promise<NoteScanRecord["citations"]>;
+  ) => Promise<{
+    citations: NoteScanRecord["citations"];
+    preview?: RenderPreview;
+  }>;
   open: OpenCitekey;
   workspace: Pick<Workspace, "trigger">;
   showPopover: CitationHover["showPopover"];
@@ -116,7 +121,9 @@ export interface CitekeyEditorHandlers {
   citationText: (path: string) => Held<DocumentCitations> | null;
 }
 
-export const citekeyDecorationsChanged = StateEffect.define<void>();
+export const citekeyDecorationsChanged = StateEffect.define<
+  void | "invalidate"
+>();
 
 const MARK_CLASS = `cm-underline ${themeHook.citationKey}`;
 
@@ -211,6 +218,12 @@ export function citekeyEditorExtension(
       #editClick: { from: number; x: number; y: number } | null = null;
       readonly #lookup;
 
+      #preview?: ReturnType<typeof citationPreview>;
+      #clearPreview() {
+        this.#preview?.[Symbol.dispose]();
+        this.#preview = undefined;
+      }
+
       #changes: ChangeSet | null = null;
       #waiting = false;
       #closed = false;
@@ -227,16 +240,16 @@ export function citekeyEditorExtension(
             const { doc } = view.state;
             const text = doc.toString();
             this.#changes = ChangeSet.empty(doc.length);
-            const groups = await handlers.parse(
+            const { citations, preview } = await handlers.parse(
               text,
               ++this.#generation,
               view.state.field(editorInfoField, false)?.file ?? null,
             );
             if (this.#closed) return;
-            const mapped = mapGroups(
-              citationRanges(text, groups),
-              this.#changes,
-            );
+            const groups = citationRanges(text, citations);
+            if (doc === view.state.doc && preview && groups.length > 0)
+              this.#preview?.parsed(groups, preview);
+            const mapped = mapGroups(groups, this.#changes);
             view.dispatch({ effects: scanned.of(mapped) });
           } while (this.#waiting);
         } finally {
@@ -253,6 +266,7 @@ export function citekeyEditorExtension(
 
       destroy(): void {
         this.#closed = true;
+        this.#clearPreview();
         this.#lookup[Symbol.dispose]();
       }
 
@@ -260,11 +274,42 @@ export function citekeyEditorExtension(
         heldResolution(this.#lookup.current?.value ?? null, citekey);
 
       update(update: ViewUpdate): void {
+        if (
+          update.transactions.some((tr) =>
+            tr.effects.some(
+              (effect) =>
+                effect.is(citekeyDecorationsChanged) &&
+                effect.value === "invalidate",
+            ),
+          )
+        )
+          this.#clearPreview();
         if (update.docChanged) {
+          this.#clearPreview();
+          if (livePreviewOf(update.state) && handlers.showFormatted()) {
+            const { view } = update;
+            this.#preview = citationPreview(
+              {
+                win: view.dom.win,
+                cursor: update.state.selection.main.head,
+                paste: update.transactions.some((tr) =>
+                  tr.isUserEvent("input.paste"),
+                )
+                  ? update.changes
+                  : undefined,
+              },
+              () =>
+                view.dispatch({
+                  effects: citekeyDecorationsChanged.of(undefined),
+                }),
+            );
+          }
           this.#editClick = null;
           if (this.#changes)
             this.#changes = this.#changes.compose(update.changes);
           this.#request(update.view);
+        } else if (update.selectionSet) {
+          this.#preview?.move(update.state.selection.main.head);
         }
         const tree = syntaxTree(update.state);
         if (
@@ -505,6 +550,12 @@ export function citekeyEditorExtension(
         const file = view.state.field(editorInfoField, false)?.file;
         if (!file) return null;
         const held = handlers.citationText(file.path);
+        const answer = this.#preview?.answer;
+        if (answer) {
+          if (answer.placement?.text !== held?.value.placement?.text)
+            return { citations: answer, path: file.path };
+          this.#clearPreview();
+        }
         return held === null
           ? null
           : { citations: held.value, path: file.path };

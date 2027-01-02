@@ -114,7 +114,7 @@ function lookupHandlers(
   const { resolveCitekey, ...rest } = handlers;
   return {
     ...rest,
-    parse: async (text) => scanNote(text).citations,
+    parse: async (text) => scanNote(text),
     observeLookup: (changed) =>
       lookupObservation(
         async ({ citekeys = [] }) =>
@@ -168,7 +168,7 @@ describe("citekeyEditorExtension theme hooks", () => {
       state: EditorState.create({
         doc: "@first",
         extensions: citekeyEditorExtension({
-          parse: async (text) => scanNote(text).citations,
+          parse: async (text) => scanNote(text),
           open: () => undefined,
           showPopover: Option.none(),
           hoverPreferences: () => hover(),
@@ -459,7 +459,7 @@ describe("citekeyEditorExtension work for each key", () => {
   function countedView(lines: number) {
     const counts = { rebuilds: 0, requested: [] as number[] };
     const extension = citekeyEditorExtension({
-      parse: async (text) => scanNote(text).citations,
+      parse: async (text) => scanNote(text),
       open: () => undefined,
       showPopover: Option.none(),
       hoverPreferences: () => hover(),

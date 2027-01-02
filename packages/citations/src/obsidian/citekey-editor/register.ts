@@ -1,6 +1,7 @@
 import type { Extension } from "@codemirror/state";
 import { Compartment } from "@codemirror/state";
 import { Effect, Layer, Option, Stream } from "effect";
+import type { TFile } from "obsidian";
 
 import { trackEditors } from "@zotlit/obsidian-kit/editor-decoration.ts";
 import {
@@ -19,12 +20,14 @@ import {
   citekeyDecorationsChanged,
   citekeyEditorExtension,
 } from "./extension.ts";
+import type { RenderPreview } from "./preview.ts";
 import type { CitekeyTreatment } from "./service.ts";
 import { CitekeyEditor, citekeyTreatment } from "./service.ts";
 
 import { citationSettings } from "#core/citation-index/settings.ts";
 import { AnnotationPopover } from "#obsidian/annotation-popover/service.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
+import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
@@ -59,6 +62,16 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
     const extensions: Extension[] = [citekeys.of([])];
     const parser = yield* CitationParse;
     const index = yield* CitationIndex;
+    const renderPreview =
+      (file: TFile, note: ParsedNote): RenderPreview =>
+      (publish) =>
+        bridge.runAndForget(
+          citationText.preview(file, note).pipe(
+            Effect.map((answer) => {
+              if (answer) publish(answer);
+            }),
+          ),
+        );
     const extension = citekeyEditorExtension({
       parse: (text, generation, file) =>
         bridge
@@ -69,17 +82,22 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
                   .getCitationDocument(file)
                   .pipe(Effect.option);
                 if (saved._tag === "Some" && saved.value.source === text)
-                  return saved.value.citations;
+                  return { citations: saved.value.citations };
               }
               const reply = yield* parser.parse({
                 path: file?.path ?? "",
                 text,
                 generation,
               });
-              return reply.record.citations;
-            }).pipe(Effect.orElseSucceed(() => [])),
+              return {
+                citations: reply.record.citations,
+                preview: file
+                  ? renderPreview(file, new ParsedNote(text, reply.record))
+                  : undefined,
+              };
+            }).pipe(Effect.orElseSucceed(() => ({ citations: [] }))),
           )
-          .then((exit) => valueOr(exit, [])),
+          .then((exit) => valueOr(exit, { citations: [] })),
       workspace: workspaceTrigger(workspace, run),
       open: (citekey, pane) =>
         bridge.runAndForget(editor.openCitekey(citekey, pane)),
@@ -111,10 +129,10 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
     });
 
     const editors = trackEditors();
-    const decorateAgain = (path?: string) =>
+    const decorateAgain = (path?: string, invalidate = false) =>
       Effect.gen(function* () {
         const reached = editors.dispatch(
-          citekeyDecorationsChanged.of(undefined),
+          citekeyDecorationsChanged.of(invalidate ? "invalidate" : undefined),
           { path },
         );
         yield* Effect.logTrace("Redrawing citation widgets").pipe(
@@ -178,7 +196,7 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
       event.type === "changed"
         ? decorateAgain(event.path)
         : event.type === "invalidated"
-          ? decorateAgain()
+          ? decorateAgain(undefined, true)
           : undefined,
     );
   }).pipe(withLogCategory("citekey-editor")),

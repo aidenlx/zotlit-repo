@@ -46,16 +46,31 @@ export function citationRanges(
   text: string,
   groups: NoteScanRecord["citations"],
 ): CitationRange[] {
-  return groups.map(({ start, end, keys }) => ({
-    start,
-    end,
-    source: text.slice(start, end),
-    keys: keys.map((key) => ({
-      ...key,
-      start: key.start - start,
-      end: key.end - start,
-    })),
-  }));
+  return groups
+    .filter(({ start }) => {
+      if (text[start] === "[") return true;
+      const line = text.lastIndexOf("\n", start) + 1;
+      const before = text.slice(line, start);
+      const open = before.lastIndexOf("[");
+      if (
+        open < 0 ||
+        open < before.lastIndexOf("]") ||
+        before[open - 1] === "\\"
+      )
+        return true;
+      const end = text.indexOf("\n", start);
+      return text.slice(start, end < 0 ? undefined : end).includes("]");
+    })
+    .map(({ start, end, keys }) => ({
+      start,
+      end,
+      source: text.slice(start, end),
+      keys: keys.map((key) => ({
+        ...key,
+        start: key.start - start,
+        end: key.end - start,
+      })),
+    }));
 }
 
 export function marksOutside(
