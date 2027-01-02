@@ -47,6 +47,7 @@ type Copy =
   | "bounded"
   | "attachments"
   | "annotations"
+  | "standalone"
   | "relations";
 
 const copies = new Map<Copy, Promise<ScenarioDatabase<NodeDatabaseClient>>>();
@@ -92,11 +93,15 @@ async function open(copy: Copy): Promise<ScenarioDatabase<NodeDatabaseClient>> {
   }
   if (copy === "bounded") seedBulkAnnotations(sqlite, 6_001);
   if (copy === "attachments") seedBulkAttachments(sqlite, BULK_ITEMS);
-  if (copy === "annotations") seedBulkAnnotations(sqlite, BULK_ITEMS);
+  if (copy === "annotations" || copy === "standalone")
+    seedBulkAnnotations(sqlite, BULK_ITEMS);
+  if (copy === "standalone")
+    sqlite.exec(`update itemAttachments set parentItemID = null
+      where itemID = (select itemID from items where key = 'BULKPDF2')`);
   const dataset =
     copy === "attachments"
       ? ATTACHMENTS
-      : copy === "annotations"
+      : copy === "annotations" || copy === "standalone"
         ? ANNOTATIONS
         : ITEMS;
   resultOf(
@@ -145,7 +150,9 @@ async function run(
         : annotation
           ? "annotations"
           : "items";
-  const { db, sqlite } = await database(copy);
+  const { db, sqlite } = await database(
+    request.annotationSource === "standalone" ? "standalone" : copy,
+  );
   const query = collectQuery(
     relation
       ? ITEMS
@@ -367,6 +374,21 @@ const PLAN_PATHS: readonly {
     },
     result: { returnedCount: 1, truncated: false },
     reads: { "scan-page": [10, 0], "hydrate-chunk": [9] },
+  },
+  {
+    name: "the Annotation View of a standalone group PDF",
+    annotation: true,
+    request: {
+      annotationSource: "standalone",
+      context: { attachment: "BULKPDF2g2718" },
+      filter: "attachment == this.attachment",
+      fields: ["text"],
+      limit: 10,
+    },
+    reads: {
+      "standalone-annotations": [500, 500, 500, 500, 500, 100],
+      "annotation-details": [10],
+    },
   },
   {
     name: "a text sweep of one paper that has all the Annotations",
