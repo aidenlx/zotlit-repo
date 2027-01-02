@@ -885,6 +885,29 @@ function describeReadOperations(source: ReadsSource) {
     );
 
     it.effect(
+      "AttachmentSyncStates answers by the key of a personal and of a group library",
+      () =>
+        Effect.gen(function* () {
+          const states = yield* withSource(ATTACHMENT_FILES_SEED, (reads) =>
+            reads.AttachmentSyncStates({
+              attachmentKeys: [
+                "ATCH2345",
+                "GRPATTCHg900",
+                "GRPATTCH",
+                "MISS2345",
+              ],
+            }),
+          );
+          expect(
+            Array.from(states, ([indexedKey, { key }]) => [indexedKey, key]),
+          ).toEqual([
+            ["ATCH2345", "ATCH2345"],
+            ["GRPATTCHg900", "GRPATTCH"],
+          ]);
+        }),
+    );
+
+    it.effect(
       "AttachmentsByKeys returns one library's attachments by key and leaves unknown keys out",
       () =>
         Effect.gen(function* () {

@@ -27,6 +27,7 @@ import {
   ZoteroFilesRefused,
 } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import type {
+  ZoteroDownloadCancelled,
   ZoteroFileProblem,
   ZoteroFileRefusal,
   ZoteroImageSubject,
@@ -147,6 +148,7 @@ export function noteExcerpts(
         .filter(({ used, result }) => used && result.kind === "planned")
         .map(({ subject }) => subject)
         .toArray(),
+    fileNameAfterDownload: () => undefined,
     replaceOldImages: Effect.void,
   };
 }
@@ -155,7 +157,7 @@ export function cardExcerpt(
   markdownLink: ExcerptMarkdownLink,
   options: {
     annotation: AnnotationRecord;
-    materialize: Effect.Effect<MaterializedExcerpt>;
+    materialize: Effect.Effect<MaterializedExcerpt, ZoteroDownloadCancelled>;
   },
 ): PreparedCardExcerpt {
   const { annotation, materialize } = options;
@@ -175,6 +177,7 @@ export function cardExcerpt(
       state.prepared = true;
     }),
     refusals: () => refusedExcerpts([state]),
+    fileNameAfterDownload: () => undefined,
   };
 }
 

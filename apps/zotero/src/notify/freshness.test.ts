@@ -74,6 +74,7 @@ async function registerFreshness(register: typeof registerBlur) {
       runtime.runSync(Scope.provide(repaintOnChange(listener), scope));
       return () => runtime.runSync(Scope.close(scope, Exit.void));
     },
+    writeChanges: () => runtime.runPromise(checkpoint.writeChanges),
     settled: () => runtime.runPromise(checkpoint.settled),
     [Symbol.dispose]: () => runtime.runSync(runtime.disposeEffect),
     [Symbol.asyncDispose]: () => runtime.dispose(),
@@ -92,6 +93,7 @@ let registeredTypes: _ZoteroTypes.Notifier.Type[] | undefined;
 let unregistered: number[];
 let checkpointFails: boolean;
 let checkpointBusy: boolean;
+let incompleteCheckpoints: (Error | { busy: number; checkpointed: number })[];
 let checkpointGate: PromiseWithResolvers<void> | undefined;
 let prefStore: Map<string, boolean | string | number>;
 const fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
@@ -105,6 +107,7 @@ function stubZotero(journalMode: string | undefined): void {
   unregistered = [];
   checkpointFails = false;
   checkpointBusy = false;
+  incompleteCheckpoints = [];
   checkpointGate = undefined;
   prefStore = new Map();
   fetch.mockClear();
@@ -128,7 +131,9 @@ function stubZotero(journalMode: string | undefined): void {
             { busy: checkpointBusy ? 1 : 0, log: 0, checkpointed: 0 },
           ]);
         }
-        const row = [{ busy: 0, log: 12, checkpointed: 12 }];
+        const incomplete = incompleteCheckpoints.shift();
+        if (incomplete instanceof Error) return Promise.reject(incomplete);
+        const row = [{ busy: 0, log: 12, checkpointed: 12, ...incomplete }];
         if (checkpointGate) return checkpointGate.promise.then(() => row);
         return Promise.resolve(row);
       },
@@ -265,6 +270,43 @@ describe("registerFreshness", () => {
 
       expect(fetch).not.toHaveBeenCalled();
     });
+  });
+
+  it("writes at once for a change that Obsidian reads next", async () => {
+    await using handle = await registerFreshness(registerBlur);
+    await handle.writeChanges();
+    expect(checkpoints()).toHaveLength(1);
+
+    prefStore.set(WAL_CHECKPOINT_PREF, false);
+    await handle.writeChanges();
+    expect(checkpoints()).toHaveLength(1);
+  });
+
+  it("writes a change that Obsidian reads next again until the database file has it", async () => {
+    await using handle = await registerFreshness(registerBlur);
+    incompleteCheckpoints = [
+      new Error("database table is locked"),
+      { busy: 1, checkpointed: 0 },
+      { busy: 0, checkpointed: 7 },
+    ];
+    let ended = false;
+    const writing = handle.writeChanges().then(() => (ended = true));
+    await vi.advanceTimersByTimeAsync(599);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await writing;
+    expect(checkpoints()).toHaveLength(4);
+  });
+
+  it("stops to write a change after half a minute", async () => {
+    await using handle = await registerFreshness(registerBlur);
+    checkpointFails = true;
+    const writing = handle.writeChanges();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await writing;
+    const attempts = checkpoints().length;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(checkpoints()).toHaveLength(attempts);
   });
 
   describe("settled", () => {

@@ -21,6 +21,8 @@
   "zotero_file_refused_no_zotero_image": "Zotero 尚未保存以下标注的图片。请在 Zotero 中打开 PDF，然后重试：",
   "zotero_file_refused_not_saved": "ZotLit 无法将以下图片保存到附件文件夹。请检查该文件夹和剩余空间，然后重试：",
   "zotero_images_unchecked": "预览时未尝试绘制或保存以下图片。ZotLit 仍有可能无法写入笔记。{images}",
+  "zotero_file_download_waiting": "Zotero 正在下载此笔记需要的 {count} 个文件…",
+  "zotero_file_download_cancelled": "文件下载已取消，因此 ZotLit 未写入笔记。",
   "zotero_file_subject_page": "第 {page} 页的图片",
   "zotero_file_subject_annotation": "图片标注 {key}",
   "zotero_file_subject_in_folder": "{name}（位于 {folder}）",

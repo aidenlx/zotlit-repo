@@ -22,6 +22,8 @@ const logger = getLogger(["zotlit", "zotero", "notify", "freshness"]);
 const DEBOUNCE_MS = 500;
 const MAX_WAIT_MS = 10_000;
 const PREF = "extensions.zotlit.wal-checkpoint";
+const RETRY_MS = 200;
+const RETRIES_END_MS = 30_000;
 
 const TRIGGER_TYPES: NotifierType[] = [
   "item",
@@ -52,6 +54,12 @@ export class WalCheckpoint extends Context.Service<
     /** Emits after each run, automatic or manual. */
     readonly changes: Stream.Stream<void>;
     readonly writeNow: Effect.Effect<ManualCheckpointOutcome>;
+    /**
+     * The automatic run at once, for a change that Obsidian reads next. A
+     * transaction of Zotero can stop it: it then runs again until the database
+     * file has each change, for half a minute at most.
+     */
+    readonly writeChanges: Effect.Effect<void>;
     /** Waits for the automatic run in progress, if one is. */
     readonly settled: Effect.Effect<void>;
   }
@@ -95,9 +103,9 @@ export const layerWalCheckpoint = Layer.effect(
         logger.debug("wal checkpoint skipped, preference is off", {
           pref: PREF,
         });
-        return;
+        return true;
       }
-      yield* db.query("PRAGMA wal_checkpoint(PASSIVE)").pipe(
+      return yield* db.query("PRAGMA wal_checkpoint(PASSIVE)").pipe(
         Effect.flatMap((rows) => {
           const row = rows[0];
           logger.debug("wal checkpoint done", {
@@ -105,13 +113,26 @@ export const layerWalCheckpoint = Layer.effect(
             log: row?.["log"],
             checkpointed: row?.["checkpointed"],
           });
-          return record("done");
+          return Effect.as(
+            record("done"),
+            !row?.["busy"] && row?.["checkpointed"] === row?.["log"],
+          );
         }),
         Effect.catch((error) => {
           logger.warn("wal checkpoint failed", { error: error.cause });
-          return record("failed");
+          return Effect.as(record("failed"), false);
         }),
       );
+    });
+    const runOnce = Semaphore.withPermits(running, 1)(checkpoint);
+
+    const writeChanges = Effect.gen(function* () {
+      if (inactive !== undefined) return;
+      const end = (yield* Clock.currentTimeMillis) + RETRIES_END_MS;
+      while (!(yield* runOnce)) {
+        if ((yield* Clock.currentTimeMillis) >= end) return;
+        yield* Effect.sleep(RETRY_MS);
+      }
     });
 
     const pipeline = (wake: Queue.Dequeue<Wake>) =>
@@ -128,7 +149,7 @@ export const layerWalCheckpoint = Layer.effect(
             break;
           }
         }
-        yield* Semaphore.withPermits(running, 1)(checkpoint);
+        yield* runOnce;
       }).pipe(Effect.forever);
 
     if (inactive === undefined) {
@@ -189,6 +210,7 @@ export const layerWalCheckpoint = Layer.effect(
         Stream.as(undefined),
       ),
       writeNow,
+      writeChanges,
       settled: Semaphore.withPermits(running, 1)(Effect.void),
     };
   }),

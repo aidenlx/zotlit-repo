@@ -10,6 +10,8 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
+import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
+import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { layerFileManagerFrom } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import type {
   FileManager,
@@ -25,6 +27,7 @@ import type { VaultSource } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { Workspace, WorkspaceSource } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
+import { layerZoteroDownloads } from "@zotlit/plugin-services/__fixtures__/zotero-file-download.ts";
 import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
 import { layerExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import type {
@@ -84,8 +87,10 @@ function layerExcerptPreparationOver(
     Layer.provide(
       Layer.mergeAll(
         host,
+        layerDeviceStorageFrom(new MemoryDeviceStorage()),
         layerVaultDiskOver(sources.app.vault),
         layerZoteroDisk(sources.zoteroFiles ?? []),
+        layerZoteroDownloads(),
         Layer.succeedContext(pref),
         layerReaderRefusingLoads,
         Layer.succeed(

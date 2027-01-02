@@ -174,7 +174,9 @@ function noteText(properties: Record<string, unknown>): string {
 }
 
 function makeAttachmentImport() {
-  const commit = vi.fn<AttachmentImportBatch["commit"]>(() => Effect.void);
+  const commit = vi.fn<AttachmentImportBatch["commit"]>(() =>
+    Effect.succeed(new Map()),
+  );
   const link = vi.fn<AttachmentImportBatch["link"]>(
     ({ vaultName }) =>
       () =>
@@ -616,11 +618,17 @@ describe("NoteImporter", () => {
   );
 
   it.effect(
-    "renders annotations through the template when the setting is on, with the images of the note's batch",
+    "renders annotations through the template when the setting is on, with the images of the note's batch under the names that Zotero gave them",
     () =>
       Effect.gen(function* () {
         const { app, create } = makeApp();
         const attachmentImport = makeAttachmentImport();
+        const before = "file:///data/a%20long%20name.png";
+        const now = "file:///data/a%20long.png";
+        attachmentImport.link.mockReturnValue(() => `[image](${before})`);
+        attachmentImport.commit.mockReturnValue(
+          Effect.succeed(new Map([[before, now]])),
+        );
         const template = stubService<
           Pick<
             TemplateOperations,
@@ -651,13 +659,20 @@ describe("NoteImporter", () => {
         const content = create.mock.calls[0]![1];
         expect(content).toContain("> [!note]\n>\n> callout personal");
         expect(content).not.toContain("callout group");
-        expect(content).toContain("![[MGST2345-image.png]]");
+        expect(content).toContain(`![image](${now})`);
         expect(attachmentImport.link).toHaveBeenCalledExactlyOnceWith({
           subject: { kind: "file", key: "MGST2345", name: "image.png" },
           path: "/data/storage/MGST2345/image.png",
           origin: "storage",
           vaultName: "MGST2345-image.png",
-          record: { whenAbsent: "missing", downloadPending: false },
+          record: {
+            whenAbsent: "missing",
+            librarySyncsFiles: true,
+            downloadPending: false,
+            syncedMd5: null,
+            serverMd5: null,
+            fileName: "image.png",
+          },
         });
         expect(attachmentImport.commit).toHaveBeenCalledExactlyOnceWith([]);
       }),

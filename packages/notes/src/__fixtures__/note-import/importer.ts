@@ -29,6 +29,8 @@ import type { ProfileReader } from "#obsidian/profile/service.ts";
 import { Template } from "#obsidian/template/service.ts";
 import type { TemplateOperations } from "#obsidian/template/service.ts";
 import type { Settings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import type { DownloadAnswer } from "@zotlit/plugin-services/__fixtures__/zotero-file-download.ts";
+import { layerZoteroDownloads } from "@zotlit/plugin-services/__fixtures__/zotero-file-download.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { defaults } from "#__fixtures__/settings.ts";
@@ -72,6 +74,7 @@ export interface ImporterFakes {
     ZoteroPrefSnapshot,
     "dataDir" | "baseAttachmentPath"
   >;
+  readonly downloadAnswer?: DownloadAnswer;
 }
 
 export function layerNoteImporterOver(
@@ -96,6 +99,7 @@ export function layerNoteImporterOver(
               pref: { current, changes: Stream.empty },
               host: { vault: fakes.vault, fileManager: attachments.fileManager },
               basePath: attachments.basePath,
+              downloadAnswer: fakes.downloadAnswer,
             }),
         layerHost({ vault: fakes.vault, workspace: fakes.workspace }),
         Layer.mock(Profile, {
@@ -153,6 +157,7 @@ function layerExcerptPreparationOver(
         }),
         layerVaultDiskOver(fakes.vault),
         NodeFileSystem.layer,
+        layerZoteroDownloads(fakes.downloadAnswer),
         layerReaderRefusingLoads,
         Layer.mock(ZoteroPref, { current, get: () => Effect.undefined }),
         Layer.succeed(

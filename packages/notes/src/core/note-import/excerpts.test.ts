@@ -31,6 +31,7 @@ import { getNotesByKey } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import type { DownloadAnswer } from "@zotlit/plugin-services/__fixtures__/zotero-file-download.ts";
 import { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import type { ZoteroFileRefusal } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
@@ -145,6 +146,7 @@ async function setupFixture(mode = "normal") {
     freshness: "checked",
   });
   let failing: string | undefined;
+  let downloadAnswer: DownloadAnswer = () => undefined;
   const resolve = vi.fn(
     async (request: ExcerptRequest): Promise<ExcerptOutcome> => {
       if (request.annotation.type === failing)
@@ -176,6 +178,7 @@ async function setupFixture(mode = "normal") {
       renderProfileAnnotation: render,
     },
     zoteroPref: paths,
+    downloadAnswer: (key) => downloadAnswer(key),
     attachmentImport: {
       settings,
       fileManager: app.fileManager,
@@ -214,6 +217,9 @@ async function setupFixture(mode = "normal") {
     failFor: (type: string | undefined) => {
       failing = type;
     },
+    answerDownloads: (next: DownloadAnswer) => {
+      downloadAnswer = next;
+    },
     syncPdf: (md5: string) => {
       client.sqlite
         .prepare(
@@ -234,8 +240,8 @@ const fixture = Effect.fnUntraced(function* (mode: string = "normal") {
   const importer = yield* noteImporterOver(f.fakes);
   return {
     ...f,
-    import: (targetFile?: TFile) =>
-      importer.importNote(getNotesByKey(f.client, 1, ["NTES2345"])[0]!, {
+    import: (targetFile?: TFile, key = "NTES2345") =>
+      importer.importNote(getNotesByKey(f.client, 1, [key])[0]!, {
         reads: f.reads,
         settings: f.settings,
         targetFile,
@@ -342,6 +348,39 @@ it.effect(
       expect(replaced).not.toBe(link);
       expect(f.host.text(note.path)).toContain(replaced);
       expect(f.trashed).toEqual([old]);
+    }),
+);
+
+it.effect(
+  "ends the import of a note when the user cancels a download, and still imports the next note",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture();
+      f.client.sqlite.exec(`
+        update itemAttachments set syncState = 1 where itemID in (2, 6);
+        insert into items (itemID,itemTypeID,dateAdded,dateModified,libraryID,key) values
+          (9,3,'2025-01-01 00:00:00','2025-01-01 00:00:00',1,'NEXT2345');
+        insert into itemNotes (itemID,parentItemID,title,note) values
+          (9,1,'Next','${childNote({ html: "<p>The next note.</p>" })}');
+      `);
+      const asked: string[] = [];
+      f.answerDownloads((key) => {
+        asked.push(key);
+        return "cancelled";
+      });
+
+      const error = yield* Effect.flip(f.import());
+
+      expect(error).toMatchObject({ _tag: "ZoteroDownloadCancelled" });
+      expect(asked).toEqual(["RGRPDF24"]);
+      expect(f.resolve).not.toHaveBeenCalled();
+      expect(f.note()).toBeUndefined();
+      const none = yield* Effect.promise(() => f.images());
+      expect(none).toEqual([]);
+
+      yield* f.import(undefined, "NEXT2345");
+      const next = yield* Effect.promise(() => f.app.vault.read(f.note()!));
+      expect(next).toContain("The next note.");
     }),
 );
 

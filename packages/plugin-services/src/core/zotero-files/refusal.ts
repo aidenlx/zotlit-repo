@@ -103,6 +103,22 @@ export class ZoteroFilesRefused extends Schema.TaggedError<
   }
 }
 
+/** The user stopped the wait for a download. This ends the whole write. */
+export class ZoteroDownloadCancelled extends Schema.TaggedError<
+  ZoteroDownloadCancelled,
+  { readonly brand: unique symbol }
+>()("ZoteroDownloadCancelled", {}) {
+  override get message(): string {
+    return m.zotero_file_download_cancelled();
+  }
+}
+
+export type ZoteroFilesError = ZoteroFilesRefused | ZoteroDownloadCancelled;
+
+export const isZoteroFilesError = Schema.is(
+  Schema.Union([ZoteroFilesRefused, ZoteroDownloadCancelled]),
+);
+
 export function refusalOf(
   refusals: readonly ZoteroFileRefusal[],
 ): ZoteroFilesRefused | undefined {

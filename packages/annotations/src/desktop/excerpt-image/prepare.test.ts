@@ -26,11 +26,14 @@ import { obsidianLinks } from "@zotlit/obsidian-kit/__fixtures__/obsidian-links.
 import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import type { DownloadAnswer } from "@zotlit/plugin-services/__fixtures__/zotero-file-download.ts";
+import { layerZoteroDownloads } from "@zotlit/plugin-services/__fixtures__/zotero-file-download.ts";
 import type { ZoteroFileProblem } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import type { LibrarySourceKind } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+import type { ZoteroFileRecord } from "@zotlit/plugin-services/obsidian/zotero-files/file-record.ts";
 import { UNRECORDED_ZOTERO_FILE } from "@zotlit/plugin-services/obsidian/zotero-files/file-record.ts";
 import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
@@ -48,7 +51,10 @@ import {
   effectImageResolver,
   ExcerptImageFixture,
 } from "#__fixtures__/excerpt-image/service.ts";
-import { layerZoteroDisk } from "#__fixtures__/excerpt-image/zotero-disk.ts";
+import {
+  layerZoteroDisk,
+  ZOTERO_FILE_MD5,
+} from "#__fixtures__/excerpt-image/zotero-disk.ts";
 import { imageNameOfZotLit22 } from "#__fixtures__/excerpt-image/zotlit-2-2.ts";
 import {
   fakePdfEngine,
@@ -81,10 +87,17 @@ const SEED = `
     values (3, 2, 3, '#ffd400', '1', '{"pageIndex":0,"rects":[[0,0,10,10]]}');
 `;
 
-const PDF_MD5 = "0123456789abcdef0123456789abcdef";
+const PDF_MD5 = ZOTERO_FILE_MD5;
 
 const syncedSeed = (md5: string) => `${SEED}
   update itemAttachments set storageHash = '${md5}', storageModTime = 1700000000000;
+`;
+
+const SERVER_HAS_PDF = `
+  create table syncCache (libraryID, key, syncObjectTypeID, version, data);
+  insert into syncCache
+    select libraryID, key, 3, version, '{"data":{"md5":"${PDF_MD5}"}}'
+    from items where key = 'RGRPDF24';
 `;
 
 const REPLICA_SEED = `
@@ -112,12 +125,19 @@ const READ_OPERATIONS = [
 ] as const;
 
 const PDF = "/zotero/storage/RGRPDF24/paper.pdf";
+const SHORTENED_PDF = "/zotero/storage/RGRPDF24/pap.pdf";
+const DOWNLOADED: ZoteroFileRecord = {
+  ...UNRECORDED_ZOTERO_FILE,
+  syncedMd5: PDF_MD5,
+  fileName: "pap.pdf",
+};
 const ZOTERO_IMAGE = "/zotero/cache/library/FDRFQ7C2.png";
 
 interface Computer {
   source: LibrarySourceKind;
   zoteroFiles: readonly string[];
   reader: typeof layerReaderRefusingLoads;
+  downloadAnswer?: DownloadAnswer;
 }
 const COMPUTER: Computer = {
   source: "file",
@@ -167,7 +187,7 @@ const linksBetweenFiles = (vault: MemoryVault) =>
 const preparationOver = (
   vault: MemoryVault,
   images: Images,
-  { source, zoteroFiles, reader }: Computer = COMPUTER,
+  { source, zoteroFiles, reader, downloadAnswer }: Computer = COMPUTER,
 ) =>
   Effect.map(
     Layer.build(
@@ -196,6 +216,7 @@ const preparationOver = (
             }),
             layerVaultDiskOver(vault),
             layerZoteroDisk(zoteroFiles),
+            layerZoteroDownloads(downloadAnswer),
             reader,
             Layer.succeed(
               LibrarySource,
@@ -568,6 +589,7 @@ const updateNote = Effect.fnUntraced(function* (options: {
     text: updated,
     refusals: prepared.refusals(),
     planned: prepared.plannedImages(),
+    fileName: prepared.fileNameAfterDownload("RGRPDF24"),
   };
 });
 
@@ -838,6 +860,15 @@ it.effect.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
 );
 
 const TO_DOWNLOAD = "update itemAttachments set syncState = 1;";
+const SECOND_PDF = `
+  insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+    (4, 2, '2025-01-01 00:00:00', '2025-01-01 00:00:00', 1, 'SECND234'),
+    (5, 4, '2025-01-01 00:00:00', '2025-01-01 00:00:00', 1, 'FDRFQ7C3');
+  insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path, syncState)
+    values (4, 1, 0, 'application/pdf', 'storage:second.pdf', 2);
+  insert into itemAnnotations (itemID, parentItemID, type, color, pageLabel, position)
+    values (5, 4, 3, '#ffd400', '2', '{"pageIndex":1,"rects":[[0,0,10,10]]}');
+`;
 
 it.effect.each<{
   state: string;
@@ -900,6 +931,163 @@ it.effect(
       });
 
       expect(refusals).toEqual(refusedFor("outdated"));
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "ends the write when the user cancels a download, and draws no picture of another PDF",
+  () =>
+    Effect.gen(function* () {
+      const { vault } = yield* vaultOnDisk;
+      const drawn = { count: 0 };
+      const error = yield* Effect.flip(
+        updateNote({
+          vault,
+          text: "",
+          drawn,
+          seed: SEED + TO_DOWNLOAD + SECOND_PDF,
+          computer: {
+            zoteroFiles: ["/zotero/storage/SECND234/second.pdf"],
+            downloadAnswer: () => "cancelled",
+          },
+        }),
+      );
+
+      expect(error._tag).toBe("ZoteroDownloadCancelled");
+      expect(drawn.count).toBe(0);
+      expect(pictures(vault)).toEqual([]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  { version: "the newest", pictureOf: PDF_MD5, refusals: [] },
+  {
+    version: "an older",
+    pictureOf: "1".repeat(32),
+    refusals: refusedFor("missing"),
+  },
+])(
+  "checks the picture of $version PDF against the server while the PDF is not here",
+  ({ pictureOf, refusals: expected }) =>
+    Effect.gen(function* () {
+      const { vault } = yield* vaultOnDisk;
+      const { text } = yield* updateNote({
+        vault,
+        text: "",
+        seed: syncedSeed(pictureOf),
+      });
+
+      const { refusals } = yield* updateNote({
+        vault,
+        text,
+        seed: syncedSeed("1".repeat(32)) + SERVER_HAS_PDF,
+        computer: { zoteroFiles: [] },
+      });
+
+      expect(refusals).toEqual(expected);
+    }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  { state: "has no PDF yet", zoteroFiles: [] },
+  { state: "has an older PDF", zoteroFiles: [PDF] },
+])(
+  "waits for the download and then makes the picture when Zotero $state",
+  ({ zoteroFiles }) =>
+    Effect.gen(function* () {
+      const files: string[] = [...zoteroFiles];
+      const { vault } = yield* vaultOnDisk;
+      const { refusals, fileName } = yield* updateNote({
+        vault,
+        text: "",
+        seed: SEED + TO_DOWNLOAD,
+        computer: {
+          zoteroFiles: files,
+          downloadAnswer: (key) => {
+            expect(key).toBe("RGRPDF24");
+            files.push(SHORTENED_PDF);
+            return DOWNLOADED;
+          },
+        },
+      });
+
+      expect(refusals).toEqual([]);
+      expect(fileName).toBe("pap.pdf");
+      const { vault: synced } = yield* vaultOnDisk;
+      yield* updateNote({ vault: synced, text: "", seed: syncedSeed(PDF_MD5) });
+      expect(pictures(vault)).toEqual(pictures(synced));
+    }).pipe(Effect.scoped),
+);
+
+it.effect("downloads nothing for a preview", () =>
+  Effect.gen(function* () {
+    const { vault } = yield* vaultOnDisk;
+    const { refusals } = yield* updateNote({
+      vault,
+      text: "",
+      preview: true,
+      seed: SEED + TO_DOWNLOAD,
+      computer: {
+        zoteroFiles: [],
+        downloadAnswer: () =>
+          expect.unreachable("a preview waits for no download"),
+      },
+    });
+    expect(refusals).toEqual(refusedFor("not-downloaded"));
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "downloads the PDF of a card only when the text prints its image",
+  () =>
+    Effect.gen(function* () {
+      const { vault } = yield* vaultOnDisk;
+      const zoteroFiles: string[] = [];
+      const requests: ExcerptRequest[] = [];
+      const preparation = yield* preparationOver(
+        vault,
+        {
+          resolve: async (request: ExcerptRequest) => {
+            requests.push(request);
+            return availableOutcome({
+              bytes: redPng,
+              format: PNG_FORMAT,
+              provenance: "rendered",
+              freshness: "checked",
+            });
+          },
+        },
+        {
+          ...COMPUTER,
+          zoteroFiles,
+          downloadAnswer: () => {
+            zoteroFiles.push(SHORTENED_PDF);
+            return DOWNLOADED;
+          },
+        },
+      );
+      const card = yield* preparation.forCard({
+        ...CARD_INSERT,
+        record: {
+          ...UNRECORDED_ZOTERO_FILE,
+          whenAbsent: "not-downloaded",
+          downloadPending: true,
+        },
+      });
+      const text = yield* renderUntilNoDrafts(card, Effect.succeed("no image"));
+      expect(text).toBe("no image");
+      expect(zoteroFiles).toEqual([]);
+
+      yield* renderUntilNoDrafts(
+        card,
+        Effect.sync(() => card.helper!()),
+      );
+      expect(card.refusals()).toEqual([]);
+      expect(pictures(vault)).toHaveLength(1);
+      expect(card.fileNameAfterDownload("RGRPDF24")).toBe("pap.pdf");
+      expect(requests).toMatchObject([
+        { syncedPdfMd5: PDF_MD5, pdfPath: SHORTENED_PDF },
+      ]);
     }).pipe(Effect.scoped),
 );
 

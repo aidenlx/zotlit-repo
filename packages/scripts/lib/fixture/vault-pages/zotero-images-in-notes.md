@@ -7,7 +7,7 @@ A note has the same text on each device for the same library and settings. When 
 
 ## Set up
 
-Run state: the default `configured` Vault Case with the `all` Scope Case, with ZotLit Resource Pack and ZotLit Reader on. Zotero is closed.
+Run state: the default `configured` Vault Case with the `all` Scope Case, with ZotLit Resource Pack and ZotLit Reader on. Zotero is closed, except in **Files that Zotero downloads**.
 
 The note of the Default profile prints a Query Block and no image. Its annotation template can still print images. Use the two sample Profiles:
 
@@ -125,6 +125,75 @@ Use **Copy into the vault**, with the note of the paper on **Zotero images** and
 | `mode=create` with the same `key` and `draft` | `"ok": false`, with no `operation`. Only `checks.body` fails, with the same reason and page. |
 | `document=partial:zotero-image root=annotation key=FDRFQ7C2 draft=<vault>/profile-examples/partial-zotero-image.md`, a Shared Partial that prints the image of the annotation on page 2 | `"ok": false`. `checks.partial` gives the reason with "Image on page 2". `outputs.partial` is `Image: ` with no image. |
 | Undo `syncState`, and run each command again. | Each answer has `"ok": true`. For `mode=update`, `operation.outcome` is `previewed`. |
+
+## Files that Zotero downloads
+
+With Zotero open, ZotLit asks Zotero for a file that Zotero marked to download, and then writes the note. Use a Paired Run with the same settings and Profiles as above, **Copy into the vault**, and the start state of the paper.
+
+Zotero needs a storage that has the file. Run this in Zotero under **Tools → Developer → Run JavaScript**, with **Run as async function** on. It moves the file out of the library, marks it to download, lets the library know its md5 as after a sync, and lets the HTTP server of Zotero answer as the file storage after five seconds. Change `key`, `answer` and `old` as each case says. `old` is the path of another picture, which then is the older version of the file on this computer. Each run begins again from the file that it kept.
+
+```js
+const key = "FRZN2345";
+const answer = 302;
+const old = "";
+const item = Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID, key);
+const name = item.attachmentFilename;
+const kept = PathUtils.join(Zotero.getTempDirectory().path, `kept-${key}`);
+const folder = Zotero.Attachments.getStorageDirectory(item).path;
+const file = PathUtils.join(folder, name);
+if (!(await IOUtils.exists(kept))) await IOUtils.copy(await item.getFilePathAsync(), kept);
+await IOUtils.makeDirectory(folder, { ignoreExisting: true });
+await IOUtils.remove(file, { ignoreAbsent: true });
+if (old) await IOUtils.copy(old, file);
+const md5 = (path) => Zotero.Utilities.Internal.md5Async(path);
+await Zotero.DB.queryAsync("UPDATE itemAttachments SET linkMode = 0, path = ?, syncState = 1, storageHash = ? WHERE itemID = ?", [`storage:${name}`, old ? await md5(file) : null, item.id]);
+await Zotero.DB.queryAsync("REPLACE INTO syncCache (libraryID, key, syncObjectTypeID, version, data) VALUES (?, ?, 3, ?, ?)", [item.libraryID, key, item.version, JSON.stringify({ key, version: item.version, data: { key, md5: await md5(kept) } })]);
+await item.reload(["primaryData"], true);
+const origin = `http://127.0.0.1:${Zotero.Prefs.get("httpServer.port")}`;
+Zotero.Prefs.set("api.url", `${origin}/storage/`);
+Zotero.Sync.Runner.apiKey = "fixture-key";
+if (!Zotero.Users.getCurrentUserID()) await Zotero.Users.setCurrentUserID(1);
+const user = Zotero.Users.getCurrentUserID();
+const { HttpServer } = ChromeUtils.importESModule("chrome://remote/content/server/httpd.sys.mjs");
+const files = new HttpServer();
+files.registerFile("/file", Zotero.File.pathToFile(kept));
+files.start(-1);
+Zotero.Server.Endpoints[`/storage/users/${user}/items/${key}/file`] = class {
+  supportedMethods = ["GET"];
+  allowRequestsFromUnsafeWebContent = true;
+  async init(_request) {
+    await Zotero.Promise.delay(5000);
+    return [answer, {
+      "Zotero-File-Modification-Time": "1700000000000",
+      "Zotero-File-MD5": await md5(kept),
+      "Zotero-File-Compressed": "No",
+      Location: `http://127.0.0.1:${files.identity.primaryPort}/file`,
+    }, ""];
+  }
+};
+return file;
+```
+
+In each case with `FRZN2345`, and in the cases before `RGRPDF24`, import the Child Note as in **Imported notes**. "The notice" is "Zotero is downloading a file for this note…" with **Cancel**.
+
+| Case | Expected result |
+| --- | --- |
+| `FRZN2345`, `answer = 302`. | The notice shows for about five seconds and goes away. Then the note is there with its three images, and the file is back in `<data>/storage/FRZN2345/`. |
+| The same, and select **Cancel** in the notice. | The notice goes away. No note and no new image in the vault, and the reason is "You cancelled the download of the files, so ZotLit did not write to the note." Zotero goes on: after five seconds the file is in `<data>/storage/FRZN2345/`, and the next import gives the note with no notice. |
+| `FRZN2345`, `answer = 302`. Run **ZotLit: Import all child and standalone notes**, select **Import notes**, and select **Cancel** in the notice of the download. | The dialog goes on with the other notes, and they are there after it. It lists the Child Note as failed with the reason of the case before. **Cancel** in the dialog itself stops the notes that did not begin. |
+| `answer = 404`. | The notice, then no note. The reason is "These files are not in Zotero’s folder on this computer. …", because the storage does not have the file. Zotero then takes its mark away, so the next import gives no notice and the same reason. |
+| `answer = 302`, with `old`. | The notice, then the note shows the new image, not the one of `old`. |
+| `answer = 404`, with `old`. Import the Child Note, import it again, then reload Obsidian and import it a third time. | The notice the first time only. No note each time, and the reason is "Zotero has a newer version of these files to download. …". |
+| After the last case, run `await Zotero.DB.queryAsync("DELETE FROM syncCache WHERE key = 'FRZN2345'")` in Zotero, as after an upload of the attachment without a change. Reload Obsidian and import the Child Note. | No notice, no note and the same reason: ZotLit remembers that it refused these bytes. |
+| `answer = 302`, with `void Zotero.Sync.Runner.downloadFile(item);` above the `return` of the script: Zotero itself downloads the file. Import at once. | The same as in the first case, and Zotero asks the storage one time. |
+| After the first case, run the script again with `answer = 302`. Open the imported note and run **ZotLit: Overwrite imported note**. | No notice of a download. The note is written again with the image that the vault has. |
+| `answer = 403`. | The notice, then no note. The reason is "Zotero has not downloaded these files to this computer. …". |
+| `answer = 302`, and turn off ZotLit in **Tools → Plugins** of Zotero. An earlier version of the Companion gives the same result. | No notice. No note, and the same reason as for 403. |
+| `RGRPDF24`, `answer = 302`. Update the note of the paper. | The notice, then the note holds its three images. |
+| `RGRPDF24`, `answer = 302`. Show **Preview as updated note** in the Template Workbench. | No notice: a preview downloads nothing. "Preview needs attention" names "Zotero has not downloaded these files to this computer. …". |
+| `RGRPDF24`, `answer = 302`. Update the note of the paper on **Zotero file links**. | No notice: a link needs no file. The line links to the PDF in `<data>/storage/RGRPDF24/`, where Zotero puts the file when it downloads it. |
+| `FRZN2345`. Put another picture at the path that the script returns, and run `await Zotero.DB.queryAsync("UPDATE itemAttachments SET syncState = 0 WHERE itemID = 84"); await Zotero.Items.get(84).reload(["primaryData"], true);` in Zotero. Do the same with 3 and with 5. | No notice. The note shows the other picture, and the file in `<data>/storage/FRZN2345/` stays: these states mark a file that was changed on this computer. |
+| `FRZN2345`, `answer = 500`. Keep this case for the end: Zotero itself tries again for up to an hour, and each import waits for that download. | The notice for one minute, then the same reason as for 403. |
 
 ## An image of ZotLit 2.2
 
