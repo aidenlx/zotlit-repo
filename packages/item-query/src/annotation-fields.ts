@@ -6,6 +6,7 @@ import {
 } from "@zotlit/db/domain";
 import type {
   AnnotationScanRow,
+  ScanRow,
   HydratedAnnotation,
 } from "@zotlit/db/item-query";
 
@@ -42,9 +43,9 @@ import { WORK_UNITS } from "./work-budget.ts";
 type FieldDefinition = ItemFieldDefinition<QueryAnnotation, AnnotationNeeds>;
 
 export interface QueryAnnotation {
-  readonly scan: AnnotationScanRow;
+  readonly scan: AnnotationScanRow<ScanRow | null>;
   readonly annotation: HydratedAnnotation;
-  readonly parent: QueryItem;
+  readonly parent?: QueryItem;
   readonly groupID: number | null;
   readonly attachmentRecord?: QueryAttachment;
 }
@@ -169,10 +170,11 @@ export const ANNOTATION_ITEM = liftParentRecord({
   name: "item",
   vocabulary: () => itemVocabulary(),
   read: (row: QueryAnnotation) => row.parent,
-  identity: (row: QueryAnnotation) => ({
-    scan: row.scan.parent,
-    groupID: row.groupID,
-  }),
+  identity: (row: QueryAnnotation) =>
+    row.scan.parent && {
+      scan: row.scan.parent,
+      groupID: row.groupID,
+    },
   needs: (item: readonly FieldNeeds[]): AnnotationNeeds => ({ item }),
   candidates: "all",
   sortable: [

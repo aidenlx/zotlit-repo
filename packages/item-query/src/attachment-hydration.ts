@@ -1,11 +1,7 @@
 import { Effect } from "effect";
 
 import { readAttachmentHydrateChunk } from "@zotlit/db/item-query";
-import type {
-  AttachmentScanRow,
-  HydratedAttachment,
-} from "@zotlit/db/item-query";
-import { formatIndexedKey } from "@zotlit/zotero-types/keys";
+import type { HydratedAttachment } from "@zotlit/db/item-query";
 
 import type { QueryAnnotation } from "./annotation-fields.ts";
 import type { AnnotationNeeds } from "./annotation-hydration.ts";
@@ -37,7 +33,7 @@ interface AttachmentLinks {
 
 export const ATTACHMENT_LOADING: LoadingDescriptor<
   AttachmentNeeds,
-  AttachmentScanRow,
+  QueryAttachment["scan"],
   AttachmentOwn,
   AttachmentLinks,
   QueryAttachment
@@ -49,15 +45,14 @@ export const ATTACHMENT_LOADING: LoadingDescriptor<
     const tags = needs.some((need) => need.tags);
     return {
       hydrates: details || tags,
-      load: Effect.fnUntraced(function* (chunk, libraryAt) {
+      load: Effect.fnUntraced(function* (chunk) {
         const loaded =
           details || tags
             ? yield* readAttachmentHydrateChunk({ rows: chunk, details, tags })
             : null;
         const values: AttachmentOwn[] = [];
-        for (const [index, scan] of chunk.entries()) {
+        for (const scan of chunk) {
           const attachment = loaded?.get(scan.itemID) ?? NOTHING_HYDRATED;
-          const groupID = libraryAt(index).groupID;
           values.push({
             attachment,
             file:
@@ -65,11 +60,7 @@ export const ATTACHMENT_LOADING: LoadingDescriptor<
               resolveFile &&
               attachment.details &&
               attachment.details.linkMode !== 3
-                ? yield* resolveFile({
-                    ...attachment.details,
-                    groupID,
-                    indexedKey: formatIndexedKey(scan.key, groupID),
-                  })
+                ? yield* resolveFile(attachment.details)
                 : NO_FILE,
           });
         }
@@ -81,7 +72,7 @@ export const ATTACHMENT_LOADING: LoadingDescriptor<
     parent: parentRecord({
       needs: (need: AttachmentNeeds) => need.item,
       descriptor: () => ITEM_LOADING,
-      row: (row: AttachmentScanRow) => row.parent,
+      row: (row: QueryAttachment["scan"]) => row.parent,
       required: true,
     }),
     annotations: relationList({
@@ -96,7 +87,6 @@ export const ATTACHMENT_LOADING: LoadingDescriptor<
     ...own,
     groupID: library.groupID,
     ...related,
-    parent: related.parent!,
   }),
 };
 

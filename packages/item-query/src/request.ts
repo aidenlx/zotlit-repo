@@ -36,6 +36,7 @@ import {
   readPath,
 } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
+import type { QueryContext } from "./query-context.ts";
 import type { QuerySources } from "./query-sources.ts";
 import type {
   PlannedSearch,
@@ -98,16 +99,14 @@ export interface ItemQueryRequest {
   /** For a search with cites: or citedby: without -. On Items, one gives one row for a paper that the library has more than once: its first match in the scan, whatever the sort. each gives a row for each matching item. On each dataset, each also gives paperOf in the summary. The default is one. */
   readonly copies?: "one" | "each" | undefined;
   readonly context?: QueryContext | undefined;
+  readonly annotationSource?: "standalone";
   readonly formulas?: Readonly<Record<string, string>> | undefined;
   readonly onFormulaFault?: FormulaFaultPolicy | undefined;
 }
 
 export type FormulaDiagnostics = NameDictionary<FaultDiagnostic>;
 
-export interface QueryContext {
-  readonly item?: string | undefined;
-  readonly attachment?: string | undefined;
-}
+export type { QueryContext } from "./query-context.ts";
 
 export interface SortSpec {
   readonly field: string;

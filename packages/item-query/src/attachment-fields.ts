@@ -1,6 +1,7 @@
 import { linkModeToName } from "@zotlit/db/domain";
 import type {
   AttachmentScanRow,
+  ScanRow,
   HydratedAttachment,
 } from "@zotlit/db/item-query";
 
@@ -31,9 +32,9 @@ type FieldDefinition = ItemFieldDefinition<QueryAttachment, AttachmentNeeds>;
 
 export interface QueryAttachment {
   readonly annotations?: readonly QueryAnnotation[];
-  readonly scan: AttachmentScanRow;
+  readonly scan: AttachmentScanRow<ScanRow | null>;
   readonly attachment: HydratedAttachment;
-  readonly parent: QueryItem;
+  readonly parent?: QueryItem;
   readonly groupID: number | null;
   readonly file: { readonly path: string | null; readonly exists: boolean };
 }
@@ -171,10 +172,11 @@ export const ATTACHMENT_ITEM = liftParentRecord({
   name: "item",
   vocabulary: () => itemVocabulary(),
   read: (row: QueryAttachment) => row.parent,
-  identity: (row: QueryAttachment) => ({
-    scan: row.scan.parent,
-    groupID: row.groupID,
-  }),
+  identity: (row: QueryAttachment) =>
+    row.scan.parent && {
+      scan: row.scan.parent,
+      groupID: row.groupID,
+    },
   needs: (item: readonly FieldNeeds[]): AttachmentNeeds => ({ item }),
   candidates: "all",
   sortable: [

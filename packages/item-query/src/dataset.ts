@@ -51,7 +51,9 @@ export interface SortableField<Item, Needs = FieldNeeds> {
   readonly key: (item: Item, clock: QueryClock) => SortKey;
 }
 
-export type ResolveAttachmentFile = (attachment: Attachment) => Effect.Effect<{
+export type ResolveAttachmentFile = (
+  attachment: Pick<Attachment, "itemID" | "key" | "path" | "linkMode">,
+) => Effect.Effect<{
   readonly path: string | null;
   readonly exists: boolean;
 }>;

@@ -68,6 +68,7 @@ import type {
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
 import { pdfSessionsAtom } from "@zotlit/annotations/obsidian/pdf-annotation-editor/atoms.ts";
 import type { AnnotViewAttachment } from "@zotlit/db";
+import { queryContext } from "@zotlit/item-query/query-context";
 import { registerMigratingWindowEvent } from "@zotlit/obsidian-kit/disposables.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -204,10 +205,7 @@ export class AnnotationView extends ItemView implements HistorySurface {
       sourcePath: () => this.#sourcePath(),
       context: () => {
         const { itemKey, attachmentKey } = this.#bound();
-        return {
-          item: itemKey ?? undefined,
-          attachment: attachmentKey ?? undefined,
-        };
+        return queryContext(itemKey, attachmentKey);
       },
       contextSource: "sidebar",
       keepsRowsOnRebind: true,

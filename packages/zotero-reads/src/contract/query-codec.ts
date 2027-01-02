@@ -3,6 +3,7 @@ import { Predicate, Schema, SchemaGetter } from "effect";
 import type { SearchKind } from "@zotlit/item-query";
 import { nameDictionary } from "@zotlit/item-query/name-dictionary";
 import type { NameDictionary } from "@zotlit/item-query/name-dictionary";
+import { QueryContext } from "@zotlit/item-query/query-context";
 import { DELIMITED_FORMATS } from "@zotlit/shared/delimited";
 
 import { libraryScopeWire } from "./library-scope.ts";
@@ -64,12 +65,7 @@ export const DecodedQuery = Schema.Struct({
   output: Schema.optionalKey(Schema.String),
   format: Schema.Literals(QUERY_EXPORT_FORMATS),
   id: Schema.optionalKey(Schema.String),
-  context: Schema.optionalKey(
-    Schema.Struct({
-      item: Schema.optionalKey(Schema.String),
-      attachment: Schema.optionalKey(Schema.String),
-    }),
-  ),
+  context: Schema.optionalKey(QueryContext),
 });
 export type DecodedQuery = typeof DecodedQuery.Type;
 

@@ -1,11 +1,7 @@
 import { Effect } from "effect";
 
 import { readAnnotationHydrateChunk } from "@zotlit/db/item-query";
-import type {
-  AnnotationScanRow,
-  AttachmentScanRow,
-  HydratedAnnotation,
-} from "@zotlit/db/item-query";
+import type { HydratedAnnotation } from "@zotlit/db/item-query";
 
 import type { QueryAnnotation } from "./annotation-fields.ts";
 import type { QueryAttachment } from "./attachment-fields.ts";
@@ -30,7 +26,7 @@ interface AnnotationLinks {
 
 export const ANNOTATION_LOADING: LoadingDescriptor<
   AnnotationNeeds,
-  AnnotationScanRow,
+  QueryAnnotation["scan"],
   HydratedAnnotation,
   AnnotationLinks,
   QueryAnnotation
@@ -53,13 +49,13 @@ export const ANNOTATION_LOADING: LoadingDescriptor<
     parent: parentRecord({
       needs: (need: AnnotationNeeds) => need.item,
       descriptor: () => ITEM_LOADING,
-      row: (row: AnnotationScanRow) => row.parent,
+      row: (row: QueryAnnotation["scan"]) => row.parent,
       required: true,
     }),
     attachmentRecord: parentRecord({
       needs: (need: AnnotationNeeds) => need.attachment,
       descriptor: () => ATTACHMENT_LOADING,
-      row: (row: AnnotationScanRow): AttachmentScanRow => ({
+      row: (row: QueryAnnotation["scan"]): QueryAttachment["scan"] => ({
         itemID: row.attachmentID,
         key: row.attachmentKey,
         itemType: "attachment",
@@ -76,7 +72,6 @@ export const ANNOTATION_LOADING: LoadingDescriptor<
     annotation,
     groupID: library.groupID,
     ...related,
-    parent: related.parent!,
   }),
 };
 

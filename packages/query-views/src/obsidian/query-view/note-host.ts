@@ -1,5 +1,6 @@
 import { Component, Scope } from "obsidian";
 
+import { queryContext } from "@zotlit/item-query/query-context";
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { itemKeyFromFrontmatter } from "@zotlit/plugin-services/obsidian/note-index/parse.ts";
 import { windowOf } from "@zotlit/ui/window-of.ts";
@@ -61,7 +62,7 @@ export class NoteQueryHost extends Component {
       ...storage,
       scope: this.#scope,
       sourcePath,
-      context: () => (this.#item === null ? undefined : { item: this.#item }),
+      context: () => queryContext(this.#item),
       contextSource: "note",
       start: this.#start.promise,
     });

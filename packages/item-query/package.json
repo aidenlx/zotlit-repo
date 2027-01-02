@@ -16,6 +16,7 @@
     "./search-matches": "./src/search-matches.ts",
     "./cloud-pages": "./src/cloud-pages.ts",
     "./name-dictionary": "./src/name-dictionary.ts",
+    "./query-context": "./src/query-context.ts",
     "./library-page": "./src/__fixtures__/library-page.ts",
     "./rate-sweep": "./src/__fixtures__/rate-sweep.ts",
     "./cost-search": "./src/__fixtures__/cost-search.ts",

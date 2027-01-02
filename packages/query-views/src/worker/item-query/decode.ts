@@ -2,6 +2,7 @@ import type { QueryOutputFormat } from "#worker/item-query/contract.ts";
 import { Effect, Schema, SchemaIssue } from "effect";
 
 import { nameDictionary, UNLIMITED_LIMIT } from "@zotlit/item-query";
+import { queryContext } from "@zotlit/item-query/query-context";
 import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   cliDefault,
@@ -317,8 +318,10 @@ function decodedQuery(
     group,
   } = options;
   const searchKinds = options["search-in"];
-  const item = options["this-item"];
-  const attachment = options["this-attachment"];
+  const context = queryContext(
+    options["this-item"],
+    options["this-attachment"],
+  );
   return {
     from,
     libraries,
@@ -333,14 +336,7 @@ function decodedQuery(
     ...(sort === undefined ? {} : { sort }),
     ...(output === undefined ? {} : { output }),
     ...(id === undefined ? {} : { id }),
-    ...(item === undefined && attachment === undefined
-      ? {}
-      : {
-          context: {
-            ...(item === undefined ? {} : { item }),
-            ...(attachment === undefined ? {} : { attachment }),
-          },
-        }),
+    ...(context && { context }),
   };
 }
 
