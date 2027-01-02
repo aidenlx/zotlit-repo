@@ -211,7 +211,9 @@ function fetchParentSources(
     options.username === undefined
       ? getZoteroIdentity(client).username
       : options.username;
-  const parentIDs = [...new Set(attachments.map((a) => a.parentItemID))];
+  const parentIDs = [
+    ...new Set(attachments.flatMap((a) => a.parentItemID ?? [])),
+  ];
   const parentItems = getItemsByID(client, parentIDs);
 
   const tagsByItemID = getItemTagsByIDs(client, [
@@ -266,7 +268,7 @@ export function buildAnnotationParents(
   resolvers: AnnotationResolvers,
 ): Map<number, AnnotationParent> {
   const { attachments, tagsByItemID, username } = sources;
-  const parentItemsByID = new Map(
+  const parentItemsByID = new Map<Attachment["parentItemID"], Item>(
     sources.parentItems.map((item) => [item.itemID, item]),
   );
 

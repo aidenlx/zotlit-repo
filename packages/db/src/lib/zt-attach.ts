@@ -39,7 +39,7 @@ export interface Attachment {
   groupID: number | null;
   key: string;
   indexedKey: string;
-  parentItemID: number;
+  parentItemID: number | null;
   path: string | null;
   contentType: string | null;
   linkMode: LinkMode | null;

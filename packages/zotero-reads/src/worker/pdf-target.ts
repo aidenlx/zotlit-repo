@@ -71,7 +71,9 @@ export function pdfTargetOf(
   if (!attachment) return { _tag: "NoRecord" };
   if (!isPdf(attachment))
     return { _tag: "NotAPdf", indexedKey: attachment.indexedKey };
-  const paper = getItemDisplayRefByID(client, attachment.parentItemID);
+  const { parentItemID } = attachment;
+  const paper =
+    parentItemID === null ? null : getItemDisplayRefByID(client, parentItemID);
   if (paper === null)
     return { _tag: "NoPaper", indexedKey: attachment.indexedKey };
   return {

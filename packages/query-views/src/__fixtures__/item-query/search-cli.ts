@@ -84,15 +84,21 @@ const layerPages = (pages: readonly PageOfPdf[], pdfsReadBefore?: number) =>
           Effect.succeed({
             hits: held
               .filter(({ text }) => placesIn(text, terms).every((places) => places.length > 0))
-              .map(({ key, itemID, parentItemID, pageIndex }) => ({
-                kind: PAGE_KIND,
-                key,
-                libraryID: 1,
-                itemID,
-                attachmentID: itemID,
-                parentItemID,
-                pageIndex,
-              })),
+              .flatMap(({ key, itemID, parentItemID, pageIndex }) =>
+                parentItemID === null
+                  ? []
+                  : [
+                      {
+                        kind: PAGE_KIND,
+                        key,
+                        libraryID: 1,
+                        itemID,
+                        attachmentID: itemID,
+                        parentItemID,
+                        pageIndex,
+                      },
+                    ],
+              ),
             indexes: [
               {
                 index: "pages",

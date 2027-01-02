@@ -25,7 +25,6 @@ function toAttachment(row: AttachmentsRow): Attachment {
   return {
     ...row,
     indexedKey: formatIndexedKey(row.key, row.groupID),
-    parentItemID: row.parentItemID ?? 0,
     path: fieldText(row.path),
     dateAdded: readTimestamp(row.dateAdded),
     dateModified: readTimestamp(row.dateModified),

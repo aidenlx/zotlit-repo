@@ -186,7 +186,7 @@ export const AttachmentSchema = Schema.Struct({
   groupID: Schema.NullOr(Schema.Int),
   key: Schema.String,
   indexedKey: Schema.String,
-  parentItemID: Schema.Int,
+  parentItemID: Schema.NullOr(Schema.Int),
   path: Schema.NullOr(Schema.String),
   contentType: Schema.NullOr(Schema.String),
   linkMode: Schema.NullOr(rawInt<NonNullable<Attachment["linkMode"]>>()),

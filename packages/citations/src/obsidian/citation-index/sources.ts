@@ -125,7 +125,10 @@ export const readReferenceSources = Effect.fn("readReferenceSources")(
           });
         }
 
-        const attachments = new Map<number, ZoteroOpenableAttachment[]>();
+        const attachments = new Map<
+          Attachment["parentItemID"],
+          ZoteroOpenableAttachment[]
+        >();
         const rows = yield* reads
           .AttachmentsOf({ itemIDs: cited.map(({ item }) => item.itemID) })
           .pipe(

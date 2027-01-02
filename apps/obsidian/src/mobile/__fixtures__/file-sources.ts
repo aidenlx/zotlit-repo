@@ -290,7 +290,7 @@ export const attachmentSources = (
             attachments: attachmentKeys.map((indexedKey) =>
               stubService<Attachment>("Attachment", {
                 indexedKey,
-                parentItemID: replica.standalone ? 0 : 7,
+                parentItemID: replica.standalone ? null : 7,
                 ...extra,
               }),
             ),
