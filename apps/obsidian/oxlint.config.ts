@@ -44,6 +44,10 @@ export default defineConfig({
     nodeAllowed(["src/zt-body.ts"]),
     ...pluginCodeOverrides(),
     {
+      files: ["src/mobile/webp-worker.ts"],
+      rules: { "zotlit-services/worker-rpc": "off" },
+    },
+    {
       files: ["src/{obsidian,mobile}/**"],
       // Tests run in Node.
       excludeFiles: ["**/*.test.ts"],

@@ -224,6 +224,9 @@ catalogs:
     '@zotlit/cloud-contract':
       specifier: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz
       version: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz
+    '@zotlit/jsquash-webp':
+      specifier: https://packages.zotlit.com/jsquash-webp/3439e16db75e78e55914a1ecbfbe874120f7d311.tgz
+      version: https://packages.zotlit.com/jsquash-webp/3439e16db75e78e55914a1ecbfbe874120f7d311.tgz
     '@zotlit/opencc-data':
       specifier: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
       version: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz
@@ -556,6 +559,9 @@ importers:
       '@zotlit/host-files':
         specifier: workspace:*
         version: link:../../packages/host-files
+      '@zotlit/jsquash-webp':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/jsquash-webp/3439e16db75e78e55914a1ecbfbe874120f7d311.tgz
       '@zotlit/library-view':
         specifier: workspace:*
         version: link:../../packages/library-view
@@ -922,6 +928,9 @@ importers:
       '@zotlit/electron-renderer':
         specifier: workspace:*
         version: link:../../packages/electron-renderer
+      '@zotlit/jsquash-webp':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/jsquash-webp/3439e16db75e78e55914a1ecbfbe874120f7d311.tgz
       '@zotlit/pandoc':
         specifier: 'catalog:'
         version: https://packages.zotlit.com/pandoc/286066a1437107a1b146b916b4c09beeff877e6b.tgz
@@ -6951,6 +6960,10 @@ packages:
     version: 0.1.0
     peerDependencies:
       effect: ^4.2.0
+
+  '@zotlit/jsquash-webp@https://packages.zotlit.com/jsquash-webp/3439e16db75e78e55914a1ecbfbe874120f7d311.tgz':
+    resolution: {integrity: sha512-MWzowplSYqAyXSmZEJNYtBDlKT8pd98tdKmchvF1ie5vpsud3kRMUuImYqW9QVjiUTq91GkOXoV1aLsNKl8t7g==, tarball: https://packages.zotlit.com/jsquash-webp/3439e16db75e78e55914a1ecbfbe874120f7d311.tgz}
+    version: 0.0.0-g733991edf75b
 
   '@zotlit/opencc-data@https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz':
     resolution: {integrity: sha512-6xv2wKs2MXATv+E2CmR4I5g9hv/cn6XI8mPJd9jIolWJxDDCaoZ/KEUjHk65q1EBc7wFHq3tPUEWXXMSYLXYUg==, tarball: https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz}
@@ -13277,6 +13290,8 @@ snapshots:
   '@zotlit/cloud-contract@https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz(effect@4.2.0)':
     dependencies:
       effect: 4.2.0
+
+  '@zotlit/jsquash-webp@https://packages.zotlit.com/jsquash-webp/3439e16db75e78e55914a1ecbfbe874120f7d311.tgz': {}
 
   '@zotlit/opencc-data@https://packages.zotlit.com/opencc-data/bc36f9954b18e59893cf59e256ef6c5ed26fbc80.tgz': {}
 

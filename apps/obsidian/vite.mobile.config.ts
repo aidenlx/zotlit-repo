@@ -18,7 +18,7 @@ import {
 } from "./scripts/floor-targets.ts";
 import {
   attachmentStoreRoot,
-  citationRoot,
+  scriptRoot,
   floorPieceRoot,
   webWorkerRoot,
 } from "./scripts/web-worker.ts";
@@ -35,7 +35,7 @@ export default defineConfig(({ mode }) => {
     cloudLine: process.env.ZOTLIT_CLOUD_LINE,
   });
 
-  const citationRoots = {
+  const scriptRoots = {
     mode,
     define,
     resolve: resolveConfig,
@@ -70,8 +70,9 @@ export default defineConfig(({ mode }) => {
       ...rendererPlugins,
       embeddedWorker(webWorkerRoot(mode, undefined)),
       embeddedWorker(floorPieceRoot(mode)),
-      embeddedWorker(citationRoot("citation-parse", citationRoots)),
-      embeddedWorker(citationRoot("citation-engine", citationRoots)),
+      embeddedWorker(scriptRoot("citation-parse", scriptRoots)),
+      embeddedWorker(scriptRoot("citation-engine", scriptRoots)),
+      embeddedWorker(scriptRoot("webp-encoder", scriptRoots)),
       embeddedWorker(attachmentStoreRoot(mode, undefined)),
       languagePacks({
         plugin: "zotlit",

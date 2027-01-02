@@ -21,6 +21,7 @@
     "@zotlit/citeproc": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/electron-renderer": "workspace:*",
+    "@zotlit/jsquash-webp": "catalog:",
     "@zotlit/pandoc": "catalog:",
     "@zotlit/pdf-outline": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
@@ -32,7 +33,7 @@
     "yargs": "catalog:"
   },
   "authorUrl": "https://github.com/aidenlx",
-  "mainBytes": 7222550,
+  "mainBytes": 7742855,
   "obsidian": {
     "id": "zotlit-resources",
     "name": "ZotLit Resource Pack",
@@ -58,6 +59,10 @@
     "pdf-outline-tree": {
       "version": "1.0.0",
       "sha256": "9c09cfc9133a2b2ce34c806fbccd801a478103e0411f21670b412b2b19f2e674"
+    },
+    "webp-encoder-wasm": {
+      "version": "0.0.0-g733991edf75b",
+      "sha256": "819793ce8a11cee0de45defbf99d9282422c5799a76679fe7dd6ced0ec57b707"
     }
   }
 }
