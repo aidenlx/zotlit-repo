@@ -1500,28 +1500,45 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             "forward to the next page",
             () => reader.position()?.place?.pageIndex === 1,
           );
-          reader.set({ find: { open: true, query: "rainfall" } });
-          await user.click(
-            await page.until("the passage", () =>
-              reader.root.querySelector<HTMLElement>(
-                '[data-zpr-part="search-hit"]',
-              ),
-            ),
+          const pane = reader.container;
+          const next = pane.querySelector('.page[data-page-number="3"]')!;
+          pane.scrollTop +=
+            next.getBoundingClientRect().top -
+            pane.getBoundingClientRect().top -
+            pane.clientHeight * 0.4;
+          await page.until("the text below the table", () =>
+            next.querySelector(".textLayer span"),
           );
-          await page.until("the passage in view", () => {
-            const mark = reader.container
-              .querySelector(".highlight.selected")
-              ?.getBoundingClientRect();
-            const pane = reader.container.getBoundingClientRect();
-            return (
-              mark &&
-              mark.left >= pane.left &&
-              mark.right <= pane.right &&
-              mark.top >= pane.top &&
-              mark.bottom <= pane.bottom
+          const widthScale = reader.state.get().scale;
+          const find = async (query: string, pageIndex: number) => {
+            reader.set({ find: { open: true, query } });
+            await user.click(
+              await page.until("the passage", () => {
+                const hit = reader.root.querySelector<HTMLElement>(
+                  '[data-zpr-part="search-hit"]',
+                );
+                return hit?.textContent.includes(query) && hit;
+              }),
             );
-          });
-          await user.key("Escape");
+            await page.until(`“${query}” in the fitted column`, () => {
+              const mark = reader
+                .pageAt(pageIndex)
+                ?.textLayer?.querySelector(".highlight.selected")
+                ?.getBoundingClientRect();
+              const box = pane.getBoundingClientRect();
+              return (
+                reader.state.get().scale > widthScale &&
+                mark &&
+                mark.left >= box.left &&
+                mark.right <= box.right &&
+                mark.top >= box.top &&
+                mark.bottom <= box.bottom
+              );
+            });
+            await user.key("Escape");
+          };
+          await find("very negative", 2);
+          await find("rainfall", 0);
           await reader.settled();
           await view.leaf.setViewState({ type: "empty" });
           cleanup.defer(() => view.leaf.detach());
