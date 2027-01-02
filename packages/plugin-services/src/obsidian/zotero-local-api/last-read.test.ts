@@ -336,11 +336,13 @@ function readUseServices({
   databaseServerID = SERVER_ID,
   snapshot,
   writeLastRead = vi.fn(() => Effect.void),
+  service,
 }: {
   state?: Effect.Success<ZoteroLocalApi["Service"]["state"]>;
   databaseServerID?: string | null;
   snapshot?: ZoteroReads["Service"]["snapshot"];
   writeLastRead?: ZoteroLocalApi["Service"]["writeLastRead"];
+  service?: ZoteroLocalApi["Service"];
 } = {}) {
   const snapshots = vi.fn();
   const reads = Layer.mock(ZoteroReads, {
@@ -361,10 +363,13 @@ function readUseServices({
         );
       }),
   });
-  const api = Layer.mock(ZoteroLocalApi, {
-    state: Effect.succeed(state),
-    writeLastRead,
-  });
+  const api = service
+    ? Layer.succeed(ZoteroLocalApi, service)
+    : Layer.mock(ZoteroLocalApi, {
+        state: Effect.succeed(state),
+        probe: Effect.void,
+        writeLastRead,
+      });
   const run = (target: Parameters<typeof writeReadUse>[0]) =>
     writeReadUse(target).pipe(Effect.provide([reads, api]));
   return { run, snapshots, writeLastRead };
@@ -386,6 +391,62 @@ it.effect(
         NOW,
       );
     }),
+);
+
+it.each([
+  { name: "before the first answer of Zotero", probed: false },
+  { name: "after Zotero started later than Obsidian", probed: true },
+])("writes a read one time $name", async ({ probed }) => {
+  let root: () => Response = unreachable;
+  const { service, bridge, requests, disposable } = await localApiClient(
+    { root: () => root(), item: () => attachment() },
+    { key: "remembered-key" },
+  );
+  await using _owned = disposable;
+  if (probed) await bridge.runPromise(service.probe);
+  root = rootOk;
+  const { run } = readUseServices({ service });
+  await bridge.runPromise(
+    run({
+      attachmentKey: ATTACHMENT_KEY,
+      instant: NOW,
+      serverID: SERVER_ID,
+    }),
+  );
+  expect(
+    requests
+      .filter(({ method }) => method === "PATCH")
+      .map(({ body }) => JSON.parse(body!) as unknown),
+  ).toEqual([{ version: 7, lastRead: 1789573941 }]);
+});
+
+it.each([
+  { name: "Zotero is closed", root: unreachable, asked: ["/api/"] },
+  { name: "Zotero gave no write permission", key: null, asked: ["/api/"] },
+  { name: "the read is of the online library", serverID: null, asked: [] },
+])(
+  "sends no read when $name",
+  async ({
+    root = rootOk,
+    key = "remembered-key",
+    serverID = SERVER_ID,
+    asked,
+  }) => {
+    const { service, bridge, requests, disposable } = await localApiClient(
+      { root, item: () => attachment() },
+      key === null ? {} : { key },
+    );
+    await using _owned = disposable;
+    const { run } = readUseServices({ service, databaseServerID: serverID });
+    await bridge.runPromise(
+      run({
+        attachmentKey: ATTACHMENT_KEY,
+        instant: NOW,
+        serverID,
+      }),
+    );
+    expect(requests.map(({ url }) => url.pathname)).toEqual(asked);
+  },
 );
 
 it.effect.each([
