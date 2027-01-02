@@ -1,8 +1,4 @@
-export {
-  FILE_DOWNLOAD_ANSWER_WITHIN_MS,
-  fileDownloadRequestSchema,
-  fileDownloadResponseSchema,
-} from "./file-download.ts";
+export { FILE_DOWNLOAD_ANSWER_WITHIN_MS } from "./file-download.ts";
 export {
   type DbUpdated,
   type NotifyEvent,
@@ -15,12 +11,6 @@ export {
   type NoteStatusResponse,
   noteStatusResponseSchema,
 } from "./note-status.ts";
-export {
-  completePaperDetailsRequestSchema,
-  completePaperDetailsResponseSchema,
-  undoPaperDetailsRequestSchema,
-  undoPaperDetailsResponseSchema,
-} from "./paper-details.ts";
 export {
   COMPANION_API_PREFIX,
   COMPANION_TOKEN_PREF,

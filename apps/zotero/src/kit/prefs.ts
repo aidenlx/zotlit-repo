@@ -50,10 +50,10 @@ const readOrCreateCompanionToken = (): string => {
     byte.toString(16).padStart(2, "0"),
   ).join("");
   Zotero.Prefs.set(LOCAL_TOKEN_KEY, token, true);
-  const prefs = (
-    Services as { prefs?: { savePrefFile?: (file: null) => void } }
-  ).prefs;
-  prefs?.savePrefFile?.(null);
+  const services = Services as typeof Services & {
+    prefs: { savePrefFile(file: null): void };
+  };
+  services.prefs.savePrefFile(null);
   return token;
 };
 
