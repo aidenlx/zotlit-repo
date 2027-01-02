@@ -545,7 +545,6 @@ export class Navigation {
     atoms.update((current) =>
       turned(current, pageIndex, lifetime.current?.labels ?? null),
     );
-    this.columns.follow(pageIndex);
     emitter.emit("page-change", {
       pageIndex,
       previous: state.pageIndex,
@@ -634,7 +633,7 @@ export class Navigation {
 
   #restore(held: Held, stored: Spot): void {
     if (!this.#options.lifetime.inRange(stored.pageIndex))
-      this.#place.jump("restore", held.headless.proxy.numPages - 1, [
+      this.#jump("restore", held.headless.proxy.numPages - 1, [
         null,
         { name: "XYZ" },
       ]);
@@ -799,7 +798,7 @@ export class Navigation {
     const { pageIndex, endPageIndex = pageIndex } = anchor.hint;
     // The open file can have fewer pages than the file of the link.
     const last = held.headless.proxy.numPages - 1;
-    this.#place.jump(cause, Math.min(pageIndex, last), PAGE_TOP);
+    this.#jump(cause, Math.min(pageIndex, last), PAGE_TOP);
     for (const hinted of new Set([pageIndex, endPageIndex]))
       if (lifetime.inRange(hinted)) held.chars.load(hinted).catch(() => {});
     const landing: Landing = { held, cause, found: null, flow: null };
@@ -896,8 +895,7 @@ export class Navigation {
       this.clearHighlight();
       const [{ pageIndex }] = place;
       const view = pages.view(pageIndex);
-      if (!view || !isPainted(view))
-        this.#place.jump(cause, pageIndex, PAGE_TOP);
+      if (!view || !isPainted(view)) this.#jump(cause, pageIndex, PAGE_TOP);
       const marks = passageMarks(place, (page) => held.chars.get(page) ?? []);
       this.#setHighlight(held, { kind: "passage", pageIndex, marks }, cause);
     });

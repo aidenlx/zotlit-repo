@@ -41,7 +41,7 @@ export class ColumnReading {
   constructor(options: Options, place: ReadingPlace) {
     this.#options = options;
     this.#place = place;
-    if (options.host.platform.touchScreen) this.#swipe();
+    this.#listen();
   }
 
   open(chars: PageChars | null): void {
@@ -79,20 +79,6 @@ export class ColumnReading {
       }
     }
     return false;
-  }
-
-  follow(pageIndex: number): void {
-    if (
-      !this.active ||
-      this.#aim?.pageIndex === pageIndex ||
-      (!this.#aim && this.#here?.pageIndex === pageIndex)
-    )
-      return;
-    const previous = this.#here;
-    this.go({
-      pageIndex,
-      side: previous && previous.pageIndex > pageIndex ? 1 : 0,
-    });
   }
 
   go(aim: Aim): void {
@@ -235,18 +221,61 @@ export class ColumnReading {
     );
   }
 
-  #swipe(): void {
+  #listen(): void {
     const {
       scroller,
       viewer: { signal },
+      host,
     } = this.#options;
     let start: number | undefined;
+    let snapping = false;
     let stop: (() => void) | undefined;
     const cancel = () => {
       stop?.();
+      snapping = false;
       start = undefined;
     };
     const options = { signal, passive: true };
+    const settle = (swipe: boolean) => {
+      stop?.();
+      snapping = swipe;
+      const here = this.#here;
+      const window = scroller.ownerDocument.defaultView!;
+      const timer = window.setTimeout(() => {
+        stop = undefined;
+        snapping = false;
+        if (!here || this.#here !== here || !this.active || this.pending)
+          return;
+        const point = this.#place.point();
+        if (point && point.pageIndex !== this.#here.pageIndex) {
+          this.go({
+            ...point,
+            side: point.pageIndex < this.#here.pageIndex ? 1 : 0,
+          });
+        } else if (swipe && this.#free() && this.#here.columns) {
+          this.#align({
+            pageIndex: this.#here.pageIndex,
+            side: this.#side() ?? 0,
+          });
+        }
+      }, 140);
+      stop = () => window.clearTimeout(timer);
+    };
+    signal.addEventListener("abort", cancel, { once: true });
+    scroller.addEventListener(
+      "scroll",
+      () => {
+        if (
+          this.active &&
+          !snapping &&
+          start === undefined &&
+          this.#place.cause() === "user"
+        )
+          settle(false);
+      },
+      options,
+    );
+    if (!host.platform.touchScreen) return;
     scroller.addEventListener(
       "touchstart",
       (event) => {
@@ -259,21 +288,13 @@ export class ColumnReading {
     scroller.addEventListener(
       "touchend",
       () => {
-        if (start === undefined || Math.abs(start - scroller.scrollLeft) < 3)
-          return;
-        const window = scroller.ownerDocument.defaultView!;
-        const timer = window.setTimeout(() => {
-          if (this.#free() && this.#here?.columns && !this.#aim)
-            this.#align({
-              pageIndex: this.#here.pageIndex,
-              side: this.#side() ?? 0,
-            });
-        }, 140);
-        stop = () => window.clearTimeout(timer);
+        if (start === undefined) return;
+        const swipe = Math.abs(start - scroller.scrollLeft) >= 3;
+        start = undefined;
+        settle(swipe);
       },
       options,
     );
     scroller.addEventListener("touchcancel", cancel, options);
-    signal.addEventListener("abort", cancel, { once: true });
   }
 }
