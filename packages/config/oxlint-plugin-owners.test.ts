@@ -5,11 +5,13 @@ import { describe, it } from "vitest";
 import {
   capacitorBridge,
   cloudContractClient,
+  companionRoutePath,
   fileMenu,
   libraryLogSink,
   vaultFileBytes,
   wasiShim,
   zoteroProfile,
+  zoteroServerEndpoints,
   zoteroWrites,
 } from "./oxlint-plugin-owners.ts";
 
@@ -287,6 +289,60 @@ tester.run("wasi-shim", wasiShim, {
     {
       code: 'const { WASI } = await import("@bjorn3/browser_wasi_shim/dist/index.js");',
       filename: join(repo, "apps/pandoc-pack/scripts/probe.ts"),
+      errors: owned,
+    },
+  ],
+});
+
+tester.run("zotero-server-endpoints", zoteroServerEndpoints, {
+  valid: [
+    {
+      code: "const endpoints = Zotero.Server.Endpoints as Record<string, unknown>;",
+      filename: join(repo, "apps/zotero/src/kit/companion-api.ts"),
+    },
+    {
+      code: "const pref = Zotero.Prefs.get('extensions.zotlit.notify', true);",
+      filename,
+    },
+  ],
+  invalid: [
+    {
+      code: 'Zotero.Server.Endpoints["/zotlit/v1/files/download"] = handler;',
+      filename,
+      errors: owned,
+    },
+    {
+      code: 'const endpoints = Zotero["Server"].Endpoints;',
+      filename,
+      errors: owned,
+    },
+  ],
+});
+
+tester.run("companion-route-path", companionRoutePath, {
+  valid: [
+    {
+      code: 'export const COMPANION_API_PREFIX = "/zotlit/v1";',
+      filename: join(repo, "packages/protocol/src/companion-api.ts"),
+    },
+    {
+      code: 'const link = "obsidian://zotlit/open?item=42";',
+      filename,
+    },
+    {
+      code: "return `/zotlit/${vaultId}`;",
+      filename: join(repo, "packages/zotero-reads/src/client/web-worker.ts"),
+    },
+  ],
+  invalid: [
+    {
+      code: 'fetch("/zotlit/files/download", { method: "POST" });',
+      filename,
+      errors: owned,
+    },
+    {
+      code: "const route = `/zotlit/v1/paper-details/undo`;",
+      filename,
       errors: owned,
     },
   ],
