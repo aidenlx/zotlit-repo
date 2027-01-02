@@ -25,14 +25,15 @@ export const layerReaderPageMenu = Layer.effectDiscard(
       ]),
     );
     yield* readers.onMenu("createViewContextMenu", ({ reader, append }) => {
-      append({
-        label,
-        onCommand() {
-          const item = readerAttachment(library, reader)?.topLevelItem;
-          if (item) run(links.open("open", item));
-        },
-      });
       const attachment = readerAttachment(library, reader);
+      const item = attachment?.topLevelItem;
+      if (item?.isRegularItem())
+        append({
+          label,
+          onCommand() {
+            run(links.open("open", item));
+          },
+        });
       if (attachment?.isPDFAttachment())
         append({
           label: openPdfLabel,

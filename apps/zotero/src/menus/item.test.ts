@@ -97,6 +97,17 @@ function showSubmenu(items: Zotero.Item[]): {
   };
 }
 
+it("offers on a standalone PDF the PDF and its key, but no literature note", () => {
+  const entries = registered.menus as MenuData[];
+
+  expect(
+    entries
+      .filter(({ menuType }) => menuType === "menuitem")
+      .filter((entry) => show(entry, [item({ kind: "attachment" })]).visible)
+      .map(({ l10nID }) => l10nID),
+  ).toEqual(["zotlit-menu-item-open-pdf", "zotlit-menu-item-copy-key"]);
+});
+
 describe("the ZotLit item submenu", () => {
   it("goes disabled on a PDF attachment, whose entries all stay hidden", () => {
     const { submenu, entries } = showSubmenu([item({ kind: "attachment" })]);
