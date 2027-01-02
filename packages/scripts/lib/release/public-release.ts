@@ -16,13 +16,13 @@ export async function waitForFile(
     everyMs,
     stopped,
   }: { attempts: number; everyMs: number; stopped: string },
-): Promise<void> {
+): Promise<Headers> {
   for (let attempt = 1; ; attempt++) {
     const answer = await fetch(url, { method: "HEAD" }).then(
-      ({ ok, status }) => (ok ? undefined : `HTTP ${status}`),
+      ({ ok, status, headers }) => (ok ? headers : `HTTP ${status}`),
       (error: unknown) => String(error),
     );
-    if (answer === undefined) return;
+    if (typeof answer !== "string") return answer;
     if (attempt === attempts)
       throw new Error(`${url} answers ${answer}. ${stopped}`);
     await sleep(everyMs);

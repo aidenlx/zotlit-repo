@@ -7,6 +7,7 @@
   "author": "AidenLx",
   "type": "module",
   "exports": {
+    "./build": "./scripts/build.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -33,7 +34,6 @@
     "yargs": "catalog:"
   },
   "authorUrl": "https://github.com/aidenlx",
-  "mainBytes": 7742855,
   "obsidian": {
     "id": "zotlit-resources",
     "name": "ZotLit Resource Pack",
