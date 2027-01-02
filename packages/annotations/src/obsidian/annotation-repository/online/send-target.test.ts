@@ -5,7 +5,10 @@ import { assert, describe, expect } from "vitest";
 
 import { SERVER_ID } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 import type { ZoteroConnection } from "@zotlit/plugin-services/obsidian/zotero-writes/connection.ts";
-import { connectOnline } from "@zotlit/plugin-services/obsidian/zotero-writes/online.ts";
+import {
+  checkAndConnectOnline,
+  connectOnline,
+} from "@zotlit/plugin-services/obsidian/zotero-writes/online.ts";
 import {
   layerPaperLinks,
   PaperLinks,
@@ -20,6 +23,11 @@ import {
   PDF,
   typed,
 } from "#__fixtures__/send-target/contract.ts";
+import {
+  LAST_READ_CONTRACT,
+  openLastReads,
+  READ_SECOND,
+} from "#__fixtures__/send-target/last-read-contract.ts";
 import { memoryZotero } from "#__fixtures__/send-target/memory-zotero.ts";
 import {
   gives,
@@ -35,7 +43,8 @@ const TARGETS = {
 };
 
 describe.each(Object.entries(TARGETS))("%s", (_name, zotero) => {
-  for (const [title, run] of Object.entries({ ...CONTRACT, ...PAPER_CONTRACT }))
+  const cases = { ...CONTRACT, ...PAPER_CONTRACT, ...LAST_READ_CONTRACT };
+  for (const [title, run] of Object.entries(cases))
     it.effect(title, () => Effect.flatMap(zotero, (at) => run(at)));
 
   it.effect("makes one new paper when the answer is lost", () =>
@@ -182,6 +191,77 @@ describe("a file without a paper", () => {
     }),
   );
 });
+
+describe("the read of a PDF on a computer", () => {
+  const openBoth = Effect.fnUntraced(function* (userID: number = USER_ID) {
+    const local = yield* memoryZotero;
+    const online = yield* webZotero;
+    const read = yield* openLastReads(
+      [local.sendTarget.connection, online.sendTarget.connection],
+      { database: { userID, serverID: SERVER_ID }, http: online.http },
+    );
+    const file = yield* local.makeGroupFile;
+    return { local, online, read, file };
+  });
+
+  it.effect("goes to the Zotero of this computer alone when it takes it", () =>
+    Effect.gen(function* () {
+      const { local, online, read, file } = yield* openBoth();
+      yield* read(file);
+      const here = yield* local.lastRead(file);
+      const there = yield* online.lastRead(file);
+      expect([here, there]).toEqual([READ_SECOND, null]);
+    }),
+  );
+
+  it.effect.each([
+    { name: "has no settings", app: { hasSettings: false } },
+    { name: "is closed", app: { isOpen: false } },
+    { name: "took the permission back", app: { knowsKey: false } },
+  ])("goes to zotero.org when that Zotero $name", ({ app }) =>
+    Effect.gen(function* () {
+      const { local, online, read, file } = yield* openBoth();
+      Object.assign(local.app, app);
+      yield* read(file);
+      const here = yield* local.lastRead(file);
+      const there = yield* online.lastRead(file);
+      expect([here, there]).toEqual([null, READ_SECOND]);
+    }),
+  );
+
+  it.effect("goes to no zotero.org account but the one of its database", () =>
+    Effect.gen(function* () {
+      const { local, online, read, file } = yield* openBoth(USER_ID + 1);
+      local.app.isOpen = false;
+      yield* read(file);
+      const there = yield* online.lastRead(file);
+      expect(there).toBeNull();
+    }),
+  );
+});
+
+it.effect(
+  "gives the first read to zotero.org when no sync told the access of the key, and names a schema that shows the read to an Android",
+  () =>
+    Effect.gen(function* () {
+      const { zotero, onlineLibrary } = yield* onlineRepository({
+        knownAccess: null,
+      });
+      const read = yield* openLastReads(
+        [checkAndConnectOnline(onlineLibrary)],
+        {
+          database: { userID: USER_ID, serverID: null },
+          http: zotero.layer,
+        },
+      );
+      yield* read(PDF);
+      expect(zotero.library.items.get(PDF)?.data.lastRead).toBe(READ_SECOND);
+      const schemas = zotero.api.requests.map(({ headers }) =>
+        Number(headers["zotero-schema-version"]),
+      );
+      expect(Math.min(...schemas)).toBeGreaterThanOrEqual(44);
+    }),
+);
 
 describe("the Zotero of this computer", () => {
   it.effect(

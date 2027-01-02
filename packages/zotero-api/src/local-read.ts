@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
-import { CslItem, Item, Library } from "./object.ts";
+import { CslItem, Item, Library, Setting } from "./object.ts";
 import { refusal } from "./refusal.ts";
 import { Source } from "./source.ts";
 
@@ -177,6 +177,25 @@ export const LocalRead = HttpApiGroup.make("localRead").add(
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1354",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1416",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1426",
+  ]),
+  HttpApiEndpoint.get(
+    "setting",
+    "/api/:libraryType/:libraryID/settings/:settingKey",
+    {
+      params: { ...localLibrary, settingKey: Schema.NonEmptyString },
+      headers: asking,
+      success: HttpApiSchema.WithHeaders(Setting, server),
+      error: itemRefusals,
+    },
+  ).annotate(Source, [
+    ...gate,
+    // Zotero 9 and 10 have no such endpoint, and answer as they do to each unknown path.
+    "zotero@9.0.0:chrome/content/zotero/xpcom/server/server.js:352",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/server/server.js:362",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1108",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1161",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2423",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2424",
   ]),
   HttpApiEndpoint.get("cslItems", "/api/:libraryType/:libraryID/items", {
     params: localLibrary,

@@ -15,8 +15,10 @@ import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 import type { ZoteroConnection, ZoteroReply } from "./connection.ts";
 
 import { libraryParams, libraryPath } from "#core/zotero-local-api/wire.ts";
-import { itemsWritten } from "#core/zotero-writes/answers.ts";
+import { itemsWritten, NO_SETTING } from "#core/zotero-writes/answers.ts";
 import { itemKeyOf } from "#core/zotero-writes/item-key.ts";
+
+const MY_LIBRARY = { groupID: null };
 
 const libraryOf = (indexedKey: string) => ({
   groupID: parseIndexedKey(indexedKey)?.groupID ?? null,
@@ -111,6 +113,37 @@ function connectionOf(
         "failure" in sent
           ? writeFailure(sent.failure)
           : { kind: "no-item", libraryVersion: sent.value.version },
+      );
+    }),
+    readSetting: Effect.fnUntraced(function* (name) {
+      const now = yield* api.readSetting(name, serverID);
+      if ("value" in now) return reply({ kind: "setting", ...now.value });
+      return reply(
+        now.failure.kind === "not-found"
+          ? NO_SETTING
+          : requestFailure(now.failure),
+      );
+    }),
+    writeSetting: Effect.fnUntraced(function* (name, setting) {
+      const sent = yield* api.authorizedSend(
+        {
+          endpoint: "writeSetting",
+          params: { ...libraryParams(MY_LIBRARY), settingKey: name },
+          payload: setting,
+        },
+        here,
+      );
+      return reply(
+        "failure" in sent ? writeFailure(sent.failure) : { kind: "written" },
+      );
+    }),
+    writesMyLibrary: Effect.gen(function* () {
+      const state = yield* api.state;
+      const readOnly = yield* api.readOnlyLibraries;
+      return (
+        state.kind === "available" &&
+        state.authorized &&
+        !readOnly.has(libraryPath(MY_LIBRARY))
       );
     }),
     whyForbidden: (indexedKey) =>

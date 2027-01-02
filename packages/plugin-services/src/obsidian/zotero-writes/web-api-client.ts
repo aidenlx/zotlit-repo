@@ -4,6 +4,7 @@ import type { HttpClientResponse } from "effect/http";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { makeClient, ZoteroWebApi } from "@zotlit/zotero-api";
+import { ZOTERO_SCHEMA_VERSION } from "@zotlit/zotero-types/vocabulary";
 
 export const webApiClient = (
   { baseUrl, apiKey }: WebApiAccess,
@@ -14,7 +15,11 @@ export const webApiClient = (
     transformClient: (client) =>
       client.pipe(
         HttpClient.mapRequest(
-          HttpClientRequest.setHeader("Zotero-API-Key", Redacted.value(apiKey)),
+          HttpClientRequest.setHeaders({
+            "Zotero-API-Key": Redacted.value(apiKey),
+            // zotero.org hides `lastRead` from an Android that names no version.
+            "Zotero-Schema-Version": String(ZOTERO_SCHEMA_VERSION),
+          }),
         ),
         HttpClient.tap((response) => Effect.sync(() => onResponse(response))),
       ),

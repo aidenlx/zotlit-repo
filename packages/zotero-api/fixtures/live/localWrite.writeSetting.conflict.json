@@ -1,7 +1,7 @@
 {
   "request": {
-    "method": "PATCH",
-    "path": "/api/users/0/items/K8UU7HWY",
+    "method": "PUT",
+    "path": "/api/users/0/settings/lastRead_g7_RGRPDF24",
     "headers": {
       "Zotero-Allowed-Request": "1",
       "Zotero-API-Version": "3",
@@ -9,14 +9,14 @@
       "Zotero-Server-ID": "zotlitserver",
       "Content-Type": "application/json"
     },
-    "body": "{\"version\":2,\"annotationComment\":\"patched\"}"
+    "body": "{\"value\":1789573999,\"version\":0}"
   },
-  "status": 204,
+  "status": 412,
   "headers": {
-    "last-modified-version": "3",
+    "content-type": "text/plain",
     "zotero-api-version": "3",
-    "zotero-schema-version": "44",
+    "zotero-schema-version": "48",
     "zotero-server-id": "zotlitserver"
   },
-  "body": ""
+  "body": "Setting 'lastRead_g7_RGRPDF24' has been modified since specified version (expected 0, found 1)"
 }

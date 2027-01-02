@@ -24,7 +24,7 @@ import { AnnotationNoteActions } from "#obsidian/annot-view/note-actions.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
-import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { LastReads } from "@zotlit/plugin-services/obsidian/zotero-writes/last-reads.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -82,9 +82,7 @@ export function editorFixtureLayer(options: EditorFixtureOptions) {
     Layer.mock(ZoteroReads, {
       reads: stubService<ZoteroReads["Service"]["reads"]>("ZoteroReadsApi", {}),
     }),
-    Layer.mock(ZoteroLocalApi, {
-      state: Effect.succeed({ kind: "probing" } as const),
-    }),
+    Layer.mock(LastReads, { record: () => Effect.void }),
     Layer.mock(AnnotationNoteActions, { insert: Option.none() }),
     Layer.mock(ZoteroPref, {
       current: Effect.succeed(

@@ -7,6 +7,7 @@ import {
   inMemoryCredentials,
   keyRejected,
   libraryReadOnly,
+  noEndpoint,
   notFound,
   PORT,
   rootOk,
@@ -16,7 +17,7 @@ import {
   writeAccepted,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__/zotero-local-api.ts";
 import { newItemKey } from "@zotlit/plugin-services/core/zotero-writes/item-key.ts";
-import type { ItemData } from "@zotlit/zotero-api";
+import type { ItemData, Setting } from "@zotlit/zotero-api";
 import { normalizeText } from "@zotlit/zotero-compat";
 
 import type { ContractZotero } from "./contract.ts";
@@ -44,7 +45,13 @@ export const memoryZotero = Effect.gen(function* () {
   const deleteLog = new Set<string>();
   const readOnly = new Set<string>();
   const missing = new Set(["groups/999"]);
-  const app = { isOpen: true, knowsKey: true, serverID: SERVER_ID };
+  const settings = new Map<string, Setting>();
+  const app = {
+    isOpen: true,
+    knowsKey: true,
+    hasSettings: true,
+    serverID: SERVER_ID,
+  };
   let version = 1;
   let loses = false;
   let late: { readonly at: number; arrive(): void } | null = null;
@@ -116,6 +123,7 @@ export const memoryZotero = Effect.gen(function* () {
       deleted,
       parentItem: parentKey,
       collections = [],
+      lastRead,
       ...next
     } = { ...before?.data, ...sent };
     const parentPath = `${library}/${parentKey}`;
@@ -140,6 +148,8 @@ export const memoryZotero = Effect.gen(function* () {
         ...next,
         ...(parent ? { parentItem: parentKey } : { collections }),
         ...((deleted === true || deleted === 1) && { deleted: true }),
+        // Zotero drops it for a file of a group, and tells no failure.
+        ...(library === "users/0" && lastRead != null && { lastRead }),
       }),
     };
   };
@@ -183,6 +193,20 @@ export const memoryZotero = Effect.gen(function* () {
         `${library}/${request.url.searchParams.get("itemKey")}`,
       );
       return json(item ? [objectOf(library, item)] : []);
+    },
+    setting: (request) => {
+      if (!app.isOpen) return unreachable();
+      if (!app.hasSettings) return noEndpoint();
+      const name = request.url.pathname.split("/").at(-1)!;
+      const held = settings.get(name);
+      if (request.method === "GET") return held ? json(held) : notFound();
+      if (!app.knowsKey) return keyRejected();
+      const sent = JSON.parse(request.body!) as Setting;
+      if (!held && sent.version > 0) return notFound();
+      if (held && held.version !== sent.version) return staleVersion();
+      version += 1;
+      settings.set(name, { value: sent.value, version });
+      return writeAccepted(version);
     },
     write: (request) => {
       if (!app.isOpen) return unreachable();
@@ -266,6 +290,21 @@ export const memoryZotero = Effect.gen(function* () {
         ];
         put(`users/0/${key}`, { ...data, collections });
       }),
+    makeGroupFile: Effect.sync(() => {
+      const key = newItemKey();
+      put(`groups/7/${key}`, { key, version: 0, itemType: "attachment" });
+      return `${key}g7`;
+    }),
+    lastRead: (attachmentKey) =>
+      Effect.sync(() => {
+        const [key, groupID] = attachmentKey.split("g");
+        const held =
+          groupID === undefined
+            ? items.get(`users/0/${key}`)?.data.lastRead
+            : settings.get(`lastRead_g${groupID}_${key}`)?.value;
+        return (held as number | undefined) ?? null;
+      }),
+    hasSettings: true,
   };
   return { ...contract, api, app, readOnly, missing, requests };
 });

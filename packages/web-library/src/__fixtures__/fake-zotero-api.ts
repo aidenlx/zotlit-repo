@@ -24,6 +24,7 @@ import {
   isWriteRefusal,
   parseItems,
   writeItem,
+  writeSetting,
 } from "./item-writes.ts";
 import type { FakeWriter } from "./item-writes.ts";
 
@@ -477,9 +478,10 @@ export interface FakeKeyGrant {
 const USER_GROUPS_RE = regex("^/users/(?<userID>[0-9]+)/groups$");
 const GROUP_RE = regex("^/groups/(?<groupID>[0-9]+)$");
 const SCOPED_RE = regex("^/(?<kind>users|groups)/(?<id>[0-9]+)/(?<target>.+)$");
-const ITEMS_RE = regex(
-  "^/(?<kind>users|groups)/(?<id>[0-9]+)/items(?:/(?<key>[^/]+))?$",
+const WRITE_RE = regex(
+  "^/(?<kind>users|groups)/(?<id>[0-9]+)/(?<objects>items|settings)(?:/(?<key>[^/]+))?$",
 );
+const SETTING_RE = regex("^settings/(?<name>[^/]+)$");
 const FILE_VIEW_URL_RE = regex("^items/(?<key>[^/]+)/file/view/url$");
 
 export interface FakeZoteroApiOptions {
@@ -667,7 +669,7 @@ export class FakeZoteroApi {
           ? this.#fileHost(entry)
           : this.#answer(entry, presented, {
               controls,
-              body: entry.method === "POST" ? await request.text() : "",
+              body: ["POST", "PUT"].includes(entry.method) ? await request.text() : "",
             });
       entry.status = response.status;
       return response;
@@ -890,9 +892,15 @@ export class FakeZoteroApi {
     body: string,
   ): FakeAnswer {
     if (!grant) return text(403, "An API key is required for write requests.");
-    const target = ITEMS_RE.exec(entry.path);
-    const itemKey = target?.groups.key;
-    if (!target || entry.method !== (itemKey === undefined ? "POST" : "DELETE"))
+    const target = WRITE_RE.exec(entry.path);
+    const key = target?.groups.key;
+    const method =
+      target?.groups.objects === "settings"
+        ? "PUT"
+        : key === undefined
+          ? "POST"
+          : "DELETE";
+    if (!target || entry.method !== method || (method === "PUT" && !key))
       return text(405, "The fake Zotero API has no such write");
     const type = target.groups.kind === "users" ? "user" : "group";
     const id = Number(target.groups.id);
@@ -906,13 +914,16 @@ export class FakeZoteroApi {
       return text(403, "Write access denied");
     const before = library.version;
     try {
-      if (itemKey !== undefined) {
-        checkDelete(
-          library,
-          itemKey,
-          entry.headers["if-unmodified-since-version"],
-        );
-        library.deleteItem(itemKey);
+      if (key !== undefined) {
+        if (method === "PUT") writeSetting(library, key, body);
+        else {
+          checkDelete(
+            library,
+            key,
+            entry.headers["if-unmodified-since-version"],
+          );
+          library.deleteItem(key);
+        }
         return {
           status: 204,
           headers: { "Last-Modified-Version": String(library.version) },
@@ -992,6 +1003,15 @@ export class FakeZoteroApi {
   ): FakeAnswer {
     const versionHeader = { "Last-Modified-Version": String(library.version) };
     const since = Number(entry.query.since ?? 0);
+    const name = SETTING_RE.exec(target)?.groups.name;
+    if (name !== undefined) {
+      const setting = library.settings.get(name);
+      return setting
+        ? json(200, setting, {
+            "Last-Modified-Version": String(setting.version),
+          })
+        : text(404, "Setting not found");
+    }
     switch (target) {
       case "settings":
         return json(

@@ -14,7 +14,6 @@ export { LocalRead } from "./local-read.ts";
 export {
   AnnotationDraft,
   ItemChange,
-  ItemPatch,
   LocalWrite,
   PaperDraft,
   WriteResult,
@@ -29,6 +28,7 @@ export {
   Item,
   KeyDescription,
   Md5,
+  Setting,
   storedFileFacts,
   VersionMap,
 } from "./object.ts";

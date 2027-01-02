@@ -5,12 +5,12 @@ import type {
   LocalWrite,
   LocalWritten,
 } from "#core/zotero-local-api/wire.ts";
-import type { DateTime } from "effect";
 import { Context, Effect, Layer, PubSub, Stream } from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
+import type { Setting } from "@zotlit/zotero-api";
 
 import type {
   AuthorizedSendOptions,
@@ -66,11 +66,11 @@ export class ZoteroLocalApi extends Context.Service<
       request: LocalWrite,
       options?: AuthorizedSendOptions,
     ): Effect.Effect<LocalApiResult<LocalWritten>>;
-    writeLastRead(
-      attachmentKey: string,
+    /** A synced setting of My Library. Zotero 10 answers with `incompatible-zotero`. */
+    readSetting(
+      settingKey: string,
       serverID: string,
-      instant: DateTime.Utc,
-    ): Effect.Effect<void>;
+    ): Effect.Effect<LocalApiResult<Setting>>;
     /** Finds an item in the trash too. */
     readItem(
       itemKey: string,

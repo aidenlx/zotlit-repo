@@ -39,6 +39,23 @@ export type ItemDeleted =
   | { readonly kind: "no-item"; readonly libraryVersion: number }
   | WriteFailure;
 
+export type SettingRead =
+  | {
+      readonly kind: "setting";
+      /** `null` and version 0 while Zotero has no such setting. */
+      readonly value: unknown;
+      readonly version: number;
+    }
+  | RequestFailure;
+
+export type SettingWritten = { readonly kind: "written" } | WriteFailure;
+
+export const NO_SETTING: SettingRead = {
+  kind: "setting",
+  value: null,
+  version: 0,
+};
+
 export const itemsWritten = (
   { successful, failed }: typeof WriteResult.Type,
   count: number,

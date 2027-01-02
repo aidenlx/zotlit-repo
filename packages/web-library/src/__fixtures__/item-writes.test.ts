@@ -72,7 +72,7 @@ function openApi(groupData: Record<string, unknown> = {}) {
   };
   const key = addKey(WRITE_ALL);
   const send = async (
-    method: "GET" | "POST" | "DELETE",
+    method: "GET" | "POST" | "PUT" | "DELETE",
     path: string,
     {
       body,
@@ -359,6 +359,68 @@ describe("a write of a paper and its file", () => {
     const { failed } = await post([{ key: PDF, version: 1, ...change }]);
     expect(failed).toMatchObject({ 0: { code } });
     expect(api.user.items.get(PDF)?.version).toBe(1);
+  });
+});
+
+describe("a write of the last read", () => {
+  const SETTING = `/users/1000001/settings/lastRead_g${GROUP.id}_${PDF}`;
+
+  it.each([
+    { name: "text", source: "2478", change: { lastRead: "today" } },
+    {
+      name: "the read of a paper",
+      source: "2467",
+      change: { key: "PAPR2345", version: 0, itemType: "document", lastRead: 9 },
+    },
+  ])(
+    "keeps it with a file of My Library, and refuses $name (model/Items.inc.php:$source)",
+    async ({ change }) => {
+      const { post } = openApi();
+      const { failed } = await post([{ key: PDF, version: 1, ...change }]);
+      expect(failed).toMatchObject({ 0: { code: 400 } });
+      const { successful } = await post([
+        { key: PDF, version: 1, lastRead: 1789573941 },
+      ]);
+      expect(successful[0]!.data).toMatchObject({ lastRead: 1789573941 });
+    },
+  );
+
+  it("refuses it with a file of a group (model/Items.inc.php:2471)", async () => {
+    const { post } = openApi();
+    const { failed } = await post([{ key: PDF, version: 1, lastRead: 9 }], {
+      path: GROUP_ITEMS,
+    });
+    expect(failed).toMatchObject({ 0: { code: 400 } });
+  });
+
+  it("keeps the read of a file of a group in a setting of My Library, under the version that the writer read (controllers/SettingsController.php:66, 105, controllers/ApiController.php:1253, 1266)", async () => {
+    const { api, send } = openApi();
+    const put = (value: unknown, version: number, path = SETTING) =>
+      send("PUT", path, { body: { value, version } });
+    expect(await send("GET", SETTING)).toMatchObject({ status: 404 });
+    expect(await put(10, 4)).toMatchObject({ status: 412 });
+
+    const made = await put(10, 0);
+    expect(made).toMatchObject({ status: 204, version: api.user.version });
+    const { text } = await send("GET", SETTING);
+    expect(JSON.parse(text)).toEqual({ value: 10, version: made.version });
+    expect(await put(20, made.version - 1)).toMatchObject({ status: 412 });
+    expect(await put(10, made.version)).toMatchObject({
+      status: 204,
+      version: made.version,
+    });
+  });
+
+  it("refuses a setting that is no integer, or is in a group (model/Settings.inc.php:245, model/Setting.inc.php:140)", async () => {
+    const { send } = openApi();
+    const inGroup = SETTING.replace("/users/1000001", `/groups/${GROUP.id}`);
+    for (const [path, value] of [
+      [SETTING, "today"],
+      [inGroup, 10],
+    ] as const)
+      expect(
+        await send("PUT", path, { body: { value, version: 0 } }),
+      ).toMatchObject({ status: 400 });
   });
 });
 

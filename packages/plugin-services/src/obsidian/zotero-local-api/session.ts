@@ -12,23 +12,20 @@ import type {
 } from "#core/zotero-local-api/wire.ts";
 import type { Redacted } from "effect";
 import {
-  Cause,
   Deferred,
   DateTime,
   Duration,
   Effect,
-  Exit,
-  Fiber,
   PubSub,
   Ref,
   Schema,
-  Semaphore,
 } from "effect";
 import { HttpClientError } from "effect/http";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
+import type { Setting } from "@zotlit/zotero-api";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { LocalApiClient } from "./client.ts";
@@ -138,13 +135,6 @@ interface ProbeSlot {
   readonly stale: boolean;
 }
 
-type WriteBackPhase = "queued" | "reading" | "writing";
-
-interface ReadQueue {
-  readonly permits: Semaphore.Semaphore;
-  users: number;
-}
-
 export const makeLocalApiSession = Effect.fnUntraced(function* ({
   http,
   httpPort,
@@ -170,7 +160,6 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
     readonly readOnly: ReadonlySet<string>;
   }>({ serverID: null, readOnly: new Set() });
   const cooldownUntil = yield* Ref.make<DateTime.Utc | null>(null);
-  const readQueues = new Map<string, ReadQueue>();
 
   const publish = (event: LocalApiEvent) =>
     PubSub.publish(bus, event).pipe(Effect.asVoid);
@@ -621,120 +610,6 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
     return result;
   });
 
-  const writeBackSkipped = (attachmentKey: string, reason: string) =>
-    Effect.logTrace("Read write-back skipped").pipe(
-      Effect.annotateLogs({ attachmentKey, reason }),
-    );
-
-  const queued = <A, E, R>(target: string, work: Effect.Effect<A, E, R>) =>
-    Effect.acquireUseRelease(
-      Effect.sync(() => {
-        const queue = readQueues.get(target) ?? {
-          permits: Semaphore.makeUnsafe(1),
-          users: 0,
-        };
-        queue.users += 1;
-        readQueues.set(target, queue);
-        return queue;
-      }),
-      (queue) => queue.permits.withPermit(work),
-      (queue) =>
-        Effect.sync(() => {
-          queue.users -= 1;
-          if (queue.users === 0) readQueues.delete(target);
-        }),
-    );
-
-  const writeLastReadNow = Effect.fnUntraced(function* ({
-    attachmentKey,
-    serverID,
-    instant,
-    phase,
-  }: {
-    attachmentKey: string;
-    serverID: string;
-    instant: DateTime.Utc;
-    phase: Ref.Ref<WriteBackPhase>;
-  }) {
-    const parsed = parseIndexedKey(attachmentKey);
-    if (!parsed || parsed.groupID !== null) {
-      yield* writeBackSkipped(attachmentKey, "not a personal attachment");
-      return;
-    }
-    const current = yield* Ref.get(state);
-    const unwritable = unwritableReason(current, serverID);
-    if (unwritable !== null) {
-      yield* writeBackSkipped(attachmentKey, unwritable);
-      return;
-    }
-    if ((yield* readOnlyLibraries).has("users/0")) {
-      yield* writeBackSkipped(attachmentKey, "read-only library");
-      return;
-    }
-    if (!(yield* hasKey(serverID))) {
-      if ((yield* heldServerID) === serverID) yield* setAuthorized(false);
-      yield* writeBackSkipped(attachmentKey, "missing authorization");
-      return;
-    }
-    if ((yield* heldServerID) !== serverID) {
-      yield* writeBackSkipped(attachmentKey, "source changed");
-      return;
-    }
-    const params = { ...libraryParams(parsed), itemKey: parsed.key };
-    yield* Ref.set(phase, "reading");
-    const reply = yield* send({ label: "attachment", serverID }, (client) =>
-      client.localRead.item({
-        params,
-        headers: { "zotero-server-id": serverID },
-      }),
-    );
-    if ((yield* heldServerID) !== serverID) {
-      yield* writeBackSkipped(attachmentKey, "source changed");
-      return;
-    }
-    if ("failure" in reply) {
-      yield* Effect.logTrace("Read write-back refused").pipe(
-        Effect.annotateLogs({ attachmentKey, reason: reply.failure.kind }),
-      );
-      if (reply.failure.kind === "server-changed") {
-        yield* writeRefused(reply.failure, "users/0");
-      } else {
-        yield* report(reply);
-      }
-      return;
-    }
-    const item = reply.value.body;
-    if (
-      item.key !== parsed.key ||
-      item.library.type !== "user" ||
-      item.data.itemType !== "attachment"
-    ) {
-      yield* writeBackSkipped(attachmentKey, "malformed attachment");
-      return;
-    }
-    const lastRead = Math.floor(DateTime.toEpochMillis(instant) / 1000);
-    if ((item.data.lastRead ?? 0) >= lastRead) {
-      yield* writeBackSkipped(attachmentKey, "stored read is newer or equal");
-      return;
-    }
-    yield* Ref.set(phase, "writing");
-    const written = yield* authorizedSend(
-      {
-        endpoint: "updateItem",
-        params,
-        payload: { version: item.version, lastRead },
-      },
-      { expectedServerID: serverID },
-    );
-    yield* Effect.logTrace("Read write-back outcome").pipe(
-      Effect.annotateLogs({
-        attachmentKey,
-        outcome: "failure" in written ? "refused" : "sent",
-        reason: "failure" in written ? written.failure.kind : "accepted",
-      }),
-    );
-  });
-
   const authorizedSend = Effect.fn("ZoteroLocalApi.authorizedSend")(function* (
     request: LocalWrite,
     options: AuthorizedSendOptions = {},
@@ -813,6 +688,19 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
 
   return {
     readItem,
+
+    readSetting: Effect.fn("ZoteroLocalApi.readSetting")(function* (
+      settingKey: string,
+      serverID: string,
+    ): Effect.fn.Return<LocalApiResult<Setting>> {
+      const reply = yield* send({ label: "setting", serverID }, (client) =>
+        client.localRead.setting({
+          params: { ...libraryParams({ groupID: null }), settingKey },
+          headers: { "zotero-server-id": serverID },
+        }),
+      );
+      return "failure" in reply ? reply : { value: reply.value.body };
+    }, withLogCategory(LOG_CATEGORY)),
 
     readLibraryVersion: Effect.fn("ZoteroLocalApi.readLibraryVersion")(
       function* (
@@ -900,57 +788,6 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
 
     authorizedSend,
 
-    writeLastRead: Effect.fn("ZoteroLocalApi.writeLastRead")(function* (
-      attachmentKey: string,
-      serverID: string,
-      instant: DateTime.Utc,
-    ) {
-      const current = yield* Ref.get(state);
-      const unwritable = unwritableReason(current, serverID);
-      if (unwritable !== null) {
-        yield* writeBackSkipped(attachmentKey, unwritable);
-        return;
-      }
-      const phase = yield* Ref.make<WriteBackPhase>("queued");
-      const writing = yield* queued(
-        `${serverID}/${attachmentKey}`,
-        writeLastReadNow({ attachmentKey, serverID, instant, phase }),
-      ).pipe(
-        Effect.onInterrupt(() =>
-          Effect.flatMap(Ref.get(phase), (reached) => {
-            switch (reached) {
-              case "queued":
-                return writeBackSkipped(attachmentKey, "cancelled");
-              case "reading":
-                return Effect.logTrace("Read write-back refused").pipe(
-                  Effect.annotateLogs({
-                    attachmentKey,
-                    reason: "unknown-outcome",
-                  }),
-                );
-              case "writing":
-                return Effect.logTrace("Read write-back outcome").pipe(
-                  Effect.annotateLogs({
-                    attachmentKey,
-                    outcome: "refused",
-                    reason: "unknown-outcome",
-                  }),
-                );
-            }
-          }),
-        ),
-        Effect.timeoutOrElse({
-          duration: PROBE_TIMEOUT,
-          orElse: () => Effect.void,
-        }),
-        Effect.forkIn(scope, { startImmediately: true }),
-      );
-      const exit = yield* Fiber.await(writing);
-      if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
-        return yield* Effect.failCause(exit.cause);
-      }
-    }, withLogCategory(LOG_CATEGORY)),
-
     readAnnotations: Effect.fn("ZoteroLocalApi.readAnnotations")(function* (
       attachmentKey: string,
     ): Effect.fn.Return<LocalApiResult<LocalAnnotations>> {
@@ -1030,13 +867,6 @@ function serverIDOf(state: ProbeState): string | null {
   return state.kind === "available" ? state.source.serverID : null;
 }
 
-function unwritableReason(state: ProbeState, serverID: string): string | null {
-  if (state.kind !== "available") return "unavailable";
-  if (!state.authorized) return "unauthorized";
-  if (state.source.serverID !== serverID) return "source changed";
-  return null;
-}
-
 function noSessionFailure(
   state: Exclude<ProbeState, { kind: "available" }>,
 ): LocalApiFailure {
@@ -1090,9 +920,9 @@ function writeWith(
         }),
         ({ headers, body }) => ({ headers, created: body }),
       );
-    case "updateItem":
+    case "writeSetting":
       return Effect.map(
-        client.localWrite.updateItem({
+        client.localWrite.writeSetting({
           params: request.params,
           headers: asking,
           payload: request.payload,

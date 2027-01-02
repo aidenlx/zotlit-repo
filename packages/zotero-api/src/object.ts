@@ -392,3 +392,10 @@ export const KeyDescription = withRest({
 export type KeyDescription = typeof KeyDescription.Type;
 
 export const CslItem = withRest({ id: Schema.String, type: Schema.String });
+
+/** A synced setting of a library, such as the last read of a file of a group. */
+export const Setting = Schema.Struct({
+  value: Schema.Unknown,
+  version: Schema.Int,
+});
+export type Setting = typeof Setting.Type;
