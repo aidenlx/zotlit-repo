@@ -371,6 +371,28 @@ it("joins a Chinese word across a bottom folio extracted first", () => {
   );
 });
 
+it("keeps the body line nearest a folio across a change in leading", () => {
+  const pages = [
+    [
+      ...shifted("127¶", -14),
+      ...shifted("上文结束。", 35),
+      ...shifted("研究表明，短视", 18),
+      ...charsOf("频用"),
+    ],
+    charsOf("户的习惯影响使用频率。"),
+  ];
+  expect(sentenceAt(1, 0, (page) => pages[page] ?? null)).toEqual(
+    placeOf(pages, ["研究表明，短视频用", "户的习惯影响使用频率。"]),
+  );
+});
+
+it("declines a page break before a detached citation", () => {
+  const pages = [charsOf("适用范围受限。"), charsOf("[13]其核心变量有限。")];
+  const read = (page: number) => pages[page] ?? null;
+  expect(sentenceAt(1, 5, read)).toBe("interrupted");
+  expect(sentenceAt(0, 0, read)).toBe("interrupted");
+});
+
 it("skips the full footnote when joining an unfinished sentence", () => {
   const first = charsOf(
     "Languages evolve.",
