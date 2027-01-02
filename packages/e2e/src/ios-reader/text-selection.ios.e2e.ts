@@ -29,7 +29,7 @@ const selection = () =>
           return { x, y, width, height };
         },
       );
-    const selected = reader.textSelection!.get();
+    const selected = reader.textSelection.get();
     if (selected === "adjusting") throw new Error("A drag did not end");
     return {
       text: selected?.text ?? null,
@@ -153,11 +153,14 @@ it("selects a word with a long press, moves both ends with the handles, goes on 
     const { x, y, width, height } = button.getBoundingClientRect();
     return { x, y, width, height };
   }, undefined);
-  await tap(center(copy));
   const { text } = await selection();
+  await tap(center(copy));
   const copied = await inReader(({ copied }) => copied, undefined);
   expect(copied).toEqual([text]);
+  expect(await selection()).toMatchObject({ text: null, marks: [] });
 
+  await longPress(center(last));
+  expect((await selection()).text).not.toBeNull();
   await tap(center(nextLine));
   expect(await selection()).toMatchObject({ text: null, marks: [] });
 });

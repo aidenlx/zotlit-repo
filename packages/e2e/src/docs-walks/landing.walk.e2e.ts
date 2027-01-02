@@ -590,18 +590,17 @@ describe.skipIf(!reachable)("Landing page clips", () => {
           getSelection()!.removeAllRanges();
           getSelection()!.addRange(range);
           page.fire("pointerup", x, y, pressed);
-          const popup = await page.until(
-            "the Mark popup",
+          const colors = await page.until(
+            "the colors of the strip",
             () =>
-              document.querySelector(
-                '.zt-pdf-mark-popup [data-zt-verb="highlight"]',
-              ) && document.querySelector<HTMLElement>(".zt-pdf-mark-popup"),
+              document.querySelector<HTMLElement>(
+                '[data-zpr-part="selection-recent"]',
+              ),
             5000,
           );
           await new Promise((r) => setTimeout(r, pointer ? 700 : 0));
           const swatch = await page.stands(
-            popup.querySelector<HTMLElement>('[data-zt-verb="color-3"]') ??
-              popup.querySelector<HTMLElement>('[data-zt-verb="color-1"]'),
+            [...colors.querySelectorAll<HTMLElement>('[role="radio"]')].at(-1),
             "colour",
           );
           const colour = swatch.getAttribute("aria-label");
@@ -634,11 +633,9 @@ describe.skipIf(!reachable)("Landing page clips", () => {
           );
           getSelection()!.removeAllRanges();
           await new Promise((r) => setTimeout(r, pointer ? 500 : 0));
-          await page.trusted(window).key("Escape");
           await page.until(
-            "the popup closed",
-            () =>
-              !document.querySelector(".zt-pdf-mark-popup")?.checkVisibility(),
+            "the strip closed",
+            () => !document.querySelector('[data-zpr-part="selection-strip"]'),
             5000,
           );
           card.scrollIntoView({

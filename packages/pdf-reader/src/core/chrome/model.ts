@@ -5,6 +5,9 @@ import type { ListChoices } from "#/core/find/list.ts";
 import type { Piece } from "#/core/find/page-text.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { SearchDisplay } from "#/core/persist/settings.ts";
+import type { Chosen, ChosenState } from "#/core/selection/model.ts";
+import type { TextSpan } from "#/core/selection/span.ts";
+import type { JustMade, WordSteps } from "#/core/selection/steps.ts";
 import type { BarPlace } from "#/core/shell/edge.ts";
 import type { Sides } from "#/core/shell/free-area.ts";
 import type { ShellEvent } from "#/core/shell/machine.ts";
@@ -24,6 +27,7 @@ import type {
   ReaderIntent,
   ReaderPage,
   ReaderState,
+  SelectedText,
   SurfaceKind,
 } from "#/core/types.ts";
 import type { PaperProgress } from "#/core/viewer/progress.ts";
@@ -76,6 +80,15 @@ export interface ChromeActions extends SearchActions {
   turnWheel(event: WheelEvent): void;
   bindProgressVariable(element: HTMLElement): () => void;
   paperInView(): Sides;
+  clientLinesOf(words: SelectedText): readonly Sides[];
+  onPaperMove(moved: () => void): () => void;
+  keepOverBar(
+    bar: Element,
+    words: () => {
+      readonly lines: readonly Sides[];
+      readonly handleReach: number;
+    },
+  ): () => void;
   watchPage(pageIndex: number, draw: (page: ReaderPage) => void): () => void;
   focusPaper(): void;
   /** The ratio of the first page until the size of this one is known. */
@@ -132,6 +145,12 @@ export interface ChromeModel {
   readonly barPlace: Atom.Atom<BarPlace>;
   readonly barPull: Atom.Atom<BarPlace | null>;
   readonly tools: Tools;
+  readonly chosen: Atom.Atom<ChosenState>;
+  readonly justMade: Atom.Atom<JustMade | null>;
+  readonly widerSentence: Atom.Atom<TextSpan | null>;
+  readonly allColorsFor: Atom.Writable<Chosen | null>;
+  readonly copied: Atom.Atom<SelectedText | null>;
+  readonly steps: WordSteps;
   readonly actions: ChromeActions;
 }
 

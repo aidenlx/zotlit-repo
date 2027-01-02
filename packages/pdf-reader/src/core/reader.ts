@@ -10,7 +10,14 @@ import type { Held } from "#/core/document/lifetime.ts";
 import type { AttachContext } from "#/core/extensions/host.ts";
 import type { Hit, Place } from "#/core/find/hits.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
+import type {
+  Chosen,
+  ChosenState,
+  PlacedWords,
+  SelectionFeeder,
+} from "#/core/selection/model.ts";
 import type { Section } from "#/core/shell/contents.ts";
+import type { Sides } from "#/core/shell/free-area.ts";
 import type { Chapter } from "#/core/shell/progress.ts";
 import type { ListWish } from "#/core/shell/state.ts";
 import type { ShownOutline } from "#/core/state/outline.ts";
@@ -28,6 +35,7 @@ import type {
   ReaderPage,
   ReaderPlace,
   ReaderState,
+  SelectedText,
 } from "#/core/types.ts";
 import type {
   PageEvent,
@@ -100,6 +108,16 @@ import {
   writePageLabels,
   writeThemed,
 } from "#/core/persist/settings.ts";
+import {
+  isChosen,
+  pageAndNeighbors,
+  sentenceOfPart,
+} from "#/core/selection/model.ts";
+import { NativeSelection } from "#/core/selection/native-selection.ts";
+import { orderedEnds } from "#/core/selection/span.ts";
+import { WordSteps } from "#/core/selection/steps.ts";
+import { scrollToUncoverWords } from "#/core/selection/strip-place.ts";
+import { wordsTarget } from "#/core/selection/target.ts";
 import { OWN_PRESS, ReaderSelection } from "#/core/selection/text-selection.ts";
 import { placeOf } from "#/core/shell/contents.ts";
 import { firstListWidth } from "#/core/shell/dock-place.ts";
@@ -123,7 +141,7 @@ import { placeLink, quotedLayers, quotedRects } from "#/core/subpath/quoted.ts";
 import { plainPage, readPaper, samePageTheme } from "#/core/theme/theme.ts";
 import { pointAt } from "#/core/viewer/anchor.ts";
 import { chaptersReader } from "#/core/viewer/chapters.ts";
-import { clientFrame } from "#/core/viewer/client-frame.ts";
+import { clientBox, clientFrame } from "#/core/viewer/client-frame.ts";
 import { Navigation } from "#/core/viewer/navigation.ts";
 import { boxIn, PageRegistry } from "#/core/viewer/pages.ts";
 import { Progress } from "#/core/viewer/progress.ts";
@@ -132,10 +150,11 @@ import { createViewer, hasStarted, isPainted } from "#/core/viewer/viewer.ts";
 const CLICK_SLOP = 5;
 const DOUBLE_CLICK = { ms: 500, px: CLICK_SLOP };
 const DOUBLE_TAP = { ms: 300, px: 30 };
+const ROOM_AFTER_PAGES = "--pdfViewer-padding-bottom";
 
 const TEXT_ENTRY = "input, textarea, select, [contenteditable]";
 
-interface NativeSelection {
+interface WindowSelection {
   readonly text: string;
   readonly rawText: string;
   readonly range: Range;
@@ -229,7 +248,9 @@ class Reader<H> {
     this.#navigation.destination(dest),
   );
   readonly #annotations = new PageAnnotations();
-  readonly #selection: ReaderSelection | null;
+  readonly #touchSelection: ReaderSelection | null;
+  readonly #nativeSelection: NativeSelection | null;
+  readonly #steps: WordSteps;
   #waitingForHit: number | null = null;
   #popup: {
     readonly id: string;
@@ -273,7 +294,7 @@ class Reader<H> {
       atoms: this.#atoms,
       list,
       size: firstSize(this.#host, this.#root, this.#atoms.state.get().sidebar),
-      dropSelection: () => void this.#selection?.clear(),
+      dropSelection: () => void this.#feeder.clear(),
       restore: (place) => void this.#navigation.navigate({ place }, "history"),
       stepped: () => this.#shellStepped(),
     });
@@ -281,6 +302,15 @@ class Reader<H> {
       host: this.#host,
       atoms: this.#atoms,
       shell: this.#shell,
+    });
+    this.#steps = new WordSteps({
+      host: this.#host,
+      atoms: this.#atoms,
+      shell: this.#shell,
+      feeder: () => this.#feeder,
+      window: () => this.#root.ownerDocument.defaultView!,
+      searchFor: (words) => void this.#openSearch(words),
+      openMenu: (words, at, first) => this.#openWordsMenu(words, at, first),
     });
     this.#model = this.#chromeModel();
     this.#chrome = renderChrome(this.#root, this.#model);
@@ -363,7 +393,18 @@ class Reader<H> {
       foldBar: this.#canFold ? { shell: this.#shell, root: this.#root } : null,
     });
     this.#bindInput();
-    this.#selection = this.#host.ownTextSelection ? this.#ownSelection() : null;
+    this.#touchSelection = this.#host.ownTextSelection
+      ? this.#makeTouchSelection()
+      : null;
+    this.#nativeSelection = this.#host.ownTextSelection
+      ? null
+      : new NativeSelection({
+          host: this.#host,
+          pages: this.#pages,
+          scroller: this.#chrome.scroller,
+          held: () => this.#lifetime.current,
+          setChosen: (chosen) => this.#setChosen(chosen),
+        });
     this.#contributions = new Contributions({
       kind: options.kind,
       atoms: this.#atoms,
@@ -547,6 +588,12 @@ class Reader<H> {
       barPlace: atoms.barPlaceAtom,
       barPull: atoms.barPullAtom,
       tools: this.#tools,
+      chosen: atoms.chosenAtom,
+      justMade: atoms.justMadeAtom,
+      widerSentence: atoms.widerSentenceAtom,
+      allColorsFor: atoms.allColorsForAtom,
+      copied: atoms.copiedAtom,
+      steps: this.#steps,
       actions: {
         hasColumns: () => this.#navigation.columns.nearby(),
         set: (intent) => this.#set(intent),
@@ -558,6 +605,9 @@ class Reader<H> {
         turnWheel: (event) => turnWheelOn(this.#chrome.scroller, event),
         bindProgressVariable: (element) => this.#progress.bindVariable(element),
         paperInView: () => this.#surroundings.paperInView(),
+        clientLinesOf: (words) => this.#clientLinesOf(words),
+        onPaperMove: (moved) => this.#onPaperMove(moved),
+        keepOverBar: (bar, words) => this.#keepOverBar(bar, words),
         watchPage: (index, draw) => {
           const current = this.#pages.page(index);
           if (
@@ -662,11 +712,16 @@ class Reader<H> {
     return true;
   }
 
+  #chosenNow(): Chosen | null {
+    this.#nativeSelection?.settle();
+    const chosen = this.#atoms.registry.get(this.#atoms.chosenAtom);
+    return isChosen(chosen) ? chosen : null;
+  }
+
   #chosenWords(): string {
-    const selected = this.#atoms.selected.get();
-    return typeof selected === "object" && selected !== null
-      ? selected.text
-      : (this.#nativeSelection()?.text ?? "");
+    return (
+      this.#chosenNow()?.selected.text ?? this.#windowSelection()?.text ?? ""
+    );
   }
 
   #goToHit({ match }: Hit): void {
@@ -754,7 +809,7 @@ class Reader<H> {
       zoom: (change) => this.#navigation.zoomBy(change),
       finishZoom: () => this.#viewer.pdfViewer.finishZoom(),
       pan: (dx, dy) => this.#navigation.pan(dx, dy),
-      pinchStart: () => this.#selection?.endGesture(),
+      pinchStart: () => this.#touchSelection?.endGesture(),
     });
     bindFocusRing({ scroller, signal });
     scroller.addEventListener(
@@ -784,6 +839,15 @@ class Reader<H> {
         signal,
         capture: true,
       },
+    );
+    this.#root.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.defaultPrevented || !this.#steps.key(event)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      },
+      { signal },
     );
     if (hasListIn(this.#options.kind))
       this.#root.addEventListener("keydown", (event) => this.#tabKey(event), {
@@ -826,7 +890,7 @@ class Reader<H> {
     if (!this.#disposed) this.#chrome.viewer.focus({ preventScroll: true });
   }
 
-  #nativeSelection(): NativeSelection | null {
+  #windowSelection(): WindowSelection | null {
     const selection = this.#root.ownerDocument.getSelection();
     if (!selection || selection.rangeCount === 0 || selection.isCollapsed)
       return null;
@@ -841,13 +905,17 @@ class Reader<H> {
   #replaceTextLayerCopy(event: ClipboardEvent): void {
     if (!(event.target as Element).closest(".textLayer")) return;
     event.stopPropagation();
-    const selected = this.#nativeSelection();
-    if (!selected || !event.clipboardData) return;
-    event.clipboardData.setData("text/plain", selected.text);
+    const text = this.#chosenWords();
+    if (text === "" || !event.clipboardData) return;
+    event.clipboardData.setData("text/plain", text);
     event.preventDefault();
   }
 
-  #ownSelection(): ReaderSelection {
+  get #feeder(): SelectionFeeder {
+    return (this.#touchSelection ?? this.#nativeSelection)!;
+  }
+
+  #makeTouchSelection(): ReaderSelection {
     this.#root.toggleAttribute("data-zpr-own-selection", true);
     return new ReaderSelection({
       host: this.#host,
@@ -857,15 +925,141 @@ class Reader<H> {
       viewerEl: this.#chrome.viewer,
       held: () => this.#lifetime.current,
       annotationAt: (view, point) => this.#annotations.at(view, point),
-      setSelected: (selected) => {
-        this.#atoms.setSelected(selected);
-        if (selected === null) this.#shell.send({ type: "words-go" });
-        else if (selected !== "adjusting")
-          this.#shell.send({ type: "choose-words" });
-      },
+      setChosen: (chosen) => this.#setChosen(chosen),
+      tapChosen: () => void this.#shell.send({ type: "tap-chosen-words" }),
       openContextMenu: (event) => this.#contextMenu(event),
-      showMenu: (target, at) => this.#showMenu([target], at),
     });
+  }
+
+  #setChosen(chosen: ChosenState): void {
+    this.#atoms.write(this.#atoms.chosenAtom, chosen);
+    this.#atoms.write(this.#atoms.widerSentenceAtom, null);
+    if (isChosen(chosen) && chosen.span) this.#findSentence(chosen);
+    if (chosen === null) this.#shell.send({ type: "words-go" });
+    else if (chosen !== "adjusting") this.#shell.send({ type: "choose-words" });
+  }
+
+  #findSentence(chosen: PlacedWords): void {
+    const held = this.#lifetime.current;
+    if (!held) return;
+    const { chosenAtom, widerSentenceAtom, registry } = this.#atoms;
+    const { chars } = held;
+    const [{ pageIndex }] = orderedEnds(chosen.span);
+    const find = () => {
+      if (registry.get(chosenAtom) === chosen)
+        this.#atoms.write(
+          widerSentenceAtom,
+          sentenceOfPart(chosen.span, (at) => chars.get(at)),
+        );
+    };
+    const missing = pageAndNeighbors(pageIndex, held).filter(
+      (at) => !chars.get(at),
+    );
+    if (missing.length === 0) {
+      find();
+      return;
+    }
+    const loads = Promise.allSettled(missing.map((at) => chars.load(at)));
+    forkIn(
+      held.scope,
+      reportFailure(
+        Effect.promise(() => loads).pipe(Effect.map(find)),
+        (error) => this.#host.report(error, { phase: "text-selection" }),
+      ),
+    );
+  }
+
+  #clientLinesOf({ pages }: SelectedText): readonly Sides[] {
+    return pages.flatMap(({ pageIndex, rects }) => {
+      const view = this.#pages.view(pageIndex);
+      return view ? rects.map((rect) => clientBox(view, rect)) : [];
+    });
+  }
+
+  #onPaperMove(moved: () => void): () => void {
+    const { scroller, viewer } = this.#chrome;
+    const { ResizeObserver } = scroller.ownerDocument.defaultView!;
+    const observer = new ResizeObserver(moved);
+    observer.observe(scroller);
+    observer.observe(viewer);
+    scroller.addEventListener("scroll", moved, { passive: true });
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener("scroll", moved);
+    };
+  }
+
+  #keepOverBar(
+    bar: Element,
+    words: Parameters<ChromeModel["actions"]["keepOverBar"]>[1],
+  ): () => void {
+    const { scroller, viewer } = this.#chrome;
+    const { ResizeObserver } = scroller.ownerDocument.defaultView!;
+    let roomAfterLastPage = 0;
+    const observer = new ResizeObserver(() => {
+      const { lines, handleReach } = words();
+      const hidden = scrollToUncoverWords(lines, {
+        free: this.#surroundings.paperInView(),
+        bar: bar.getBoundingClientRect(),
+        handleReach,
+      });
+      if (hidden === 0) return;
+      const by = hidden / clientFrame(scroller).scale;
+      const { scrollHeight, clientHeight, scrollTop } = scroller;
+      const missing = by - (scrollHeight - clientHeight - scrollTop);
+      if (missing > 0) {
+        roomAfterLastPage += missing;
+        viewer.style.setProperty(ROOM_AFTER_PAGES, `${roomAfterLastPage}px`);
+      }
+      this.#navigation.scrollDown(by);
+    });
+    observer.observe(bar);
+    observer.observe(scroller);
+    return () => {
+      observer.disconnect();
+      viewer.style.removeProperty(ROOM_AFTER_PAGES);
+    };
+  }
+
+  async #chosenTarget(
+    held: Held,
+    view: PageView,
+  ): Promise<ContextTarget | null> {
+    const chosen = this.#chosenNow();
+    const shown = this.#windowSelection();
+    if (shown) {
+      const text = chosen?.selected.text ?? shown.text;
+      return this.#shownTarget(held, view, { ...shown, text });
+    }
+    return chosen?.span ? this.#targetOf(held, chosen) : null;
+  }
+
+  #targetOf(held: Held, words: PlacedWords): Promise<ContextTarget> {
+    return wordsTarget(words, {
+      held,
+      host: this.#host,
+      view: (pageIndex) => this.#viewer.pageView(pageIndex),
+    });
+  }
+
+  #openWordsMenu(
+    words: PlacedWords,
+    at: HTMLElement,
+    first: readonly MenuItem[],
+  ): void {
+    const held = this.#lifetime.current;
+    if (!held) return;
+    forkIn(
+      held.scope,
+      reportFailure(
+        Effect.promise(() => this.#targetOf(held, words)).pipe(
+          Effect.map((target) =>
+            this.#showMenu([target], at, { first, without: "copy" }),
+          ),
+        ),
+        (error) => this.#host.report(error, { phase: "menu" }),
+      ),
+    );
   }
 
   #pointerDown(event: PointerEvent): void {
@@ -893,7 +1087,7 @@ class Reader<H> {
     const up = (released: PointerEvent) => {
       press.abort();
       if (
-        this.#selection?.pressTaken ||
+        this.#touchSelection?.pressTaken ||
         event.defaultPrevented ||
         Math.hypot(released.clientX - clientX, released.clientY - clientY) >
           CLICK_SLOP
@@ -1082,6 +1276,7 @@ class Reader<H> {
   #shellStepped(): void {
     if (this.#shell.state.tool === "off") this.#tools.tell(null);
     if (this.#shell.state.surface !== "card") this.#closePopup();
+    this.#steps.shellStepped();
     this.#surroundings.stepped();
     this.#navigation.shellStepped();
     this.#find.shellStepped();
@@ -1097,7 +1292,7 @@ class Reader<H> {
   }
 
   #contextMenu(event: MouseEvent): void {
-    if (this.#selection?.takeContextMenu(event)) {
+    if (this.#touchSelection?.takeContextMenu(event)) {
       event.preventDefault();
       return;
     }
@@ -1110,10 +1305,7 @@ class Reader<H> {
     this.#navigation.clearHighlight();
     const pageIndex = view.id - 1;
     const targets: ContextTarget[] = [];
-    const selected = this.#nativeSelection();
-    const textTarget: Promise<ContextTarget | null> = selected
-      ? this.#textTarget(held, view, selected)
-      : (this.#selection?.menuTarget() ?? Promise.resolve(null));
+    const textTarget = this.#chosenTarget(held, view);
     const { clientX, clientY } = event;
     const point = pagePoint(view, clientX, clientY);
     const flow = Effect.gen({ self: this }, function* () {
@@ -1146,10 +1338,10 @@ class Reader<H> {
     );
   }
 
-  async #textTarget(
+  async #shownTarget(
     held: Held,
     view: PageView,
-    selected: NativeSelection,
+    selected: WindowSelection,
   ): Promise<ContextTarget> {
     const { rawText, range } = selected;
     const layers = selectedLayers(this.#pages.rendered(), range);
@@ -1194,16 +1386,22 @@ class Reader<H> {
     {
       quote = null,
       first = [],
+      without,
     }: {
       readonly quote?: string | null;
       readonly first?: readonly MenuItem[];
+      readonly without?: string;
     } = {},
   ): void {
     if (this.#disposed) return;
     const source = this.#menuSource();
     const items = [...first];
     for (const target of targets) {
-      items.push(...builtInItems(source, target, quote));
+      items.push(
+        ...builtInItems(source, target, quote).filter(
+          ({ id }) => id !== without,
+        ),
+      );
     }
     for (const target of targets) {
       items.push(...this.#extensions.contextMenu(target));
@@ -1406,7 +1604,7 @@ class Reader<H> {
     this.#progress.stop();
     this.#shell.send({ type: "card-goes" });
     this.#annotations.clear();
-    this.#selection?.reset();
+    this.#feeder.clear();
     this.#find.reset();
     this.#atoms.setOutline(unreadOutline);
     this.#atoms.write(this.#atoms.labelsAtom, null);
@@ -1466,7 +1664,7 @@ class Reader<H> {
       const mark = page.textLayer?.querySelector(".highlight.selected");
       if (mark) this.#navigation.columns.target(page.pageIndex, mark);
     }
-    this.#selection?.draw();
+    this.#touchSelection?.draw();
     if (this.#popup?.pageIndex === page.pageIndex) this.#popup.view.place();
     this.#extensions.drawPage(page);
     this.#emitter.emit("page-rendered", { page });
@@ -1626,6 +1824,7 @@ class Reader<H> {
     this.#shell.send({ type: "go-behind" });
     this.#observeResize();
     this.#surroundings.connect();
+    this.#nativeSelection?.connect();
     this.#contributions.windowMigrated();
     this.#reload();
     if (window) this.#emitter.emit("window-migrated", { window });
@@ -1645,7 +1844,8 @@ class Reader<H> {
     this.#resize?.disconnect();
     this.#progress[Symbol.dispose]();
     this.#surroundings[Symbol.dispose]();
-    this.#selection?.[Symbol.dispose]();
+    this.#steps[Symbol.dispose]();
+    this.#feeder[Symbol.dispose]();
     this.#chrome[Symbol.dispose]();
     this.#lifetime.dispose();
     this.#shell[Symbol.dispose]();
@@ -1656,19 +1856,17 @@ class Reader<H> {
   }
 
   #makeHandle(): PdfReader {
-    const selection = this.#selection;
     return {
       kind: this.#options.kind,
       root: this.#root,
       container: this.#chrome.scroller,
       state: this.#atoms.state,
       document: this.#atoms.document,
-      textSelection: selection && {
+      textSelection: {
         get: () => this.#atoms.selected.get(),
         subscribe: (listener) => this.#atoms.selected.subscribe(listener),
-        clear: () => void selection.clear(),
-        endOn: (pageIndex) => selection.endOn(pageIndex),
-        hideBar: () => selection.hideBar(),
+        clear: () => void this.#feeder.clear(),
+        choosePage: (pageIndex) => this.#feeder.choosePage(pageIndex),
       },
       contributed: this.#atoms.contributed,
       whenReady: () => this.#lifetime.whenReady(),

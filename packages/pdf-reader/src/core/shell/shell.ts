@@ -37,7 +37,12 @@ export class Shell implements Disposable {
     atoms.write(atoms.shellAtom, step(start, { type: "resize", size }).state);
     if (hidesHostBars(this.state)) this.#bars = host.hideBars?.();
     this.#stopRegistry = atoms.contributed.subscribe((after, before) => {
-      for (const event of eventsOfRemoval(before, after, this.#hand))
+      const { registry, justMadeAtom } = atoms;
+      const inUse = {
+        hand: this.#hand,
+        hasJustMade: registry.get(justMadeAtom) !== null,
+      };
+      for (const event of eventsOfRemoval(before, after, inUse))
         this.send(event);
     });
   }

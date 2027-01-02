@@ -65,7 +65,7 @@ export function quadBoxes(quadPoints: ArrayLike<number>): Box[] {
 }
 
 export function pagePoint(
-  view: PageView,
+  view: Pick<PageView, "div" | "viewport">,
   clientX: number,
   clientY: number,
 ): readonly [number, number] {

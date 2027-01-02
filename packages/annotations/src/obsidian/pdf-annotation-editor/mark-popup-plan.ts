@@ -1,13 +1,9 @@
 import type { ReactElement, ReactNode } from "react";
 import { createElement, Fragment } from "react";
 
-import type { PopupAnchor } from "./mark-popup.tsx";
+import type { Point } from "./hit-test.ts";
 import type { ReaderSurfaceState } from "./reader-surface-state.ts";
-import {
-  drawsNoPopup,
-  hasWords,
-  selectFloatingHead,
-} from "./reader-surface-state.ts";
+import { drawsNoPopup, selectFloatingHead } from "./reader-surface-state.ts";
 
 export type PopupVariantKind = "selected" | "create";
 
@@ -15,8 +11,7 @@ export function popupVariantOf({
   floating,
 }: ReaderSurfaceState): PopupVariantKind | null {
   if (drawsNoPopup(floating)) return null;
-  if (floating.kind === "create")
-    return floating.step === "adjusting" ? null : "create";
+  if (floating.kind === "create") return "create";
   const adjusts =
     floating.adjust !== undefined && floating.adjust.phase !== "saving";
   return floating.quiet || adjusts ? null : "selected";
@@ -36,11 +31,11 @@ export function holdRefreshWhileCovered(): (view: {
 
 export type PopupPlan =
   | { readonly kind: "none" }
-  | { readonly kind: "open"; readonly anchor: PopupAnchor }
+  | { readonly kind: "open"; readonly anchor: Point }
   | {
       readonly kind: "keep";
       readonly refresh: boolean;
-      readonly anchor: PopupAnchor | "lower-edge";
+      readonly anchor: Point | "lower-edge";
     }
   | { readonly kind: "hide" };
 
@@ -52,7 +47,7 @@ export function planPopup(
     keyboardOpen,
     refresh,
   }: {
-    anchor: PopupAnchor | null;
+    anchor: Point | null;
     isOpen: boolean;
     keyboardOpen: boolean;
     refresh: boolean;
@@ -63,9 +58,8 @@ export function planPopup(
       ? { kind: "keep", refresh, anchor }
       : { kind: "open", anchor };
   if (!isOpen) return { kind: "none" };
-  const { floating } = state;
-  const adjusting = floating.kind === "create" && floating.step === "adjusting";
-  return keyboardOpen && !adjusting && holdsField(state)
+  const { commenting, tagging } = selectFloatingHead(state);
+  return keyboardOpen && (commenting || tagging)
     ? { kind: "keep", refresh, anchor: "lower-edge" }
     : { kind: "hide" };
 }
@@ -106,12 +100,4 @@ export function scrollOncePerField(): (
     scrolledFor = field;
     return true;
   };
-}
-
-function holdsField(state: ReaderSurfaceState): boolean {
-  const { floating } = state;
-  const { commenting, tagging } = selectFloatingHead(state);
-  return (
-    commenting || tagging || (floating.kind === "create" && hasWords(floating))
-  );
 }

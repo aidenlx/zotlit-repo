@@ -3,6 +3,9 @@ import type { Contributed } from "#/core/extensions/contribution.ts";
 import type { SearchResults } from "#/core/find/find.ts";
 import type { ListChoices } from "#/core/find/list.ts";
 import type { SearchDisplay } from "#/core/persist/settings.ts";
+import type { Chosen, ChosenState } from "#/core/selection/model.ts";
+import type { TextSpan } from "#/core/selection/span.ts";
+import type { JustMade } from "#/core/selection/steps.ts";
 import type { BarPlace } from "#/core/shell/edge.ts";
 import type { ToolInHand } from "#/core/shell/removal.ts";
 import type { ShellState } from "#/core/shell/state.ts";
@@ -15,6 +18,7 @@ import type {
   FindState,
   Observable,
   ReaderState,
+  SelectedText,
   TextSelectionState,
 } from "#/core/types.ts";
 import type { PaperProgress } from "#/core/viewer/progress.ts";
@@ -24,6 +28,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { NO_CHOICES } from "#/core/find/list.ts";
 import { scheduleBrowserTask } from "#/core/internal/scheduler.ts";
+import { isChosen } from "#/core/selection/model.ts";
 import { firstListWidth } from "#/core/shell/dock-place.ts";
 import { FIRST_PLACE } from "#/core/shell/edge.ts";
 import { hasList, shellAt } from "#/core/shell/state.ts";
@@ -92,6 +97,11 @@ export interface ReaderAtoms extends Disposable {
   readonly shellAtom: Atom.Writable<ShellState>;
   readonly documentAtom: Atom.Atom<ReaderDocument | null>;
   readonly outlineAtom: Atom.Atom<ShownOutline>;
+  readonly chosenAtom: Atom.Writable<ChosenState>;
+  readonly justMadeAtom: Atom.Writable<JustMade | null>;
+  readonly widerSentenceAtom: Atom.Writable<TextSpan | null>;
+  readonly allColorsForAtom: Atom.Writable<Chosen | null>;
+  readonly copiedAtom: Atom.Writable<SelectedText | null>;
   readonly labelsAtom: Atom.Writable<readonly string[] | null>;
   readonly listRoomAtom: Atom.Writable<ListRoom>;
   readonly focusListOnDrawAtom: Atom.Writable<boolean>;
@@ -119,7 +129,6 @@ export interface ReaderAtoms extends Disposable {
   update(change: (state: KeptState) => KeptState): void;
   setDocument(document: ReaderDocument | null): void;
   setOutline(change: Partial<OutlineSources>): void;
-  setSelected(selected: TextSelectionState): void;
 }
 
 function observe<A>(
@@ -183,7 +192,15 @@ export function makeReaderAtoms(
   const documentAtom = Atom.make<ReaderDocument | null>(null);
   const outlineSourcesAtom = Atom.make<OutlineSources>(unreadOutline);
   const outlineAtom = Atom.make((get) => shownOutline(get(outlineSourcesAtom)));
-  const selectedAtom = Atom.make<TextSelectionState>(null);
+  const chosenAtom = Atom.make<ChosenState>(null);
+  const selectedAtom = Atom.make((get): TextSelectionState => {
+    const chosen = get(chosenAtom);
+    return isChosen(chosen) ? chosen.selected : chosen;
+  });
+  const justMadeAtom = Atom.make<JustMade | null>(null);
+  const widerSentenceAtom = Atom.make<TextSpan | null>(null);
+  const allColorsForAtom = Atom.make<Chosen | null>(null);
+  const copiedAtom = Atom.make<SelectedText | null>(null);
   const labelsAtom = Atom.make<readonly string[] | null>(null);
   const listRoomAtom = Atom.make<ListRoom>({
     fitsBeside: false,
@@ -216,7 +233,12 @@ export function makeReaderAtoms(
     registry.mount(shellAtom),
     registry.mount(stateAtom),
     registry.mount(documentAtom),
+    registry.mount(chosenAtom),
     registry.mount(selectedAtom),
+    registry.mount(justMadeAtom),
+    registry.mount(widerSentenceAtom),
+    registry.mount(allColorsForAtom),
+    registry.mount(copiedAtom),
     registry.mount(outlineAtom),
     registry.mount(labelsAtom),
     registry.mount(listRoomAtom),
@@ -264,6 +286,11 @@ export function makeReaderAtoms(
     shellAtom,
     documentAtom,
     outlineAtom,
+    chosenAtom,
+    justMadeAtom,
+    widerSentenceAtom,
+    allColorsForAtom,
+    copiedAtom,
     labelsAtom,
     listRoomAtom,
     focusListOnDrawAtom,
@@ -305,11 +332,6 @@ export function makeReaderAtoms(
       if (!live) return;
       const current = registry.get(outlineSourcesAtom);
       registry.set(outlineSourcesAtom, { ...current, ...change });
-    },
-    setSelected: (value) => {
-      if (live && registry.get(selectedAtom) !== value) {
-        registry.set(selectedAtom, value);
-      }
     },
     [Symbol.dispose]: () => {
       if (!live) return;

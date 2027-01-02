@@ -274,14 +274,16 @@ export function PopupColumn({
   row,
   children,
 }: {
-  row: ReactNode;
+  row?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <div className="zt:flex zt:flex-col zt:gap-1">
-      <div className="zt:relative zt:flex zt:flex-wrap zt:items-center zt:justify-center zt:gap-0.5 zt:self-center">
-        {row}
-      </div>
+      {row !== undefined && (
+        <div className="zt:relative zt:flex zt:flex-wrap zt:items-center zt:justify-center zt:gap-0.5 zt:self-center">
+          {row}
+        </div>
+      )}
       <div className="zt:-mb-1 zt:flex zt:min-h-7 zt:flex-col zt:gap-1 zt:overflow-x-hidden zt:overflow-y-auto zt:pb-1 zt:after:sticky zt:after:-bottom-1 zt:after:-my-1 zt:after:h-1 zt:after:shrink-0 zt:after:bg-background zt:empty:hidden">
         {children}
       </div>
@@ -380,13 +382,9 @@ export interface Span {
   readonly bottom: number;
 }
 
-export interface PopupAnchor extends Point {
-  readonly selection?: { readonly clearTop: number; readonly text: Span };
-}
-
 export interface MarkPopupDeps {
   parent: HoverParent;
-  anchor: PopupAnchor;
+  anchor: Point;
   doc: () => Document;
   render: (content: HTMLElement) => ReactNode | undefined;
   onHide?: () => void;
@@ -445,22 +443,6 @@ export function placeByMark(
     : place;
 }
 
-export function topAroundText(
-  { y, selection: { clearTop, text } }: Required<PopupAnchor>,
-  height: number,
-  free: Span,
-): number {
-  const lowest = free.bottom - height;
-  const below = Math.min(y + MARK_GAP, lowest);
-  if (below >= y) return below;
-  const highest = Math.min(clearTop - MARK_GAP, free.bottom) - height;
-  const above = Math.max(highest, free.top);
-  if (above + height <= clearTop) return above;
-  const middle = Math.max(free.top, (free.top + lowest) / 2);
-  const coversText = middle < text.bottom && middle + height > text.top;
-  return coversText && lowest >= text.bottom ? lowest : middle;
-}
-
 function pixels(length: string): number {
   const value = Number.parseFloat(length);
   return Number.isNaN(value) ? 0 : value;
@@ -471,7 +453,7 @@ export class MarkPopup extends HoverPopover {
   readonly #root: Root;
   readonly #render;
   readonly #doc;
-  #anchor: PopupAnchor;
+  #anchor: Point;
   #dockedAtBottom = false;
   #mounted = true;
   #rendering = false;
@@ -504,7 +486,7 @@ export class MarkPopup extends HoverPopover {
     if (this.#mounted) this.position();
   }
 
-  retarget(anchor: PopupAnchor): void {
+  retarget(anchor: Point): void {
     this.#anchor = anchor;
     this.#dockedAtBottom = false;
     this.position();
@@ -579,7 +561,7 @@ export class MarkPopup extends HoverPopover {
 
   #clearCovered(): void {
     const { hoverEl } = this;
-    const { x, y, selection } = this.#anchor;
+    const { y } = this.#anchor;
     const { free } = this;
     const place = ({ side, edge, room }: PopupPlace) =>
       hoverEl.setCssProps({
@@ -590,12 +572,6 @@ export class MarkPopup extends HoverPopover {
       });
     if (this.#dockedAtBottom) {
       place(wholeArea(free));
-      return;
-    }
-    if (selection) {
-      const anchor = { x, y, selection };
-      const top = topAroundText(anchor, hoverEl.scrollHeight, free);
-      place({ side: "below", edge: top, room: free.bottom - top });
       return;
     }
     const { top, bottom } = hoverEl.getBoundingClientRect();

@@ -37,9 +37,10 @@ void structure.pageLabels();
 const sortIndex = await structure.sortIndex(position);
 const pageLabel = await structure.pageLabel(position.pageIndex, previous);
 // From a text selection, read off the pages' text layers, with the gesture's
-// ends for when the text layer's text and the characters disagree. `visible`
-// says where the native selection must move to show what is saved:
-const placed = await structure.placeText({ text, pages, pointer });
+// ends for when the text layer's text and the characters disagree, and the
+// `readableChars` of each page. `visible` says where the native selection must
+// move to show what is saved:
+const placed = placeText({ text, pages, pointer }, charsByPage);
 // From a highlight's end handle, dragged to a page point:
 const adjusted = await structure.adjustRange({ position, end: "end", point });
 // Or its start stepped one character back from the keyboard:

@@ -418,6 +418,12 @@ export class Navigation {
     );
   }
 
+  scrollDown(by: number): void {
+    this.#place.scroll("restore", () => {
+      this.#options.scroller.scrollTop += by;
+    });
+  }
+
   /** pdf.js keeps the upper edge of the pane, and the eye is lower. */
   #keepReadingLine(paper: Sides, change: () => void): void {
     const { scroller, viewer } = this.#options;

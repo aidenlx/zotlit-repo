@@ -163,6 +163,9 @@ class ReaderPages extends PDFViewer {
     );
     return visible;
   }
+
+  /** pdf.js calls this at each zoom and each page turn. */
+  override clearSelection(): void {}
 }
 
 type ByPage<T> = readonly (readonly T[])[] | undefined;

@@ -8,6 +8,7 @@ import { openThings, shellAt } from "#/core/shell/state.ts";
 import { nothingContributed } from "#/core/state/atoms.ts";
 
 const EMPTY = nothingContributed;
+const NOTHING = { hand: null, hasJustMade: false };
 const by = (extension: string, contributionId: number) => ({
   extension,
   contributionId,
@@ -58,17 +59,24 @@ it("closes the tools when the one in the hand goes, and keeps them when another 
   const hand = { extension: "a", id: "highlight" };
   const shell = open({ tool: "panel" });
   const without = (tools: Contributed["tools"]) =>
-    send(shell, eventsOfRemoval(before, { ...before, tools }, hand)).tool;
+    send(
+      shell,
+      eventsOfRemoval(
+        before,
+        { ...before, tools },
+        { hand, hasJustMade: false },
+      ),
+    ).tool;
   expect(without([mine])).toBe("panel");
   expect(without([other])).toBe("off");
   const ink = { ...mine, value: [{ ...mine.value[0]!, id: "ink" }] };
   expect(without([ink, other])).toBe("off");
-  expect(eventsOfRemoval(before, EMPTY, null)).toEqual([]);
+  expect(eventsOfRemoval(before, EMPTY, NOTHING)).toEqual([]);
 });
 
 it("closes the card of an extension that goes, also while the user writes in it, and keeps the one that came in place of another", () => {
   const before = { ...EMPTY, card: [cardOf(1)] };
-  const events = eventsOfRemoval(before, EMPTY, null);
+  const events = eventsOfRemoval(before, EMPTY, NOTHING);
   for (const writing of [false, true])
     for (const front of [true, false])
       expect(
@@ -80,19 +88,23 @@ it("closes the card of an extension that goes, also while the user writes in it,
         ).size,
       ).toBe(0);
   expect(
-    eventsOfRemoval(before, { ...EMPTY, card: [cardOf(2)] }, null),
+    eventsOfRemoval(before, { ...EMPTY, card: [cardOf(2)] }, NOTHING),
   ).toEqual([]);
 });
 
 it("closes a message that goes, also with Undo, and keeps it when one goes that waits behind it", () => {
   const [shown, waits] = [messageOf(1), messageOf(2)];
   const before = { ...EMPTY, message: [shown, waits] };
-  const events = eventsOfRemoval(before, { ...EMPTY, message: [waits] }, null);
+  const events = eventsOfRemoval(
+    before,
+    { ...EMPTY, message: [waits] },
+    NOTHING,
+  );
   for (const undo of [true, false])
     expect(send(open({ surface: "said", undo }), events).surface).toBe("none");
-  expect(eventsOfRemoval(before, { ...EMPTY, message: [shown] }, null)).toEqual(
-    [],
-  );
+  expect(
+    eventsOfRemoval(before, { ...EMPTY, message: [shown] }, NOTHING),
+  ).toEqual([]);
 });
 
 it("takes the line of a need away with its extension", () => {
@@ -102,6 +114,29 @@ it("takes the line of a need away with its extension", () => {
       value: { needs: ["key"], text: "", action: { name: "", run: () => {} } },
     },
   ];
-  const events = eventsOfRemoval({ ...EMPTY, need }, EMPTY, null);
+  const events = eventsOfRemoval({ ...EMPTY, need }, EMPTY, NOTHING);
   expect(send(open({ need: true }), events).need).toBe(false);
+});
+
+it("closes the colors of a mark just made when the extension that made it goes, and keeps them when another goes", () => {
+  const marks = (contributionId: number): Offer<"selection"> => ({
+    ...by("a", contributionId),
+    value: {
+      marks: { kind: "blocked", reason: "", action: null },
+      actions: [],
+    },
+  });
+  const [first, other] = [marks(1), marks(2)];
+  const before = { ...EMPTY, selection: [first, other] };
+  const surface = (selection: Contributed["selection"]) =>
+    send(
+      open({ surface: "card" }),
+      eventsOfRemoval(
+        before,
+        { ...EMPTY, selection },
+        { hand: null, hasJustMade: true },
+      ),
+    ).surface;
+  expect(surface([first])).toBe("card");
+  expect(surface([other])).toBe("none");
 });

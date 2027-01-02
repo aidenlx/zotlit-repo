@@ -218,8 +218,7 @@ export type TextSelectionState = SelectedText | "adjusting" | null;
 
 export interface ReaderTextSelection extends Observable<TextSelectionState> {
   clear(): void;
-  endOn(pageIndex: number): void;
-  hideBar(): () => void;
+  choosePage(pageIndex: number): void;
 }
 
 export interface PdfReader extends Disposable {
@@ -228,7 +227,7 @@ export interface PdfReader extends Disposable {
   readonly container: HTMLElement;
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
-  readonly textSelection: ReaderTextSelection | null;
+  readonly textSelection: ReaderTextSelection;
   readonly contributed: Observable<Contributed>;
   whenReady(): Promise<ReaderDocument | null>;
   settled(): Promise<void>;

@@ -12,10 +12,15 @@ export interface ToolInHand {
 export const isSameTool = (a: ToolInHand | null, b: ToolInHand | null) =>
   a?.extension === b?.extension && a?.id === b?.id;
 
+interface InUse {
+  readonly hand: ToolInHand | null;
+  readonly hasJustMade: boolean;
+}
+
 export function eventsOfRemoval(
   before: Contributed,
   after: Contributed,
-  hand: ToolInHand | null,
+  { hand, hasJustMade }: InUse,
 ): readonly ShellEvent[] {
   const events: ShellEvent[] = [];
   const firstGoes = (kind: ContributionKind) => {
@@ -29,7 +34,10 @@ export function eventsOfRemoval(
     value.some(({ id }) => isSameTool({ extension, id }, hand)),
   );
   if (hand && !hasHand) events.push({ type: "tool-goes" });
-  if (before.card.length > 0 && after.card.length === 0)
+  if (
+    (before.card.length > 0 && after.card.length === 0) ||
+    (hasJustMade && firstGoes("selection"))
+  )
     events.push({ type: "card-goes" });
   if (firstGoes("message")) events.push({ type: "message-goes" });
   if (before.need.length > 0 && after.need.length === 0)

@@ -90,6 +90,7 @@ import {
   selectCapture,
   selectMarkHandles,
   selectSelectedKey,
+  selectMarkedWords,
   selectTextDraft,
   showMarks,
 } from "./reader-surface-state.ts";
@@ -104,6 +105,7 @@ import {
   scrollMarkIntoView,
   withPosition,
 } from "./render.ts";
+import { selectionActions } from "./selection-actions.ts";
 import type { MarkGestures, SelectOptions } from "./selection.ts";
 import { MarkSelection } from "./selection.ts";
 import {
@@ -181,7 +183,7 @@ export interface CapabilityGestures extends Pick<
   "tellClosedEdit"
 > {
   reportBlockedGesture: (attachmentKey: string) => void;
-  allowEditing: (annotationKey: string) => void;
+  allowEditing: (annotationKey?: string) => void;
 }
 
 type CommentNotes = Pick<NoteIndex["Service"], "getNotesByItemKey">;
@@ -628,7 +630,6 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
         if (isEditGesture(event)) this.#editGesture();
       }),
     );
-    this.#creation.offerSelected();
   }
 
   #unmountTools(): void {
@@ -764,6 +765,15 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     );
     this.#surfaces.defer(() => this.#dropTextDraftArea());
     this.#surfaces.defer(
+      watch(registry, model.commentedWords, (words, before) => {
+        for (const at of [words, before ?? null])
+          if (at) {
+            this.#paint(at.pageIndex);
+            if (at.nextPageRects) this.#paint(at.pageIndex + 1);
+          }
+      }),
+    );
+    this.#surfaces.defer(
       watch(registry, model.liveStroke, () => this.#drawLiveStroke()),
     );
     this.#surfaces.defer(
@@ -779,6 +789,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       }),
     );
     this.#offerShowMarks(surface);
+    this.#offerWordMarks(surface);
     this.#showArmed(registry.get(model.armed));
     this.#surfaces.defer(
       watch(registry, model.armed, (armed) => this.#showArmed(armed)),
@@ -853,6 +864,22 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     );
   }
 
+  #offerWordMarks({ registry, model }: ReaderSurface): void {
+    const offered = () =>
+      selectionActions(registry.get(model.wordMarks), {
+        mark: async (words, mark) =>
+          (await this.#creation?.markWords(words, mark)) ?? null,
+        comment: (words) => this.#creation?.commentOnWords(words),
+        allowEditing: () => this.#gestures.allowEditing(),
+      });
+    const actions = this.#surfaces.use(
+      this.#reader.contribute("selection", offered()),
+    );
+    this.#surfaces.defer(
+      watch(registry, model.wordMarks, () => actions.replace(offered())),
+    );
+  }
+
   #newCreation(attachmentKey: string, surface: ReaderSurface): MarkCreation {
     return new MarkCreation({
       app: this.#view.app,
@@ -901,6 +928,8 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       },
       colors: this.#toolColors,
       surface,
+      recolor: (annotationKey, color) =>
+        this.#selection?.recolor([annotationKey], color),
       readerSelection: this.#reader.textSelection,
       annotations: this.#annotations,
       bridge: this.#bridge,
@@ -1365,12 +1394,14 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     const page = this.#pageAt(pageIndex);
     if (!page) return;
     const annotations = this.#visibleMarks().get(pageIndex) ?? [];
-    const pending = (this.#state()?.pendingStrokes ?? []).filter(
+    const state = this.#state();
+    const pending = (state?.pendingStrokes ?? []).filter(
       (stroke) => stroke.pageIndex === pageIndex,
     );
     renderAnnotationOverlay(page, {
       annotations,
       pending,
+      words: state ? selectMarkedWords(state, pageIndex) : null,
       selected: this.#selection?.selected,
       handles: this.#handles(),
       textRotation: this.#textRotation,

@@ -1,5 +1,5 @@
 import type { StructuredChar, StructuredPage } from "#chars.ts";
-import type { TextLayerSelection } from "#text-selection.ts";
+import type { TextLayerSelection, TextSelection } from "#text-selection.ts";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -7,8 +7,10 @@ import {
   annotatableText,
   offsetsByRects,
   placeText,
+  readableChars,
   rectRotation,
   textRange,
+  visibleRange,
 } from "#text-selection.ts";
 
 function line(
@@ -78,8 +80,29 @@ function layer(
 const pagesOf = (...pages: StructuredPage[]) =>
   new Map(pages.map((one) => [one.pageIndex, one]));
 
-const selectedText = (...args: Parameters<typeof placeText>) =>
-  placeText(...args)?.selected ?? null;
+function placed(
+  selection: TextSelection,
+  pages: ReadonlyMap<number, StructuredPage>,
+) {
+  const placement = placeText(
+    selection,
+    new Map([...pages].map(([at, { chars }]) => [at, readableChars(chars)])),
+  );
+  return (
+    placement && {
+      ...placement,
+      ...annotatableText(
+        placement.ranges.map(({ pageIndex, chars, from, to }) => ({
+          pageIndex,
+          ...textRange(chars, from, to),
+        })),
+      )!,
+    }
+  );
+}
+
+const selectedText = (...args: Parameters<typeof placed>) =>
+  placed(...args)?.selected ?? null;
 
 const whole = (pageIndex: number, layerText: string) =>
   layer(pageIndex, layerText, null);
@@ -223,7 +246,7 @@ describe("a DOM text selection mapped onto the page's characters", () => {
         ),
       );
 
-      const placed = placeText(
+      const found = placed(
         {
           text: `impor${hyphen}\ntant`,
           pages: [layer(0, `impor${hyphen}tant role`, `impor${hyphen}tant`)],
@@ -231,7 +254,7 @@ describe("a DOM text selection mapped onto the page's characters", () => {
         pages,
       );
 
-      expect(placed).toMatchObject({
+      expect(found).toMatchObject({
         via: "text",
         selected: { text: "important" },
       });
@@ -368,49 +391,46 @@ describe("a selection placed where the text layer and the characters disagree", 
     const pages = pagesOf(page(0, line("the quick brown fox")));
 
     expect(
-      placeText(
+      placed(
         { text: "quick", pages: [layer(0, "the quick brown fox", "quick")] },
         pages,
       ),
     ).toMatchObject({ via: "text", trimmed: false, visible: null });
   });
 
-  it("keeps the first two pages of a longer selection and moves the visible selection onto them", () => {
+  it("places all pages of a long selection, and tells where to end it on the second one", () => {
     const pages = pagesOf(
       page(0, line("PageOne")),
       page(1, line("PageTwo")),
       page(2, line("PageThree")),
     );
 
-    const placed = placeText(
-      {
-        text: "PageOne\nPageTwo\nPageThree",
-        pages: [
-          whole(0, "PageOne"),
-          whole(1, "PageTwo"),
-          whole(2, "PageThree"),
-        ],
-      },
-      pages,
-    );
+    const layers = [
+      whole(0, "PageOne"),
+      whole(1, "PageTwo"),
+      whole(2, "PageThree"),
+    ];
 
-    expect(placed?.selected.text).toBe("PageOne PageTwo");
-    expect(placed).toMatchObject({
-      via: "text",
-      trimmed: true,
-      visible: {
-        start: { pageIndex: 0, offset: 0 },
-        end: { pageIndex: 1, offset: 7 },
-      },
+    const found = placed(
+      { text: "PageOne\nPageTwo\nPageThree", pages: layers },
+      pages,
+    )!;
+
+    expect(found.ranges.map(({ pageIndex }) => pageIndex)).toEqual([0, 1, 2]);
+    expect(found).toMatchObject({ via: "text", trimmed: true });
+    expect(found.selected.text).toBe("PageOne PageTwo");
+    expect(visibleRange(found.ranges.slice(0, 2), layers)).toEqual({
+      start: { pageIndex: 0, offset: 0 },
+      end: { pageIndex: 1, offset: 7 },
     });
   });
 
   it("keeps a line-final dash other than a hyphen in the quote", () => {
     const pages = pagesOf(page(0, line("—1—", { last: { ignorable: true } })));
 
-    const placed = placeText({ text: "—1—", pages: [whole(0, "—1—")] }, pages);
+    const found = placed({ text: "—1—", pages: [whole(0, "—1—")] }, pages);
 
-    expect(placed).toMatchObject({
+    expect(found).toMatchObject({
       via: "text",
       selected: { text: "—1—" },
     });
@@ -431,10 +451,7 @@ describe("a selection placed where the text layer and the characters disagree", 
     ];
 
     expect(
-      placeText(
-        { text: "off", pages: [whole(0, "off")] },
-        pagesOf(page(0, word)),
-      ),
+      placed({ text: "off", pages: [whole(0, "off")] }, pagesOf(page(0, word))),
     ).toMatchObject({ via: "text", selected: { text: "off" } });
   });
 
@@ -451,10 +468,7 @@ describe("a selection placed where the text layer and the characters disagree", 
     ];
 
     expect(
-      placeText(
-        { text: "11", pages: [whole(0, "11")] },
-        pagesOf(page(0, number)),
-      ),
+      placed({ text: "11", pages: [whole(0, "11")] }, pagesOf(page(0, number))),
     ).toMatchObject({ via: "text", selected: { text: "11" } });
   });
 
@@ -474,9 +488,9 @@ describe("a selection placed where the text layer and the characters disagree", 
     const pages = pagesOf(page(0, heading));
     const selection = { text: "ABAB", pages: [whole(0, "ABAB")] };
 
-    expect(placeText(selection, pages)).toBeNull();
+    expect(placed(selection, pages)).toBeNull();
     expect(
-      placeText(
+      placed(
         {
           ...selection,
           pointer: { anchor: point(0, 99), head: point(0, 111), mode: "chars" },
@@ -497,7 +511,7 @@ describe("a selection placed where the text layer and the characters disagree", 
     const pages = pagesOf(page(0, line("x Uˆy and more words after it")));
     const layerText = "x ˆUy and more words after it";
 
-    const placed = placeText(
+    const found = placed(
       {
         text: "ˆUy",
         pages: [{ ...layer(0, layerText, "ˆUy"), rects: [] }],
@@ -506,7 +520,7 @@ describe("a selection placed where the text layer and the characters disagree", 
       pages,
     );
 
-    expect(placed).toMatchObject({
+    expect(found).toMatchObject({
       via: "pointer",
       selected: { text: "Uˆy" },
       visible: {
@@ -521,7 +535,7 @@ describe("a selection placed where the text layer and the characters disagree", 
     const pages = pagesOf(page(0, line("↪→answer questions.")));
     const layerText = "answer questions.↪→";
 
-    const placed = placeText(
+    const found = placed(
       {
         text: layerText,
         pages: [
@@ -534,7 +548,7 @@ describe("a selection placed where the text layer and the characters disagree", 
       pages,
     );
 
-    expect(placed).toMatchObject({
+    expect(found).toMatchObject({
       via: "text",
       selected: { text: "↪→answer questions." },
     });
@@ -543,7 +557,7 @@ describe("a selection placed where the text layer and the characters disagree", 
   it("takes the mapped text over the pointer when the text maps", () => {
     const pages = pagesOf(page(0, line("the quick brown fox")));
 
-    const placed = placeText(
+    const found = placed(
       {
         text: "quick",
         pages: [layer(0, "the quick brown fox", "quick")],
@@ -552,13 +566,13 @@ describe("a selection placed where the text layer and the characters disagree", 
       pages,
     );
 
-    expect(placed).toMatchObject({ via: "text", selected: { text: "quick" } });
+    expect(found).toMatchObject({ via: "text", selected: { text: "quick" } });
   });
 
   it("selects the word under a double click", () => {
     const pages = pagesOf(page(0, line("the quick brown fox")));
 
-    const placed = placeText(
+    const found = placed(
       {
         text: "quiсk",
         pages: [layer(0, "the quiсk brown fox", "quiсk")],
@@ -567,7 +581,7 @@ describe("a selection placed where the text layer and the characters disagree", 
       pages,
     );
 
-    expect(placed).toMatchObject({
+    expect(found).toMatchObject({
       via: "pointer",
       selected: { text: "quick" },
     });
@@ -578,7 +592,7 @@ describe("a selection placed where the text layer and the characters disagree", 
       page(0, line("the quick"), line("brown fox", { y: 690 })),
     );
 
-    const placed = placeText(
+    const found = placed(
       {
         text: "brоwn fox",
         pages: [layer(0, "the quickbrоwn fox", "brоwn fox")],
@@ -591,7 +605,7 @@ describe("a selection placed where the text layer and the characters disagree", 
       pages,
     );
 
-    expect(placed).toMatchObject({
+    expect(found).toMatchObject({
       via: "pointer",
       selected: { text: "brown fox" },
     });
@@ -600,7 +614,7 @@ describe("a selection placed where the text layer and the characters disagree", 
   it("extends a Shift click from the anchor the selection kept", () => {
     const pages = pagesOf(page(0, line("the quick brown fox")));
 
-    const placed = placeText(
+    const found = placed(
       {
         text: "quiсk brown",
         pages: [layer(0, "the quiсk brown fox", "quiсk brown")],
@@ -613,13 +627,13 @@ describe("a selection placed where the text layer and the characters disagree", 
       pages,
     );
 
-    expect(placed?.selected.text).toBe("quick brown");
+    expect(found?.selected.text).toBe("quick brown");
   });
 
   it("maps the glyphs at a keyboard selection's ends onto whole characters", () => {
     const pages = pagesOf(page(0, line("the quick brown fox")));
 
-    const placed = placeText(
+    const found = placed(
       {
         text: "quiсk",
         pages: [layer(0, "the quiсk brown fox", "quiсk")],
@@ -632,7 +646,7 @@ describe("a selection placed where the text layer and the characters disagree", 
       pages,
     );
 
-    expect(placed?.selected.text).toBe("quick");
+    expect(found?.selected.text).toBe("quick");
   });
 
   it("runs a pointer drag across a page break onto the next page", () => {
@@ -641,7 +655,7 @@ describe("a selection placed where the text layer and the characters disagree", 
       page(1, line("start of two")),
     );
 
-    const placed = placeText(
+    const found = placed(
       {
         text: "оne\nstart",
         pages: [
@@ -653,7 +667,7 @@ describe("a selection placed where the text layer and the characters disagree", 
       pages,
     );
 
-    expect(placed?.selected).toEqual({
+    expect(found?.selected).toEqual({
       pageIndex: 0,
       rects: [[135, 699, 150, 709]],
       nextPageRects: [[100, 699, 125, 709]],
@@ -665,7 +679,7 @@ describe("a selection placed where the text layer and the characters disagree", 
     const pages = pagesOf(page(0));
 
     expect(
-      placeText(
+      placed(
         {
           text: "ghost",
           pages: [whole(0, "ghost")],

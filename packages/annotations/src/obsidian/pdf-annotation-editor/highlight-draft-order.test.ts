@@ -8,30 +8,20 @@ import type {
   ReaderSurfaceState,
 } from "./reader-surface-state.ts";
 import {
-  adjustSelection,
-  arm,
   captureSelection,
   clearFloating,
-  colorTool,
   draftToSave,
-  escapeDraft,
   hasWords,
   ingestCapability,
   initialReaderSurfaceState,
-  pressTool,
   reopenDraft,
-  selectCreateRowInput,
+  saveDraft,
   selectDraft,
   selectMark,
-  setCommenting,
+  setColors,
   typeComment,
 } from "./reader-surface-state.ts";
-import type { MarkTool, SelectionTool } from "./tools.ts";
-import {
-  isSelectionTool,
-  resolveToolColors,
-  selectionToolOf,
-} from "./tools.ts";
+import { resolveToolColors } from "./tools.ts";
 
 const NOW = Temporal.Instant.from("2026-12-24T10:00:00Z");
 const TEXTS = 3;
@@ -40,7 +30,6 @@ const GREEN = "#5fb236";
 interface LastWish {
   readonly text: string;
   readonly words: string;
-  readonly tool: SelectionTool;
   readonly color: string;
   readonly pressed: boolean;
 }
@@ -51,7 +40,6 @@ interface World {
   readonly out: readonly HighlightDraft[];
   readonly highlights: readonly HighlightDraft[];
   readonly texts: number;
-  readonly fingerOnHandle: boolean;
   readonly closed: boolean;
 }
 
@@ -67,7 +55,6 @@ const START: World = {
   out: [],
   highlights: [],
   texts: 0,
-  fingerOnHandle: false,
   closed: false,
 };
 
@@ -102,76 +89,43 @@ function wishing(world: World, change: Partial<LastWish>): World {
   return { ...world, wishes: { ...world.wishes, [draft.key]: wish } };
 }
 
-function choose(world: World): World | null {
+function commentOn(world: World): World | null {
   if (world.texts === TEXTS) return null;
-  const next = { ...world, texts: world.texts + 1, fingerOnHandle: false };
-  if (isSelectionTool(world.state.armed)) return on(next, clearFloating);
-  const text = String(next.texts);
-  return withNewWish(
-    on(
-      next,
-      captureSelection({
-        key: newKeyIn(world),
-        captured: textOf(text),
-        anchorAt: { pageIndex: 0, fx: 0, fy: 0 },
-      }),
-    ),
-  );
-}
-
-function withNewWish(world: World): World {
-  const shown = shownIn(world);
-  if (!shown || world.wishes[shown.key]) return world;
-  const { armed, colors } = world.state;
-  const tool = selectionToolOf(armed);
+  const key = newKeyIn(world);
+  const text = String(world.texts + 1);
   const wish: LastWish = {
-    text: shown.captured.text,
+    text,
     words: "",
-    tool,
-    color: colors[tool],
+    color: world.state.colors.highlight,
     pressed: false,
   };
-  return { ...world, wishes: { ...world.wishes, [shown.key]: wish } };
+  return on(
+    {
+      ...world,
+      texts: world.texts + 1,
+      wishes: { ...world.wishes, [key]: wish },
+    },
+    captureSelection({
+      key,
+      captured: textOf(text),
+      anchorAt: { pageIndex: 0, fx: 0, fy: 0 },
+    }),
+  );
 }
 
 const type =
   (comment: string): WorldEvent =>
-  (world) => {
-    const shown = shownIn(world);
-    return shown?.commenting && shown.step !== "adjusting"
+  (world) =>
+    shownIn(world)
       ? on(wishing(world, { words: visible(comment) }), typeComment(comment))
       : null;
-  };
 
-const take =
-  (tool: MarkTool | null): WorldEvent =>
-  (world) => {
-    const { armed, colors } = world.state;
-    if (armed === tool) return null;
-    const draftTool = selectionToolOf(tool);
-    const follows = tool === "underline" || armed === "underline";
-    return on(
-      follows && tool !== "ink"
-        ? wishing(world, { tool: draftTool, color: colors[draftTool] })
-        : world,
-      arm(tool),
-    );
-  };
-
-const press =
-  (tool?: SelectionTool, color?: string): WorldEvent =>
-  (world) => {
-    const shown = shownIn(world);
-    if (!shown || !(isLive(world) || hasWords(shown))) return null;
-    const wish = world.wishes[shown.key]!;
-    const pressed = tool ?? wish.tool;
-    const kept =
-      pressed === wish.tool ? wish.color : world.state.colors[pressed];
-    return on(
-      wishing(world, { tool: pressed, color: color ?? kept, pressed: true }),
-      pressTool(tool, color),
-    );
-  };
+const press: WorldEvent = (world) => {
+  const shown = shownIn(world);
+  return shown && (isLive(world) || hasWords(shown))
+    ? on(wishing(world, { pressed: true }), saveDraft)
+    : null;
+};
 
 const answer =
   (saved: boolean, at: 0 | -1): WorldEvent =>
@@ -189,53 +143,18 @@ const answer =
   };
 
 const EVENTS = {
-  chooseText: (world) => (world.fingerOnHandle ? null : choose(world)),
-  takeHandle: (world) =>
-    shownIn(world) && !world.fingerOnHandle
-      ? {
-          ...withNewWish(on(world, adjustSelection(newKeyIn(world)))),
-          fingerOnHandle: true,
-        }
-      : null,
-  releaseHandle: (world) => {
-    if (!world.fingerOnHandle) return null;
-    const draft = shownIn(world);
-    if (draft?.step !== "adjusting") return choose(world);
-    const text = `${draft.captured.text}+`;
-    return on(
-      { ...wishing(world, { text }), fingerOnHandle: false },
-      captureSelection({
-        key: draft.key,
-        captured: textOf(text),
-        anchorAt: draft.anchorAt,
-      }),
-    );
-  },
-  pressFieldIcon: (world) => {
-    const shown = shownIn(world);
-    return shown && on(world, setCommenting(!shown.commenting));
-  },
+  commentOnWords: commentOn,
   typeWords: type("words"),
   typeMore: type("<i>more</i> words"),
   makeBoldWithNoWords: type("<b></b>"),
-  pressUnderline: press("underline"),
-  pressSave: press(),
-  pressColor: press(undefined, GREEN),
-  armUnderline: take("underline"),
-  armInk: take("ink"),
-  disarm: take(null),
+  pressSave: press,
   colorHighlight: (world) => {
     const { colors } = world.state;
-    if (colors.highlight === GREEN) return null;
-    const next = { ...colors, highlight: GREEN };
-    const follows = changeable(world)?.tool === "highlight";
-    return on(
-      follows ? wishing(world, { color: GREEN }) : world,
-      colorTool("highlight", next),
-    );
+    return colors.highlight === GREEN
+      ? null
+      : on(world, setColors({ ...colors, highlight: GREEN }));
   },
-  pressEscape: (world) => shownIn(world) && on(world, escapeDraft),
-  tapElsewhere: (world) => shownIn(world) && on(world, clearFloating),
+  leave: (world) => shownIn(world) && on(world, clearFloating),
   selectMark: (world) => on(world, selectMark("MARK2222")),
   save: answer(true, 0),
   saveLast: answer(true, -1),
@@ -262,11 +181,10 @@ const AFTER_CLOSE: Record<string, WorldEvent> = {
 const makesWhatTheUserSaw = (draft: HighlightDraft, wish: LastWish) =>
   draft.captured.text === wish.text &&
   visible(draft.comment) === wish.words &&
-  draft.tool === wish.tool &&
   draft.color === wish.color;
 
 function check(world: World): void {
-  const { state, wishes, out, highlights } = world;
+  const { wishes, out, highlights } = world;
   const shown = shownIn(world);
   for (const [id, wish] of Object.entries(wishes)) {
     const mine = (draft: HighlightDraft) => draft.key === id;
@@ -284,14 +202,8 @@ function check(world: World): void {
     if (wish.words !== "" && made.length === 0 && !offered)
       throw new Error("the words are lost");
   }
-  if (!shown) return;
-  const row = selectCreateRowInput(state);
-  if (!row) throw new Error("the draft has no popup");
-  const wish = wishes[shown.key];
-  if (!wish) throw new Error("a draft that the user did not begin");
-  const { tool, color } = wish;
-  if (selectionToolOf(row.armed) !== tool || row.colors[tool] !== color)
-    throw new Error("the popup shows another tool or color");
+  if (shown && !wishes[shown.key])
+    throw new Error("a draft that the user did not begin");
 }
 
 function after(world: World, event: WorldEvent): World | null {
@@ -319,11 +231,9 @@ const identityOf = ({ state, ...world }: World) => {
 
 const secondDraftWhileFirstSaves = () =>
   [
-    EVENTS.chooseText,
-    EVENTS.pressFieldIcon,
+    EVENTS.commentOnWords,
     EVENTS.typeWords,
-    EVENTS.chooseText,
-    EVENTS.pressFieldIcon,
+    EVENTS.commentOnWords,
     EVENTS.typeMore,
   ].reduce((world, event) => after(world, event)!, START);
 

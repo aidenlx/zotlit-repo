@@ -77,14 +77,18 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
         await walk.doubleClick(vaultId!, word);
         await walk.click(vaultId!, {
-          sel: `${popup} [data-zt-verb="highlight"]`,
+          sel: '[data-zpr-part="selection-highlight"]',
         });
         createdKey = await freshAnnotationKey(rdp, {
           item: ATTACHMENT_ITEM,
           before,
         });
 
-        await pickCardColor(m.annot_view_color_green());
+        await walk.click(vaultId!, {
+          within: '[data-zpr-part="selection-all-colors"]',
+          role: "radio",
+          name: m.annot_view_color_green(),
+        });
 
         await walk.click(vaultId!, {
           within: card(),

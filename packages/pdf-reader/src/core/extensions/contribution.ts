@@ -62,7 +62,7 @@ export interface SelectionAction {
   readonly name: string;
   readonly blocked: string | null;
   readonly key: string | null;
-  run(words: SelectedText): void | Promise<void>;
+  run(words: SelectedText): Promise<boolean>;
 }
 
 export interface MadeMark {

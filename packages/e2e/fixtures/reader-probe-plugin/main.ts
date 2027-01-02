@@ -130,7 +130,9 @@ export default class ReaderProbePlugin extends Plugin {
         mark: async () => ({ recolor: () => {}, comment: () => {} }),
         comment: () => {},
       },
-      actions: [{ ...action("quote", "Quote"), key: "q", run: () => {} }],
+      actions: [
+        { ...action("quote", "Quote"), key: "q", run: async () => true },
+      ],
     });
     reader.contribute("card", {
       name: "Probe",

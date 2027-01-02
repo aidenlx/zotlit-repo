@@ -1,8 +1,4 @@
-import type {
-  PdfReader,
-  ReaderExtension,
-  WholeDocumentSource,
-} from "#/core/index.ts";
+import type { PdfReader, WholeDocumentSource } from "#/core/index.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
 import type { TestHost } from "#test/host.ts";
 
@@ -40,6 +36,11 @@ export interface TextSelectionReport {
   readonly scrolled: string | null;
   readonly pinched: string | null;
   readonly tapped: string | null;
+  readonly strip: {
+    readonly whileDragging: boolean;
+    readonly afterLift: boolean;
+    readonly whileMovingEnd: boolean;
+  };
   readonly mouse: string | null;
   readonly clickAllowedAfter: {
     readonly longPress: boolean;
@@ -65,8 +66,7 @@ export interface TextSelectionReport {
   };
   readonly columns: {
     readonly endsAboveStart: boolean;
-    readonly handlesUnderBar: number;
-    readonly overCoveredSpace: boolean;
+    readonly handlesUnderStrip: number;
   };
   readonly besideLineEnd: {
     readonly pastStamp: string | null;
@@ -77,7 +77,6 @@ export interface TextSelectionReport {
     readonly besideStamp: string | null;
     readonly onTurnedPage: string | null;
     readonly pressedByStamp: string | null;
-    readonly cutAtEmptyPage: string | null;
   };
   readonly bracket: {
     readonly forward: string | null;
@@ -98,8 +97,7 @@ export interface TextSelectionReport {
     readonly quoted: string | undefined;
     readonly onAnnotation: readonly string[];
     readonly selectedOnAnnotation: string | null;
-    readonly barWithOtherControls: boolean;
-    readonly barAfter: boolean;
+    readonly saidAfterCopy: boolean;
   };
   readonly native: string;
   readonly onHighlight: {
@@ -112,6 +110,8 @@ export interface TextSelectionReport {
     };
     readonly dragged: string | null;
     readonly adjusted: string | null;
+    readonly keptByTap: string | null;
+    readonly cardAfterKeptTap: boolean;
     readonly tapped: string | null;
     readonly cardAfterTap: boolean;
     readonly cardStaysAfterSecondTap: boolean;
@@ -188,12 +188,12 @@ class Hand {
   }
 
   get text(): string | null {
-    const selected = this.#reader.textSelection?.get() ?? null;
+    const selected = this.#reader.textSelection.get() ?? null;
     return selected === "adjusting" ? selected : (selected?.text ?? null);
   }
 
   get pages(): number[] {
-    const selected = this.#reader.textSelection?.get() ?? null;
+    const selected = this.#reader.textSelection.get() ?? null;
     return selected === null || selected === "adjusting"
       ? []
       : selected.pages.map(({ pageIndex }) => pageIndex);
@@ -217,7 +217,7 @@ class Hand {
     );
     await until(
       `the drag of the press at ${at.join()} with ${this.text} selected`,
-      () => this.#reader.textSelection?.get() === null,
+      () => this.#reader.textSelection.get() === null,
     );
     return this.#held(id, at);
   }
@@ -247,6 +247,13 @@ class Hand {
     for (const [toX, toY] of path)
       await grip.move([toX + x - endX, toY + y - endY]);
     return grip.lift();
+  }
+
+  get hasStrip(): boolean {
+    return (
+      this.#reader.root.querySelector("[data-zpr-part='selection-strip']") !==
+      null
+    );
   }
 
   handle(end: "start" | "end"): HTMLElement {
@@ -304,7 +311,6 @@ const middle = (box: DOMRect): Point => [
 
 async function mounted(
   name: FixturePdf | WholeDocumentSource,
-  extension?: ReaderExtension<null>,
   { systemEdge, wordMode = true }: {
     systemEdge?: number;
     wordMode?: boolean;
@@ -316,7 +322,6 @@ async function mounted(
   const fixture = mountFixture(engine, {
     source,
     host: Object.assign(host, { ownTextSelection: true, systemEdge }),
-    ...(extension && { extensions: [extension] }),
   });
   const { reader } = fixture;
   await within("ready", reader.whenReady());
@@ -328,7 +333,6 @@ async function mounted(
 async function sentences() {
   const { fixture, reader, hand, host } = await mounted(
     bytesSource("stamped.pdf", stampedPaper()),
-    undefined,
     { wordMode: false },
   );
   using _ = fixture;
@@ -370,7 +374,9 @@ async function gestures() {
   const drag = await hand.press(center("fox and"));
   await drag.move(center("the Fox"));
   const whileDragging = hand.text;
+  const stripWhileDragging = hand.hasStrip;
   const dragged = await drag.lift();
+  const stripAfterLift = hand.hasStrip;
 
   const grip = hand.hold("end");
   const end = hand.handle("end").getBoundingClientRect();
@@ -379,6 +385,7 @@ async function gestures() {
   const first = boxOf(reader, 0, "The fox and the Fox.");
   await grip.move([from[0] + last.width, from[1]]);
   const whileMovingEnd = hand.text;
+  const stripWhileMovingEnd = hand.hasStrip;
   const movedEnd = await grip.lift();
   const afterMovedEnd = hand.clickAllowed;
 
@@ -442,7 +449,7 @@ async function gestures() {
   pointer("pointerup", [start.right - 1, middle(start)[1]], { id: mouse, by });
   const mouseText = hand.text;
 
-  reader.textSelection?.clear();
+  reader.textSelection.clear();
   const down = await hand.press(center("foxes"));
   const view = reader.container.getBoundingClientRect();
   await down.move([center("foxes")[0], view.bottom - 4]);
@@ -455,7 +462,7 @@ async function gestures() {
     scrollsOn: reader.container.scrollTop !== stopped,
   };
 
-  reader.textSelection?.clear();
+  reader.textSelection.clear();
   reader.container.scrollTop = 0;
   reader.set({ zoom: 0.4 });
   await within("page 2", reader.whenRendered(1));
@@ -477,6 +484,11 @@ async function gestures() {
     scrolled,
     pinched,
     tapped,
+    strip: {
+      whileDragging: stripWhileDragging,
+      afterLift: stripAfterLift,
+      whileMovingEnd: stripWhileMovingEnd,
+    },
     mouse: mouseText,
     clickAllowedAfter: {
       longPress: afterLongPress,
@@ -539,44 +551,22 @@ async function columns(): Promise<TextSelectionReport["columns"]> {
   const drag = await hand.press([start.right - 4, middle(start)[1]]);
   await drag.move([end.left + 4, middle(end)[1]]);
   await drag.lift();
-  const bar = reader.root
-    .querySelector("[data-zpr-part='selection-bar']")!
+  const strip = reader.root
+    .querySelector("[data-zpr-part='selection-strip']")!
     .getBoundingClientRect();
   const handles = (["start", "end"] as const).map((side) =>
     hand.handle(side).getBoundingClientRect(),
   );
   return {
     endsAboveStart: handles[1]!.top < handles[0]!.top,
-    handlesUnderBar: handles.filter(
+    handlesUnderStrip: handles.filter(
       (handle) =>
-        handle.left < bar.right &&
-        handle.right > bar.left &&
-        handle.top < bar.bottom &&
-        handle.bottom > bar.top,
+        handle.left < strip.right &&
+        handle.right > strip.left &&
+        handle.top < strip.bottom &&
+        handle.bottom > strip.top,
     ).length,
-    overCoveredSpace: await barOverCoveredSpace(reader, hand, lines[0]!),
   };
-}
-
-async function barOverCoveredSpace(
-  reader: PdfReader,
-  hand: Hand,
-  line: DOMRect,
-): Promise<boolean> {
-  const view = reader.container.getBoundingClientRect();
-  const free = 130;
-  reader.root.style.setProperty(
-    "--zotlit-covered-bottom",
-    `${window.innerHeight - view.top - free}px`,
-  );
-  const [x, y] = middle(line);
-  const lineAt = 40;
-  reader.container.scrollTop += y - view.top - lineAt;
-  await (await hand.press([x, view.top + lineAt])).lift();
-  const { bottom } = reader.root
-    .querySelector("[data-zpr-part='selection-bar']")!
-    .getBoundingClientRect();
-  return bottom > view.top + free;
 }
 
 function stampedPaper(): Uint8Array {
@@ -647,7 +637,7 @@ async function besideLineEnd(): Promise<TextSelectionReport["besideLineEnd"]> {
     return [box.right + by, middle(box)[1]];
   };
   const select = async (pageIndex: number, word: string) => {
-    reader.textSelection?.clear();
+    reader.textSelection.clear();
     await (await hand.press(at(pageIndex, word))).lift();
   };
   const blank = [rightOf("right end.", 6), rightOf("right end.", 12)];
@@ -695,14 +685,6 @@ async function besideLineEnd(): Promise<TextSelectionReport["besideLineEnd"]> {
   await within("settled", reader.settled());
   await select(1, "more");
   const onTurnedPage = await hand.moveEnd("end", [at(2, "ow")]);
-
-  await reader.navigate({ pageIndex: 3 });
-  await within("page 6", reader.whenRendered(5));
-  await within("settled", reader.settled());
-  await select(3, "before");
-  await hand.moveEnd("end", [at(5, "after")]);
-  reader.textSelection?.endOn(4);
-  const cutAtEmptyPage = await hand.moveEnd("start", [startOf(3, "words")]);
   return {
     pastStamp,
     droppedByStamp,
@@ -712,7 +694,6 @@ async function besideLineEnd(): Promise<TextSelectionReport["besideLineEnd"]> {
     besideStamp,
     onTurnedPage,
     pressedByStamp,
-    cutAtEmptyPage,
   };
 }
 
@@ -726,7 +707,7 @@ async function bracket(): Promise<TextSelectionReport["bracket"]> {
   await within("page 7", reader.whenRendered(pageIndex));
   await within("settled", reader.settled());
   const across = async (first: string, last: string) => {
-    reader.textSelection?.clear();
+    reader.textSelection.clear();
     const drag = await hand.press(middle(boxOf(reader, pageIndex, first)));
     await drag.move(middle(boxOf(reader, pageIndex, last)));
     return drag.lift();
@@ -752,7 +733,7 @@ async function fromEdge(): Promise<TextSelectionReport["fromEdge"]> {
     end: "start" | "end",
     path: (at: { from: Point; lineEnd: number }) => readonly Point[],
   ): Promise<HandleDrag> => {
-    reader.textSelection?.clear();
+    reader.textSelection.clear();
     container.scrollTop +=
       end === "start"
         ? line().top - view.top - lineFromEdge
@@ -803,7 +784,6 @@ async function besideSystemEdge(): Promise<TextSelectionReport["systemEdge"]> {
   const systemEdge = 32;
   const { fixture, reader, hand } = await mounted(
     bytesSource("stamped.pdf", stampedPaper()),
-    undefined,
     { systemEdge },
   );
   using _ = fixture;
@@ -840,7 +820,7 @@ async function besideSystemEdge(): Promise<TextSelectionReport["systemEdge"]> {
   ]);
 
   await scrollAcross(line().right - view.right + 100);
-  reader.textSelection?.clear();
+  reader.textSelection.clear();
   await (await hand.press(middle(boxOf(reader, 0, "another")))).lift();
   await hand.moveEnd("end", [[line().right - 1, middle(line())[1]]]);
   await scrollAcross(line().right - view.right + fromEdge);
@@ -860,56 +840,38 @@ async function besideSystemEdge(): Promise<TextSelectionReport["systemEdge"]> {
 }
 
 async function menus(): Promise<TextSelectionReport["menus"]> {
-  let reader: PdfReader | null = null;
-  const extension: ReaderExtension<null> = {
-    id: "probe",
-    attach: (context) => {
-      reader = context.reader;
-    },
-  };
-  const own = await mounted("pdf-reader/chrome.pdf", extension);
+  const own = await mounted("pdf-reader/chrome.pdf");
   using _ = own.fixture;
-  const { host, hand } = own;
-  const at = middle(boxOf(own.reader, 0, "resume"));
+  const { host, hand, reader } = own;
+  const at = middle(boxOf(reader, 0, "resume"));
   const press = await hand.press(at);
   contextMenu(at);
   await press.lift();
   await observeFor(100, "a long press that selects opens no menu");
   const afterSelecting = host.menus.length;
 
-  const bar = () =>
-    own.reader.root.querySelector<HTMLButtonElement>(
-      "[data-zpr-part='selection-copy']",
-    );
-  bar()?.click();
-  await until("the copy", () => host.copied.length > 0);
-  const copied = host.copied.at(-1);
+  const button = (part: string) =>
+    reader.root.querySelector<HTMLButtonElement>(`[data-zpr-part='${part}']`)!;
+  const openMore = async () => {
+    const before = host.menus.length;
+    button("selection-more").click();
+    await until("the menu of the words", () => host.menus.length > before);
+  };
   Object.assign(host, { linksPosition: true });
-  own.reader.root
-    .querySelector<HTMLButtonElement>("[data-zpr-part='selection-more']")
-    ?.click();
-  await until("the menu", () => host.menus.length > 0);
+  await openMore();
   const more = host.menus.at(-1)!.map(({ id }) => id);
   host.choose("copy-selection-link");
   const link = host.copied.at(-1);
   Object.assign(host, { linksPosition: false });
-  const before = host.menus.length;
-  own.reader.root
-    .querySelector<HTMLButtonElement>("[data-zpr-part='selection-more']")
-    ?.click();
-  await until(
-    "the menu with a link to the text",
-    () => host.menus.length > before,
-  );
+  await openMore();
   host.choose("copy-selection-link");
   const quoted = host.copied.at(-1);
 
-  const release = reader!.textSelection!.hideBar();
-  const barWithOtherControls = bar() !== null;
-  release();
-  const barAfter = bar() !== null;
+  button("selection-copy").click();
+  await until("the message of the copy", () => button("said") !== null);
+  const copied = host.copied.at(-1);
+  const saidAfterCopy = hand.text === null && !hand.hasStrip;
 
-  hand.tap(at);
   const annotated = middle(boxOf(own.reader, 0, "project page"));
   const shown = host.menus.length;
   const id = nextPointer++;
@@ -926,8 +888,7 @@ async function menus(): Promise<TextSelectionReport["menus"]> {
     quoted,
     onAnnotation: host.menus.at(-1)!.map((item) => item.id),
     selectedOnAnnotation: hand.text,
-    barWithOtherControls,
-    barAfter,
+    saidAfterCopy,
   };
 }
 
@@ -972,6 +933,11 @@ async function onHighlight(): Promise<TextSelectionReport["onHighlight"]> {
     [sentence.left + 1, middle(sentence)[1]],
   ]);
   const [x, y] = center("sentence");
+  hand.tap([x, y], 1);
+  await observeFor(300, "a tap on the chosen words opens no card");
+  const keptByTap = hand.text;
+  const cardAfterKeptTap = card();
+  reader.textSelection.clear();
   hand.tap([x, y], 1000);
   await until("the card of the highlight", card);
   const popup = reader.root.querySelector("[data-zpr-part='annotation-popup']")!;
@@ -983,6 +949,8 @@ async function onHighlight(): Promise<TextSelectionReport["onHighlight"]> {
     heldAgain,
     dragged,
     adjusted,
+    keptByTap,
+    cardAfterKeptTap,
     tapped: hand.text,
     cardAfterTap: card(),
     cardStaysAfterSecondTap: popup.isConnected,

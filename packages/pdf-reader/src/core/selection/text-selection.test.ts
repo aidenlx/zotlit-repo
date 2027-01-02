@@ -56,6 +56,7 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
     scrolled: "foxes",
     pinched: "foxes",
     tapped: null,
+    strip: { whileDragging: false, afterLift: true, whileMovingEnd: false },
     mouse: "foxes are",
     clickAllowedAfter: { longPress: false, movedEnd: false, tap: true },
     atEdge: { lastLine: true, scrollsOn: false },
@@ -69,8 +70,7 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
   expect(turned.offBy).toBeLessThan(3);
   expect(columns).toEqual({
     endsAboveStart: true,
-    handlesUnderBar: 0,
-    overCoveredSpace: false,
+    handlesUnderStrip: 0,
   });
   expect(besideLineEnd).toEqual({
     pastStamp:
@@ -85,7 +85,6 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
     onTurnedPage:
       "more. Running header of a page with a wide table  Table of the numbers that need a wide page First row",
     pressedByStamp: "short",
-    cutAtEmptyPage: "words before a page with no text",
   });
   expect(bracket).toEqual({
     forward: "claim with its source [16]",
@@ -112,7 +111,7 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
   expect(menus).toEqual({
     afterSelecting: 0,
     copied: "resume",
-    more: ["copy", "copy-as-quote", "copy-selection-link"],
+    more: ["search-words", "copy-as-quote", "copy-selection-link"],
     link: expect.stringMatching(
       /#page=1&exact=resume&.*&selection=3,5,3,11\|p\.\u00a0i · resume\]\]$/u,
     ) as unknown,
@@ -121,8 +120,7 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
     ) as unknown,
     onAnnotation: ["copy-annotation-link"],
     selectedOnAnnotation: null,
-    barWithOtherControls: false,
-    barAfter: true,
+    saidAfterCopy: true,
   });
   expect(onHighlight).toEqual({
     held: "sentence",
@@ -140,6 +138,8 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
     },
     dragged: "highlighted sentence",
     adjusted: "sentence",
+    keptByTap: "sentence",
+    cardAfterKeptTap: false,
     tapped: null,
     cardAfterTap: true,
     cardStaysAfterSecondTap: true,

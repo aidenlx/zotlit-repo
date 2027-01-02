@@ -416,22 +416,21 @@ export interface SelectedPageText {
 
 export interface SelectedText {
   readonly text: string;
+  /** Empty for text that has no place on the characters of the page, so it cannot be marked. */
   readonly pages: readonly SelectedPageText[];
 }
 
 /**
- * `"adjusting"` while a drag moves an end of a selection, which comes back when
- * the drag ends. Null while nothing is selected and while a drag selects other
- * text.
+ * `"adjusting"` while the user changes which words are chosen: they come when
+ * the change ends. Null while nothing is chosen, and while a finger or a mouse
+ * starts to choose other words in the reader's own selection.
  */
 export type TextSelectionState = SelectedText | "adjusting" | null;
 
 export interface ReaderTextSelection extends Observable<TextSelectionState> {
   clear(): void;
-  /** Cuts a selection that goes past this page at the end of the page. */
-  endOn(pageIndex: number): void;
-  /** Hides the reader's bar beside the selection until the returned function runs. The handles stay. */
-  hideBar(): () => void;
+  /** Chooses the whole text of a page that is on the screen. */
+  choosePage(pageIndex: number): void;
 }
 
 /** `"narrow"` has one bar and sheets, as on a phone. `"wide"` has the rail and the sidebar beside the paper. */
@@ -526,7 +525,8 @@ export interface SelectionAction {
   readonly blocked: string | null;
   /** The key that runs the action while words are selected, as in `KeyboardEvent.key`. */
   readonly key: string | null;
-  run(words: SelectedText): void | Promise<void>;
+  /** The reader ends the selection, and gives it back when the answer is false. */
+  run(words: SelectedText): Promise<boolean>;
 }
 
 export interface MadeMark {
@@ -715,8 +715,7 @@ export interface PdfReader {
   readonly container: HTMLElement;
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
-  /** Null on desktop, where the window holds the selection. */
-  readonly textSelection: ReaderTextSelection | null;
+  readonly textSelection: ReaderTextSelection;
   pageAt(pageIndex: number): ReaderPage | null;
   renderedPages(): readonly ReaderPage[];
   navigate(target: NavigationTarget): Promise<NavigateOutcome>;

@@ -43,14 +43,13 @@ import {
   moveAdjust,
   moveCapture,
   openTextDraft,
-  pressTool,
   refitTextDraft,
   sameFlat,
   sameFlatList,
   selectAdjust,
   selectCapture,
-  selectCreateRow,
   selectMark,
+  selectMarkedWords,
   selectSelectedRow,
   selectCanShowQuestion,
   selectTextDraft,
@@ -192,12 +191,29 @@ it("lets a captured selection take the place of a selected mark", () => {
     key: KEY,
     captured: CAPTURED,
     anchorAt: ANCHOR_AT,
-    commenting: false,
     comment: "",
-    tool: "highlight",
     color: current(surface).colors.highlight,
     step: "writing",
   });
+});
+
+it("gives each page its part of the words that a comment is written for", () => {
+  const surface = reader();
+  const nextPageRects: SelectedText["nextPageRects"] = [[10, 700, 200, 712]];
+  update(
+    surface,
+    captureSelection({
+      key: KEY,
+      captured: { ...CAPTURED, nextPageRects },
+      anchorAt: ANCHOR_AT,
+    }),
+  );
+  const state = current(surface);
+  const { pageIndex, rects } = CAPTURED;
+
+  expect(
+    [0, 1, 2].map((at) => selectMarkedWords(state, pageIndex + at)?.rects),
+  ).toEqual([rects, nextPageRects, undefined]);
 });
 
 it("stands the selection down when the next read no longer holds its Annotation", () => {
@@ -506,24 +522,6 @@ it.each([
 
   const { floating } = current(surface);
   expect(floating.kind === "create" && hasWords(floating)).toBe(words);
-});
-
-it("stands the create row down while its create is in flight", () => {
-  const surface = reader();
-  update(
-    surface,
-    captureSelection({ key: KEY, captured: CAPTURED, anchorAt: ANCHOR_AT }),
-  );
-
-  update(surface, pressTool("highlight"));
-
-  const row = selectCreateRow(current(surface));
-  expect(row.find(({ id }) => id === "highlight")).toMatchObject({
-    disabled: true,
-  });
-  expect(row.find(({ id }) => id === "copy")).toMatchObject({
-    disabled: false,
-  });
 });
 
 const FIGURE = annotation("FDRFQ7C2", "image", {
@@ -1049,17 +1047,8 @@ const TYPING = openTextDraft({
 });
 
 it.each<{ open: string; steps: Transition[]; offered: boolean }>([
-  { open: "colors of a selected text", steps: [SELECTED], offered: false },
-  {
-    open: "comment field with no words yet",
-    steps: [SELECTED, setCommenting(true)],
-    offered: true,
-  },
-  {
-    open: "comment with its field closed",
-    steps: [SELECTED, typeComment("worth quoting")],
-    offered: true,
-  },
+  { open: "comment on a selected text", steps: [SELECTED], offered: true },
+  { open: "selected mark", steps: [selectMark("WRDS2222")], offered: false },
   { open: "text annotation in typing", steps: [TYPING], offered: true },
 ])(
   "keeps the tools of a group that becomes read-only for a $open: $offered",

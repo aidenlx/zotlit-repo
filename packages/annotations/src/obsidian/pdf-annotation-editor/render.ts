@@ -48,7 +48,7 @@ const SELECTION_OUTLINE_PADDING = 1.5;
 
 type PdfPosition = PdfRectsPosition | PdfInkPosition | PdfTextPosition;
 
-type PdfRect = PdfRectsPosition["rects"][number];
+type PdfRect = Readonly<PdfRectsPosition["rects"][number]>;
 
 export interface PdfPageAnnotation {
   annotation: AnnotationRecord;
@@ -110,9 +110,15 @@ export type OverlayPageView = { div: HTMLElement } & {
 
 export type PageGeometry = Pick<OverlayPageView, "viewport">;
 
+export interface MarkedWords {
+  readonly rects: readonly PdfRect[];
+  readonly color: string;
+}
+
 export interface AnnotationOverlayOptions {
   annotations: readonly PdfPageAnnotation[];
   pending?: readonly PendingStroke[];
+  words?: MarkedWords | null;
   selected?: ReadonlySet<string>;
   handles?: boolean;
   textRotation?: TextRotation;
@@ -126,6 +132,7 @@ export function renderAnnotationOverlay(
   {
     annotations,
     pending = [],
+    words = null,
     selected,
     handles = false,
     textRotation = UPRIGHT,
@@ -142,6 +149,10 @@ export function renderAnnotationOverlay(
     element.classList.add(themeHook.pdfPendingStroke);
     overlay.append(element);
   }
+
+  if (words)
+    for (const rect of words.rects)
+      overlay.append(renderHighlight(unitPage, words.color, rect));
 
   for (const placement of annotations) {
     const { annotation } = placement;
@@ -551,7 +562,9 @@ function marksFor(
 ): SVGElement[] {
   switch (annotation.type) {
     case "highlight":
-      return rects.map((rect) => renderHighlight(page, annotation, rect));
+      return rects.map((rect) =>
+        renderHighlight(page, colorOf(annotation), rect),
+      );
     case "underline":
       return rects.map((rect) => renderUnderline(page, annotation, rect));
     case "note":
@@ -573,12 +586,12 @@ function marksFor(
 
 function renderHighlight(
   page: OverlayPage,
-  annotation: AnnotationRecord,
+  color: string,
   rect: PdfRect,
 ): SVGRectElement {
   const element = createRect(page, pdfRectToPage(page.viewport, rect));
   element.classList.add(themeHook.pdfAnnotationHighlight);
-  element.setAttribute("fill", colorOf(annotation));
+  element.setAttribute("fill", color);
   return element;
 }
 

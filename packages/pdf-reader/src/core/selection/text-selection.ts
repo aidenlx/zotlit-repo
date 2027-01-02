@@ -2,37 +2,29 @@ import type { PdfAnnotation } from "#/core/annotations/annotations.ts";
 import type { Held } from "#/core/document/lifetime.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { HoldUnit } from "#/core/persist/settings.ts";
+import type { ChosenState, SelectionFeeder } from "#/core/selection/model.ts";
 import type { HandleEnd, Point } from "#/core/selection/overlay.ts";
 import type { PageChars } from "#/core/selection/page-chars.ts";
 import type { SentenceIssue } from "#/core/selection/sentence.ts";
 import type { TextEnd, TextSpan } from "#/core/selection/span.ts";
-import type {
-  ContextTarget,
-  SelectedText,
-  TextSelectionState,
-} from "#/core/types.ts";
 import type { PageRegistry } from "#/core/viewer/pages.ts";
 import type { PageView, ReaderViewer } from "#/core/viewer/viewer.ts";
 import * as Effect from "effect/Effect";
 
-import type { PageRange, StructuredChar } from "@zotlit/pdf-structure";
+import type { StructuredChar } from "@zotlit/pdf-structure";
 import {
   endWithBrackets,
   isVertical,
-  isWordBreakingHyphen,
-  joinPages,
-  layerRange,
   nearestChar,
   offsetBeside,
   pageSentences,
-  textRange,
   wordAt,
 } from "@zotlit/pdf-structure";
 
 import { isTextMarkup, pagePoint } from "#/core/annotations/annotations.ts";
 import { forkIn, reportFailure } from "#/core/internal/scheduler.ts";
 import { readHoldUnit } from "#/core/persist/settings.ts";
-import { renderBar } from "#/core/selection/bar.tsx";
+import { placedWords } from "#/core/selection/model.ts";
 import { besideEnd, SelectionOverlay } from "#/core/selection/overlay.ts";
 import { sentenceUnder } from "#/core/selection/sentence.ts";
 import {
@@ -43,7 +35,6 @@ import {
   orderedEnds,
   rangeOnPage,
 } from "#/core/selection/span.ts";
-import { placeLink } from "#/core/subpath/quoted.ts";
 
 const LONG_PRESS_MS = 500;
 const TOUCH_SLOP = 10;
@@ -106,9 +97,9 @@ export interface TextSelectionDeps {
     view: PageView,
     point: readonly [number, number],
   ): Promise<PdfAnnotation | null>;
-  setSelected(selected: TextSelectionState): void;
+  setChosen(chosen: ChosenState): void;
+  tapChosen(): void;
   openContextMenu(event: MouseEvent): void;
-  showMenu(target: ContextTarget, at: HTMLElement): void;
 }
 
 const pointOf = ({ clientX, clientY }: MouseEvent): Point => ({
@@ -118,7 +109,7 @@ const pointOf = ({ clientX, clientY }: MouseEvent): Point => ({
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export class ReaderSelection implements Disposable {
+export class ReaderSelection implements SelectionFeeder {
   readonly #deps: TextSelectionDeps;
   readonly #overlay: SelectionOverlay;
   readonly #resize: ResizeObserver;
@@ -127,7 +118,6 @@ export class ReaderSelection implements Disposable {
   #timer = 0;
   #frame = 0;
   #previewFrame: number | null = null;
-  #barHiders = 0;
   #scrollLeft = 0;
   #pressTaken = false;
 
@@ -139,10 +129,10 @@ export class ReaderSelection implements Disposable {
     this.#overlay = new SelectionOverlay(scroller, viewerEl, {
       systemEdge,
       page: (pageIndex) => pages.page(pageIndex),
-      chars: (pageIndex) => this.#text?.get(pageIndex) ?? null,
+      chars: this.#charsOf,
     });
     this.#resize = new this.#window.ResizeObserver(() => this.draw());
-    this.#resize.observe(viewerEl);
+    this.#resize.observe(viewerEl, { box: "border-box" });
     const { signal } = viewer;
     const on = <K extends keyof HTMLElementEventMap>(
       type: K,
@@ -153,14 +143,15 @@ export class ReaderSelection implements Disposable {
       if (this.#state.kind === "dragging" && event.cancelable)
         event.preventDefault();
     });
-    if (systemEdge > 0)
-      on("scroll", () => {
-        if (scroller.scrollLeft === this.#scrollLeft) return;
-        this.#scrollLeft = scroller.scrollLeft;
+    on("scroll", () => {
+      const { scrollLeft } = scroller;
+      if (systemEdge > 0 && scrollLeft !== this.#scrollLeft) {
+        this.#scrollLeft = scrollLeft;
         this.draw();
-      });
+      } else this.#overlay.hideHandlesOfHiddenWords();
+    });
     // iOS can send the click of a long press to what the selection has opened
-    // under the finger, such as the popup that makes a highlight.
+    // under the finger, such as the steps of the chosen words.
     on("touchend", (event) => {
       if (this.#pressTaken && event.cancelable) event.preventDefault();
     });
@@ -186,6 +177,8 @@ export class ReaderSelection implements Disposable {
     return this.#deps.held()?.chars;
   }
 
+  readonly #charsOf = (pageIndex: number) => this.#text?.get(pageIndex) ?? null;
+
   get #span(): TextSpan | null {
     const state = this.#state;
     switch (state.kind) {
@@ -203,47 +196,30 @@ export class ReaderSelection implements Disposable {
     return this.#pressTaken;
   }
 
+  choosePage(pageIndex: number): void {
+    this.#load([pageIndex], () => {
+      const length = this.#text?.get(pageIndex)?.length ?? 0;
+      if (length > 0)
+        this.#settle({
+          anchor: { pageIndex, offset: 0 },
+          head: { pageIndex, offset: length },
+        });
+    });
+  }
+
   clear(): boolean {
     const had = this.#span !== null;
     this.#settle(null);
     return had;
   }
 
-  endOn(pageIndex: number): void {
-    const state = this.#state;
-    const length = this.#text?.get(pageIndex)?.length;
-    if (state.kind !== "selected" || length === undefined) return;
-    const [first, last] = orderedEnds(state.span);
-    if (last.pageIndex > pageIndex)
-      this.#settle({
-        ...state.span,
-        anchor: first,
-        head: {
-          pageIndex,
-          offset: rangeOnPage(state.span, pageIndex, length).to,
-        },
-      });
-  }
-
-  reset(): void {
-    this.#settle(null);
+  choose(span: TextSpan): void {
+    this.#settle(span);
   }
 
   endGesture(): void {
     if (this.#state.kind === "pressing" || this.#state.kind === "dragging")
       this.#settle(this.#span);
-  }
-
-  hideBar(): () => void {
-    this.#barHiders++;
-    this.draw();
-    let taken = true;
-    return () => {
-      if (!taken) return;
-      taken = false;
-      this.#barHiders--;
-      this.draw();
-    };
   }
 
   takeContextMenu(event: MouseEvent): boolean {
@@ -255,41 +231,6 @@ export class ReaderSelection implements Disposable {
     return true;
   }
 
-  async menuTarget(): Promise<ContextTarget | null> {
-    const span = this.#span;
-    const held = this.#deps.held();
-    if (!span || !held) return null;
-    const selected = this.#selectedText(span);
-    const [{ pageIndex }] = orderedEnds(span);
-    const quoted = held.passages.anchorOf(this.#selectedRanges(span));
-    const position = this.#deps.host.linksPosition
-      ? await this.#indexedSelection(held, span)
-      : null;
-    return {
-      kind: "text",
-      text: selected.text,
-      pageIndex,
-      link: placeLink(pageIndex, quoted, position),
-    };
-  }
-
-  async #indexedSelection(held: Held, span: TextSpan): Promise<string | null> {
-    const [first, last] = orderedEnds(span);
-    const { pageIndex } = first;
-    const view = this.#deps.viewer.pageView(pageIndex);
-    const chars = this.#text?.get(pageIndex);
-    const mapped =
-      view && chars && last.pageIndex === pageIndex
-        ? await held.links.linkText(view, (layerText) =>
-            layerRange(layerText, chars, {
-              from: first.offset,
-              to: last.offset,
-            }),
-          )
-        : null;
-    return mapped && `selection=${mapped.join(",")}`;
-  }
-
   draw(): void {
     const state = this.#state;
     const span = this.#span;
@@ -299,18 +240,6 @@ export class ReaderSelection implements Disposable {
         state.by === "character" ||
         state.by === "handle",
     );
-    const barFor =
-      state.kind === "selected" && this.#barHiders === 0 ? state.span : null;
-    const { host } = this.#deps;
-    renderBar(
-      this.#overlay.bar,
-      host,
-      barFor && {
-        copy: () => host.copy(this.#selectedText(barFor).text),
-        more: (button) => this.#openMenu(button),
-      },
-    );
-    if (barFor) this.#overlay.placeBar(barFor);
   }
 
   [Symbol.dispose](): void {
@@ -318,7 +247,6 @@ export class ReaderSelection implements Disposable {
     this.#window.cancelAnimationFrame(this.#frame);
     this.#cancelPreview();
     this.#resize.disconnect();
-    renderBar(this.#overlay.bar, this.#deps.host, null);
     this.#overlay[Symbol.dispose]();
   }
 
@@ -333,7 +261,7 @@ export class ReaderSelection implements Disposable {
       this.#grab(event, end);
       return;
     }
-    if (this.#overlay.bar.contains(target) || target.closest(OWN_PRESS)) return;
+    if (target.closest(OWN_PRESS)) return;
     const view = this.#pageUnder(pointOf(event));
     if (!view) return;
     const mouse = event.pointerType === "mouse";
@@ -420,7 +348,7 @@ export class ReaderSelection implements Disposable {
   ): void {
     this.#window.clearTimeout(this.#timer);
     // First: null makes the shell clear the selection, which would end this drag.
-    this.#deps.setSelected(reported);
+    this.#deps.setChosen(reported);
     this.#state = state;
     this.#pressTaken = true;
     this.draw();
@@ -535,8 +463,17 @@ export class ReaderSelection implements Disposable {
 
   #up(event: PointerEvent): void {
     const state = this.#state;
-    if (state.kind === "pressing" && state.press.pointerId === event.pointerId)
-      this.#settle(null);
+    if (
+      state.kind === "pressing" &&
+      state.press.pointerId === event.pointerId
+    ) {
+      const onKept = state.kept !== null && this.#isOn(state.kept, event);
+      this.#settle(onKept ? state.kept : null);
+      if (onKept) {
+        this.#pressTaken = true;
+        this.#deps.tapChosen();
+      }
+    }
     if (state.kind === "dragging" && state.pointerId === event.pointerId) {
       if (this.#previewFrame !== null) this.#extend();
       this.endGesture();
@@ -573,8 +510,10 @@ export class ReaderSelection implements Disposable {
       const { host } = this.#deps;
       host.notify?.(host.t(ISSUE[before.issue]));
     }
-    this.#deps.setSelected(
-      this.#state.kind === "selected" ? this.#selectedText(span!) : null,
+    this.#deps.setChosen(
+      this.#state.kind === "selected"
+        ? placedWords(span!, this.#charsOf)
+        : null,
     );
   }
 
@@ -686,16 +625,17 @@ export class ReaderSelection implements Disposable {
     });
   }
 
-  #openMenu(button: HTMLElement): void {
-    const held = this.#deps.held();
-    if (!held) return;
-    this.#fork(
-      held,
-      Effect.promise(() => this.menuTarget()).pipe(
-        Effect.map((target) => {
-          if (target) this.#deps.showMenu(target, button);
-        }),
-      ),
+  #isOn(span: TextSpan, event: MouseEvent): boolean {
+    const { x, y } = pointOf(event);
+    const view = this.#pageUnder({ x, y });
+    const at =
+      view && this.#charNear(view, pagePoint(view, x, y), WORD_REACH_PX / 2);
+    return (
+      at !== null &&
+      contains(span, {
+        anchor: { pageIndex: at.pageIndex, offset: at.index },
+        head: { pageIndex: at.pageIndex, offset: at.index + 1 },
+      })
     );
   }
 
@@ -737,9 +677,7 @@ export class ReaderSelection implements Disposable {
   }
 
   #isVertical({ pageIndex, index }: CharPlace): boolean {
-    // `endOn` can put an end on a page with no characters.
-    const char = this.#text?.get(pageIndex)?.[index];
-    return char !== undefined && isVertical(char);
+    return isVertical(this.#text!.get(pageIndex)![index]!);
   }
 
   #endBeside(
@@ -789,40 +727,6 @@ export class ReaderSelection implements Disposable {
       nearest = view;
     }
     return nearest;
-  }
-
-  #selectedRanges(span: TextSpan): PageRange[] {
-    const [first, last] = orderedEnds(span);
-    const ranges: PageRange[] = [];
-    for (
-      let pageIndex = first.pageIndex;
-      pageIndex <= last.pageIndex;
-      pageIndex++
-    ) {
-      const chars = this.#text?.get(pageIndex);
-      if (chars)
-        ranges.push({
-          pageIndex,
-          chars,
-          ...rangeOnPage(span, pageIndex, chars.length),
-        });
-    }
-    return ranges;
-  }
-
-  #selectedText(span: TextSpan): SelectedText {
-    const pages = this.#selectedRanges(span)
-      .map(({ pageIndex, chars, from, to }) => {
-        const last = chars[to - 1];
-        return {
-          pageIndex,
-          ...textRange(chars, from, to),
-          ...(last?.ignorable === true &&
-            isWordBreakingHyphen(last.c) && { continuesWord: true }),
-        };
-      })
-      .filter(({ rects }) => rects.length > 0);
-    return { text: joinPages(pages), pages };
   }
 
   #load(pageIndexes: readonly number[], loaded: () => void): void {

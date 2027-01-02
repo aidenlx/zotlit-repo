@@ -184,20 +184,10 @@ export class ExtensionHost<H> {
         entry().fence.live ? entry() : null,
       );
     const { textSelection } = reader;
-    const ownedSelection: ReaderTextSelection | null = textSelection && {
+    const ownedSelection: ReaderTextSelection = {
       ...observed("text-selection", textSelection),
       clear: () => textSelection.clear(),
-      endOn: (pageIndex) => textSelection.endOn(pageIndex),
-      hideBar: () => {
-        const owner = entry();
-        if (!owner.fence.live) return () => {};
-        const off = textSelection.hideBar();
-        owner.offs.add(off);
-        return () => {
-          owner.offs.delete(off);
-          off();
-        };
-      },
+      choosePage: (pageIndex) => textSelection.choosePage(pageIndex),
     };
     const pageOf = (page: ReaderPage | null) =>
       page && this.#page(entry(), page);

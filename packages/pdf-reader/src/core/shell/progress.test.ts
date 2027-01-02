@@ -13,7 +13,7 @@ const partsOf = (kind: SurfaceKind, touchScreen: boolean) =>
   (["rail", "bar"] as const).map((edge) =>
     pagePart({ kind, touchScreen, edge }),
   );
-const linesOf = (kind: SurfaceKind) => [
+const clientLinesOf = (kind: SurfaceKind) => [
   hasSideLine({ kind, touchScreen: false, edge: "rail" }),
   hasSideLine({ kind, touchScreen: false, edge: "bar" }),
   hasSideLine({ kind, touchScreen: true, edge: "rail" }),
@@ -28,9 +28,9 @@ it("puts the page on the line at the foot of a touch screen, and else on a card 
 });
 
 it("has a side line only beside the rail of a view with no touch screen", () => {
-  expect(linesOf("view")).toEqual([true, false, false]);
+  expect(clientLinesOf("view")).toEqual([true, false, false]);
   for (const kind of ["embed", "canvas", "hover"] as const)
-    expect(linesOf(kind)).toEqual([false, false, false]);
+    expect(clientLinesOf(kind)).toEqual([false, false, false]);
 });
 
 it("shows no page where the shell has no edge", () => {

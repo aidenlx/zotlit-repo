@@ -2,7 +2,7 @@
   "cases": {
     "packages/annotations/src/core/annot-view/comment-format.test.ts": 3,
     "packages/annotations/src/obsidian/annot-view/excerpt-parts.test.ts": 2,
-    "packages/annotations/src/obsidian/pdf-annotation-editor/creation.test.ts": 118,
+    "packages/annotations/src/obsidian/pdf-annotation-editor/creation.test.ts": 75,
     "packages/annotations/src/obsidian/pdf-annotation-editor/lifecycle.test.ts": 7,
     "packages/annotations/src/obsidian/pdf-annotation-editor/render.test.ts": 17,
     "packages/annotations/src/obsidian/pdf-annotation-editor/selection.test.ts": 63,
@@ -11,6 +11,6 @@
   "polls": {
     "packages/annotations/src/obsidian/pdf-annotation-editor/creation.test.ts": 10,
     "packages/annotations/src/obsidian/pdf-annotation-editor/selection.test.ts": 13,
-    "packages/annotations/src/obsidian/pdf-annotation-editor/service.test.ts": 4
+    "packages/annotations/src/obsidian/pdf-annotation-editor/service.test.ts": 2
   }
 }

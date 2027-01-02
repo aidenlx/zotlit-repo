@@ -45,7 +45,7 @@ export function Bar(props: {
       {above.map(([thing, Above]) => (
         <div
           key={thing}
-          className="zpr:flex zpr:min-h-0 zpr:flex-col zpr:border-b zpr:border-border"
+          className="zpr:flex zpr:min-h-0 zpr:flex-col zpr:border-b zpr:border-border zpr:empty:hidden"
         >
           <Above />
         </div>

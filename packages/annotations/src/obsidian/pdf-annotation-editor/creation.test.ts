@@ -17,25 +17,14 @@ import {
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { PdfTextStructure } from "@zotlit/pdf-structure";
-import type {
-  PdfPageSource,
-  Placement,
-  SelectionEnd,
-  SelectedText,
-  TextSelection,
-} from "@zotlit/pdf-structure";
+import type { PdfPageSource } from "@zotlit/pdf-structure";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
-import type {
-  ReaderTextSelection,
-  TextSelectionState,
-} from "@zotlit/reader-api";
+import type { SelectedText } from "@zotlit/reader-api";
 import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { POPUP_ROOM, saveShortcutHint } from "./creation.ts";
-import type { PopupAnchor } from "./mark-popup.tsx";
-import { topAroundText } from "./mark-popup.tsx";
 import { current, setToolColor, update } from "./reader-surface-model.ts";
 import {
   ingestCapability,
@@ -44,7 +33,6 @@ import {
   selectTextDraft,
 } from "./reader-surface-state.ts";
 import type { OverlayPageView } from "./render.ts";
-import { SHOWN_TOLERANCE } from "./selection-capture.ts";
 import type { ToolColorStore } from "./tools.ts";
 
 import {
@@ -62,6 +50,7 @@ import {
   READER_NOW as NOW,
   readerOverZotero,
   readerSurfaces,
+  readerTextSelection,
   toolColors,
   viewport,
 } from "#__fixtures__/pdf-annotation-editor.ts";
@@ -102,79 +91,6 @@ function domRect(
   };
 }
 
-function selectionOf(members: Partial<Selection>): Selection {
-  return stubService<Selection>("Selection", members);
-}
-
-function liveSelection(initial: Range | null): Selection {
-  let range = initial;
-  let backward = false;
-  const ends = () =>
-    range &&
-    (backward
-      ? ([
-          range.endContainer,
-          range.endOffset,
-          range.startContainer,
-          range.startOffset,
-        ] as const)
-      : ([
-          range.startContainer,
-          range.startOffset,
-          range.endContainer,
-          range.endOffset,
-        ] as const));
-  const selection = selectionOf({
-    get rangeCount() {
-      return range ? 1 : 0;
-    },
-    get isCollapsed() {
-      return !range || range.collapsed;
-    },
-    get anchorNode() {
-      return ends()?.[0] ?? null;
-    },
-    get anchorOffset() {
-      return ends()?.[1] ?? 0;
-    },
-    get focusNode() {
-      return ends()?.[2] ?? null;
-    },
-    get focusOffset() {
-      return ends()?.[3] ?? 0;
-    },
-    getRangeAt: () => range!,
-    removeAllRanges: () => {
-      range = null;
-    },
-    addRange: (next: Range) => {
-      range = next;
-      backward = false;
-    },
-    setBaseAndExtent: (
-      ...[anchorNode, anchorOffset, focusNode, focusOffset]: [
-        Node,
-        number,
-        Node,
-        number,
-      ]
-    ) => {
-      const next = document.createRange();
-      next.setStart(anchorNode, anchorOffset);
-      backward = next.comparePoint(focusNode, focusOffset) < 0;
-      if (backward) next.setStart(focusNode, focusOffset);
-      next.setEnd(
-        backward ? anchorNode : focusNode,
-        backward ? anchorOffset : focusOffset,
-      );
-      range = next;
-    },
-    toString: () => range?.toString() ?? "",
-  });
-  vi.spyOn(window, "getSelection").mockReturnValue(selection);
-  return selection;
-}
-
 function clientBox([x1, y1, x2, y2]: readonly number[]) {
   return {
     left: x1! * SCALE,
@@ -184,24 +100,6 @@ function clientBox([x1, y1, x2, y2]: readonly number[]) {
   };
 }
 
-function boxes(rects: readonly (readonly number[])[] = QUOTE) {
-  return rects.map((rect) => clientBox(rect));
-}
-
-interface Gesture {
-  press?: PointerEventInit;
-  /** The click count of the press, which only its `mousedown` carries. */
-  clicks?: number;
-  release?: PointerEventInit;
-  /** The client rectangles of each range, where they differ by its text. */
-  rectsOf?: (text: string) => readonly (readonly number[])[] | null;
-}
-
-/** Where the word "visualization" sits, apart from the quote's rectangles. */
-const WORD = [150, 700, 200, 710] as const;
-
-const wordRects = (text: string) => (text === "visualization" ? [WORD] : null);
-
 function commentView(popup: HTMLElement): EditorView | null {
   const dom = popup.querySelector<HTMLElement>(".cm-editor");
   return dom && EditorView.findFromDOM(dom);
@@ -210,24 +108,11 @@ function commentView(popup: HTMLElement): EditorView | null {
 const noticeTexts = (notices: readonly { messages: NoticeMessage[] }[]) =>
   notices.map(({ messages }) => noticeText(messages[0]!));
 
-/** A selection end as a point rounded to a thousandth of a PDF unit. */
-function pointOf(end: SelectionEnd | undefined) {
-  if (!end || !("x" in end)) return end;
-  const round = (value: number) => Math.round(value * 1000) / 1000;
-  return { pageIndex: end.pageIndex, x: round(end.x), y: round(end.y) };
-}
-
 async function reader(
   options: {
     capability?: EditingCapability;
-    selected?: SelectedText | null;
-    placement?: Partial<Omit<Placement, "selected">>;
-    unreadable?: boolean;
-    noDocument?: boolean;
     currentPage?: () => number | null;
     pagesEl?: () => HTMLElement | null;
-    readerSelection?: ReaderTextSelection;
-    nextPageTop?: number;
     annotations?: AnnotationRepository["Service"];
   } = {},
 ) {
@@ -244,29 +129,8 @@ async function reader(
 
   let closed = false;
   const sorted: unknown[] = [];
-  const selections: TextSelection[] = [];
+  const selection = readerTextSelection();
   const structure = {
-    placeText: vi.fn(async (selection: TextSelection) => {
-      selections.push(selection);
-      if (options.unreadable) throw new Error("The PDF worker stopped");
-      const selected =
-        options.selected === undefined
-          ? {
-              pageIndex: 0,
-              rects: QUOTE.map((rect) => [...rect] as const),
-              text: "Scientific visualization",
-            }
-          : options.selected;
-      return (
-        selected && {
-          selected,
-          via: "text",
-          trimmed: false,
-          visible: null,
-          ...options.placement,
-        }
-      );
-    }),
     sortIndex: vi.fn(async (position: unknown) => {
       sorted.push(position);
       return "00000|000434|00180";
@@ -280,14 +144,9 @@ async function reader(
       div,
       viewport: viewport({ scale: SCALE }),
     });
-  const nextPageEl = containerEl.createDiv();
-  const { nextPageTop } = options;
-  nextPageEl.getBoundingClientRect = () =>
-    DOMRect.fromRect({ ...PAGE_BOX, x: 0, y: nextPageTop });
   const reader = await readerOverZotero(stack, {
     containerEl,
     page: viewOf(pageEl),
-    ...(nextPageTop !== undefined && { nextPage: viewOf(nextPageEl) }),
     records: [
       annotation("PUPR5FG5", "highlight", {
         pageIndex: 0,
@@ -295,11 +154,10 @@ async function reader(
       }),
     ],
     capability: options.capability,
-    structure: () =>
-      options.noDocument || closed ? null : (structure as never),
+    structure: () => (closed ? null : (structure as never)),
     ...(options.currentPage && { currentPage: options.currentPage }),
     ...(options.pagesEl && { pagesEl: options.pagesEl }),
-    readerSelection: options.readerSelection,
+    readerSelection: selection,
     annotations: options.annotations,
   });
   useFakeTimers();
@@ -334,54 +192,16 @@ async function reader(
       return reader.newMarks.stored;
     },
     sorted,
-    selections,
+    selection,
     revealed,
     revealedWith: reader.revealedWith,
     structure,
     take: reader.take,
-    async selectText(rects = boxes(), gesture: Gesture = {}) {
-      this.startSelecting(rects, gesture);
+    async comment(words: SelectedText = QUOTED) {
+      creation.commentOnWords(words);
       await reader.settled();
     },
-    startSelecting(
-      rects = boxes(),
-      { press, clicks = 1, release, rectsOf }: Gesture = {},
-    ) {
-      this.holdSelection(rects);
-      if (rectsOf)
-        vi.spyOn(Range.prototype, "getClientRects").mockImplementation(
-          function (this: Range) {
-            const own = rectsOf(this.toString());
-            return (own ? boxes(own) : rects) as never;
-          },
-        );
-      // Chromium sends a press as `pointerdown` with no click count, then
-      // `mousedown` with it.
-      const down = { clientX: 100, clientY: 100, ...press };
-      creation.press(new PointerEvent("pointerdown", { ...down, detail: 0 }));
-      creation.clicked(
-        new MouseEvent("mousedown", { ...down, detail: clicks }),
-      );
-      creation.settle(release && new PointerEvent("pointerup", release));
-    },
-    holdSelection(rects = boxes(), node: Node = textLayer) {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
-        rects as never,
-      );
-      return liveSelection(range);
-    },
-    liveSelection,
     pressEmpty() {
-      vi.spyOn(window, "getSelection").mockReturnValue(
-        selectionOf({
-          rangeCount: 0,
-          isCollapsed: true,
-          getRangeAt: () => document.createRange(),
-          removeAllRanges: () => undefined,
-        }),
-      );
       creation.press(
         new PointerEvent("pointerdown", { clientX: 100, clientY: 100 }),
       );
@@ -399,45 +219,25 @@ async function reader(
   };
 }
 
-function readerSelection() {
-  let selected: TextSelectionState = null;
-  let hiding = 0;
-  const listeners = new Set<Parameters<ReaderTextSelection["subscribe"]>[0]>();
-  const select = (next: TextSelectionState) => {
-    const previous = selected;
-    selected = next;
-    for (const listener of listeners) listener(next, previous);
-  };
-  return {
-    get: () => selected,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    clear: () => select(null),
-    endOn: (pageIndex) => {
-      if (selected === null || selected === "adjusting") return;
-      const pages = selected.pages.filter(
-        (page) => page.pageIndex <= pageIndex,
-      );
-      select({ text: pages.map(({ text }) => text).join(" "), pages });
-    },
-    hideBar: () => {
-      hiding++;
-      return () => hiding--;
-    },
-    select,
-    get barHidden() {
-      return hiding > 0;
-    },
-  } satisfies ReaderTextSelection & Record<string, unknown>;
-}
-
 const onPage = (pageIndex: number, text: string) => ({
   pageIndex,
   rects: QUOTE.map((rect) => [...rect] as const),
   text,
 });
+
+const QUOTED: SelectedText = {
+  text: "Scientific visualization",
+  pages: [onPage(0, "Scientific visualization")],
+};
+
+const wordsAt = (
+  rects: readonly (readonly [number, number, number, number])[],
+): SelectedText => ({
+  text: "lines",
+  pages: [{ ...onPage(0, "lines"), rects }],
+});
+
+const YELLOW = { type: "highlight", color: "#ffd400" } as const;
 
 beforeEach(() => {
   setMockPlatform({ isMacOS: false });
@@ -460,195 +260,110 @@ it.each([
   },
 );
 
-it("opens the popup in create mode once the drag on the page has ended", async () => {
+it("marks the words in the pressed color, opens nothing, and keeps the color for the next mark", async () => {
   await using open = await reader();
 
-  await open.selectText();
+  const mark = open.creation.markWords(QUOTED, {
+    type: "highlight",
+    color: "#5fb236",
+  });
+  await open.settled();
 
-  const verbs = [
-    ...(open.popup()?.querySelectorAll<HTMLElement>("[data-zt-verb]") ?? []),
-  ].map((node) => node.dataset.ztVerb);
-  expect(verbs).toEqual([
-    "highlight",
-    "underline",
-    "color-1",
-    "color-2",
-    "color-3",
-    "color-4",
-    "comment",
-    "copy",
+  expect(await mark).not.toBeNull();
+  expect(open.drafts).toEqual([
+    expect.objectContaining({
+      type: "highlight",
+      color: "#5fb236",
+      text: QUOTED.text,
+      position: { pageIndex: 0, rects: QUOTED.pages[0]!.rects },
+    }),
+  ]);
+  expect(open.popup()).toBeNull();
+  expect(open.revealed).toEqual([]);
+  expect(current(open.surface).colors.highlight).toBe("#5fb236");
+});
+
+it("keeps the changed color of the mark that was just made for the next one, and opens its comment", async () => {
+  await using open = await reader();
+  const making = open.creation.markWords(QUOTED, YELLOW);
+  await open.settled();
+  const mark = (await making)!;
+
+  void mark.recolor({ value: "#2ea8e5", name: "Blue" });
+  void mark.comment();
+
+  expect(current(open.surface).colors.highlight).toBe("#2ea8e5");
+  expect(open.revealedWith).toEqual([{ commenting: true }]);
+});
+
+it("makes no mark while the library is read-only", async () => {
+  await using open = await reader({
+    capability: { kind: "read-only", reason: "zotero-unavailable" },
+  });
+
+  expect(await open.creation.markWords(QUOTED, YELLOW)).toBeNull();
+  await open.settled();
+  expect(open.drafts).toEqual([]);
+});
+
+it("marks the first two pages of longer words, and says so", async () => {
+  await using open = await reader();
+  const [one, two, three] = ["one", "two", "three"].map((text, at) =>
+    onPage(at, text),
+  ) as [
+    ReturnType<typeof onPage>,
+    ReturnType<typeof onPage>,
+    ReturnType<typeof onPage>,
+  ];
+
+  void open.creation.markWords(
+    { text: "one two three", pages: [one, two, three] },
+    YELLOW,
+  );
+  await open.settled();
+
+  expect(open.notices).toHaveLength(1);
+  expect(open.drafts).toEqual([
+    expect.objectContaining({
+      text: "one two",
+      position: { pageIndex: 0, rects: one.rects, nextPageRects: two.rects },
+    }),
   ]);
 });
 
-it("places a drag that started beside the page, from the selection's own anchor", async () => {
+it("chooses the text of the page in view on Ctrl+A", async () => {
   await using open = await reader();
-  open.pageEl.getBoundingClientRect = () =>
-    domRect({ ...PAGE_BOX, left: 200, right: 200 + PAGE_BOX.width });
-
-  await open.selectText();
-
-  expect(open.popup()).not.toBeNull();
-  expect(open.selections[0]?.pointer?.anchor).toMatchObject({
-    pageIndex: 0,
-    glyph: "start",
-  });
-});
-
-it("leaves a selection off the pages to the rest of the view", async () => {
-  await using open = await reader();
-  const chrome = open.containerEl.createDiv({ text: "(5 of 31)" });
-  open.holdSelection(boxes(), chrome);
-
-  open.creation.press(
-    new PointerEvent("pointerdown", { clientX: 100, clientY: 100 }),
-  );
-  open.creation.settle();
-  await open.settled();
-
-  expect(open.selections).toEqual([]);
-  expect(open.notices).toEqual([]);
-});
-
-it("hands the placement the drag's ends as points on the page", async () => {
-  await using open = await reader();
-
-  await open.selectText(boxes(), {
-    release: { clientX: 300, clientY: 150 },
-  });
-
-  const pointer = open.selections[0]?.pointer;
-  expect(pointer?.mode).toBe("chars");
-  expect(pointOf(pointer?.anchor)).toEqual(
-    pointOf({ pageIndex: 0, x: 100 / SCALE, y: PAGE_HEIGHT - 100 / SCALE }),
-  );
-  expect(pointOf(pointer?.head)).toEqual(
-    pointOf({ pageIndex: 0, x: 300 / SCALE, y: PAGE_HEIGHT - 150 / SCALE }),
-  );
-});
-
-it("places a press that never moved, as a long touch, by the ends of the selection it left", async () => {
-  await using open = await reader();
-
-  await open.selectText(boxes(), {
-    release: { clientX: 100, clientY: 100 },
-  });
-
-  const pointer = open.selections[0]?.pointer;
-  expect(pointer?.mode).toBe("chars");
-  expect(pointer?.anchor).toMatchObject({ pageIndex: 0, glyph: "start" });
-  expect(pointer?.head).toMatchObject({ pageIndex: 0, glyph: "end" });
-});
-
-it.each([
-  { clicks: 2, mode: "words" },
-  { clicks: 3, mode: "lines" },
-])(
-  "takes the click count $clicks of a press from its mousedown, and places it by $mode",
-  async ({ clicks, mode }) => {
-    await using open = await reader();
-    open.holdSelection();
-    const at = { bubbles: true, clientX: 100, clientY: 100 };
-
-    // Chromium's pointerdown says 0; only the mousedown after it counts.
-    open.textLayer.dispatchEvent(
-      new PointerEvent("pointerdown", { ...at, detail: 0 }),
-    );
-    open.textLayer.dispatchEvent(
-      new MouseEvent("mousedown", { ...at, detail: clicks }),
-    );
-    document.dispatchEvent(new PointerEvent("pointerup", at));
-    await open.settled();
-
-    expect(open.selections[0]?.pointer?.mode).toBe(mode);
-  },
-);
-
-it("extends a Shift click from the anchor the selection keeps", async () => {
-  await using open = await reader();
-
-  await open.selectText(boxes(), {
-    press: { shiftKey: true },
-    release: { clientX: 300, clientY: 150 },
-  });
-
-  const pointer = open.selections[0]?.pointer;
-  expect(pointer?.mode).toBe("chars");
-  expect(pointer?.anchor).toMatchObject({ pageIndex: 0, glyph: "start" });
-  expect(pointOf(pointer?.head)).toEqual(
-    pointOf({ pageIndex: 0, x: 300 / SCALE, y: PAGE_HEIGHT - 150 / SCALE }),
-  );
-});
-
-it("places a selection made from the keyboard once it rests", async () => {
-  await using open = await reader();
-  open.holdSelection();
-
-  open.creation.changed();
-  expect(open.selections).toEqual([]);
-  await vi.advanceTimersByTimeAsync(1000);
-  await open.settled();
-
-  expect(open.popup()).not.toBeNull();
-  const pointer = open.selections[0]?.pointer;
-  expect(pointer?.mode).toBe("chars");
-  expect(pointer?.anchor).toMatchObject({ pageIndex: 0, glyph: "start" });
-  expect(pointer?.head).toMatchObject({ pageIndex: 0, glyph: "end" });
-});
-
-it("selects the text of the page in view on Ctrl+A, and nothing of the reader around it", async () => {
-  await using open = await reader();
-  open.containerEl.createDiv({ text: "(5 of 31)" });
-  const selection = open.liveSelection(null);
-  vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(boxes() as never);
 
   const event = open.key({ key: "a", ctrlKey: true });
-  await open.settled();
 
   expect(event.defaultPrevented).toBe(true);
-  expect(selection.toString()).toBe("Scientific visualization");
-  expect(open.popup()).not.toBeNull();
+  expect(open.selection.pagesChosen).toEqual([0]);
 });
 
-it("says so on Ctrl+A over a page with no text", async () => {
-  await using open = await reader();
-  open.textLayer.empty();
-  open.liveSelection(null);
+it.each<[string, Parameters<typeof reader>[0], (open: Reader) => void]>([
+  ["the page has no text", {}, ({ textLayer }) => textLayer.empty()],
+  [
+    "the page in view has no view yet",
+    { currentPage: () => 4 },
+    ({ containerEl }) => {
+      containerEl.getBoundingClientRect = () =>
+        DOMRect.fromRect({
+          x: 0,
+          y: PAGE_BOX.bottom + 10,
+          width: PAGE_BOX.width,
+          height: 600,
+        });
+    },
+  ],
+  ["its text layer is not drawn", {}, ({ textLayer }) => textLayer.remove()],
+])("says why on Ctrl+A when %s", async (_, options, prepare) => {
+  await using open = await reader(options);
+  prepare(open);
 
   open.key({ key: "a", ctrlKey: true });
   await open.settled();
 
-  expect(open.popup()).toBeNull();
-  expect(noticeTexts(open.notices)).toHaveLength(1);
-});
-
-it("says the page is still loading on Ctrl+A while the page in view has no view yet", async () => {
-  await using open = await reader({ currentPage: () => 4 });
-  open.containerEl.getBoundingClientRect = () =>
-    DOMRect.fromRect({
-      x: 0,
-      y: PAGE_BOX.bottom + 10,
-      width: PAGE_BOX.width,
-      height: 600,
-    });
-  const selection = open.liveSelection(null);
-
-  open.key({ key: "a", ctrlKey: true });
-  await open.settled();
-
-  expect(selection.toString()).toBe("");
-  expect(noticeTexts(open.notices)).toHaveLength(1);
-});
-
-it("says the page is still loading on Ctrl+A before its text layer is drawn", async () => {
-  await using open = await reader();
-  open.textLayer.remove();
-  const selection = open.liveSelection(null);
-
-  open.key({ key: "a", ctrlKey: true });
-  await open.settled();
-
-  expect(selection.toString()).toBe("");
-  expect(open.popup()).toBeNull();
+  expect(open.selection.pagesChosen).toEqual([]);
   expect(noticeTexts(open.notices)).toHaveLength(1);
 });
 
@@ -657,18 +372,12 @@ it("anchors the popup under the lowest line in view of a selection taller than t
     { length: 20 },
     (_, index) => [60, 740 - index * 30, 300, 750 - index * 30] as const,
   );
-  await using open = await reader({
-    selected: {
-      pageIndex: 0,
-      rects: lines.map((rect) => [...rect] as const),
-      text: "Scientific visualization",
-    },
-  });
+  await using open = await reader();
   const half = PAGE_BOX.height / 2;
   open.containerEl.getBoundingClientRect = () =>
     DOMRect.fromRect({ x: 0, y: 0, width: PAGE_BOX.width, height: half });
 
-  await open.selectText(boxes(lines));
+  await open.comment(wordsAt(lines));
 
   expect(open.popup()).not.toBeNull();
   expect(open.notices).toEqual([]);
@@ -684,15 +393,10 @@ it("anchors the popup inside the scroller of pages, not in the strip of the view
   scroller.getBoundingClientRect = () =>
     DOMRect.fromRect({ x: 0, y: 0, width: PAGE_BOX.width, height: half });
   await using open = await reader({
-    selected: {
-      pageIndex: 0,
-      rects: lines.map((rect) => [...rect] as const),
-      text: "Scientific visualization",
-    },
     pagesEl: () => scroller,
   });
 
-  await open.selectText(boxes(lines));
+  await open.comment(wordsAt(lines));
 
   expect(open.popup()).not.toBeNull();
   expect(open.creation.anchor()?.y).toBeLessThanOrEqual(half);
@@ -705,17 +409,11 @@ it("anchors the popup of a selection taller than the view where it has room belo
   );
   const half = PAGE_BOX.height / 2;
   vi.spyOn(window, "innerHeight", "get").mockReturnValue(half + 10);
-  await using open = await reader({
-    selected: {
-      pageIndex: 0,
-      rects: lines.map((rect) => [...rect] as const),
-      text: "Scientific visualization",
-    },
-  });
+  await using open = await reader();
   open.containerEl.getBoundingClientRect = () =>
     DOMRect.fromRect({ x: 0, y: 0, width: PAGE_BOX.width, height: half });
 
-  await open.selectText(boxes(lines));
+  await open.comment(wordsAt(lines));
 
   expect(open.popup()).not.toBeNull();
   expect(open.creation.anchor()!.y + POPUP_ROOM).toBeLessThanOrEqual(half + 10);
@@ -723,278 +421,22 @@ it("anchors the popup of a selection taller than the view where it has room belo
 
 it("opens the popup under a line whose bottom the scroller's edge cuts by a few pixels", async () => {
   const line = [QUOTE[0]];
-  await using open = await reader({
-    selected: {
-      pageIndex: 0,
-      rects: line.map((rect) => [...rect] as const),
-      text: "Scientific visualization",
-    },
-  });
+  await using open = await reader();
   const { bottom } = clientBox(QUOTE[0]);
   open.containerEl.getBoundingClientRect = () =>
     DOMRect.fromRect({ x: 0, y: 0, width: PAGE_BOX.width, height: bottom - 3 });
 
-  await open.selectText(boxes(line));
+  await open.comment(wordsAt(line));
 
   expect(open.popup()).not.toBeNull();
   expect(open.notices).toEqual([]);
   expect(open.creation.anchor()?.y).toBe(bottom - 3);
 });
 
-it("says so when the selection has left the view by the time it is placed", async () => {
-  await using open = await reader();
-
-  open.startSelecting();
-  // The drag scrolled the view on past the page before the placement landed.
-  open.containerEl.getBoundingClientRect = () =>
-    DOMRect.fromRect({
-      x: 0,
-      y: PAGE_BOX.bottom + 10,
-      width: PAGE_BOX.width,
-      height: 600,
-    });
-  await open.settled();
-
-  expect(open.popup()).toBeNull();
-  expect(noticeTexts(open.notices)).toHaveLength(1);
-});
-
-it("leaves a selection of white space alone, as a double click on a space makes", async () => {
-  await using open = await reader();
-  const space = open.textLayer.createSpan({ text: " " });
-  open.holdSelection(boxes(), space);
-  const at = { bubbles: true, clientX: 100, clientY: 100 };
-
-  space.dispatchEvent(new PointerEvent("pointerdown", { ...at, detail: 0 }));
-  space.dispatchEvent(new MouseEvent("mousedown", { ...at, detail: 2 }));
-  document.dispatchEvent(new PointerEvent("pointerup", at));
-  await open.settled();
-
-  expect(open.selections).toEqual([]);
-  expect(open.notices).toEqual([]);
-  expect(open.popup()).toBeNull();
-});
-
-it("places a long touch that the browser cancels, once the selection rests", async () => {
-  await using open = await reader();
-  open.holdSelection();
-  const touch = { pointerId: 7, pointerType: "touch" };
-
-  open.creation.press(
-    new PointerEvent("pointerdown", { ...touch, clientX: 100, clientY: 100 }),
-  );
-  open.creation.cancel(new PointerEvent("pointercancel", touch));
-  await vi.advanceTimersByTimeAsync(1000);
-  await open.settled();
-
-  expect(open.popup()).not.toBeNull();
-});
-
-it("drops a keyboard selection still resting when the reader closes", async () => {
-  await using open = await reader();
-  open.holdSelection();
-  open.creation.changed();
-
-  open.creation[Symbol.dispose]();
-  await vi.advanceTimersByTimeAsync(1000);
-
-  expect(open.selections).toEqual([]);
-});
-
-it("moves the native selection onto what the placement saves", async () => {
-  await using open = await reader({
-    selected: { pageIndex: 0, rects: [WORD], text: "visualization" },
-    placement: {
-      via: "pointer",
-      visible: {
-        start: { pageIndex: 0, offset: 11 },
-        end: { pageIndex: 0, offset: 24 },
-      },
-    },
-  });
-
-  await open.selectText(boxes(), { rectsOf: wordRects });
-
-  expect(window.getSelection()?.toString()).toBe("visualization");
-  expect(open.popup()).not.toBeNull();
-});
-
-it("keeps the native selection where moving it would leave what the placement saves", async () => {
-  await using open = await reader({
-    placement: {
-      via: "pointer",
-      visible: {
-        start: { pageIndex: 0, offset: 11 },
-        end: { pageIndex: 0, offset: 24 },
-      },
-    },
-  });
-
-  await open.selectText(boxes(), { rectsOf: wordRects });
-
-  expect(window.getSelection()?.toString()).toBe("Scientific visualization");
-  expect(open.popup()).not.toBeNull();
-});
-
-it("says a pointer placement cannot be placed when what it saves lies away from what the page shows", async () => {
-  await using open = await reader({
-    selected: { pageIndex: 0, rects: [WORD], text: "visualization" },
-    placement: { via: "pointer" },
-  });
-
-  await open.selectText();
-
-  expect(open.popup()).toBeNull();
-  expect(noticeTexts(open.notices)).toHaveLength(1);
-  expect(window.getSelection()?.toString()).toBe("Scientific visualization");
-});
-
-it.each([
-  { off: SHOWN_TOLERANCE - 1, opens: true },
-  { off: SHOWN_TOLERANCE + 1, opens: false },
-])(
-  "opens the popup for a pointer placement $off PDF units from what the page shows: $opens",
-  async ({ off, opens }) => {
-    await using open = await reader({
-      selected: {
-        pageIndex: 0,
-        rects: QUOTE.map(
-          ([x1, y1, x2, y2]) => [x1 + off, y1, x2 + off, y2] as const,
-        ),
-        text: "Scientific visualization",
-      },
-      placement: { via: "pointer" },
-    });
-
-    await open.selectText();
-
-    expect(open.popup() !== null).toBe(opens);
-    expect(open.notices).toHaveLength(opens ? 0 : 1);
-  },
-);
-
-it("holds a placement by text to no distance, as it saves what the page shows", async () => {
-  await using open = await reader({
-    selected: { pageIndex: 0, rects: [WORD], text: "Scientific visualization" },
-  });
-
-  await open.selectText();
-
-  expect(open.popup()).not.toBeNull();
-  expect(open.notices).toEqual([]);
-});
-
-it("keeps the first two pages of a longer selection, and says so", async () => {
-  await using open = await reader({ placement: { trimmed: true } });
-
-  await open.selectText();
-
-  expect(open.popup()).not.toBeNull();
-  expect(noticeTexts(open.notices)).toHaveLength(1);
-});
-
-it("says why when the page's text cannot be read", async () => {
-  await using open = await reader({ unreadable: true });
-
-  await open.selectText();
-
-  expect(open.popup()).toBeNull();
-  expect(noticeTexts(open.notices)).toHaveLength(1);
-});
-
-it("says why when no document stands to read a selection from", async () => {
-  await using open = await reader({ noDocument: true });
-
-  await open.selectText();
-
-  expect(open.popup()).toBeNull();
-  expect(noticeTexts(open.notices)).toHaveLength(1);
-});
-
-it("places a selection made while a create saves, once the create ends", async () => {
-  await using open = await reader();
-  await open.selectText();
-  const answer = open.disk.holdWrites();
-  open.press("h");
-
-  open.startSelecting();
-  answer();
-  await open.settled();
-
-  expect(open.drafts).toHaveLength(1);
-  expect(open.popup()).not.toBeNull();
-});
-
-it("reads the selection off the page's text layer", async () => {
-  await using open = await reader();
-
-  await open.selectText();
-
-  expect(open.selections).toMatchObject([
-    {
-      text: "Scientific visualization",
-      pages: [
-        expect.objectContaining({
-          pageIndex: 0,
-          layerText: "Scientific visualization",
-          start: 0,
-          end: 24,
-        }),
-      ],
-    },
-  ]);
-});
-
-it("writes the rectangles and the text the page's characters give", async () => {
-  const selected = {
-    pageIndex: 0,
-    rects: [[58.054, 601.98, 211.489, 610.112]],
-    nextPageRects: [[58.05, 263.92, 211.46, 272.05]],
-    text: "this process",
-  } as SelectedText;
-  await using open = await reader({ selected });
-  await open.selectText();
-
-  open.press("h");
-  await open.settled();
-
-  const position = {
-    pageIndex: 0,
-    rects: selected.rects,
-    nextPageRects: selected.nextPageRects,
-  };
-  expect(open.sorted).toEqual([position]);
-  expect(open.drafts).toEqual([
-    expect.objectContaining({ text: "this process", position }),
-  ]);
-});
-
-it("says why when the page's characters cannot place a selection", async () => {
-  await using open = await reader({ selected: null });
-
-  await open.selectText();
-
-  expect(open.popup()).toBeNull();
-  expect(noticeTexts(open.notices)).toHaveLength(1);
-});
-
-it("opens nothing for a selection that collapsed before it was placed", async () => {
-  await using open = await reader();
-
-  open.startSelecting();
-  vi.spyOn(window, "getSelection").mockReturnValue(
-    selectionOf({ rangeCount: 0, isCollapsed: true }),
-  );
-  await open.settled();
-
-  expect(open.popup()).toBeNull();
-});
-
 it("saves the comment with the create from the sheet's commit, named for the mark", async () => {
   await using open = await reader();
-  await open.selectText();
+  await open.comment();
 
-  open.press("c");
   const editor = commentView(open.popup()!)!;
   editor.dispatch({ changes: { from: 0, insert: "worth quoting" } });
   const commit = open
@@ -1012,7 +454,7 @@ const OUT_OF_VIEW = domRect({ ...PAGE_BOX, top: -5000, bottom: -3000 });
 type Reader = Awaited<ReturnType<typeof reader>>;
 
 function typeComment(open: Reader, text: string) {
-  open.press("c");
+  open.creation.commentOnWords(QUOTED);
   commentView(open.popup()!)!.dispatch({ changes: { from: 0, insert: text } });
 }
 
@@ -1048,7 +490,6 @@ it.each<[string, (open: Reader) => void]>([
   "saves the highlight with the typed comment when %s",
   async (_, closePopup) => {
     await using open = await reader();
-    await open.selectText();
     typeComment(open, "worth quoting");
 
     closePopup(open);
@@ -1078,7 +519,6 @@ effectIt.effect.each<[string, (open: Reader) => void]>([
       const open = yield* Effect.acquireDisposable(
         Effect.promise(() => reader({ annotations: online.service })),
       );
-      yield* Effect.promise(() => open.selectText());
       typeComment(open, "worth quoting");
 
       closePopup(open);
@@ -1091,57 +531,52 @@ effectIt.effect.each<[string, (open: Reader) => void]>([
     }),
 );
 
-it("saves the typed comment on its own text when the user selects other text", async () => {
+it.each<[string, (open: Reader) => void]>([
+  ["other text is chosen", (open) => open.selection.select(QUOTED)],
+  ["an end of other text moves", (open) => open.selection.select("adjusting")],
+  [
+    "a comment on other text starts",
+    (open) => open.creation.commentOnWords(QUOTED),
+  ],
+])("saves the typed comment on its own text when %s", async (_, choose) => {
   await using open = await reader();
-  await open.selectText();
   typeComment(open, "worth quoting");
 
-  await open.selectText();
+  choose(open);
   await open.settled();
 
   expect(open.drafts.map(({ comment }) => comment)).toEqual(["worth quoting"]);
-  expect(open.popup()).not.toBeNull();
-  expect(typedIn(open)).toBeUndefined();
+  expect(typedIn(open)).not.toBe("worth quoting");
 });
 
-const pressIcon = (open: Reader, verb: string) =>
-  open.popup()!.querySelector<HTMLElement>(`[data-zt-verb="${verb}"]`)!.click();
-
-it("hides and shows the typed comment with its icon", async () => {
+it("keeps the field when the reader lets its words go, and closes it empty when the text leaves the view", async () => {
   await using open = await reader();
-  await open.selectText();
-  typeComment(open, "worth quoting");
-
-  pressIcon(open, "comment");
+  await open.comment();
+  open.selection.select(null);
   expect(open.popup()).not.toBeNull();
-  expect(typedIn(open)).toBeUndefined();
 
-  pressIcon(open, "comment");
-  expect(typedIn(open)).toBe("worth quoting");
+  scrollAway(open);
+  scrollBack(open);
+
+  expect(open.popup()).toBeNull();
   expect(open.drafts).toEqual([]);
 });
 
-it.each<[string, (open: Reader) => void]>([
-  ["a color", (open) => pressIcon(open, "color-2")],
-  ["a scroll", scrollAway],
-])(
-  "saves a hidden comment with %s, and starts the next highlight empty",
-  async (_, save) => {
+it.each([
+  { to: [100, 100], shown: false },
+  { to: [100, 160], shown: true },
+] as const)(
+  "closes the field for a tap beside it and not for a scroll: shown $shown",
+  async ({ to, shown }) => {
     await using open = await reader();
-    await open.selectText();
-    typeComment(open, "worth quoting");
-    pressIcon(open, "comment");
+    await open.comment();
 
-    save(open);
-    await open.settled();
-    scrollBack(open);
-    await open.selectText();
-    open.press("c");
+    const touch = (type: string, [clientX, clientY]: readonly number[]) =>
+      new PointerEvent(type, { pointerType: "touch", clientX, clientY });
+    open.creation.press(touch("pointerdown", [100, 100]));
+    open.creation.settle(touch("pointerup", to));
 
-    expect(open.drafts.map(({ comment }) => comment)).toEqual([
-      "worth quoting",
-    ]);
-    expect(typedIn(open)).toBe("");
+    expect(open.popup() !== null).toBe(shown);
   },
 );
 
@@ -1150,37 +585,21 @@ const escapeField = (open: Reader) =>
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
   );
 
-it.each<[string, (open: Reader) => void]>([
-  ["in its field", escapeField],
-  [
-    "in the page while its field is hidden",
-    (open) => {
-      pressIcon(open, "comment");
-      open.press("Escape");
-    },
-  ],
-])(
-  "saves the typed comment on Escape %s, and ends its selection",
-  async (_, escape) => {
-    await using open = await reader();
-    await open.selectText();
-    typeComment(open, "worth quoting");
+it("saves the typed comment on Escape in its field, and gives the keys back to the reader", async () => {
+  await using open = await reader();
+  typeComment(open, "worth quoting");
 
-    escape(open);
-    expect(open.popup()).toBeNull();
-    expect(window.getSelection()!.isCollapsed).toBe(true);
-    await open.settled();
+  escapeField(open);
+  expect(open.popup()).toBeNull();
+  expect(open.focusReader).toHaveBeenCalledOnce();
+  await open.settled();
 
-    expect(open.stored.map(({ comment }) => comment)).toEqual([
-      "worth quoting",
-    ]);
-    expect(open.drafts).toHaveLength(1);
-  },
-);
+  expect(open.stored.map(({ comment }) => comment)).toEqual(["worth quoting"]);
+  expect(open.drafts).toHaveLength(1);
+});
 
 it("saves a typed comment one time when its save button is pressed and the text then leaves the view", async () => {
   await using open = await reader();
-  await open.selectText();
   typeComment(open, "worth quoting");
 
   open.popup()!.querySelector<HTMLButtonElement>("button.mod-cta")!.click();
@@ -1194,7 +613,8 @@ it("commits a released selection at once while a tool is armed", async () => {
   await using open = await reader();
 
   open.take("underline");
-  await open.selectText();
+  open.selection.select("adjusting");
+  open.selection.select(QUOTED);
   await open.settled();
 
   expect(open.drafts.map(({ type }) => type)).toEqual(["underline"]);
@@ -1202,49 +622,23 @@ it("commits a released selection at once while a tool is armed", async () => {
     kind: "selected",
     key: open.stored[0]!.key,
   });
+  expect(open.selection.get()).toBeNull();
 });
 
-it("is inert inside a text field", async () => {
+it("says why when a tool is armed and the page cannot place the words", async () => {
   await using open = await reader();
-  await open.selectText();
-  const field = open.containerEl.createEl("input");
 
-  for (const key of ["h", "u", "3", "c", "Escape"]) {
-    expect(open.press(key, field).defaultPrevented).toBe(false);
-  }
-
-  expect(open.drafts).toEqual([]);
-});
-
-it("writes nothing under a block, and leaves the notice to the binding", async () => {
-  await using open = await reader({
-    capability: { kind: "read-only", reason: "zotero-unavailable" },
-  });
-  await open.selectText();
-
-  open.press("h");
+  open.take("underline");
+  open.selection.select({ text: "Scientific", pages: [] });
   await open.settled();
 
   expect(open.drafts).toEqual([]);
-});
-
-it("keeps the popup while the comment sheet holds the caret", async () => {
-  await using open = await reader();
-  await open.selectText();
-  open.press("c");
-
-  vi.spyOn(window, "getSelection").mockReturnValue(
-    selectionOf({ rangeCount: 0, isCollapsed: true }),
-  );
-  open.creation.changed();
-
-  expect(open.popup()).not.toBeNull();
+  expect(noticeTexts(open.notices)).toHaveLength(1);
 });
 
 it("keeps the comment sheet and its text through capability announcements", async () => {
   await using open = await reader();
-  await open.selectText();
-  open.press("c");
+  await open.comment();
   const editor = commentView(open.popup()!)!;
   editor.dispatch({ changes: { from: 0, insert: "worth quoting" } });
 
@@ -1264,10 +658,10 @@ it("creates a drag released while an armed create is still in flight, once that 
   await using open = await reader();
   const answer = open.disk.holdWrites();
   open.take("underline");
-  open.startSelecting();
+  open.selection.select(QUOTED);
   await vi.waitFor(() => expect(open.sorted).toHaveLength(1));
 
-  open.startSelecting();
+  open.selection.select(QUOTED);
   answer();
   await open.settled();
 
@@ -1331,7 +725,7 @@ async function imageReader(
   pagesEl.append(page.div);
   page.div.getBoundingClientRect = () => LETTER_AT_ORIGIN;
   vi.spyOn(window, "getSelection").mockReturnValue(
-    selectionOf({
+    stubService<Selection>("Selection", {
       rangeCount: 0,
       isCollapsed: true,
       removeAllRanges: () => undefined,
@@ -1876,7 +1270,6 @@ const WRITING: Record<
     type: "highlight",
     write: async (annotations) => {
       const open = await reader({ annotations });
-      await open.selectText();
       typeComment(open, "Typed words");
       return Object.assign(open, {
         escape: () => escapeField(open),
@@ -2159,216 +1552,12 @@ it("says nothing of a create that landed when what follows it fails, and logs it
   );
 });
 
-it("annotates the text that the reader selected itself, and clears that selection", async () => {
-  const selection = readerSelection();
-  await using open = await reader({ readerSelection: selection });
-  expect(selection.barHidden).toBe(true);
-
-  const quote = onPage(0, "Scientific visualization");
-  selection.select({ text: quote.text, pages: [quote] });
-  await open.settled();
-  open.creation.press(
-    new PointerEvent("pointerdown", { clientX: 100, clientY: 100 }),
-  );
-  document.dispatchEvent(new Event("selectionchange"));
-  expect(open.popup()).not.toBeNull();
-
-  open.press("h");
-  await open.settled();
-
-  expect(open.drafts).toEqual([
-    expect.objectContaining({
-      type: "highlight",
-      text: "Scientific visualization",
-      position: { pageIndex: 0, rects: quote.rects },
-    }),
-  ]);
-  expect(selection.get()).toBeNull();
-});
-
-const line = (y: number) =>
-  [60, PAGE_HEIGHT - (y + 9) / SCALE, 300, PAGE_HEIGHT - y / SCALE] as const;
-
-const selectionAnchor = (open: Reader): Required<PopupAnchor> => {
-  const { x, y, selection } = open.creation.anchor()!;
-  return { x, y, selection: selection! };
-};
-
-it.each([
-  { place: "under the text", from: 300, to: 320, end: 700 },
-  { place: "above the last lines", from: 300, to: 320, end: 420 },
-  { place: "close under the text of a low view", from: 100, to: 110, end: 200 },
-  { place: "close above the text of a low view", from: 90, to: 100, end: 130 },
-  { place: "above a line under the free space", from: 290, to: 300, end: 220 },
-  { place: "between two far ends", from: 40, to: 320, end: 420 },
-])(
-  "finds a place for the popup $place, clear of both selection handles",
-  async ({ from, to, end }) => {
-    const handle = 44;
-    const height = 40;
-    const selection = readerSelection();
-    await using open = await reader({ readerSelection: selection });
-    const text = "two lines";
-    const rects = [line(from), line(to - 9)];
-
-    selection.select({ text, pages: [{ pageIndex: 0, text, rects }] });
-    await open.settled();
-
-    const place = topAroundText(selectionAnchor(open), height, {
-      top: 0,
-      bottom: end,
-    });
-    const covers = (a: number, b: number) => place < b && place + height > a;
-    expect({
-      startHandle: covers(from - handle, from),
-      endHandle: covers(to, to + handle),
-      inView: place >= 0 && place + height <= end,
-    }).toEqual({ startHandle: false, endHandle: false, inView: true });
-  },
-);
-
-it("covers a selection handle and not the text when the keyboard leaves no room for both", async () => {
-  const selection = readerSelection();
-  await using open = await reader({ readerSelection: selection });
-  const text = "a line";
-  selection.select({
-    text,
-    pages: [{ pageIndex: 0, text, rects: [line(201)] }],
-  });
-  await open.settled();
-
-  const place = topAroundText(selectionAnchor(open), 150, {
-    top: 36,
-    bottom: 394,
-  });
-  expect(place).toBeGreaterThanOrEqual(210);
-  expect(place + 150).toBeLessThanOrEqual(394);
-});
-
-it("keeps the popup clear of a selection end on the next page", async () => {
-  const selection = readerSelection();
-  await using open = await reader({
-    readerSelection: selection,
-    nextPageTop: 360,
-  });
-  const page = (pageIndex: number, y: number) => ({
-    pageIndex,
-    text: "a line",
-    rects: [line(y)],
-  });
-
-  selection.select({ text: "two lines", pages: [page(0, 300), page(1, 40)] });
-  await open.settled();
-
-  const place = topAroundText(selectionAnchor(open), 40, {
-    top: 0,
-    bottom: 460,
-  });
-  expect(place + 40).toBeLessThanOrEqual(300 - 44);
-});
-
-it.each<{
-  draft: string;
-  write: (open: Reader) => void;
-  comment: string;
-  inField?: string;
-}>([
-  { draft: "no comment", write: () => undefined, comment: "" },
-  {
-    draft: "a comment in the open field",
-    write: (open) => typeComment(open, "worth quoting"),
-    comment: "worth quoting",
-    inField: "worth quoting",
-  },
-  {
-    draft: "a hidden comment",
-    write: (open) => {
-      typeComment(open, "worth quoting");
-      pressIcon(open, "comment");
-    },
-    comment: "worth quoting",
-  },
-])(
-  "makes one highlight, on the text last chosen, when a finger moves an end of a selection with $draft",
-  async ({ write, comment, inField }) => {
-    const selection = readerSelection();
-    await using open = await reader({ readerSelection: selection });
-    const select = async (text: string) => {
-      selection.select({ text, pages: [onPage(0, text)] });
-      await open.settled();
-    };
-    await select("Scientific");
-    write(open);
-
-    selection.select("adjusting");
-    const whileMoving = open.popup();
-    await select("Scientific visualization");
-    const typed = typedIn(open);
-    open.press("u");
-    await open.settled();
-
-    expect(whileMoving).toBeNull();
-    expect(typed).toBe(inField);
-    expect(
-      open.drafts.map(({ type, text, comment }) => ({ type, text, comment })),
-    ).toEqual([
-      { type: "underline", text: "Scientific visualization", comment },
-    ]);
-  },
-);
-
-it("saves the typed comment when the view closes while a finger moves an end of the selection", async () => {
-  const selection = readerSelection();
-  await using open = await reader({ readerSelection: selection });
-  const quote = onPage(0, "Scientific visualization");
-  selection.select({ text: quote.text, pages: [quote] });
-  await open.settled();
-  typeComment(open, "worth quoting");
-
-  selection.select("adjusting");
-  open.close();
-  await open.settled();
-
-  expect(open.drafts).toMatchObject([
-    { text: quote.text, comment: "worth quoting" },
-  ]);
-});
-
-it.each<
-  [
-    string,
-    (open: Reader, selection: ReturnType<typeof readerSelection>) => void,
-  ]
->([
-  ["the text leaves the view with the keyboard closed", scrollAway],
-  [
-    "a finger taps the page or selects other text",
-    (_, selection) => selection.select(null),
-  ],
-])("saves the comment typed on a phone when %s", async (_, closePopup) => {
-  const selection = readerSelection();
-  await using open = await reader({ readerSelection: selection });
-  const quote = onPage(0, "Scientific visualization");
-  selection.select({ text: quote.text, pages: [quote] });
-  await open.settled();
-  typeComment(open, "worth quoting");
-
-  closePopup(open, selection);
-  await open.settled();
-
-  expect(open.drafts).toMatchObject([
-    { text: quote.text, comment: "worth quoting" },
-  ]);
-  expect(selection.get()).toBeNull();
-});
-
 it("keeps what is typed while the save of the comment is out as it was sent, and closes the popup also after a press in it", async () => {
   await using open = await reader();
-  await open.selectText();
   typeComment(open, "worth quoting");
   const answer = open.disk.holdWrites();
 
-  pressIcon(open, "highlight");
+  open.popup()!.querySelector<HTMLButtonElement>("button.mod-cta")!.click();
   const saving = commentView(open.popup()!)!.state.readOnly;
   const inPopup = open.popup()!;
   inPopup.addEventListener("pointerdown", (event) =>
@@ -2383,72 +1572,4 @@ it("keeps what is typed while the save of the comment is out as it was sent, and
     kind: "selected",
     key: open.stored[0]!.key,
   });
-});
-
-it("saves the comment when the view closes just after a tool is pressed", async () => {
-  await using open = await reader();
-  await open.selectText();
-  typeComment(open, "worth quoting");
-
-  pressIcon(open, "underline");
-  open.close();
-  await open.settled();
-
-  expect(open.drafts).toMatchObject([
-    { type: "underline", comment: "worth quoting" },
-  ]);
-});
-
-it("makes no second highlight when a finger touches a selection end while the first saves with a tool armed", async () => {
-  const selection = readerSelection();
-  await using open = await reader({ readerSelection: selection });
-  const quote = onPage(0, "Scientific visualization");
-  const select = () => selection.select({ text: quote.text, pages: [quote] });
-  select();
-  await open.settled();
-  typeComment(open, "worth quoting");
-  open.take("underline");
-  const answer = open.disk.holdWrites();
-  pressIcon(open, "underline");
-
-  selection.select("adjusting");
-  select();
-  answer();
-  await open.settled();
-
-  expect(open.drafts).toMatchObject([{ comment: "worth quoting" }]);
-  expect(open.popup()).not.toBeNull();
-});
-
-it("keeps the reader's selection with no comment while its text is out of view", async () => {
-  const selection = readerSelection();
-  await using open = await reader({ readerSelection: selection });
-  const quote = onPage(0, "Scientific visualization");
-  selection.select({ text: quote.text, pages: [quote] });
-  await open.settled();
-
-  scrollAway(open);
-  expect(open.popup()).toBeNull();
-  scrollBack(open);
-
-  expect(open.popup()).not.toBeNull();
-  expect(open.drafts).toEqual([]);
-});
-
-it("keeps the first two pages of a longer selection of the reader, and says so", async () => {
-  const selection = readerSelection();
-  await using open = await reader({ readerSelection: selection });
-
-  selection.select({
-    text: "one two three",
-    pages: [onPage(0, "one"), onPage(1, "two"), onPage(2, "three")],
-  });
-  await open.settled();
-  const shown = selection.get();
-  open.press("h");
-  await open.settled();
-
-  expect(open.notices).toHaveLength(1);
-  expect(shown).toMatchObject({ text: "one two" });
-  expect(open.drafts.map(({ text }) => text)).toEqual(["one two"]);
 });
