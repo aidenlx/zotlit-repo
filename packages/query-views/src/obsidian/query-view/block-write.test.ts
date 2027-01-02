@@ -52,14 +52,14 @@ describe("findCodeRange", () => {
       now: `top line\n${here}\nend\n`,
     },
     {
-      name: "moved to another line",
+      name: "with other text above and below",
       snapshot: one,
-      now: `new\ntop\n\n${block}\nother end\n`,
+      now: `new\ntop\n\n${here}\nother end\n`,
     },
     {
       name: "indented, with a longer closing fence",
       snapshot: one,
-      now: `top\n- ${block.replace("\n```", "\n  ```` ")}\n`,
+      now: `- ${here.replace("\n```", "\n  ```` ")}\n`,
     },
     {
       name: "the lower of two equal blocks in an unchanged text",
@@ -69,22 +69,27 @@ describe("findCodeRange", () => {
     {
       name: "the lower of two equal blocks, with a new text above all of the old one",
       snapshot: lower,
-      now: `---\na: b\n---\ntop\n${block}\nmid\n${block}\nend\n`,
+      now: `---\na: b\n---\ntop\n${block}\nmid\n${here}\nend\n`,
     },
     {
       name: "one of two equal blocks, with a changed line above",
       snapshot: lower,
-      now: `top line\n${block}\nmid\n${here}\nend\n`,
+      now: `top line\n${block}\nmid\n${block}\nend\n`,
     },
     {
       name: "one of two equal blocks, because a copy came below it",
       snapshot: one,
-      now: `top line\n${here}\n${block}\nend\n`,
+      now: `top line\n${block}\n${block}\nend\n`,
+    },
+    {
+      name: "copied below the entire original note",
+      snapshot: one,
+      now: `${one.text}${block}\n`,
     },
     {
       name: "in a text that the note holds twice now",
       snapshot: one,
-      now: `${one.text.replace(code, "HERE")}${one.text}`,
+      now: `${one.text}${one.text}`,
     },
     { name: "gone", snapshot: one, now: "top\nend\n" },
     {

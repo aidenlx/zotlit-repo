@@ -212,6 +212,22 @@ it("starts fresh after deleting a block above an identical query", async () => {
   expect(after.field.document.viewName).toBe("Alpha");
 });
 
+it("saves a typed limit on unload after a line moves the block", async () => {
+  using cleanup = new DisposableStack();
+  vi.stubGlobal("window", globalThis);
+  cleanup.defer(() => vi.unstubAllGlobals());
+  const { host, show } = openBlock(cleanup, shown);
+  const { field, owner } = await show(shown);
+  field.pickView("Beta");
+  expect(field.canSave).toBe(true);
+  field.document.editView({ limit: 6 }, { typed: true });
+  const moved = `Inserted above.\n${shown}`;
+  host.vault.contents.set(path, moved);
+  owner.unload();
+  await field.flush();
+  expect(host.text(path)).toBe(moved.replace(code, `${code}\n    limit: 6`));
+});
+
 it("keeps the refused value marked unsaved when another tab changed the block", async () => {
   using cleanup = new DisposableStack();
   const { host, show } = openBlock(cleanup, shown);
