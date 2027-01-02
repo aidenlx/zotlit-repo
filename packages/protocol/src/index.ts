@@ -1,11 +1,4 @@
-export {
-  FILE_DOWNLOAD_ANSWER_WITHIN_MS,
-  FILE_DOWNLOAD_PATH,
-  type FileDownloadRequest,
-  fileDownloadRequestSchema,
-  type FileDownloadResponse,
-  fileDownloadResponseSchema,
-} from "./file-download.ts";
+export { FILE_DOWNLOAD_ANSWER_WITHIN_MS } from "./file-download.ts";
 export {
   type DbUpdated,
   type NotifyEvent,
@@ -19,18 +12,20 @@ export {
   noteStatusResponseSchema,
 } from "./note-status.ts";
 export {
-  COMPLETE_PAPER_DETAILS_PATH,
+  COMPANION_API_PREFIX,
+  COMPANION_MINIMUM_CLIENT_VERSION,
+  COMPANION_TOKEN_PREF,
+  CompanionApi,
+  CompanionAuth,
   type CompletePaperDetailsRequest,
-  completePaperDetailsRequestSchema,
   type CompletePaperDetailsResponse,
-  completePaperDetailsResponseSchema,
+  type FileDownloadRequest,
+  type FileDownloadResponse,
+  meetsMinimumVersion,
   type PaperDetailsSource,
-  UNDO_PAPER_DETAILS_PATH,
   type UndoPaperDetailsRequest,
-  undoPaperDetailsRequestSchema,
   type UndoPaperDetailsResponse,
-  undoPaperDetailsResponseSchema,
-} from "./paper-details.ts";
+} from "./companion-api.ts";
 export {
   acceptedSourceIds,
   djb2a,

@@ -5,11 +5,12 @@ Shared wire contracts for the Zotero companion and Obsidian plugin.
 ## Protocol version
 
 `src/version.ts` exports `PROTOCOL_VERSION`, a hand-bumped integer for the
-**HTTP** wire format. The `obsidian://zotlit/*` URL transport is unversioned and
-permanent — see `GLOSSARY.md`.
+**Ephemeral HTTP Request** wire format. The `obsidian://zotlit/*` URL transport
+is unversioned and permanent, and `CompanionApi` gauges a client by its
+version header — see `GLOSSARY.md`.
 
-After changing an HTTP wire shape (`src/notify.ts`, `src/note-status.ts`,
-`src/file-download.ts`, `src/paper-details.ts` or the `*RequestSchema` bodies in `src/url.ts`):
+After changing an Ephemeral HTTP Request shape (`src/notify.ts`,
+`src/note-status.ts` or the `*RequestSchema` bodies in `src/url.ts`):
 
 1. Update `src/http-surface.json`, and review its diff:
 
@@ -23,3 +24,10 @@ After changing an HTTP wire shape (`src/notify.ts`, `src/note-status.ts`,
    ```sh
    pnpm lint:format-versions
    ```
+
+After changing `CompanionApi`, regenerate its OpenAPI document in
+`src/companion-api.openapi.json`:
+
+```sh
+pnpm --filter @zotlit/protocol exec vitest run src/companion-api.test.ts -u
+```

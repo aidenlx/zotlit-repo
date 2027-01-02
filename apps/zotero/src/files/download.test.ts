@@ -1,24 +1,28 @@
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime, Redacted } from "effect";
+import { HttpApi } from "effect/http-api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  FILE_DOWNLOAD_PATH,
-  PROTOCOL_VERSION,
-  PROTOCOL_VERSION_HEADER,
-  SOURCE_ID_HEADER,
-  sourceIdFromUris,
-} from "@zotlit/protocol";
+import { CLIENT_VERSION_HEADER } from "@zotlit/cloud-contract";
+import { CompanionApi } from "@zotlit/protocol";
 import type { FileDownloadResponse } from "@zotlit/protocol";
 
 vi.hoisted(() => vi.stubGlobal("Localization", class {}));
 
-import { layerFileDownload } from "./download.ts";
-
-import { layerZoteroEnv } from "#kit/env.ts";
-import { layerZoteroFiles } from "#kit/files.ts";
-import { layerZoteroServer } from "#kit/server.ts";
+import { layerCompanionApi } from "#kit/companion-api.ts";
+import { PaperDetails } from "#kit/paper-details.ts";
+import { ZoteroPrefs } from "#kit/prefs.ts";
 import { layerStoredFiles } from "#kit/stored-files.ts";
 import { WalCheckpoint } from "#notify/freshness.ts";
+
+const CLIENT_VERSION = "2.3.0";
+const TOKEN = "test-token";
+const PATHS = new Map<string, string>();
+HttpApi.reflect(CompanionApi, {
+  onGroup() {},
+  onEndpoint({ endpoint }) {
+    PATHS.set(endpoint.identifier, endpoint.path);
+  },
+});
 
 const SYNC_STATE = {
   toUpload: 0,
@@ -33,9 +37,10 @@ const { toDownload, forceDownload, inSync } = SYNC_STATE;
 const PAPER = "PAPR2345";
 const GROUP_PAPER = "GRPP2345g17";
 
-const IDS = {
-  [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
-  [SOURCE_ID_HEADER]: sourceIdFromUris("file:///profile", "file:///data"),
+const HEADERS = {
+  "content-type": "application/json",
+  [CLIENT_VERSION_HEADER]: CLIENT_VERSION,
+  authorization: `Bearer ${TOKEN}`,
 };
 
 interface File {
@@ -162,6 +167,7 @@ const zoteroStarts = (version: 9 | 11) => {
   };
   downloadBySync = (key) => download(itemOf(1, key) as FoundItem);
   vi.stubGlobal("Zotero", {
+    debug: () => {},
     Profile: { dir: "/profile" },
     DataDirectory: { dir: "/data" },
     File: { pathToFileURI: (path: string) => `file://${path}` },
@@ -207,15 +213,20 @@ const zoteroStarts = (version: 9 | 11) => {
 
 const companionStarts = async () => {
   runtime = ManagedRuntime.make(
-    layerFileDownload.pipe(
+    layerCompanionApi.pipe(
       Layer.provide(
         Layer.mergeAll(
-          layerZoteroServer,
           layerStoredFiles,
-          layerZoteroFiles,
-          layerZoteroEnv,
+          Layer.mock(PaperDetails, {
+            complete: () => Effect.never,
+            undo: () => Effect.never,
+          }),
           Layer.mock(WalCheckpoint, {
             writeChanges: Effect.suspend(() => writeChanges),
+          }),
+          Layer.mock(ZoteroPrefs, {
+            read: () => undefined,
+            companionToken: Effect.succeed(Redacted.make(TOKEN)),
           }),
         ),
       ),
@@ -236,8 +247,11 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const post = (keys: readonly string[], { start = true, headers = IDS } = {}) =>
-  new Zotero.Server.Endpoints[FILE_DOWNLOAD_PATH]!().init({
+const post = (
+  keys: readonly string[],
+  { start = true, headers = HEADERS } = {},
+) =>
+  new Zotero.Server.Endpoints[PATHS.get("download")!]!().init({
     headers,
     data: { files: keys, start },
   });
@@ -357,17 +371,6 @@ it("downloads no linked file and no unknown key", async () => {
   files[PAPER] = { state: toDownload, stored: false };
   for (const key of [PAPER, "NNNN2345", "PAPR2345g99"])
     expect(await ask(key)).toEqual(DONE);
-  expect(asked).toEqual([]);
-});
-
-it.each([
-  { why: "another protocol", header: PROTOCOL_VERSION_HEADER, status: 426 },
-  { why: "another Zotero", header: SOURCE_ID_HEADER, status: 409 },
-])("downloads nothing for $why", async ({ header, status }) => {
-  files[PAPER] = { state: toDownload };
-  expect(await post([PAPER], { headers: { ...IDS, [header]: "99" } })).toBe(
-    status,
-  );
   expect(asked).toEqual([]);
 });
 

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { obRunUntil } from "./obsidian-cli.ts";
+import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import {
   attachmentPath,
   ATTACHMENT_ITEM,
@@ -19,6 +19,7 @@ import * as walk from "./walk/walk.ts";
 const PAPER = "RUGIER24";
 const COLLECTION = "To sort";
 const TITLE = "Draft of the figure rules";
+const DOI = "10.1371/journal.pcbi.1003833";
 
 const inZotero = <T>(body: string) =>
   authorizationFixture!.rdp.json<T>(`(async () => {
@@ -49,6 +50,69 @@ const openPdfHasPaper = (paper: string | null) =>
     { attachmentPath },
     { ready: (key) => key === paper, what: `the open PDF under ${paper}` },
   );
+
+const whenCommandOffered = (id: string) =>
+  obRunUntil(
+    vaultId!,
+    ({ app }, commandId) =>
+      app.commands.commands[commandId]?.checkCallback?.(true) === true,
+    id,
+    { what: `the command ${id} to be offered` },
+  );
+
+const zotero9Journey = async (undo: { role: string; name: string }) => {
+  const ways = await obRun(vaultId!, () =>
+    [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map(
+      ({ value, disabled }) => ({ value, disabled }),
+    ),
+  );
+  expect(ways).toEqual([
+    { value: "recognize", disabled: false },
+    { value: "identifier", disabled: false },
+    { value: "existing", disabled: true },
+    { value: "title", disabled: true },
+  ]);
+  await walk.sees(vaultId!, {
+    any: true,
+    textIncludes: m.paper_details_block_zotero_too_old(),
+  });
+  await walk.click(vaultId!, {
+    role: "radio",
+    name: m.paper_details_identifier_option(),
+  });
+  await walk.fill(
+    vaultId!,
+    { role: "textbox", name: m.paper_details_identifier_label() },
+    DOI,
+  );
+  await walk.click(vaultId!, {
+    role: "button",
+    name: m.paper_details_identifier_submit(),
+  });
+  await walk.sees(vaultId!, undo, 120_000);
+  expect(await placeOfFile()).toEqual({
+    paper: "Ten Simple Rules for Better Figures",
+    collections: [],
+  });
+
+  await walk.reload(vaultId!);
+  await whenCommandOffered("zotlit:complete-paper-details");
+  await walk.command(vaultId!, "zotlit:complete-paper-details");
+  await walk.sees(vaultId!, undo);
+  await walk.click(vaultId!, undo);
+  await walk.sees(vaultId!, {
+    any: true,
+    textIncludes: m.paper_details_block_zotero_too_old(),
+  });
+  expect(await placeOfFile()).toEqual({
+    paper: null,
+    collections: [COLLECTION],
+  });
+  await walk.click(vaultId!, {
+    role: "button",
+    name: m.paper_details_cancel(),
+  });
+};
 
 describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
   "a PDF with no paper in Zotero",
@@ -83,6 +147,13 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
     it("gets a new paper by its title, leaves it again after a restart of Obsidian, and moves under a paper of the library", async () => {
       await openPdfHasPaper(null);
       await walk.command(vaultId!, "zotlit:complete-paper-details");
+      const undo = { role: "button", name: m.paper_details_undo() };
+      const version =
+        await authorizationFixture!.rdp.json<string>("Zotero.version");
+      if (version.startsWith("9.")) {
+        await zotero9Journey(undo);
+        return;
+      }
       await walk.click(vaultId!, {
         role: "radio",
         name: m.paper_details_title_option(),
@@ -96,11 +167,11 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
         role: "button",
         name: m.paper_details_title_submit(),
       });
-      const undo = { role: "button", name: m.paper_details_undo() };
       await walk.sees(vaultId!, undo);
       expect(await placeOfFile()).toEqual({ paper: TITLE, collections: [] });
 
       await walk.reload(vaultId!);
+      await whenCommandOffered("zotlit:complete-paper-details");
       await walk.command(vaultId!, "zotlit:complete-paper-details");
       await walk.sees(vaultId!, undo);
       await walk.click(vaultId!, undo);

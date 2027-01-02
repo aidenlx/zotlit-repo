@@ -1,5 +1,7 @@
 import type { Scope } from "effect";
-import { Context, Effect, Layer, Queue, Stream } from "effect";
+import { Context, Effect, Layer, Queue, Redacted, Stream } from "effect";
+
+import { COMPANION_TOKEN_PREF } from "@zotlit/protocol";
 
 export interface PaneOptions {
   readonly pluginID: string;
@@ -23,6 +25,11 @@ export class ZoteroPrefs extends Context.Service<
       global: boolean,
     ) => Effect.Effect<void>;
     readonly changes: (key: string, global: boolean) => Stream.Stream<unknown>;
+    /**
+     * The bearer token that the Companion creates once for Obsidian and keeps
+     * in `extensions.zotero.zotlit.localToken`.
+     */
+    readonly companionToken: Effect.Effect<Redacted.Redacted<string>>;
     readonly pane: (
       options: PaneOptions,
     ) => Effect.Effect<void, never, Scope.Scope>;
@@ -31,6 +38,25 @@ export class ZoteroPrefs extends Context.Service<
 
 const read = (key: string, global: boolean): unknown =>
   Zotero.Prefs.get(key, global);
+
+const LOCAL_TOKEN_KEY = `extensions.zotero.${COMPANION_TOKEN_PREF}`;
+
+const readOrCreateCompanionToken = (): Redacted.Redacted<string> => {
+  const existing = Zotero.Prefs.get(LOCAL_TOKEN_KEY, true);
+  if (typeof existing === "string" && existing.length > 0)
+    return Redacted.make(existing);
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  const token = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  Zotero.Prefs.set(LOCAL_TOKEN_KEY, token, true);
+  const services = Services as typeof Services & {
+    prefs: { savePrefFile(file: null): void };
+  };
+  services.prefs.savePrefFile(null);
+  return Redacted.make(token);
+};
 
 export const layerZoteroPrefs = Layer.succeed(ZoteroPrefs, {
   get: Effect.fnUntraced(function* (key: string, global: boolean) {
@@ -59,6 +85,7 @@ export const layerZoteroPrefs = Layer.succeed(ZoteroPrefs, {
         (id) => Effect.sync(() => Zotero.Prefs.unregisterObserver(id)),
       ),
     ),
+  companionToken: Effect.sync(readOrCreateCompanionToken),
   pane: Effect.fnUntraced(function* (options: PaneOptions) {
     yield* Effect.acquireRelease(
       Effect.promise(() => Zotero.PreferencePanes.register(options)),

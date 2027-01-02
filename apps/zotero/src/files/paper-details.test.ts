@@ -1,27 +1,29 @@
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime, Redacted } from "effect";
+import { HttpApi } from "effect/http-api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  COMPLETE_PAPER_DETAILS_PATH,
-  PROTOCOL_VERSION,
-  PROTOCOL_VERSION_HEADER,
-  SOURCE_ID_HEADER,
-  sourceIdFromUris,
-  UNDO_PAPER_DETAILS_PATH,
-} from "@zotlit/protocol";
+import { CLIENT_VERSION_HEADER } from "@zotlit/cloud-contract";
+import { CompanionApi } from "@zotlit/protocol";
 import type { PaperDetailsSource } from "@zotlit/protocol";
 
 vi.hoisted(() => vi.stubGlobal("Localization", class {}));
 
-import { layerPaperDetailsRequests } from "./paper-details.ts";
-
-import { layerZoteroEnv } from "#kit/env.ts";
-import { layerZoteroFiles } from "#kit/files.ts";
+import { layerCompanionApi } from "#kit/companion-api.ts";
 import { layerPaperDetails } from "#kit/paper-details.ts";
-import { layerZoteroServer } from "#kit/server.ts";
+import { ZoteroPrefs } from "#kit/prefs.ts";
+import { StoredFiles } from "#kit/stored-files.ts";
 import { WalCheckpoint } from "#notify/freshness.ts";
 
 const DOI = "10.3389/frai.2024.1447171";
+const CLIENT_VERSION = "2.3.0";
+const TOKEN = "test-token";
+const PATHS = new Map<string, string>();
+HttpApi.reflect(CompanionApi, {
+  onGroup() {},
+  onEndpoint({ endpoint }) {
+    PATHS.set(endpoint.identifier, endpoint.path);
+  },
+});
 const FROM_FILE: PaperDetailsSource = { source: "file" };
 const FROM_DOI: PaperDetailsSource = { source: "identifier", text: DOI };
 
@@ -195,6 +197,7 @@ const zoteroStarts = () => {
     },
   });
   vi.stubGlobal("Zotero", {
+    debug: () => {},
     Profile: { dir: "/profile" },
     DataDirectory: { dir: "/data" },
     File: { pathToFileURI: (path: string) => `file://${path}` },
@@ -254,17 +257,19 @@ const zoteroStarts = () => {
 
 const companionStarts = async () => {
   runtime = ManagedRuntime.make(
-    layerPaperDetailsRequests.pipe(
+    layerCompanionApi.pipe(
       Layer.provide(
         Layer.mergeAll(
-          layerZoteroServer,
           layerPaperDetails,
-          layerZoteroFiles,
-          layerZoteroEnv,
+          Layer.mock(StoredFiles, { find: () => Effect.undefined }),
           Layer.mock(WalCheckpoint, {
             writeChanges: Effect.sync(() => {
               written = true;
             }),
+          }),
+          Layer.mock(ZoteroPrefs, {
+            read: () => undefined,
+            companionToken: Effect.succeed(Redacted.make(TOKEN)),
           }),
         ),
       ),
@@ -286,11 +291,16 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function post(path: string, data: unknown): Promise<unknown> {
+async function post(
+  endpoint: "complete" | "undo",
+  data: unknown,
+): Promise<unknown> {
+  const path = PATHS.get(endpoint)!;
   const answer = await new Zotero.Server.Endpoints[path]!().init({
     headers: {
-      [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
-      [SOURCE_ID_HEADER]: sourceIdFromUris("file:///profile", "file:///data"),
+      "content-type": "application/json",
+      [CLIENT_VERSION_HEADER]: CLIENT_VERSION,
+      authorization: `Bearer ${TOKEN}`,
     },
     data,
   });
@@ -298,9 +308,8 @@ async function post(path: string, data: unknown): Promise<unknown> {
 }
 
 const complete = (from: PaperDetailsSource, attachmentKey = "FGRE2345") =>
-  post(COMPLETE_PAPER_DETAILS_PATH, { attachmentKey, from });
-const undo = (attachmentKey = "FGRE2345") =>
-  post(UNDO_PAPER_DETAILS_PATH, { attachmentKey });
+  post("complete", { attachmentKey, from });
+const undo = (attachmentKey = "FGRE2345") => post("undo", { attachmentKey });
 
 const failed = (reason: string) => ({ status: "failed", reason });
 const REFUSED = { status: "refused", reason: "changed-or-expired" };

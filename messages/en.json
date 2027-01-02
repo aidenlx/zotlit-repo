@@ -566,6 +566,7 @@
   "paper_details_failed_no_zotero_local": "ZotLit cannot connect to Zotero. Check that Zotero is open, and try again.",
   "paper_details_failed_no_zotero_online": "zotero.org does not take changes now. Check your connection, and try again later.",
   "paper_details_failed_companion": "ZotLit Companion refused the request. Update it in Zotero, and check that Zotero has the same library open as ZotLit.",
+  "paper_details_failed_obsidian_update": "Update ZotLit in Obsidian, then try again. This version of ZotLit is too old for ZotLit Companion.",
   "paper_details_failed_timed_out": "Zotero did not answer in 2 minutes and can still add the paper. Look in Zotero before you try again.",
   "paper_details_failed_unclear": "Zotero gave no clear answer. Look at the PDF in Zotero before you try again.",
   "paper_details_done_added": "Zotero added this paper. The PDF is now under it.",

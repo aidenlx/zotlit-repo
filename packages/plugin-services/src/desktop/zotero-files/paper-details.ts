@@ -1,18 +1,8 @@
 import { Effect, Layer, Option } from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import {
-  COMPLETE_PAPER_DETAILS_PATH,
-  completePaperDetailsResponseSchema,
-  UNDO_PAPER_DETAILS_PATH,
-  undoPaperDetailsResponseSchema,
-} from "@zotlit/protocol";
-import type {
-  CompletePaperDetailsRequest,
-  UndoPaperDetailsRequest,
-} from "@zotlit/protocol";
 
-import { companionClient } from "./companion-client.ts";
+import { companionApiClient } from "./companion-api-client.ts";
 
 import { ZoteroPaperDetails } from "#obsidian/zotero-files/paper-details.ts";
 
@@ -25,7 +15,7 @@ const UNDO_WITHIN = "1 minute";
 export const layerZoteroPaperDetails = Layer.effect(
   ZoteroPaperDetails,
   Effect.gen(function* () {
-    const ask = yield* companionClient;
+    const { client, call } = yield* companionApiClient;
 
     return ZoteroPaperDetails.of(
       Option.some({
@@ -33,20 +23,18 @@ export const layerZoteroPaperDetails = Layer.effect(
           attachmentKey,
           from,
         ) {
-          const body: CompletePaperDetailsRequest = { attachmentKey, from };
-          return yield* ask(COMPLETE_PAPER_DETAILS_PATH, {
-            body,
-            response: completePaperDetailsResponseSchema,
-            within: COMPLETE_WITHIN,
-          });
+          return yield* call(
+            client.paperDetails.complete({
+              payload: { attachmentKey, from },
+            }),
+            COMPLETE_WITHIN,
+          );
         }, logged),
         undo: Effect.fn("ZoteroPaperDetails.undo")(function* (attachmentKey) {
-          const body: UndoPaperDetailsRequest = { attachmentKey };
-          return yield* ask(UNDO_PAPER_DETAILS_PATH, {
-            body,
-            response: undoPaperDetailsResponseSchema,
-            within: UNDO_WITHIN,
-          });
+          return yield* call(
+            client.paperDetails.undo({ payload: { attachmentKey } }),
+            UNDO_WITHIN,
+          );
         }, logged),
       }),
     );

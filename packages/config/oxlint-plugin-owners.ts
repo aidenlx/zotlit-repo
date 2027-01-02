@@ -12,11 +12,35 @@ interface Owned {
   /** Strings that name the owned API, as a literal or a template with no expression. */
   readonly strings?: readonly string[];
   readonly stringPrefixes?: readonly string[];
+  /** Member chains that reach the owned API, such as `Zotero.Server.Endpoints`. */
+  readonly chains?: readonly string[];
 }
 
 const declares = (node: AstNode) =>
   node.parent?.type === "VariableDeclarator" &&
   (node.parent as AstNode & { id?: AstNode }).id === node;
+
+function memberChain(node: AstNode | undefined): string | null {
+  if (node?.type === "Identifier" && typeof node.name === "string")
+    return node.name;
+  if (node?.type !== "MemberExpression" || node.object === undefined)
+    return null;
+  const object = memberChain(node.object);
+  if (object === null) return null;
+  if (
+    !node.computed &&
+    node.property?.type === "Identifier" &&
+    typeof node.property.name === "string"
+  )
+    return `${object}.${node.property.name}`;
+  if (
+    node.computed &&
+    node.property?.type === "Literal" &&
+    typeof node.property.value === "string"
+  )
+    return `${object}.${node.property.value}`;
+  return null;
+}
 
 /** A rule that reports every use of an API outside the files that own it. */
 function owned({
@@ -26,6 +50,7 @@ function owned({
   names = [],
   strings = [],
   stringPrefixes = [],
+  chains = [],
 }: Owned): Rule {
   return {
     meta: {
@@ -59,6 +84,10 @@ function owned({
       return {
         Identifier(node) {
           if (names.includes(node.name) && !declares(node)) report(node);
+        },
+        MemberExpression(node) {
+          const chain = memberChain(node);
+          if (chain !== null && chains.includes(chain)) report(node);
         },
         Literal(node) {
           if (
@@ -147,6 +176,28 @@ export const capacitorBridge = owned({
   names: ["Capacitor"],
 });
 
+export const zoteroServerEndpoints = owned({
+  description:
+    "Report `Zotero.Server.Endpoints` outside the Companion API adapter.",
+  message:
+    "Register the routes of CompanionApi through layerCompanionApi in apps/zotero/src/kit/companion-api.ts: HttpApiBuilder answers them, and the adapter registers their paths on Zotero.Server.Endpoints. A second endpoint bypasses the bearer token, the client version header and the problem shape.",
+  owners: ["apps/zotero/src/kit/companion-api.ts"],
+  chains: ["Zotero.Server.Endpoints"],
+});
+
+export const companionRoutePath = owned({
+  description:
+    "Report a string that starts with `/zotlit/` outside the Companion API contract.",
+  message:
+    "Declare each route of the Companion API in packages/protocol/src/companion-api.ts and call it through CompanionApi with HttpApiClient: a second path literal drifts from the contract and its OpenAPI document.",
+  owners: [
+    "packages/protocol/src/companion-api.ts",
+    // Names a Web Worker scope under the host origin, not an HTTP route.
+    "packages/zotero-reads/src/client/web-worker.ts",
+  ],
+  stringPrefixes: ["/zotlit/"],
+});
+
 export const zoteroWrites = owned({
   description:
     "Report a raw write to Zotero (`authorizedSend`, or the `localWrite` and `webWrite` clients of @zotlit/zotero-api) outside the two targets of zotero-writes.",
@@ -183,6 +234,8 @@ export default {
     "vault-file-bytes": vaultFileBytes,
     "capacitor-bridge": capacitorBridge,
     "wasi-shim": wasiShim,
+    "zotero-server-endpoints": zoteroServerEndpoints,
+    "companion-route-path": companionRoutePath,
     "zotero-writes": zoteroWrites,
   },
 };

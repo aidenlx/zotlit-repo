@@ -5,24 +5,31 @@ import type { HttpClientRequest } from "effect/http";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 
+import { ClientUpdateRequired, Unauthorized } from "@zotlit/cloud-contract";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
-import { PROTOCOL_VERSION } from "@zotlit/protocol";
 import type {
   CompletePaperDetailsResponse,
   UndoPaperDetailsResponse,
 } from "@zotlit/protocol";
 
+import { companionNoAnswerOf } from "./companion-api-client.ts";
 import { layerZoteroPaperDetails } from "./paper-details.ts";
 
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { ZoteroPaperDetails } from "#obsidian/zotero-files/paper-details.ts";
 
 const FILE = "FGRE2345g17";
+const TOKEN = "test-token";
 
 type Answer = Response | "closed" | "working";
 
-const setup = (answer: Answer, pref: Partial<ZoteroPrefSnapshot> = {}) => {
+const setup = (
+  answer: Answer,
+  pref: Partial<ZoteroPrefSnapshot> = {},
+  token: string | null = TOKEN,
+) => {
   const requests: HttpClientRequest.HttpClientRequest[] = [];
   const layer = layerZoteroPaperDetails.pipe(
     Layer.provide([
@@ -41,6 +48,7 @@ const setup = (answer: Answer, pref: Partial<ZoteroPrefSnapshot> = {}) => {
         ),
       ),
       Layer.mock(ZoteroPref, {
+        get: () => Effect.succeed(token ?? undefined),
         current: Effect.succeed(
           stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
             httpPort: 23119,
@@ -49,6 +57,12 @@ const setup = (answer: Answer, pref: Partial<ZoteroPrefSnapshot> = {}) => {
           }),
         ),
       }),
+      Layer.succeed(
+        PluginHost,
+        stubService<PluginHost["Service"]>("PluginHost", {
+          version: "2.3.0",
+        }),
+      ),
     ]),
   );
   const complete = ZoteroPaperDetails.use((details) =>
@@ -92,13 +106,13 @@ it.effect("asks the Companion to complete the details of a file", () =>
     expect(answer).toEqual(paper);
     expect(sent()).toEqual([
       {
-        path: "/zotlit/paper-details/complete",
+        path: "/zotlit/v1/paper-details/complete",
         body: { attachmentKey: FILE, from: { source: "file" } },
       },
     ]);
     expect(requests[0]!.headers).toMatchObject({
-      "x-zotlit-protocol-version": String(PROTOCOL_VERSION),
-      "x-zotlit-source-id": "0a1b2c3d",
+      "x-zotlit-client-version": "2.3.0",
+      authorization: `Bearer ${TOKEN}`,
     });
   }),
 );
@@ -113,7 +127,10 @@ it.effect("asks the Companion to undo", () =>
     const answer = yield* undo;
     expect(answer).toEqual(refused);
     expect(sent()).toEqual([
-      { path: "/zotlit/paper-details/undo", body: { attachmentKey: FILE } },
+      {
+        path: "/zotlit/v1/paper-details/undo",
+        body: { attachmentKey: FILE },
+      },
     ]);
   }),
 );
@@ -122,13 +139,14 @@ it.effect.each<{
   why: string;
   answer: Answer;
   pref?: Partial<ZoteroPrefSnapshot>;
+  token?: string | null;
   reason: string;
 }>([
   { why: "Zotero is closed", answer: "closed", reason: "unreachable" },
   {
     why: "the folder of Zotero is unknown",
-    answer: "closed",
-    pref: { sourceId: null },
+    answer: Response.json({}),
+    pref: { httpPort: null },
     reason: "unreachable",
   },
   {
@@ -141,12 +159,57 @@ it.effect.each<{
     answer: Response.json({}),
     reason: "refused",
   },
-])("tells that $why", ({ answer, pref, reason }) =>
+  {
+    why: "the token is missing",
+    answer: Response.json({}),
+    token: null,
+    reason: "refused",
+  },
+  {
+    why: "the Companion refuses the token",
+    answer: Response.json(
+      {
+        type: "https://zotlit.com/problems/unauthorized",
+        title: "The access token is not valid.",
+        status: 401,
+        code: "unauthorized",
+      },
+      { status: 401 },
+    ),
+    reason: "refused",
+  },
+  {
+    why: "the Companion is newer than this plugin",
+    answer: Response.json(
+      {
+        type: "https://zotlit.com/problems/client_update_required",
+        title: "This version of ZotLit is too old for ZotLit Cloud.",
+        status: 426,
+        code: "client_update_required",
+        minimum_version: "2.3.0-beta.0",
+      },
+      { status: 426 },
+    ),
+    reason: "update-required",
+  },
+])("tells that $why", ({ answer, pref, token, reason }) =>
   Effect.gen(function* () {
-    const error = yield* Effect.flip(setup(answer, pref).complete);
+    const error = yield* Effect.flip(setup(answer, pref, token).complete);
     expect(error.reason).toBe(reason);
   }),
 );
+
+it("maps a typed too-old plugin separately from a refused Companion", () => {
+  expect(
+    companionNoAnswerOf(
+      ClientUpdateRequired.make({ minimum_version: "2.3.0-beta.0" }),
+    ).reason,
+  ).toBe("update-required");
+  expect(companionNoAnswerOf(Unauthorized.make({})).reason).toBe("refused");
+  expect(companionNoAnswerOf(new Error("No endpoint found")).reason).toBe(
+    "refused",
+  );
+});
 
 it.effect("stops the wait when Zotero works for too long", () =>
   Effect.gen(function* () {
