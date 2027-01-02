@@ -190,8 +190,7 @@ class QueryBlock extends MarkdownRenderChild {
     if (docChanged) this.#expected = section.text;
     if (section.lineStart === this.#line) return;
     this.#line = section.lineStart;
-    this.#host?.setText(this.#source);
-    this.#host?.resetBlock();
+    this.#host?.resetBlock(this.#source);
   }
 
   /** An embed of a part of the note draws it from these texts too. */
@@ -203,7 +202,7 @@ class QueryBlock extends MarkdownRenderChild {
         if (this.#expected !== undefined && text !== this.#expected) {
           const pane = this.#ctx.containerEl;
           if (pane && commits.get(pane)?.text !== text) commits.delete(pane);
-          this.#host?.resetBlock();
+          this.#host?.resetBlock(this.#source);
         }
         this.#expected = text;
         this.#indexed = [{ text, cache }, ...this.#indexed.slice(0, 1)];

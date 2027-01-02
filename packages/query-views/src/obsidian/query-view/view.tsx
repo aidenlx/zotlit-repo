@@ -92,6 +92,7 @@ import type { QueryViewRevision } from "./datasets.ts";
 import { datasetSpec, grouping, revisionAffectsRows } from "./datasets.ts";
 import { DelayedAction } from "./delayed-action.ts";
 import { DisplayMenu } from "./display-menu.tsx";
+import { FilterDrafts } from "./filter-drafts.ts";
 import { FilterButton } from "./filter-popover.tsx";
 import {
   ANNOTATIONS_LAYOUT,
@@ -436,7 +437,7 @@ export class QueryView extends Component implements HistorySurface {
   } | null = null;
   #subscriptions: DisposableStack | null = null;
   filterOpen = false;
-  #draw = 0;
+  filterDrafts = new FilterDrafts();
   #rendered = false;
   readonly #cards = new DrawLatch(
     () => this.#layout.store.getState().annotations,
@@ -669,7 +670,7 @@ export class QueryView extends Component implements HistorySurface {
           <QueryTaskProvider
             value={(task, failed) => this.runTask(task, failed)}
           >
-            <QueryViewBody draw={this.#draw} view={this} />
+            <QueryViewBody view={this} />
           </QueryTaskProvider>
         </ViewRegistryProvider>,
       );
@@ -725,12 +726,12 @@ export class QueryView extends Component implements HistorySurface {
     return this.#host.textInNote === true ? "open-note" : "not-saved";
   }
 
-  resetBlock(): void {
-    this.filterOpen = false;
-    this.state.setState({ typed: null });
+  resetBlock(source: string): void {
+    this.filterDrafts = new FilterDrafts();
+    this.state.setState({ typed: null, saveFailed: false });
+    this.#document.clear();
     this.selectView(null);
-    this.#draw++;
-    if (this.#el) this.render(this.#el);
+    this.setText(source);
   }
 
   showFilter(open: boolean): void {
@@ -1606,7 +1607,7 @@ function GroupButton({ view }: { view: QueryView }) {
   );
 }
 
-function QueryViewBody({ view, draw }: { view: QueryView; draw: number }) {
+function QueryViewBody({ view }: { view: QueryView }) {
   const search = useSearchBar(view);
   const find = useFindBar();
   const shows = useQueryViewState(view, bodyShows);
@@ -1627,7 +1628,6 @@ function QueryViewBody({ view, draw }: { view: QueryView; draw: number }) {
       {!view.hostsToolbar && (
         <div
           className="zt:@container zt:flex zt:min-h-(--size-4-10) zt:shrink-0 zt:flex-nowrap zt:items-center zt:gap-(--size-2-2) zt:overflow-hidden zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:ps-(--zt-query-toolbar-inset-start,var(--size-2-1)) zt:pe-(--zt-query-toolbar-inset-end,var(--size-2-1)) zt:group-data-mobile/root:min-h-(--touch-size-l) zt:in-[.print]:hidden"
-          key={draw}
           role="toolbar"
           aria-labelledby={toolbarName}
         >

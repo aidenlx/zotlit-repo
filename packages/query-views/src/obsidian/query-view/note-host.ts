@@ -108,8 +108,8 @@ export class NoteQueryHost extends Component {
     this.#query.setText(text);
   }
 
-  resetBlock(): void {
-    this.#query.resetBlock();
+  resetBlock(source: string): void {
+    this.#query.resetBlock(source);
   }
 
   get filterOpen(): boolean {

@@ -140,9 +140,17 @@ it("drops the pick and search when Live Preview moves the widget to an equal blo
   const { field, moveTo } = await show(text);
   field.pickView("Beta");
   field.typeSearch("stress");
+  field.filterDrafts.of(field.document.viewId!).set("all", {
+    kind: "group",
+    match: "all",
+    conditions: [],
+  });
   moveTo(shown.split("\n").length + 1);
   expect(field.document.viewName).toBe("Alpha");
   expect(field.unsavedSearch).toBeNull();
+  expect(
+    field.filterDrafts.of(field.document.viewId!).get("all"),
+  ).toBeUndefined();
 });
 
 it("clears the pick and search when Obsidian reuses a section after a deletion", async () => {
