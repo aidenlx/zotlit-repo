@@ -75,8 +75,14 @@ const runsOf = ({ commit, runs }: StoredCell) =>
 export function budgetLine(
   kept: StoredCell | undefined,
   base: BuildId,
+  travelPx?: number,
 ): string {
   if (!kept) return "Budget not judged: no stored run.";
+  if (travelPx !== undefined && kept.travelPx !== travelPx) {
+    const previous =
+      kept.travelPx == null ? "was not recorded" : `was ${kept.travelPx} px`;
+    return `Budget not judged: stored stroke travel ${previous}. This run uses ${travelPx} px. Store a new baseline.`;
+  }
   if (!isSameReader(kept, base))
     return `Budget not judged: the baseline is of ${kept.commit}, the reader changed since: store a new one (${runsOf(kept)}).`;
   if (kept.runs.length < ENOUGH_RUNS)
@@ -155,6 +161,7 @@ export function reportOf(
     "",
     `Trunk \`${base.commit}\`, new \`${fresh}\`, ${date}. ${version.model}, system ${version.os}, WebView ${version.webView}.`,
     ...judged.flatMap(({ cell, verdict, reasons, rows }) => {
+      const result = results.find((each) => each.cell === cell)!;
       return [
         "",
         `## ${cell}: ${verdict}`,
@@ -163,10 +170,10 @@ export function reportOf(
         ...(reasons.length > 0 ? [""] : []),
         ...cellTable(rows),
         "",
-        budgetLine(stored?.cells[cell], base),
+        budgetLine(stored?.cells[cell], base, result.travelPx),
         "",
         ...blindLine(rows),
-        conditions(results.find((result) => result.cell === cell)!),
+        conditions(result),
       ];
     }),
     "",
