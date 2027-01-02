@@ -2,7 +2,7 @@ import type { StructuredChar } from "#chars.ts";
 import { expect, it } from "vitest";
 
 import type { PdfSpan } from "./page-run.ts";
-import { sentencesAround } from "./sentence.ts";
+import { sentenceAt, sentencesAround } from "./sentence.ts";
 
 /** A line that Zotero's line rule starts in the middle of a printed row. */
 interface RestOfRow {
@@ -50,6 +50,53 @@ function charsOf(...lines: (string | RestOfRow)[]): StructuredChar[] {
 
 const lettersOf = (chars: readonly StructuredChar[]) =>
   chars.map(({ c }) => c).join("");
+
+it("joins the same sentence from either page past a footnote, folio, head and caption", () => {
+  const pages = [
+    charsOf("Ice melts. Marsh et al. found sedi-¶", "1 A note.¶", "42"),
+    charsOf(
+      "River Studies 43¶",
+      "Figure 2. The lake.¶",
+      "ment in a lake. Ice forms.",
+    ),
+  ];
+  const read = (page: number) => pages[page] ?? null;
+  const expected = placeOf(pages, [
+    "Marsh et al. found sedi-",
+    "ment in a lake.",
+  ]);
+  for (const { pageIndex, start } of expected)
+    expect(sentenceAt(pageIndex, start, read)).toEqual(expected);
+  expect(
+    sentenceAt(0, expected[0].start, (page) => (page === 0 ? pages[0]! : null)),
+  ).toEqual([expected[0]]);
+});
+
+it("follows a sentence into the next column but stops at a new paragraph on another page", () => {
+  const left = charsOf("This is the last line of");
+  const right = charsOf("the first column. Methods").map((char) => ({
+    ...char,
+    rect: [char.rect[0] + 300, 700, char.rect[2] + 300, 708] as const,
+  }));
+  const pages = [[...left, ...right], charsOf("The results follow.")];
+  const read = (page: number) => pages[page] ?? null;
+  expect(sentenceAt(0, left.length, read)).toEqual(
+    placeOf(pages, ["This is the last line of the first column."]),
+  );
+  expect(sentenceAt(0, pages[0]!.length - 1, read)).toEqual(
+    placeOf(pages, ["Methods"]),
+  );
+});
+
+it("keeps Chinese punctuation when the next page continues an unfinished sentence", () => {
+  const pages = [
+    charsOf("风停了。我们发现"),
+    charsOf("湖水结冰了。雪融化了。"),
+  ];
+  expect(sentenceAt(1, 1, (page) => pages[page] ?? null)).toEqual(
+    placeOf(pages, ["我们发现", "湖水结冰了。"]),
+  );
+});
 
 function placeOf(
   pages: readonly (readonly StructuredChar[])[],

@@ -5,6 +5,7 @@ export type Rect = Port.Rect;
 
 export interface ZoteroChar extends Port.ZoteroChar {
   clipped: boolean;
+  readonly renderingMode?: number | undefined;
 }
 
 type TextChar = Omit<ZoteroChar, "rect"> & { readonly rect: readonly number[] };
@@ -46,7 +47,17 @@ export function zoteroChars({
 }): ZoteroChar[] {
   return items.flatMap((item) =>
     ((item as { readonly chars?: readonly TextChar[] }).chars ?? []).map(
-      ({ c, u, rect, fontSize, fontName, rotation, baseline, clipped }) => {
+      ({
+        c,
+        u,
+        rect,
+        fontSize,
+        fontName,
+        rotation,
+        baseline,
+        clipped,
+        renderingMode,
+      }) => {
         const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = rect;
         return {
           c,
@@ -57,6 +68,7 @@ export function zoteroChars({
           rotation,
           baseline,
           clipped,
+          renderingMode,
         } satisfies ZoteroChar;
       },
     ),
