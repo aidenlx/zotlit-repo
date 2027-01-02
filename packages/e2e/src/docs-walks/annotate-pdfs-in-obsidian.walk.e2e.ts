@@ -21,12 +21,7 @@ import {
   recordRequested,
   watchNotices,
 } from "./docs-walk.ts";
-import {
-  bringToFront,
-  DesktopShotSpoiled,
-  menuPoint,
-  setAppVisible,
-} from "./macos-desktop.ts";
+import { bringToFront, menuPoint } from "./macos-desktop.ts";
 
 import { obRun, obRunUntil } from "#obsidian-cli.ts";
 import {
@@ -143,7 +138,7 @@ describe.skipIf(!reachable)(
           await services.bridge.runPromise(services.attachmentResolver.indexed);
           app.workspace.leftSplit.collapse();
           const style = document.head.createEl("style");
-          style.textContent = `.workspace-leaf-content[data-type="${page.reader.viewType}"] .view-header-title-parent{display:none}`;
+          style.textContent = `.workspace-leaf-content[data-type="${page.reader.viewType}"] .view-header-title-parent, .status-bar{display:none}`;
         },
         undefined,
         STEP,
@@ -183,7 +178,10 @@ describe.skipIf(!reachable)(
       const toolsVisible = await walk.record("step-1", () =>
         obRun(
           walk.vaultId,
-          async ({ app, page }, { paperKey, file, following }) => {
+          async (
+            { app, page, require },
+            { paperKey, file, following, diagnostics },
+          ) => {
             const pointer = page.scratch.docsWalkPointer;
             app.commands.executeCommandById("zotlit:open-library-view");
             const el = await page.until(
@@ -228,19 +226,54 @@ describe.skipIf(!reachable)(
                 ),
               20000,
             );
-            const header = await page.until(
-              "the sidebar header",
-              () => {
-                const side = (
-                  app.workspace.getLeavesOfType("zotero-annotation-view")[0] as
-                    | AnnotationLeaf
-                    | undefined
-                )?.view.contentEl;
-                const h = side?.querySelector<HTMLElement>(".zt-annot-header");
-                return h?.innerText.includes(following) && h;
-              },
-              20000,
-            );
+            const sidebarHeader = () => {
+              const [leaf] = app.workspace.getLeavesOfType(
+                "zotero-annotation-view",
+              ) as AnnotationLeaf[];
+              return leaf?.view.contentEl?.querySelector<HTMLElement>(
+                ".zt-annot-header",
+              );
+            };
+            const header = await page
+              .until(
+                "the sidebar header",
+                () => {
+                  const h = sidebarHeader();
+                  return h?.innerText.includes(following) && h;
+                },
+                20000,
+              )
+              .catch(async (error: unknown) => {
+                const h = sidebarHeader();
+                const fs = require("node:fs");
+                const { join } = require("node:path");
+                fs.mkdirSync(diagnostics, { recursive: true });
+                fs.writeFileSync(
+                  join(diagnostics, "step-1-header.json"),
+                  JSON.stringify(
+                    {
+                      following,
+                      innerText: h?.innerText ?? null,
+                      outerHTML: h?.outerHTML ?? null,
+                      activeView: app.workspace.activeLeaf?.view.getViewType(),
+                      language: document.documentElement.lang,
+                      sidebarViews: app.workspace.getLeavesOfType(
+                        "zotero-annotation-view",
+                      ).length,
+                    },
+                    null,
+                    2,
+                  ),
+                );
+                const contents =
+                  require("@electron/remote").getCurrentWebContents();
+                const image = await contents.capturePage();
+                fs.writeFileSync(
+                  join(diagnostics, "step-1-window.png"),
+                  image.toPNG(),
+                );
+                throw error;
+              });
             const tools = await page.until(
               "enabled Tools in the reader rail",
               () => {
@@ -263,6 +296,7 @@ describe.skipIf(!reachable)(
             paperKey: PAPER.key,
             file: PAPER.file,
             following: m.annot_view_header_following_active_tab(),
+            diagnostics: join(root, ".scratch", "docs-walks", SLUG),
           },
           STEP,
         ),
@@ -606,8 +640,6 @@ describe.skipIf(!reachable)(
           window:{x:w.screenX,y:w.screenY,w:w.outerWidth,h:w.outerHeight},
           alwaysAllow:{x:w.mozInnerScreenX+r.left,y:w.mozInnerScreenY+r.top,w:r.width,h:r.height}});})()`,
         );
-      const dialogOpen = () =>
-        walk.zotero.json<boolean>(`${FIND_DIALOG}!==null`);
 
       let dialog: Awaited<ReturnType<typeof readDialog>>;
       if (recordRequested("step-4")) {
@@ -657,78 +689,49 @@ describe.skipIf(!reachable)(
           return { x, y, w, h };
         };
         await raiseWindow(walk.vaultId);
-        try {
-          dialog = await walk.recordClip("step-4", async (shots) => {
-            await shots.obsidian(ask);
-            if (!(await waitForAuthorizationDialog(walk.zotero)))
-              throw new Error("Zotero showed no authorization dialog");
-            await walk.zotero.json<boolean>(
-              `(()=>{const w=${FIND_DIALOG};w.moveTo(Math.round(${below.x + below.w / 2}-w.outerWidth/2),Math.round(${below.y + below.h / 2}-w.outerHeight/2));return true;})()`,
-            );
-            await new Promise((r) => setTimeout(r, 400));
-            const dialog = await readDialog();
-            if (dialog.label !== "Always Allow")
-              throw new Error(
-                `Unexpected authorization button: ${dialog.label}`,
-              );
-            await holdNotices(walk.vaultId);
-            await setAppVisible("Obsidian", false);
-            const button = {
-              x: dialog.alwaysAllow.x + dialog.alwaysAllow.w / 2,
-              y: dialog.alwaysAllow.y + dialog.alwaysAllow.h / 2,
-            };
-            for (let attempt = 1; ; attempt++) {
-              const mark = shots.mark();
-              try {
-                await bringToFront(pid);
-                await shots.desktop(
-                  { pid, region, start: below, blur: [menuBarStatus] },
-                  async (shot) => {
-                    await shot.wait(clipSettings().openHold * 1000);
-                    shot.frame(view(dialog.window, below));
-                    await shot.wait(2400);
-                    if (NATIVE) await shot.click(button.x, button.y);
-                    else {
-                      await shot.wait(600);
-                      await clickAuthorizationDialog(
-                        walk.zotero,
-                        "always-allow",
-                      );
-                    }
-                    await shot.wait(500);
-                    shot.end();
-                  },
-                );
-                break;
-              } catch (error) {
-                if (
-                  !(error instanceof DesktopShotSpoiled) ||
-                  attempt >= 3 ||
-                  !(await dialogOpen())
-                )
-                  throw error;
-                console.log(
-                  "[walk] Zotero shot spoiled, again:",
-                  error.message,
-                );
-                await shots.rollback(mark);
+        dialog = await walk.recordClip("step-4", async (shots) => {
+          await shots.obsidian(ask);
+          if (!(await waitForAuthorizationDialog(walk.zotero)))
+            throw new Error("Zotero showed no authorization dialog");
+          await walk.zotero.json<boolean>(
+            `(()=>{const w=${FIND_DIALOG};w.moveTo(Math.round(${below.x + below.w / 2}-w.outerWidth/2),Math.round(${below.y + below.h / 2}-w.outerHeight/2));return true;})()`,
+          );
+          await new Promise((r) => setTimeout(r, 400));
+          const dialog = await readDialog();
+          if (dialog.label !== "Always Allow")
+            throw new Error(`Unexpected authorization button: ${dialog.label}`);
+          await holdNotices(walk.vaultId);
+          const button = {
+            x: dialog.alwaysAllow.x + dialog.alwaysAllow.w / 2,
+            y: dialog.alwaysAllow.y + dialog.alwaysAllow.h / 2,
+          };
+          await bringToFront(pid);
+          await shots.desktop(
+            { pid, region, start: below, blur: [menuBarStatus] },
+            async (shot) => {
+              await shot.wait(clipSettings().openHold * 1000);
+              shot.frame(view(dialog.window, below));
+              await shot.wait(2400);
+              if (NATIVE) await shot.click(button.x, button.y);
+              else {
+                await shot.wait(600);
+                await clickAuthorizationDialog(walk.zotero, "always-allow");
               }
-            }
-            await setAppVisible("Obsidian", true);
-            await raiseWindow(walk.vaultId);
-            await new Promise((r) => setTimeout(r, 800));
-            await shots.obsidian(
-              async () => {
-                await confirmEditing();
-                await sent();
-              },
-              { notice },
-            );
-            return dialog;
-          });
-        } finally {
-          await setAppVisible("Obsidian", true);
-        }
+              await shot.wait(500);
+              shot.end();
+            },
+          );
+          await raiseWindow(walk.vaultId);
+          await new Promise((r) => setTimeout(r, 800));
+          await shots.obsidian(
+            async () => {
+              await confirmEditing();
+              await sent();
+            },
+            { notice },
+          );
+          return dialog;
+        });
         await walk.capture("step-4", { notice });
       } else {
         await ask();

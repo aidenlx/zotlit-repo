@@ -23,7 +23,9 @@ export function plainSheet({
     },
     hide: () => {
       if (!box.isConnected) return;
+      const held = box.contains(box.ownerDocument.activeElement);
       box.remove();
+      if (held) owner.focus({ preventScroll: true });
       onHidden?.();
     },
   };

@@ -1,4 +1,12 @@
 export {
+  FILE_DOWNLOAD_ANSWER_WITHIN_MS,
+  FILE_DOWNLOAD_PATH,
+  type FileDownloadRequest,
+  fileDownloadRequestSchema,
+  type FileDownloadResponse,
+  fileDownloadResponseSchema,
+} from "./file-download.ts";
+export {
   type DbUpdated,
   type NotifyEvent,
   notifyEventSchema,

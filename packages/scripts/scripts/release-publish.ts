@@ -218,7 +218,14 @@ async function obsidianPlugin(plugin: PublishedPluginName) {
         await $({
           cwd: root,
           stdio: "inherit",
-          env: { ...process.env, ...env },
+          env: {
+            ...process.env,
+            ...env,
+            ZOTLIT_PUBLISHED_PACKS:
+              !dryRun && (plugin === "desktop" || plugin === "reader")
+                ? "1"
+                : "",
+          },
         })`pnpm exec turbo run build --filter=${appName}`;
       },
       bundleUrl: url,
@@ -264,12 +271,13 @@ async function obsidianPlugin(plugin: PublishedPluginName) {
         const file = releaseFileUrl(repository, tag, "manifest.json");
         return outward.run({
           command: ["curl", "--fail", "--head", "--location", file],
-          run: () =>
-            waitForFile(file, {
+          run: async () => {
+            await waitForFile(file, {
               attempts: 120,
               everyMs: 10_000,
               stopped: `See the run "Plugin release" of ${tag} on https://github.com/${repository}/actions. When it is green, re-run this job, which then moves the branch.`,
-            }),
+            });
+          },
         });
       },
       sourceTags: gitSourceTags({ cwd: root, outward }),

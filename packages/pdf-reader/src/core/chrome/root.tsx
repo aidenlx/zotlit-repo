@@ -3,6 +3,7 @@ import type { ChromeModel } from "#/core/chrome/model.ts";
 import type { ComponentChildren, JSX } from "preact";
 import { Component, render } from "preact";
 
+import { BackChip } from "./back-chip.tsx";
 import { ChromeProvider } from "./provider.tsx";
 import { Shell } from "./shell.tsx";
 
@@ -49,6 +50,7 @@ export function renderChrome(
               if (element) found.scroller = element;
             }}
           >
+            <BackChip />
             <div
               tabIndex={-1}
               className="pdfViewer zpr:outline-none"

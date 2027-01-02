@@ -19,6 +19,7 @@ it("stands where a pull leaves it, stays open when the reader refuses to close i
     entry,
     name: "pdfReaderSheetTrial",
     marker: "PDF_READER_SHEET_RESULT",
+    focused: true,
     plugins: [binaryAssets, obsidianSetup(entry)],
     alias: { ...readerAlias, ...obsidianStandIn },
     timeoutMs: 60_000,
@@ -27,10 +28,11 @@ it("stands where a pull leaves it, stays open when the reader refuses to close i
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   });
 
-  const { opened, held, pulledUp, refused } = report.topShares;
+  const { opened, held, pulledUp, refused, withField } = report.topShares;
   expect(opened).toBeCloseTo(0.5, 2);
   expect(held).toBeCloseTo(0.6, 2);
   expect(pulledUp).toBeLessThan(0.2);
+  expect(withField).toBe(pulledUp);
   expect(refused).toBe(pulledUp);
   const closed = (...calls: string[]) => ({ calls, focusBack: true });
   expect(report.closes).toEqual({

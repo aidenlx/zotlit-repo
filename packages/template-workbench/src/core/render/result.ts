@@ -4,6 +4,7 @@ import type { AnnotationExample } from "@zotlit/notes/core/template-preview/samp
 import type {
   RenderDiagnostic,
   RenderIdentity,
+  RenderWarning,
 } from "@zotlit/notes/core/template/render-diagnostic.ts";
 import { templateSourceRevision } from "@zotlit/notes/core/template/render-diagnostic.ts";
 
@@ -71,6 +72,7 @@ export interface TemplateRenderResult extends RenderIdentity {
   readonly citation: string | null;
   readonly partial: string | null;
   readonly diagnostics: readonly RenderDiagnostic[];
+  readonly warnings?: readonly RenderWarning[];
 }
 
 export function emptyRender(identity: RenderIdentity): TemplateRenderResult {

@@ -53,7 +53,10 @@ export function dispatchKey(
     cancelable: true,
     ...init,
   });
-  Object.defineProperty(event, "target", { value: target });
+  Object.defineProperties(event, {
+    target: { value: target },
+    targetNode: { value: target },
+  });
   if (handleKey(scope, event) === false) {
     event.preventDefault();
     return event;

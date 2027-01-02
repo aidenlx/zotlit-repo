@@ -14,11 +14,14 @@ function openReader(storage = testStorage()) {
   });
   const shell = new Shell({
     atoms,
+    list: undefined,
+    size: null,
     host: {
       platform: { phone: false, touchScreen: false },
       holdBack: () => () => {},
     },
     dropSelection: () => {},
+    restore: () => {},
     stepped: () => {},
   });
   const tools = new Tools({ host: { storage }, atoms, shell });

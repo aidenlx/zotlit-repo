@@ -7,6 +7,7 @@ import type { BarPlace } from "#/core/shell/edge.ts";
 import type { ToolInHand } from "#/core/shell/removal.ts";
 import type { ShellState } from "#/core/shell/state.ts";
 import type { OfferedTool, ToolWords } from "#/core/shell/tools.ts";
+import type { ContentsAtoms } from "#/core/state/contents.ts";
 import type { OutlineSources, ShownOutline } from "#/core/state/outline.ts";
 import type { PassageNotice } from "#/core/subpath/passage.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
@@ -23,10 +24,11 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { NO_CHOICES } from "#/core/find/list.ts";
 import { scheduleBrowserTask } from "#/core/internal/scheduler.ts";
-import { MIN_SIDEBAR_WIDTH } from "#/core/persist/settings.ts";
+import { firstListWidth } from "#/core/shell/dock-place.ts";
 import { FIRST_PLACE } from "#/core/shell/edge.ts";
 import { hasList, shellAt } from "#/core/shell/state.ts";
 import { nextTool } from "#/core/shell/tools.ts";
+import { makeContentsAtoms } from "#/core/state/contents.ts";
 import { shownOutline, unreadOutline } from "#/core/state/outline.ts";
 import { plainPage } from "#/core/theme/theme.ts";
 
@@ -47,7 +49,7 @@ const initialKeptState: KeptState = {
   zoom: "page-width",
   scale: 1,
   spread: "none",
-  sidebar: { panel: "thumbnails", width: MIN_SIDEBAR_WIDTH },
+  sidebar: { panel: "thumbnails", width: firstListWidth(false), place: "auto" },
   find: {
     query: "",
     caseSensitive: false,
@@ -79,6 +81,11 @@ export const nothingContributed: Contributed = {
   search: [],
 };
 
+export interface ListRoom {
+  readonly fitsBeside: boolean;
+  readonly headerInSight: boolean;
+}
+
 export interface ReaderAtoms extends Disposable {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly stateAtom: Atom.Atom<ReaderState>;
@@ -86,7 +93,9 @@ export interface ReaderAtoms extends Disposable {
   readonly documentAtom: Atom.Atom<ReaderDocument | null>;
   readonly outlineAtom: Atom.Atom<ShownOutline>;
   readonly labelsAtom: Atom.Writable<readonly string[] | null>;
-  readonly revealAtom: Atom.Writable<boolean>;
+  readonly listRoomAtom: Atom.Writable<ListRoom>;
+  readonly focusListOnDrawAtom: Atom.Writable<boolean>;
+  readonly contents: ContentsAtoms;
   readonly pageThemeAtom: Atom.Writable<PageTheme>;
   readonly passageAtom: Atom.Writable<PassageNotice | null>;
   readonly progressAtom: Atom.Writable<PaperProgress | null>;
@@ -176,7 +185,12 @@ export function makeReaderAtoms(
   const outlineAtom = Atom.make((get) => shownOutline(get(outlineSourcesAtom)));
   const selectedAtom = Atom.make<TextSelectionState>(null);
   const labelsAtom = Atom.make<readonly string[] | null>(null);
-  const revealAtom = Atom.make(false);
+  const listRoomAtom = Atom.make<ListRoom>({
+    fitsBeside: false,
+    headerInSight: true,
+  });
+  const focusListOnDrawAtom = Atom.make(false);
+  const contents = makeContentsAtoms(outlineAtom);
   const pageThemeAtom = Atom.make<PageTheme>(plainPage);
   const passageAtom = Atom.make<PassageNotice | null>(null);
   const progressAtom = Atom.make<PaperProgress | null>(null);
@@ -205,7 +219,11 @@ export function makeReaderAtoms(
     registry.mount(selectedAtom),
     registry.mount(outlineAtom),
     registry.mount(labelsAtom),
-    registry.mount(revealAtom),
+    registry.mount(listRoomAtom),
+    registry.mount(focusListOnDrawAtom),
+    registry.mount(contents.shown),
+    registry.mount(contents.query),
+    registry.mount(contents.seen),
     registry.mount(pageThemeAtom),
     registry.mount(passageAtom),
     registry.mount(progressAtom),
@@ -247,7 +265,9 @@ export function makeReaderAtoms(
     documentAtom,
     outlineAtom,
     labelsAtom,
-    revealAtom,
+    listRoomAtom,
+    focusListOnDrawAtom,
+    contents,
     pageThemeAtom,
     passageAtom,
     progressAtom,

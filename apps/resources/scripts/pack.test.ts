@@ -28,6 +28,7 @@ import { treeDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 import { citeprocEntry } from "./citeproc.ts";
 import type { ResourcePackOptions } from "./pack.ts";
 import { resourcePackContents } from "./pack.ts";
+import { webpEntry } from "./webp.ts";
 
 const PACK_VERSION = "1.0.0-beta.3";
 const SQLITE_BINARY = new TextEncoder().encode("\0asm pretend sqlite");
@@ -128,6 +129,28 @@ const versionInIndex = (pack: Uint8Array, name: string) =>
   )!.upstreamVersion;
 
 describe("buildResourcePack", () => {
+  it("ships the pinned lossless WebP WASM and the codec licence", async () => {
+    await using tokenizer = await installedTokenizer();
+    const pack = await buildResourcePack({
+      pins: PINS,
+      pdfOutline,
+      searchTokenizer: tokenizer.packageDir,
+      tree: tokenizer.tree(),
+    });
+    const wasm = await readPinned(pack, "webp-encoder-wasm");
+    if (!wasm.ok) throw new Error("Missing WebP encoder");
+    expect(WebAssembly.validate(wasm.bytes)).toBe(true);
+    await expect(
+      webpEntry({
+        ...PINS,
+        "webp-encoder-wasm": { ...PINS["webp-encoder-wasm"], version: "other" },
+      }),
+    ).rejects.toThrow('the pin of "webp-encoder-wasm" is other');
+    expect(new TextDecoder().decode(pack)).toContain(
+      "Copyright (c) 2010, Google Inc.",
+    );
+  });
+
   it("packs the SQLite engine of the Search Tokenizer package, with the public domain statement, the Unicode licence and the source", async () => {
     await using tokenizer = await installedTokenizer();
     const pack = await buildResourcePack({
@@ -221,6 +244,7 @@ describe("buildResourcePack", () => {
       "attachment-store-worker",
       "citation-parse-worker",
       "pdf-outline-worker",
+      "webp-encoder-worker",
       "zotero-reads-web-worker",
       "zotero-reads-worker",
     ].map(script);
@@ -235,10 +259,12 @@ describe("buildResourcePack", () => {
     const names = parseIndex(pack.subarray(0, PACK_INDEX_BYTES))!.entries.map(
       ({ name }) => name,
     );
-    expect(names.slice(0, 3)).toEqual([
+    expect(names.slice(0, 5)).toEqual([
       "citation-parse-worker",
       "zotero-reads-web-worker",
       "attachment-store-worker",
+      "webp-encoder-worker",
+      "webp-encoder-wasm",
     ]);
     expect(names.slice(-2)).toEqual([
       "pdf-outline-worker",

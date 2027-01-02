@@ -33,7 +33,6 @@
     "yargs": "catalog:"
   },
   "authorUrl": "https://github.com/aidenlx",
-  "mainBytes": 25686355,
   "obsidian": {
     "id": "zotlit-pandoc",
     "name": "ZotLit Pandoc Pack",
@@ -45,12 +44,12 @@
   },
   "packEntries": {
     "pandoc-engine": {
-      "version": "3.15.0-zotlit.6",
-      "sha256": "ed55fb4590d927880a55dfaaf297053d117b6e2d40c4748d0687f80cebd73a00"
+      "version": "3.15.0-zotlit.12",
+      "sha256": "1193a1c8d56508e2aed42a736db4b521bf131b18d18fea1376a2824fe463b534"
     },
     "pandoc-export-worker": {
-      "version": "1.0.0",
-      "sha256": "3d0a3e23ddb6d50f0a3ba12b77f93d31e8aa338be00c1a1cffb4463ac8cbed95"
+      "version": "1.0.2",
+      "sha256": "50349db3e0f84a064881b070cefb3f5b617419b07d08e86f6bcbfda9388889b8"
     }
   }
 }

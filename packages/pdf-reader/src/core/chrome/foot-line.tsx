@@ -5,12 +5,17 @@ import { useState } from "preact/hooks";
 
 import { ProgressLine } from "@zotlit/ui/progress-line.ts";
 
+import { LineBack } from "./back-chip.tsx";
 import { PageNumber, useShownPage } from "./page-number.tsx";
 import { ChapterDashes, usePageSlider } from "./page-slider.tsx";
 
 import { useChrome } from "#/core/chrome/model.ts";
 
-export function FootLine(): JSX.Element | null {
+export function FootLine({
+  thin = false,
+}: {
+  readonly thin?: boolean;
+}): JSX.Element | null {
   const { progress: progressAtom, actions } = useChrome();
   const progress = useAtomValue(progressAtom);
   const { page } = useShownPage();
@@ -31,7 +36,11 @@ export function FootLine(): JSX.Element | null {
           {...slider}
           data-zpr-part="foot-slider"
           orientation="horizontal"
-          onSlide={(at) => actions.slideTo(at)}
+          onSlide={(at, gesture) => {
+            if (thin && gesture === "tap")
+              actions.send({ type: "touch-thin-line" });
+            else actions.slideTo(at);
+          }}
           onHeldChange={setHeld}
           className="zpr:group zpr:@container/foot-line zpr:relative zpr:flex-1 zpr:[--no-tooltip:true] zpr:focus-visible:outline-2 zpr:focus-visible:-outline-offset-2 zpr:focus-visible:outline-accent"
         >
@@ -54,6 +63,7 @@ export function FootLine(): JSX.Element | null {
           </div>
         )}
       </div>
+      <LineBack />
     </div>
   );
 }

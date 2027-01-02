@@ -221,6 +221,10 @@ type _AttachmentFile = Expect<
 export const AttachmentSyncStateSchema = Schema.Struct({
   key: Schema.String,
   syncState: Schema.Int,
+  linkMode: Schema.NullOr(rawInt<AttachmentSyncState["linkMode"] & number>()),
+  path: Schema.NullOr(Schema.String),
+  syncedMd5: Schema.NullOr(Schema.String),
+  serverMd5: Schema.NullOr(Schema.String),
 });
 type _AttachmentSyncState = Expect<
   Equals<typeof AttachmentSyncStateSchema.Type, AttachmentSyncState>
@@ -1009,12 +1013,8 @@ export class ZoteroReads extends RpcGroup.make(
     error: ReadError,
   }),
   Rpc.make("AttachmentSyncStates", {
-    payload: {
-      libraryID: Schema.Int,
-      keys: Schema.Array(Schema.String),
-      ...snapshot,
-    },
-    success: Schema.Array(AttachmentSyncStateSchema),
+    payload: { attachmentKeys: Schema.Array(Schema.String), ...snapshot },
+    success: Schema.ReadonlyMap(Schema.String, AttachmentSyncStateSchema),
     error: ReadError,
   }),
   Rpc.make("AttachmentsByKeys", {

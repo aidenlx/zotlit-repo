@@ -1,5 +1,4 @@
 import type { UpdateResult } from "#obsidian/note-feature/types.ts";
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";

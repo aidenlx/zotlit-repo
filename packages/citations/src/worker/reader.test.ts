@@ -7,12 +7,16 @@ import { readerOptions } from "./reader.ts";
 function pure(source: string) {
   return (
     !/obsidian|zotlit|%%/i.test(source) &&
-    !/(?:from|import)\s*\(?\s*["'](?!\.\/|entities\/decode["'])/.test(source)
+    !/(?:from|import)\s*\(?\s*["'](?!\.\/|#worker\/note-syntax\/source\.ts["']|entities\/decode["'])/.test(
+      source,
+    )
   );
 }
 it("keeps host syntax and dependencies outside the reader", () => {
   const dir = new URL("./citation-reader/", import.meta.url);
-  for (const name of readdirSync(dir, { recursive: true, encoding: "utf8" }))
+  const files = readdirSync(dir, { recursive: true, encoding: "utf8" });
+  files.push("../note-syntax/source.ts");
+  for (const name of files)
     expect(pure(readFileSync(new URL(name, dir), "utf8")), name).toBe(true);
   expect(pure('import "../hide.ts"')).toBe(false);
   expect(pure('text.includes("%%")')).toBe(false);

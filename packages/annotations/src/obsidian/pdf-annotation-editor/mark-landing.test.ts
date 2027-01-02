@@ -77,13 +77,21 @@ describe("decideMarkLanding", () => {
       kind: "select",
       annotationKey: "HIGHL234",
       pageIndex: 3,
+      left: 100,
+      top: 640,
     });
   });
 
   it("waits for the page when it has not rendered yet", () => {
     expect(
       landing({ page: 5, annotation: "SPILL234" }, { rendered: [3] }),
-    ).toEqual({ kind: "wait", annotationKey: "SPILL234", pageIndex: 4 });
+    ).toEqual({
+      kind: "wait",
+      annotationKey: "SPILL234",
+      pageIndex: 4,
+      left: 100,
+      top: 120,
+    });
   });
 
   it("lands on the Annotation's own page when the link's page disagrees", () => {

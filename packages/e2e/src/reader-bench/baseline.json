@@ -982,6 +982,7 @@
       },
       "takeover/text/0": {
         "commit": "26f0a0ce0",
+        "travelPx": null,
         "digest": "4fa9fd184912f353",
         "budgets": {},
         "runs": [
@@ -1126,6 +1127,7 @@
       },
       "scroll/text/0": {
         "commit": "26f0a0ce0",
+        "travelPx": null,
         "digest": "4fa9fd184912f353",
         "budgets": {},
         "runs": [
@@ -2481,6 +2483,7 @@
       },
       "takeover/text/0": {
         "commit": "26f0a0ce0",
+        "travelPx": null,
         "digest": "4fa9fd184912f353",
         "budgets": {},
         "runs": [
@@ -3113,6 +3116,7 @@
       },
       "scroll/text/0": {
         "commit": "26f0a0ce0",
+        "travelPx": null,
         "digest": "4fa9fd184912f353",
         "budgets": {},
         "runs": [
@@ -4742,6 +4746,7 @@
       },
       "takeover/text/0": {
         "commit": "26f0a0ce0",
+        "travelPx": null,
         "digest": "4fa9fd184912f353",
         "budgets": {},
         "runs": [
@@ -4979,6 +4984,7 @@
       },
       "scroll/text/0": {
         "commit": "26f0a0ce0",
+        "travelPx": null,
         "digest": "4fa9fd184912f353",
         "budgets": {},
         "runs": [
@@ -5244,6 +5250,7 @@
       },
       "scroll/text/300": {
         "commit": "26f0a0ce0",
+        "travelPx": null,
         "digest": "4fa9fd184912f353",
         "budgets": {},
         "runs": [

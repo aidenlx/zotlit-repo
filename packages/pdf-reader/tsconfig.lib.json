@@ -18,7 +18,7 @@
         "allowedUnstableApis": ["@effect/atom-react", "effect/reactivity"]
       }
     ],
-    "types": [],
+    "types": ["@zotlit/obsidian-kit/ambient"],
     "paths": {
       "react": ["./node_modules/preact/compat/"],
       "react-dom": ["./node_modules/preact/compat/"],

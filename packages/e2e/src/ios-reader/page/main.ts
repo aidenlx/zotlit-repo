@@ -123,6 +123,8 @@ function pageHost(
     },
     popover: plainPopover,
     sheet: plainSheet,
+    findWords: async () =>
+      (await import("@zotlit/shared/search-fold")).searchRanges,
     copy: async (text) => {
       copied.push(text);
     },

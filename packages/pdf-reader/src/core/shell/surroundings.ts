@@ -1,16 +1,18 @@
 import type { LowerEdge, ReaderHost } from "#/core/host.ts";
+import type { ListWant } from "#/core/shell/dock-place.ts";
 import type { Turn } from "#/core/shell/form.ts";
 import type { Sides } from "#/core/shell/free-area.ts";
 import type { InputKind } from "#/core/shell/input-kind.ts";
 import type { Shell } from "#/core/shell/shell.ts";
+import type { Size } from "#/core/shell/state.ts";
+import type { ListRoom } from "#/core/state/atoms.ts";
 import type { SurfaceKind } from "#/core/types.ts";
 
+import { fitsBeside } from "#/core/shell/dock-place.ts";
 import { sizeOf, turnOf } from "#/core/shell/form.ts";
 import { freeArea } from "#/core/shell/free-area.ts";
 import { inputAt, pointed } from "#/core/shell/input-kind.ts";
 import { clientFrame } from "#/core/viewer/client-frame.ts";
-
-const MIN_PAPER_BESIDE_LIST_PX = 540;
 
 const NO_SIDES = { left: 0, top: 0, right: 0, bottom: 0 };
 
@@ -20,9 +22,30 @@ interface SurroundingsOptions {
   readonly root: HTMLElement;
   readonly scroller: HTMLElement;
   readonly shell: Shell;
-  readonly listWidth: () => number;
+  readonly list: () => ListWant;
+  readonly headerPlace: HTMLElement | undefined;
+  readonly onListRoom: (room: ListRoom) => void;
   readonly edgeChanged: () => void;
   readonly signal: AbortSignal;
+}
+
+const sizeIn = (
+  { clientWidth: width }: HTMLElement,
+  list: ListWant,
+  phone: Turn | null,
+): Size | null => sizeOf({ width, phone, fitsList: fitsBeside(width, list) });
+
+export function firstSize(
+  { platform, lowerEdge }: SurroundingsOptions["host"],
+  root: HTMLElement,
+  list: ListWant,
+): Size | null {
+  const { clientWidth: width, clientHeight: height } = root;
+  const { keyboard } = lowerEdge.get();
+  const turn = platform.phone
+    ? turnOf({ width, height, keyboard }, null)
+    : null;
+  return sizeIn(root, list, turn);
 }
 
 export class Surroundings implements Disposable {
@@ -49,6 +72,12 @@ export class Surroundings implements Disposable {
     this.connect();
   }
 
+  readonly #onContentBlur = (event: Event): void => {
+    const { currentTarget, relatedTarget } = event as FocusEvent;
+    if (!(currentTarget as Element).contains(relatedTarget as Node | null))
+      this.measure();
+  };
+
   connect(): void {
     this.#stop?.();
     const { host, root } = this.#options;
@@ -69,7 +98,7 @@ export class Surroundings implements Disposable {
   }
 
   measure(): void {
-    const { host, root, shell, listWidth } = this.#options;
+    const { host, root, shell, list, headerPlace, onListRoom } = this.#options;
     const { clientWidth: width, clientHeight: height } = root;
     if (width === 0) {
       shell.send({ type: "go-behind" });
@@ -80,14 +109,18 @@ export class Surroundings implements Disposable {
       : null;
     this.#keepClear();
     shell.send({ type: "come-back" });
-    shell.send({
-      type: "resize",
-      size: sizeOf({
-        width,
-        phone: this.#turn,
-        fitsList: width - listWidth() >= MIN_PAPER_BESIDE_LIST_PX,
-      }),
+    const wanted = list();
+    onListRoom({
+      fitsBeside: fitsBeside(width, { ...wanted, place: "beside" }),
+      headerInSight:
+        headerPlace !== undefined && headerPlace.offsetParent !== null,
     });
+    const inUse = this.#extensionInUse();
+    if (inUse) {
+      inUse.addEventListener("focusout", this.#onContentBlur);
+      return;
+    }
+    shell.send({ type: "resize", size: sizeIn(root, wanted, this.#turn) });
   }
 
   stepped(): void {
@@ -127,6 +160,12 @@ export class Surroundings implements Disposable {
   #readEdge(edge = this.#options.host.lowerEdge.get()): void {
     this.#edge = edge;
     this.#options.root.toggleAttribute("data-zpr-keyboard", edge.keyboard > 0);
+  }
+
+  #extensionInUse(): Element | null {
+    return this.#options.root.querySelector(
+      "[data-zpr-part='sidebar'] [data-zpr-extension]:focus-within",
+    );
   }
 
   /** Only a view keeps its place in the window: an embed scrolls with its note. */

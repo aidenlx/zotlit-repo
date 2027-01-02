@@ -25,7 +25,10 @@ import {
   withGroupName,
 } from "#core/query-view/query-file.ts";
 
-export type DocumentHost = Pick<QueryViewHost, "text" | "onSelectView">;
+export type DocumentHost = Pick<
+  QueryViewHost,
+  "text" | "textInNote" | "onSelectView"
+>;
 
 export interface ShownChange {
   renamed?: boolean;
@@ -175,7 +178,9 @@ export class QueryFileDocument {
     const { file, view } = this.takeLatest();
     if (!file || !view) return false;
     const index = section === "all" ? null : this.#shown;
-    this.#commit(withFilters(file, index, filters), this.#shown);
+    this.#commit(withFilters(file, index, filters), this.#shown, {
+      draft: this.#host.textInNote === true,
+    });
     return true;
   }
 
@@ -310,9 +315,14 @@ export class QueryFileDocument {
     place: number,
     {
       typed,
+      draft,
       renamed = false,
       ids = this.#ids,
-    }: EditTiming & { renamed?: boolean; ids?: readonly ViewId[] } = {},
+    }: EditTiming & {
+      draft?: boolean;
+      renamed?: boolean;
+      ids?: readonly ViewId[];
+    } = {},
   ): void {
     const text = serializeQueryFile(next);
     const before = this.view?.name ?? null;
@@ -328,7 +338,10 @@ export class QueryFileDocument {
       this.#events.show({ renamed });
       if (view.name !== before) this.#host.onSelectView?.(view.name);
     } else this.#choose();
-    this.#host.text.edit(text, typed ? this.#events.win() : null);
+    this.#host.text.edit(
+      text,
+      draft ? "draft" : typed ? this.#events.win() : null,
+    );
   }
 
   #choose(change?: ShownChange): void {

@@ -69,6 +69,7 @@ export function trialApp(): App {
     viewRegistry: views,
     embedRegistry: embeds,
     workspace: {
+      requestSaveLayout: () => Promise.resolve(),
       getActiveViewOfType: () => null,
       getLeavesOfType: () => [],
       on: () => ({}),

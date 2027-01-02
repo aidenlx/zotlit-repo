@@ -67,7 +67,10 @@ import {
   renderIdentity,
   isCitationExampleId,
 } from "#core/render/index.ts";
-import { PROFILE_OUTPUTS } from "#obsidian/cli/check-profile.ts";
+import {
+  checkSucceeded,
+  PROFILE_OUTPUTS,
+} from "#obsidian/cli/check-profile.ts";
 
 export const TEMPLATE_CHECK_COMMAND = "zotlit:template-check";
 const RETAINED_ATTEMPTS = 32;
@@ -174,10 +177,14 @@ export const CHECK_GUIDE = `TEMPLATE CHECK
   When body, an annotation or a partial renders, but prints a file or an image that this
   preview finds refused on this device, it fails with code zotero-files-refused. A file that
   a property prints counts for body. The answer still shows the text when output asks for it.
-  The preview saves no image and does not always draw it, so a real write can still refuse an
-  image that passed here, because ZotLit cannot draw or save it. If the citation of an
-  annotation also fails, that annotation gives only the error of its citation, without this
-  code and the text.
+  For a new copy, the preview checks the destination without drawing or saving the image.
+  A blocked destination (not-saved) fails the component. The component's warnings list
+  names the pages the preview left unchecked with code excerpt-images-unchecked.
+  With only this warning the component has status not-checked, ok is true, and
+  operation.outcome for an update is previewed. A real write can still refuse an image
+  it cannot draw (not-drawn) or save (not-saved).
+  If the citation of an annotation also fails, that annotation gives only the error of
+  its citation, without the file diagnostic or the text.
   A refused document identity is not a failed check, and the answer says which one it is.
   ${RESERVED_PARTIAL_NAME} is raised before the source is parsed and carries no checks; none ran.
   ${INVALID_PROFILE_ID} and ${PROFILE_ID_MISMATCH} are raised from parsing and carry the checks map with the failed check.
@@ -454,8 +461,8 @@ function writesUpdate(answer: {
   const { ok, diagnostic, checks } = answer;
   if (ok || diagnostic || !checks) return ok === true;
   return Object.entries(checks).every(
-    ([name, { status }]) =>
-      name === "annotations" || name === "filename" || status === "passed",
+    ([name, check]) =>
+      name === "annotations" || name === "filename" || checkSucceeded(check),
   );
 }
 

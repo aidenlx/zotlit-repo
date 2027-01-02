@@ -600,7 +600,7 @@ async function navigation(): Promise<NavigationReport> {
   await answered;
   const shownPage = view.getEphemeralState();
   shown.shot(view);
-  view.setEphemeralState({ subpath: "#page=2", place: PLACE });
+  view.setEphemeralState({ place: PLACE });
   view.setEphemeralState({ subpath: "#page=2" });
   const movedWhileShown = shown.shot(view).log;
   asked.splice(0);

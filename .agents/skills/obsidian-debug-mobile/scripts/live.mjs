@@ -437,7 +437,7 @@ function cornerOnScreen(page) {
 }
 
 /** A touch can close its window, so the record is in the main page. */
-function watchTouches(all, cornerOf, ios) {
+export function watchTouches(all, cornerOf, ios) {
   globalThis.zotlitTouches?.stop.abort();
   const [touches, stop] = [{ fingersDown: [], coasted: false }, new AbortController()];
   globalThis.zotlitTouches = { touches, stop };
@@ -446,9 +446,16 @@ function watchTouches(all, cornerOf, ios) {
   for (const { ownerDocument: page } of all("html")) {
     const [left, top] = cornerOf(page);
     const view = page.defaultView;
-    view.addEventListener("pointerdown", (event) => touches.fingersDown.push([event.clientX + left, event.clientY + top]), listener);
+    const down = ({ clientX, clientY }) => touches.fingersDown.push([clientX + left, clientY + top]);
+    if (!ios) {
+      view.addEventListener("touchstart", (event) => {
+        for (const finger of event.changedTouches) down(finger);
+      }, listener);
+      continue;
+    }
+    view.addEventListener("pointerdown", down, listener);
     for (const type of ["touchstart", "touchend", "touchcancel"]) view.addEventListener(type, (event) => (touched = event.touches.length > 0), listener);
-    if (ios) view.addEventListener("scroll", () => (touches.coasted ||= !touched), listener);
+    view.addEventListener("scroll", () => (touches.coasted ||= !touched), listener);
   }
 }
 

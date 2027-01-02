@@ -44,7 +44,7 @@ const PDFJS_WORKER_ALLOW = [
     module: "pdfjs/dist/pdf.worker.mjs",
     reason:
       "pdf.js tests typeof ImageDecoder and decodes in JavaScript without it",
-    uses: 4,
+    uses: 5,
   },
 ];
 

@@ -6,13 +6,12 @@ import type { PluginOption } from "vite";
 import { sqlPlugin } from "@zotlit/config/sql-module";
 import pandocPack from "@zotlit/pandoc-pack/package.json" with { type: "json" };
 import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
-import resources from "@zotlit/resources/package.json" with { type: "json" };
+import { pack as core } from "@zotlit/resources/build";
 import { parseDocsSiteUrl } from "@zotlit/scripts/docs-site-url";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
 import type { Runtime } from "@zotlit/scripts/runtime-table";
 import { HOST_MODULES } from "@zotlit/scripts/shell/build";
-import { packRelease } from "@zotlit/scripts/shell/pack-releases";
-import { PUBLISHED_PLUGINS } from "@zotlit/scripts/shell/plugins";
+import { packReleases } from "@zotlit/scripts/shell/pack-releases";
 
 import packageJson from "../package.json" with { type: "json" };
 import { acceptedBinaries } from "./accepted-binaries.ts";
@@ -30,6 +29,7 @@ export const pluginCode = [
 ];
 
 export interface PluginBuildOptions {
+  readonly inlineScripts?: boolean;
   readonly webApiUrlOverride?: boolean;
   readonly cloudLine?: string | undefined;
 }
@@ -39,7 +39,11 @@ const CLOUD_LINES = ["production", "beta", "development"];
 export function pluginBuildBase(
   mode: string,
   runtime: Runtime,
-  { webApiUrlOverride = false, cloudLine }: PluginBuildOptions = {},
+  {
+    webApiUrlOverride = false,
+    cloudLine,
+    inlineScripts,
+  }: PluginBuildOptions = {},
 ) {
   const dev = mode === "development";
   return {
@@ -65,14 +69,23 @@ export function pluginBuildBase(
         parseDocsSiteUrl(process.env.DOCS_SITE_URL),
       ),
       __ACCEPTED_BINARIES__: JSON.stringify(acceptedBinaries()),
-      __PACK_RELEASES__: JSON.stringify({
-        core: packRelease(PUBLISHED_PLUGINS.resources, resources, { dev }),
-        pandoc: packRelease(PUBLISHED_PLUGINS.pandoc, pandocPack, { dev }),
-      }),
       "process.env.NODE_ENV": JSON.stringify(mode),
     },
     external: HOST_MODULES,
     rendererPlugins: [
+      packReleases(
+        inlineScripts ? "inline" : dev ? "development" : "production",
+        {
+          core,
+          pandoc: {
+            version: pandocPack.version,
+            main: new URL(
+              "dist/main.js",
+              import.meta.resolve("@zotlit/pandoc-pack/package.json"),
+            ),
+          },
+        },
+      ),
       sqlPlugin(),
       effectEntry("renderer", { scopes: pluginCode }),
       effectEntryCheck("renderer"),

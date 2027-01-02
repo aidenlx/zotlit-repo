@@ -135,7 +135,6 @@ it("copies text, links, annotations, pages and sections from each menu, then add
   const atTheLine: unknown = expect.closeTo(0, 0);
   expect(report.offered).toEqual({
     pages: ["1", "4", "6"],
-    pageIndex: 3,
     fromTop: atTheLine,
     link: {
       ids: ["copy-section-link"],

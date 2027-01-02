@@ -58,6 +58,8 @@ RUN set -eu; \
       amd64) target=x86_64 ;; \
     esac; \
     case "$ZOTERO_VERSION-$TARGETARCH" in \
+      9.0.3-arm64) sha=9d3a936e775295488986e2911be7f80613cb48ec3818bac31945340d5012eb66 ;; \
+      9.0.3-amd64) sha=eac751d855b68cfbcf9628699d1bbd19765004ed845d56a77faa035f17a97f6c ;; \
       10.0.8-arm64) sha=395ae276330049dc9fa8bad3a40fe9625c52b85054d1b787db83f35314152da6 ;; \
       10.0.8-amd64) sha=a704cfd49f5de65507910e0cada4acf72097572201b3576583f0a92a32c1032b ;; \
       11.0-arm64) sha=fd763bd8bcd2fef1289f6ad770792821cb05a370f45027eba612db40d5f3af5b ;; \

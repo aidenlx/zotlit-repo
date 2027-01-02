@@ -3,11 +3,29 @@ import { describe, expect, it, vi } from "vitest";
 import type { Point } from "./gestures.ts";
 import {
   centerOf,
+  flickFingers,
   pinchFingers,
   pinchSpan,
+  strokePlan,
   touchableArea,
   touchPage,
 } from "./gestures.ts";
+
+it("replays the base flick in both directions when the new paper grows", () => {
+  const cell = { scenario: "scroll", paper: "text", marks: 0 } as const;
+  const plans = {};
+  strokePlan([0, 100, 380, 500], { cell, side: "base", plans });
+  const head = strokePlan([0, 50, 400, 650], { cell, side: "new", plans });
+  const down = flickFingers(head, { strokes: 1, way: 1 })[0]!;
+  const up = flickFingers(head, { strokes: 1, way: -1 })[0]!;
+  expect([down[0], down.at(-1), up[0], up.at(-1)]).toEqual([
+    [0, 190, 480],
+    [91, 190, 120],
+    [0, 190, 120],
+    [91, 190, 480],
+  ]);
+  expect(head.stopPx).toBe(5200);
+});
 
 describe("touchableArea", () => {
   it.each([

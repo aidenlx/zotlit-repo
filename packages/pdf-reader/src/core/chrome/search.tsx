@@ -347,8 +347,8 @@ function Row(props: {
           data-zpr-control
           data-zpr-part="search-hit"
           aria-current={at === row.index ? "true" : undefined}
-          onClick={() => {
-            actions.chooseHit(row.index);
+          onClick={(event) => {
+            actions.chooseHit(row.index, event.detail === 0);
             actions.focusPaper();
           }}
           className={ROW}
@@ -369,8 +369,8 @@ function Row(props: {
           type="button"
           data-zpr-control
           data-zpr-part="search-offered"
-          onClick={() => {
-            actions.goToRow(row.row.target);
+          onClick={(event) => {
+            actions.goToRow(row.row.target, event.detail === 0);
             actions.focusPaper();
           }}
           className={ROW}

@@ -677,7 +677,7 @@ export const SCENES: SceneGroup[] = [
         15000,
       );
       await c.js(
-        `const { reader } = app.workspace.activeLeaf.view; reader.contribute("commands", [{ id: "scene", icon: "lucide-link", name: "Scene", blocked: null, run: () => {} }]); reader.set({ sidebar: { open: true, panel: "outline", width: 220 } }); await reader.navigate("${MOVED_WORDS}"); return 1`,
+        `const { reader } = app.workspace.activeLeaf.view; reader.contribute("commands", [{ id: "scene", icon: "lucide-link", name: "Scene", blocked: null, run: () => {} }]); reader.set({ sidebar: { open: true, panel: "outline", width: 220, place: "beside" } }); await reader.navigate("${MOVED_WORDS}"); return 1`,
       );
       await c.waitLoc({ sel: "[data-zpr-part=outline-item]", within: READER });
       await c.waitLoc({ sel: "[data-zpr-part=passage-bar]", within: READER });

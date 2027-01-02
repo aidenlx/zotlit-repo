@@ -21,12 +21,15 @@ import type { ReadableStream } from "node:stream/web";
 import { promisify } from "node:util";
 import { $ } from "zx";
 
+import { prepareForZotero9 } from "./zotero-9.ts";
+
 import { launchZotero } from "#zotero-profile";
 
 const execFileAsync = promisify(execFile);
 
 export const DEFAULT_ZOTERO_VERSION = "11.0";
 export const PAIRED_ZOTERO_RELEASES: Readonly<Record<string, string>> = {
+  "9": "9.0.3",
   "10": "10.0.8",
   "11": DEFAULT_ZOTERO_VERSION,
 };
@@ -439,6 +442,7 @@ export async function launchPairedZotero(
   await installCompanionProxy(target.profileDir, companionDir);
   await installBetterBibtex(target.profileDir);
   const applicationDir = await resolveZoteroApp();
+  await prepareForZotero9(applicationDir, target.dataDir);
   const child = launchZotero({
     binaryPath: getZoteroBinary(applicationDir),
     profileDir: target.profileDir,

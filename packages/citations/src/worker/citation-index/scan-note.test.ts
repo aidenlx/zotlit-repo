@@ -6,7 +6,7 @@ import type { NoteScanRecord } from "./scan-note.ts";
 import { scanForRendering, scanNote } from "./scan-note.ts";
 
 import { Parser } from "#worker/citation-reader/parser.ts";
-import { noteSource } from "#worker/citation-reader/source.ts";
+import { noteSource } from "#worker/note-syntax/source.ts";
 import { readerOptions } from "#worker/reader.ts";
 
 const empty: Omit<NoteScanRecord, "links" | "ranges"> = {

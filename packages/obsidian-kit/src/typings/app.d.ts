@@ -6,6 +6,7 @@ import "obsidian";
 declare module "obsidian" {
   interface PlatformInternals {
     hasPhysicalKeyboard: boolean;
+    isFoldable?: boolean;
   }
   interface App {
     viewRegistry?: {
@@ -15,7 +16,12 @@ declare module "obsidian" {
     };
     embedRegistry?: Partial<EmbedRegistry>;
     /** The bar at the lower edge of a phone. On a computer, there is none. */
-    mobileNavbar?: { show: () => void; hide: () => void } | null;
+    mobileNavbar?: {
+      show(): void;
+      hide(): void;
+      hideNavigation?(): void;
+      restoreNavigation?(): void;
+    } | null;
     dom: { appContainerEl: HTMLElement };
     metadataTypeManager?: Partial<MetadataTypeManager>;
   }

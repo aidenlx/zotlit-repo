@@ -43,7 +43,7 @@ it("goes through the paper with the line at the side and at the foot, and to a p
     foot: {
       tappedPast: 1,
       pulledToEnd: last,
-      workInAFrame: { writes: 1, readsAfterWrite: false },
+      workInAFrame: { writes: 1, readsAfterWrite: false, writesOnResize: 1 },
       knobAtEnds: [0, 50, 100, 0, 50, 100].map((percent) => ({
         percent,
         pastPane: 0,

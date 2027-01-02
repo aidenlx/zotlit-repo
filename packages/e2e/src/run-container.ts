@@ -90,7 +90,7 @@ Set ${HOLD_ENV}=1 to inspect the guest while you write a journey. After each cas
 
 Set ${VNC_ENV}=<port> to watch over VNC at 127.0.0.1. Evidence goes to .scratch/e2e-results or the folder named in ${E2E_RESULTS_ENV}.
 
-Set ${PAIRED_ZOTERO_ENV}=10 to run the paired project on Zotero 10. The default is Zotero 11. Each version has its own image.
+Set ${PAIRED_ZOTERO_ENV}=10 or 9 to run the paired project on Zotero 10 or 9. The default is Zotero 11. Each version has its own image.
 
 Set ${IMAGE_ARCHIVE_ENV}=<path> to load a saved image when the local image is absent and save the pinned image when the archive is absent or the loaded archive did not contain it.
 

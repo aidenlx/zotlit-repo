@@ -122,7 +122,7 @@ export abstract class PdfSourceView extends ItemView {
 
   override setEphemeralState(state: unknown): void {
     super.setEphemeralState(state);
-    const { subpath, place, focus } = ephemeral(state);
+    const { subpath, place, focus } = ephemeral(state, this.app.workspace);
     const reader = this.reader;
     if (!reader) {
       if (subpath !== null) this.#dispatch({ kind: "aimed", subpath, place });

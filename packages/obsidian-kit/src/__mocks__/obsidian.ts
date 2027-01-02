@@ -1,6 +1,7 @@
 import { EditorState } from "@codemirror/state";
 import type {
   App,
+  CachedMetadata,
   Command,
   Debouncer,
   GraphOptionListener,
@@ -280,6 +281,15 @@ export class Plugin extends Component {
   }
 }
 
+export function resolveSubpath(cache: CachedMetadata, subpath: string) {
+  const current = cache.headings?.find(
+    ({ heading }) => subpath === `#${heading}`,
+  );
+  if (current) return { type: "heading", current, ...current.position };
+  const footnote = cache.footnotes?.find(({ id }) => subpath === `#[^${id}]`);
+  return footnote ? { type: "footnote", footnote, ...footnote.position } : null;
+}
+
 export class MarkdownRenderChild extends Component {
   readonly containerEl: HTMLElement;
 
@@ -539,6 +549,7 @@ export class MarkdownView extends View {
 }
 
 export class ItemView extends View {
+  readonly containerEl: HTMLElement;
   readonly contentEl: HTMLElement;
   readonly titleEl: HTMLElement;
   app: App;
@@ -557,12 +568,15 @@ export class ItemView extends View {
       this.contentEl = {
         addClass: (..._classes: string[]) => {},
       } as HTMLElement;
+      this.containerEl = this.contentEl;
       return;
     }
     (
       content as HTMLElement & { addClass: (...classes: string[]) => void }
     ).addClass = (...classes) => content.classList.add(...classes);
     this.contentEl = content;
+    this.containerEl = document.createElement("div");
+    this.containerEl.append(content);
   }
 
   readonly actions: HTMLElement[] = [];

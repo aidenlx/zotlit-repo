@@ -9,7 +9,7 @@ import { Context } from "effect";
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import type { UnknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import type { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
+import type { ZoteroFilesError } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 
 import type { Placement } from "./async-insert.ts";
 
@@ -48,7 +48,7 @@ export type AnnotationInsertOutcome =
   | { kind: "source-unavailable" }
   | { kind: "fallback"; landed: boolean }
   | { kind: "inserted" }
-  | { kind: "refused"; error: ZoteroFilesRefused }
+  | { kind: "refused"; error: ZoteroFilesError }
   | { kind: "profile-error"; error: ProfileAnnotationProblem; landed: boolean }
   | { kind: "failed"; notice?: NoticeMessage | undefined }
   | { kind: "cancelled" };
