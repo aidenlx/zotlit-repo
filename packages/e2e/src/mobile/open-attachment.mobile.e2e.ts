@@ -1020,9 +1020,9 @@ describe("Open an attachment on Android", () => {
       timeoutMs: 60_000,
     });
     await capture("second-page-1");
-    await holdRequests(cloud.filesOrigin, true);
+    await gateRequests(cloud.filesOrigin, true);
     const first = await drawnOnceShown(FIRST.name);
-    await holdRequests(cloud.filesOrigin, false);
+    await gateRequests(cloud.filesOrigin, false);
     await capture("first-page-1");
     expect(
       first.drawn,
@@ -1108,7 +1108,7 @@ describe("Open an attachment on Android", () => {
       ready: (tabs) => tabs.some(({ rendered }) => rendered.includes(1)),
       what: "page 2 to draw below the selected sentence after the network returns",
     });
-    await adb(["shell", `input tap ${point(title)}`]);
+    await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
     await noticeLeaves(m.notice_account_signed_in());
     await tap('[data-zpr-part="display"]', "");
     let previousTop = "";
