@@ -83,13 +83,28 @@ const isChromium = () =>
   (FeatureTest.platform as { readonly isChromium: boolean }).isChromium;
 
 function trackPinchFingers(
-  { viewport, scroller, signal }: ZoomTarget,
+  target: ZoomTarget,
   onTouchStart: (event: TouchStart) => void,
 ): void {
+  const { viewport, scroller, signal } = target;
   const options = { passive: false, signal };
-  const atLastTouchStart = new Map<number, readonly [x: number, y: number]>();
-  const startedIn = (element: HTMLElement) => (touch: Touch) =>
-    element.contains(touch.target as Node);
+  type Point = readonly [x: number, y: number];
+  const atLastTouchStart = new Map<number, Point>();
+  let pageAfterThumb: Point | undefined;
+  const fingersIn = (event: TouchEvent) => {
+    const onPage: Touch[] = [];
+    const beside: Touch[] = [];
+    for (const touch of event.touches) {
+      const node = touch.target as Node;
+      if (scroller.contains(node)) onPage.push(touch);
+      else if (viewport.contains(node)) beside.push(touch);
+    }
+    return {
+      onPage,
+      beside,
+      page: onPage.length === 1 ? onPage[0] : undefined,
+    };
+  };
   const moved = (slop: number) => (touch: Touch) => {
     const from = atLastTouchStart.get(touch.identifier);
     if (!from) return false;
@@ -109,33 +124,43 @@ function trackPinchFingers(
       atLastTouchStart.clear();
       for (const { identifier, clientX, clientY } of event.touches)
         atLastTouchStart.set(identifier, [clientX, clientY]);
-      if (scroller.contains(event.target as Node))
-        track(event, [...event.touches].filter(startedIn(scroller)));
+      pageAfterThumb = undefined;
+      if (!scroller.contains(event.target as Node)) return;
+      const { onPage, page, beside } = fingersIn(event);
+      if (page && beside.length > 0 && isChromium())
+        pageAfterThumb = atLastTouchStart.get(page.identifier);
+      track(event, onPage);
     },
     options,
   );
   viewport.addEventListener(
     "touchmove",
     (event) => {
-      const inViewport = [...event.touches].filter(startedIn(viewport));
-      const onPage = inViewport.filter(startedIn(scroller));
-      const beside = inViewport.filter((touch) => !onPage.includes(touch));
-      const joining =
-        onPage.length === 1 ? beside.filter(moved(CHROME_SLOP)) : [];
+      if (atLastTouchStart.size === 0 && !pageAfterThumb) return;
+      const { page, beside } = fingersIn(event);
+      if (!page) return;
+      const joining = beside.filter(moved(CHROME_SLOP));
       if (joining.length > 0) {
         atLastTouchStart.clear();
-        track(event, [...onPage, ...joining]);
-      } else if (onPage.some(moved(PAGE_SLOP))) {
-        atLastTouchStart.clear();
-      } else if (
-        isChromium() &&
-        atLastTouchStart.size > 0 &&
-        onPage.length === 1 &&
-        beside.length > 0
-      ) {
-        // In Chromium, nothing can prevent a gesture once one move went free.
-        event.preventDefault();
+        pageAfterThumb = undefined;
+        track(event, [page, ...joining]);
+        return;
       }
+      if (atLastTouchStart.size > 0) {
+        if (!moved(PAGE_SLOP)(page)) {
+          if (isChromium() && beside.length > 0) event.preventDefault();
+          return;
+        }
+        atLastTouchStart.clear();
+      }
+      if (!pageAfterThumb || !target.enabled() || event.defaultPrevented)
+        return;
+      if (event.cancelable) event.preventDefault();
+      target.pan(
+        page.clientX - pageAfterThumb[0],
+        page.clientY - pageAfterThumb[1],
+      );
+      pageAfterThumb = [page.clientX, page.clientY];
     },
     options,
   );
