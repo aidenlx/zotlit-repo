@@ -379,9 +379,6 @@ export class ReaderSelection implements Disposable {
     );
     if (picked.by === "none") return null;
     if (picked.by === "sentence") return { span: picked.span, issue: null };
-    const { host } = this.#deps;
-    if (this.#state.kind !== "dragging" || this.#state.issue !== picked.reason)
-      host.notify?.(host.t(ISSUE[picked.reason]));
     return { span: this.#wordOf(touched), issue: picked.reason };
   }
 
@@ -566,6 +563,14 @@ export class ReaderSelection implements Disposable {
     if (before.kind === "idle" && this.#state.kind === "idle") return;
     this.draw();
     if (before.kind === "pressing" && before.kept === span) return;
+    if (
+      this.#state.kind === "selected" &&
+      before.kind === "dragging" &&
+      before.issue
+    ) {
+      const { host } = this.#deps;
+      host.notify?.(host.t(ISSUE[before.issue]));
+    }
     this.#deps.setSelected(
       this.#state.kind === "selected" ? this.#selectedText(span!) : null,
     );

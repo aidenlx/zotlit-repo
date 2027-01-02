@@ -91,11 +91,11 @@ const CAPTION =
 const PANELS = /^(?:\([a-z]\)\s*)+$/iu;
 const NOTE = /^(?:\d{1,3}|[*†‡])\s*\p{Lu}/u;
 const SECTION =
-  /^(?:[一二三四五六七八九十百]+、|\d+(?:\.\d+)*[.、]\s*\p{sc=Han})/u;
+  /^(?:[一二三四五六七八九十百]+、|\d+(?:\.\d+)*(?:[.、]\s*|\.\d+\s+)[\p{sc=Han}\p{Lu}])/u;
+const KEYWORDS = /^(?:\[?key\s*words?\b|[【[]?[关關][键鍵][词詞])/iu;
 const BULLET = /^(?:[•●▪◦‣]|\(\d+\)(?=\s+\p{Lu}))\s*/u;
 const EQUATION_NUMBER = /^\(\d+[a-z]?\)$/u;
 const SERIES = /,\s*(?:\.\s+[.·]\s*[.·]|·\s*·\s*·)/u;
-const FOLIO = /^\s*[-–—]?\s*\d+\s*[-–—]?\s*$/u;
 const END = /[.!?。！？]["”’')\]）」』]*(?:\s?\[[\d, –-]+\]|\d+)?$/u;
 const CONTINUATION =
   /^[\p{Ll},;)]|^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u;
@@ -105,17 +105,40 @@ const CELLS = /(?:^|\s)(?:[−+-]?\d+(?:[.,]\d+)?%?\s+){2}[−+-]?\d/u;
 
 export function displayIssue(line: string) {
   if (CELLS.test(line)) return "table";
-  if (FORMULA.test(line) && (line.match(/\p{L}{3,}/gu)?.length ?? 0) < 3)
-    return "formula";
-  return null;
+  if (!FORMULA.test(line)) return null;
+  const words = line.match(/\p{L}{3,}/gu)?.length ?? 0;
+  if (words > 0 && /\bp\s*[=<>≤≥]\s*(?:\d|$)/iu.test(line)) return null;
+  return words < 3 ? "formula" : null;
+}
+
+function pageMargins(lines: readonly PlacedLine[], size: number) {
+  const margins = new Set<PlacedLine>();
+  const byHeight = lines.toSorted((a, b) => b.facts.box[3] - a.facts.box[3]);
+  for (const edge of [byHeight, byHeight.toReversed()]) {
+    for (let i = 0; i < edge.length - 2; i++) {
+      const box = edge[i]!.facts.box;
+      if (Math.abs(box[3] - edge[0]!.facts.box[3]) > size * 2) break;
+      const next = edge[i + 1]!.facts.box;
+      const gap = Math.max(box[1] - next[3], next[1] - box[3]);
+      const leading = Math.abs(next[3] - edge[i + 2]!.facts.box[3]);
+      if (gap > size && Math.abs(box[3] - next[3]) > leading) {
+        for (const line of edge.slice(0, i + 1)) margins.add(line);
+        break;
+      }
+    }
+  }
+  return margins;
 }
 
 function lineRoles(lines: readonly PlacedLine[]): Part["role"][] {
   const size = median(lines.map(({ facts }) => facts.fontSize));
+  const margins = pageMargins(lines, size);
   let caption = false;
-  return lines.map(({ facts }, at) => {
+  return lines.map((line, at) => {
+    const { facts } = line;
     const { text, fontSize } = facts;
     const before = lines[at - 1]?.facts;
+    if (margins.has(line)) return "margin";
     if (before && (before.endsParagraph || END.test(before.text)))
       caption = false;
     if (
@@ -126,16 +149,15 @@ function lineRoles(lines: readonly PlacedLine[]): Part["role"][] {
     if (caption || PANELS.test(text)) return "caption";
     if (
       facts.endsParagraph &&
-      (SECTION.test(text) || (fontSize >= size + 1 && /^\d/u.test(text)))
+      (KEYWORDS.test(text) ||
+        SECTION.test(text) ||
+        (fontSize >= size + 1 && /^\d/u.test(text)))
     )
       return "heading";
     if (
-      ((at === 0 || at === lines.length - 1) &&
-        (FOLIO.test(text) || fontSize < size - 1)) ||
-      (at === 0 && facts.endsParagraph && /\d$/u.test(text)) ||
-      (at >= lines.length / 2 - 1 &&
-        NOTE.test(text) &&
-        (fontSize < size || before?.endsParagraph))
+      at >= lines.length / 2 - 1 &&
+      NOTE.test(text) &&
+      (fontSize < size || before?.endsParagraph)
     )
       return "margin";
     if (EQUATION_NUMBER.test(text) || SERIES.test(text)) return "formula";
@@ -146,10 +168,19 @@ function lineRoles(lines: readonly PlacedLine[]): Part["role"][] {
 const HAN = /\p{sc=Han}/u;
 const INLINE_PERIOD = /(?<=\b(?:[Ff]igs?|[Rr]efs?|[a-z]\.[a-z]))\.(?=\s)/gu;
 const INITIAL_PERIOD = /(?<=(?<!\S)\p{Lu})\.(?=\s+\p{Lu})/gu;
+const PANEL_LETTER = /\b[Ff]igs?\.\s*\d+[\dA-Z,~– -]*$/u;
+const AUTHOR_YEAR = /\([^()]*\bet al\.\s*,?\s*\d{4}[^()]*\)/gu;
+const CITED_AFTER_STOP =
+  /(?<=[.。])\s*(?:\[\d+(?:[\s,;–-]+\d+)*\](?!\d)|\d+(?:[\s,–-]+\d+)*)/gu;
 
 function endsBlock(line: PlacedLine, next: PlacedLine) {
   if (BULLET.test(next.facts.text)) return true;
   if (!isBlockEnd(line, next)) return false;
+  if (
+    /[（(][^()（）]*$/u.test(line.facts.text) &&
+    /^[^()（）]*[）)]/u.test(next.facts.text)
+  )
+    return false;
   return !(
     HAN.test(line.facts.text) &&
     /^\p{Lu}/u.test(next.facts.text) &&
@@ -164,7 +195,7 @@ function sentenceRanges(
   roles: readonly Part["role"][],
   chars: readonly StructuredChar[],
 ) {
-  const ranges: TextRange[] = [];
+  const ranges: (TextRange & { readonly segment: string })[] = [];
   const english = new Intl.Segmenter("en", { granularity: "sentence" });
   const chinese = new Intl.Segmenter("zh", { granularity: "sentence" });
   let start = 0;
@@ -174,19 +205,28 @@ function sentenceRanges(
     const block = source
       .slice(start, line.end)
       .replaceAll("\n", " ")
-      .replaceAll(INLINE_PERIOD, "·")
-      .replaceAll(INITIAL_PERIOD, (dot, index: number) => {
+      .replaceAll(AUTHOR_YEAR, (group) => "x".repeat(group.length))
+      .replaceAll(CITED_AFTER_STOP, (marker, index: number) => {
+        const stop = chars[offsets[start + index - 1]!]!;
+        const first = chars[offsets[start + index + marker.search(/\S/u)]!]!;
+        const raised =
+          first.baseline > stop.baseline && first.fontSize < stop.fontSize;
+        return first.c === "[" || raised ? ")".repeat(marker.length) : marker;
+      })
+      .replaceAll(INITIAL_PERIOD, (dot, index: number, text: string) => {
+        if (PANEL_LETTER.test(text.slice(0, index))) return dot;
         const at = start + index;
         return chars[offsets[at - 1]!]!.fontName ===
           chars[offsets[at]!]!.fontName
           ? "·"
           : dot;
-      });
+      })
+      .replaceAll(INLINE_PERIOD, "·");
     const segmenter = HAN.test(block) ? chinese : english;
     for (const { index, segment } of segmenter.segment(block)) {
       const from = start + index;
       const end = from + segment.trimEnd().length;
-      if (end > from) ranges.push({ start: from, end });
+      if (end > from) ranges.push({ start: from, end, segment });
     }
     start = next?.start ?? source.length;
   }
@@ -209,7 +249,7 @@ function dividePage(chars: readonly StructuredChar[]) {
   const { source, offsets, lines } = page;
   const roles = lineRoles(lines);
   const ranges = sentenceRanges(page, roles, chars);
-  const parts = ranges.map(({ start: from, end: to }): Part => {
+  const parts = ranges.map(({ start: from, end: to, segment }): Part => {
     const line = lineIndexAt({ lines }, from);
     const last = lineIndexAt({ lines }, to - 1);
     const marker = source.slice(from, to).match(BULLET)?.[0];
@@ -228,7 +268,8 @@ function dividePage(chars: readonly StructuredChar[]) {
           CONTINUATION.test(text)))
     )
       issue = "formula";
-    else if (UNRESOLVED_STOP.test(text)) issue = "interrupted";
+    else if (role === "margin" || UNRESOLVED_STOP.test(segment))
+      issue = "interrupted";
     return {
       start: offsets[start]!,
       end: offsets[to - 1]! + 1,

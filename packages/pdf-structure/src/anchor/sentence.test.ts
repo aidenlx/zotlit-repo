@@ -68,6 +68,15 @@ it("keeps the sentence above a numbered heading", () => {
   expect(picked(chars, "plausible")).toBe("Theresultsareplausible.");
 });
 
+it("keeps a year at the start of a wrapped line in the paragraph", () => {
+  const chars = charsOf(
+    "背景如下。据教育部¶",
+    "2023 年统计数据。¶",
+    "结果相同。",
+  );
+  expect(picked(chars, "教育部")).toBe("据教育部2023年统计数据。");
+});
+
 it("keeps an approval number inside its wrapped parenthesis", () => {
   const chars = charsOf("遵循伦理委员会规定(编号:¶", "TMUaMEC2021012)。");
   expect(picked(chars, "伦理")).toBe(
@@ -154,6 +163,16 @@ it("leaves the journal banner out even when the footer comes first", () => {
     ...charsOf("where treatment varies.", "Results follow."),
   ];
   expect(picked(chars, "treatment")).toBe("wheretreatmentvaries.");
+  expect(picked(chars, "Journal")).toBe("interrupted");
+});
+
+it("keeps the last line of an evenly spaced page", () => {
+  const chars = [
+    ...shifted("Study methods", 60),
+    ...shifted("Figure 2. Annual rainfall.", 30),
+    ...charsOf("The rivers freeze in winter."),
+  ];
+  expect(picked(chars, "rivers")).toBe("Theriversfreezeinwinter.");
 });
 
 it("keeps prose across a figure reference at a line break", () => {
@@ -296,12 +315,14 @@ it("keeps prose between a display equation and numeric rows", () => {
 
 it("joins the same sentence from either page past a footnote, folio, head and caption", () => {
   const pages = [
-    charsOf("Ice melts. Marsh et al. found sedi-¶", "1 A note.¶", "42"),
-    charsOf(
-      "River Studies 43¶",
-      "Figure 2. The lake.¶",
-      "ment in a lake. Ice forms.",
-    ),
+    [
+      ...charsOf("Ice melts. Marsh et al. found sedi-¶", "1 A note.¶"),
+      ...shifted("42", -40),
+    ],
+    [
+      ...shifted("River Studies 43¶", 30),
+      ...charsOf("Figure 2. The lake.¶", "ment in a lake. Ice forms."),
+    ],
   ];
   const read = (page: number) => pages[page] ?? null;
   const expected = placeOf(pages, [
