@@ -101,6 +101,7 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
       expect(await placeOfFile()).toEqual({ paper: TITLE, collections: [] });
 
       await walk.reload(vaultId!);
+      await openPdfHasPaper(await inZotero<string>(`return file.parentKey;`));
       await walk.command(vaultId!, "zotlit:complete-paper-details");
       await walk.sees(vaultId!, undo);
       await walk.click(vaultId!, undo);
