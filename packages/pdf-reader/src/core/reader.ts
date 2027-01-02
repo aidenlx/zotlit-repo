@@ -100,7 +100,7 @@ import {
   writePageLabels,
   writeThemed,
 } from "#/core/persist/settings.ts";
-import { ReaderSelection } from "#/core/selection/text-selection.ts";
+import { OWN_PRESS, ReaderSelection } from "#/core/selection/text-selection.ts";
 import { placeOf } from "#/core/shell/contents.ts";
 import { firstListWidth } from "#/core/shell/dock-place.ts";
 import {
@@ -871,12 +871,10 @@ class Reader<H> {
   #pointerDown(event: PointerEvent): void {
     if (event.button !== 0 || event.ctrlKey) return;
     const target = event.target as Element | null;
-    if (
-      target?.closest(
-        "[data-zpr-part='annotation-popup'], [data-zpr-part='link-back'], a",
-      )
-    )
+    if (target?.closest(OWN_PRESS)) {
+      this.#shell.send({ type: "tap-control" });
       return;
+    }
     if (this.#pressOnMark && isPressedAgain(this.#pressOnMark, event)) return;
     const { clientX, clientY, pointerType } = event;
     const view = this.#pageAt(target);

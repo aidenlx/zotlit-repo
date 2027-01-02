@@ -38,6 +38,7 @@ type ReaderEvent =
         | "press-obsidian"
         | "press-reader-bar"
         | "touch-thin-line"
+        | "tap-control"
         | "tap-mark"
         | "tap-chosen-words"
         | "choose-words"
@@ -406,6 +407,7 @@ function pressed(state: ShellState, event: ReaderEvent): ShellState {
       return hasTool ? state : tapped(tapPaper(state, event.touch));
     case "tap-mark":
       return state.writing ? shut(state, "card") : openCard(state);
+    case "tap-control":
     case "tap-chosen-words":
       return state;
     case "choose-words":

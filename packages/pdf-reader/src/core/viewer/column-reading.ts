@@ -258,10 +258,7 @@ export class ColumnReading {
           return;
         const point = this.#place.point();
         if (point && point.pageIndex !== this.#here.pageIndex) {
-          this.go({
-            ...point,
-            side: point.pageIndex < this.#here.pageIndex ? 1 : 0,
-          });
+          this.go({ ...point, side: this.#side() ?? 0 });
         } else if (swipe && this.#free() && this.#here.columns) {
           this.#align({
             pageIndex: this.#here.pageIndex,
@@ -275,17 +272,24 @@ export class ColumnReading {
     scroller.addEventListener(
       "scroll",
       () => {
-        if (
-          this.active &&
-          !snapping &&
-          start === undefined &&
-          this.#place.cause() === "user"
-        )
+        if (!this.active || start !== undefined) return;
+        if (snapping) {
+          if ("onscrollend" in scroller) stop?.();
+          else settle(true);
+        } else if (this.#place.cause() === "user") {
           settle(false);
+        }
       },
       options,
     );
     if (!host.platform.touchScreen) return;
+    scroller.addEventListener(
+      "scrollend",
+      () => {
+        if (snapping) settle(true);
+      },
+      options,
+    );
     scroller.addEventListener(
       "touchstart",
       (event) => {
