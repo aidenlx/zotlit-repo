@@ -47,7 +47,7 @@ Select **Sync now** on the phone to check the connection failure notice. The las
 
 ## Use the Fixture Vault
 
-The pages are in `packages/scripts/lib/fixture/vault-pages/`, and each build copies them to the Fixture Vault. Each page states its own setup, cases and expected outcomes: open the page of the surface that you check and follow it. The [Fixture pages policy](../policies/fixture-pages.md) tells how to add one. The journeys in `packages/e2e/src/` are the automated checks.
+The pages are in `packages/scripts/lib/fixture/vault-pages/`, and each build copies them to the Fixture Vault. Each page with checks states its own setup, cases and expected outcomes: open the page of the surface that you check and follow it. Pages with no checks, such as the research notes of the graph showcase, are content for screenshots and demonstrations. The [Fixture pages policy](../policies/fixture-pages.md) tells how to add one. The journeys in `packages/e2e/src/` are the automated checks.
 
 Before you create, open or synchronize a Development Vault on the host, run `packages/scripts/scripts/obsidian-vault.ts check`. When it fails, the error tells what to do.
 
