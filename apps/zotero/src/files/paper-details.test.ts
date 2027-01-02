@@ -11,6 +11,7 @@ vi.hoisted(() => vi.stubGlobal("Localization", class {}));
 import { layerCompanionApi } from "#kit/companion-api.ts";
 import { layerPaperDetails } from "#kit/paper-details.ts";
 import { ZoteroPrefs } from "#kit/prefs.ts";
+import { StoredFiles } from "#kit/stored-files.ts";
 import { WalCheckpoint } from "#notify/freshness.ts";
 
 const DOI = "10.3389/frai.2024.1447171";
@@ -260,6 +261,7 @@ const companionStarts = async () => {
       Layer.provide(
         Layer.mergeAll(
           layerPaperDetails,
+          Layer.mock(StoredFiles, { find: () => Effect.undefined }),
           Layer.mock(WalCheckpoint, {
             writeChanges: Effect.sync(() => {
               written = true;

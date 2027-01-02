@@ -1,9 +1,6 @@
 export {
   FILE_DOWNLOAD_ANSWER_WITHIN_MS,
-  FILE_DOWNLOAD_PATH,
-  type FileDownloadRequest,
   fileDownloadRequestSchema,
-  type FileDownloadResponse,
   fileDownloadResponseSchema,
 } from "./file-download.ts";
 export {
@@ -31,6 +28,8 @@ export {
   CompanionAuth,
   type CompletePaperDetailsRequest,
   type CompletePaperDetailsResponse,
+  type FileDownloadRequest,
+  type FileDownloadResponse,
   meetsMinimumVersion,
   type PaperDetailsSource,
   type UndoPaperDetailsRequest,

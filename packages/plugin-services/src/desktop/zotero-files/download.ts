@@ -4,16 +4,11 @@ import { Clock, Context, Deferred, Effect, Layer, Semaphore } from "effect";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import {
-  FILE_DOWNLOAD_ANSWER_WITHIN_MS,
-  FILE_DOWNLOAD_PATH,
-  fileDownloadResponseSchema,
-} from "@zotlit/protocol";
-import type { FileDownloadRequest } from "@zotlit/protocol";
+import { FILE_DOWNLOAD_ANSWER_WITHIN_MS } from "@zotlit/protocol";
 import { failureFacts } from "@zotlit/shared/log-text";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { companionClient } from "./companion-client.ts";
+import { companionApiClient } from "./companion-api-client.ts";
 
 import { ZoteroDownloadCancelled } from "#core/zotero-files/refusal.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
@@ -53,23 +48,20 @@ export class ZoteroFileDownload extends Context.Service<
 export const layerZoteroFileDownload = Layer.effect(
   ZoteroFileDownload,
   Effect.gen(function* () {
-    const askCompanion = yield* companionClient;
+    const { client, call } = yield* companionApiClient;
     const pref = yield* ZoteroPref;
     const reads = yield* ZoteroReads;
     const notifier = yield* Notifier;
     const oneNoticeAtATime = yield* Semaphore.make(1);
 
-    const ask = (files: readonly string[], start: boolean) => {
-      const body: FileDownloadRequest = { files, start };
-      return askCompanion(FILE_DOWNLOAD_PATH, {
-        body,
-        response: fileDownloadResponseSchema,
-        within: ANSWER_LIMIT_MS,
-      }).pipe(
+    const ask = (files: readonly string[], start: boolean) =>
+      call(
+        client.filesDownload.download({ payload: { files, start } }),
+        ANSWER_LIMIT_MS,
+      ).pipe(
         Effect.map(({ downloading }) => downloading),
         stopsWith("Could not ask Zotero to download files", undefined),
       );
-    };
 
     const waitFor = Effect.fnUntraced(function* (files: readonly string[]) {
       const first = yield* ask(files, true);

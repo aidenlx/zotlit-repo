@@ -15,6 +15,14 @@ import {
 } from "@zotlit/cloud-contract";
 import { INDEXED_KEY_RE } from "@zotlit/zotero-types/keys";
 
+import type {
+  FileDownloadRequest,
+  FileDownloadResponse,
+} from "./file-download.ts";
+import {
+  fileDownloadRequestSchema,
+  fileDownloadResponseSchema,
+} from "./file-download.ts";
 import {
   completePaperDetailsRequestSchema,
   undoPaperDetailsRequestSchema,
@@ -114,8 +122,18 @@ const paperDetailsGroup = HttpApiGroup.make("paperDetails")
   )
   .middleware(CompanionAuth);
 
+const filesDownloadGroup = HttpApiGroup.make("filesDownload")
+  .add(
+    HttpApiEndpoint.post("download", "/files/download", {
+      payload: fileDownloadRequestSchema,
+      success: fileDownloadResponseSchema,
+    }),
+  )
+  .middleware(CompanionAuth);
+
 export const CompanionApi = HttpApi.make("ZotlitCompanion")
   .add(paperDetailsGroup)
+  .add(filesDownloadGroup)
   .prefix(COMPANION_API_PREFIX)
   .middleware(ClientVersion)
   .middleware(RequestProblems);
@@ -133,6 +151,7 @@ export function meetsMinimumVersion(
   );
 }
 
+export type { FileDownloadRequest, FileDownloadResponse };
 export type {
   ClientUpdateRequired,
   InternalError,
