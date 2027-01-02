@@ -427,7 +427,7 @@ Each Vault Case other than the default opens its own Development Vault, `tests/f
 
 ## Run the Paired Zotero
 
-Paired Zotero is a real Zotero instance that opens the Fixture profile and data directory: Zotero 11, or Zotero 10 with `ZOTLIT_PAIRED_ZOTERO=10` before the command. The Fixture data comes from Zotero 11, and Zotero 10 opens it as it is. Build the Fixture first, then launch it:
+Paired Zotero is a real Zotero instance that opens the Fixture profile and data directory: Zotero 11, or Zotero 10 or 9 with `ZOTLIT_PAIRED_ZOTERO=10` or `=9` before the command. The Fixture data comes from Zotero 11, and Zotero 10 opens it as it is. Build the Fixture first, then launch it:
 
 ```sh
 pnpm fixture
