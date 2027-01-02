@@ -27,12 +27,10 @@ interface Phone {
   press(key: string): Promise<void>;
 }
 
-async function connect(device: object): Promise<Phone> {
-  const live = (await import(pathToFileURL(LIVE).href)) as {
-    connect(device: object): Promise<Phone>;
-  };
-  return live.connect(device);
-}
+const { connect, watchTouches } = (await import(pathToFileURL(LIVE).href)) as {
+  connect: (device: object) => Promise<Phone>;
+  watchTouches: unknown;
+};
 
 interface Job {
   do: string;
@@ -327,6 +325,28 @@ print(json.dumps([fingers.report(ms) for ms in times]))`,
 });
 
 describe("live.mjs on Android", () => {
+  it("counts each new contact even when a flick after pointercancel has no pointerdown", () => {
+    const view = new EventTarget();
+    const all = () => [{ ownerDocument: { defaultView: view } }];
+    const page = createContext({ all, AbortController });
+    runInContext(`(${String(watchTouches)})(all, () => [0, 0], false)`, page);
+    const send = (type: string, data = {}) =>
+      view.dispatchEvent(Object.assign(new Event(type), data));
+    const first = { clientX: 206, clientY: 681 };
+    const second = { clientX: 206, clientY: 400 };
+    send("pointerdown", first);
+    send("touchstart", { touches: [first], changedTouches: [first] });
+    send("touchend", { touches: [] });
+    send("pointercancel");
+    send("touchstart", { touches: [first], changedTouches: [first] });
+    send("touchstart", { touches: [first, second], changedTouches: [second] });
+    expect(runInContext("zotlitTouches.touches.fingersDown", page)).toEqual([
+      [206, 681],
+      [206, 681],
+      [206, 400],
+    ]);
+  });
+
   it("sends a tap by name and a key to Obsidian", async () => {
     using it = await fakeAndroid("obsidian");
     await it.phone.tap("Search");
