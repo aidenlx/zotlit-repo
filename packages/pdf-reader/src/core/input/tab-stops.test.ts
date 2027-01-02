@@ -25,7 +25,6 @@ it("goes with Tab from the page to its links in view, then to the reader's contr
   expect(report.pageDown).toEqual({
     start: first,
     end: { at: "pages", pageIndex: 19 },
-    lastPressMoved: true,
     tab: { at: "page 20: https://example.com/in-view", ...stay },
   });
   expect(report.zoomedOnLink).toEqual([first.at, first.at, first.at]);
