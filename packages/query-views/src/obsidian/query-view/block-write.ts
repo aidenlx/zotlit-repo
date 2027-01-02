@@ -9,7 +9,12 @@ import type {
   MarkdownSectionInformation,
   Vault,
 } from "obsidian";
-import { parseLinktext, resolveSubpath, TextFileView } from "obsidian";
+import {
+  editorInfoField,
+  parseLinktext,
+  resolveSubpath,
+  TextFileView,
+} from "obsidian";
 
 import { regex } from "@zotlit/config/regex";
 import {
@@ -19,7 +24,7 @@ import {
 import type { LiveTextApp } from "@zotlit/obsidian-kit/live-text.ts";
 
 export type BlockWriteApp = LiveTextApp & {
-  vault: Pick<Vault, "getFileByPath">;
+  vault: Pick<Vault, "getFileByPath" | "read">;
 };
 
 export interface RenderedBlock {
@@ -36,7 +41,7 @@ export interface BlockEdit {
 export type BlockSnapshot = Pick<
   MarkdownSectionInformation,
   "text" | "lineStart"
->;
+> & { indent?: string };
 
 /** The note that an embed takes its part from, as Obsidian last indexed it. */
 export interface IndexedNote {
@@ -55,7 +60,7 @@ export interface CodeRange {
   readonly to: number;
 }
 
-const OPENING_LINE = regex("^.*?(`{3,}|~{3,})[ \t]*zotquery\\b.*$", "gm");
+const OPENING_LINE = regex("^.*?(`{3,}|~{3,})[ \t]*zotquery\\b.*$", "m");
 const CLOSING_FENCE = regex(
   "^(?<before>\\s*)(?<fence>`{3,}|~{3,})[ \t]*(?=\r?\n|$)",
 );
@@ -76,41 +81,26 @@ export const codeStartsLine = (
   source: string,
 ): boolean => text.startsWith(source, lineOffset(text, lineStart + 1));
 
-/** The range of the code in each Query Block that holds `code` and after it at most blank lines, by the offset of its opening line. */
-function codeRanges(text: string, code: string): Map<number, CodeRange> {
-  const ranges = new Map<number, CodeRange>();
-  for (const opening of text.matchAll(OPENING_LINE)) {
-    const from = opening.index + opening[0].length + 1;
-    const to = from + code.length;
-    if (!text.startsWith(code, from)) continue;
-    const closing = CLOSING_FENCE.exec(text.slice(to));
-    if (!closing?.groups.fence.startsWith(opening[1]!)) continue;
-    if (code === "" || closing.groups.before.includes("\n"))
-      ranges.set(opening.index, { from, to });
-  }
-  return ranges;
-}
-
-function onlyIndexOf(text: string, part: string): number {
-  const at = text.indexOf(part);
-  return at === text.lastIndexOf(part) ? at : -1;
-}
-
-/** The range in `text` of the code that the block shows. `text` is a later state of the snapshot text, so give the whole note for both or the same part for both. Null when the block is gone or changed, and when an equal block can be taken for it. */
 export function findCodeRange(
   text: string,
   snapshot: BlockSnapshot,
   code: string,
 ): CodeRange | null {
-  const ranges = codeRanges(text, code);
-  const shift = onlyIndexOf(text, snapshot.text);
-  if (shift !== -1)
-    return (
-      ranges.get(shift + lineOffset(snapshot.text, snapshot.lineStart)) ?? null
-    );
-  const [only, other] = ranges.values();
-  return only && !other && codeRanges(snapshot.text, code).size < 2
-    ? only
+  const opening = lineOffset(text, snapshot.lineStart);
+  const drawn = lineOffset(snapshot.text, snapshot.lineStart);
+  if (opening < 0 || drawn < 0) return null;
+  const end = text.indexOf("\n", opening);
+  if (end < 0) return null;
+  const line = text.slice(opening, end);
+  const fence = OPENING_LINE.exec(line)?.[1];
+  if (!fence || !snapshot.text.startsWith(`${line}\n`, drawn)) return null;
+  const from = end + 1;
+  const to = from + code.length;
+  if (!text.startsWith(code, from)) return null;
+  const closing = CLOSING_FENCE.exec(text.slice(to));
+  if (!closing?.groups.fence.startsWith(fence)) return null;
+  return code === "" || closing.groups.before.includes("\n")
+    ? { from, to }
     : null;
 }
 
@@ -159,7 +149,7 @@ function findWidget(editor: EditorView, el: HTMLElement) {
 }
 
 /** The embed that shows only a part of its note, such as one heading. Obsidian 1.16.2 writes the kind of the part on it, and puts the editor of a canvas card in a frame. */
-function partialEmbedOf({
+export function partialEmbedOf({
   containerEl,
 }: MarkdownPostProcessorContext): HTMLElement | null {
   const selector = ".markdown-embed";
@@ -227,6 +217,24 @@ export function snapshotOf(
   if (!embed) return shown;
   for (const note of notes) {
     const offset = partOffset(source, embed, note);
+    if (embed.dataset.type === "footnote" && offset >= 0) {
+      const definition = note.text.slice(offset);
+      const label = parseLinktext(
+        embed.getAttribute("src") ?? "",
+      ).subpath.slice(1);
+      const indent = definition.match(/\n(?: {4}|\t)/)?.[0].slice(1);
+      if (
+        indent &&
+        definition.startsWith(
+          `${label}: ${shown.text.trimEnd().replaceAll("\n", `\n${indent}`)}`,
+        )
+      ) {
+        const lineStart =
+          note.text.slice(0, offset).split("\n").length - 1 + shown.lineStart;
+        return { text: note.text, lineStart, indent };
+      }
+      continue;
+    }
     const whole = inWholeNote(shown, note.text, offset);
     if (whole) return whole;
   }
@@ -255,12 +263,7 @@ function tabHoldsOtherText(
  * the widget got at its last draw, and checks nothing. Obsidian does not draw
  * the block again while a mouse button is down, but the same press can save a
  * property that the user typed, and this moves the block. So the widget gets
- * the range first, through its private `setPos`. This keeps the view on the
- * screen. After `replaceInNote`, Obsidian builds the block again: the Filter
- * popover closes at the first letter typed in it, the search field loses the
- * focus after Enter, and the table is empty for some frames and goes back to
- * its first row. When an update of Obsidian removes `setPos`, each write goes
- * through `replaceInNote`: the note stays right, and the user gets this loss.
+ * the range first, through its private `setPos`.
  */
 function replaceInPane(
   app: BlockWriteApp,
@@ -312,6 +315,14 @@ export class BlockPane {
     this.#block = block;
   }
 
+  get editor(): TextFileView | undefined {
+    const owner = editorOf(this.#block.ctx)?.state.field(
+      editorInfoField,
+      false,
+    );
+    return owner instanceof TextFileView ? owner : undefined;
+  }
+
   /** Reading view of Obsidian 1.16.2 draws a write in a later frame, and its `replaceCode` writes nothing before that. */
   async tryWrite(edit: BlockEdit, left: AbortSignal): Promise<boolean> {
     while (!left.aborted && this.#awaitsDrawOf(edit.previous))
@@ -336,10 +347,12 @@ export class BlockPane {
 export async function saveNote(
   app: BlockWriteApp,
   sourcePath: string,
-  _editor?: TextFileView,
+  editor?: TextFileView,
 ): Promise<void> {
   const file = app.vault.getFileByPath(sourcePath);
-  if (file) await loadedTextFileView(app, file)?.save();
+  if (!file) return;
+  const owner = editor?.file === file ? editor : loadedTextFileView(app, file);
+  await owner?.save();
 }
 
 export async function replaceInNote(
@@ -348,19 +361,32 @@ export async function replaceInNote(
     sourcePath,
     snapshot,
   }: { sourcePath: string; snapshot: BlockSnapshot | "unsure" | null },
-  { previous, next }: BlockEdit,
+  edit: BlockEdit,
 ): Promise<void> {
   const file = app.vault.getFileByPath(sourcePath);
   if (file === null) throw new Error(`No note at ${sourcePath}`);
-  await processLiveText(app, file, (text) => {
-    const range =
-      snapshot === null || snapshot === "unsure"
-        ? null
-        : findCodeRange(text, snapshot, previous);
-    if (!range)
-      throw new Error("The Query Block has no sure place in its note");
-    const rest = text.slice(range.to);
-    const newline = /^\r?\n/.test(rest) ? "" : "\n";
-    return text.slice(0, range.from) + next + newline + rest;
-  });
+  if (snapshot === null || snapshot === "unsure")
+    throw new Error("Unknown Query Block position");
+  const view = loadedTextFileView(app, file);
+  if (view && (await app.vault.read(file)) !== view.lastSavedData)
+    throw new Error("The editor has not received the change on disk");
+  await processLiveText(app, file, (text) =>
+    withBlockEdit(text, snapshot, edit),
+  );
+}
+
+export function withBlockEdit(
+  text: string,
+  snapshot: BlockSnapshot,
+  { previous, next }: BlockEdit,
+) {
+  const raw = (code: string) =>
+    snapshot.indent
+      ? snapshot.indent + code.replaceAll("\n", `\n${snapshot.indent}`)
+      : code;
+  const range = findCodeRange(text, snapshot, raw(previous));
+  if (!range) throw new Error("The Query Block has changed");
+  const rest = text.slice(range.to);
+  const newline = /^\r?\n/.test(rest) ? "" : "\n";
+  return text.slice(0, range.from) + raw(next) + newline + rest;
 }

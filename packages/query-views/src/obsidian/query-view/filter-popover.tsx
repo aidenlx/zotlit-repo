@@ -7,7 +7,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 
 import { foldFilterTree } from "@zotlit/filter-expression";
 import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
@@ -43,6 +43,7 @@ import {
 } from "@zotlit/template-workbench/obsidian/workbench-ui/look.ts";
 import { matchPredicate } from "@zotlit/template-workbench/obsidian/workbench-ui/match.look.ts";
 import type { MatchTree } from "@zotlit/templates/facade";
+import { composing } from "@zotlit/ui/ime.ts";
 
 import { valuesForFilter } from "./atoms.ts";
 import { DATASETS } from "./datasets.ts";
@@ -401,6 +402,7 @@ export function FilterPanel({
   const file = useQueryViewState(view, shownFile);
   const saved = useQueryViewState(view, savedView);
   const savedId = useQueryViewState(view, savedViewId);
+  const saveFailed = useQueryViewState(view, (state) => state.saveFailed);
   const filterIssue = useQueryViewState(
     view,
     (s) => s.failure?.filterIssue ?? null,
@@ -420,25 +422,46 @@ export function FilterPanel({
     reading,
     vaultNames: names,
   });
+  useLayoutEffect(() => {
+    if (!reading) return;
+    view.showFilter(true);
+    return () => view.showFilter(false);
+  }, [view, reading]);
   if (!file || !saved || savedId === null) return null;
   return (
-    <FilterEditor
-      key={savedId}
-      run={view.run}
-      dataset={saved.from ?? "annotations"}
-      allViewsDataset={allViewsDataset(file)}
-      allViews={file.filters}
-      thisView={saved.filters}
-      values={values}
-      issue={filterIssue}
-      properties={properties}
-      vaultFields={vaultFields}
-      vaultType={(name) => literatureNotes.propertyType(name)}
-      expressions={expressions}
-      searchWords={searchHasWord(saved.search)}
-      drafts={drafts.of(savedId)}
-      onChange={(section, next) => view.document.setFilters(section, next)}
-    />
+    <div
+      className="zt:contents"
+      onBlurCapture={() => queueMicrotask(() => view.commitFilter())}
+      onKeyDownCapture={(event) => {
+        if (event.key === "Enter" && !composing(event)) view.commitFilter();
+      }}
+    >
+      {saveFailed && view.unsavedLine === "open-note" && (
+        <p
+          role="status"
+          className="zt:mx-3 zt:my-1 zt:text-sm zt:text-(--text-error)"
+        >
+          {m.query_block_save_failed()}
+        </p>
+      )}
+      <FilterEditor
+        key={savedId}
+        run={view.run}
+        dataset={saved.from ?? "annotations"}
+        allViewsDataset={allViewsDataset(file)}
+        allViews={file.filters}
+        thisView={saved.filters}
+        values={values}
+        issue={filterIssue}
+        properties={properties}
+        vaultFields={vaultFields}
+        vaultType={(name) => literatureNotes.propertyType(name)}
+        expressions={expressions}
+        searchWords={searchHasWord(saved.search)}
+        drafts={drafts.of(savedId)}
+        onChange={(section, next) => view.document.setFilters(section, next)}
+      />
+    </div>
   );
 }
 
@@ -456,9 +479,13 @@ export function FilterButton({ view }: { view: QueryView }) {
       active={file.filters !== undefined || saved.filters !== undefined}
       count={count}
       hook="filter"
+      initiallyOpen={view.filterOpen}
       className="zt:w-[min(--spacing(130),calc(100vw_-_var(--size-4-8)))] zt:max-w-none"
       onOpen={() => setOpen(true)}
-      onClose={() => setOpen(false)}
+      onClose={() => {
+        view.showFilter(false);
+        setOpen(false);
+      }}
     >
       <FilterPanel view={view} reading={open} drafts={drafts} />
     </ToolbarPopover>

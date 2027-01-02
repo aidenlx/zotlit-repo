@@ -36,11 +36,9 @@ const queryBlock = ({ limit, more = "" }: { limit: number; more?: string }) =>
 const sortedByTitle =
   "    sort:\n      - property: title\n        direction: ASC\n";
 
-/** Opens the new note in Live Preview, and deletes it at the end of the scope, also after a rename to `renamed`. */
 async function openScratchNote(
   path: string,
   text: string,
-  renamed = path,
 ): Promise<AsyncDisposable> {
   await obRun(
     run.vaultId,
@@ -57,16 +55,14 @@ async function openScratchNote(
     [Symbol.asyncDispose]: () =>
       obRun(
         run.vaultId,
-        async ({ app }, { paths }) => {
-          const file = paths
-            .map((path) => app.vault.getFileByPath(path))
-            .find((found) => found !== null)!;
+        async ({ app }, { path }) => {
+          const file = app.vault.getFileByPath(path)!;
           for (const leaf of app.workspace.getLeavesOfType("markdown"))
             if ((leaf.view as import("obsidian").MarkdownView).file === file)
               leaf.detach();
           await app.vault.delete(file);
         },
-        { paths: [path, renamed] },
+        { path },
       ),
   };
 }
@@ -3365,11 +3361,21 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         path,
         `| Topic | Status |\n| ----- | ------ |\n| Recall | read |\n\n${blocks()}`,
       );
-      await typeSearch(1, "data");
       await walk.click(run.vaultId, {
         sel: `${activeLeaf} .cm-table-widget td`,
       });
       await walk.type(run.vaultId, "Later ");
+      await walk.press(run.vaultId, "Escape");
+      await obRunUntil(
+        run.vaultId,
+        ({ app }, { path }) => app.vault.adapter.read(path),
+        { path },
+        {
+          ready: (text) => text.includes("Later "),
+          what: "the edited table on disk",
+        },
+      );
+      await typeSearch(1, "data");
       await saveSearch();
       const text = await fileBecomes(path, {
         end: blocks("    search: data\n"),
@@ -3425,20 +3431,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await walk.click(run.vaultId, {
         sel: `${activeLeaf} .cm-preview-code-block .edit-block-button`,
       });
-      // The click on the field makes Obsidian draw the blocks again a moment later. One callback sends both, so that Enter comes before that.
-      await obRun(
-        run.vaultId,
-        async ({ page }, { searchField }) => {
-          const field = [
-            ...document.querySelectorAll<HTMLElement>(searchField),
-          ].find((el) => el.isShown())!;
-          const input = page.trusted(field.win);
-          await input.click(field);
-          await input.key("Enter");
-        },
-        { searchField },
-      );
-      await walk.sees(run.vaultId, { sel: blockHeader, nth: 1 });
+      await walk.gone(run.vaultId, { sel: searchField });
       await sortLowerBlock();
       await fileBecomes(path, `Above.\n\n${equal}\nBelow.\n\n${sorted}`);
     }
@@ -3448,7 +3441,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await using _ = await openScratchNote(path, equalBlocks);
       await typeSearch(0, "data");
       await deleteUpper();
-      await saveSearch();
+      await walk.gone(run.vaultId, { sel: searchField });
       await sortLowerBlock();
       await fileBecomes(path, `Above.\n\n\nBelow.\n\n${sorted}`);
     }

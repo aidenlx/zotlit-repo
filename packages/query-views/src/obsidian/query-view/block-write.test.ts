@@ -189,6 +189,16 @@ describe("indentAs", () => {
 });
 
 describe("replaceInNote", () => {
+  it("leaves a sync edit on disk while the open editor still shows the old query", async () => {
+    const host = createObsidianHost({ [PATH]: NOTE });
+    const view = host.openInEditor(host.file(PATH));
+    const changed = NOTE.replace("name: All", "name: Replaced");
+    host.vault.contents.set(PATH, changed);
+    await expect(replaceInNote(host.app, at, EDIT)).rejects.toThrow();
+    expect(view.getViewData()).toBe(NOTE);
+    expect(host.text(PATH)).toBe(changed);
+  });
+
   it("changes only the code of the block in the unsaved text of an open note", async () => {
     const host = createObsidianHost({ [PATH]: NOTE });
     const view = openTextFileView(host, host.file(PATH));

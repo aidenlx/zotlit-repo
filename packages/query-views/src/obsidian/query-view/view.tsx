@@ -166,7 +166,6 @@ import {
 import { DrawLatch } from "#core/query-view/draw-latch.ts";
 import {
   LITERATURE_NOTE,
-  parseQueryFile,
   PROBLEM_STOPS,
   sameSort,
   vaultName,
@@ -397,7 +396,7 @@ const FORMULA_READ_FAULTS: ReadonlySet<string> = new Set([
 ]);
 
 /** A cleared field has no text to tell of: the view shows its saved search again. */
-export function noticeLostSearch({ text }: TypedSearch): void {
+function noticeLostSearch({ text }: TypedSearch): void {
   if (text.trim() !== "")
     new BaseNotice(m.query_view_search_dropped({ search: text }));
 }
@@ -437,6 +436,7 @@ export class QueryView extends Component implements HistorySurface {
   } | null = null;
   #subscriptions: DisposableStack | null = null;
   filterOpen = false;
+  #draw = 0;
   #rendered = false;
   readonly #cards = new DrawLatch(
     () => this.#layout.store.getState().annotations,
@@ -669,7 +669,7 @@ export class QueryView extends Component implements HistorySurface {
           <QueryTaskProvider
             value={(task, failed) => this.runTask(task, failed)}
           >
-            <QueryViewBody view={this} />
+            <QueryViewBody key={this.#draw} view={this} />
           </QueryTaskProvider>
         </ViewRegistryProvider>,
       );
@@ -685,15 +685,6 @@ export class QueryView extends Component implements HistorySurface {
   get unsavedSearch(): TypedSearch | null {
     const state = this.state.getState();
     return state.typed?.entered || isSearchUnsaved(state) ? state.typed : null;
-  }
-
-  /** Shows the first text of this view, with the typed search that an earlier view of the same block held. */
-  resumeSearch(text: string, typed: TypedSearch): void {
-    const { name } = typed.view;
-    if (parseQueryFile(text).views.some((view) => view.name === name))
-      this.selectView(name);
-    this.state.setState({ typed });
-    this.setText(text);
   }
 
   contextChanged(): void {
@@ -734,15 +725,25 @@ export class QueryView extends Component implements HistorySurface {
     return this.#host.textInNote === true ? "open-note" : "not-saved";
   }
 
-  flush(): Promise<void> {
-    return this.#document.flush();
+  resetBlock(): void {
+    this.filterOpen = false;
+    this.state.setState({ typed: null });
+    this.selectView(null);
+    this.#draw++;
+    if (this.#el) this.render(this.#el);
   }
 
-  /** Unlike Escape, drops also a text that waits for its answer after Enter, because the answer would save it. */
-  discardTypedSearch(): void {
-    if (this.state.getState().typed === null) return;
-    this.state.setState({ typed: null });
-    this.#choose();
+  showFilter(open: boolean): void {
+    this.filterOpen = open;
+    if (!open) this.commitFilter();
+  }
+
+  commitFilter(): void {
+    if (this.#host.textInNote) void this.flush();
+  }
+
+  flush(): Promise<void> {
+    return this.#document.flush();
   }
 
   typeSearch(text: string): void {

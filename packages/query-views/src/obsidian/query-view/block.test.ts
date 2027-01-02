@@ -45,7 +45,6 @@ function openBlock(cleanup: DisposableStack, text: string, embedded = false) {
   const plugin = stubService<Plugin>("Plugin", {
     app,
     registerEvent: () => {},
-    registerEditorExtension: () => {},
     registerMarkdownCodeBlockProcessor: (_, processor) => {
       draw = processor;
       return () => {};
@@ -75,9 +74,8 @@ function openBlock(cleanup: DisposableStack, text: string, embedded = false) {
   const pane = stubService<object>("pane", {
     closest: () => (embedded ? embed : null),
     win: { frameElement: null },
-    querySelector: () => null,
     cmTile: undefined,
-    isConnected: true,
+    querySelector: () => null,
   }) as HTMLElement;
   const el = stubService<object>("mount", {
     closest: () => null,
@@ -119,6 +117,18 @@ const filter = 'comment.icontains("abc")';
 const updated = `${code}\n    filters: ${filter}`;
 const saved = shown.replace(code, updated);
 
+it("clears the pick and search when Obsidian reuses a section after a deletion", async () => {
+  using cleanup = new DisposableStack();
+  const text = `${shown}\n\n${shown}`;
+  const { host, show } = openBlock(cleanup, text);
+  const { field } = await show(text);
+  field.pickView("Beta");
+  field.typeSearch("stress");
+  await host.vault.modify(host.file(path), shown);
+  expect(field.document.viewName).toBe("Alpha");
+  expect(field.unsavedSearch).toBeNull();
+});
+
 it("drops an unsaved search when a pasted block has a view with the same name", async () => {
   using cleanup = new DisposableStack();
   const { show } = openBlock(cleanup, shown);
@@ -153,12 +163,13 @@ it("reopens the picked filter only for the draw of its own write", async () => {
 it("starts fresh after deleting a block above an identical query", async () => {
   using cleanup = new DisposableStack();
   const text = `${shown}\n\n${saved}`;
-  const { show } = openBlock(cleanup, text);
+  const { host, show } = openBlock(cleanup, text);
   const { field, owner } = await show(text);
   field.pickView("Beta");
   field.document.setFilters("view", filter);
   await field.flush();
   owner.unload();
+  host.vault.contents.set(path, saved);
   const after = await show(saved, updated);
   expect(after.field.document.viewName).toBe("Alpha");
 });
