@@ -197,7 +197,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         stored = await readItem(attachment.key);
         return (
           stored.data.lastRead ===
-            Math.floor(
+            Math.round(
               Temporal.Instant.from(recorded.instant).epochMilliseconds / 1000,
             ) && stored.version > attachmentBefore.version
         );

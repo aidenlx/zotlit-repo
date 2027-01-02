@@ -8,6 +8,7 @@ import {
   CONTRACT,
   PDF,
 } from "@zotlit/annotations/__fixtures__/send-target/contract.ts";
+import { LAST_READ_CONTRACT } from "@zotlit/annotations/__fixtures__/send-target/last-read-contract.ts";
 import { localApiOver } from "@zotlit/annotations/__fixtures__/send-target/local-api.ts";
 import { PAPER_CONTRACT } from "@zotlit/annotations/__fixtures__/send-target/paper-contract.ts";
 import { sharedRepositoryOver } from "@zotlit/annotations/__fixtures__/send-target/shared-repository.ts";
@@ -130,6 +131,38 @@ const pairedZotero = Effect.gen(function* () {
         item.addToCollection("${collection}");
         await item.saveTx();
         return true;`),
+    makeGroupFile: made(`const groupID = 7;
+      if (!Zotero.Groups.get(groupID)) {
+        const group = new Zotero.Group();
+        Object.assign(group, {
+          id: groupID, name: "contract", description: "",
+          editable: true, filesEditable: true, version: 1,
+        });
+        await group.saveTx();
+      }
+      const item = new Zotero.Item("attachment");
+      item.libraryID = Zotero.Groups.getLibraryIDFromGroupID(groupID);
+      item.fromJSON({
+        itemType: "attachment", linkMode: "imported_file",
+        contentType: "application/pdf", title: "scan", filename: "scan.pdf",
+      });
+      await item.saveTx();
+      return item.key + "g" + groupID;`),
+    lastRead: (attachmentKey) => {
+      const [itemKey, groupID] = attachmentKey.split("g");
+      return Effect.map(
+        run(`const { userLibraryID } = Zotero.Libraries;
+          const libraryID = ${groupID} === undefined
+            ? userLibraryID
+            : Zotero.Groups.getLibraryIDFromGroupID(${groupID});
+          const item = Zotero.Items.getByLibraryAndKey(libraryID, "${itemKey}");
+          return item.attachmentLastRead;`),
+        (lastRead) => lastRead as number | null,
+      );
+    },
+    hasSettings: (yield* run(
+      `return !!Zotero.Server.Endpoints["/api/users/:userID/settings/:settingKey"];`,
+    )) as boolean,
   };
   return contract;
 });
@@ -209,12 +242,11 @@ const pairedRepository = Effect.fnUntraced(function* (key: string | null) {
 describe.skipIf(!baseUrl)("the unsent annotations go to a real Zotero", () => {
   registerPairedRun();
 
-  it.each(Object.entries({ ...CONTRACT, ...PAPER_CONTRACT }))(
-    "%s",
-    (_title, run) =>
-      Effect.runPromise(
-        Effect.scoped(Effect.flatMap(pairedZotero, (zotero) => run(zotero))),
-      ),
+  const cases = { ...CONTRACT, ...PAPER_CONTRACT, ...LAST_READ_CONTRACT };
+  it.each(Object.entries(cases))("%s", (_title, run) =>
+    Effect.runPromise(
+      Effect.scoped(Effect.flatMap(pairedZotero, (zotero) => run(zotero))),
+    ),
   );
 
   it("reads the same rows from its database, and takes an edit of them later", () =>
