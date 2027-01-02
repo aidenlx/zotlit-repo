@@ -60,7 +60,7 @@ export interface CodeRange {
   readonly to: number;
 }
 
-const OPENING_LINE = regex("^.*?(`{3,}|~{3,})[ \t]*zotquery\\b.*$", "m");
+const OPENING_LINE = regex("^.*?(`{3,}|~{3,})[ \t]*zotquery\\b.*$", "gm");
 const CLOSING_FENCE = regex(
   "^(?<before>\\s*)(?<fence>`{3,}|~{3,})[ \t]*(?=\r?\n|$)",
 );
@@ -81,27 +81,47 @@ export const codeStartsLine = (
   source: string,
 ): boolean => text.startsWith(source, lineOffset(text, lineStart + 1));
 
+/** The range of the code in each Query Block that holds `code` and after it at most blank lines, by the offset of its opening line. */
+function codeRanges(text: string, code: string): Map<number, CodeRange> {
+  const ranges = new Map<number, CodeRange>();
+  for (const opening of text.matchAll(OPENING_LINE)) {
+    const from = opening.index + opening[0].length + 1;
+    const to = from + code.length;
+    if (!text.startsWith(code, from)) continue;
+    const closing = CLOSING_FENCE.exec(text.slice(to));
+    if (!closing?.groups.fence.startsWith(opening[1]!)) continue;
+    if (code === "" || closing.groups.before.includes("\n"))
+      ranges.set(opening.index, { from, to });
+  }
+  return ranges;
+}
+
+function onlyIndexOf(text: string, part: string): number {
+  const at = text.indexOf(part);
+  return at === text.lastIndexOf(part) ? at : -1;
+}
+
+/** The range in `text` of the code that the block shows. `text` is a later state of the snapshot text, so give the whole note for both or the same part for both. Null when the block is gone or changed, and when an equal block can be taken for it. */
 export function findCodeRange(
   text: string,
   snapshot: BlockSnapshot,
   code: string,
 ): CodeRange | null {
-  const opening = lineOffset(text, snapshot.lineStart);
+  const ranges = codeRanges(text, code);
   const drawn = lineOffset(snapshot.text, snapshot.lineStart);
-  if (opening < 0 || drawn < 0) return null;
-  const end = text.indexOf("\n", opening);
-  if (end < 0) return null;
-  const line = text.slice(opening, end);
-  const fence = OPENING_LINE.exec(line)?.[1];
-  if (!fence || !snapshot.text.startsWith(`${line}\n`, drawn)) return null;
-  const from = end + 1;
-  const to = from + code.length;
-  if (!text.startsWith(code, from)) return null;
-  const closing = CLOSING_FENCE.exec(text.slice(to));
-  if (!closing?.groups.fence.startsWith(fence)) return null;
-  return code === "" || closing.groups.before.includes("\n")
-    ? { from, to }
-    : null;
+  if (text === snapshot.text) return ranges.get(drawn) ?? null;
+
+  const before = codeRanges(snapshot.text, code);
+  const original = before.get(drawn);
+  if (!original || ranges.size !== before.size) return null;
+  const opening = snapshot.text.slice(drawn, original.from);
+  const at = lineOffset(text, snapshot.lineStart);
+  if (at >= 0 && !ranges.has(at) && text.startsWith(opening, at)) return null;
+
+  const shift = onlyIndexOf(text, snapshot.text);
+  if (shift !== -1) return ranges.get(shift + drawn) ?? null;
+  const [only, other] = ranges.values();
+  return only && !other ? only : null;
 }
 
 /** The same block in the text of the whole `note`. Null when the part is not at `offset`. */
