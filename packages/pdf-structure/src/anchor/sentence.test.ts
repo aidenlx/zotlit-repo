@@ -959,3 +959,14 @@ it("declines a sentence starting in a citation split across blocks", () => {
   );
   expect(picked(chars, "Smith")).toBe("interrupted");
 });
+
+it("starts the paragraph below a bilingual caption in two faces", () => {
+  const chars = charsOf(
+    "图 5 识别结果¶",
+    "Fig. 5 Identification results¶",
+    "对比两图可知,结果吻合。",
+  ).map((char) =>
+    char.baseline === 690 ? { ...char, fontName: "Roman" } : char,
+  );
+  expect(picked(chars, "对比")).toBe("对比两图可知,结果吻合。");
+});

@@ -398,9 +398,11 @@ export function lineRoles(lines: readonly Line[]): LineRole[] {
     const display = displayIssue(text);
     const startsBlock =
       !before || before.endsParagraph || END.test(before.text);
+    const label = text.match(CAPTION_LABEL)?.[0];
+    if (caption && label && before && sameLeading(before, facts))
+      return "caption";
     if (display || !before || before.endsParagraph || !aligned(before, facts))
       caption = false;
-    const label = text.match(CAPTION_LABEL)?.[0];
     if (
       (table.has(lines[at + 1]!) &&
         (facts.fontSize < size - 0.5 || fontWeight(facts.font).bold)) ||
