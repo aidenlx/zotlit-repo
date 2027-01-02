@@ -5,7 +5,13 @@ import type {
   ReaderLayer,
   ReaderMounts,
 } from "#/obsidian/layer.ts";
-import type { Menu, TFile, ViewStateResult, WorkspaceLeaf } from "obsidian";
+import type {
+  Menu,
+  TFile,
+  ViewStateResult,
+  Workspace,
+  WorkspaceLeaf,
+} from "obsidian";
 import { EditableFileView, Scope } from "obsidian";
 
 import { readPlace } from "#/core/persist/position.ts";
@@ -26,7 +32,10 @@ interface FocusRequest {
   readonly from: Element | null;
 }
 
-export function ephemeral(state: unknown): {
+export function ephemeral(
+  state: unknown,
+  workspace: Workspace,
+): {
   readonly subpath: string | null;
   readonly place: ReaderPlace | null;
   readonly focus: boolean;
@@ -34,10 +43,17 @@ export function ephemeral(state: unknown): {
   if (typeof state !== "object" || state === null) {
     return { subpath: null, place: null, focus: false };
   }
-  const { subpath, place, focus } = state as Record<string, unknown>;
+  const { subpath, place: raw, focus } = state as Record<string, unknown>;
+  const place = readPlace(raw);
+  if (place) void workspace.requestSaveLayout();
   return {
-    subpath: typeof subpath === "string" && subpath !== "" ? subpath : null,
-    place: readPlace(place),
+    subpath:
+      typeof subpath === "string" && subpath !== ""
+        ? subpath
+        : place
+          ? `#page=${place.pageIndex + 1}`
+          : null,
+    place,
     focus: focus === true,
   };
 }
@@ -46,9 +62,8 @@ export function goToState(
   reader: PdfReader,
   { subpath, place }: Pick<ReturnType<typeof ephemeral>, "subpath" | "place">,
 ): void {
-  if (subpath === null) return;
-  const isHistoryStep = place !== null;
-  void reader.navigate(subpath, isHistoryStep ? "history" : "link");
+  if (place) void reader.navigate({ place }, "history");
+  else if (subpath !== null) void reader.navigate(subpath, "link");
 }
 
 export function returnState(
@@ -176,7 +191,7 @@ export abstract class PdfReaderView extends EditableFileView {
 
   override setEphemeralState(state: unknown): void {
     super.setEphemeralState(state);
-    const { subpath, place, focus } = ephemeral(state);
+    const { subpath, place, focus } = ephemeral(state, this.app.workspace);
     const request = focus ? { from: this.containerEl.doc.activeElement } : null;
     const pending = this.#pending;
     if (pending) {

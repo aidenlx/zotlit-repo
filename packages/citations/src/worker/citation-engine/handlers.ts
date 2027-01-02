@@ -7,6 +7,7 @@ import { BlocksSchema } from "./ast-schema.ts";
 import type { Citeproc, CiteprocAnswer } from "./citeproc.ts";
 import { loadCiteproc } from "./citeproc.ts";
 import {
+  CitationChanges,
   CitationEngineError,
   CitationEngineInit,
   CitationEngineRpc,
@@ -14,6 +15,9 @@ import {
 
 const checkAnswer = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ blocks: BlocksSchema })),
+);
+const readChanges = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(CitationChanges),
 );
 
 const crashed = (cause: unknown) =>
@@ -35,7 +39,7 @@ export const layerCitationEngineHandlers = (load = loadCiteproc) =>
         ),
         Effect.exit,
       );
-      const render = Effect.fnUntraced(function* (
+      const invoke = Effect.fnUntraced(function* (
         call: (citeproc: Citeproc) => CiteprocAnswer,
       ) {
         const citeproc = yield* loaded;
@@ -45,12 +49,38 @@ export const layerCitationEngineHandlers = (load = loadCiteproc) =>
         });
         if (answer.kind === "refused")
           return yield* CitationEngineError.make(answer);
-        yield* checkAnswer(answer.json).pipe(
-          Effect.mapError((error) => crashed(error)),
-        );
         return answer.json;
       });
+      const render = Effect.fnUntraced(function* (
+        call: (citeproc: Citeproc) => CiteprocAnswer,
+      ) {
+        const json = yield* invoke(call);
+        yield* checkAnswer(json).pipe(
+          Effect.mapError((error) => crashed(error)),
+        );
+        return json;
+      });
+      let revision = 0;
+      const edit = Effect.fnUntraced(function* (
+        request: Parameters<Citeproc["editSession"]>[0],
+      ) {
+        const json = yield* invoke((citeproc) => citeproc.editSession(request));
+        const changes = yield* readChanges(json).pipe(
+          Effect.mapError((error) => crashed(error)),
+        );
+        return { revision, changes };
+      });
       return CitationEngineRpc.of({
+        OpenSession: Effect.fnUntraced(function* (request) {
+          revision++;
+          yield* invoke((citeproc) => citeproc.openSession(request));
+          return yield* edit({ at: 0, remove: 0 });
+        }),
+        EditSession: Effect.fnUntraced(function* (request) {
+          if (revision === 0 || request.revision !== revision) return null;
+          revision++;
+          return yield* edit(request);
+        }),
         RenderBibliography: ({ items, style, locale }) =>
           render((citeproc) => citeproc.bibliography(items, style, locale)),
         RenderCitations: (request) =>

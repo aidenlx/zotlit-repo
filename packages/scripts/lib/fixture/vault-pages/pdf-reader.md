@@ -17,7 +17,7 @@ a wrong password, **Cancel** and the comparison of the two views stay manual.
 | Action | Expected result |
 | --- | --- |
 | With the setting off, open `chrome.pdf` from the file explorer. | It opens in Obsidian's own PDF view, with the toolbar of Obsidian. |
-| Turn the setting on, then open `chrome.pdf` from the file explorer again. | It opens in the ZotLit PDF reader: the pages fill the tab, with **Search**, **Display** and the page number at the lower right and a line at the right edge. |
+| Turn the setting on, then open `chrome.pdf` from the file explorer again. | It opens in the ZotLit PDF reader: the pages fill the tab, with **Show PDF sidebar** beside the header arrows, **Search**, **Display** and the page number at the lower right and a line at the right edge. |
 | Open [[pdf-reader-embeds]]. | Its embeds, its hover preview and its canvas card show the ZotLit PDF reader (see that page). |
 | Turn the setting off. | PDFs that you open next open in Obsidian's own PDF view. A ZotLit PDF reader tab that is still open stays as it is. |
 
@@ -42,6 +42,24 @@ Open [[chrome.pdf]].
 | --- | --- |
 | In **More options** of the tab, select **Fit width**, **Whole page**, **Fit height**, **Two-page (odd)**, **Two-page (even)** and **Single page**. | The pages fit the width, then the whole page, then the height, then show two by two, starting with page 1 and then with page 2, then one by one. |
 | In the light theme, select **Adapt to theme** there. | The menu item has a check mark. Open the PDF in another tab: the item is still checked. |
+
+## Pages and contents
+
+Open [[chrome.pdf]] in a tab that is about 1000 pixels wide.
+
+| Action | Expected result |
+| --- | --- |
+| Select **Show PDF sidebar** beside the arrows of the header. | **Pages** opens beside the paper, and the line that you read stays where it is. Three pictures show, labelled `i`, `1` and `2`. |
+| Right-click the second picture and select **Copy link to page 2**. | The clipboard holds `[[chrome.pdf#page=2\|chrome, page 2]]`. |
+| Select the third picture. | The reader goes to page 3, and the picture has the frame of the current page and a **⋯** button below it. |
+| Select **Contents**. | The list shows Introduction `i`, Methods `1`, Sampling `2` and Project site. **Sampling** is marked, because page 3 shows it. |
+| Type `sam` in **Search contents**, then press Escape two times. | Methods and Sampling show, with `Sam` marked. The first Escape clears the search, and the second one goes back to the paper. The sidebar stays open. |
+| Drag the edge of the sidebar to the left and to the right. Press Escape in the middle of a drag. | It stops at 200 pixels and at half the width of the reader. Escape gives back the width from before the drag. |
+| Select **Unpin**, then select **Introduction**. | The sidebar moves over the paper, and the paper takes the whole width. The reader goes to page 1 and the sidebar closes. |
+| Open the sidebar, select **Pin to side**, close the tab and open the PDF again. | The sidebar is open, with the same tab and the same width. |
+| With the sidebar pinned, make the tab narrower than 500 pixels. | The sidebar goes, and **Browse** stands at the left of the bar below. It opens the list in a sheet over the lower half of the tab. Pull the sheet down: it closes. |
+| Make the tab wide again. | The pinned sidebar is back. |
+| Turn off **Settings → Appearance → Show tab title bar**. | **Show PDF sidebar** stands at the corner of the paper. |
 
 ## The page and the progress
 

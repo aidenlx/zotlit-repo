@@ -872,7 +872,11 @@ it("lands on the mark a card click names, on a page the reader moves to first", 
   binding.session.setSelectedAnnotations(["PUPR5FG5"]);
   binding.session.navigateToAnnotation("PUPR5FG5");
   await binding.refreshed;
-  expect(reader.navigate).toHaveBeenCalledWith({ pageIndex: 0 });
+  expect(reader.navigate).toHaveBeenCalledWith({
+    pageIndex: 0,
+    left: 265.833,
+    top: 620.019,
+  });
 
   reader.renderFirstPage();
   expect(selectedKeys(reader.page)).toEqual(["PUPR5FG5"]);
@@ -960,7 +964,12 @@ it("drops a Landing still waiting on its page when a plain page link opens", asy
 
   reader.navigateTo("#page=1&zt-annotation=PUPR5FG5");
   await binding.refreshed;
-  expect(reader.navigate).toHaveBeenCalledWith({ pageIndex: 0 });
+  expect(reader.navigate).toHaveBeenCalledWith({
+    pageIndex: 0,
+    left: 265.833,
+    top: 620.019,
+    continuation: true,
+  });
 
   reader.navigateTo("#page=2");
   reader.renderFirstPage();

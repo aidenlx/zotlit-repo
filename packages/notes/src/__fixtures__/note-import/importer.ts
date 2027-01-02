@@ -22,16 +22,19 @@ import type {
   NoteExcerptOptions,
   PreparedExcerpts,
 } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
-import { layerNoteImporter, NoteImporter } from "#desktop/note-import/service.ts";
+import { layerNoteImporter, NoteImporter, NoteParser } from "#desktop/note-import/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 import type { ProfileReader } from "#obsidian/profile/service.ts";
 import { Template } from "#obsidian/template/service.ts";
 import type { TemplateOperations } from "#obsidian/template/service.ts";
 import type { Settings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import type { DownloadAnswer } from "@zotlit/plugin-services/__fixtures__/zotero-file-download.ts";
+import { layerZoteroDownloads } from "@zotlit/plugin-services/__fixtures__/zotero-file-download.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { defaults } from "#__fixtures__/settings.ts";
+import { childNoteParser } from "#__fixtures__/note-import/child-note.ts";
 import { templatesReady } from "#__fixtures__/compiled-templates.ts";
 
 export interface RealAttachmentImport {
@@ -71,6 +74,7 @@ export interface ImporterFakes {
     ZoteroPrefSnapshot,
     "dataDir" | "baseAttachmentPath"
   >;
+  readonly downloadAnswer?: DownloadAnswer;
 }
 
 export function layerNoteImporterOver(
@@ -95,6 +99,7 @@ export function layerNoteImporterOver(
               pref: { current, changes: Stream.empty },
               host: { vault: fakes.vault, fileManager: attachments.fileManager },
               basePath: attachments.basePath,
+              downloadAnswer: fakes.downloadAnswer,
             }),
         layerHost({ vault: fakes.vault, workspace: fakes.workspace }),
         Layer.mock(Profile, {
@@ -120,6 +125,7 @@ export function layerNoteImporterOver(
             ),
         }),
         Layer.mock(ZoteroPref, { current, get: () => Effect.undefined }),
+        Layer.succeed(NoteParser, childNoteParser),
       ),
     ),
   );
@@ -151,6 +157,7 @@ function layerExcerptPreparationOver(
         }),
         layerVaultDiskOver(fakes.vault),
         NodeFileSystem.layer,
+        layerZoteroDownloads(fakes.downloadAnswer),
         layerReaderRefusingLoads,
         Layer.mock(ZoteroPref, { current, get: () => Effect.undefined }),
         Layer.succeed(

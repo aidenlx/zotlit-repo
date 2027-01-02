@@ -1,11 +1,20 @@
-import type { LowerEdge, ReaderHost } from "#/core/index.ts";
+import type {
+  LowerEdge,
+  PdfReader,
+  ReaderCommand,
+  ReaderHost,
+} from "#/core/index.ts";
 import type { ReaderLayer } from "#/obsidian/layer.ts";
+import type { ItemView } from "obsidian";
+import { Scope } from "obsidian";
 
 import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
+import { dispatchKey } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { pressBack } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import coveredBottomCss from "@zotlit/obsidian-kit/covered-bottom.css?inline";
 
-import { obsidianHost } from "#/obsidian/host.ts";
+import { addListButtonPlace, obsidianHost } from "#/obsidian/host.ts";
+import { bindReaderKeys } from "#/obsidian/keys.ts";
 import { frame, installStyles } from "#test/reader.ts";
 import { TRIAL_PLATFORM } from "#test/trial-host.ts";
 
@@ -29,6 +38,55 @@ export interface HostReport {
     readonly presses: number;
     readonly pressesAfterRelease: number;
   };
+  readonly listButton: {
+    readonly afterTheArrows: boolean;
+    readonly withoutArrows: boolean;
+  };
+  readonly pageKeys: Readonly<Record<string, readonly ReaderCommand[]>>;
+}
+
+function listButton(): HostReport["listButton"] {
+  const viewWith = (...header: readonly HTMLElement[]) => {
+    const containerEl = document.createElement("div");
+    containerEl.append(...header);
+    return Object.assign({} satisfies Partial<ItemView> as ItemView, {
+      containerEl,
+    });
+  };
+  const arrows = document.createElement("div");
+  arrows.className = "view-header-nav-buttons";
+  const place = addListButtonPlace(
+    viewWith(arrows, document.createElement("div")),
+  );
+  return {
+    afterTheArrows: place?.previousElementSibling === arrows,
+    withoutArrows: addListButtonPlace(viewWith()) === undefined,
+  };
+}
+
+function pageKeys(): HostReport["pageKeys"] {
+  const list = document.createElement("div");
+  list.dataset.zprPart = "sidebar";
+  const targets = {
+    paper: document.createElement("div"),
+    list: list.appendChild(document.createElement("button")),
+    field: document.createElement("input"),
+  };
+  return Object.fromEntries(
+    Object.entries(targets).map(([name, target]) => {
+      const commands: ReaderCommand[] = [];
+      const reader = {
+        state: { get: () => ({ zoom: "page-width", find: { open: false } }) },
+        command: (command: ReaderCommand) => commands.push(command) > 0,
+      };
+      const scope = new Scope();
+      bindReaderKeys(scope, () =>
+        Object.assign({} satisfies Partial<PdfReader> as PdfReader, reader),
+      );
+      dispatchKey(scope, { key: "ArrowRight" }, target);
+      return [name, commands];
+    }),
+  );
 }
 
 export async function run(): Promise<HostReport> {
@@ -116,5 +174,7 @@ export async function run(): Promise<HostReport> {
       backs: backsOnDesktop,
     },
     back: { scopes, presses: held, pressesAfterRelease: presses - held },
+    listButton: listButton(),
+    pageKeys: pageKeys(),
   };
 }

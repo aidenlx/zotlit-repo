@@ -89,12 +89,12 @@ export class QueryFileText {
     this.#send(QueryFileTextEvent.Given({ text }));
   }
 
-  edit(text: string, typedIn: Window | null): void {
+  edit(text: string, typedIn: Window | "draft" | null): void {
     this.#stopTimer();
     this.#startWrite(
       QueryFileTextEvent.Edited({ text, typed: typedIn !== null }),
     );
-    if (typedIn === null) return;
+    if (typedIn === null || typedIn === "draft") return;
     const timer = typedIn.setTimeout(() => void this.flush(), SAVE_DELAY_MS);
     this.#typing = { win: typedIn, timer };
   }

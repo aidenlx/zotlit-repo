@@ -1,3 +1,6 @@
+import type { TextSlot } from "@zotlit/pandoc-pack/worker/host.ts";
+import { pandocHost } from "@zotlit/pandoc-pack/worker/host.ts";
+
 type RenderExport = (...slots: number[]) => number;
 
 interface CiteprocExports extends WebAssembly.Exports {
@@ -6,9 +9,18 @@ interface CiteprocExports extends WebAssembly.Exports {
   readonly free: (address: number) => void;
   readonly renderBibliography: RenderExport;
   readonly renderCitations: RenderExport;
+  readonly openSession: RenderExport;
+  readonly editSession: RenderExport;
 }
 
 type Text = string | undefined;
+
+interface CitationInput {
+  blocksJson: string;
+  items: string;
+  style?: Text;
+  locale?: Text;
+}
 
 export type CiteprocAnswer =
   | { readonly kind: "answer"; readonly json: string }
@@ -16,12 +28,14 @@ export type CiteprocAnswer =
 
 export interface Citeproc {
   bibliography(items: string, style: Text, locale: Text): CiteprocAnswer;
-  citations(request: {
-    blocksJson: string;
-    items: string;
-    style?: Text;
-    locale?: Text;
-    bibliography?: "entries" | "order";
+  citations(
+    request: CitationInput & { bibliography?: "entries" | "order" },
+  ): CiteprocAnswer;
+  openSession(request: CitationInput): CiteprocAnswer;
+  editSession(request: {
+    at: number;
+    remove: number;
+    blocksJson?: Text;
   }): CiteprocAnswer;
 }
 
@@ -34,13 +48,24 @@ export async function loadCiteproc(
   const module = await WebAssembly.compileStreaming(
     new Response(content, { headers: { "Content-Type": "application/wasm" } }),
   );
-  const instance = await WebAssembly.instantiate(module, {});
-  const { memory, malloc, free, renderBibliography, renderCitations } =
-    instance.exports as CiteprocExports;
+  const instance = await WebAssembly.instantiate(module, {
+    host: pandocHost(() => memory),
+  });
+  const {
+    memory,
+    malloc,
+    free,
+    renderBibliography,
+    renderCitations,
+    openSession,
+    editSession,
+  } = instance.exports as CiteprocExports;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
+  const read = (address: number, length: number) =>
+    decoder.decode(new Uint8Array(memory.buffer, address, length));
 
-  const put = (text: Text): readonly [address: number, length: number] => {
+  const put = (text: Text): TextSlot => {
     if (text === undefined) return [0, NO_TEXT];
     const bytes = encoder.encode(text);
     const address = malloc(Math.max(bytes.length, 1));
@@ -59,13 +84,7 @@ export async function loadCiteproc(
       if (length !== NO_TEXT) free(address);
     const header = new DataView(memory.buffer, answer, ANSWER_HEADER_BYTES);
     const refused = header.getUint32(0, true) !== 0;
-    const text = decoder.decode(
-      new Uint8Array(
-        memory.buffer,
-        answer + ANSWER_HEADER_BYTES,
-        header.getUint32(4, true),
-      ),
-    );
+    const text = read(answer + ANSWER_HEADER_BYTES, header.getUint32(4, true));
     free(answer);
     return refused
       ? ({ kind: "refused", message: text.trim() } as const)
@@ -79,6 +98,13 @@ export async function loadCiteproc(
         renderCitations,
         [blocksJson, items, style, locale],
         bibliography === "entries" ? 1 : bibliography === "order" ? 2 : 0,
+      ),
+    openSession: ({ blocksJson, items, style, locale }) =>
+      call(openSession, [blocksJson, items, style, locale]),
+    editSession: ({ at, remove, blocksJson }) =>
+      call(
+        (...slots) => editSession(at, remove, ...slots, 0),
+        [blocksJson, undefined],
       ),
   };
 }

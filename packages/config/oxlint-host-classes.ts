@@ -27,8 +27,22 @@ export const obsidianHostClasses = [
   "search-input-clear-button",
 ];
 
-/** isHostClass leaves these out: a test reads the state itself. */
-export const hostStateClasses = new Set(["is-active", "is-enabled"]);
+export const hostStateClasses = new Set([
+  "is-active",
+  "is-enabled",
+  "is-collapsed",
+]);
+
+export const hostTreeClasses = new Set([
+  "tree-item-self",
+  "tree-item-icon",
+  "tree-item-inner",
+  "tree-item-flair-outer",
+  "tree-item-flair",
+  "is-clickable",
+  "mod-collapsible",
+  "collapse-icon",
+]);
 
 export function isObsidianClass(name: string): boolean {
   return (

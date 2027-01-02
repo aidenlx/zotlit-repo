@@ -28,10 +28,14 @@ it.each([
   ["hover", "rail", "rail"],
   ["static", null, null],
 ] as const)(
-  "keeps the edge of a reader of the kind %s with no command: %s on a wide pane, %s on a narrow one",
+  "keeps the edge of a reader of the kind %s with no command: %s on a wide pane, %s with the way to the list on a narrow one",
   (kind, wide, narrow) => {
     expect(edgeAt(placeOf(kind, "roomy", none))).toBe(wide);
     expect(edgeAt(placeOf(kind, "narrow", none))).toBe(narrow);
+    const browses = (size: Size) =>
+      buttonsAt(placeOf(kind, size, none)).some(({ id }) => id === "browse");
+    expect(browses("roomy")).toBe(false);
+    expect(browses("narrow")).toBe(narrow === "bar");
   },
 );
 

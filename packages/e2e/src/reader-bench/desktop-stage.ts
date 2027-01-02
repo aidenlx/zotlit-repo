@@ -111,10 +111,11 @@ export async function desktopStage(
       }
     },
     strokes: { 1: 1, [-1]: 1 },
-    async flick(at, height, { strokes, way }) {
+    wheelTurns: STROKE_TURNS,
+    async flick({ at, travelPx }, { strokes, way }) {
       for (let stroke = 0; stroke < strokes; stroke++) {
         for (let turn = 0; turn < STROKE_TURNS; turn++) {
-          void wheel(at, way * height);
+          void wheel(at, (way * travelPx) / STROKE_TURNS);
           await delay(FRAME_MS);
         }
         await delay(STROKE_PAUSE_MS);

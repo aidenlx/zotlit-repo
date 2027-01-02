@@ -15,6 +15,8 @@ export type MarkLandingMiss =
 export interface MarkLandingTarget {
   annotationKey: string;
   pageIndex: number;
+  left?: number;
+  top?: number;
 }
 
 export type MarkLanding =
@@ -48,8 +50,8 @@ export function decideMarkLanding({
     return { kind: "page", reason: "attachment-unknown" };
   if (!read) return { kind: "page", reason: "annotations-pending" };
 
-  const pageIndex = firstPageOf(marks, annotationKey);
-  if (pageIndex === null) {
+  const target = markTarget(marks, annotationKey);
+  if (target === null) {
     return {
       kind: "page",
       reason: records.some((record) => record.key === annotationKey)
@@ -57,20 +59,32 @@ export function decideMarkLanding({
         : "annotation-unknown",
     };
   }
-  return rendered.has(pageIndex)
-    ? { kind: "select", annotationKey, pageIndex }
-    : { kind: "wait", annotationKey, pageIndex };
+  return {
+    kind: rendered.has(target.pageIndex) ? "select" : "wait",
+    annotationKey,
+    ...target,
+  };
 }
 
-function firstPageOf(
+export function markTarget(
   marks: ReadonlyMap<number, readonly PdfPageAnnotation[]>,
   annotationKey: string,
-): number | null {
-  let first: number | null = null;
-  for (const [pageIndex, annotations] of marks) {
-    if (!annotations.some(({ annotation }) => annotation.key === annotationKey))
-      continue;
-    if (first === null || pageIndex < first) first = pageIndex;
+): Omit<MarkLandingTarget, "annotationKey"> | null {
+  for (const annotations of marks.values()) {
+    const mark = annotations.find(
+      ({ annotation }) => annotation.key === annotationKey,
+    );
+    if (!mark) continue;
+    const { position } = mark;
+    const { pageIndex } = position;
+    if (position.kind === "pdf-ink") {
+      const [left, top] = position.paths[0] ?? [];
+      return left === undefined || top === undefined
+        ? { pageIndex }
+        : { pageIndex, left, top };
+    }
+    const rect = position.rects[0];
+    return rect ? { pageIndex, left: rect[0], top: rect[3] } : { pageIndex };
   }
-  return first;
+  return null;
 }

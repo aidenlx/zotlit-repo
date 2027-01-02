@@ -59,7 +59,7 @@ export const editorWidget = Effect.fnUntraced(function* (
                 ),
               ),
               citekeyEditorExtension({
-                parse: async (text) => scanNote(text).citations,
+                parse: async (text) => scanNote(text),
                 open: () => undefined,
                 showPopover: Option.none(),
                 hoverPreferences: () => hoverPreferences(defaults),

@@ -152,9 +152,21 @@ export const ZOTERO_FILE_SYNC_STATE = {
   forceDownload: 4,
 } as const;
 
+/** The object type `item` of `syncCache`, from Zotero's `system.sql`. */
+const SYNC_OBJECT_TYPE_ITEM = 3;
+
 export interface AttachmentSyncState {
   key: string;
   syncState: number;
+  linkMode: LinkMode | null;
+  path: string | null;
+  /** The md5 of the file when Zotero synced it the last time on this computer. */
+  syncedMd5: string | null;
+  /**
+   * The md5 that the Zotero server gave with this version of the item. `null`
+   * when this database keeps no such answer, as the Web Library Replica.
+   */
+  serverMd5: string | null;
 }
 
 export function getAttachmentSyncStates(
@@ -162,9 +174,16 @@ export function getAttachmentSyncStates(
   libraryID: number,
   keys: readonly string[],
 ): AttachmentSyncState[] {
+  const serverMd5 = readDatabaseLayout(db).has("syncCache", "data")
+    ? sql`(select json_extract(c.data, '$.data.md5') from syncCache as c
+        where c.libraryID = i.libraryID and c.key = i.key
+          and c.syncObjectTypeID = ${SYNC_OBJECT_TYPE_ITEM}
+          and c.version = i.version)`
+    : sql`null`;
   return readByKeys(db, keys, {
     statement: (list) => sql<AttachmentSyncState>`select i.key as key,
-        coalesce(a.syncState, 0) as syncState
+        coalesce(a.syncState, 0) as syncState, a.linkMode as linkMode, a.path as path,
+        a.storageHash as syncedMd5, ${serverMd5} as serverMd5
       from items as i
       join itemAttachments as a on a.itemID = i.itemID
       where i.libraryID = ${libraryID}

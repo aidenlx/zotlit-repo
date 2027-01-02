@@ -97,7 +97,7 @@ export function registerPairedRun(): void {
 }
 
 export const prepareAuthorizationFixture = async (): Promise<void> => {
-  if (!authorizationFixture) return;
+  if (!authorizationFixture || !serverID) return;
   const { secret, rdp } = authorizationFixture;
   await restorePrompt(rdp);
   const key = await grantRememberedKey(api, rdp, {

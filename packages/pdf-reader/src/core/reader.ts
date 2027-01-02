@@ -4,12 +4,15 @@ import type {
   ChromeModel,
   OutlineNode,
   SearchActions,
+  ThumbnailPage,
 } from "#/core/chrome/model.ts";
 import type { Held } from "#/core/document/lifetime.ts";
 import type { AttachContext } from "#/core/extensions/host.ts";
 import type { Hit, Place } from "#/core/find/hits.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
+import type { Section } from "#/core/shell/contents.ts";
 import type { Chapter } from "#/core/shell/progress.ts";
+import type { ListWish } from "#/core/shell/state.ts";
 import type { ShownOutline } from "#/core/state/outline.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
 import type { PlaceLink } from "#/core/subpath/quoted.ts";
@@ -17,6 +20,7 @@ import type { PageTheme } from "#/core/theme/theme.ts";
 import type {
   ContextTarget,
   MountOptions,
+  PdfRect,
   PdfReader,
   ReaderCommand,
   ReaderExtension,
@@ -32,6 +36,9 @@ import type {
   ScaleEvent,
 } from "#/core/viewer/viewer.ts";
 import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
+
+import { composing } from "@zotlit/ui/ime.ts";
 
 import { showPopup } from "./annotations/popup.tsx";
 import type { ChromeElements } from "./chrome/root.tsx";
@@ -94,9 +101,17 @@ import {
   writeThemed,
 } from "#/core/persist/settings.ts";
 import { ReaderSelection } from "#/core/selection/text-selection.ts";
+import { placeOf } from "#/core/shell/contents.ts";
+import { firstListWidth } from "#/core/shell/dock-place.ts";
+import {
+  hasListIn,
+  listTabs,
+  openTab,
+  tabAtKey,
+} from "#/core/shell/list-tabs.ts";
 import { Shell } from "#/core/shell/shell.ts";
 import { isAtRest } from "#/core/shell/state.ts";
-import { Surroundings } from "#/core/shell/surroundings.ts";
+import { firstSize, Surroundings } from "#/core/shell/surroundings.ts";
 import { Tools } from "#/core/shell/tools.ts";
 import { makeReaderAtoms } from "#/core/state/atoms.ts";
 import { displayRows } from "#/core/state/display.ts";
@@ -106,15 +121,19 @@ import { clampZoom, stepped, zoomOf } from "#/core/state/zoom.ts";
 import { parseSubpath } from "#/core/subpath/parse.ts";
 import { placeLink, quotedLayers, quotedRects } from "#/core/subpath/quoted.ts";
 import { plainPage, readPaper, samePageTheme } from "#/core/theme/theme.ts";
+import { pointAt } from "#/core/viewer/anchor.ts";
 import { chaptersReader } from "#/core/viewer/chapters.ts";
+import { clientFrame } from "#/core/viewer/client-frame.ts";
 import { Navigation } from "#/core/viewer/navigation.ts";
-import { PageRegistry } from "#/core/viewer/pages.ts";
+import { boxIn, PageRegistry } from "#/core/viewer/pages.ts";
 import { Progress } from "#/core/viewer/progress.ts";
 import { createViewer, hasStarted, isPainted } from "#/core/viewer/viewer.ts";
 
 const CLICK_SLOP = 5;
 const DOUBLE_CLICK = { ms: 500, px: CLICK_SLOP };
 const DOUBLE_TAP = { ms: 300, px: 30 };
+
+const TEXT_ENTRY = "input, textarea, select, [contenteditable]";
 
 interface NativeSelection {
   readonly text: string;
@@ -221,8 +240,15 @@ class Reader<H> {
   #pressOnMark: PointerEvent | null = null;
   #resize: ResizeObserver | null = null;
   #pane = "";
+  #paneWidth = 0;
+  #paperWidth = 0;
   #window: Window | null;
   #followed: ReaderState;
+  #listKept: boolean;
+  readonly #escapes: (() => boolean)[] = [];
+  /** A drawing decodes each picture of its page at its full size. */
+  readonly #drawing = Semaphore.makeUnsafe(1);
+  #placedSections: readonly Section[] | null = null;
   #disposed = false;
 
   constructor(element: HTMLElement, options: MountOptions<H>) {
@@ -239,11 +265,15 @@ class Reader<H> {
     this.#root.dataset.zprPart = "root";
     this.#root.dataset.zprKind = options.kind;
     element.append(this.#root);
-    this.#restoreSettings();
+    const list = this.#restoreSettings();
+    this.#listKept = list?.kept ?? false;
     this.#shell = new Shell({
       host: this.#host,
       atoms: this.#atoms,
+      list,
+      size: firstSize(this.#host, this.#root, this.#atoms.state.get().sidebar),
       dropSelection: () => void this.#selection?.clear(),
+      restore: (place) => void this.#navigation.navigate({ place }, "history"),
       stepped: () => this.#shellStepped(),
     });
     this.#tools = new Tools({
@@ -329,6 +359,7 @@ class Reader<H> {
       pages: this.#chrome.viewer,
       chaptersOf: this.#chaptersOf,
       cause: () => this.#navigation.scrollCause(),
+      foldBar: this.#canFold ? { shell: this.#shell, root: this.#root } : null,
     });
     this.#bindInput();
     this.#selection = this.#host.ownTextSelection ? this.#ownSelection() : null;
@@ -352,7 +383,17 @@ class Reader<H> {
       root: this.#root,
       scroller: this.#chrome.scroller,
       shell: this.#shell,
-      listWidth: () => this.#atoms.state.get().sidebar.width,
+      list: () => this.#atoms.state.get().sidebar,
+      headerPlace: options.listButtonPlace,
+      onListRoom: (room) => {
+        const { registry, listRoomAtom } = this.#atoms;
+        const { fitsBeside, headerInSight } = registry.get(listRoomAtom);
+        if (
+          fitsBeside !== room.fitsBeside ||
+          headerInSight !== room.headerInSight
+        )
+          this.#atoms.write(listRoomAtom, room);
+      },
       edgeChanged: () => this.#followPane(),
       signal: this.#viewer.signal,
     });
@@ -401,6 +442,7 @@ class Reader<H> {
       t: (key, vars) => this.#host.t(key, vars),
     });
     const pages = new PageRegistry(viewer, (page) => this.#rendered(page));
+    viewer.on("updateviewarea", () => this.#seeContents());
     viewer.on<PageEvent>("pagerender", (event) => pages.started(event));
     viewer.on<PageEvent>("pagerendered", (event) => {
       if (event.error)
@@ -448,20 +490,24 @@ class Reader<H> {
     return [viewer, pages];
   }
 
-  #restoreSettings(): void {
+  #restoreSettings(): ListWish | undefined {
     const host = this.#host;
     const find = readFindOptions(host);
-    const sidebar = this.#options.kind === "view" ? readSidebar(host) : null;
+    const stored = this.#options.kind === "view" ? readSidebar(host) : null;
     const showPageLabels = readPageLabels(host);
     const display = readSearchDisplay(host);
     if (display) this.#atoms.write(this.#atoms.searchDisplayAtom, display);
+    const { kept = false, ...sidebar } = stored ?? {
+      width: firstListWidth(host.platform.touchScreen),
+    };
     this.#atoms.update((state) =>
       intended(state, {
-        ...(sidebar ? { sidebar } : {}),
+        sidebar,
         ...(find ? { find } : {}),
         showPageLabels,
       }),
     );
+    return stored ? { pin: stored.place !== "over", kept } : undefined;
   }
 
   #chromeModel(): ChromeModel {
@@ -476,7 +522,10 @@ class Reader<H> {
       document: atoms.documentAtom,
       outline: atoms.outlineAtom,
       labels: atoms.labelsAtom,
-      reveal: atoms.revealAtom,
+      listRoom: atoms.listRoomAtom,
+      focusListOnDraw: atoms.focusListOnDrawAtom,
+      contents: atoms.contents,
+      listButtonPlace: this.#options.listButtonPlace,
       pageTheme: atoms.pageThemeAtom,
       passage: atoms.passageAtom,
       progress: atoms.progressAtom,
@@ -494,24 +543,45 @@ class Reader<H> {
       actions: {
         set: (intent) => this.#set(intent),
         command: (command) => void this.#command(command),
-        goToPage: (pageIndex) => this.#navigation.goToPlace({ pageIndex }),
+        goToPage: (pageIndex, origin, key = false) =>
+          this.#navigation.goToPlace({ pageIndex }, { origin, key }),
         stepPage: (direction) => void this.#navigation.step(direction),
         slideTo: (progress) => this.#progress.slideTo(progress),
         turnWheel: (event) => turnWheelOn(this.#chrome.scroller, event),
         bindProgressVariable: (element) => this.#progress.bindVariable(element),
         paperInView: () => this.#surroundings.paperInView(),
-        focusPaper: () => this.#focusWithoutRing(),
-        goToDestination: (dest) => this.#navigation.goToDestination(dest),
-        openUrl: (url) => this.#host.openExternal(url),
-        runAction: (action) => this.#navigation.runAction(action),
-        revealOutline: () => {
-          this.#set({ sidebar: { open: true, panel: "outline" } });
-          atoms.write(atoms.revealAtom, true);
+        watchPage: (index, draw) => {
+          const current = this.#pages.page(index);
+          if (
+            current?.rendered &&
+            current.textLayer !== null &&
+            current.textLayer.hidden === false
+          )
+            draw(current);
+          return this.#emitter.on("page-rendered", ({ page }) => {
+            if (page.pageIndex === index) draw(page);
+          });
         },
-        pageOf: (dest) => this.#pageOf(dest),
-        sectionSubpath: (dest) => this.#sectionSubpath(dest),
+        focusPaper: () => this.#focusWithoutRing(),
+        goToDestination: (dest, key) => this.#goFromList(dest, key),
+        openUrl: (url) => this.#host.openExternal(url),
+        runAction: (action) => {
+          this.#shell.send({ type: "go-from-list" });
+          this.#navigation.runAction(action);
+        },
+        placeSections: () => this.#placeSections(),
+        showSectionMenu: (node, at, items) =>
+          this.#showSectionMenu(node, at, items),
+        pageRatio: (pageIndex) => {
+          const { width, height } = this.#pages.view(pageIndex)!.viewport;
+          return width / height;
+        },
         renderThumbnail: (pageIndex, canvas, options) =>
           this.#renderThumbnail(pageIndex, canvas, options),
+        onEscape: (used) => {
+          this.#escapes.push(used);
+          return () => this.#escapes.splice(this.#escapes.indexOf(used), 1);
+        },
         submitPassword: (password) => this.#lifetime.submitPassword(password),
         cancelPassword: () => this.#lifetime.cancelPassword(),
         loadAnyway: () => this.#lifetime.loadAnyway(),
@@ -519,7 +589,7 @@ class Reader<H> {
         send: (event) => this.#shell.send(event),
         ...this.#searchActions(),
         openAgain: () => this.#reload(),
-        showMenu: (target, at) => this.#showMenu([target], at, null),
+        showMenu: (target, at) => this.#showMenu([target], at),
       },
     };
   }
@@ -530,14 +600,20 @@ class Reader<H> {
     return {
       openSearch: () => void this.#openSearch(this.#chosenWords()),
       searchFor: (words) => void this.#openSearch(words),
-      chooseHit: (index) => this.#find.choose(index),
+      chooseHit: (index, key) =>
+        this.#navigation.jump({ origin: "result", key }, () =>
+          this.#find.choose(index),
+        ),
       stepHit: (by) => void this.#find.again(by === -1),
-      goToRow: ({ pageIndex, rects }) => {
+      goToRow: ({ pageIndex, rects }, key) => {
         this.#shell.send({ type: "use-result" });
-        this.#navigation.goToPlace({
-          pageIndex,
-          top: Math.max(...rects.map(([, , , top]) => top)),
-        });
+        this.#navigation.goToPlace(
+          {
+            pageIndex,
+            top: Math.max(...rects.map(([, , , top]) => top)),
+          },
+          { origin: "result", key },
+        );
       },
       excerpt: (index) => {
         const { hits } = registry.get(this.#atoms.resultsAtom)!;
@@ -663,6 +739,7 @@ class Reader<H> {
       now: () => performance.now(),
       scale: () => this.#navigation.scale(),
       zoom: (change) => this.#navigation.zoomBy(change),
+      finishZoom: () => this.#viewer.pdfViewer.finishZoom(),
       pan: (dx, dy) => this.#navigation.pan(dx, dy),
       pinchStart: () => this.#selection?.endGesture(),
     });
@@ -695,6 +772,41 @@ class Reader<H> {
         capture: true,
       },
     );
+    if (hasListIn(this.#options.kind))
+      this.#root.addEventListener("keydown", (event) => this.#tabKey(event), {
+        signal,
+      });
+  }
+
+  #tabKey(event: KeyboardEvent): void {
+    const { ctrlKey, metaKey, altKey, shiftKey } = event;
+    if (ctrlKey || metaKey || altKey || shiftKey || composing(event)) return;
+    if ((event.target as Element).closest(TEXT_ENTRY)) return;
+    const tabs = listTabs(this.#atoms.contributed.get());
+    const tab = tabAtKey(tabs, event.key);
+    if (!tab) return;
+    event.preventDefault();
+    const { open, panel } = this.#atoms.state.get().sidebar;
+    if (open && openTab(tabs, panel) === tab) {
+      this.#focusWithoutRing();
+      this.#set({ sidebar: { open: false } });
+    } else {
+      this.#atoms.write(this.#atoms.focusListOnDrawAtom, true);
+      this.#set({ sidebar: { open: true, panel: tab.panel } });
+    }
+  }
+
+  #leaveList(): boolean {
+    const list = this.#root.querySelector("[data-zpr-part='sidebar']");
+    if (!list?.contains(list.ownerDocument.activeElement)) return false;
+    this.#focusWithoutRing();
+    return true;
+  }
+
+  #goFromList(dest: string | readonly unknown[], key: boolean): void {
+    if (this.#disposed) return;
+    this.#shell.send({ type: "go-from-list" });
+    void this.#navigation.goToDestination(dest, { origin: "contents", key });
   }
 
   #focusWithoutRing(): void {
@@ -739,14 +851,19 @@ class Reader<H> {
           this.#shell.send({ type: "choose-words" });
       },
       openContextMenu: (event) => this.#contextMenu(event),
-      showMenu: (target, at) => this.#showMenu([target], at, null),
+      showMenu: (target, at) => this.#showMenu([target], at),
     });
   }
 
   #pointerDown(event: PointerEvent): void {
     if (event.button !== 0 || event.ctrlKey) return;
     const target = event.target as Element | null;
-    if (target?.closest("[data-zpr-part='annotation-popup']")) return;
+    if (
+      target?.closest(
+        "[data-zpr-part='annotation-popup'], [data-zpr-part='link-back'], a",
+      )
+    )
+      return;
     if (this.#pressOnMark && isPressedAgain(this.#pressOnMark, event)) return;
     const { clientX, clientY, pointerType } = event;
     const view = this.#pageAt(target);
@@ -773,7 +890,8 @@ class Reader<H> {
         this.#pressOnMark = null;
         return;
       }
-      if (point) this.#tap(target, point, pointerType !== "mouse");
+      if (point) this.#tap(target, point, pointerType === "touch");
+      else if (this.#shell.state.back) this.#tapPaper(pointerType === "touch");
     };
     document.addEventListener("pointerup", up, { capture: true, signal });
     const cancel = () => {
@@ -800,7 +918,10 @@ class Reader<H> {
   ): void {
     const held = this.#lifetime.current;
     const view = this.#pageAt(target);
-    if (!held || !view) return;
+    if (!held || !view) {
+      this.#tapPaper(touch);
+      return;
+    }
     const focused = view.div.ownerDocument.activeElement;
     const flow = Effect.gen({ self: this }, function* () {
       const annotation = yield* Effect.promise(() =>
@@ -934,10 +1055,16 @@ class Reader<H> {
     view[Symbol.dispose]();
   }
 
+  get #canFold(): boolean {
+    return this.#options.kind === "view" && this.#host.platform.touchScreen;
+  }
+
   #tapPaper(touch: boolean): void {
     const { state } = this.#shell;
-    // The selection hears a tap itself. At rest a tap folds the bar, which nothing draws yet.
-    if (state.surface !== "strip" && !isAtRest(state))
+    if (
+      state.surface !== "strip" &&
+      (state.back || !isAtRest(state) || this.#canFold)
+    )
       this.#shell.send({ type: "tap-paper", touch });
   }
 
@@ -998,7 +1125,7 @@ class Reader<H> {
       if (targets.length === 0) {
         targets.push({ kind: "page", pageIndex, point });
       }
-      this.#showMenu(targets, event, quote);
+      this.#showMenu(targets, event, { quote });
     });
     forkIn(
       held.scope,
@@ -1053,13 +1180,19 @@ class Reader<H> {
   #showMenu(
     targets: readonly ContextTarget[],
     at: MouseEvent | HTMLElement,
-    annotationQuote: string | null,
+    {
+      quote = null,
+      first = [],
+    }: {
+      readonly quote?: string | null;
+      readonly first?: readonly MenuItem[];
+    } = {},
   ): void {
     if (this.#disposed) return;
     const source = this.#menuSource();
-    const items: MenuItem[] = [];
+    const items = [...first];
     for (const target of targets) {
-      items.push(...builtInItems(source, target, annotationQuote));
+      items.push(...builtInItems(source, target, quote));
     }
     for (const target of targets) {
       items.push(...this.#extensions.contextMenu(target));
@@ -1067,8 +1200,49 @@ class Reader<H> {
     if (items.length > 0) this.#host.menu(at, items);
   }
 
-  async #pageOf(dest: string | readonly unknown[]): Promise<number | null> {
-    return (await this.#navigation.destination(dest))?.pageIndex ?? null;
+  #placeSections(): void {
+    const { registry, contents } = this.#atoms;
+    const held = this.#lifetime.current;
+    const { sections } = registry.get(contents.shown);
+    if (!held || sections === this.#placedSections) return;
+    this.#placedSections = sections;
+    const places = Effect.forEach(
+      sections,
+      ({ node: { dest } }) =>
+        Effect.promise(async () => {
+          if (dest === null || dest === "") return null;
+          const at = await this.#navigation.destination(dest);
+          return at && placeOf(at.pageIndex, at.explicit);
+        }),
+      { concurrency: 16 },
+    );
+    forkIn(
+      held.scope,
+      places.pipe(
+        Effect.map((found) => {
+          const shown = registry.get(contents.shown);
+          this.#atoms.write(contents.shown, {
+            ...shown,
+            sections,
+            places: found,
+          });
+        }),
+      ),
+    );
+  }
+
+  async #showSectionMenu(
+    node: OutlineNode | null,
+    at: MouseEvent | HTMLElement,
+    items: readonly MenuItem[],
+  ): Promise<void> {
+    const dest = node?.dest ?? "";
+    const subpath = dest === "" ? null : await this.#sectionSubpath(dest);
+    const targets: ContextTarget[] =
+      node && subpath !== null
+        ? [{ kind: "outline", title: node.title, subpath }]
+        : [];
+    this.#showMenu(targets, at, { first: items });
   }
 
   async #sectionSubpath(
@@ -1100,15 +1274,15 @@ class Reader<H> {
     pageIndex: number,
     canvas: HTMLCanvasElement,
     options: { readonly signal: AbortSignal; readonly theme: PageTheme },
-  ): Promise<void> {
+  ): Promise<ThumbnailPage | null> {
     const { signal, theme } = options;
     const held = this.#lifetime.current;
-    if (!held) return Promise.resolve();
-    const render = Effect.gen(function* () {
+    if (!held) return Promise.resolve(null);
+    const render = Effect.gen({ self: this }, function* () {
       const page = yield* Effect.promise(() =>
         held.lease.document.page(pageIndex),
       );
-      if (!page) return;
+      if (!page) return null;
       const natural = page.getViewport({ scale: 1 });
       const window = canvas.ownerDocument.defaultView;
       const ratio = window?.devicePixelRatio ?? 1;
@@ -1127,12 +1301,24 @@ class Reader<H> {
         viewport,
         invert,
         ...(background === null ? {} : { background }),
-      });
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            const view = this.#pages.view(pageIndex);
+            if (!view || !hasStarted(view)) page.cleanup();
+          }),
+        ),
+      );
       canvas.width = drawn.width;
       canvas.height = drawn.height;
       canvas.getContext("2d")!.drawImage(drawn, 0, 0);
+      drawn.width = 0;
+      return {
+        aspectRatio: natural.width / natural.height,
+        toBox: (rect: PdfRect) => boxIn(natural, rect),
+      };
     });
-    return joinIn(held.scope, render, { signal });
+    return joinIn(held.scope, this.#drawing.withPermit(render), { signal });
   }
 
   #observeResize(): void {
@@ -1140,6 +1326,8 @@ class Reader<H> {
     const Observer = this.#root.ownerDocument.defaultView?.ResizeObserver;
     if (!Observer) return;
     this.#pane = "";
+    this.#paneWidth = this.#root.clientWidth;
+    this.#paperWidth = this.#chrome.scroller.offsetWidth;
     this.#resize = new Observer(() => this.#followPane());
     // Not the border box: the shell takes room at an edge by the padding, which changes only the content box.
     this.#resize.observe(this.#chrome.scroller);
@@ -1153,7 +1341,16 @@ class Reader<H> {
     // The fit itself can show or hide a scrollbar, which changes the content box too.
     if (pane === this.#pane) return;
     this.#pane = pane;
-    this.#navigation.resized({ fit: !keyboardOpen });
+    const byList =
+      this.#paneWidth === this.#root.clientWidth &&
+      this.#paperWidth !== scroller.offsetWidth;
+    this.#paneWidth = this.#root.clientWidth;
+    this.#paperWidth = scroller.offsetWidth;
+    this.#navigation.resized({
+      fit: !keyboardOpen,
+      paper: byList ? this.#surroundings.paperInView() : null,
+    });
+    this.#seeContents();
     this.#popup?.view.place();
   }
 
@@ -1202,12 +1399,38 @@ class Reader<H> {
     this.#find.reset();
     this.#atoms.setOutline(unreadOutline);
     this.#atoms.write(this.#atoms.labelsAtom, null);
-    this.#atoms.write(this.#atoms.revealAtom, false);
+    const { query, seen } = this.#atoms.contents;
+    this.#placedSections = null;
+    this.#atoms.write(seen, null);
+    this.#atoms.write(query, "");
   }
 
   #reload(): void {
     if (this.#disposed) return;
     this.#lifetime.reload(this.#navigation.kept());
+  }
+
+  #seeContents(): void {
+    if (!this.#navigation.shown) return;
+    const paper = this.#surroundings.paperInView();
+    const page = this.#viewer
+      .visiblePages()
+      .find(({ div }) => div.getBoundingClientRect().bottom > paper.top);
+    if (!page) return;
+    const { localY } = clientFrame(page.div);
+    const pageIndex = page.id - 1;
+    const next = this.#pages.view(pageIndex + 1)?.viewport;
+    const { top } = pointAt(
+      pageIndex,
+      { viewport: page.viewport, loaded: page.pdfPage !== null },
+      { left: 0, top: localY(paper.top) },
+    );
+    this.#atoms.write(this.#atoms.contents.seen, {
+      pageIndex,
+      top,
+      height: (localY(paper.bottom) - localY(paper.top)) / page.viewport.scale,
+      nextPageHeight: next ? next.height / next.scale : null,
+    });
   }
 
   #keep(): void {
@@ -1249,6 +1472,12 @@ class Reader<H> {
       this.#shell.send({ type: find.open ? "close-panel" : "press-search" });
     if ((intent.sidebar?.open ?? sidebar.open) !== sidebar.open)
       this.#shell.send({ type: sidebar.open ? "close-list" : "open-list" });
+    if (intent.sidebar?.place === "over")
+      this.#shell.send({ type: "unpin-list" });
+    if (intent.sidebar?.place === "beside") {
+      this.#surroundings.measure();
+      this.#shell.send({ type: "pin-list" });
+    }
     this.#follow();
     this.#navigation.set({ spread: intent.spread, zoom });
   }
@@ -1267,8 +1496,16 @@ class Reader<H> {
         writeFindOptions(host, after.find);
       }
     }
-    if (before.sidebar !== after.sidebar && this.#options.kind === "view") {
-      writeSidebar(host, after.sidebar);
+    const { kept } = this.#shell.state;
+    if (before.sidebar !== after.sidebar || kept !== this.#listKept) {
+      this.#listKept = kept;
+      if (this.#options.kind === "view")
+        writeSidebar(host, { ...after.sidebar, kept });
+      if (
+        before.sidebar.width !== after.sidebar.width ||
+        before.sidebar.place !== after.sidebar.place
+      )
+        this.#surroundings.measure();
     }
     if (before.themed !== after.themed) this.#themeChanged();
     if (before.spread !== after.spread && this.#navigation.shown) this.#keep();
@@ -1312,7 +1549,9 @@ class Reader<H> {
       case "escape":
         return (
           this.#tools.cancelPull() ||
+          this.#escapes.toReversed().some((used) => used()) ||
           this.#shell.send({ type: "escape" }) ||
+          this.#leaveList() ||
           this.#navigation.clearHighlight()
         );
       case "find":
@@ -1362,7 +1601,6 @@ class Reader<H> {
     // Obsidian also tells of the move of a view that was in its new window before the reader opened.
     if (this.#disposed || window === this.#window) return;
     this.#window = window;
-    // What a host surface shows closes in the old window. The first measure in the new one opens it again.
     this.#shell.send({ type: "go-behind" });
     this.#observeResize();
     this.#surroundings.connect();

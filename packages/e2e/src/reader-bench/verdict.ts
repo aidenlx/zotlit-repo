@@ -27,6 +27,7 @@ export interface Visit {
 
 export interface CellResult {
   readonly cell: string;
+  readonly travelPx?: number | undefined;
   readonly visits: readonly Visit[];
 }
 

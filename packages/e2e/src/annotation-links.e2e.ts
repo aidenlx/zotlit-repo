@@ -460,6 +460,7 @@ async function follow({
             }
           }),
         );
+        let back: (() => Promise<void>) | undefined;
         if (gesture === "chip") {
           const sidebar = cleanup.adopt(
             app.workspace.getRightLeaf(false)!,
@@ -482,6 +483,35 @@ async function follow({
             inline: "nearest",
             behavior: "instant",
           });
+          if (expectedLanding !== null) {
+            page.reader.keepPositions(cleanup);
+            const target = await page.reader.openNew(
+              cleanup,
+              app.vault.getFileByPath(observedPdfPath)!,
+              { pane: "tab", active: true, subpath: "#page=1" },
+            );
+            const reader = await page.until(
+              "the open paper",
+              () => target.reader,
+            );
+            await reader.whenReady();
+            await reader.settled();
+            reader.scrollBy(75);
+            await reader.settled();
+            const before = reader.container.scrollTop;
+            back = async () => {
+              await reader.settled();
+              await target.leaf.history.back();
+              await reader.settled();
+              await page.until(
+                "the line before the Annotation",
+                () =>
+                  target.reader === reader &&
+                  reader.state.get().pageIndex === 0 &&
+                  Math.abs(reader.container.scrollTop - before) < 2,
+              );
+            };
+          }
           await page.stands(link, "the page chip");
           const box = link.getBoundingClientRect();
           link.dispatchEvent(
@@ -554,6 +584,7 @@ async function follow({
           );
         }
         outcome = { ...observe(), ...(reportReads ? { reads } : {}) };
+        await back?.();
       }
       return outcome;
     },

@@ -44,6 +44,7 @@
     "@zotlit/db": "workspace:*",
     "@zotlit/device-grant": "workspace:*",
     "@zotlit/host-files": "workspace:*",
+    "@zotlit/jsquash-webp": "catalog:",
     "@zotlit/library-view": "workspace:*",
     "@zotlit/notes": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",

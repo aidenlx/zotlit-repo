@@ -51,7 +51,7 @@ import type {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   ZoteroFileRefusal,
-  ZoteroFilesRefused,
+  ZoteroFilesError,
 } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/obsidian/attachment-import/tag.ts";
@@ -76,6 +76,7 @@ import {
 import { readDisplayRef } from "@zotlit/zotero-reads/client/display-ref.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
+import type { NoteReferences, ParseNoteDeps } from "./note-parser.ts";
 import {
   noteAnnotationKeys,
   noteReferences,
@@ -129,7 +130,7 @@ export type NoteImportError =
   | VaultFolderBlockedError
   | ExcerptPrepareError
   | AttachmentFlushError
-  | ZoteroFilesRefused
+  | ZoteroFilesError
   | NoteImportParseError
   | Effect.Error<ReturnType<typeof readDisplayRef>>
   | ProfileOperationError
@@ -144,6 +145,18 @@ export interface PreparedExplicitImport {
     options: ImportNoteOptions,
   ): Effect.Effect<WriteOutcome, NoteImportError>;
 }
+
+export const NoteParser = Context.Reference<{
+  references(html: string, groupID: number | null): NoteReferences;
+  annotationKeys(html: string): string[];
+  markdown(html: string, deps: ParseNoteDeps): string;
+}>("zotlit/obsidian/NoteParser", {
+  defaultValue: () => ({
+    references: noteReferences,
+    annotationKeys: noteAnnotationKeys,
+    markdown: (html, deps) => parseNote(TurndownService, html, deps),
+  }),
+});
 
 export class NoteImporter extends Context.Service<
   NoteImporter,
@@ -376,8 +389,10 @@ const writeNote = Effect.fnUntraced(function* (
 ) {
   const path = mode.action === "create" ? mode.path : mode.file.path;
 
+  const parser = yield* NoteParser;
   let body = "";
-  let commitImages: ReturnType<AttachmentImportBatch["commit"]> = Effect.void;
+  let commitImages: ReturnType<AttachmentImportBatch["commit"]> =
+    Effect.succeed(new Map());
   let replaceOldImages: PreparedExcerpts["replaceOldImages"] = Effect.void;
   if (note.note) {
     const html = note.note;
@@ -424,7 +439,7 @@ const writeNote = Effect.fnUntraced(function* (
     const unknownImages = new Set<string>();
     body = yield* Effect.try({
       try: () =>
-        parseNote(TurndownService, html, {
+        parser.markdown(html, {
           citedItems: inputs.citedItems,
           groupID: note.groupID,
           attachments: inputs.attachments,
@@ -467,7 +482,7 @@ const writeNote = Effect.fnUntraced(function* (
   frontmatter[FIELD_ZOTERO_LASTMOD] = stringifyInstant(note.dateModified);
   if (run.profile.stamp !== undefined)
     frontmatter[FIELD_LITERATURE_NOTE_PROFILE] = run.profile.stamp;
-  const content = `---\n${stringifyYaml(frontmatter)}---\n${body}`;
+  const head = `---\n${stringifyYaml(frontmatter)}---\n`;
 
   const vault = yield* Vault;
   const alreadyExists = Effect.logWarning(
@@ -477,7 +492,13 @@ const writeNote = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       if (mode.action === "create" && (yield* vault.getFileByPath(path)))
         return yield* alreadyExists;
-      yield* commitImages;
+      const newUrls = yield* commitImages;
+      const content =
+        head +
+        Array.from(newUrls).reduce(
+          (text, [before, now]) => text.replaceAll(before, () => now),
+          body,
+        );
       let outcome: WriteOutcome;
       if (mode.action === "create") {
         outcome = yield* vault.create(mode.path, content).pipe(
@@ -557,11 +578,12 @@ const readParseInputs = Effect.fnUntraced(function* (
   options: { html: string; annotations: boolean },
 ) {
   const { html } = options;
-  const { citedIndexedKeys, attachmentKeys } = noteReferences(
+  const parser = yield* NoteParser;
+  const { citedIndexedKeys, attachmentKeys } = parser.references(
     html,
     note.groupID,
   );
-  const annotationKeys = options.annotations ? noteAnnotationKeys(html) : [];
+  const annotationKeys = options.annotations ? parser.annotationKeys(html) : [];
   const [citedItems, attachments, annotations] = yield* Effect.all(
     [
       citedIndexedKeys.length > 0
@@ -584,7 +606,10 @@ const readParseInputs = Effect.fnUntraced(function* (
   );
   const inputs: ParseInputs = {
     citedItems,
-    records: yield* zoteroFileRecords(reads, attachments),
+    records: yield* zoteroFileRecords(
+      reads,
+      attachments.map(({ indexedKey }) => indexedKey),
+    ),
     attachments: new Map(attachments.map((a) => [a.key, a])),
     ...(annotations && { annotations }),
   };

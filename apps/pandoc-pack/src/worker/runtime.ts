@@ -10,6 +10,7 @@ import {
   WASI,
 } from "@bjorn3/browser_wasi_shim";
 
+import { pandocHost } from "./host.ts";
 import type { Conversion, ConversionResult } from "./protocol.ts";
 
 export interface PandocRuntime {
@@ -50,6 +51,7 @@ export async function createPandocRuntime(
     headers: { "Content-Type": "application/wasm" },
   });
   const { instance } = await WebAssembly.instantiateStreaming(response, {
+    host: pandocHost(() => exports.memory),
     wasi_snapshot_preview1: wasi.wasiImport,
   });
   const exports = instance.exports as PandocExports;

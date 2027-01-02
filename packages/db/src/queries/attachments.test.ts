@@ -35,19 +35,61 @@ afterEach(() => {
 });
 
 describe("getAttachmentSyncStates", () => {
-  it("gives the state of each attachment of the library, and 0 where Zotero wrote none", () => {
+  const keys = ["ATTA1", "ATTA2", "GONE1"];
+  const SYNC_CACHE = `create table if not exists syncCache (
+    libraryID int, key text, syncObjectTypeID int, version int, data text)`;
+  const serverNames = (md5: string | null, version: number, type = 3) => {
+    sqlite.exec(SYNC_CACHE);
+    sqlite
+      .prepare("insert into syncCache values (?, 'ATTA1', ?, ?, ?)")
+      .run(USER_LIBRARY_ID, type, version, JSON.stringify({ data: { md5 } }));
+  };
+
+  beforeEach(() => {
     sqlite.exec(`
-      update itemAttachments set syncState = 1
+      update items set version = 7 where key = 'ATTA1';
+      update itemAttachments
+        set syncState = 1, storageHash = 'v1', path = 'storage:a.pdf'
         where itemID = (select itemID from items where key = 'ATTA1');
-      update itemAttachments set syncState = null
+      update itemAttachments
+        set syncState = null, storageHash = null, path = null
         where itemID = (select itemID from items where key = 'ATTA2');
     `);
-    const keys = ["ATTA1", "ATTA2", "GONE1"];
+  });
+
+  it("gives the facts of each attachment of the library, and state 0 where Zotero wrote none", () => {
+    serverNames("v2", 7);
     expect(getAttachmentSyncStates(db, USER_LIBRARY_ID, keys)).toEqual([
-      { key: "ATTA1", syncState: 1 },
-      { key: "ATTA2", syncState: 0 },
+      {
+        key: "ATTA1",
+        syncState: 1,
+        linkMode: 0,
+        path: "storage:a.pdf",
+        syncedMd5: "v1",
+        serverMd5: "v2",
+      },
+      {
+        key: "ATTA2",
+        syncState: 0,
+        linkMode: 2,
+        path: null,
+        syncedMd5: null,
+        serverMd5: null,
+      },
     ]);
     expect(getAttachmentSyncStates(db, 99, keys)).toEqual([]);
+  });
+
+  it("does not know the md5 of the server when Zotero keeps no answer about this version of the item", () => {
+    serverNames("v2", 6);
+    serverNames("v2", 7, 1);
+    const [file] = getAttachmentSyncStates(db, USER_LIBRARY_ID, keys);
+    expect(file).toMatchObject({ syncedMd5: "v1", serverMd5: null });
+  });
+
+  it("does not know the md5 of the server in a library with no sync cache", () => {
+    const [file] = getAttachmentSyncStates(db, USER_LIBRARY_ID, keys);
+    expect(file).toMatchObject({ syncedMd5: "v1", serverMd5: null });
   });
 });
 

@@ -1,6 +1,5 @@
 import type { App, ButtonComponent, TextComponent } from "obsidian";
 import { Modal, Setting } from "obsidian";
-import inc from "semver/functions/inc";
 
 import {
   dialogFooter,
@@ -10,45 +9,26 @@ import {
   note,
 } from "@zotlit/obsidian-kit/dialog-frame.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
-import { isUserStop } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { PreparedProfileShare, ProfileShareOptions } from "./service.ts";
-
-export type ShareDestination = "clipboard" | "file";
-
-export type ShareOutput = (
-  destination: ShareDestination,
-  source: string,
-) => Promise<void>;
+import type { PreparedProfileShare } from "./service.ts";
+import type { ShareDestination, ShareOutput } from "./share-draft.ts";
+import { ProfileShareDraft } from "./share-draft.ts";
 
 export class ShareProfileModal extends Modal {
   readonly #plan: PreparedProfileShare;
-  readonly #share: ShareOutput;
+  readonly #draft: ProfileShareDraft;
   readonly #decision = Promise.withResolvers<void>();
   readonly result = this.#decision.promise;
-  readonly #options: Omit<ProfileShareOptions, "partials">;
-  readonly #partials: Set<string>;
-  #source: string | undefined;
   #reason: { set(text: string, tone?: "muted" | "error"): void } | undefined;
   #bump: ButtonComponent | undefined;
   readonly #outputs: ButtonComponent[] = [];
-  #busy = false;
   #closed = false;
 
   constructor(app: App, plan: PreparedProfileShare, share: ShareOutput) {
     super(app);
     this.#plan = plan;
-    this.#share = share;
-    this.#partials = new Set(plan.reachable);
-    this.#options = {
-      // oxlint-disable-next-line obsidianmd/no-manifest-version -- the version of the Profile
-      version: plan.manifest.version,
-      author: plan.manifest.author ?? "",
-      description: plan.manifest.description ?? "",
-      includeFolders: false,
-      includeMatch: true,
-    };
+    this.#draft = new ProfileShareDraft(plan, share);
   }
 
   override onOpen(): void {
@@ -60,38 +40,34 @@ export class ShareProfileModal extends Modal {
       .addText((text) => {
         version = text;
         text.inputEl.addClass(cn("zt:w-28"));
-        text.setValue(this.#options.version).onChange((value) => {
-          this.#options.version = value;
-          this.#refresh();
-        });
+        text
+          .setValue(this.#draft.fields.version)
+          .onChange((version) => this.#edit({ version }));
       })
       .addButton((button) => {
         this.#bump = button;
         button.setButtonText(m.profile_share_bump()).onClick(() => {
-          const next = inc(this.#options.version, "patch");
+          const next = this.#draft.nextVersion;
           if (!next) return;
           version.setValue(next);
-          this.#options.version = next;
-          this.#refresh();
+          this.#edit({ version: next });
         });
       });
     new Setting(this.contentEl)
       .setName(m.profile_share_author())
       .addText((text) =>
-        text.setValue(this.#options.author).onChange((value) => {
-          this.#options.author = value;
-          this.#refresh();
-        }),
+        text
+          .setValue(this.#draft.fields.author)
+          .onChange((author) => this.#edit({ author })),
       );
     const description = new Setting(this.contentEl)
       .setName(m.profile_share_description())
       .addTextArea((text) => {
         text.inputEl.addClass(cn("zt:w-full"), cn("zt:resize-y"));
         text.inputEl.rows = 3;
-        text.setValue(this.#options.description).onChange((value) => {
-          this.#options.description = value;
-          this.#refresh();
-        });
+        text
+          .setValue(this.#draft.fields.description)
+          .onChange((description) => this.#edit({ description }));
       });
     description.settingEl.addClasses([cn("zt:flex-col"), cn("zt:gap-2")]);
     description.controlEl.addClass(cn("zt:w-full"));
@@ -100,18 +76,16 @@ export class ShareProfileModal extends Modal {
       .setName(m.profile_share_folders())
       .setDesc(m.profile_share_folders_desc())
       .addToggle((toggle) =>
-        toggle.setValue(false).onChange((value) => {
-          this.#options.includeFolders = value;
-          this.#refresh();
-        }),
+        toggle
+          .setValue(this.#draft.fields.includeFolders)
+          .onChange((includeFolders) => this.#edit({ includeFolders })),
       );
     new Setting(this.contentEl)
       .setName(m.profile_share_include_match())
       .addToggle((toggle) =>
-        toggle.setValue(this.#options.includeMatch!).onChange((value) => {
-          this.#options.includeMatch = value;
-          this.#refresh();
-        }),
+        toggle
+          .setValue(this.#draft.fields.includeMatch)
+          .onChange((includeMatch) => this.#edit({ includeMatch })),
       );
     this.#reason = note(this.contentEl, { status: true });
     const footer = dialogFooter(this);
@@ -149,45 +123,36 @@ export class ShareProfileModal extends Modal {
       });
     for (const name of this.#plan.partials)
       new Setting(parent).setName(name).addToggle((toggle) =>
-        toggle.setValue(this.#partials.has(name)).onChange((value) => {
-          if (value) this.#partials.add(name);
-          else this.#partials.delete(name);
-          this.#refresh();
-        }),
+        toggle
+          .setValue(this.#draft.includesPartial(name))
+          .onChange((isIncluded) => {
+            this.#draft.includePartial(name, isIncluded);
+            this.#refresh();
+          }),
       );
+  }
+
+  #edit(change: Parameters<ProfileShareDraft["edit"]>[0]): void {
+    this.#draft.edit(change);
+    this.#refresh();
   }
 
   #refresh(): void {
-    try {
-      this.#source = this.#plan.render({
-        ...this.#options,
-        partials: [...this.#partials],
-      });
-      this.#reason?.set("");
-    } catch (error) {
-      this.#source = undefined;
-      this.#reason?.set(
-        Error.isError(error) ? error.message : m.profile_share_failed(),
-        "error",
-      );
-    }
-    this.#bump?.setDisabled(!inc(this.#options.version, "patch"));
+    const { bundle } = this.#draft;
+    this.#reason?.set(
+      bundle.state === "refused" ? bundle.message : "",
+      bundle.state === "refused" ? "error" : "muted",
+    );
+    this.#bump?.setDisabled(this.#draft.nextVersion === null);
     for (const button of this.#outputs)
-      button.setDisabled(this.#busy || this.#source === undefined);
+      button.setDisabled(!this.#draft.canSend);
   }
 
   async #output(destination: ShareDestination): Promise<void> {
-    if (this.#busy || this.#closed || this.#source === undefined) return;
-    const source = this.#source;
-    this.#busy = true;
+    if (this.#closed) return;
+    const sent = this.#draft.send(destination);
     this.#refresh();
-    try {
-      await this.#share(destination, source);
-    } catch (error) {
-      if (!isUserStop(error)) throw error;
-    } finally {
-      this.#busy = false;
-      if (!this.#closed) this.#refresh();
-    }
+    await sent;
+    if (!this.#closed) this.#refresh();
   }
 }

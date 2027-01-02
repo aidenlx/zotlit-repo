@@ -192,6 +192,20 @@ const ROW_LABEL_CLS = lazyClasses(() =>
   cn("zt:truncate zt:text-sm zt:text-(--text-normal)"),
 );
 
+export async function mountInChunks<T>(
+  items: readonly T[],
+  mount: (item: T) => void,
+  isShown: () => boolean,
+): Promise<void> {
+  for (let start = 0; start < items.length; start += MOUNT_CHUNK) {
+    if (start > 0) {
+      await yieldToMain();
+      if (!isShown()) return;
+    }
+    for (const item of items.slice(start, start + MOUNT_CHUNK)) mount(item);
+  }
+}
+
 export interface RowGroupContent<T> {
   items: readonly T[];
   renderRow: (ul: HTMLElement, item: T) => void;
@@ -213,16 +227,12 @@ export function rowGroup<T>(
   });
   const summary = details.createEl("summary", { cls: summaryCls });
   const ul = details.createEl("ul", { cls: cn("zt:m-0 zt:list-none zt:p-0") });
-  const mount = async () => {
-    for (let start = 0; start < items.length; start += MOUNT_CHUNK) {
-      if (start > 0) {
-        await yieldToMain();
-        if (!ul.isConnected) return;
-      }
-      for (const item of items.slice(start, start + MOUNT_CHUNK))
-        renderRow(ul, item);
-    }
-  };
+  const mount = () =>
+    mountInChunks(
+      items,
+      (item) => renderRow(ul, item),
+      () => ul.isConnected,
+    );
   if (open) {
     void mount();
     return summary;

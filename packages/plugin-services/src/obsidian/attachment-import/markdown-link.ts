@@ -12,7 +12,7 @@ const WINDOWS_ROOT = /^(?:[A-Za-z]:[\\/]|\\\\)/;
 /** What Node's `pathToFileURL` escapes and the URL parser keeps, drops or reads as syntax. */
 const LEFT_BY_URL_PARSER = /[%\\\n\r\t?#[\]^|~]/g;
 
-function fileUrl(absPath: string): string {
+export function fileUrl(absPath: string): string {
   const slashed = WINDOWS_ROOT.test(absPath)
     ? absPath.replaceAll("\\", "/")
     : absPath;

@@ -10,7 +10,7 @@ const node = <const T extends string, C extends Schema.Constraint>(
   c: C,
 ) => Schema.Struct({ t: Schema.Literal(t), c });
 
-const Inlines = Schema.Array(
+export const Inlines = Schema.Array(
   Schema.suspend((): Schema.Codec<Inline> => InlineSchema),
 );
 export const BlocksSchema = Schema.Array(

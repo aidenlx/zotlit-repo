@@ -115,19 +115,8 @@ export function revealPassage(
   container.scrollTop += top - container.getBoundingClientRect().top - offset;
 }
 
-export function scrollNearest(container: HTMLElement, element: Element): void {
-  const box = container.getBoundingClientRect();
-  const rect = element.getBoundingClientRect();
-  const above = rect.top - box.top - container.clientTop;
-  const below = above + rect.height - container.clientHeight;
-  const top = above < 0 ? above : below > 0 ? Math.min(above, below) : 0;
-  if (top !== 0) container.scrollBy({ top });
-}
-
 export interface Painted {
-  readonly first: Element | null;
-  /** For a passage only. */
-  readonly last?: Element | null;
+  readonly target: { readonly first: Element; readonly last?: Element } | null;
   clear(): void;
 }
 
@@ -154,7 +143,7 @@ export function paintText(
     first ??= mark;
   }
   return {
-    first,
+    target: first && { first },
     clear: () => {
       for (const [div, text] of saved) div.textContent = text;
     },
@@ -182,16 +171,19 @@ export function paintPassage(
   marks: readonly PassageMark[],
 ): Painted {
   const layer = page.layer(PASSAGE_LAYER, { order: "below-text" });
+  const terms: Element[] = [];
   const painted = marks.map(({ kind, rect }) => {
     const mark = markAt(page, layer, rect);
     mark.dataset.zprHighlight = kind;
+    if (kind === "term") terms.push(mark);
     return mark;
   });
   layer.replaceChildren(...painted);
+  const target = terms.length > 0 ? terms : painted;
+  const first = target[0];
+  const last = target.at(-1);
   return {
-    first: painted[0] ?? null,
-    last:
-      painted[marks.findLastIndex(({ kind }) => kind === "passage")] ?? null,
+    target: first && last ? { first, last } : null,
     clear: () => layer.replaceChildren(),
   };
 }
@@ -212,7 +204,7 @@ export async function paintAnnotation(
   mark.dataset.zprHighlight = "annotation";
   layer.replaceChildren(mark);
   return {
-    first: mark,
+    target: { first: mark },
     clear: () => {
       mark.remove();
     },

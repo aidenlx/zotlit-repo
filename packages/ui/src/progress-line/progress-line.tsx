@@ -1,4 +1,9 @@
-import type { ComponentPropsWithoutRef, PointerEvent, RefObject } from "react";
+import type {
+  ComponentPropsWithoutRef,
+  MouseEvent,
+  PointerEvent,
+  RefObject,
+} from "react";
 import { useRef, useState } from "react";
 
 import type { Grip, Orientation, ProgressStep } from "./model.ts";
@@ -21,7 +26,7 @@ type ProgressLineProps = Pick<
   /** With none, the line goes to the pointer itself. */
   thumb?: RefObject<HTMLElement | null>;
   /** From 0 at the start to 1 at the end. */
-  onSlide: (progress: number) => void;
+  onSlide: (progress: number, gesture: "tap" | "slide") => void;
   onStep: (step: ProgressStep) => void;
   onHeldChange?: (held: boolean) => void;
 };
@@ -60,6 +65,7 @@ export function ProgressLine({
 }: ProgressLineProps) {
   const [held, setHeld] = useState(false);
   const hold = useRef<Hold | null>(null);
+  const tap = useRef<Hold | null>(null);
   const vertical = orientation === "vertical";
 
   const changeHeld = (next: boolean) => {
@@ -67,9 +73,14 @@ export function ProgressLine({
     setHeld(next);
     onHeldChange?.(next);
   };
-  const slide = (event: PointerEvent<HTMLElement>, { grip }: Hold) =>
+  const slide = (
+    event: MouseEvent<HTMLElement>,
+    { grip }: Hold,
+    gesture: "tap" | "slide" = "slide",
+  ) =>
     onSlide(
       progressAt(pointerOn(event.currentTarget, event, orientation), grip),
+      gesture,
     );
   const pressBy = ({ pointerId }: PointerEvent<HTMLElement>) =>
     hold.current?.pointerId === pointerId ? hold.current : null;
@@ -120,6 +131,7 @@ export function ProgressLine({
       }}
       onPointerDown={(event) => {
         if (event.button !== 0 || hold.current) return;
+        tap.current = null;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         const { clientX: x, clientY: y, pointerId } = event;
@@ -151,7 +163,11 @@ export function ProgressLine({
         const pressed = pressBy(event);
         if (!pressed) return;
         letGo();
-        if (pressed.phase === "tap") slide(event, pressed);
+        if (pressed.phase === "tap") tap.current = pressed;
+      }}
+      onClick={(event) => {
+        if (tap.current) slide(event, tap.current, "tap");
+        tap.current = null;
       }}
       onPointerCancel={(event) => {
         if (pressBy(event)) letGo();

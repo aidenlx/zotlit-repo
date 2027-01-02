@@ -109,6 +109,7 @@ function makeHandlers(options?: {
           ? {
               files: {
                 refused: () => options.refused,
+                plannedImages: () => [],
                 withoutPrinting: <A>(read: () => A) => read(),
               },
             }

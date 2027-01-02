@@ -27,6 +27,14 @@ it("paints pages with their text layer, keeps the canvas of a page larger than p
   expect(report.textLayer.language).toBe(report.textLayer.expectedLanguage);
 
   expect(report.rotated).toEqual({ settled: 1, zoomed: 1 });
+  expect(report.pinch).toEqual({
+    wheelZoomed: true,
+    renderedAfterPan: true,
+    pinchZoomed: true,
+    renderedDuringPinch: true,
+    renderedOnRelease: false,
+    renderedAfterDraw: true,
+  });
   expect(report.posterPixels).toBeGreaterThan(0);
   expect(report.posterPixels).toBeLessThanOrEqual(16_777_216);
   expect(report.layers.draws).toBeGreaterThanOrEqual(2);

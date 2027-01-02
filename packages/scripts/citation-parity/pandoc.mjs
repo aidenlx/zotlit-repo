@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
 import { load } from "./load.mjs";
+const { pandocHost } = load("@zotlit/pandoc-pack/worker/host.ts");
 const { ConsoleStdout, File, OpenFile, PreopenDirectory, WASI } = createRequire(
   load.resolve("@zotlit/pandoc-pack/package.json"),
 )("@bjorn3/browser_wasi_shim");
@@ -27,6 +28,7 @@ export async function openPandoc(module) {
     { debug: false },
   );
   const { exports: x } = await WebAssembly.instantiate(compiled, {
+    host: pandocHost(() => x.memory),
     wasi_snapshot_preview1: wasi.wasiImport,
   });
   wasi.initialize({ exports: x });

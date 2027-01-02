@@ -92,6 +92,7 @@ import type { QueryViewRevision } from "./datasets.ts";
 import { datasetSpec, grouping, revisionAffectsRows } from "./datasets.ts";
 import { DelayedAction } from "./delayed-action.ts";
 import { DisplayMenu } from "./display-menu.tsx";
+import { FilterDrafts } from "./filter-drafts.ts";
 import { FilterButton } from "./filter-popover.tsx";
 import {
   ANNOTATIONS_LAYOUT,
@@ -166,7 +167,6 @@ import {
 import { DrawLatch } from "#core/query-view/draw-latch.ts";
 import {
   LITERATURE_NOTE,
-  parseQueryFile,
   PROBLEM_STOPS,
   sameSort,
   vaultName,
@@ -397,7 +397,7 @@ const FORMULA_READ_FAULTS: ReadonlySet<string> = new Set([
 ]);
 
 /** A cleared field has no text to tell of: the view shows its saved search again. */
-export function noticeLostSearch({ text }: TypedSearch): void {
+function noticeLostSearch({ text }: TypedSearch): void {
   if (text.trim() !== "")
     new BaseNotice(m.query_view_search_dropped({ search: text }));
 }
@@ -436,6 +436,8 @@ export class QueryView extends Component implements HistorySurface {
     first: PromiseWithResolvers<void>;
   } | null = null;
   #subscriptions: DisposableStack | null = null;
+  filterOpen = false;
+  filterDrafts = new FilterDrafts();
   #rendered = false;
   readonly #cards = new DrawLatch(
     () => this.#layout.store.getState().annotations,
@@ -686,15 +688,6 @@ export class QueryView extends Component implements HistorySurface {
     return state.typed?.entered || isSearchUnsaved(state) ? state.typed : null;
   }
 
-  /** Shows the first text of this view, with the typed search that an earlier view of the same block held. */
-  resumeSearch(text: string, typed: TypedSearch): void {
-    const { name } = typed.view;
-    if (parseQueryFile(text).views.some((view) => view.name === name))
-      this.selectView(name);
-    this.state.setState({ typed });
-    this.setText(text);
-  }
-
   contextChanged(): void {
     this.state.setState({ defaults: this.#host.defaults?.() ?? {} });
     const state = this.state.getState();
@@ -733,15 +726,25 @@ export class QueryView extends Component implements HistorySurface {
     return this.#host.textInNote === true ? "open-note" : "not-saved";
   }
 
-  flush(): Promise<void> {
-    return this.#document.flush();
+  resetBlock(source: string): void {
+    this.filterDrafts = new FilterDrafts();
+    this.state.setState({ typed: null, saveFailed: false });
+    this.#document.clear();
+    this.selectView(null);
+    this.setText(source);
   }
 
-  /** Unlike Escape, drops also a text that waits for its answer after Enter, because the answer would save it. */
-  discardTypedSearch(): void {
-    if (this.state.getState().typed === null) return;
-    this.state.setState({ typed: null });
-    this.#choose();
+  showFilter(open: boolean): void {
+    this.filterOpen = open;
+    if (!open) this.commitFilter();
+  }
+
+  commitFilter(): void {
+    if (this.#host.textInNote) void this.flush();
+  }
+
+  flush(): Promise<void> {
+    return this.#document.flush();
   }
 
   typeSearch(text: string): void {

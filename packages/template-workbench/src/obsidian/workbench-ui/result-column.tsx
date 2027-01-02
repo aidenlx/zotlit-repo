@@ -188,6 +188,9 @@ export function ResultBody({
       mode,
       staleReason,
     });
+  const warning = (showAnnotation ? annotationShown : shown)?.warnings?.find(
+    ({ part }) => part === (showAnnotation ? "annotation" : "render"),
+  );
   const pending = (
     <p data-part="pending" className="zt:text-sm zt:text-muted-foreground">
       {m.workbench_result_pending()}
@@ -287,6 +290,17 @@ export function ResultBody({
                     </p>
                   )}
                 </div>
+              </Notice>
+            )}
+            {warning && (
+              <Notice
+                variant="callout"
+                tone="warning"
+                size="xs"
+                announce="status"
+                data-part="warning"
+              >
+                {warning.message}
               </Notice>
             )}
             <Suspense fallback={pending}>

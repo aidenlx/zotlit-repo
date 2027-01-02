@@ -37,6 +37,10 @@ const FileProblem = Schema.Union([
 const Refusal = Schema.Struct({ subject: Subject, problem: FileProblem });
 
 export type ZoteroFileSubject = typeof Subject.Type;
+export type ZoteroImageSubject = Extract<
+  ZoteroFileSubject,
+  { kind: "annotation" }
+>;
 export type ZoteroFileProblem = typeof FileProblem.Type;
 export type ZoteroFileRefusal = typeof Refusal.Type;
 
@@ -52,11 +56,22 @@ const REASON_TEXT: Record<ZoteroFileProblem["reason"], () => string> = {
   "not-saved": m.zotero_file_refused_not_saved,
 };
 
+export function uncheckedImagesMessage(
+  subjects: readonly ZoteroImageSubject[],
+) {
+  return m.zotero_images_unchecked({
+    images: [...new Set(subjects.map(imageSubjectText))].join(", "),
+  });
+}
+
+function imageSubjectText(subject: ZoteroImageSubject): string {
+  return subject.pageLabel
+    ? m.zotero_file_subject_page({ page: subject.pageLabel })
+    : m.zotero_file_subject_annotation({ key: subject.key });
+}
+
 function subjectText({ subject, problem }: ZoteroFileRefusal): string {
-  if (subject.kind === "annotation")
-    return subject.pageLabel
-      ? m.zotero_file_subject_page({ page: subject.pageLabel })
-      : m.zotero_file_subject_annotation({ key: subject.key });
+  if (subject.kind === "annotation") return imageSubjectText(subject);
   return problem.reason === "folder-not-approved"
     ? m.zotero_file_subject_in_folder({
         name: subject.name,
@@ -87,6 +102,22 @@ export class ZoteroFilesRefused extends Schema.TaggedError<
       .join("\n");
   }
 }
+
+/** The user stopped the wait for a download. This ends the whole write. */
+export class ZoteroDownloadCancelled extends Schema.TaggedError<
+  ZoteroDownloadCancelled,
+  { readonly brand: unique symbol }
+>()("ZoteroDownloadCancelled", {}) {
+  override get message(): string {
+    return m.zotero_file_download_cancelled();
+  }
+}
+
+export type ZoteroFilesError = ZoteroFilesRefused | ZoteroDownloadCancelled;
+
+export const isZoteroFilesError = Schema.is(
+  Schema.Union([ZoteroFilesRefused, ZoteroDownloadCancelled]),
+);
 
 export function refusalOf(
   refusals: readonly ZoteroFileRefusal[],
