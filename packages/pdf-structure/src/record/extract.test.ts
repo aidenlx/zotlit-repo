@@ -95,6 +95,19 @@ it("reads a formula across Greek and symbol fonts with Latin glyph names", async
   expect(firstPage(record).lines[0]!.text).toBe("U(θ)=");
 });
 
+it("reads a slash drawn over a relation as one negated sign", async () => {
+  const record = await recordOf(
+    onePage(
+      "BT /F1 10 Tf 72 700 Td (6) Tj T* (2) Tj 0 -20 Td (6) Tj T* <bc> Tj ET",
+      {
+        font: "<< /Type /Font /Subtype /Type1 /BaseFont /OGNHKB+AdvP4C4E74 /Encoding /WinAnsiEncoding >>",
+      },
+    ),
+  );
+
+  expect(firstPage(record).lines.map((line) => line.text)).toEqual(["∉", "≠"]);
+});
+
 it("counts a letter with no Unicode value, and not the bullets of symbol fonts", async () => {
   const toUnicode =
     "/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 3 beginbfchar <41> <F09F> <42> <F0B7> <43> <F062> endbfchar endcmap end";
