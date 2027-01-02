@@ -1,15 +1,13 @@
 import type {
-  LiteratureNoteProfileChoice,
+  LiteratureNoteProfileModal,
   ProfileDialogPick,
+  ProfilePickerRow,
 } from "#obsidian/profile/profile-picker.ts";
 import { SuggestModal } from "obsidian";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
-
-export type ProfilePickerRow =
-  | LiteratureNoteProfileChoice
-  | { action: "new"; label: string };
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 export type ProfilePickerAnswer =
   | { readonly id: ProfileSelector }
@@ -17,7 +15,7 @@ export type ProfilePickerAnswer =
   | undefined;
 
 function answerPicker(
-  modal: SuggestModal<ProfilePickerRow>,
+  modal: LiteratureNoteProfileModal,
   rows: readonly ProfilePickerRow[],
   answer: ProfilePickerAnswer,
 ): void {
@@ -32,12 +30,10 @@ function answerPicker(
   );
   if (!row) throw new Error("The Profile picker shows no such row");
   if ("action" in answer && answer.action === "import") {
-    const el = document.createElement("div");
-    modal.renderSuggestion(row, el);
-    el.querySelector("button")!.click();
+    modal.chooseImport();
     return;
   }
-  modal.selectSuggestion(row, new KeyboardEvent("keydown"));
+  modal.selectSuggestion(row, stubService<KeyboardEvent>("KeyboardEvent", {}));
 }
 
 export function profilePicker() {
@@ -53,7 +49,7 @@ export function profilePicker() {
     stack.use(
       vi
         .spyOn(SuggestModal.prototype, "open")
-        .mockImplementation(function (this: SuggestModal<ProfilePickerRow>) {
+        .mockImplementation(function (this: LiteratureNoteProfileModal) {
           const given = answer;
           void Promise.resolve(this.getSuggestions("")).then((rows) => {
             shown.push(rows);

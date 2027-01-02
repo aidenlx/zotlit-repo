@@ -1,4 +1,10 @@
-import type { ShellState, Size, Surface, Thing } from "#/core/shell/state.ts";
+import type {
+  FollowedLink,
+  ShellState,
+  Size,
+  Surface,
+  Thing,
+} from "#/core/shell/state.ts";
 import { Equal } from "effect";
 
 import {
@@ -35,7 +41,6 @@ type ReaderEvent =
         | "tap-mark"
         | "tap-chosen-words"
         | "choose-words"
-        | "follow-link"
         | "read-up"
         | "pick-color"
         | "comment-on-words"
@@ -63,6 +68,7 @@ type ReaderEvent =
         | "go-back"
         | "escape";
     }
+  | { readonly type: "follow-link"; readonly link: FollowedLink }
   | { readonly type: "tap-paper" | "read-down"; readonly touch: boolean }
   /** `inSight`: the words that the message is about are on the screen. */
   | { readonly type: "delete-mark"; readonly inSight: boolean };
@@ -70,7 +76,6 @@ type ReaderEvent =
 type OutsideEvent =
   | {
       readonly type:
-        | "target-leaves"
         | "target-returns"
         | "form-follows"
         | "go-behind"
@@ -88,6 +93,7 @@ type OutsideEvent =
         | "need-comes"
         | "need-goes";
     }
+  | { readonly type: "target-leaves"; readonly line: boolean }
   | { readonly type: "late-answer"; readonly inSight: boolean }
   /** `told`: the line has to tell what is not as the link says. */
   | { readonly type: "passage-found"; readonly told: boolean }
@@ -95,6 +101,7 @@ type OutsideEvent =
   | { readonly type: "resize"; readonly size: Size | null };
 
 export type ShellEffect =
+  | { readonly kind: "history-back"; readonly source: FollowedLink["source"] }
   | { readonly kind: "save-words" }
   | { readonly kind: "drop-selection" }
   | { readonly kind: "host-bars"; readonly hidden: boolean }
@@ -197,7 +204,7 @@ const clear = (state: ShellState): ShellState => ({
 
 const moved = (state: ShellState): ShellState => ({
   ...state,
-  back: "none",
+  back: null,
   bar: state.bar === "thin" ? "full" : state.bar,
   passage: state.passage === "looking" ? "none" : state.passage,
 });
@@ -214,7 +221,7 @@ function elsewhere(state: ShellState): ShellState {
 
 const tapped = (state: ShellState): ShellState => ({
   ...state,
-  back: state.back === "near" ? "far" : state.back,
+  back: null,
 });
 
 const openCard = (state: ShellState): ShellState => ({
@@ -383,7 +390,8 @@ function pressed(state: ShellState, event: ReaderEvent): ShellState {
         : state;
     case "open-list":
       if (!isOffered(state) || hasList(state)) return state;
-      if (isSmall(state)) return { ...makeRoom(state, "list"), panel: "list" };
+      if (isSmall(state))
+        return { ...makeRoom(state, "list"), panel: "list", kept: state.pin };
       return showList(isBeside(state) ? state : makeRoom(state, "list"));
     case "press-obsidian":
       return isPhone(state) && isOffered(state)
@@ -397,7 +405,7 @@ function pressed(state: ShellState, event: ReaderEvent): ShellState {
     case "tap-paper":
       return hasTool ? state : tapped(tapPaper(state, event.touch));
     case "tap-mark":
-      return tapped(state.writing ? shut(state, "card") : openCard(state));
+      return state.writing ? shut(state, "card") : openCard(state);
     case "tap-chosen-words":
       return state;
     case "choose-words":
@@ -407,7 +415,7 @@ function pressed(state: ShellState, event: ReaderEvent): ShellState {
     case "follow-link":
       return hasTool || state.writing
         ? state
-        : { ...jump(state), back: "near" };
+        : { ...jump(state), back: { link: event.link, at: "near" } };
     case "read-down":
       return readDown(state, event.touch);
     case "read-up":
@@ -501,18 +509,22 @@ function after(state: ShellState, event: ShellEvent): ShellState {
     case "go-behind":
       return { ...state, front: false, writing: false, unsaved: false };
     case "come-back":
-      return { ...state, front: true };
+      return state.front
+        ? state
+        : {
+            ...state,
+            front: true,
+            bar: state.bar === "away" ? "full" : state.bar,
+          };
     case "host-moved":
       return elsewhere(state);
     case "target-leaves":
-      return state.front && state.back === "near"
-        ? { ...state, back: "far" }
-        : state;
-    case "target-returns":
-      return state.front && state.back === "far"
-        ? { ...state, back: "near" }
-        : state;
-
+    case "target-returns": {
+      if (!state.front || !state.back) return state;
+      const at =
+        event.type === "target-leaves" ? (event.line ? "far" : "host") : "near";
+      return { ...state, back: { link: state.back.link, at } };
+    }
     case "late-answer":
       return say(state, placeOf(state, event.inSight), false);
     case "passage-found":
@@ -559,6 +571,8 @@ export function step(state: ShellState, event: ShellEvent): ShellStep {
   const next = after(state, event);
   if (Equal.equals(state, next)) return { state, effects: [] };
   const effects: ShellEffect[] = [];
+  if (event.type === "go-back" && state.back)
+    effects.push({ kind: "history-back", source: state.back.link.source });
   if (state.unsaved && !next.unsaved) effects.push({ kind: "save-words" });
   if (state.sel && !next.sel) effects.push({ kind: "drop-selection" });
   if (hidesHostBars(state) !== hidesHostBars(next))

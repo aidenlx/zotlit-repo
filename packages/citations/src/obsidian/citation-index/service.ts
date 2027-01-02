@@ -73,6 +73,7 @@ import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-l
 import { describeJoinedCandidates } from "./ambiguity.ts";
 import type { CitationOutcome } from "./outcome.ts";
 import { citationOutcome } from "./outcome.ts";
+import type { ParsedNote } from "./parsed-note.ts";
 import { annotationCitations, readParsedNote } from "./parsed-note.ts";
 import type { Citation, ResolvedNote } from "./query.ts";
 import { groupCitations } from "./query.ts";
@@ -1946,6 +1947,11 @@ function makeCitationIndex() {
       citedItems,
       getParsedNote: Effect.fn("CitationIndex.getParsedNote")(parsedNote),
       getCitationDocument,
+      previewDocument: (file: TFile, { source, record }: ParsedNote) =>
+        citationDocument(file, source, {
+          ...record,
+          anchors: recordAnchorDigest(record),
+        }),
       whenIndexed,
       whenRestored: Deferred.await(restored).pipe(
         Effect.withSpan("CitationIndex.whenRestored"),

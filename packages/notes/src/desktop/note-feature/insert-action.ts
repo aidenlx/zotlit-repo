@@ -10,7 +10,7 @@ import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-r
 import { annotationMarkupFields } from "@zotlit/db";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { ZoteroFilesRefused } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
+import { isZoteroFilesError } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 
@@ -78,8 +78,7 @@ export const commitAnnotation = Effect.fn("AnnotationNoteActions.insert")(
           error,
           landed: landPlainText(),
         };
-      else if (Schema.is(ZoteroFilesRefused)(error))
-        outcome = { kind: "refused", error };
+      else if (isZoteroFilesError(error)) outcome = { kind: "refused", error };
       else {
         yield* Effect.logWarning("Annotation insert failed").pipe(
           Effect.annotateLogs({ annotationKey: annotation.key, error }),

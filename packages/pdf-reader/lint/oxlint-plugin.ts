@@ -6,6 +6,7 @@ import type { RuleTester } from "oxlint/plugins-dev";
 
 import {
   hostStateClasses,
+  hostTreeClasses,
   isHostClass,
 } from "@zotlit/config/oxlint-host-classes";
 
@@ -250,7 +251,10 @@ export const classToken: Rule = {
     const isKnown = (name: string) =>
       /^!?zpr[:-]/u.test(name) ||
       name === pdfjsClass ||
-      (isWrapper && (isHostClass(name) || hostStateClasses.has(name)));
+      (isWrapper &&
+        (isHostClass(name) ||
+          hostStateClasses.has(name) ||
+          hostTreeClasses.has(name)));
     return eachText((node, text) => {
       if (!readerPrefix.test(text) && !isClassList(node)) return;
       for (const name of text.split(/\s+/u))

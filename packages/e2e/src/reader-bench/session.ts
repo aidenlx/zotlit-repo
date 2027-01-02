@@ -30,6 +30,7 @@ import type { BuildFolder, DeviceVersion, Stage } from "./stage.ts";
 import type { CellResult, Visit } from "./verdict.ts";
 
 export interface Job {
+  readonly plans: Ground["plans"];
   readonly device: DeviceChoice;
   readonly cells: readonly Cell[];
   readonly order: readonly Side[];
@@ -42,6 +43,7 @@ export interface Job {
 }
 
 export interface SessionResult {
+  readonly plans: Ground["plans"];
   readonly iosSerial: string | undefined;
   readonly version: DeviceVersion;
   readonly cells: readonly CellResult[];
@@ -78,7 +80,7 @@ function coolDown(stage: Stage, coolMs: number) {
 
 async function visit(
   stage: Stage,
-  ground: Omit<Ground, "stage"> & { side: Side },
+  ground: Omit<Ground, "stage">,
 ): Promise<{ visit: Omit<Visit, "startLoopMs">; raw: Measured["raw"] }> {
   const { cell, side } = ground;
   const origin = () => stage.eval<number>("performance.timeOrigin");
@@ -150,6 +152,7 @@ async function run(job: Job): Promise<void> {
       const name = cellName(cell);
       const { loops, startLoopMs, cool } = coolDown(stage, coolMs);
       const { visit: measured, raw } = await visit(stage, {
+        plans: job.plans,
         cell,
         side,
         hz,
@@ -163,6 +166,7 @@ async function run(job: Job): Promise<void> {
         JSON.stringify(raw),
       );
       const result: SessionResult = {
+        plans: job.plans,
         iosSerial: process.env.PYMOBILEDEVICE3_UDID,
         version,
         cells: [...visits].map(([each, kept]) => ({
@@ -171,6 +175,11 @@ async function run(job: Job): Promise<void> {
         })),
       };
       await writeFile(job.result, JSON.stringify(result));
+      const stroke = job.plans[name];
+      if (stroke)
+        say(
+          `${name}, ${side}: travel ${stroke.travelPx.toFixed(2)} px per stroke, stop below ${stroke.stopPx.toFixed(2)} px`,
+        );
       say(
         `${name}, ${side}: ${seen.gestures - seen.lost} of ${seen.gestures} gestures, load ${seen.load.map((value) => value.toFixed(1)).join(" to ")}${seen.reloaded ? ", the page reloaded" : ""}${loops.length > 0 ? `, fixed CPU loop ${loops.map((ms) => ms.toFixed(0)).join(" ")} ms` : ""}`,
       );

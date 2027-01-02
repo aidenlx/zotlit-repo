@@ -1,13 +1,26 @@
 import { describe, expect, it } from "vitest";
 
 import type { Attachment, NoteSource } from "@zotlit/db";
-import { buildNoteContextFromSource, USER_LIBRARY_ID } from "@zotlit/db";
+import {
+  buildNoteContextFromSource,
+  citekeysToCiteTemplateData,
+  USER_LIBRARY_ID,
+} from "@zotlit/db";
+import { makeItem } from "@zotlit/db/item-fixture";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { inlineCitation } from "@zotlit/templates";
+import defaultCitation from "@zotlit/templates/defaults/citation.liquid?raw";
 import { TemplateFacade } from "@zotlit/templates/facade";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 
-import { buildAnnotationResolvers } from "./annotation-render.ts";
+import {
+  buildAnnotationResolvers,
+  renderAnnotationSources,
+} from "./annotation-render.ts";
 import type { PrintedZoteroFiles } from "./zotero-files.ts";
 import { printedZoteroFiles } from "./zotero-files.ts";
 
+import { annotationSources } from "#__fixtures__/note-import/annotation-sources.ts";
 import { DEFAULT_TEMPLATES } from "#core/template/defaults.ts";
 
 function makeAttachment(overrides: Partial<Attachment> = {}): Attachment {
@@ -27,7 +40,11 @@ function makeAttachment(overrides: Partial<Attachment> = {}): Attachment {
   };
 }
 
-const NO_IMAGES = { annotationImageLink: () => null, refusals: () => [] };
+const NO_IMAGES = {
+  annotationImageLink: () => null,
+  fileNameAfterDownload: () => undefined,
+  refusals: () => [],
+};
 const PAPER = "file:///data/storage/ATCH2345/paper.pdf";
 
 const onComputer = () =>
@@ -55,6 +72,22 @@ describe("the link to an attachment file", () => {
     });
     expect(link()).toBe(`[paper.pdf](${PAPER}#page=3&zt-annotation=ANNX2345)`);
     expect(files.refused()).toBeUndefined();
+  });
+
+  it("takes the name that Zotero shortened while it downloaded the file", () => {
+    const { resolvers } = printedZoteroFiles(
+      { dataDir: "/data", baseAttachmentPath: "/base" },
+      {
+        ...NO_IMAGES,
+        fileNameAfterDownload: (key) =>
+          key === "ATCH2345" ? "pap.pdf" : undefined,
+      },
+    );
+    const shortened = "/data/storage/ATCH2345/pap.pdf";
+    expect(resolvers.filePath(makeAttachment())).toBe(shortened);
+    expect(resolvers.fileLink(makeAttachment())()).toBe(
+      `[pap.pdf](file://${shortened})`,
+    );
   });
 
   it("overrides the display text and subpath when given", () => {
@@ -167,4 +200,37 @@ describe("the built-in note template", () => {
     expect(noteOn(phone)).toBe(onDesktop);
     expect(phone.refused()).toBeUndefined();
   });
+});
+
+type RenderDeps = Parameters<typeof renderAnnotationSources>[1];
+
+it("gives an Annotation Template the citation of the annotation's Item and page", () => {
+  const facade = new TemplateFacade({
+    javascript: grantJavaScriptTemplates(),
+  });
+  facade.define("citation", defaultCitation, "liquid");
+  facade.define("annotation", "> [!note]\n>\n> <%= zt.citation %>", "eta");
+  const callouts = renderAnnotationSources(
+    annotationSources(
+      makeItem(
+        { itemType: "journalArticle", citationKey: "Hensher2011" },
+        { itemID: 1, key: "HENSHER2", indexedKey: "HENSHER2" },
+      ),
+      [{ key: "K1", pageLabel: "62" }],
+    ),
+    {
+      template: stubService<RenderDeps["template"]>("Template", {
+        render: (name, data) => facade.render(name, data),
+        renderCitation: (refs, variant) =>
+          inlineCitation(
+            facade.render(
+              "citation",
+              citekeysToCiteTemplateData(refs, variant),
+            ),
+          ),
+      }),
+      files: onComputer(),
+    },
+  );
+  expect(callouts.get("K1")).toBe("> [!note]\n>\n> [@Hensher2011, 62]");
 });

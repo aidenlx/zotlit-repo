@@ -48,7 +48,7 @@ import {
   ProfileDocumentMissingError,
   ProfileOperationError,
 } from "./service.ts";
-import type { ShareDestination } from "./share-profile-modal.ts";
+import type { ShareDestination } from "./share-draft.ts";
 import { ShareProfileModal } from "./share-profile-modal.ts";
 import { ShareProfileSuggest } from "./share-profile-suggest.ts";
 

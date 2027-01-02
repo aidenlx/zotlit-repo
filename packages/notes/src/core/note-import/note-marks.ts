@@ -63,15 +63,8 @@ export function parseEmbeddedItemSnapshots(
   );
 }
 
-export interface NoteAnnotation extends AnnotationInfo {
-  imageAttachmentKey?: string;
-}
-
-export function parseAnnotation(el: Element): NoteAnnotation | null {
-  const info = parseAnnotationData(el.getAttribute("data-annotation"));
-  if (!info) return null;
-  const imageAttachmentKey = el.getAttribute("data-attachment-key");
-  return imageAttachmentKey ? { ...info, imageAttachmentKey } : info;
+export function parseAnnotation(el: Element): AnnotationInfo | null {
+  return parseAnnotationData(el.getAttribute("data-annotation"));
 }
 
 interface AnnotationParagraph {

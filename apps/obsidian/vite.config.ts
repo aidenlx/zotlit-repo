@@ -45,7 +45,7 @@ import { nodeHttpModules } from "./scripts/node-http-modules.ts";
 import { benchmarkBundle } from "./scripts/replica-benchmark/bundle.ts";
 import {
   attachmentStoreRoot,
-  citationRoot,
+  scriptRoot,
   floorPieceRoot,
   webWorkerRoot,
 } from "./scripts/web-worker.ts";
@@ -86,7 +86,7 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
     cloudLine: process.env.ZOTLIT_CLOUD_LINE,
   });
 
-  const citationRoots = {
+  const scriptRoots = {
     mode,
     define,
     resolve: resolveConfig,
@@ -149,8 +149,9 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
       embeddedWorker(pdfOutlineRoot(mode, pack)),
       embeddedWorker(webWorkerRoot(mode, pack)),
       embeddedWorker(floorPieceRoot(mode)),
-      embeddedWorker(citationRoot("citation-parse", citationRoots)),
-      embeddedWorker(citationRoot("citation-engine", citationRoots)),
+      embeddedWorker(scriptRoot("citation-parse", scriptRoots)),
+      embeddedWorker(scriptRoot("citation-engine", scriptRoots)),
+      embeddedWorker(scriptRoot("webp-encoder", scriptRoots)),
       embeddedWorker(attachmentStoreRoot(mode, pack)),
       packedFile({
         id: "virtual:pandoc-filter",

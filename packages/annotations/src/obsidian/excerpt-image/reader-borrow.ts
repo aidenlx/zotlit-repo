@@ -30,6 +30,7 @@ export interface ExcerptCropPage {
     promise: Promise<void>;
     cancel(): void;
     onContinue?: (continueCallback: () => void) => void;
+    readonly isBlurredByErrors: boolean;
   };
 }
 

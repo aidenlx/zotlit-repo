@@ -12,23 +12,14 @@ import {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { failureRow, ICON_CLS, section, SECTION_SUMMARY_CLS } from "./dom.ts";
-import type {
-  BatchManifest,
-  BatchModalOptions,
-  BatchRunResult,
-} from "./types.ts";
-
-import { makeStopRequest } from "#obsidian/batch/batch-run.ts";
+import { BatchSession } from "./session.ts";
+import type { BatchManifest, BatchModalOptions } from "./types.ts";
 
 export class BatchModal extends Modal {
   readonly #options: BatchModalOptions;
   #manifest: BatchManifest | null = null;
-  #classifyAbort: AbortController | null = null;
-  #stopRun: (() => void) | null = null;
-  #dismissed = false;
-  #choosingProfile = false;
+  readonly #session: BatchSession;
 
-  readonly #finalStatus = new Map<number, "done" | "skipped" | "failed">();
   #labelEl: HTMLElement | null = null;
   #barFill: HTMLElement | null = null;
   #countEl: HTMLElement | null = null;
@@ -36,11 +27,11 @@ export class BatchModal extends Modal {
   #failedPanel: HTMLElement | null = null;
   #failedPanelSummary: HTMLElement | null = null;
   #failedPanelList: HTMLElement | null = null;
-  readonly #failures: BatchFailure[] = [];
 
   constructor(app: App, options: BatchModalOptions) {
     super(app);
     this.#options = options;
+    this.#session = new BatchSession(options);
   }
 
   override onOpen(): void {
@@ -51,9 +42,7 @@ export class BatchModal extends Modal {
   }
 
   override onClose(): void {
-    this.#dismissed = true;
-    this.#classifyAbort?.abort();
-    this.#stopRun?.();
+    this.#session.dismiss();
     this.contentEl.empty();
   }
 
@@ -64,12 +53,9 @@ export class BatchModal extends Modal {
 
   async #classify(): Promise<void> {
     this.#renderLoading();
-    const abort = new AbortController();
-    this.#classifyAbort = abort;
-
     let manifest: BatchManifest;
     try {
-      manifest = await this.#options.onClassify({
+      manifest = await this.#session.classify({
         onReading: ({ read, total }) => {
           this.#labelEl?.setText(m.batch_reading_notes_label());
           this.#setBar(read, total);
@@ -78,19 +64,16 @@ export class BatchModal extends Modal {
           this.#labelEl?.setText(this.#options.text.loadingLabel);
           this.#setBar(classified, this.#options.total);
         },
-        signal: abort.signal,
       });
     } catch {
-      if (!this.#dismissed) {
+      if (!this.#session.isDismissed) {
         new BaseNotice(this.#options.text.loadFailed);
         this.close();
       }
       return;
-    } finally {
-      this.#classifyAbort = null;
     }
 
-    if (this.#dismissed) return;
+    if (this.#session.isDismissed) return;
     this.#manifest = manifest;
     this.#renderConfirm();
   }
@@ -123,11 +106,10 @@ export class BatchModal extends Modal {
     let runButton: ButtonComponent | undefined;
     manifest.renderList(body, {
       chooseProfile: async (choice) => {
-        if (this.#choosingProfile || this.#dismissed) return;
-        this.#choosingProfile = true;
+        if (!this.#session.canRun) return;
         runButton?.setDisabled(true);
         try {
-          await choice.choose();
+          await this.#session.choose(choice);
         } catch (error) {
           Effect.runSyncWith(logServices)(
             Effect.logError("Failed to change batch Profile").pipe(
@@ -139,10 +121,10 @@ export class BatchModal extends Modal {
               withLogCategory("batch-modal"),
             ),
           );
-          if (!this.#dismissed) new BaseNotice(this.#options.text.loadFailed);
+          if (!this.#session.isDismissed)
+            new BaseNotice(this.#options.text.loadFailed);
         } finally {
-          this.#choosingProfile = false;
-          if (!this.#dismissed) this.#renderConfirm();
+          if (!this.#session.isDismissed) this.#renderConfirm();
         }
       },
     });
@@ -202,7 +184,7 @@ export class BatchModal extends Modal {
     this.#manifestOrThrow.renderList(this.#renderDisclosure(shell, false));
 
     const cancel = this.#button(this.#renderFooter(), m.modal_cancel(), () => {
-      this.#stopRun?.();
+      this.#session.stop();
       cancel
         .setButtonText(
           this.#options.text.cancelling ?? m.batch_update_cancelling(),
@@ -227,13 +209,12 @@ export class BatchModal extends Modal {
   }
 
   #addFailure(failure: BatchFailure): void {
-    this.#failures.push(failure);
     if (!this.#failedPanel || !this.#failedPanelList) return;
     failureRow(this.#failedPanelList, failure, this.app);
     this.#failedPanel.toggle(true);
     this.#failedPanelSummary?.setText(
       (this.#options.text.failedHeader ?? m.batch_update_group_failed)({
-        count: this.#failures.length,
+        count: this.#session.failures.length,
       }),
     );
   }
@@ -297,8 +278,8 @@ export class BatchModal extends Modal {
 
   #updateProgress(): void {
     const total = this.#manifestOrThrow.counts.actionable;
-    const failed = this.#failures.length;
-    this.#setBar(this.#finalStatus.size, total);
+    const failed = this.#session.failures.length;
+    this.#setBar(this.#session.finalStatus.size, total);
     if (this.#failedEl) {
       this.#failedEl.toggle(failed > 0);
       if (failed > 0) {
@@ -312,51 +293,24 @@ export class BatchModal extends Modal {
   }
 
   async #run(): Promise<void> {
-    if (this.#choosingProfile || this.#dismissed) return;
+    if (!this.#session.canRun) return;
     this.#renderProgress();
-    const { stop, request } = makeStopRequest();
-    this.#stopRun = request;
-
-    let result: BatchRunResult;
-    try {
-      result = await this.#options.onRun({
-        onItemSettled: (event) => {
-          this.#finalStatus.set(event.id, event.status);
-          this.#manifestOrThrow.setRowStatus(event.id, event.status);
-          if (event.status === "failed") this.#addFailure(event.failure);
-          this.#updateProgress();
-        },
-        stop,
-      });
-    } catch (error) {
-      if (!this.#dismissed) {
-        const { runFailed } = this.#options.text;
-        new BaseNotice(
-          typeof runFailed === "function" ? runFailed(error) : runFailed,
-        );
-        this.close();
-      }
-      return;
-    } finally {
-      this.#stopRun = null;
-    }
-
-    if (this.#dismissed) {
-      new BaseNotice(
-        this.#options.text.runSummary(result, {
-          cancelled: result.cancelled,
-          aborted: true,
-        }),
-      );
-      return;
-    }
-
-    const summary = this.#options.text.runSummary(result, {
-      cancelled: result.cancelled,
-      aborted: false,
+    const end = await this.#session.run((id, status, failure) => {
+      this.#manifestOrThrow.setRowStatus(id, status);
+      if (failure) this.#addFailure(failure);
+      this.#updateProgress();
     });
-    new BaseNotice(summary);
-    this.#renderSummary(summary);
+    if (end.kind === "failed") {
+      if (this.#session.isDismissed) return;
+      const { runFailed } = this.#options.text;
+      new BaseNotice(
+        typeof runFailed === "function" ? runFailed(end.error) : runFailed,
+      );
+      this.close();
+      return;
+    }
+    new BaseNotice(end.summary);
+    if (end.kind === "finished") this.#renderSummary(end.summary);
   }
 
   #renderSummary(summary: string): void {
@@ -369,21 +323,24 @@ export class BatchModal extends Modal {
       cls: cn("zt:shrink-0 zt:mb-1 zt:text-base zt:text-(--text-normal)"),
     });
 
-    const details = this.#renderDisclosure(shell, this.#failures.length > 0);
-    if (this.#failures.length > 0) {
+    const details = this.#renderDisclosure(
+      shell,
+      this.#session.failures.length > 0,
+    );
+    if (this.#session.failures.length > 0) {
       section(
         details,
         (this.#options.text.failedHeader ?? m.batch_update_group_failed)({
-          count: this.#failures.length,
+          count: this.#session.failures.length,
         }),
         {
-          items: this.#failures,
+          items: this.#session.failures,
           renderRow: (ul, failure) => failureRow(ul, failure, this.app),
           open: true,
         },
       );
     }
-    this.#manifestOrThrow.renderSummary(details, this.#finalStatus);
+    this.#manifestOrThrow.renderSummary(details, this.#session.finalStatus);
 
     this.#button(
       this.#renderFooter(),

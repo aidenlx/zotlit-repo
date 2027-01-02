@@ -13,13 +13,7 @@ import { refuseAgentOnHost } from "@zotlit/scripts/host-obsidian";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { Baseline } from "./baseline.ts";
-import {
-  addRun,
-  boundsOf,
-  isSameReader,
-  RUNS_OF_NEVER,
-  sameDevice,
-} from "./baseline.ts";
+import { addRun, boundsOf, RUNS_OF_NEVER, sameDevice } from "./baseline.ts";
 import { buildOf, CHANGED, digestOf, trunkOf } from "./builds.ts";
 import type { LoadGate } from "./load-gate.ts";
 import { loadGateOf } from "./load-gate.ts";
@@ -114,7 +108,7 @@ const options = await yargs(hideBin(process.argv))
   .option("store", {
     type: "boolean",
     default: false,
-    describe: `add the run to baseline.json, with one build on both sides. A commit with a changed reader starts a new set of runs. A budget only gets stricter: the maintainer edits the file to raise one. A desktop run stores at a load under ${BUSY_LOAD_LIMIT}, a phone or iPad run at any load`,
+    describe: `add the run to baseline.json, with one build on both sides. A change of reader or stroke travel starts a new set of runs. At the same travel only the maintainer can raise a budget. A desktop run stores at a load under ${BUSY_LOAD_LIMIT}, a phone or iPad run at any load`,
   })
   .option("baselined", {
     type: "boolean",
@@ -138,13 +132,15 @@ const options = await yargs(hideBin(process.argv))
       "A run takes two holds of the device, each under 10 minutes: trunk, then the",
       "new build, and the other way round. The two visits of trunk are the control",
       "case: when they differ by more than the noise, the cell is not usable.",
+      "Both builds use the stroke travel and upward stop point of trunk. If either",
+      "end of a stroke falls outside the paper, the run stops.",
       "",
       `Take --device ${ANY_IOS} for a question that both the iphone and the ipad can judge. The`,
       "first hold takes the one that is free first, each later hold stays on it, and the",
       "report names it. To run again after a verdict that you doubt, name that device.",
       "",
-      `The budget counts from ${ENOUGH_RUNS} stored runs of the present reader on; the report`,
-      "says when to store a new one. A single page draw in a pinch fails where trunk",
+      `The budget needs ${ENOUGH_RUNS} stored runs of the same reader with the same stroke`,
+      "travel. A single page draw in a pinch fails where trunk",
       `had none in ${RUNS_OF_NEVER} stored runs or more: on the ipad and pixel. On the iphone trunk`,
       "draws a page now and then, so there it fails from 3 in 14 pinches.",
       "",
@@ -243,9 +239,11 @@ const out = join(scratch, "runs", `${started.replaceAll(":", "-")}-${device}`);
 await mkdir(out, { recursive: true });
 
 let pinnedDevice: string = device;
+const plans: Job["plans"] = {};
 
 async function hold(index: number, { cells: held, order }: Hold) {
   const job: Job = {
+    plans,
     device,
     cells: held,
     order,
@@ -317,6 +315,7 @@ for (const [index, held] of holds.entries()) {
   );
   if (kept !== null) {
     const result = JSON.parse(kept) as SessionResult;
+    Object.assign(plans, result.plans);
     ({ version } = result);
     if (device === ANY_IOS) pinnedDevice = result.iosSerial ?? device;
     for (const { cell, visits: seen } of result.cells)
@@ -327,6 +326,7 @@ for (const [index, held] of holds.entries()) {
 
 const results = [...visits].map(([cell, seen]): CellResult => ({
   cell,
+  travelPx: plans[cell]?.travelPx,
   visits: seen,
 }));
 if (version) {
@@ -340,7 +340,7 @@ if (version) {
     const kept = stored?.cells[result.cell];
     const cell = judge(
       result,
-      kept && boundsOf(kept, isSameReader(kept, reader)),
+      kept && boundsOf(kept, { ...reader, travelPx: result.travelPx }),
     );
     return loadGate?.givesNoVerdict ? onBusyMac(cell) : cell;
   });
@@ -379,10 +379,11 @@ if (version) {
         cells: {
           ...stored?.cells,
           ...Object.fromEntries(
-            usable.map(({ cell, visits: seen }) => [
+            usable.map(({ cell, visits: seen, travelPx }) => [
               cell,
               addRun(stored?.cells[cell], reader, {
                 measured: today,
+                travelPx,
                 visits: seen,
               }),
             ]),

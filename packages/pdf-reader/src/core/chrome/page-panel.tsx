@@ -45,7 +45,7 @@ function usePageEntry(fieldRef: RefObject<HTMLInputElement | null>): PageEntry {
     }
     actions.focusPaper();
     actions.send({ type: "use-result" });
-    if (typed !== null) actions.goToPage(pageIndex);
+    if (typed !== null) actions.goToPage(pageIndex, "page");
   };
   return {
     typed: typed !== null,

@@ -46,6 +46,10 @@ import {
 } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { searchTokenizerDefinition } from "@zotlit/plugin-services/desktop/search-tokenizer/settings-row.ts";
 import {
+  layerZoteroFileDownload,
+  ZoteroFileDownload,
+} from "@zotlit/plugin-services/desktop/zotero-files/download.ts";
+import {
   layerZoteroPref,
   layerZoteroPrefFiles,
 } from "@zotlit/plugin-services/desktop/zotero-pref/layer.ts";
@@ -59,6 +63,7 @@ import {
 } from "@zotlit/plugin-services/obsidian/local-server/settings-rows.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { layerVaultDisk } from "./vault-disk.ts";
 
@@ -114,6 +119,14 @@ export const desktopPlatform = defineFeature({
       layerZoteroHttp,
     ),
     serviceGroup(
+      "ZoteroFileDownload",
+      {
+        provides: [ZoteroFileDownload],
+        requires: [ZoteroHttp, ZoteroPref, ZoteroReads, LibrarySource],
+      },
+      layerZoteroFileDownload,
+    ),
+    serviceGroup(
       "LocalServer",
       {
         provides: [LocalServer],
@@ -155,6 +168,7 @@ export const desktopPlatform = defineFeature({
           ZoteroPref,
           LibrarySource,
           NativeAddon,
+          ZoteroFileDownload,
         ],
       },
       layerAttachmentImport,

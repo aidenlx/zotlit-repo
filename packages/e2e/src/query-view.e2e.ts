@@ -20,7 +20,7 @@ import type { NoteQueryView, QueryViewTarget } from "./note-query-view.ts";
 import { readQueryViewUntil, revealQueryView } from "./note-query-view.ts";
 import { obRun } from "./obsidian-cli.ts";
 import { obRunUntil } from "./obsidian-cli.ts";
-import { cliCommand, readUntil, waitFor } from "./obsidian-cli.ts";
+import { cliCommand, waitFor } from "./obsidian-cli.ts";
 import { messagePattern } from "./online-library.ts";
 import type { QueryViewElement } from "./page-helpers.ts";
 import type { CodeMirrorContent } from "./page-query-types.ts";
@@ -36,11 +36,9 @@ const queryBlock = ({ limit, more = "" }: { limit: number; more?: string }) =>
 const sortedByTitle =
   "    sort:\n      - property: title\n        direction: ASC\n";
 
-/** Opens the new note in Live Preview, and deletes it at the end of the scope, also after a rename to `renamed`. */
 async function openScratchNote(
   path: string,
   text: string,
-  renamed = path,
 ): Promise<AsyncDisposable> {
   await obRun(
     run.vaultId,
@@ -57,16 +55,14 @@ async function openScratchNote(
     [Symbol.asyncDispose]: () =>
       obRun(
         run.vaultId,
-        async ({ app }, { paths }) => {
-          const file = paths
-            .map((path) => app.vault.getFileByPath(path))
-            .find((found) => found !== null)!;
+        async ({ app }, { path }) => {
+          const file = app.vault.getFileByPath(path)!;
           for (const leaf of app.workspace.getLeavesOfType("markdown"))
             if ((leaf.view as import("obsidian").MarkdownView).file === file)
               leaf.detach();
           await app.vault.delete(file);
         },
-        { paths: [path, renamed] },
+        { path },
       ),
   };
 }
@@ -3464,8 +3460,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     {
       const path = "Query block edited in another tab.md";
-      const lower = (limit: number, more = "") =>
-        `Below.\n\n${queryBlock({ limit, more })}`;
+      const lower = (limit: number) => `Below.\n\n${queryBlock({ limit })}`;
       await using _ = await openScratchNote(
         path,
         `Above.\n\n${equal}\n${lower(3)}`,
@@ -3478,84 +3473,92 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await select(edited.indexOf("limit: 3") + "limit: 3".length);
       await walk.type(run.vaultId, "0");
       await showTab(path, "second");
-      await saveSearch();
-      await fileBecomes(path, `Above.\n\n\n${lower(30, "    search: data\n")}`);
-    }
-
-    {
-      const path = "Query block deleted by another program.md";
-      await using _ = await openScratchNote(path, `Above.\n\n${equal}`);
-      await showTab(path, "second", "in Reading view");
-      await typeSearch(0, "memory");
-      await obRun(
-        run.vaultId,
-        ({ app }, { path }) => app.vault.adapter.write(path, "Above.\n"),
-        { path },
-      );
-      await walk.sees(run.vaultId, {
-        sel: ".notice",
-        textIncludes: run.m.query_view_search_dropped({ search: "memory" }),
-      });
-    }
-
-    {
-      const path = "Query blocks in two panes.md";
-      const renamed = "Query blocks after a rename.md";
-      const note = (more = "") =>
-        `Above.\n\n${queryBlock({ limit: 1 })}\nBetween.\n\n${queryBlock({ limit: 100, more })}`;
-      await using _ = await openScratchNote(path, note(), renamed);
-      const rowsOfLower = () =>
-        obRun(run.vaultId, ({ app }) =>
-          [
-            ...[
-              ...app.workspace
-                .getMostRecentLeaf()!
-                .view.containerEl.querySelectorAll(
-                  ".markdown-source-view .block-language-zotquery",
-                ),
-            ]
-              .at(-1)!
-              .querySelectorAll('tr[data-query-table-row="item"]'),
-          ]
-            .map((row) => row.getAttribute("data-query-key")!)
-            .toSorted(),
-        );
-      const all = await readUntil(rowsOfLower, (rows) => rows.length > 1, {
-        what: "the rows of the lower block",
-        tries: 120,
-      });
-      await typeSearch(1, "data");
-      const found = await readUntil(
-        rowsOfLower,
-        (rows) => rows.length > 0 && rows.length < all.length,
-        { what: "the rows of the search", tries: 120 },
-      );
-      const rowsStay = () =>
-        readUntil(rowsOfLower, (rows) => isDeepStrictEqual(rows, found), {
-          what: "the rows of the search again",
-        });
-      await showTab(path, "second");
-      await walk.sees(run.vaultId, { sel: blockRow, nth: 1 }, 30_000);
-      await sortLowerBlock();
-      await fileBecomes(path, note(sortedByTitle));
-      await showTab(path, "first");
-      await rowsStay();
-      await obRun(
-        run.vaultId,
-        async ({ app }, { path, renamed, away }) => {
-          const file = app.vault.getFileByPath(path)!;
-          await app.fileManager.renameFile(file, renamed);
-          const leaf = app.workspace.getMostRecentLeaf()!;
-          await leaf.openFile(app.vault.getFileByPath(away)!);
-          await leaf.openFile(file);
-        },
-        { path, renamed, away: "literatures/SAKIMA22.md" },
-      );
-      await rowsStay();
-      await saveSearch();
-      await fileBecomes(renamed, note(`${sortedByTitle}    search: data\n`));
+      await limitBecomes(block, 30);
+      await walk.gone(run.vaultId, { sel: searchField });
+      await fileBecomes(path, `Above.\n\n\n${lower(30)}`);
     }
   }, 240000);
+
+  it("saves every letter in the picked view of a Query Block as its heading embed redraws", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    await wideWindow(cleanup);
+    const view = (name: string, more = "") =>
+      `  - type: annotations\n    name: ${name}\n    from: annotations\n    limit: 2\n${more}`;
+    const note = (second: string) =>
+      `Above.\n\n\`\`\`zotquery\nviews:\n${view("Alpha")}${second}\`\`\`\n`;
+    const menu = `${activeLeaf} .block-language-zotquery [data-query-view-menu]`;
+    const filter = `${activeLeaf} .block-language-zotquery [data-query-toolbar="filter"]`;
+    const list = "[data-query-view-list]";
+    const condition =
+      '[data-query-popover="filter"] [data-filter-section="view"] [data-condition-row]';
+    const value = {
+      within: condition,
+      sel: "input",
+      name: run.m.workbench_filter_value(),
+    };
+    const comment = (text: string) =>
+      `    filters:\n      and:\n        - comment.icontains("${text}")\n`;
+    const startCommentInBeta = async () => {
+      await walk.sees(run.vaultId, { sel: menu }, 30_000);
+      await walk.click(run.vaultId, { sel: menu });
+      await walk.click(run.vaultId, {
+        sel: `${list} [data-query-view-row="Beta"]`,
+      });
+      await walk.click(run.vaultId, { sel: filter });
+      await walk.click(run.vaultId, { sel: `${condition} [role="combobox"]` });
+      await walk.click(run.vaultId, {
+        sel: '[role="option"][data-value="comment"]',
+      });
+    };
+
+    for (const gap of [120, 35, 850]) {
+      const source = `Query block in a heading ${gap}.md`;
+      const underHead = (more = "") =>
+        `# Head\n\n${note(view("Beta", more))}\n# Next\n\n${queryBlock({ limit: 2 })}`;
+      await using _source = await openScratchNote(source, underHead());
+      await using _host = await openScratchNote(
+        "Filter in a heading embed.md",
+        `Host.\n\n![[${source}#Head]]\n`,
+      );
+      await showReadingView();
+      await startCommentInBeta();
+      await walk.click(run.vaultId, value);
+      await obRun(
+        run.vaultId,
+        async ({ page }, { gap }) => {
+          for (const key of "abc") {
+            if (key !== "a")
+              await page.observeFor(gap, "The filter keeps focus between keys");
+            page.input.sendKey(key, { char: true, win: window });
+          }
+          await page.observeFor(
+            250,
+            "Check the caret before committing the filter",
+          );
+        },
+        { gap },
+      );
+      await obRunUntil(
+        run.vaultId,
+        () => {
+          const field = document.activeElement;
+          return (
+            field instanceof HTMLInputElement &&
+            field.value === "abc" &&
+            field.selectionStart === 3 &&
+            field.selectionEnd === 3
+          );
+        },
+        {},
+        { ready: Boolean, what: "the caret after abc in the focused filter" },
+      );
+      await walk.press(run.vaultId, "Enter");
+      await fileBecomes(source, underHead(comment("abc")));
+      await walk.sees(run.vaultId, value);
+      await walk.sees(run.vaultId, { sel: menu, text: "Beta" });
+      await walk.press(run.vaultId, "Escape");
+    }
+  }, 180000);
 
   it("sorts no other Query Block when the block that an embed of one heading shows has just changed in another pane", async () => {
     await using cleanup = new AsyncDisposableStack();

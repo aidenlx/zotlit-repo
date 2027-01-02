@@ -27,6 +27,19 @@ export function citationJson(
   locale: string | undefined,
 ): string {
   const meta = "meta" in input ? input.meta : undefined;
+  const localized = localizeLocator(styleXml, locale, meta);
+  return JSON.stringify(input, (key, value: unknown) =>
+    key === "citationSuffix" && Array.isArray(value)
+      ? value.map(localized)
+      : value,
+  );
+}
+
+export function localizeLocator(
+  styleXml: string | undefined,
+  locale: string | undefined,
+  meta?: Pandoc["meta"],
+) {
   const tag =
     languageTag(meta?.lang) ??
     locale ??
@@ -34,16 +47,11 @@ export function citationJson(
     (styleXml && defaultLocaleOf(styleXml)) ??
     "en";
   const terms = locatorTerms(tag);
-  function localized(inline: Inline): Inline {
+  return (inline: Inline): Inline => {
     if (inline.t !== "Span") return inline;
     const label = inline.c[0][2].find(([key]) => key === "zotlit")?.[1];
     if (!label) return inline;
     const term = terms[label];
     return typeof term === "string" ? { t: "Str", c: term } : inline;
-  }
-  return JSON.stringify(input, (key, value: unknown) =>
-    key === "citationSuffix" && Array.isArray(value)
-      ? value.map(localized)
-      : value,
-  );
+  };
 }

@@ -1,4 +1,4 @@
-// Zotero 9.0.3: chrome/content/zotero/xpcom/{zotero,prefs,file,http,progressWindow,utilities_internal}.js.
+// Zotero 9.0.3: chrome/content/zotero/xpcom/{zotero,prefs,file,http,progressWindow,utilities_internal}.js, xpcom/server/server.js.
 // Derived from Zotero sources; Copyright Corporation for Digital Scholarship, AGPL-3.0-or-later.
 declare namespace _ZoteroTypes {
   interface HTTP {
@@ -16,10 +16,23 @@ declare namespace _ZoteroTypes {
       },
     ): Promise<XMLHttpRequest>;
   }
+
+  interface ServerEndpoint {
+    readonly supportedMethods?: readonly string[];
+    readonly supportedDataTypes?: readonly string[];
+    /** Zotero passes this object only to an `init` with one parameter. */
+    init(request: {
+      readonly headers: Readonly<Record<string, string | undefined>>;
+      readonly data: unknown;
+    }): Promise<number | [status: number, contentType: string, body: string]>;
+  }
 }
 declare namespace Zotero {
   const Sync: ZoteroSync;
   const HTTP: _ZoteroTypes.HTTP;
+  const Server: {
+    readonly Endpoints: Record<string, new () => _ZoteroTypes.ServerEndpoint>;
+  };
   const locale: string;
   function debug(message: string, level?: number): void;
   function launchURL(url: string): void;

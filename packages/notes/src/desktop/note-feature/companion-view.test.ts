@@ -7,7 +7,6 @@ import type {
   CompanionNoteTarget,
   CreationProfileSelection,
 } from "#obsidian/note-feature/types.ts";
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import type { App } from "obsidian";

@@ -171,7 +171,10 @@ export const noteTemplateFiles = Effect.fnUntraced(function* ({
     notePath: path,
   });
   const paths = yield* libraryFilePaths;
-  const files = printedZoteroFiles(paths, images);
+  const files = {
+    ...printedZoteroFiles(paths, images),
+    plannedImages: images.plannedImages,
+  };
   const context = yield* Effect.context<NoteResolverServices>();
   const resolvers = buildNoteResolvers(Effect.runSyncWith(context), {
     settings: options.settings,

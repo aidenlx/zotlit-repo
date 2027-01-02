@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { join, resolve } from "node:path";
 
+import packageJson from "@zotlit/reader-pack/package.json" with { type: "json" };
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import type { PackDescription } from "@zotlit/scripts/shell/pack-build";
 import { buildPack } from "@zotlit/scripts/shell/pack-build";
 import {
   ZOTLIT_PACK_SCRIPTS_ENV,
@@ -14,9 +16,10 @@ const packageRoot = resolve(import.meta.dirname, "..");
 const workspaceRoot = await getWorkspaceRoot(packageRoot);
 const modules = join(packageRoot, "node_modules", "@zotlit");
 
-await buildPack({
+export const pack: PackDescription = {
   plugin: "reader-pack",
   packageRoot,
+  packageJson,
   helpSourceLines: [
     "The PDF.js entries come from @zotlit/pdf-reader and must equal their pins in package.json (packEntries).",
     "production also packs the Language Packs that the production build of ZotLit Reader writes to",
@@ -32,4 +35,6 @@ await buildPack({
       pdfReader: join(modules, "pdf-reader"),
       pdfjs: join(modules, "pdfjs"),
     }),
-});
+};
+
+if (import.meta.main) await buildPack(pack);

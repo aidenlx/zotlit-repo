@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import { ExcerptImageError } from "./error.ts";
-import { detectExcerptImageFormat, PNG_FORMAT, WEBP_FORMAT } from "./format.ts";
+import { WEBP_FORMAT } from "./format.ts";
 import { usableExcerptWebp } from "./webp.ts";
 
 const logged = withLogCategory("excerpt-image");
@@ -40,18 +40,6 @@ export const encodeExcerptImage = Effect.fn("ExcerptImage.encode")(function* (
   const bytes = new Uint8Array(arrayBuffer);
   if (usableExcerptWebp(bytes, { width: canvas.width, height: canvas.height }))
     return { bytes, format: WEBP_FORMAT };
-  if (detectExcerptImageFormat(bytes) === PNG_FORMAT) {
-    yield* Effect.logDebug(
-      "Canvas has no lossless WebP encoder; the excerpt stays PNG",
-    ).pipe(
-      Effect.annotateLogs({
-        bytes: bytes.byteLength,
-        width: canvas.width,
-        height: canvas.height,
-      }),
-    );
-    return { bytes, format: PNG_FORMAT };
-  }
   return yield* ExcerptImageError.make({
     message: "Canvas produced an unsupported image payload",
   });

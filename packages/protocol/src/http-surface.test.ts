@@ -6,6 +6,8 @@ import * as protocol from "./index.ts";
 const bodies = {
   "GET /literature-notes answer": protocol.noteStatusResponseSchema,
   "POST /notify": protocol.notifyEventSchema,
+  "POST /zotlit/files/download": protocol.fileDownloadRequestSchema,
+  "POST /zotlit/files/download answer": protocol.fileDownloadResponseSchema,
   "PUT /literature-notes": protocol.batchUpdateRequestSchema,
   "PUT /zotero-notes": protocol.importNotesRequestSchema,
 };

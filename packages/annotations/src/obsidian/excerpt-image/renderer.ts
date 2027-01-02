@@ -35,6 +35,7 @@ export interface ExcerptRenderTask {
   promise: Promise<void>;
   cancel(): void;
   onContinue?: (continueCallback: () => void) => void;
+  readonly isBlurredByErrors: boolean;
 }
 export type ExcerptDocument = Pick<HeadlessDocument, "page"> & AsyncDisposable;
 
@@ -595,6 +596,10 @@ export class ExcerptRenderer {
         Effect.sync(() => this.diagnostics.leave("page-rendering")),
       ),
     );
+    if (task.isBlurredByErrors)
+      return yield* ExcerptImageError.make({
+        message: "A picture of the excerpt did not decode sharp enough",
+      });
     paintInk({ annotation: request.annotation, viewport, context });
     return yield* encodeExcerptImage(canvas);
   }, Effect.scoped);

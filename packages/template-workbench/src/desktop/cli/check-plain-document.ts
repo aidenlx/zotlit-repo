@@ -17,7 +17,7 @@ import {
 } from "@zotlit/notes/obsidian/template/data.ts";
 import type { TemplateFailure } from "@zotlit/notes/obsidian/template/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
-import type { PrintedFileRefusals } from "@zotlit/notes/obsidian/template/zotero-files.ts";
+import type { PreviewFiles } from "@zotlit/notes/obsidian/template/zotero-files.ts";
 import { parseProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { decodeJson } from "@zotlit/shared/json";
@@ -38,7 +38,8 @@ import { TemplateDataRead } from "./template-data.ts";
 import { isCitationExampleId } from "#core/render/index.ts";
 import {
   checkDiagnostic,
-  withRefusedFiles,
+  checkSucceeded,
+  withFileDiagnostics,
 } from "#obsidian/cli/check-profile.ts";
 
 export const RESERVED_PARTIAL_NAME =
@@ -64,7 +65,7 @@ export const attempt = <A>(evaluate: () => A) =>
   });
 
 export function templateDataRevision(
-  files: PrintedFileRefusals | undefined,
+  files: PreviewFiles | undefined,
   serialize: () => unknown,
 ): string {
   const read = () => sourceRevision(JSON.stringify(serialize()));
@@ -272,7 +273,7 @@ export const checkPlainDocument = Effect.fn(
     ).pipe(
       Effect.match({
         onSuccess: (rendered): ProfileCheck =>
-          withRefusedFiles(
+          withFileDiagnostics(
             { status: "passed", diagnostics: [], output: rendered },
             files,
           ),
@@ -327,7 +328,7 @@ export const checkPlainDocument = Effect.fn(
       context: documentContext,
       result: {
         checks,
-        ok: Object.values(checks).every((check) => check.status === "passed"),
+        ok: Object.values(checks).every(checkSucceeded),
         rendering: "checked",
       },
     };

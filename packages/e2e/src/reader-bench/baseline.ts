@@ -25,6 +25,7 @@ export interface BuildId {
 }
 
 export interface StoredCell extends BuildId {
+  readonly travelPx?: number | null;
   /** The budgets that earlier commits left. */
   readonly budgets: Readonly<Record<string, number>>;
   readonly runs: readonly StoredRun[];
@@ -60,9 +61,12 @@ export const isSameReader = (one: BuildId, other: BuildId): boolean =>
   one.digest === other.digest;
 
 export function boundsOf(
-  { budgets, runs }: StoredCell,
-  isCurrent = true,
+  cell: StoredCell,
+  current: BuildId & { travelPx?: number | null | undefined } = cell,
 ): Record<string, Bounds> {
+  const { budgets, runs } = cell;
+  const isCurrent =
+    isSameReader(cell, current) && cell.travelPx === current.travelPx;
   const visits = runs.flatMap((run) => run.visits);
   return Object.fromEntries(
     judgedMetrics.flatMap(([metric, spec]) => {
@@ -137,9 +141,9 @@ export function floorsOf(cell: StoredCell): Floor[] {
 const rounded = (value: number) => Math.round(value * 100) / 100;
 
 export function addRun(
-  before: StoredCell | undefined,
+  stored: StoredCell | undefined,
   { commit, digest }: BuildId,
-  { measured, visits }: StoredRun,
+  { measured, visits, travelPx }: StoredRun & { travelPx?: number | undefined },
 ): StoredCell {
   const run: StoredRun = {
     measured,
@@ -153,13 +157,20 @@ export function addRun(
       ),
     })),
   };
+  const before = stored?.travelPx === travelPx ? stored : undefined;
   if (before && isSameReader(before, { commit, digest }))
     return { ...before, runs: [...before.runs, run] };
   const budgets = { ...before?.budgets };
   if (before)
     for (const [metric, { budget }] of Object.entries(boundsOf(before)))
       if (budget) budgets[metric] = budget.value;
-  return { commit, digest, budgets, runs: [run] };
+  return {
+    commit,
+    digest,
+    ...(travelPx !== undefined && { travelPx }),
+    budgets,
+    runs: [run],
+  };
 }
 
 export const sameDevice = (

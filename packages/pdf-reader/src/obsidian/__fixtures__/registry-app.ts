@@ -9,5 +9,5 @@ export function registryApp(registries: {
   readonly viewRegistry: ViewRegistry;
   readonly embedRegistry: EmbedRegistry;
 }): App {
-  return stubService<App & typeof registries>("App", registries);
+  return Object.assign(stubService<App>("App", {}), registries);
 }

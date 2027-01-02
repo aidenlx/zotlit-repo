@@ -1,3 +1,17 @@
+.is-phone .zpr-phone-paper > .view-content {
+  --view-top-spacing: var(--safe-area-inset-top, 0px);
+}
+
+.is-phone.is-hidden-nav .zpr-phone-paper > .view-header::after {
+  pointer-events: none;
+}
+
+@media (orientation: portrait) {
+  .is-ios.is-phone .zpr-phone-paper > .view-content {
+    --view-top-spacing: max(20px, var(--safe-area-inset-top, 0px));
+  }
+}
+
 .zpr-lower-edge-probe {
   position: fixed;
   bottom: 0;
@@ -5,4 +19,8 @@
   height: var(--zotlit-window-covered-bottom);
   visibility: hidden;
   pointer-events: none;
+}
+
+.is-phone.is-hidden-nav .zpr-lower-edge-probe {
+  height: var(--zotlit-sheet-covered-bottom);
 }

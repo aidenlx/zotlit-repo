@@ -24,6 +24,7 @@ export interface RenderPresentation {
 }
 
 export interface NoteRenderRequest {
+  readonly notePath?: string | undefined;
   readonly includeBibliography?: boolean;
   readonly items: readonly CslItemData[];
   readonly citations?: readonly CitationGroup[];
@@ -56,6 +57,7 @@ declare module "@zotlit/obsidian-kit/view-atoms.ts" {
 }
 
 export interface ReadOptions {
+  preview?: boolean;
   presentation?: RenderPresentation;
 }
 

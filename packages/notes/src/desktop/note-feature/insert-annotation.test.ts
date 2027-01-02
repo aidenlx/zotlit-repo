@@ -44,6 +44,8 @@ import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.t
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import type { FileManagerSource } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { layerZoteroDownloads } from "@zotlit/plugin-services/__fixtures__/zotero-file-download.ts";
+import { ZoteroDownloadCancelled } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
@@ -164,6 +166,7 @@ async function openFixture(
     insert into itemAttachments (itemID,parentItemID,linkMode,contentType,path) values
       (2,1,0,'application/pdf','storage:paper.pdf'),
       (3,null,0,'application/pdf','storage:paper.pdf');
+    ${mode === "to-download" ? "update itemAttachments set syncState = 1;" : ""}
   `);
   const zoteroReads = inProcessReadsService(sharedClientOpener(client));
   const settings = {
@@ -226,6 +229,7 @@ async function openFixture(
         layerHost({ vault, fileManager }),
         layerVaultDiskOver(vault),
         fileSystem.layer,
+        layerZoteroDownloads(() => "cancelled"),
         layerReaderRefusingLoads,
         pref,
         Layer.succeed(
@@ -429,6 +433,23 @@ it.effect.each([
       });
       expect(commit).not.toHaveBeenCalled();
     }).pipe(Effect.scoped),
+);
+
+it.effect("inserts nothing when the user cancels the download of the PDF", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture("to-download");
+    const commit = vi.fn(() => true);
+
+    const outcome = yield* f.action(commit);
+
+    const error = ZoteroDownloadCancelled.make({});
+    expect(outcome).toEqual({ kind: "refused", error });
+    expect(
+      insertOutcomeMessage(stubService<App>("App", {}), outcome),
+    ).toMatchObject({ lines: [error.message] });
+    expect(commit).not.toHaveBeenCalled();
+    expect(f.resolver.resolve).not.toHaveBeenCalled();
+  }).pipe(Effect.scoped),
 );
 
 it.effect(

@@ -19,6 +19,10 @@ export default defineConfig(
           packageRoot,
           "__mocks__/worker-script.ts",
         ),
+        "virtual:webp-encoder-worker": resolve(
+          packageRoot,
+          "__mocks__/pack-script.ts",
+        ),
         "virtual:attachment-store-worker": resolve(
           packageRoot,
           "__mocks__/worker-script.ts",

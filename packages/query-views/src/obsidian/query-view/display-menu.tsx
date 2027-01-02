@@ -1,6 +1,6 @@
 import type { IconName } from "obsidian";
 import type { ReactNode } from "react";
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 
 import type {
   ChooserActionRow,
@@ -9,12 +9,12 @@ import type {
 import {
   Chooser,
   useChooserPage,
+  useChooserOpenPage,
 } from "@zotlit/obsidian-kit/components/chooser.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import type { PinnedPopoverHandle } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { FilterDrafts } from "./filter-drafts.ts";
 import { FilterPanel, useFilterCount } from "./filter-popover.tsx";
 import { defaultsOf, useQueryViewState } from "./model.ts";
 import {
@@ -65,7 +65,6 @@ export function DisplayMenu({
   const shown = useViewOrder(view);
   const conditions = useFilterCount(view);
   useQueryViewState(view, defaultsOf);
-  const [drafts] = useState(() => new FilterDrafts());
   const popup = useRef<PinnedPopoverHandle>(null);
   if (!sort || !shown) return null;
   const set = view.setByResearcher(sort.current);
@@ -75,7 +74,7 @@ export function DisplayMenu({
     set.limit !== undefined ||
     sort.current.groupBy !== undefined;
   const panels: Readonly<Record<DisplayPage, () => ReactNode>> = {
-    filter: () => <FilterPanel view={view} drafts={drafts} />,
+    filter: () => <FilterPanel view={view} />,
     sort: () => <SortPanel view={view} />,
     group: () => <GroupPanel view={view} />,
     properties: () => <PropertiesPanel view={view} />,
@@ -121,8 +120,17 @@ export function DisplayMenu({
           }}
         </Chooser.Page>
       </Chooser.Popup>
+      <ResumeFilter view={view} />
     </Chooser>
   );
+}
+
+function ResumeFilter({ view }: { view: QueryView }) {
+  const open = useChooserOpenPage();
+  useLayoutEffect(() => {
+    if (view.filterOpen) open(`${PAGE_PREFIX}filter`);
+  }, [view, open]);
+  return null;
 }
 
 function Header({ title }: { title: string }) {

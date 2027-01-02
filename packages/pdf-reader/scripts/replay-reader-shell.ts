@@ -39,8 +39,15 @@ const payloadsOf = (
   "tap-mark": PLAIN,
   "tap-chosen-words": PLAIN,
   "choose-words": PLAIN,
-  "follow-link": PLAIN,
-  "target-leaves": PLAIN,
+  "follow-link": [
+    {
+      link: {
+        source: { pageIndex: 0, top: 0, left: 0, zoom: 1 },
+        target: { kind: "target", pageIndex: 2, corners: [["edge", "edge"]] },
+      },
+    },
+  ],
+  "target-leaves": [{ line: true }, { line: false }],
   "target-returns": PLAIN,
   "read-down": TOUCH,
   "read-up": PLAIN,
@@ -104,9 +111,13 @@ const eventsOf = (sizes: readonly Size[]) =>
 
 const SIZES = regex("Sizes = (?<sizes>\\{.*})");
 
-type ModelState = ShellState & { readonly host: boolean };
+type ModelState = Omit<ShellState, "back"> & {
+  readonly host: boolean;
+  readonly back: NonNullable<ShellState["back"]>["at"] | "none";
+};
 const inModel = (state: ShellState): ModelState => ({
   ...state,
+  back: state.back?.at ?? "none",
   host: hidesHostBars(state),
 });
 

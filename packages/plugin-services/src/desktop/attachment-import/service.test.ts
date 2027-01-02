@@ -6,7 +6,13 @@ import type { ZoteroFileRecord } from "#obsidian/zotero-files/file-record.ts";
 import { it } from "@effect/vitest";
 import { Effect, Fiber, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import {
   chmod,
   mkdir,
@@ -37,6 +43,7 @@ import {
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 import { LibrarySource } from "#obsidian/library-source/tag.ts";
+import { UNRECORDED_ZOTERO_FILE } from "#obsidian/zotero-files/file-record.ts";
 
 const TEMP_FOLDS_CASE = (() => {
   const probe = mkdtempSync(join(tmpdir(), "zotlit-case-probe-"));
@@ -98,9 +105,10 @@ const refusedLinkedFile = Effect.fnUntraced(function* (
   return yield* refusedProblems(batch);
 });
 
-const NOT_DOWNLOADED: ZoteroFileRecord = {
+const TO_DOWNLOAD: ZoteroFileRecord = {
+  ...UNRECORDED_ZOTERO_FILE,
   whenAbsent: "not-downloaded",
-  downloadPending: false,
+  downloadPending: true,
 };
 
 beforeEach(async () => {
@@ -198,7 +206,7 @@ describe("AttachmentImport", () => {
 
         batch.link(noteImage(stored))();
         const link = batch.link(
-          noteImage(outside, { origin: "linked-absolute" }),
+          noteImage(outside, { key: "LNKD2345", origin: "linked-absolute" }),
         );
         expect(link()).toBe("[[elsewhere.pdf]]");
 
@@ -220,7 +228,8 @@ describe("AttachmentImport", () => {
 
         batch.link(
           noteImage(join(storageDir, "AAAA2222/a.png"), {
-            record: NOT_DOWNLOADED,
+            key: "AAAA2222",
+            record: TO_DOWNLOAD,
           }),
         )();
         batch.link(noteImage(join(storageDir, "BBBB2222/b.png")))();
@@ -240,7 +249,7 @@ describe("AttachmentImport", () => {
       const stored = yield* makeFile(storageDir, "IMG12345/image.png");
       batch.link(
         noteImage(stored, {
-          record: { ...NOT_DOWNLOADED, downloadPending: true },
+          record: TO_DOWNLOAD,
         }),
       )();
 
@@ -266,6 +275,119 @@ describe("AttachmentImport", () => {
 
         const refused = yield* refusedProblems(batch);
         expect(refused).toEqual([]);
+      }),
+  );
+
+  it.effect.each([
+    { images: "copy", onDisk: "no file" },
+    { images: "copy", onDisk: "an older file" },
+    { images: "link", onDisk: "no file" },
+  ] as const)(
+    "has Zotero download the image that the note shows ($images, $onDisk)",
+    ({ images, onDisk }) =>
+      Effect.gen(function* () {
+        const shown = join(storageDir, "IMG12345", "image.png");
+        if (onDisk === "an older file")
+          yield* makeFile(storageDir, "IMG12345/image.png");
+        const asked: string[] = [];
+        const { service, vault } = yield* makeService({
+          images,
+          downloadAnswer: (key) => {
+            asked.push(key);
+            mkdirSync(join(storageDir, "IMG12345"), { recursive: true });
+            writeFileSync(shown, "downloaded");
+            return UNRECORDED_ZOTERO_FILE;
+          },
+        });
+        const batch = yield* service.prepare("Notes/A.md");
+        const pending = (key: string, vaultName: string) =>
+          noteImage(join(storageDir, key, "image.png"), {
+            key,
+            vaultName,
+            record: TO_DOWNLOAD,
+          });
+        batch.link(pending("IMG12345", "image.png"))();
+        batch.link(pending("DRPP2345", "dropped.png"));
+        if (images === "copy") {
+          vault.add("Attachments/had.png");
+          batch.link(pending("HADD2345", "had.png"))();
+        }
+
+        yield* batch.commit();
+
+        expect(asked).toEqual(["IMG12345"]);
+        const copied = yield* imported;
+        expect(copied).toEqual(
+          images === "copy" ? { "image.png": "downloaded" } : {},
+        );
+      }),
+  );
+
+  it.effect.each(["copy", "link"] as const)(
+    "refuses an image whose download Zotero did not end, also when a file is there (%s)",
+    (images) =>
+      Effect.gen(function* () {
+        const shown = join(storageDir, "IMG12345", "image.png");
+        const { service } = yield* makeService({
+          images,
+          downloadAnswer: () => {
+            mkdirSync(join(storageDir, "IMG12345"), { recursive: true });
+            writeFileSync(shown, "not known");
+            return TO_DOWNLOAD;
+          },
+        });
+        const batch = yield* service.prepare("Notes/A.md");
+        batch.link(noteImage(shown, { record: TO_DOWNLOAD }))();
+        const problems = yield* refusedProblems(batch);
+        expect(problems).toEqual([{ reason: "outdated" }]);
+        const copied = yield* imported;
+        expect(copied).toEqual({});
+      }),
+  );
+
+  it.effect("gives the URL of a file that Zotero renamed for a link", () =>
+    Effect.gen(function* () {
+      const folder = join(storageDir, "IMG12345");
+      const { service } = yield* makeService({
+        images: "link",
+        downloadAnswer: () => {
+          mkdirSync(folder, { recursive: true });
+          writeFileSync(join(folder, "a long.png"), "downloaded");
+          return { ...UNRECORDED_ZOTERO_FILE, fileName: "a long.png" };
+        },
+      });
+      const batch = yield* service.prepare("Notes/A.md");
+      const link = batch.link(
+        noteImage(join(folder, "a long name.png"), { record: TO_DOWNLOAD }),
+      )();
+      const newUrls = yield* batch.commit();
+      expect(newUrls.size).toBe(1);
+      const [[before, now]] = [...newUrls] as [[string, string]];
+      expect(link).toContain(`(${before})`);
+      expect(now).toBe(pathToFileURL(join(folder, "a long.png")).href);
+    }),
+  );
+
+  it.effect.each(["copy", "link"] as const)(
+    "imports no image after the user cancels the download of one (%s)",
+    (images) =>
+      Effect.gen(function* () {
+        const { service, vault } = yield* makeService({
+          images,
+          downloadAnswer: () => {
+            vault.add("Attachments/image.png");
+            return "cancelled";
+          },
+        });
+        const batch = yield* service.prepare("Notes/A.md");
+        const here = yield* makeFile(storageDir, "HERE2345/here.png");
+        batch.link(noteImage(here, { key: "HERE2345" }))();
+        const shown = join(storageDir, "IMG12345", "image.png");
+        batch.link(noteImage(shown, { record: TO_DOWNLOAD }))();
+        const error = yield* Effect.flip(batch.commit());
+        expect(error._tag).toBe("ZoteroDownloadCancelled");
+        const copied = yield* imported;
+        expect(copied).toEqual({});
       }),
   );
 

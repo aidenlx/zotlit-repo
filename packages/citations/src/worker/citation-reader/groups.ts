@@ -1,3 +1,5 @@
+import type { Source } from "#worker/note-syntax/source.ts";
+
 // The citation groups of a note, in document order, with what Pandoc resolves at the end of the document (runF).
 import type { Block, CiteItem, Inline, Mode } from "./ast.ts";
 import { push, trim } from "./ast.ts";
@@ -5,8 +7,8 @@ import type { Locator } from "./locator.ts";
 import { parseLocator } from "./locator.ts";
 import type { Extensions } from "./parser.ts";
 import { Parser } from "./parser.ts";
-import type { Source } from "./source.ts";
-import { noteSource } from "./source.ts";
+
+import { noteSource } from "#worker/note-syntax/source.ts";
 
 export interface GroupItem {
   readonly noteNum: number;

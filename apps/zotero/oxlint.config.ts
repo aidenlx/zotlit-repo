@@ -236,6 +236,16 @@ export default defineConfig({
       },
     },
     {
+      // The one patch of Zotero.Sync.Storage.Request, and only in Zotero 9 and 10, where two downloads of one file at a time can give wrong bytes. The class is a chrome object, so around() crosses no content compartment.
+      files: ["src/kit/stored-files.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(companionImports, { allow: [monkeyAround] }),
+        ],
+      },
+    },
+    {
       files: ["src/prefs/ui/**"],
       rules: {
         "shadcn/no-restyle": "off",

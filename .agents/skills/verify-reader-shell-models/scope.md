@@ -35,7 +35,8 @@
 | Writing in a row of the list | nothing yet |
 | Dragging the ends of the chosen words | nothing yet |
 | Back at a fixed place for a screen reader | nothing yet |
-| The closed line "needs you" stays closed, and the next start opens the list as the person left it | nothing yet |
+| The next start opens the list as the person left it | `machine.test.ts` for the state at the start, and the journey of the restored PDF tabs |
+| The closed line "needs you" stays closed at the next start | nothing yet |
 | Focus, and which thing Escape reaches when the focus is in Obsidian | nothing yet |
 
 ## Accepted gaps

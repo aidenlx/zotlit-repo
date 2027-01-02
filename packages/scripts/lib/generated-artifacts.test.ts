@@ -116,6 +116,9 @@ describe("checkGenerated", () => {
       GENERATED_ARTIFACTS.flat().flatMap((artifact) => artifact.paths),
     );
     expect(run.compared).toContain(TABLE);
+    expect(run.compared).toContain(
+      "packages/citations/src/__fixtures__/oracle/pandoc-3.15.json.br",
+    );
   });
 
   it("fails a code change whose generated table differs from its source", async () => {

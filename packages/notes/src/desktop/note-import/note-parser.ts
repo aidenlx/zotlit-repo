@@ -1,4 +1,3 @@
-import type { NoteAnnotation } from "#core/note-import/note-marks.ts";
 import type {
   ColorMarkKind,
   HighlightOptions,
@@ -12,6 +11,7 @@ import {
   resolveCitedItem,
 } from "@zotlit/db";
 import type {
+  AnnotationInfo,
   Attachment,
   CitationItem,
   Item,
@@ -313,7 +313,7 @@ function resolveEmbeddedImage(
 }
 
 function renderAnnotationMark(
-  info: NoteAnnotation,
+  info: AnnotationInfo,
   text: string,
   options: { kind: ColorMarkKind } & HighlightOptions,
 ): string {
@@ -329,7 +329,7 @@ function renderAnnotationMark(
   return href ? `[${mark}](${href})` : mark;
 }
 
-function annotationHref(info: NoteAnnotation): string | null {
+function annotationHref(info: AnnotationInfo): string | null {
   const ref = info.attachment;
   if (!ref) return null;
   return annotationOpenUri({

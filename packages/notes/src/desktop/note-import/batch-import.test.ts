@@ -31,6 +31,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
+import { ZoteroDownloadCancelled } from "@zotlit/plugin-services/core/zotero-files/refusal.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -291,10 +292,11 @@ interface ImportDeps {
 const settled = <A>(call: () => Promise<A>) =>
   Effect.promise(() => call()).pipe(
     Effect.catchDefect((defect) =>
-      Schema.is(NoteImportProfileError)(defect)
+      Schema.is(NoteImportProfileError)(defect) ||
+      Schema.is(ZoteroDownloadCancelled)(defect)
         ? Effect.fail(defect)
         : cannotFail(
-            "A rejection other than a profile error is a fault the test throws on purpose",
+            "A rejection other than an error of the importer is a fault the test throws on purpose",
             defect,
           ),
     ),
@@ -645,6 +647,30 @@ it.each([true])(
     });
   },
 );
+
+it("goes on with the next note after the user cancels a download, and lists the cancelled one", async () => {
+  const { deps, importNote } = makeDeps({});
+  seedNotes([1, 2]);
+  const error = ZoteroDownloadCancelled.make({});
+  importNote.mockRejectedValueOnce(error).mockResolvedValue("created");
+  await importOver(deps).runBatchImport("note", [1, 2]);
+  const options = openedModals.at(-1)!;
+  await options.onClassify(classifyControls());
+  const onItemSettled = vi.fn();
+  expect(
+    await options.onRun({ onItemSettled, stop: Deferred.makeUnsafe<void>() }),
+  ).toMatchObject({ created: 1, failed: 1, cancelled: false });
+  expect(onItemSettled.mock.calls).toEqual([
+    [
+      {
+        id: 1,
+        status: "failed",
+        failure: { label: "Note 1", message: error.message },
+      },
+    ],
+    [{ id: 2, status: "done" }],
+  ]);
+});
 
 let caseResources: AsyncDisposableStack;
 

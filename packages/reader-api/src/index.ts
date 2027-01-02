@@ -204,6 +204,8 @@ export interface RenderTask {
   readonly promise: Promise<void>;
   cancel(): void;
   onContinue?: unknown;
+  /** True when a picture did not decode and pdf.js painted a version with less than one pixel for each drawn pixel. Read it after `promise`. */
+  readonly isBlurredByErrors: boolean;
 }
 
 export interface PdfPage {
@@ -363,7 +365,13 @@ export interface ReaderState {
 
 export type NavigationTarget =
   | string
-  | { readonly pageIndex: number; readonly top?: number }
+  | {
+      readonly pageIndex: number;
+      readonly top?: number;
+      readonly left?: number;
+      /** Finish a subpath that already moved to the page, without a second history step. */
+      readonly continuation?: boolean;
+    }
   | { readonly dest: string };
 
 export type NavigateOutcome =

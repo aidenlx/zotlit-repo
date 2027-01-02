@@ -6,11 +6,14 @@ import type {
 import { Effect, SubscriptionRef } from "effect";
 import { expect, it, vi } from "vitest";
 
+import { ParsedNote } from "./parsed-note.ts";
+
 import {
   createCitationIndexHarness,
   MemoryStore,
 } from "#__fixtures__/citation-index/test-harness.ts";
 import { ParseWorkerDied } from "#core/citation-parse/client.ts";
+import { scanForRendering } from "#worker/citation-index/scan-note.ts";
 
 const settle = (harness: CitationIndexHarness) =>
   harness.index.bridge.runPromise(harness.index.waitUntilSettled(1000));
@@ -30,6 +33,26 @@ async function indexed(
   expect(keysOf(harness)).toEqual(["doe2024"]);
   return harness;
 }
+
+it("resolves an editor replacement but keeps the saved keys until the file changes", async () => {
+  await using harness = await indexed({});
+  const { index, draft } = harness;
+  const source = "See [@roe2025].";
+  const preview = await index.bridge.runPromise(
+    index.previewDocument(
+      draft,
+      new ParsedNote(source, scanForRendering(source)),
+    ),
+  );
+  expect(preview.set.occurrences.map(({ raw }) => raw)).toEqual(["roe2025"]);
+  expect(keysOf(harness)).toEqual(["doe2024"]);
+  const saved = await index.bridge.runPromise(index.getCitationDocument(draft));
+  expect(saved.source).toBe("@doe2024");
+  expect(saved.set.occurrences.map(({ raw }) => raw)).toEqual(["doe2024"]);
+  harness.metadataCache.change(draft, source);
+  await settle(harness);
+  expect(keysOf(harness)).toEqual(["roe2025"]);
+});
 
 function failingStore(store: MemoryStore) {
   const fail = { get: false, put: (_text: string) => false };
