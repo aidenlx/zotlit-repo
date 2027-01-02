@@ -143,6 +143,24 @@ it("keeps ≥30 yrs and 95°C across font changes without guessing a degree in a
   expect(lines).toEqual(["≥30 yrs", "95°C", "Key"]);
 });
 
+it("indexes a name with an acute painted before its base letter", async () => {
+  const record = await recordOf(
+    onePage(
+      `BT /F1 10 Tf 72 700 Td (Gonz) Tj
+       /F2 10 Tf 22.5 0.5 Td <01> Tj
+       /F1 10 Tf 0 -0.5 Td (alez) Tj ET`,
+      {
+        font: `${HELVETICA} /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica
+          /FirstChar 1 /LastChar 1 /Widths [550] /Encoding << /Differences [1 /acute] >> >>`,
+      },
+    ),
+  );
+
+  expect(firstPage(record).lines.map((line) => line.text)).toEqual([
+    "González",
+  ]);
+});
+
 it("marks a line that has all its characters outside the clip", async () => {
   const record = await recordOf(
     onePage(
