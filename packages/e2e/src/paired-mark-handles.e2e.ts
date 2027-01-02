@@ -1269,11 +1269,21 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         await raiseWindow(vaultId!);
         const before = await annotationKeys();
         await using local = new AsyncDisposableStack();
-        await obRun(vaultId!, async ({ page: pageHelpers }) => {
-          await using cleanup = new AsyncDisposableStack();
-          await pageHelpers.hideSidebars(cleanup);
-          pageHelpers.scratch.widePane = cleanup.move();
-        });
+        await obRun(
+          vaultId!,
+          async (
+            { page: pageHelpers },
+            { attachmentPath }: { attachmentPath: string },
+          ) => {
+            await using cleanup = new AsyncDisposableStack();
+            await pageHelpers.hideSidebars(cleanup);
+            pageHelpers.scratch.widePane = cleanup.move();
+            void pageHelpers
+              .pdfView(attachmentPath)!
+              .reader!.navigate({ pageIndex: 0 });
+          },
+          { attachmentPath },
+        );
         local.defer(() =>
           obRun(vaultId!, async ({ page: pageHelpers }) => {
             await pageHelpers.scratch.widePane?.disposeAsync();
