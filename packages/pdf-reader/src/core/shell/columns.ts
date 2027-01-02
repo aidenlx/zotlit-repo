@@ -19,7 +19,8 @@ export function columnScale(
   points: number,
   userUnit: number,
 ): number {
-  return clampZoom(width / ((points + 2 * MARGIN) * userUnit * (96 / 72)));
+  const columnWidth = Number(points.toFixed(6));
+  return clampZoom(width / ((columnWidth + 2 * MARGIN) * userUnit * (96 / 72)));
 }
 
 export function columnStep(

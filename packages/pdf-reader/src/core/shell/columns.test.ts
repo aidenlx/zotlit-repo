@@ -75,6 +75,12 @@ it("fits the column and both margins as the pane changes", () => {
   expect(columnScale(984, 230, 1)).toBeCloseTo(3);
 });
 
+it("keeps the same zoom across equal columns with PDF coordinate rounding", () => {
+  const leftScale = columnScale(328, 288.6378000000003 - 48, 1);
+  expect(columnScale(328, 547.2756 - 306.6378, 1)).toBe(leftScale);
+  expect(columnScale(328, 241, 1)).toBeLessThan(leftScale);
+});
+
 it("steps over a full-width page in either direction and stops at the document ends", () => {
   expect(columnStep({ pageIndex: 0, side: 0 }, -1, 3)).toBeNull();
   expect(columnStep({ pageIndex: 0, side: 0 }, 1, 3)).toEqual({
