@@ -74,11 +74,11 @@ function responseParts(
   return [status, result, text];
 }
 
-const authLayer = (token: string) =>
+const authLayer = (token: Redacted.Redacted<string>) =>
   Layer.succeed(CompanionAuth)(
     CompanionAuth.of({
       bearer: Effect.fnUntraced(function* (next, { credential }) {
-        if (Redacted.value(credential) !== token)
+        if (Redacted.value(credential) !== Redacted.value(token))
           return yield* Unauthorized.make({});
         return yield* next;
       }),

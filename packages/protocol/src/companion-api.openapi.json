@@ -7,7 +7,9 @@
   "paths": {
     "/zotlit/v1/paper-details/complete": {
       "post": {
-        "tags": ["paperDetails"],
+        "tags": [
+          "paperDetails"
+        ],
         "operationId": "paperDetails.complete",
         "parameters": [],
         "security": [
@@ -27,7 +29,9 @@
                       "properties": {
                         "status": {
                           "type": "string",
-                          "enum": ["done"]
+                          "enum": [
+                            "done"
+                          ]
                         },
                         "attachmentKey": {
                           "type": "string"
@@ -109,7 +113,9 @@
                       "properties": {
                         "status": {
                           "type": "string",
-                          "enum": ["failed"]
+                          "enum": [
+                            "failed"
+                          ]
                         },
                         "reason": {
                           "anyOf": [
@@ -135,7 +141,10 @@
                           ]
                         }
                       },
-                      "required": ["status", "reason"],
+                      "required": [
+                        "status",
+                        "reason"
+                      ],
                       "additionalProperties": false
                     }
                   ]
@@ -200,10 +209,14 @@
                         "properties": {
                           "source": {
                             "type": "string",
-                            "enum": ["file"]
+                            "enum": [
+                              "file"
+                            ]
                           }
                         },
-                        "required": ["source"],
+                        "required": [
+                          "source"
+                        ],
                         "additionalProperties": false
                       },
                       {
@@ -211,20 +224,28 @@
                         "properties": {
                           "source": {
                             "type": "string",
-                            "enum": ["identifier"]
+                            "enum": [
+                              "identifier"
+                            ]
                           },
                           "text": {
                             "type": "string",
                             "minLength": 1
                           }
                         },
-                        "required": ["source", "text"],
+                        "required": [
+                          "source",
+                          "text"
+                        ],
                         "additionalProperties": false
                       }
                     ]
                   }
                 },
-                "required": ["attachmentKey", "from"],
+                "required": [
+                  "attachmentKey",
+                  "from"
+                ],
                 "additionalProperties": false
               }
             }
@@ -235,7 +256,9 @@
     },
     "/zotlit/v1/paper-details/undo": {
       "post": {
-        "tags": ["paperDetails"],
+        "tags": [
+          "paperDetails"
+        ],
         "operationId": "paperDetails.undo",
         "parameters": [],
         "security": [
@@ -255,7 +278,9 @@
                       "properties": {
                         "status": {
                           "type": "string",
-                          "enum": ["undone"]
+                          "enum": [
+                            "undone"
+                          ]
                         },
                         "attachmentKey": {
                           "type": "string"
@@ -264,7 +289,11 @@
                           "type": "string"
                         }
                       },
-                      "required": ["status", "attachmentKey", "filename"],
+                      "required": [
+                        "status",
+                        "attachmentKey",
+                        "filename"
+                      ],
                       "additionalProperties": false
                     },
                     {
@@ -272,13 +301,18 @@
                       "properties": {
                         "status": {
                           "type": "string",
-                          "enum": ["refused"]
+                          "enum": [
+                            "refused"
+                          ]
                         },
                         "reason": {
                           "anyOf": [
                             {
                               "type": "string",
-                              "enum": ["changed-or-expired", "error"]
+                              "enum": [
+                                "changed-or-expired",
+                                "error"
+                              ]
                             },
                             {
                               "type": "string"
@@ -286,7 +320,10 @@
                           ]
                         }
                       },
-                      "required": ["status", "reason"],
+                      "required": [
+                        "status",
+                        "reason"
+                      ],
                       "additionalProperties": false
                     }
                   ]
@@ -345,7 +382,9 @@
                     "type": "string"
                   }
                 },
-                "required": ["attachmentKey"],
+                "required": [
+                  "attachmentKey"
+                ],
                 "additionalProperties": false
               }
             }
@@ -356,7 +395,9 @@
     },
     "/zotlit/v1/files/download": {
       "post": {
-        "tags": ["filesDownload"],
+        "tags": [
+          "filesDownload"
+        ],
         "operationId": "filesDownload.download",
         "parameters": [],
         "security": [
@@ -384,12 +425,17 @@
                             "type": "number"
                           }
                         },
-                        "required": ["key", "percent"],
+                        "required": [
+                          "key",
+                          "percent"
+                        ],
                         "additionalProperties": false
                       }
                     }
                   },
-                  "required": ["downloading"],
+                  "required": [
+                    "downloading"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -452,7 +498,10 @@
                     "type": "boolean"
                   }
                 },
-                "required": ["files", "start"],
+                "required": [
+                  "files",
+                  "start"
+                ],
                 "additionalProperties": false
               }
             }
@@ -475,18 +524,24 @@
           },
           "code": {
             "type": "string",
-            "enum": ["internal_error"]
+            "enum": [
+              "internal_error"
+            ]
           },
           "request_id": {
             "type": "string"
           },
           "type": {
             "type": "string",
-            "enum": ["https://zotlit.com/problems/internal_error"]
+            "enum": [
+              "https://zotlit.com/problems/internal_error"
+            ]
           },
           "status": {
             "type": "number",
-            "enum": [500]
+            "enum": [
+              500
+            ]
           },
           "title": {
             "type": "string",
@@ -495,7 +550,10 @@
             ]
           }
         },
-        "required": ["code", "type"],
+        "required": [
+          "code",
+          "type"
+        ],
         "additionalProperties": false
       },
       "InvalidRequestEncoded": {
@@ -524,7 +582,11 @@
                       },
                       {
                         "type": "string",
-                        "enum": ["Infinity", "-Infinity", "NaN"]
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
                       }
                     ]
                   }
@@ -533,31 +595,45 @@
                   "type": "string"
                 }
               },
-              "required": ["path", "message"],
+              "required": [
+                "path",
+                "message"
+              ],
               "additionalProperties": false
             }
           },
           "code": {
             "type": "string",
-            "enum": ["invalid_request"]
+            "enum": [
+              "invalid_request"
+            ]
           },
           "request_id": {
             "type": "string"
           },
           "type": {
             "type": "string",
-            "enum": ["https://zotlit.com/problems/invalid_request"]
+            "enum": [
+              "https://zotlit.com/problems/invalid_request"
+            ]
           },
           "status": {
             "type": "number",
-            "enum": [400]
+            "enum": [
+              400
+            ]
           },
           "title": {
             "type": "string",
-            "enum": ["The request does not match the api contract."]
+            "enum": [
+              "The request does not match the api contract."
+            ]
           }
         },
-        "required": ["code", "type"],
+        "required": [
+          "code",
+          "type"
+        ],
         "additionalProperties": false
       },
       "ClientUpdateRequiredEncoded": {
@@ -574,25 +650,37 @@
           },
           "code": {
             "type": "string",
-            "enum": ["client_update_required"]
+            "enum": [
+              "client_update_required"
+            ]
           },
           "request_id": {
             "type": "string"
           },
           "type": {
             "type": "string",
-            "enum": ["https://zotlit.com/problems/client_update_required"]
+            "enum": [
+              "https://zotlit.com/problems/client_update_required"
+            ]
           },
           "status": {
             "type": "number",
-            "enum": [426]
+            "enum": [
+              426
+            ]
           },
           "title": {
             "type": "string",
-            "enum": ["This version of ZotLit is too old for ZotLit Cloud."]
+            "enum": [
+              "This version of ZotLit is too old for ZotLit Cloud."
+            ]
           }
         },
-        "required": ["minimum_version", "code", "type"],
+        "required": [
+          "minimum_version",
+          "code",
+          "type"
+        ],
         "additionalProperties": false
       },
       "UnauthorizedEncoded": {
@@ -606,25 +694,36 @@
           },
           "code": {
             "type": "string",
-            "enum": ["unauthorized"]
+            "enum": [
+              "unauthorized"
+            ]
           },
           "request_id": {
             "type": "string"
           },
           "type": {
             "type": "string",
-            "enum": ["https://zotlit.com/problems/unauthorized"]
+            "enum": [
+              "https://zotlit.com/problems/unauthorized"
+            ]
           },
           "status": {
             "type": "number",
-            "enum": [401]
+            "enum": [
+              401
+            ]
           },
           "title": {
             "type": "string",
-            "enum": ["The access token is not valid."]
+            "enum": [
+              "The access token is not valid."
+            ]
           }
         },
-        "required": ["code", "type"],
+        "required": [
+          "code",
+          "type"
+        ],
         "additionalProperties": false
       }
     },

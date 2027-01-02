@@ -1,5 +1,5 @@
 import type { Duration } from "effect";
-import { Effect, Schema } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
 
@@ -36,12 +36,13 @@ export const companionApiClient = Effect.gen(function* () {
       const { httpPort } = yield* pref.current;
       if (httpPort === null)
         return yield* CompanionNoAnswer.make({ reason: "unreachable" });
-      const token = yield* pref.get(COMPANION_TOKEN_PREF);
-      if (typeof token !== "string" || token.length === 0)
+      const stored = yield* pref.get(COMPANION_TOKEN_PREF);
+      if (typeof stored !== "string" || stored.length === 0)
         return yield* CompanionNoAnswer.make({ reason: "refused" });
+      const token = Redacted.make(stored);
       return request.pipe(
         HttpClientRequest.prependUrl(localOrigin(httpPort)),
-        HttpClientRequest.bearerToken(token),
+        HttpClientRequest.bearerToken(Redacted.value(token)),
       );
     }),
   );

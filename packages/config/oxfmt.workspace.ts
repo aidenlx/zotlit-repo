@@ -17,5 +17,7 @@ export default defineConfig({
     "packages/citations/src/__fixtures__/citation-index/scanner-revision-corpus/**",
     // generate:sample-items of @zotlit/scripts writes these files.
     "packages/notes/src/core/template-preview/samples/generated/*.json",
+    // Vitest writes the OpenAPI snapshot of CompanionApi (src/companion-api.test.ts).
+    "packages/protocol/src/companion-api.openapi.json",
   ],
 });

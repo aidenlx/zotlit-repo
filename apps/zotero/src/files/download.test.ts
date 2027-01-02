@@ -1,4 +1,4 @@
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime, Redacted } from "effect";
 import { HttpApi } from "effect/http-api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -226,7 +226,7 @@ const companionStarts = async () => {
           }),
           Layer.mock(ZoteroPrefs, {
             read: () => undefined,
-            companionToken: Effect.succeed(TOKEN),
+            companionToken: Effect.succeed(Redacted.make(TOKEN)),
           }),
         ),
       ),

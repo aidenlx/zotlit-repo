@@ -1,5 +1,5 @@
 import type { Scope } from "effect";
-import { Context, Effect, Layer, Queue, Stream } from "effect";
+import { Context, Effect, Layer, Queue, Redacted, Stream } from "effect";
 
 import { COMPANION_TOKEN_PREF } from "@zotlit/protocol";
 
@@ -29,7 +29,7 @@ export class ZoteroPrefs extends Context.Service<
      * The bearer token that the Companion creates once for Obsidian and keeps
      * in `extensions.zotero.zotlit.localToken`.
      */
-    readonly companionToken: Effect.Effect<string>;
+    readonly companionToken: Effect.Effect<Redacted.Redacted<string>>;
     readonly pane: (
       options: PaneOptions,
     ) => Effect.Effect<void, never, Scope.Scope>;
@@ -41,9 +41,10 @@ const read = (key: string, global: boolean): unknown =>
 
 const LOCAL_TOKEN_KEY = `extensions.zotero.${COMPANION_TOKEN_PREF}`;
 
-const readOrCreateCompanionToken = (): string => {
+const readOrCreateCompanionToken = (): Redacted.Redacted<string> => {
   const existing = Zotero.Prefs.get(LOCAL_TOKEN_KEY, true);
-  if (typeof existing === "string" && existing.length > 0) return existing;
+  if (typeof existing === "string" && existing.length > 0)
+    return Redacted.make(existing);
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   const token = Array.from(bytes, (byte) =>
@@ -54,7 +55,7 @@ const readOrCreateCompanionToken = (): string => {
     prefs: { savePrefFile(file: null): void };
   };
   services.prefs.savePrefFile(null);
-  return token;
+  return Redacted.make(token);
 };
 
 export const layerZoteroPrefs = Layer.succeed(ZoteroPrefs, {
