@@ -64,7 +64,7 @@ import {
 } from "./decorate.ts";
 import { htmlCitations } from "./html-widget.ts";
 import type { RenderPreview } from "./preview.ts";
-import { citationPreview } from "./preview.ts";
+import { citationPreview, editorPreview } from "./preview.ts";
 
 import { EditorLookup } from "#obsidian/citation-index/editor-lookup.ts";
 import {
@@ -219,11 +219,11 @@ export function citekeyEditorExtension(
       readonly #lookup;
 
       #preview?: ReturnType<typeof citationPreview>;
-      #answer?: DocumentCitations;
+      readonly #answer;
       #clearPreview() {
         this.#preview?.[Symbol.dispose]();
         this.#preview = undefined;
-        this.#answer = undefined;
+        this.#answer.set(undefined);
       }
 
       #changes: ChangeSet | null = null;
@@ -260,6 +260,7 @@ export function citekeyEditorExtension(
         }
       }
       constructor(view: EditorView) {
+        this.#answer = view.plugin(editorPreview)!;
         this.#lookup = new EditorLookup(handlers.observeLookup, () => {
           view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
         });
@@ -301,7 +302,7 @@ export function citekeyEditorExtension(
                   : undefined,
               },
               (answer) => {
-                this.#answer = answer;
+                this.#answer.set(answer);
                 view.dispatch({
                   effects: citekeyDecorationsChanged.of(undefined),
                 });
@@ -554,11 +555,11 @@ export function citekeyEditorExtension(
         const file = view.state.field(editorInfoField, false)?.file;
         if (!file) return null;
         const held = handlers.citationText(file.path);
-        const answer = this.#answer;
+        const answer = this.#answer.current;
         if (answer) {
           if (answer.placement?.text !== held?.value.placement?.text)
             return { citations: answer, path: file.path };
-          this.#answer = undefined;
+          this.#answer.set(undefined);
         }
         return held === null
           ? null
@@ -593,6 +594,7 @@ export function citekeyEditorExtension(
         const widgets = (view: EditorView): DecorationSet =>
           view.plugin(plugin)?.widgets ?? Decoration.none;
         return [
+          editorPreview,
           citationGroups,
           multiline,
           EditorView.atomicRanges.of(widgets),

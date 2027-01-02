@@ -1,7 +1,25 @@
 import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
 import type { ChangeSet } from "@codemirror/state";
+import { ViewPlugin } from "@codemirror/view";
 
 import type { CitationRange } from "./decorate.ts";
+
+export const editorPreview = ViewPlugin.fromClass(
+  class {
+    current?: DocumentCitations;
+    readonly cells = new Set<() => void>();
+
+    set(answer?: DocumentCitations) {
+      if (this.current === answer) return;
+      this.current = answer;
+      for (const refresh of this.cells) refresh();
+    }
+
+    destroy() {
+      this.cells.clear();
+    }
+  },
+);
 
 export type RenderPreview = (
   publish: (answer: DocumentCitations) => void,

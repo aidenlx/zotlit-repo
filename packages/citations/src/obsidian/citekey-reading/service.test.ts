@@ -5,6 +5,7 @@ import type {
   CitationIndexEvent,
 } from "#obsidian/citation-index/service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
+import { EditorView } from "@codemirror/view";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer, Option, Scope, Stream } from "effect";
 import type {
@@ -49,6 +50,7 @@ import {
   ALPHA_KEY,
   citation,
   literalOccurrences,
+  occurrences,
   rendered,
 } from "#__fixtures__/citation-text.ts";
 import { citationTextFixture } from "#__fixtures__/citation-text.ts";
@@ -65,6 +67,7 @@ import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { readingSource } from "#obsidian/citation-text/reading-source.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
+import { editorPreview } from "#obsidian/citekey-editor/preview.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
 import {
   scanElement,
@@ -506,6 +509,47 @@ describe("CitekeyReading", () => {
     }),
   );
 
+  it.effect(
+    "formats saved and previewed table cells independently of an open group",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({
+          body: "| A | B | C |\n|---|---|---|\n| Draft [@alpha, p. 4 | c [@alpha] | x |",
+        });
+        const inserted = "[@alpha, p. 76]";
+        const editor = () => {
+          const view = new EditorView({ extensions: editorPreview });
+          const table = section(
+            `<table class="cm-table-widget"><tr><td>Draft [@alpha, p. 4</td><td>c [@alpha]</td><td>${inserted}</td></tr></table>`,
+          );
+          view.dom.append(table);
+          return {
+            cells: table.querySelectorAll("td"),
+            preview: view.plugin(editorPreview)!,
+            [Symbol.dispose]: () => view.destroy(),
+          };
+        };
+        using first = editor();
+        using second = editor();
+        for (const cell of [...first.cells, ...second.cells])
+          yield* h.process(cell, h.sectionCtx(null));
+        expect(h.renders.in(first.cells[0]!)).toEqual([]);
+        expect(h.renders.in(first.cells[1]!)).toEqual([
+          rendered(`«[@${ALPHA_KEY}]»`).content,
+        ]);
+        const saved = yield* h.read("note.md");
+        const page = rendered("Alpha (2024, 76)");
+        first.preview.set({
+          ...saved!,
+          formatted: new Map(saved!.formatted).set(inserted, occurrences(page)),
+        });
+        expect(h.renders.in(first.cells[2]!)).toEqual([page.content]);
+        expect(h.renders.in(second.cells[2]!)).toEqual([]);
+        h.unloadSections();
+        expect(first.preview.cells.size).toBe(0);
+      }),
+  );
+
   it.effect("drops a section unloaded while parsing", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ body: "Later [@alpha]" });
@@ -521,11 +565,6 @@ describe("CitekeyReading", () => {
   );
 
   for (const [surface, body, html] of [
-    [
-      "Live Preview table",
-      "| A | B |\n|---|---|\n| c [@alpha] | x |",
-      "<table><tr><td>c [@alpha]</td></tr></table>",
-    ],
     [
       "Live Preview callout",
       "> [!note] T [@alpha]",

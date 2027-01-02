@@ -8,6 +8,11 @@ import { parser, Table } from "@lezer/markdown";
 
 import type { PandocTextSpan as TextSpan } from "@zotlit/templates/pandoc-citation";
 
+import {
+  footnoteDefinition,
+  footnoteNode,
+} from "#worker/citation-index/footnote.ts";
+
 export interface CitekeyMark extends TextSpan {
   citekey: string;
 }
@@ -43,7 +48,22 @@ export function stateCitekeyMarks(
 
 export interface CitationRange extends TextSpan, CitationSource {}
 
-const markdown = parser.configure(Table);
+const markdown = parser.configure([
+  Table,
+  {
+    defineNodes: ["FootnoteMark", footnoteNode],
+    parseBlock: [
+      {
+        ...footnoteDefinition,
+        endLeaf(cx, line) {
+          return (
+            cx.parentType().name === footnoteNode.name && line.baseIndent < 4
+          );
+        },
+      },
+    ],
+  },
+]);
 type MarkdownTree = ReturnType<typeof markdown.parse>;
 
 function openGroupStart(
@@ -66,42 +86,47 @@ function openGroupStart(
   return open[0] ?? to;
 }
 
+export function completeCitations<T extends { start: number }>(
+  text: string,
+  groups: readonly T[],
+): T[] {
+  let tree: MarkdownTree | undefined;
+  const openByBlock = new Map<number, number>();
+  const firstBracket = text.indexOf("[");
+  return groups.filter(({ start }) => {
+    if (firstBracket < 0 || start <= firstBracket || text[start] === "[")
+      return true;
+    tree ??= markdown.parse(text);
+    let block = tree.resolve(start, 1);
+    while (
+      block.parent &&
+      !block.type.is("Block") &&
+      block.name !== "TableCell"
+    )
+      block = block.parent;
+    let open = openByBlock.get(block.from);
+    if (open === undefined) {
+      open = openGroupStart(text, tree, block);
+      openByBlock.set(block.from, open);
+    }
+    return start < open;
+  });
+}
+
 export function citationRanges(
   text: string,
   groups: NoteScanRecord["citations"],
 ): CitationRange[] {
-  let tree: MarkdownTree | undefined;
-  const openByBlock = new Map<number, number>();
-  const firstBracket = text.indexOf("[");
-  return groups
-    .filter(({ start }) => {
-      if (firstBracket < 0 || start <= firstBracket || text[start] === "[")
-        return true;
-      tree ??= markdown.parse(text);
-      let block = tree.resolve(start, 1);
-      while (
-        block.parent &&
-        !block.type.is("Block") &&
-        block.name !== "TableCell"
-      )
-        block = block.parent;
-      let open = openByBlock.get(block.from);
-      if (open === undefined) {
-        open = openGroupStart(text, tree, block);
-        openByBlock.set(block.from, open);
-      }
-      return start < open;
-    })
-    .map(({ start, end, keys }) => ({
-      start,
-      end,
-      source: text.slice(start, end),
-      keys: keys.map((key) => ({
-        ...key,
-        start: key.start - start,
-        end: key.end - start,
-      })),
-    }));
+  return completeCitations(text, groups).map(({ start, end, keys }) => ({
+    start,
+    end,
+    source: text.slice(start, end),
+    keys: keys.map((key) => ({
+      ...key,
+      start: key.start - start,
+      end: key.end - start,
+    })),
+  }));
 }
 
 export function marksOutside(

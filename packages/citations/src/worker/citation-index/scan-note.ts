@@ -15,6 +15,7 @@ import { align } from "./align.ts";
 import type { AnnotationLink } from "./annotation-link.ts";
 import { classifyAnnotationLink } from "./annotation-link.ts";
 import { MARKDOWN_ESCAPE_OR_REFERENCE, MARKUP, normalize } from "./display.ts";
+import { footnoteDefinition, footnoteNode } from "./footnote.ts";
 import { pandocCitation } from "./pandoc.ts";
 
 import { hide } from "#worker/citation-reader-obsidian/hide.ts";
@@ -105,30 +106,10 @@ const markdown = parser.configure({
     "FootnoteMark",
     "InlineFootnote",
     "Highlight",
-    {
-      name: "FootnoteDefinition",
-      composite(_cx, line, indent) {
-        if (line.indent < indent && line.pos < line.text.length) return false;
-        line.moveBaseColumn(indent);
-        return true;
-      },
-    },
+    footnoteNode,
   ],
   parseBlock: [
-    {
-      name: "FootnoteDefinition",
-      before: "LinkReference",
-      parse(cx, line) {
-        if (!line.text.startsWith("[^", line.pos)) return false;
-        const end = line.text.indexOf("]", line.pos + 2);
-        if (end < 0 || line.text[end + 1] !== ":") return false;
-        const from = cx.lineStart + line.pos;
-        cx.startComposite("FootnoteDefinition", line.pos, line.indent + 4);
-        line.addMarker(cx.elt("FootnoteMark", from, cx.lineStart + end + 2));
-        line.moveBase(end + 2);
-        return null;
-      },
-    },
+    footnoteDefinition,
     {
       name: "DisplayMath",
       before: "FencedCode",

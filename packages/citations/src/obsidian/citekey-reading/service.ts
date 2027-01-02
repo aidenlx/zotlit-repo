@@ -12,6 +12,7 @@ import type {
   ElementCitation,
   ElementInput,
 } from "#worker/citation-index/scan-note.ts";
+import { EditorView } from "@codemirror/view";
 import { Effect, Layer, Option } from "effect";
 import type { MarkdownPostProcessorContext } from "obsidian";
 import { MarkdownRenderChild, setTooltip } from "obsidian";
@@ -65,6 +66,8 @@ import {
   readingKeys,
 } from "#obsidian/citation-text/present.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
+import { completeCitations } from "#obsidian/citekey-editor/decorate.ts";
+import { editorPreview } from "#obsidian/citekey-editor/preview.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
 import {
   attachCitationHover,
@@ -262,7 +265,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
         placed,
         text,
       }: HeldSection & {
-        text: Held<DocumentCitations> | null;
+        text: Pick<Held<DocumentCitations>, "value" | "status"> | null;
         range?: ReturnType<typeof sectionRange>;
       },
     ): void => {
@@ -443,18 +446,39 @@ export const layerCitekeyReading = Layer.effectDiscard(
       ) => {
         if (citations.length === 0) return;
         let rewrite: Effect.Effect<void> = Effect.void;
-        const lookup = run(citationLookup.observe(() => run(rewrite)));
-        child.onunload = () => lookup[Symbol.dispose]();
+        const refresh = () => run(rewrite);
+        const lookup = run(citationLookup.observe(refresh));
+        const editor = el
+          .closest<HTMLElement>(".cm-table-widget")
+          ?.closest<HTMLElement>(".cm-editor");
+        const preview =
+          editor && EditorView.findFromDOM(editor)?.plugin(editorPreview);
+        preview?.cells.add(refresh);
+        child.onunload = () => {
+          preview?.cells.delete(refresh);
+          lookup[Symbol.dispose]();
+        };
         const held: HeldSection = {
           citations,
           rebuilt: source === undefined,
           lookup,
           placed: [],
         };
+        const draw = (
+          saved: Held<DocumentCitations> | null,
+          at?: ReturnType<typeof sectionRange>,
+        ) => {
+          const value = preview?.current;
+          show(el, ctx, {
+            ...held,
+            range: at,
+            text: value ? { value, status: "fresh" } : saved,
+          });
+        };
         rewrite = Effect.gen(function* () {
           if (active !== true) return;
-          const text = yield* citationText.peek(ctx.sourcePath);
-          show(el, ctx, { ...held, text });
+          const saved = yield* citationText.peek(ctx.sourcePath);
+          draw(saved);
         });
         lookup.set({
           citekeys: [
@@ -466,7 +490,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
           ],
         });
         sections.hold(el, ctx, rewrite);
-        show(el, ctx, { ...held, range, text });
+        draw(text, range);
       };
       const direct =
         source && range && exact ? plainSection(el, range, exact) : undefined;
@@ -493,7 +517,10 @@ export const layerCitekeyReading = Layer.effectDiscard(
       const parse = (target: typeof section) =>
         parseElement(target.input).then((groups) => {
           if (discarded || !active) return;
-          place(target.place(groups), run(citationText.peek(ctx.sourcePath)));
+          const visible = el.closest(".cm-table-widget")
+            ? completeCitations(target.input.markdown, groups)
+            : groups;
+          place(target.place(visible), run(citationText.peek(ctx.sourcePath)));
         });
       if (!missing || !visibleKey) return parse(section);
       return bridge

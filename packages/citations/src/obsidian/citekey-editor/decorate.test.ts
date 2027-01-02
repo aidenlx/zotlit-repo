@@ -110,6 +110,21 @@ describe("citationRanges", () => {
     ]);
   });
 
+  it("ends an open group before the next definition or unindented prose", () => {
+    const text = [
+      "Notes.[^1][^2]",
+      "",
+      "[^1]: Draft [@rougier2014, p. 4",
+      "    and @continued",
+      "[^2]: As @ioannidis2005 observed. Draft [@other",
+      "As @smith observed.",
+    ].join("\n");
+    expect(citationRanges(text).map((group) => group.source)).toEqual([
+      "@ioannidis2005",
+      "@smith",
+    ]);
+  });
+
   it("reads a cluster whole and a bare key on its own", () => {
     expect(
       citationRanges("Blah [see @a, p. 3; @b] and @c.").map(
