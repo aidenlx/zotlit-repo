@@ -393,16 +393,51 @@ it("declines a page break before a detached citation", () => {
   expect(sentenceAt(0, 0, read)).toBe("interrupted");
 });
 
+it("keeps a wrapped software version with the Chinese sentence", () => {
+  const chars = charsOf("后文将采用¶", "CiteSpace6.4.R1 软件分析。").map(
+    (char) =>
+      char.baseline === 690 ? { ...char, fontSize: 8.00000000001 } : char,
+  );
+  expect(picked(chars, "后文")).toBe("后文将采用CiteSpace6.4.R1软件分析。");
+});
+
+it("skips Chinese sources below a count that continues on the next page", () => {
+  const first = charsOf(
+    "数据如下。",
+    "支付能力极差达22¶",
+    "1 数据来源于统计局。",
+    "2 数据来源于年鉴。",
+  ).map((char) => (char.baseline < 690 ? { ...char, fontSize: 6 } : char));
+  const pages = [first, charsOf("个月。")];
+  expect(sentenceAt(1, 0, (page) => pages[page] ?? null)).toEqual(
+    placeOf(pages, ["支付能力极差达22", "个月。"]),
+  );
+});
+
 it("skips the full footnote when joining an unfinished sentence", () => {
   const first = charsOf(
     "Languages evolve.",
     "The communities were isolated from¶",
-    "1In the following we",
+    "1In the following we¶",
     "list the bibliography.¶",
   ).map((char) => (char.baseline < 690 ? { ...char, fontSize: 6 } : char));
   const pages = [first, charsOf("each other.")];
   expect(sentenceAt(1, 0, (page) => pages[page] ?? null)).toEqual(
     placeOf(pages, ["The communities were isolated from", "each other."]),
+  );
+});
+
+it("keeps a two-line opening paragraph above a gap in the body", () => {
+  const pages = [
+    charsOf("尽可能扩"),
+    [
+      ...charsOf("大数据的应用范围。¶", "下文介绍许可。¶"),
+      ...shifted("总之，确保数据来源", -30),
+      ...shifted("清晰。", -40),
+    ],
+  ];
+  expect(sentenceAt(0, 0, (page) => pages[page] ?? null)).toEqual(
+    placeOf(pages, ["尽可能扩", "大数据的应用范围。"]),
   );
 });
 
