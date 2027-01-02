@@ -78,6 +78,54 @@ it("joins across a page past aligned table cells and their wrapped lines", () =>
   );
 });
 
+it("joins past a table title and group labels between rows", () => {
+  const table = charsOf(
+    "Table 1 Clinical outcomes",
+    "Group           Rate",
+    "Control         0.12",
+    "Complications",
+    "Grade I         0.18",
+    "Grade II        0.07¶",
+    "perioperative morbidity.",
+  ).map((char) =>
+    char.baseline === 700 ? { ...char, fontName: "Times-Bold" } : char,
+  );
+  const pages = [charsOf("We found no increase in"), table];
+  expect(
+    sentenceAt(1, table.length - 1, (page) => pages[page] ?? null),
+  ).toEqual(
+    placeOf(pages, ["We found no increase in", "perioperative morbidity."]),
+  );
+});
+
+it("joins past multiple sentences in one figure caption", () => {
+  const pages = [
+    charsOf(
+      "Design of¶",
+      "Figure 1. Timeline of key advances.",
+      "Data retrieved from references.¶",
+    ),
+    charsOf("nanomaterials and devices."),
+  ];
+  expect(sentenceAt(1, 0, (page) => pages[page] ?? null)).toEqual(
+    placeOf(pages, ["Design of", "nanomaterials and devices."]),
+  );
+});
+
+it("skips a second footer fragment on the same baseline", () => {
+  const pages = [
+    [
+      ...charsOf("The design of"),
+      ...shifted("Journal                  Publisher¶", -32),
+      ...shifted("         Article (3 of 47)¶", -32),
+    ],
+    charsOf("nanomaterials matters."),
+  ];
+  expect(sentenceAt(1, 0, (page) => pages[page] ?? null)).toEqual(
+    placeOf(pages, ["The design of", "nanomaterials matters."]),
+  );
+});
+
 it("leaves a centered final row with the aligned numeric column", () => {
   const chars = charsOf(
     "First row             0.293 0.068",
