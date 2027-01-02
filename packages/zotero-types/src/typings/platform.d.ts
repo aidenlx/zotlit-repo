@@ -50,6 +50,7 @@ interface nsIURI {
   spec: string;
 }
 interface nsIIOService {
+  readonly offline: boolean;
   newURI(url: string): nsIURI;
 }
 interface nsIScriptSecurityManager {

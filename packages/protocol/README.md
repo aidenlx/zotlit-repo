@@ -9,7 +9,7 @@ Shared wire contracts for the Zotero companion and Obsidian plugin.
 permanent — see `GLOSSARY.md`.
 
 After changing an HTTP wire shape (`src/notify.ts`, `src/note-status.ts`,
-`src/file-download.ts` or the `*RequestSchema` bodies in `src/url.ts`):
+`src/file-download.ts`, `src/paper-details.ts` or the `*RequestSchema` bodies in `src/url.ts`):
 
 1. Update `src/http-surface.json`, and review its diff:
 

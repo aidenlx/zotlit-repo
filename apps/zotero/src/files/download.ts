@@ -1,26 +1,21 @@
-import type { ServerRequest } from "#kit/server.ts";
 import type { FileDownloadFailed, StoredFile } from "#kit/stored-files.ts";
-import { Effect, Fiber, FiberMap, Layer, Option, Schema } from "effect";
+import { Effect, Fiber, FiberMap, Layer, Option } from "effect";
 
 import {
-  acceptedSourceIds,
-  checkProtocolVersion,
   FILE_DOWNLOAD_ANSWER_WITHIN_MS,
   FILE_DOWNLOAD_PATH,
   fileDownloadRequestSchema,
   fileDownloadResponseSchema,
-  PROTOCOL_VERSION_HEADER,
-  SOURCE_ID_HEADER,
-  SOURCE_MISMATCH_STATUS,
 } from "@zotlit/protocol";
-import type { FileDownloadResponse } from "@zotlit/protocol";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
+import type {
+  FileDownloadRequest,
+  FileDownloadResponse,
+} from "@zotlit/protocol";
 import { failureFacts, logText } from "@zotlit/shared/log-text";
 import { withLogCategory } from "@zotlit/shared/logging";
 
-import { ZoteroEnv } from "#kit/env.ts";
-import { ZoteroFiles } from "#kit/files.ts";
-import { ZoteroServer } from "#kit/server.ts";
+import { serveObsidian } from "./serve.ts";
+
 import { StoredFiles } from "#kit/stored-files.ts";
 import { WalCheckpoint } from "#notify/freshness.ts";
 
@@ -33,11 +28,6 @@ type Outcome =
   | "not marked"
   | "file sync off"
   | "not in the library";
-
-const decodeRequest = Schema.decodeUnknownOption(fileDownloadRequestSchema);
-const encodeResponse = Schema.encodeEffect(
-  Schema.fromJsonString(fileDownloadResponseSchema),
-);
 
 const waitWhileDownloading = Effect.fnUntraced(function* (file: StoredFile) {
   while (yield* file.downloading) yield* Effect.sleep("200 millis");
@@ -66,12 +56,8 @@ const obtain = Effect.fnUntraced(function* (
 
 export const layerFileDownload = Layer.effectDiscard(
   Effect.gen(function* () {
-    const server = yield* ZoteroServer;
     const files = yield* StoredFiles;
     const wal = yield* WalCheckpoint;
-    const { uri } = yield* ZoteroFiles;
-    const { profileDir, dataDir } = yield* ZoteroEnv;
-    const sourceIds = acceptedSourceIds(profileDir, dataDir, uri);
     const jobs = yield* FiberMap.make<string>();
 
     const follow = (key: string, { start }: { start: boolean }) =>
@@ -101,17 +87,10 @@ export const layerFileDownload = Layer.effectDiscard(
     });
 
     const answer = Effect.fnUntraced(function* ({
-      headers,
-      data,
-    }: ServerRequest) {
-      if (!checkProtocolVersion(headers[PROTOCOL_VERSION_HEADER]).ok)
-        return { status: 426 };
-      if (!sourceIds.includes(headers[SOURCE_ID_HEADER] ?? ""))
-        return { status: SOURCE_MISMATCH_STATUS };
-      const request = decodeRequest(data);
-      if (Option.isNone(request)) return { status: 400 };
-      const { start } = request.value;
-      const keys = [...new Set(request.value.files)];
+      files: asked,
+      start,
+    }: FileDownloadRequest): Effect.fn.Return<FileDownloadResponse> {
+      const keys = [...new Set(asked)];
       for (const key of keys) {
         // A Companion that started again has no job for a download of the one before.
         if (start || (yield* downloading(key)))
@@ -138,12 +117,13 @@ export const layerFileDownload = Layer.effectDiscard(
           percent: file ? yield* file.percentDownloaded : 0,
         });
       }
-      const json = yield* encodeResponse({
-        downloading: stillRunning,
-      }).pipe(cannotFail("each entry comes from this module"));
-      return { status: 200, json };
+      return { downloading: stillRunning };
     }, log);
 
-    yield* server.post(FILE_DOWNLOAD_PATH, answer);
+    yield* serveObsidian(FILE_DOWNLOAD_PATH, {
+      request: fileDownloadRequestSchema,
+      response: fileDownloadResponseSchema,
+      answer,
+    });
   }),
 );

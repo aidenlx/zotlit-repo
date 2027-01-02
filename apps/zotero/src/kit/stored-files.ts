@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import { around } from "monkey-around";
 
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+import { findItem } from "./library.ts";
 
 export class FileDownloadFailed extends Schema.TaggedError<
   FileDownloadFailed,
@@ -24,23 +24,6 @@ export class StoredFiles extends Context.Service<
     ) => Effect.Effect<StoredFile | undefined>;
   }
 >()("zotlit/zotero/StoredFiles") {}
-
-async function findAttachment(
-  indexedKey: string,
-): Promise<Zotero.Item | undefined> {
-  const parsed = parseIndexedKey(indexedKey);
-  if (!parsed) return undefined;
-  const libraryID =
-    parsed.groupID === null
-      ? Zotero.Libraries.userLibraryID
-      : Zotero.Groups.getLibraryIDFromGroupID(parsed.groupID);
-  if (libraryID === false) return undefined;
-  const item = await Zotero.Items.getByLibraryAndKeyAsync(
-    libraryID,
-    parsed.key,
-  );
-  return item !== false && item.isStoredFileAttachment() ? item : undefined;
-}
 
 const isMarked = (item: Zotero.Item): boolean => {
   const { SYNC_STATE_TO_DOWNLOAD, SYNC_STATE_FORCE_DOWNLOAD } =
@@ -177,8 +160,10 @@ export const layerStoredFiles = Layer.effect(
     );
     return StoredFiles.of({
       find: Effect.fnUntraced(function* (indexedKey: string) {
-        const item = yield* Effect.promise(() => findAttachment(indexedKey));
-        return item && storedFile(item, downloads);
+        const item = yield* Effect.promise(() => findItem(indexedKey));
+        return item?.isStoredFileAttachment()
+          ? storedFile(item, downloads)
+          : undefined;
       }),
     });
   }),

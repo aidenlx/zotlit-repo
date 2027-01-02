@@ -1,5 +1,7 @@
 import { Context, Layer } from "effect";
 
+import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+
 type ZoteroLibrary = Exclude<ReturnType<typeof Zotero.Libraries.get>, false>;
 
 /** Plain functions: Zotero reads a menu entry or a column cell in one synchronous call. */
@@ -28,3 +30,18 @@ export const layerLibrary = Layer.succeed(Library, {
       ? 0
       : Zotero.Groups.getGroupIDFromLibraryID(libraryID),
 });
+
+export async function findItem(
+  indexedKey: string,
+): Promise<Zotero.Item | undefined> {
+  const parsed = parseIndexedKey(indexedKey);
+  if (!parsed) return undefined;
+  const libraryID =
+    parsed.groupID === null
+      ? Zotero.Libraries.userLibraryID
+      : Zotero.Groups.getLibraryIDFromGroupID(parsed.groupID);
+  if (libraryID === false) return undefined;
+  return found(
+    await Zotero.Items.getByLibraryAndKeyAsync(libraryID, parsed.key),
+  );
+}

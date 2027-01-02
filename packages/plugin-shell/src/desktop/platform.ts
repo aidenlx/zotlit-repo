@@ -50,6 +50,10 @@ import {
   ZoteroFileDownload,
 } from "@zotlit/plugin-services/desktop/zotero-files/download.ts";
 import {
+  layerZoteroPaperDetails,
+  ZoteroPaperDetails,
+} from "@zotlit/plugin-services/desktop/zotero-files/paper-details.ts";
+import {
   layerZoteroPref,
   layerZoteroPrefFiles,
 } from "@zotlit/plugin-services/desktop/zotero-pref/layer.ts";
@@ -125,6 +129,11 @@ export const desktopPlatform = defineFeature({
         requires: [ZoteroHttp, ZoteroPref, ZoteroReads, LibrarySource],
       },
       layerZoteroFileDownload,
+    ),
+    serviceGroup(
+      "ZoteroPaperDetails",
+      { provides: [ZoteroPaperDetails], requires: [ZoteroHttp, ZoteroPref] },
+      layerZoteroPaperDetails,
     ),
     serviceGroup(
       "LocalServer",
