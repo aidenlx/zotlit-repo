@@ -353,16 +353,14 @@ function heading(
 }
 
 function separateFurniture(lines: readonly Line[], roles: LineRole[]) {
-  const pairs = lines.flatMap((line, i) =>
+  const body = lines.flatMap((line, i) =>
     roles[i] === "body" &&
     roles[i + 1] === "body" &&
     stacked(line.facts, lines[i + 1]!.facts)
       ? [i]
       : [],
   );
-  const faces = Map.groupBy(pairs, (i) => lines[i]!.facts.font);
-  const body = [...faces.values()].sort((a, b) => b.length - a.length)[0];
-  if (!body) return;
+  if (body.length === 0) return;
   const heights = body.flatMap((i) => [
     lines[i]!.facts.baseline,
     lines[i + 1]!.facts.baseline,
