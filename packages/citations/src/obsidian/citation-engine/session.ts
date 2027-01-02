@@ -24,8 +24,7 @@ function splice(before: readonly string[], after: readonly string[]) {
   const end = Math.min(before.length, after.length);
   let at = 0;
   while (at < end && before[at] === after[at]) at++;
-  if (at === end && before.length === after.length)
-    return { at: 0, remove: 1, until: 1 };
+  if (at === end && before.length === after.length) return null;
   let tail = 0;
   while (tail < end - at && before.at(-1 - tail) === after.at(-1 - tail))
     tail++;
@@ -60,7 +59,12 @@ export function makeNoteSession(worker: CitationWorkerClient) {
       previous.style === note.style &&
       previous.locale === note.locale
     ) {
-      const { at, remove, until } = splice(previous.source, source);
+      const edit = splice(previous.source, source);
+      if (!edit) {
+        held = previous;
+        return previous.rendered;
+      }
+      const { at, remove, until } = edit;
       answer = yield* worker.EditSession({
         revision: previous.revision,
         at,

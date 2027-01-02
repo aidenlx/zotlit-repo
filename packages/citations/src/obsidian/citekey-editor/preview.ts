@@ -17,12 +17,11 @@ export function citationPreview(
     paste?: ChangeSet;
     win: Pick<Window, "setTimeout" | "clearTimeout">;
   },
-  redraw: () => void,
+  publish: (answer: DocumentCitations) => void,
 ) {
   let head = cursor;
   let group: CitationRange | undefined;
   let render: RenderPreview | undefined;
-  let answer: DocumentCitations | undefined;
   let due = false;
   let disposed = false;
   const timer = win.setTimeout(flush, 500);
@@ -34,9 +33,7 @@ export function citationPreview(
     const start = render;
     render = undefined;
     start((next) => {
-      if (disposed) return;
-      answer = next;
-      redraw();
+      if (!disposed) publish(next);
     });
   }
 
@@ -47,9 +44,6 @@ export function citationPreview(
 
   return {
     move,
-    get answer() {
-      return answer;
-    },
     parsed(groups: readonly CitationRange[], preview: RenderPreview) {
       render = preview;
       group = groups.find(({ start, end }) => start <= cursor && cursor <= end);

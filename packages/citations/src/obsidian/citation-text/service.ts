@@ -471,7 +471,10 @@ export const layerCitationText = (open?: OpenDocuments) =>
                   items,
                   includeBibliography,
                 },
-                { presentation: presented.presentation },
+                {
+                  presentation: presented.presentation,
+                  preview: preview !== undefined,
+                },
               )
             : null;
         const rendered = result?.citations;

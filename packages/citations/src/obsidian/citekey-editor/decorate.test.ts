@@ -77,11 +77,21 @@ describe("isFootnoteTokenClass", () => {
 describe("citationRanges", () => {
   it("leaves an open group in source while keeping standalone and closed citations", () => {
     const text =
-      "@first [@ke\n\n[@doe2024, p. 4\n\n[see @a; @b\n\n[@last] and @author";
+      "@first [@ke\n\n[@doe2024, p. 4. Other work [@smith; @lee].\n\n[see\n@a; @b\n\n[@key, p. 4 \\]\n\n[@other, p. 4 see `[x]`\n\n[@last] and @author";
     expect(citationRanges(text).map((group) => group.source)).toEqual([
       "@first",
+      "[@smith; @lee]",
       "[@last]",
       "@author",
+    ]);
+  });
+
+  it("keeps narrative citations after literal brackets in code and prose", () => {
+    const text =
+      "The character `[` appears in @ioannidis2005.\n\nA literal \\[ before @rougier2014.";
+    expect(citationRanges(text).map((group) => group.source)).toEqual([
+      "@ioannidis2005",
+      "@rougier2014",
     ]);
   });
 

@@ -219,9 +219,11 @@ export function citekeyEditorExtension(
       readonly #lookup;
 
       #preview?: ReturnType<typeof citationPreview>;
+      #answer?: DocumentCitations;
       #clearPreview() {
         this.#preview?.[Symbol.dispose]();
         this.#preview = undefined;
+        this.#answer = undefined;
       }
 
       #changes: ChangeSet | null = null;
@@ -285,8 +287,8 @@ export function citekeyEditorExtension(
         )
           this.#clearPreview();
         if (update.docChanged) {
-          this.#clearPreview();
           if (livePreviewOf(update.state) && handlers.showFormatted()) {
+            this.#preview?.[Symbol.dispose]();
             const { view } = update;
             this.#preview = citationPreview(
               {
@@ -298,12 +300,14 @@ export function citekeyEditorExtension(
                   ? update.changes
                   : undefined,
               },
-              () =>
+              (answer) => {
+                this.#answer = answer;
                 view.dispatch({
                   effects: citekeyDecorationsChanged.of(undefined),
-                }),
+                });
+              },
             );
-          }
+          } else this.#clearPreview();
           this.#editClick = null;
           if (this.#changes)
             this.#changes = this.#changes.compose(update.changes);
@@ -550,11 +554,11 @@ export function citekeyEditorExtension(
         const file = view.state.field(editorInfoField, false)?.file;
         if (!file) return null;
         const held = handlers.citationText(file.path);
-        const answer = this.#preview?.answer;
+        const answer = this.#answer;
         if (answer) {
           if (answer.placement?.text !== held?.value.placement?.text)
             return { citations: answer, path: file.path };
-          this.#clearPreview();
+          this.#answer = undefined;
         }
         return held === null
           ? null

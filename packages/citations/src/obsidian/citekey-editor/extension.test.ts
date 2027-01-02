@@ -63,6 +63,7 @@ import type {
 
 import type { CitekeyEditorHandlers, ResolveCitekey } from "./extension.ts";
 import {
+  pendingScans,
   scanned,
   citekeyDecorationsChanged,
   citekeyEditorExtension,
@@ -101,6 +102,8 @@ const hover = (
 ): HoverPreferences => ({ ...hoverPreferences(defaults), ...overrides });
 
 import { citationRanges } from "./decorate.ts";
+
+import { readingSource } from "#obsidian/citation-text/reading-source.ts";
 
 function heldRead(value: DocumentCitations): Held<DocumentCitations> {
   return { value, status: "fresh", settled: Promise.resolve(value) };
@@ -257,7 +260,10 @@ describe("citekeyEditorExtension citation widgets", () => {
   function viewWithCitationText(
     doc: string,
     citationText: () => Held<DocumentCitations> | null,
-    extension: Extension = [],
+    {
+      extension = [],
+      parse,
+    }: { extension?: Extension; parse?: CitekeyEditorHandlers["parse"] } = {},
   ) {
     editorMode.livePreview = true;
     return editorView({
@@ -268,8 +274,8 @@ describe("citekeyEditorExtension citation widgets", () => {
           extension,
           editorInfoField,
           editorLivePreviewField,
-          citekeyEditorExtension(
-            lookupHandlers({
+          citekeyEditorExtension({
+            ...lookupHandlers({
               open: () => undefined,
               showPopover: Option.some((request) => requests.push(request)),
               hoverPreferences: () => hover(),
@@ -280,7 +286,8 @@ describe("citekeyEditorExtension citation widgets", () => {
               showFormatted: () => true,
               citationText,
             }),
-          ),
+            ...(parse && { parse }),
+          }),
         ],
       }),
     });
@@ -336,6 +343,39 @@ describe("citekeyEditorExtension citation widgets", () => {
     });
 
     expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
+
+    const source = "[@doe2024, p. 825]";
+    const page = rendered("Doe (2024, 825)");
+    using renders = recordInlineRenders();
+    using edited = await viewWithCitationText("\n\nEvidence.", () => null, {
+      parse: async (text) => {
+        const { citations } = scanNote(text);
+        return {
+          citations,
+          preview: (publish) =>
+            publish({
+              placement: readingSource(text, citations),
+              formatted: new Map([[source, occurrences(page)]]),
+              entrySerials: false,
+              summaries: new Map([[DOE_KEY, "Doe (2024)"]]),
+              lookup: lookupForWorks(new Map([["doe2024", DOE_KEY]])),
+              literalWorks: new Map([["doe2024", DOE_KEY]]),
+            }),
+        };
+      },
+    });
+    edited.dispatch({
+      changes: { from: 0, insert: source },
+      selection: { anchor: source.length + 2 },
+      userEvent: "input.paste",
+    });
+    await pendingScans.get(edited);
+    expect(renders.in(edited.dom)).toEqual([page.content]);
+    edited.dispatch({
+      changes: { from: edited.state.doc.length, insert: " More" },
+    });
+    await pendingScans.get(edited);
+    expect(renders.in(edited.dom)).toEqual([page.content]);
   });
 
   it("keeps each drawn citation, also in an HTML element, only while a moved occurrence reads the same", async () => {
@@ -358,11 +398,9 @@ describe("citekeyEditorExtension citation widgets", () => {
         literalWorks: new Map([["doe2024", DOE_KEY]]),
       });
     let held: Held<DocumentCitations> | null = read("Doe (2024)");
-    using view = await viewWithCitationText(
-      doc,
-      () => held,
-      htmlWidget(doc, "<mark>[@doe2024]</mark>"),
-    );
+    using view = await viewWithCitationText(doc, () => held, {
+      extension: htmlWidget(doc, "<mark>[@doe2024]</mark>"),
+    });
     const citations = () => [
       ...view.dom.querySelectorAll(`.${themeHook.citation}`),
     ];

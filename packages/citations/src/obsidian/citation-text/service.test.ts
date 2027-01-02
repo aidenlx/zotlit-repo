@@ -42,6 +42,10 @@ import type { DocumentCitations, FormattedOccurrence } from "./present.ts";
 import { citationKey, literalSummaryOf } from "./present.ts";
 
 import { changeSignal, reached, record } from "#__fixtures__/change-signal.ts";
+import {
+  makeInProcessCitationEngine,
+  spawnWithHandlers,
+} from "#__fixtures__/citation-engine.ts";
 import { groupLabel } from "#__fixtures__/citation-groups.ts";
 import {
   annotationRows,
@@ -64,10 +68,16 @@ import {
 } from "#__fixtures__/citation-text.ts";
 import { citationTextFixture } from "#__fixtures__/citation-text.ts";
 import { OpenDocumentsStub } from "#__fixtures__/citation-text/open-documents.ts";
-import { renderFailure } from "#__fixtures__/pandoc/render-cache.ts";
+import {
+  bibliographyRenderFixture,
+  renderFailure,
+} from "#__fixtures__/pandoc/render-cache.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 import { defaults } from "#__fixtures__/settings.ts";
+import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
 import { readReferenceSources } from "#obsidian/citation-index/sources.ts";
+import { loadCiteproc } from "#worker/citation-engine/citeproc.ts";
+import { layerCitationEngineHandlers } from "#worker/citation-engine/handlers.ts";
 import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 const NOTE = Object.assign(new TFile(), { path: "note.md" });
@@ -1649,9 +1659,11 @@ describe("CitationText over the stored citation record", () => {
     body: string,
     {
       style = noteStyle,
+      cache,
       answer = (indexed) => indexed,
     }: {
       style?: (sources: readonly string[]) => RenderedCitation[];
+      cache?: CitationTextDeps["bibliographyRender"];
       answer?: (indexed: IndexAnswer) => IndexAnswer;
     } = {},
   ) {
@@ -1712,19 +1724,21 @@ describe("CitationText over the stored citation record", () => {
       profile: profileReader(),
       queryClient: h.queryClient,
       openDocuments: new OpenDocumentsStub(),
-      bibliographyRender: {
-        read: ({ citations = [] }) =>
-          Effect.sync(() => {
-            const labels = citations.map(groupLabel);
-            renders.push(labels);
-            return {
-              citations: style(labels),
-              entries: [],
-              hasEntryMarkers: false,
-            };
-          }),
-        invalidated: Stream.empty,
-      } satisfies CitationTextDeps["bibliographyRender"],
+      bibliographyRender:
+        cache ??
+        ({
+          read: ({ citations = [] }) =>
+            Effect.sync(() => {
+              const labels = citations.map(groupLabel);
+              renders.push(labels);
+              return {
+                citations: style(labels),
+                entries: [],
+                hasEntryMarkers: false,
+              };
+            }),
+          invalidated: Stream.empty,
+        } satisfies CitationTextDeps["bibliographyRender"]),
     });
     const read = (includeBibliography = false) =>
       service.bridge.runPromise(
@@ -1853,6 +1867,91 @@ describe("CitationText over the stored citation record", () => {
           lookups: 0,
         });
         expect(shown?.formatted).toEqual(await freshRender(typed, style));
+      }),
+  );
+
+  const renderOptions = {
+    profile: { changes: Stream.empty },
+    db: { events: Stream.empty },
+    zoteroPref: { dataDir: "", moves: Stream.empty },
+    settings: { current: Effect.succeed(defaults), changes: Stream.empty },
+  };
+
+  it("keeps the order of unsaved works out of the shared render cache", async () => {
+    await using queryClient = queryClientsFixture();
+    await using cache = await bibliographyRenderFixture({
+      ...renderOptions,
+      queryClient,
+      engine: {
+        bibliography: () => Effect.succeed([]),
+        citations: ({ citations, items }) =>
+          Effect.succeed({
+            citations: noteStyle(citations.map(groupLabel)),
+            entryOrder: items.map((item) => item.id),
+            entries: [],
+          }),
+      },
+    });
+    await using note = await openNote("See [@doe2024].", { cache });
+    const { service, h } = note;
+    const keys = () =>
+      queryClient.client
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.queryHash);
+    const before = keys();
+    const body = "See [@doe2024] and [@roe2025].";
+    const preview = await service.bridge.runPromise(
+      service.preview(h.draft, new ParsedNote(body, scanNote(body))),
+    );
+    expect(preview?.formatted.size).toBe(2);
+    expect(keys()).toEqual(before);
+    await note.edit(body);
+    expect(keys().length).toBeGreaterThan(before.length);
+  });
+
+  it.effect(
+    "uses one engine request for the preview and save with References open",
+    () =>
+      Effect.gen(function* () {
+        let calls = 0;
+        const engine = yield* makeInProcessCitationEngine({
+          spawn: () =>
+            spawnWithHandlers(
+              layerCitationEngineHandlers(async (stream) => {
+                const module = await loadCiteproc(stream);
+                return {
+                  ...module,
+                  editSession(request) {
+                    calls++;
+                    return module.editSession(request);
+                  },
+                };
+              }),
+            ),
+        });
+        const cache = yield* Effect.acquireDisposable(
+          Effect.promise(() =>
+            bibliographyRenderFixture({ ...renderOptions, engine }),
+          ),
+        );
+        const note = yield* Effect.acquireDisposable(
+          Effect.promise(() => openNote("See [@doe2024, p. 96].", { cache })),
+        );
+        const { service, h } = note;
+        const body = "See [@doe2024, p. 612].";
+        yield* service.holdList(h.draft.path);
+        yield* service.read(h.draft.path);
+        const before = calls;
+        const preview = yield* service.preview(
+          h.draft,
+          new ParsedNote(body, scanNote(body)),
+        );
+        expect(preview?.formatted.has("[@doe2024, p. 612]")).toBe(true);
+        expect(calls - before).toBe(1);
+        const saved = yield* Effect.promise(() => note.edit(body));
+        expect(saved?.formatted).toEqual(preview?.formatted);
+        expect(calls - before).toBe(1);
       }),
   );
 

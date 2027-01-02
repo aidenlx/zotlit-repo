@@ -12,7 +12,10 @@ import {
 
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
+import {
+  HeldReadFailed,
+  QueryClients,
+} from "@zotlit/plugin-services/core/query-client/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -156,7 +159,12 @@ export const layerBibliographyRender = Layer.effect(
         {
           includeBibliography,
           listKey,
-        }: { includeBibliography: boolean; listKey: readonly unknown[] },
+          preview,
+        }: {
+          includeBibliography: boolean;
+          listKey: readonly unknown[];
+          preview?: boolean;
+        },
       ) {
         if (
           items.length === 0 ||
@@ -197,6 +205,7 @@ export const layerBibliographyRender = Layer.effect(
           }),
         );
         if (
+          !preview &&
           citations !== undefined &&
           citations.length > 0 &&
           (includeBibliography || result.entryOrder)
@@ -227,7 +236,7 @@ export const layerBibliographyRender = Layer.effect(
       ),
       read: Effect.fn("BibliographyRender.read")(function* (
         request,
-        { presentation }: ReadOptions = {},
+        { presentation, preview }: ReadOptions = {},
       ) {
         const prepared = yield* prepare(presentation);
         if (prepared === null) return null;
@@ -247,6 +256,17 @@ export const layerBibliographyRender = Layer.effect(
             ),
           ],
         ];
+        const render = run(request, prepared.style, {
+          includeBibliography,
+          listKey,
+          preview,
+        });
+        if (preview)
+          return yield* render.pipe(
+            Effect.mapError((cause) =>
+              HeldReadFailed.make({ message: cause.message, cause }),
+            ),
+          );
         return yield* queries.readFresh(
           [
             ...listKey,
@@ -254,13 +274,7 @@ export const layerBibliographyRender = Layer.effect(
             request.citations ?? [],
             includeBibliography,
           ],
-          ({ signal }) =>
-            runPromise(
-              run(request, prepared.style, { includeBibliography, listKey }),
-              {
-                signal,
-              },
-            ),
+          ({ signal }) => runPromise(render, { signal }),
         );
       }),
     });

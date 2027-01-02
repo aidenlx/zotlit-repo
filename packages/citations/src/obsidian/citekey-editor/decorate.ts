@@ -4,6 +4,7 @@ import type {
   KeyStateOf,
 } from "#obsidian/citation-text/present.ts";
 import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
+import { parser } from "@lezer/markdown";
 
 import type { PandocTextSpan as TextSpan } from "@zotlit/templates/pandoc-citation";
 
@@ -42,25 +43,33 @@ export function stateCitekeyMarks(
 
 export interface CitationRange extends TextSpan, CitationSource {}
 
+function inOpenGroup(text: string, start: number) {
+  const from = text.lastIndexOf("\n\n", start) + 1;
+  if (text.lastIndexOf("[", start) < from) return false;
+  const end = text.indexOf("\n\n", start);
+  const paragraph = text.slice(from, end < 0 ? undefined : end);
+  const tree = paragraph.includes("`") ? parser.parse(paragraph) : null;
+  const open: number[] = [];
+  for (let at = 0; at < paragraph.length; at++) {
+    const char = paragraph[at];
+    if (char === "\\") {
+      at++;
+      continue;
+    }
+    if (char !== "[" && char !== "]") continue;
+    if (tree?.resolve(at, 1).name === "InlineCode") continue;
+    if (char === "[") open.push(at);
+    else open.pop();
+  }
+  return open.length > 0 && open[0]! < start - from;
+}
+
 export function citationRanges(
   text: string,
   groups: NoteScanRecord["citations"],
 ): CitationRange[] {
   return groups
-    .filter(({ start }) => {
-      if (text[start] === "[") return true;
-      const line = text.lastIndexOf("\n", start) + 1;
-      const before = text.slice(line, start);
-      const open = before.lastIndexOf("[");
-      if (
-        open < 0 ||
-        open < before.lastIndexOf("]") ||
-        before[open - 1] === "\\"
-      )
-        return true;
-      const end = text.indexOf("\n", start);
-      return text.slice(start, end < 0 ? undefined : end).includes("]");
-    })
+    .filter(({ start }) => text[start] === "[" || !inOpenGroup(text, start))
     .map(({ start, end, keys }) => ({
       start,
       end,
