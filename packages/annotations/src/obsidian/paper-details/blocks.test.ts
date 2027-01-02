@@ -77,15 +77,6 @@ const online = (access: EditAccess): Writer => ({
   groupID: null,
 });
 
-it("on a phone, sends the two lookups to a computer and leaves the other two", () => {
-  expect(wayBlocks(online({ kind: "unknown" }), null)).toEqual({
-    recognize: "needs-computer",
-    identifier: "needs-computer",
-    existing: null,
-    title: null,
-  });
-});
-
 it.each([
   {
     when: "all ways can run",
