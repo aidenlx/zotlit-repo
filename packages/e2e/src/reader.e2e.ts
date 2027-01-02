@@ -1902,11 +1902,24 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       const pageReached = (pageIndex: number) =>
         obRunUntil(
           vaultId,
-          ({ app, page }, wanted) =>
-            page.reader.readerOf(app.workspace.activeLeaf!.view)?.state.get()
-              .pageIndex === wanted,
-          pageIndex,
-          { what: `page ${pageIndex + 1} of the PDF` },
+          ({ app, page }) => {
+            const { view } = app.workspace.activeLeaf!;
+            const reader = page.reader.readerOf(view);
+            const pane = view.containerEl.querySelector<HTMLElement>(
+              "[data-zpr-part='content']",
+            );
+            return {
+              place: reader?.position()?.place?.pageIndex ?? null,
+              mostVisiblePageIndex: reader?.state.get().pageIndex ?? null,
+              pane: pane && [pane.offsetWidth, pane.offsetHeight],
+              scrollTop: reader?.container.scrollTop ?? null,
+            };
+          },
+          undefined,
+          {
+            what: `page ${pageIndex + 1} of the PDF`,
+            ready: ({ place }) => place === pageIndex,
+          },
         );
       const stored = await obRun(vaultId, async ({ app, page }) => {
         const { leftSplit, rightSplit } = app.workspace;
