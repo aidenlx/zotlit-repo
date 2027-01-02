@@ -945,9 +945,9 @@ export class Navigation {
     highlight.revealed = true;
     const { scroller, pages } = this.#options;
     const { pageIndex } = highlight.target;
-    const painted = highlight.paintedByPageIndex.get(pageIndex);
-    if (painted?.first) {
-      const { first, last } = painted;
+    const target = highlight.paintedByPageIndex.get(pageIndex)?.target;
+    if (target) {
+      const { first, last } = target;
       const page = pages.view(pageIndex)?.div;
       this.#place.scroll(highlight.cause, () => {
         if (page && last) revealPassage(scroller, { first, last, page });
