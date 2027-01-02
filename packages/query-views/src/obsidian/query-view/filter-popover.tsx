@@ -394,7 +394,7 @@ export function filterCommitHandlers(
 ): DOMAttributes<HTMLDivElement> {
   return {
     onBlurCapture: () => queueMicrotask(commit),
-    onKeyDownCapture(event) {
+    onKeyDown(event) {
       if (event.key === "Enter" && !composing(event)) commit();
     },
   };
