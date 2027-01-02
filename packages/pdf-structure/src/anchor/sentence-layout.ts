@@ -71,9 +71,10 @@ export const END = /[.!?。！？]["”’')\]）」』]*(?:\s?\[[\d, –-]+\]|\
 
 const FORMULA = /[=∑∫√≤≥≡∂∏∞±×→]/u;
 const CELLS = /(?:^|\s)(?:[−+-]?\d+(?:[.,]\d+)?%?\s+){2}[−+-]?\d/u;
+const GROUPED_COUNT = /\b\d{1,3}(?:\s\d{3}){2,}\s+\p{L}/u;
 
 export function displayIssue(line: string) {
-  if (CELLS.test(line)) return "table";
+  if (CELLS.test(line) && !GROUPED_COUNT.test(line)) return "table";
   if (!FORMULA.test(line)) return null;
   const words = line.match(/\p{L}{3,}/gu)?.length ?? 0;
   if (words > 0 && /\bp\s*[=<>≤≥]\s*(?:\d|$)/iu.test(line)) return null;
@@ -141,6 +142,14 @@ function heading(lines: readonly Line[], at: number, size: number) {
   if (endsParagraph && KEYWORDS.test(text)) return true;
   if (END.test(text)) return false;
   if (
+    before &&
+    KEYWORDS.test(before.text) &&
+    before.font === facts.font &&
+    Math.abs(before.box[0] - box[0]) < size / 2 &&
+    before.baseline - facts.baseline < 2 * size
+  )
+    return true;
+  if (
     endsParagraph &&
     SECTION.test(text) &&
     (!before || before.endsParagraph || END.test(before.text))
@@ -149,8 +158,9 @@ function heading(lines: readonly Line[], at: number, size: number) {
   if (!next) return false;
   if (
     endsParagraph &&
-    width(facts) < width(next) &&
-    (fontSize >= size + 1 || fontFacts(facts.font).bold)
+    width(facts) + size < width(next) &&
+    (fontSize >= Math.max(size, next.fontSize) + 1 ||
+      fontFacts(facts.font).bold)
   )
     return true;
   if (!before || Math.abs(box[0] - next.box[0]) > size / 2) return false;

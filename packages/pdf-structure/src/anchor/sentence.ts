@@ -122,7 +122,8 @@ function sentenceRanges(
   return ranges;
 }
 
-const UNRESOLVED_STOP = /(?:\D\.\d|[.!?。！？]\s*[\p{sc=Greek}\p{Sm}])/u;
+const UNRESOLVED_STOP =
+  /(?:\D\.\d|\.\s+\p{Ll}+\p{Lu}|[.!?。！？]\s*[\p{sc=Greek}\p{Sm}])/u;
 const UNCERTAIN_END = /(?:\p{Lu}{2,}\.|[\p{Ps}\p{Pi}]|[.!?。！？][”’"」』])$/u;
 const UNCERTAIN_START = /^[\p{Ps}\p{Pi}\p{sc=Greek}\p{Sm}"\d]/u;
 
