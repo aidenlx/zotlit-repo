@@ -115,9 +115,9 @@ it("joins past multiple sentences in one figure caption", () => {
 it("skips a second footer fragment on the same baseline", () => {
   const pages = [
     [
-      ...charsOf("The design of"),
-      ...shifted("Journal                  Publisher¶", -32),
-      ...shifted("         Article (3 of 47)¶", -32),
+      ...charsOf("Earlier findings.", "Other studies.", "The design of"),
+      ...shifted("Journal                  Publisher¶", -48),
+      ...shifted("         Article (3 of 47)¶", -48),
     ],
     charsOf("nanomaterials matters."),
   ];

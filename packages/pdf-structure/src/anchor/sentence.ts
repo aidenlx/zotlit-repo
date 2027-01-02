@@ -9,6 +9,7 @@ import type { PdfRun, PdfSpan } from "./page-run.ts";
 import {
   BULLET,
   END,
+  changesColumn,
   endsBlock,
   lineRoles,
   printedPage,
@@ -64,11 +65,13 @@ const CONTINUATION =
 const HAN = /\p{sc=Han}/u;
 const INLINE_PERIOD = /(?<=\b(?:[Ff]igs?|[Rr]efs?|vs|[a-z]\.[a-z]))\.(?=\s)/gu;
 const PARAGRAPH_NUMBER = /(?<=^\d+)\.(?=\p{sc=Han})/gmu;
+const VERSION_PERIOD = /(?<=\d+\.\d+)\.(?=[A-Za-z]\d)/gu;
 const INITIAL_PERIOD = /(?<=(?<!\S)\p{Lu})\.(?=\s+\p{Lu})/gu;
 const PANEL_LETTER = /\b[Ff]igs?\.\s*\d+[\dA-Z,~– -]*$/u;
 const CITATION =
   /\([^()]*(?:\bet al\.\s*,?\s*\d{4}|\[\d+\]|\d{4},\s*p\.\s*\d+)[^()]*\)/gu;
-const NUMBERED_START = /^\d+(?:\s*(?:世纪|年)|\.\p{sc=Han})/u;
+const NUMBERED_START =
+  /^\d+(?:(?:\s*\p{Pd}\s*\d+)?\s*(?:世纪|[年个])|\.\p{sc=Han})/u;
 const CITED_AFTER_STOP =
   /(?<=[.。])\s*(?:\[\d+(?:[\s,;–-]+\d+)*\]|\d+(?:[\s,–-]+\d+)*)/gu;
 
@@ -87,6 +90,7 @@ function sentenceRanges(
     const block = source
       .slice(start, line.end)
       .replaceAll(PARAGRAPH_NUMBER, "·")
+      .replaceAll(VERSION_PERIOD, "·")
       .replaceAll("\n", " ")
       .replaceAll(CITATION, (group) => group.replaceAll(".", "·"))
       .replaceAll(CITED_AFTER_STOP, (marker, index: number, text: string) => {
@@ -125,7 +129,7 @@ function sentenceRanges(
 
 const UNRESOLVED_STOP =
   /(?:\D\.\d|\.\s+\p{Ll}+\p{Lu}|[.!?。！？]\s*[\p{sc=Greek}\p{Sm}])/u;
-const UNCERTAIN_END = /(?:\p{Lu}{2,}\.|[\p{Ps}\p{Pi}]|[.!?。！？][”’"」』])$/u;
+const UNCERTAIN_END = /(?:[\p{Ps}\p{Pi}]|[.!?。！？][”’"」』])$/u;
 const UNCERTAIN_START = /^[\p{Ps}\p{Pi}\p{sc=Greek}\p{Sm}"\d]/u;
 
 function uncertainBoundary(left: Part, right: Part) {
@@ -142,7 +146,9 @@ function dividePage(chars: readonly StructuredChar[]) {
   const { source, offsets, lines } = page;
   const roles = lineRoles(lines);
   const ranges = sentenceRanges(page, roles, chars);
-  const parts = ranges.map(({ start: from, end: to, segment }): Part => {
+  const parts: Part[] = [];
+  let previous: Part | undefined;
+  for (const { start: from, end: to, segment } of ranges) {
     const line = lineIndexAt({ lines }, from);
     const last = lineIndexAt({ lines }, to - 1);
     const marker = source.slice(from, to).match(BULLET)?.[0];
@@ -163,7 +169,7 @@ function dividePage(chars: readonly StructuredChar[]) {
       issue = "formula";
     else if (role === "margin" || UNRESOLVED_STOP.test(segment))
       issue = "interrupted";
-    return {
+    const part: Part = {
       start: offsets[start]!,
       end: offsets[to - 1]! + 1,
       text,
@@ -171,22 +177,39 @@ function dividePage(chars: readonly StructuredChar[]) {
       role,
       issue,
     };
-  });
-  const body: Part[] = [];
-  for (const [at, part] of parts.entries()) {
-    if (part.role !== "body") continue;
-    const previous = body.at(-1);
-    if (
-      previous &&
-      ((parts[at - 1]?.role === "caption" && continues(previous, part)) ||
-        (parts[at - 1] === previous && uncertainBoundary(previous, part)))
-    ) {
-      previous.issue ??= "interrupted";
-      part.issue ??= "interrupted";
+    if (role === "body" && previous) {
+      const adjacent = parts.at(-1) === previous;
+      const column =
+        adjacent &&
+        line > 0 &&
+        from === lines[line]!.start &&
+        changesColumn(lines[line - 1]!, lines[line]!);
+      const edge = continuation(previous, part);
+      if (column && edge === "join") {
+        previous = {
+          ...previous,
+          end: part.end,
+          text: `${previous.text}\n${part.text}`,
+        };
+        parts[parts.length - 1] = previous;
+        continue;
+      }
+      if (
+        (adjacent && edge === "interrupted") ||
+        (parts.at(-1)?.role === "caption" && edge !== "break")
+      ) {
+        previous.issue ??= "interrupted";
+        part.issue ??= "interrupted";
+      }
     }
-    body.push(part);
+    parts.push(part);
+    if (role === "body") previous = part;
   }
-  return { parts, first: body[0], last: body.at(-1) };
+  return {
+    parts,
+    first: parts.find((part) => part.role === "body"),
+    last: previous,
+  };
 }
 
 const divided = new WeakMap<
@@ -194,12 +217,12 @@ const divided = new WeakMap<
   ReturnType<typeof dividePage>
 >();
 
-function continues(left: Part, right: Part): boolean {
-  return (
-    !END.test(left.text) &&
-    CONTINUATION.test(right.text) &&
-    Math.abs(left.size - right.size) < 1
-  );
+function continuation(left: Part, right: Part) {
+  if (uncertainBoundary(left, right)) return "interrupted";
+  if (END.test(left.text) || !CONTINUATION.test(right.text)) return "break";
+  if (left.issue || right.issue || Math.abs(left.size - right.size) >= 1)
+    return "interrupted";
+  return "join";
 }
 
 export function pageSentences(chars: readonly StructuredChar[]) {
@@ -236,10 +259,16 @@ export function sentenceAt(
     part === here.first && pageIndex > 0 ? page(pageIndex - 1)?.last : null;
   const after = part === here.last ? page(pageIndex + 1)?.first : null;
   const span: [PdfRun, ...PdfRun[]] = [current];
-  if (before && !before.issue && continues(before, part))
-    span.unshift(run(pageIndex - 1, before));
-  if (after && !after.issue && continues(part, after))
-    span.push(run(pageIndex + 1, after));
+  if (before) {
+    const edge = continuation(before, part);
+    if (edge === "interrupted") return edge;
+    if (edge === "join") span.unshift(run(pageIndex - 1, before));
+  }
+  if (after) {
+    const edge = continuation(part, after);
+    if (edge === "interrupted") return edge;
+    if (edge === "join") span.push(run(pageIndex + 1, after));
+  }
   return span;
 }
 

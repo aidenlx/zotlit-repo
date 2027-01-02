@@ -1,7 +1,6 @@
 import type { StructuredChar } from "#chars.ts";
 
 import { withWholeRows } from "@zotlit/db/pdf-text/printed-rows";
-import type { PlacedLine } from "@zotlit/shared/sentence";
 import { isBlockEnd } from "@zotlit/shared/sentence";
 
 import { pageText } from "#anchor/page-run.ts";
@@ -122,7 +121,7 @@ type Line = ReturnType<typeof printedPage>["lines"][number];
 const CAPTION =
   /^(?:(?:fig(?:ure)?|table)\.?\s*\d+[a-z]?|[图圖表]\s*\d+)\s*(?:[.:：。](?!\d)|$)/iu;
 const PANELS = /^(?:\([a-z]\)\s*)+$/iu;
-const NOTE = /^(?:\d{1,3}|[*†‡])\s*\p{Lu}/u;
+const NOTE = /^(?:\d{1,3}|[*†‡])\s*[\p{Lu}\p{sc=Han}]/u;
 const SECTION =
   /^(?:[一二三四五六七八九十百]+、|\d+(?:\.\d+)*(?:[.、]\s*|\.\d+\s+)[\p{sc=Han}\p{Lu}])/u;
 const KEYWORDS = /^(?:\[?key\s*words?\b|[【[]?[关關][键鍵][词詞])/iu;
@@ -143,10 +142,73 @@ export function displayIssue(line: string) {
   return words < 3 ? "formula" : null;
 }
 
-function pageMargins(lines: readonly PlacedLine[], size: number) {
-  const margins = new Set<PlacedLine>();
+const width = ({ box }: Line["facts"]) => box[2] - box[0];
+
+function sameLeading(above: Line["facts"], below: Line["facts"]) {
+  const drop = above.baseline - below.baseline;
+  return (
+    Math.abs(above.fontSize - below.fontSize) < 0.5 &&
+    drop > 0 &&
+    drop < 2 * above.fontSize
+  );
+}
+
+function stacked(above: Line["facts"], below: Line["facts"]) {
+  return (
+    above.font === below.font &&
+    Math.abs(above.box[0] - below.box[0]) < above.fontSize &&
+    sameLeading(above, below)
+  );
+}
+
+function sidebars(lines: readonly Line[]) {
+  let column: Line["facts"] | undefined;
+  const rows = new Set<Line>();
+  for (let i = 1; i < lines.length; i++) {
+    const above = lines[i - 1]!.facts;
+    const below = lines[i]!.facts;
+    if (!stacked(above, below)) continue;
+    rows.add(lines[i - 1]!);
+    rows.add(lines[i]!);
+    const narrower = width(above) < width(below) ? above : below;
+    if (!column || width(narrower) > width(column)) column = narrower;
+  }
+  return [...rows].filter(
+    ({ facts }) =>
+      column !== undefined &&
+      facts.fontSize <= column.fontSize - 1 &&
+      width(facts) < 0.65 * width(column) &&
+      (facts.box[2] < column.box[0] || facts.box[0] > column.box[2]),
+  );
+}
+
+function pageMargins(lines: readonly Line[], size: number) {
+  const margins = new Set(sidebars(lines));
   const byHeight = lines.toSorted((a, b) => b.facts.box[3] - a.facts.box[3]);
   for (const edge of [byHeight, byHeight.toReversed()]) {
+    if (edge.length < 2) break;
+    const outer = edge[0]!.facts;
+    const inner = edge[1]!.facts;
+    const sameRow = Math.abs(inner.baseline - outer.baseline) < size / 2;
+    const banner = sameRow && width(inner) > width(outer) ? inner : outer;
+    const { gutter } = banner;
+    if (/^\d+$/u.test(outer.text)) {
+      margins.add(edge[0]!);
+      continue;
+    }
+    if (
+      banner.endsParagraph &&
+      gutter &&
+      gutter[1] - gutter[0] > width(banner) / 3
+    ) {
+      margins.add(edge[0]!);
+      if (
+        sameRow ||
+        (outer.fontSize < size && !inner.endsParagraph && stacked(inner, outer))
+      )
+        margins.add(edge[1]!);
+      continue;
+    }
     for (let i = 0; i < edge.length - 2; i++) {
       const box = edge[i]!.facts.box;
       if (Math.abs(box[3] - edge[0]!.facts.box[3]) > size * 2) break;
@@ -154,6 +216,15 @@ function pageMargins(lines: readonly PlacedLine[], size: number) {
       const gap = Math.max(box[1] - next[3], next[1] - box[3]);
       const leading = Math.abs(next[3] - edge[i + 2]!.facts.box[3]);
       if (gap > size && Math.abs(box[3] - next[3]) > leading) {
+        const body = edge[i + 1]!.facts;
+        if (
+          i > 0 &&
+          outer.font === body.font &&
+          Math.abs(outer.fontSize - body.fontSize) < 0.5 &&
+          Math.abs(outer.box[0] - body.box[0]) < size &&
+          Math.abs(outer.box[2] - body.box[2]) < size
+        )
+          break;
         for (const line of edge.slice(0, i + 1)) margins.add(line);
         break;
       }
@@ -169,13 +240,27 @@ function tableLines(lines: readonly Line[]) {
   for (const [at, line] of lines.entries()) {
     const { gutter, box, fontSize, baseline } = line.facts;
     const start = lines[first]!.facts;
-    const drop = (lines[at - 1]?.facts.baseline ?? baseline) - baseline;
+    const previous = lines[at - 1]?.facts;
+    const drop = (previous?.baseline ?? baseline) - baseline;
+    if (
+      rows >= 2 &&
+      lines[at + 1]?.facts.gutter &&
+      previous &&
+      !previous.endsParagraph &&
+      previous.font === line.facts.font &&
+      Math.abs(previous.fontSize - fontSize) < 0.5 &&
+      Math.abs(lines[at - 2]!.facts.baseline - previous.baseline - drop) < 0.5
+    ) {
+      table.add(line);
+      continue;
+    }
     const sameRowGroup =
       start.gutter &&
       drop > 0 &&
       drop <= 2.5 * fontSize &&
       (gutter
-        ? Math.abs(start.box[0] - box[0]) < fontSize &&
+        ? (Math.abs(start.box[0] - box[0]) < fontSize ||
+            Math.abs(start.gutter[1] - gutter[1]) < fontSize) &&
           Math.max(start.gutter[0], gutter[0]) <
             Math.min(start.gutter[1], gutter[1])
         : box[0] > start.gutter[0] &&
@@ -194,9 +279,11 @@ function tableLines(lines: readonly Line[]) {
   return table;
 }
 
-const width = ({ box }: Line["facts"]) => box[2] - box[0];
-
-function heading(lines: readonly Line[], at: number, size: number) {
+function heading(
+  lines: readonly Line[],
+  at: number,
+  { size, margins }: { size: number; margins: ReadonlySet<Line> },
+) {
   const { facts } = lines[at]!;
   const { text, endsParagraph, fontSize, box } = facts;
   const before = lines[at - 1]?.facts;
@@ -217,7 +304,7 @@ function heading(lines: readonly Line[], at: number, size: number) {
     (!before || before.endsParagraph || END.test(before.text))
   )
     return true;
-  if (!next) return false;
+  if (!next || margins.has(lines[at + 1]!)) return false;
   if (
     endsParagraph &&
     width(facts) + size < width(next) &&
@@ -239,20 +326,29 @@ export function lineRoles(lines: readonly Line[]): LineRole[] {
   const margins = pageMargins(lines, size);
   const table = tableLines(lines);
   let caption = false;
-  return lines.map((line, at) => {
+  let note: Line["facts"] | undefined;
+  const roles = lines.map<LineRole>((line, at) => {
     const { facts } = line;
     const { text, fontSize } = facts;
     const before = lines[at - 1]?.facts;
-    if (margins.has(line)) return "margin";
+    if (note && sameLeading(note, facts)) {
+      note = facts;
+      return "margin";
+    }
+    note = undefined;
     if (table.has(line)) {
       caption = false;
       return "table";
     }
+    if (margins.has(line)) return "margin";
+    const display = displayIssue(text);
     const startsBlock =
       !before || before.endsParagraph || END.test(before.text);
-    if (startsBlock) caption = false;
+    if (display || !before || before.endsParagraph || !stacked(before, facts))
+      caption = false;
     if (
-      (table.has(lines[at + 1]!) && facts.fontSize < size - 0.5) ||
+      (table.has(lines[at + 1]!) &&
+        (facts.fontSize < size - 0.5 || fontWeight(facts.font).bold)) ||
       (CAPTION.test(text) &&
         (startsBlock ||
           before.baseline - facts.baseline > 2 * fontSize ||
@@ -261,23 +357,44 @@ export function lineRoles(lines: readonly Line[]): LineRole[] {
     )
       caption = true;
     if (caption || PANELS.test(text)) return "caption";
-    if (heading(lines, at, size)) return "heading";
+    if (heading(lines, at, { size, margins })) return "heading";
     if (
       at >= lines.length / 2 - 1 &&
       NOTE.test(text) &&
-      (fontSize < size || before?.endsParagraph)
-    )
+      (fontSize < size - 0.5 || (before?.endsParagraph && !HAN.test(text)))
+    ) {
+      note = facts;
       return "margin";
+    }
     if (EQUATION_NUMBER.test(text) || SERIES.test(text)) return "formula";
-    return displayIssue(text) ?? "body";
+    return display ?? "body";
   });
+  for (let i = lines.length - 2; i >= 0; i--) {
+    if (roles[i] !== "body" || roles[i + 1] !== "heading") continue;
+    const { facts } = lines[i]!;
+    if (
+      !facts.endsParagraph &&
+      facts.fontSize > size &&
+      stacked(facts, lines[i + 1]!.facts)
+    )
+      roles[i] = "heading";
+  }
+  return roles;
 }
 
 const HAN = /\p{sc=Han}/u;
 
+export function changesColumn(line: Line, next: Line) {
+  return (
+    next.facts.baseline >= line.facts.baseline &&
+    next.facts.box[0] - line.facts.box[2] > line.facts.fontSize
+  );
+}
+
 export function endsBlock(lines: readonly Line[], at: number) {
   const line = lines[at]!;
   const next = lines[at + 1]!;
+  if (changesColumn(line, next)) return true;
   if (BULLET.test(next.facts.text)) return true;
   if (!isBlockEnd(line, next)) return false;
   const before = lines[at - 1]?.facts;
@@ -304,6 +421,6 @@ export function endsBlock(lines: readonly Line[], at: number) {
     /^\p{Lu}/u.test(next.facts.text) &&
     HAN.test(next.facts.text) &&
     !END.test(line.facts.text) &&
-    line.facts.fontSize === next.facts.fontSize
+    Math.abs(line.facts.fontSize - next.facts.fontSize) < 0.5
   );
 }
