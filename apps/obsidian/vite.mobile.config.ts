@@ -32,6 +32,7 @@ export default defineConfig(({ mode }) => {
     external,
     rendererPlugins,
   } = pluginBuildBase(mode, root.runtime, {
+    inlineScripts: true,
     cloudLine: process.env.ZOTLIT_CLOUD_LINE,
   });
 

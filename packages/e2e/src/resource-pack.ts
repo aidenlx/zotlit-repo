@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -33,13 +33,8 @@ const PUBLISHED = {
 
 export function packSize(pack: PackName): string {
   const { app } = PUBLISHED[pack];
-  const { mainBytes } = JSON.parse(
-    readFileSync(
-      join(import.meta.dirname, "../../..", app, "package.json"),
-      "utf8",
-    ),
-  ) as { readonly mainBytes: number };
-  return dataSize(mainBytes);
+  const main = join(import.meta.dirname, "../../..", app, "dist-dev/main.js");
+  return dataSize(statSync(main).size);
 }
 
 export async function standInPackInstall(
