@@ -1,23 +1,19 @@
 import type { ZoteroFileRecord } from "#obsidian/zotero-files/file-record.ts";
 import { Clock, Context, Deferred, Effect, Layer, Semaphore } from "effect";
-import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   FILE_DOWNLOAD_ANSWER_WITHIN_MS,
   FILE_DOWNLOAD_PATH,
   fileDownloadResponseSchema,
-  PROTOCOL_VERSION,
-  PROTOCOL_VERSION_HEADER,
-  SOURCE_ID_HEADER,
 } from "@zotlit/protocol";
 import type { FileDownloadRequest } from "@zotlit/protocol";
 import { failureFacts } from "@zotlit/shared/log-text";
-import { localOrigin } from "@zotlit/zotero-api/origin";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+
+import { companionClient } from "./companion-client.ts";
 
 import { ZoteroDownloadCancelled } from "#core/zotero-files/refusal.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
@@ -57,41 +53,23 @@ export class ZoteroFileDownload extends Context.Service<
 export const layerZoteroFileDownload = Layer.effect(
   ZoteroFileDownload,
   Effect.gen(function* () {
-    const http = yield* ZoteroHttp;
+    const askCompanion = yield* companionClient;
     const pref = yield* ZoteroPref;
     const reads = yield* ZoteroReads;
     const notifier = yield* Notifier;
     const oneNoticeAtATime = yield* Semaphore.make(1);
 
-    const ask = Effect.fnUntraced(
-      function* (files: readonly string[], start: boolean) {
-        const { httpPort, sourceId } = yield* pref.current;
-        if (httpPort === null || sourceId === null) return undefined;
-        const request: FileDownloadRequest = { files, start };
-        const response = yield* http.execute(
-          HttpClientRequest.post(
-            `${localOrigin(httpPort)}${FILE_DOWNLOAD_PATH}`,
-          ).pipe(
-            HttpClientRequest.setHeaders({
-              [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
-              [SOURCE_ID_HEADER]: sourceId,
-            }),
-            HttpClientRequest.bodyJsonUnsafe(request),
-          ),
-        );
-        if (response.status !== 200) {
-          yield* Effect.logInfo("Zotero refused to download files").pipe(
-            Effect.annotateLogs({ status: response.status }),
-          );
-          return undefined;
-        }
-        return (yield* HttpClientResponse.schemaBodyJson(
-          fileDownloadResponseSchema,
-        )(response)).downloading;
-      },
-      Effect.timeout(ANSWER_LIMIT_MS),
-      stopsWith("Could not ask Zotero to download files", undefined),
-    );
+    const ask = (files: readonly string[], start: boolean) => {
+      const body: FileDownloadRequest = { files, start };
+      return askCompanion(FILE_DOWNLOAD_PATH, {
+        body,
+        response: fileDownloadResponseSchema,
+        within: ANSWER_LIMIT_MS,
+      }).pipe(
+        Effect.map(({ downloading }) => downloading),
+        stopsWith("Could not ask Zotero to download files", undefined),
+      );
+    };
 
     const waitFor = Effect.fnUntraced(function* (files: readonly string[]) {
       const first = yield* ask(files, true);

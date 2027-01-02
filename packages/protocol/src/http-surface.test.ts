@@ -8,6 +8,13 @@ const bodies = {
   "POST /notify": protocol.notifyEventSchema,
   "POST /zotlit/files/download": protocol.fileDownloadRequestSchema,
   "POST /zotlit/files/download answer": protocol.fileDownloadResponseSchema,
+  "POST /zotlit/paper-details/complete":
+    protocol.completePaperDetailsRequestSchema,
+  "POST /zotlit/paper-details/complete answer":
+    protocol.completePaperDetailsResponseSchema,
+  "POST /zotlit/paper-details/undo": protocol.undoPaperDetailsRequestSchema,
+  "POST /zotlit/paper-details/undo answer":
+    protocol.undoPaperDetailsResponseSchema,
   "PUT /literature-notes": protocol.batchUpdateRequestSchema,
   "PUT /zotero-notes": protocol.importNotesRequestSchema,
 };

@@ -45,7 +45,12 @@ declare namespace Zotero {
     putContentsAsync(path: string, content: string): Promise<number>;
     removeIfExists(path: string): Promise<boolean>;
   };
-  const Utilities: { Internal: { copyTextToClipboard(text: string): void } };
+  const Utilities: {
+    Internal: { copyTextToClipboard(text: string): void };
+    /** The DOIs of the text, or its ISBNs, or its arXiv, ADS or PubMed ids. */
+    extractIdentifiers(text: string): Record<string, string>[];
+  };
+  function getString(name: string): string;
   const Prefs: {
     get(key: string, global?: boolean): unknown;
     set(key: string, value: string | number | boolean, global?: boolean): void;
