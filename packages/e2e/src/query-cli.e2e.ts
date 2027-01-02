@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
@@ -17,6 +17,7 @@ import {
   LIBRARIES,
 } from "@zotlit/scripts/fixture";
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
+import { CONTRACT_VERSION } from "@zotlit/shared/template-contract";
 
 import { reachable } from "./e2e-run-fixture.ts";
 import {
@@ -153,7 +154,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const noteFolder = "Attachment folder probe";
     const notePath = `${noteFolder}/Probe.md`;
     const image = attachmentAnnotations.find(({ type }) => type === 3)!;
-    const imagePlace = async () => {
+    const draftPath = join(e2eFixture.root, "planned-image-profile.md");
+    const readTemplateData = async () => {
       const answer = JSON.parse(
         await cli([
           `vault=${run.vaultId}`,
@@ -162,19 +164,45 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           `note=${notePath}`,
           "full",
         ]),
-      ) as {
-        ok: boolean;
-        zt?: { annotations: { key: string; imgLink: unknown }[] };
-      };
+      ) as { ok: boolean; zt?: { annotations: { key: string }[] } };
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      const link = JSON.stringify(
-        answer.zt!.annotations.find(({ key }) => key === image.key)!.imgLink,
-      );
-      const place = PLANNED_EXCERPT_LINK.exec(link);
-      expect(place, link).not.toBeNull();
+      expect(answer.zt!.annotations.map(({ key }) => key)).toContain(image.key);
+    };
+    const imagePlace = async () => {
+      const answer = JSON.parse(
+        await cliCommand(run.vaultId, "zotlit:template-check", {
+          args: {
+            mode: "update",
+            key: annotationItem.key,
+            note: notePath,
+            draft: draftPath,
+            output: "body",
+          },
+        }),
+      ) as { ok: boolean; outputs?: { body: string } };
+      expect(answer.ok, JSON.stringify(answer)).toBe(true);
+      const body = answer.outputs!.body;
+      const place = PLANNED_EXCERPT_LINK.exec(body);
+      expect(place, body).not.toBeNull();
       return place!.groups;
     };
     await using cleanup = new AsyncDisposableStack();
+    await writeFile(
+      draftPath,
+      [
+        "---",
+        "id: PlannedImg01",
+        "name: Planned image",
+        "version: 1.0.0",
+        `contract: ${CONTRACT_VERSION}`,
+        "filename: '{{ zt.key }}'",
+        "---",
+        `{% managed %}{% for annotation in zt.annotations %}{% if annotation.key == "${image.key}" %}{{ annotation.imgLink }}{% endif %}{% endfor %}{% endmanaged %}`,
+        "--- zotlit:annotation ---",
+        "{{ zt.text }}",
+      ].join("\n"),
+    );
+    cleanup.defer(() => rm(draftPath, { force: true }));
     const saved = await obRun(
       run.vaultId,
       async ({ app, zotlit }, { noteFolder, notePath, itemKey }) => {
@@ -188,7 +216,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           }),
         );
         await app.vault.createFolder(noteFolder);
-        await app.vault.create(notePath, `---\nzotero-key: ${itemKey}\n---\n`);
+        await app.vault.create(
+          notePath,
+          `---\nzotero-key: ${itemKey}\n---\n%%zt-managed%%\n%%/zt-managed%%\n`,
+        );
         const newLinkFormat = app.vault.getConfig("newLinkFormat");
         app.vault.setConfig("newLinkFormat", "absolute");
         return {
@@ -254,6 +285,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { setting },
       );
       const before = new Set(await vaultPaths());
+      await readTemplateData();
       const planned = await imagePlace();
       const added = (await vaultPaths()).filter((held) => !before.has(held));
       await obRun(
