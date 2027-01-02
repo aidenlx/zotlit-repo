@@ -1,5 +1,7 @@
 import type { Offer } from "#/core/extensions/contribution.ts";
+import type { ReaderHost } from "#/core/host.ts";
 import type { ShellEvent } from "#/core/shell/machine.ts";
+import type { FollowedLink } from "#/core/shell/state.ts";
 import type { ReaderPlace } from "#/core/types.ts";
 import { expect, it, onTestFinished } from "vitest";
 
@@ -9,7 +11,7 @@ import { makeReaderAtoms, nothingContributed } from "#/core/state/atoms.ts";
 const HIGHLIGHT = { extension: "marks", id: "highlight" };
 const UNDERLINE = { extension: "marks", id: "underline" };
 
-function shellWith() {
+function shellWith(history?: ReaderHost["history"]) {
   const atoms = makeReaderAtoms((error) => {
     throw error;
   });
@@ -22,6 +24,7 @@ function shellWith() {
     list: undefined,
     size: null,
     host: {
+      history,
       platform: { phone: false, touchScreen: false },
       holdBack: (press) => {
         back.push(press);
@@ -72,24 +75,41 @@ function shellWith() {
   };
 }
 
+const linkFrom = (pageIndex: number): FollowedLink => ({
+  source: { pageIndex, top: 360, left: 10, zoom: 1.5 },
+  target: {
+    kind: "target",
+    pageIndex: pageIndex + 1,
+    corners: [["edge", "edge"]],
+  },
+});
+
+it("goes back to the source in the tab without recording the destination again", () => {
+  const previous = [0, 1];
+  let page = 2;
+  const { shell, restored } = shellWith({
+    capture: () => {
+      const here = page;
+      return () => previous.push(here);
+    },
+    back: () => {
+      page = previous.pop()!;
+    },
+    arrowVisible: () => true,
+  });
+  shell.send({ type: "follow-link", link: linkFrom(1) });
+  shell.send({ type: "go-back" });
+  expect(page).toBe(1);
+  expect(previous).toEqual([0]);
+  expect(restored).toEqual([]);
+});
+
 it("returns once to the last link's line and zoom without tab history", () => {
   const { shell, back, restored } = shellWith();
-  const source = { pageIndex: 1, top: 360, left: 10, zoom: 1.5 };
-  for (const pageIndex of [0, 1]) {
-    shell.send({
-      type: "follow-link",
-      link: {
-        source: { ...source, pageIndex },
-        target: {
-          kind: "target",
-          pageIndex: pageIndex + 1,
-          corners: [["edge", "edge"]],
-        },
-      },
-    });
-  }
+  for (const pageIndex of [0, 1])
+    shell.send({ type: "follow-link", link: linkFrom(pageIndex) });
   back[0]!();
-  expect(restored).toEqual([source]);
+  expect(restored).toEqual([{ pageIndex: 1, top: 360, left: 10, zoom: 1.5 }]);
   expect(back).toHaveLength(0);
 });
 
