@@ -35,13 +35,20 @@ it("zooms with two fingers also when one starts on the lower bar or a thumb rest
   }
 });
 
+it("scrolls by the page finger alone when a thumb landed on the bar first", () => {
+  showReport();
+  expect(report.thumbFirst).toEqual([
+    { distance: 120, scaleFactor: 1 },
+    { distance: 120, scaleFactor: 1 },
+  ]);
+});
+
 it("leaves the gesture to the browser when the second finger rests, moves too late or is beside the reader", () => {
   showReport();
   const events = expect.stringMatching(/mm$/) as string;
   const scroll = { scaleFactor: 1, events };
   expect(report.scrolls).toEqual({
     thumbRests: scroll,
-    thumbMovedBefore: scroll,
     thumbSlipsLater: scroll,
     besideTheReader: scroll,
   });

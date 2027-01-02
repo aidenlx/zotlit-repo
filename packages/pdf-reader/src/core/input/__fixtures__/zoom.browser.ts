@@ -27,10 +27,11 @@ export interface ZoomReport {
   >;
   readonly scrolls: Readonly<
     Record<
-      "thumbRests" | "thumbMovedBefore" | "thumbSlipsLater" | "besideTheReader",
+      "thumbRests" | "thumbSlipsLater" | "besideTheReader",
       Gesture
     >
   >;
+  readonly thumbFirst: readonly { distance: number; scaleFactor: number }[];
   readonly thumbRestsOnIos: Gesture;
   readonly pressAfterAPinch: boolean;
 }
@@ -186,14 +187,21 @@ export async function run(): Promise<ZoomReport> {
       fingers.down(onTheBar);
       fingers.moveBy(120, 2);
     });
+  const thumbFirst = [];
+  for (const drift of [0, 40]) {
+    let start = 0;
+    const { scaleFactor } = await gesture(reader, (fingers) => {
+      fingers.down(onTheBar);
+      if (drift > 0) fingers.moveBy(drift);
+      start = reader.container.scrollTop;
+      fingers.down(onThePage);
+      fingers.moveBy(0, -60);
+      fingers.moveBy(20, -60);
+    });
+    thumbFirst.push({ distance: reader.container.scrollTop - start, scaleFactor });
+  }
   const scrolls = {
     thumbRests: await thumbRests(),
-    thumbMovedBefore: await gesture(reader, (fingers) => {
-      fingers.down(onTheBar);
-      fingers.moveBy(40);
-      fingers.down(onThePage);
-      fingers.moveBy(0, 120);
-    }),
     thumbSlipsLater: await gesture(reader, (fingers) => {
       fingers.down(onThePage);
       fingers.down(onTheBar);
@@ -208,5 +216,5 @@ export async function run(): Promise<ZoomReport> {
   };
   FeatureTest.setPlatform({ ...FeatureTest.platform, isChromium: false });
   const thumbRestsOnIos = await thumbRests();
-  return { pinches, scrolls, thumbRestsOnIos, pressAfterAPinch };
+  return { pinches, scrolls, thumbFirst, thumbRestsOnIos, pressAfterAPinch };
 }
