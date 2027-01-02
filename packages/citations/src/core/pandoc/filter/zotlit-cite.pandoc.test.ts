@@ -45,6 +45,7 @@ stubParseXml();
 
 const pandocBin = process.env.PANDOC_BIN ?? "pandoc";
 const noPandoc =
+  process.env.GITHUB_ACTIONS === undefined &&
   process.env.PANDOC_BIN === undefined &&
   spawnSync(pandocBin, ["--version"]).error !== undefined;
 
