@@ -1859,7 +1859,19 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
 
       await obRun(vaultId, ({ app }) => {
         const { activeLeaf } = app.workspace;
-        app.workspace.createLeafBySplit(activeLeaf!, "vertical");
+        const beside = app.workspace.createLeafBySplit(activeLeaf!, "vertical");
+        const [reader, empty] = [activeLeaf!, beside].map(
+          ({ parent }) =>
+            parent as typeof parent & {
+              readonly containerEl: HTMLElement;
+              setDimension(share: number): void;
+            },
+        );
+        const room =
+          reader!.containerEl.offsetWidth + empty!.containerEl.offsetWidth;
+        const narrow = (100 * 400) / room;
+        reader!.setDimension(narrow);
+        empty!.setDimension(100 - narrow);
         app.workspace.setActiveLeaf(activeLeaf!, { focus: true });
         return true;
       });
