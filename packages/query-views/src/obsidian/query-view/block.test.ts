@@ -79,9 +79,12 @@ function openBlock(cleanup: DisposableStack, text: string, embedded = false) {
     dataset: { type: "footnote" },
     getAttribute: () => "Study#[^papers]",
   };
+  const win: { frameElement: { closest: () => object } | null } = {
+    frameElement: null,
+  };
   const pane = stubService<object>("pane", {
     closest: () => (embedded ? embed : null),
-    win: { frameElement: null },
+    win,
     cmTile: undefined,
     querySelector: () => null,
   }) as HTMLElement;
@@ -113,7 +116,6 @@ function openBlock(cleanup: DisposableStack, text: string, embedded = false) {
         addChild: owner.addChild.bind(owner),
       }),
     );
-    host.metadataCache.announceAll();
     const field = Reflect.get(el, "zotlitQueryView") as QueryView;
     owner.register(field.document.follow());
     const moveTo = (line: number) => {
@@ -126,7 +128,7 @@ function openBlock(cleanup: DisposableStack, text: string, embedded = false) {
     return { owner, field, moveTo };
   };
 
-  return { host, show };
+  return { host, show, win };
 }
 
 const filter = 'comment.icontains("abc")';
@@ -265,6 +267,41 @@ it.each(["upper", "lower"])(
     expect(field.document.view?.sort).toEqual(sort);
   },
 );
+
+it("saves the limit on closing a Canvas card whose frame joined the heading after load", async () => {
+  using cleanup = new DisposableStack();
+  vi.stubGlobal("window", globalThis);
+  cleanup.defer(() => vi.unstubAllGlobals());
+  const section = `\n${shown}\n\n`;
+  const text = `# Head\n${section}# Next\n${section}`;
+  const { host, show, win } = openBlock(cleanup, text);
+  cleanup.use(
+    vi.spyOn(host.metadataCache, "getFileCache").mockReturnValue({
+      headings: [
+        {
+          heading: "Head",
+          level: 1,
+          position: {
+            start: { line: 0, col: 0, offset: 0 },
+            end: { line: 0, col: 6, offset: 6 },
+          },
+        },
+      ],
+    }),
+  );
+  const { field, owner } = await show(section, code, 1);
+  const contentEl = { dataset: { type: "heading" }, getAttribute: () => null };
+  win.frameElement = { closest: () => contentEl };
+  Object.assign(host.openInEditor(host.file(path)), {
+    canvas: { nodes: new Map([["card", { contentEl, subpath: "#Head" }]]) },
+  });
+  expect(field.canSave).toBe(true);
+  field.pickView("Beta");
+  field.document.editView({ limit: 7 }, { typed: true });
+  owner.unload();
+  await field.flush();
+  expect(host.text(path)).toBe(text.replace(code, `${code}\n    limit: 7`));
+});
 
 it.each([false, true])(
   "saves the indented footnote and leaves an equal body query alone with the source open %s",

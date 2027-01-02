@@ -282,6 +282,10 @@ export class Plugin extends Component {
 }
 
 export function resolveSubpath(cache: CachedMetadata, subpath: string) {
+  const current = cache.headings?.find(
+    ({ heading }) => subpath === `#${heading}`,
+  );
+  if (current) return { type: "heading", current, ...current.position };
   const footnote = cache.footnotes?.find(({ id }) => subpath === `#[^${id}]`);
   return footnote ? { type: "footnote", footnote, ...footnote.position } : null;
 }
