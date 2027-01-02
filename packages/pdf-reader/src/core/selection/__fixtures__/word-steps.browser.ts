@@ -517,7 +517,10 @@ async function gripAtFootLine(): Promise<WordStepsReport["grip"]> {
   await until("the foot line", () => has(reader, "foot-line"));
   const lineTop = () => part(reader, "foot-line").getBoundingClientRect().top;
   const words = endOf(reader, "Go to page three");
-  element.style.height = `${element.offsetHeight + words.y - 12 - lineTop()}px`;
+  // The short reader is in the window, so its foot line is at its bottom.
+  const { top } = element.getBoundingClientRect();
+  const { offsetHeight: foot } = part(reader, "foot-line");
+  element.style.height = `${words.y - 12 - top + foot}px`;
   await frame();
   reader.textSelection.choosePage(0);
   await until("the strip", () => has(reader, "selection-strip"));
