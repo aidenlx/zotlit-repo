@@ -1,4 +1,4 @@
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime, Redacted } from "effect";
 import { HttpApi } from "effect/http-api";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -77,7 +77,7 @@ beforeEach(async () => {
           Layer.mock(WalCheckpoint, { writeChanges: Effect.void }),
           Layer.mock(ZoteroPrefs, {
             read: () => undefined,
-            companionToken: Effect.succeed(TOKEN),
+            companionToken: Effect.succeed(Redacted.make(TOKEN)),
           }),
         ),
       ),
