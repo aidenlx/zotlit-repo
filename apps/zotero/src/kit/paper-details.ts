@@ -105,21 +105,6 @@ async function paperOfIdentifier(
   }
 }
 
-async function paperOfTitle(
-  file: Zotero.Item,
-  title: string,
-): Promise<Zotero.Item> {
-  const paper = new Zotero.Item("document");
-  paper.libraryID = file.libraryID;
-  paper.setField(
-    "title",
-    title === file.attachmentFilename ? title.replace(/\.[^.]+$/, "") : title,
-  );
-  paper.setCollections(file.getCollections());
-  await paper.saveTx();
-  return paper;
-}
-
 interface UndoRecord {
   readonly title: string;
   readonly filename: string;
@@ -242,10 +227,7 @@ export const layerPaperDetails = Layer.effect(
       from: PaperDetailsSource,
     ): Promise<Failure | undefined> => {
       if (from.source === "file") return retrieve(file);
-      const paper =
-        from.source === "title"
-          ? await paperOfTitle(file, from.title)
-          : await paperOfIdentifier(file, from.text);
+      const paper = await paperOfIdentifier(file, from.text);
       if (typeof paper === "string") return paper;
       undoRecords.set(paper, await putFileUnder(paper, file));
       return undefined;

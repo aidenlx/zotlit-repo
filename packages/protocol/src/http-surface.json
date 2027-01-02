@@ -151,16 +151,6 @@
                   "type": "string isMinLength {\"minLength\":1}"
                 }
               }
-            },
-            "title": {
-              "fields": {
-                "source": {
-                  "type": "\"title\""
-                },
-                "title": {
-                  "type": "string isMinLength {\"minLength\":1}"
-                }
-              }
             }
           }
         }
