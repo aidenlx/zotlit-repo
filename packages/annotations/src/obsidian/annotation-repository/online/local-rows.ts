@@ -5,14 +5,7 @@ import type {
 } from "#obsidian/annotation-repository/core/model.ts";
 import type { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import type { Scope } from "effect";
-import {
-  Effect,
-  FiberSet,
-  PubSub,
-  Schema,
-  Stream,
-  SubscriptionRef,
-} from "effect";
+import { Effect, FiberSet, PubSub, Schema, Stream } from "effect";
 
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -41,23 +34,19 @@ import {
 import { excerptFingerprint } from "#obsidian/excerpt-image/contract.ts";
 import { savedFingerprints } from "#obsidian/excerpt-image/saved-fingerprint.ts";
 
-export interface LocalRows extends RowSource {
-  readonly databaseServerID: SubscriptionRef.SubscriptionRef<string | null>;
-}
-
 interface LocalSourceRows extends SourceRows {
   readonly target: string | null;
+  readonly localReadOnly: ReadonlySet<string>;
 }
 
 export const localRows = Effect.gen(function* (): Effect.fn.Return<
-  LocalRows,
+  RowSource,
   never,
   ZoteroReads | ZoteroLocalApi | ExcerptImageService | ZoteroPref | Scope.Scope
 > {
   const reads = yield* ZoteroReads;
   const api = yield* ZoteroLocalApi;
   const fibers = yield* FiberSet.make();
-  const databaseServerID = yield* SubscriptionRef.make<string | null>(null);
   const persistedExcerpt = yield* savedFingerprints;
   const pictures =
     yield* PubSub.unbounded<
@@ -65,14 +54,14 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
     >();
   const partition = {
     databaseGeneration: 0,
-    databaseRows: databaseRowsResolver(reads, fibers),
+    databaseRows: databaseRowsResolver(reads, fibers, "file"),
   };
 
   const readRows = Effect.fnUntraced(function* (
     attachmentKey: string,
     running: LocalApiSource | null,
   ): Effect.fn.Return<LocalSourceRows, WriteReadError> {
-    const { found, libraries, database } = yield* databaseRows(
+    const { found, libraries, database, localReadOnly } = yield* databaseRows(
       partition,
       attachmentKey,
     );
@@ -83,6 +72,7 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
     );
     const rows: LocalSourceRows = {
       source,
+      localReadOnly,
       contentType: found.attachment?.contentType ?? "",
       target: database.serverID,
       libraryVersion: source.libraryRevision ?? 0,
@@ -111,17 +101,13 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
       (yield* api.demandSource)?.serverID !== running?.serverID;
     if (isOvertaken) return yield* rowsOf(attachmentKey);
     const rows = yield* Effect.fromResult(read);
-    yield* SubscriptionRef.set(databaseServerID, rows.target);
+    yield* api.setLibraryAccess(rows.target, rows.localReadOnly);
     return rows;
   });
 
   const refreshDatabase = Effect.gen(function* () {
     const running = yield* api.demandSource;
-    if (
-      running &&
-      running.serverID === (yield* SubscriptionRef.get(databaseServerID))
-    )
-      return;
+    if (running && running.serverID === (yield* api.databaseServerID)) return;
     yield* reads.refresh.pipe(
       Effect.catch((error) =>
         Effect.logDebug("The Zotero database refresh failed").pipe(
@@ -137,7 +123,6 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
       present.source.kind === "zotero-db" &&
       present.target === last.target &&
       present.libraryVersion < last.libraryVersion,
-    databaseServerID,
     tellPictures: Effect.fnUntraced(function* (last, present) {
       const moved = yield* movedPixels(
         persistedExcerpt,

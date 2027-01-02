@@ -22,6 +22,7 @@ import {
 } from "#item-query/index.ts";
 
 import { libraries } from "#queries/sql/libraries.sql";
+import { localReadOnlyLibraries } from "#queries/sql/localReadOnlyLibraries.sql";
 
 const ITEM_LEAVES: Record<SeekCandidateLeaf["kind"], SeekCandidateLeaf> = {
   tag: { kind: "tag", value: "to-read" },
@@ -85,6 +86,10 @@ export function readerStatementTexts({
     (file) => sqlStatement(readFileSync(file, "utf8")),
   );
   return [
-    ...new Set([libraries(), ...fixed, ...written].map(({ text }) => text)),
+    ...new Set(
+      [libraries(), localReadOnlyLibraries(), ...fixed, ...written].map(
+        ({ text }) => text,
+      ),
+    ),
   ].filter((text) => !text.includes("itemIndexItems"));
 }

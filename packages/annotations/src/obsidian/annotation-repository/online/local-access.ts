@@ -1,5 +1,5 @@
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
-import { DateTime, Effect, Stream, SubscriptionRef } from "effect";
+import { DateTime, Effect, Stream } from "effect";
 
 import type {
   LocalApiState,
@@ -8,7 +8,6 @@ import type {
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import type { LocalRows } from "./local-rows.ts";
 import type { AttachmentAccess } from "./service.ts";
 import type { PresentZotero, LocalZoteroState } from "./unsent-library.ts";
 
@@ -37,7 +36,6 @@ function whileChangesWait(
 
 export const localEditAccess = (
   api: ZoteroLocalApi["Service"],
-  rows: Pick<LocalRows, "databaseServerID">,
 ): AttachmentAccess => {
   const inZotero = Effect.fnUntraced(function* (attachmentKey: string | null) {
     const state = yield* api.state;
@@ -48,7 +46,7 @@ export const localEditAccess = (
   return {
     capabilityOf: Effect.fnUntraced(
       function* (attachmentKey): Effect.fn.Return<EditingCapability> {
-        const serverID = yield* SubscriptionRef.get(rows.databaseServerID);
+        const serverID = yield* api.databaseServerID;
         const running = yield* api.demandSource;
         if (running && running.serverID !== serverID)
           return { kind: "read-only", reason: "server-changed" };
@@ -59,13 +57,6 @@ export const localEditAccess = (
     capability: inZotero(null),
     changes: Stream.merge(api.capabilityChanges, api.changes).pipe(
       Stream.merge(api.writeRefusalsRetired),
-      Stream.merge(
-        SubscriptionRef.changes(rows.databaseServerID).pipe(
-          Stream.changes,
-          Stream.drop(1),
-          Stream.as(undefined),
-        ),
-      ),
     ),
     check: api.probe,
   };

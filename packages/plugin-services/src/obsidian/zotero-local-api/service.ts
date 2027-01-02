@@ -50,7 +50,11 @@ export class ZoteroLocalApi extends Context.Service<
     writeStateFor(
       attachmentKey: string | null,
     ): Effect.Effect<WriteAuthorizationState>;
-    /** The paths of the libraries that refused a write since the last probe. */
+    readonly databaseServerID: Effect.Effect<string | null>;
+    setLibraryAccess(
+      serverID: string | null,
+      readOnly: ReadonlySet<string>,
+    ): Effect.Effect<void>;
     readonly readOnlyLibraries: Effect.Effect<ReadonlySet<string>>;
     readonly remembered: Effect.Effect<boolean>;
     readonly authorize: Effect.Effect<LocalApiResult<void>>;

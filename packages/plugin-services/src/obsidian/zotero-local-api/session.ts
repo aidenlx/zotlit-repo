@@ -164,7 +164,11 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
     LocalApiResult<void>
   > | null>(null);
   const confirming = yield* Ref.make(false);
-  const readOnlyLibraries = yield* Ref.make<ReadonlySet<string>>(new Set());
+  const refusedLibraries = yield* Ref.make<ReadonlySet<string>>(new Set());
+  const databaseAccess = yield* Ref.make<{
+    readonly serverID: string | null;
+    readonly readOnly: ReadonlySet<string>;
+  }>({ serverID: null, readOnly: new Set() });
   const cooldownUntil = yield* Ref.make<DateTime.Utc | null>(null);
   const readQueues = new Map<string, ReadQueue>();
 
@@ -195,6 +199,29 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
   const heldServerID = Effect.map(Ref.get(state), (current) =>
     serverIDOf(current),
   );
+
+  const readOnlyLibraries = Effect.gen(function* () {
+    const refused = yield* Ref.get(refusedLibraries);
+    const database = yield* Ref.get(databaseAccess);
+    const running = yield* heldServerID;
+    if (running !== null && running !== database.serverID) return refused;
+    return refused.size === 0
+      ? database.readOnly
+      : database.readOnly.union(refused);
+  });
+
+  const setLibraryAccess = Effect.fnUntraced(function* (
+    serverID: string | null,
+    readOnly: ReadonlySet<string>,
+  ) {
+    const last = yield* Ref.getAndSet(databaseAccess, { serverID, readOnly });
+    if (
+      last.serverID !== serverID ||
+      last.readOnly.size !== readOnly.size ||
+      !last.readOnly.isSubsetOf(readOnly)
+    )
+      yield* publish({ _tag: "capability-changed" });
+  });
 
   const setAuthorized = Effect.fnUntraced(function* (authorized: boolean) {
     const changed = yield* Ref.modify(
@@ -267,7 +294,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
 
   const retireWriteRefusals = Effect.gen(function* () {
     const retired = yield* Ref.modify(
-      readOnlyLibraries,
+      refusedLibraries,
       (libraries): readonly [boolean, ReadonlySet<string>] =>
         libraries.size === 0 ? [false, libraries] : [true, new Set()],
     );
@@ -574,7 +601,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       yield* Effect.logDebug("Zotero refuses writes to this library").pipe(
         Effect.annotateLogs({ library }),
       );
-      yield* Ref.update(readOnlyLibraries, (libraries) =>
+      yield* Ref.update(refusedLibraries, (libraries) =>
         new Set(libraries).add(library),
       );
       yield* publish({ _tag: "capability-changed" });
@@ -640,7 +667,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       yield* writeBackSkipped(attachmentKey, unwritable);
       return;
     }
-    if ((yield* Ref.get(readOnlyLibraries)).has("users/0")) {
+    if ((yield* readOnlyLibraries).has("users/0")) {
       yield* writeBackSkipped(attachmentKey, "read-only library");
       return;
     }
@@ -717,7 +744,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       return { failure: noSessionFailure(current) };
     }
     const library = `${request.params.libraryType}/${request.params.libraryID}`;
-    if ((yield* Ref.get(readOnlyLibraries)).has(library)) {
+    if ((yield* readOnlyLibraries).has(library)) {
       return { failure: { kind: "library-read-only" } };
     }
     const { serverID } = current.source;
@@ -810,7 +837,12 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       withLogCategory(LOG_CATEGORY),
     ),
 
-    readOnlyLibraries: Ref.get(readOnlyLibraries),
+    readOnlyLibraries,
+    databaseServerID: Effect.map(
+      Ref.get(databaseAccess),
+      ({ serverID }) => serverID,
+    ),
+    setLibraryAccess,
 
     resolvedPathsMoved: Effect.asVoid(
       startProbe("resolved paths changed", { moved: true, stale: true }),
@@ -838,8 +870,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
         attachmentKey === null ? null : parseIndexedKey(attachmentKey);
       const authorizingNow = (yield* Ref.get(authorizing)) !== null;
       const libraryReadOnly =
-        parsed !== null &&
-        (yield* Ref.get(readOnlyLibraries)).has(libraryPath(parsed));
+        parsed !== null && (yield* readOnlyLibraries).has(libraryPath(parsed));
       return {
         authorizing: authorizingNow,
         confirming: yield* Ref.get(confirming),

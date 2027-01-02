@@ -395,6 +395,55 @@ const BY_COLLEAGUE = {
 
 const SYNCED: GroupLibrary = { createdBy: CREATED_BY, userID: ME };
 
+it.effect(
+  "blocks the first highlight in a read-only group until Zotero grants access",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const { client, service, disk } = yield* Effect.promise(() =>
+        setup(
+          stack,
+          { children: () => annotationPage([]) },
+          {
+            key: REMEMBERED_KEY,
+            group: SYNCED,
+          },
+        ),
+      );
+      client.sqlite.exec(
+        "update libraries set editable = 0 where type = 'group'",
+      );
+      const held = yield* service.hold([GROUP_ATTACHMENT]);
+      stack.use(held);
+      yield* service.probe;
+      yield* service.read(GROUP_ATTACHMENT);
+
+      const access = yield* service.capabilityFor(GROUP_ATTACHMENT);
+      expect(access).toEqual({
+        kind: "read-only",
+        reason: "library-read-only",
+      });
+      const highlight = yield* service.createAnnotation(
+        GROUP_ATTACHMENT,
+        DRAFT,
+      );
+      expect(highlight).toEqual({
+        kind: "failed",
+        failure: { kind: "library-read-only" },
+      });
+      expect(disk.records()).toEqual([]);
+
+      client.sqlite.exec(
+        "update libraries set editable = 1 where type = 'group'",
+      );
+      yield* service.refresh(GROUP_ATTACHMENT);
+      const granted = yield* service.capabilityFor(GROUP_ATTACHMENT);
+      expect(granted).toEqual({
+        kind: "writable",
+      });
+    }),
+);
+
 const ANOTHER_USER_LOCKED = {
   kind: "failed",
   failure: { kind: "locked", reason: "another-user" },

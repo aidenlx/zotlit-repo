@@ -12,12 +12,14 @@ import {
 import { obRun, obRunUntil, readUntil, waitFor } from "./obsidian-cli.ts";
 import { rdp, registerPairedReaderSession } from "./paired-reader-session.ts";
 import {
+  ATTACHMENT_ITEM,
   baseUrl,
   debuggerPort,
   environment,
   registerPairedRun,
   vaultId,
 } from "./paired-run-fixture.ts";
+import { heldAnnotationKeys } from "./paired-zotero.ts";
 import { raiseWindow, settledGesture } from "./reader-gestures.ts";
 import { e2eResultsDir } from "./results-dir.ts";
 
@@ -434,6 +436,92 @@ describe.skipIf(!baseUrl || debuggerPort === 0 || !vaultId)(
         JSON.stringify(comparisons, null, 2),
       );
     });
+
+    it("blocks the first highlight in a read-only group PDF", async () => {
+      const { key, path, libraryID } = await rdp.json<{
+        key: string;
+        path: string;
+        libraryID: number;
+      }>(`(async () => {
+        const group = Zotero.Groups.get(990117);
+        const file = await ${ATTACHMENT_ITEM}.getFilePathAsync();
+        const item = await Zotero.Attachments.importFromFile({
+          file, libraryID: group.libraryID, saveOptions: { skipEditCheck: true },
+        });
+        return { key: item.key, path: await item.getFilePathAsync(), libraryID: item.libraryID };
+      })()`);
+      const item = `Zotero.Items.getByLibraryAndKey(${libraryID}, ${JSON.stringify(key)})`;
+      await using cleanup = new AsyncDisposableStack();
+      cleanup.defer(async () => {
+        await rdp.json(
+          `${item}.eraseTx({ skipEditCheck: true }).then(() => true)`,
+        );
+      });
+      const attachmentKey = `${key}g990117`;
+      const filePath = `file:${path}`;
+      cleanup.defer(async () => {
+        await obRun(
+          vaultId!,
+          ({ page }, { filePath }) => page.pdfView(filePath)?.leaf.detach(),
+          { filePath },
+        );
+      });
+      await openInZotLit(attachmentKey, filePath);
+      const result = await obRun(
+        vaultId!,
+        async ({ page, zotlit }, { attachmentKey, filePath }) => {
+          const { bridge, annotationRepository, pdfAnnotationEditor } =
+            zotlit.services;
+          const view = page.pdfView(filePath)!;
+          const binding = bridge.runSync(pdfAnnotationEditor.bindingFor(view))!;
+          await binding.refreshed;
+          const reader = view.reader!;
+          const line = await page.until(
+            "text on the first page",
+            () =>
+              Array.from(
+                reader.pageAt(0)?.div.querySelectorAll(".textLayer span") ?? [],
+              ).find((span) => {
+                const box = span.getBoundingClientRect();
+                return (
+                  box.width > 100 &&
+                  document.elementFromPoint(
+                    box.left + 5,
+                    box.top + box.height / 2,
+                  ) === span
+                );
+              }),
+            15_000,
+          );
+          const { left, top, height } = line.getBoundingClientRect();
+          const y = top + height / 2;
+          const input = page.trusted(window);
+          await input.dragText({ x: left + 5, y }, async () => ({
+            x: left + 95,
+            y,
+          }));
+          await binding.settled;
+          const access = bridge.runSync(
+            annotationRepository.capabilityFor(attachmentKey),
+          );
+          await input.key("3");
+          await binding.gestured;
+          const list = await bridge.runPromise(
+            annotationRepository.read(attachmentKey),
+          );
+          return {
+            access: access.kind === "read-only" ? access.reason : access.kind,
+            annotations: list?.annotations.length,
+          };
+        },
+        { attachmentKey, filePath },
+      );
+      expect(result).toEqual({
+        access: "library-read-only",
+        annotations: 0,
+      });
+      expect(await heldAnnotationKeys(rdp, item)).toEqual([]);
+    }, 120_000);
 
     it.for(sources)(
       "keeps the text, the order and the rects of highlights between ZotLit and Zotero in %s",

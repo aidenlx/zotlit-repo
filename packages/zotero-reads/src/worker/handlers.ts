@@ -56,6 +56,7 @@ import {
   getItemTypeByKey,
   getLibraries,
   getLibraryTagNames,
+  getLocalReadOnlyLibraries,
   getNotesByKey,
   getNoteItemIDsByCollection,
   getNoteItemIDsByLibrary,
@@ -482,6 +483,8 @@ export function handlersLayer(options: HandlersOptions) {
         CitationLookup: citationLookup.lookup,
         CitedItems: citationLookup.citedItems,
         Libraries: ({ snapshot }) => withClient(snapshot, getLibraries),
+        LocalReadOnlyLibraries: ({ snapshot }) =>
+          withClient(snapshot, getLocalReadOnlyLibraries),
 
         ConnectionReadout: ({ snapshot }) =>
           withClient(snapshot, (client) => ({

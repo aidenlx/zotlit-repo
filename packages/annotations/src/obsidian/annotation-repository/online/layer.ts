@@ -64,7 +64,7 @@ export const layerLocalAnnotations = (app: App) =>
       );
       return layerAnnotationsOf(
         {
-          access: localEditAccess(api, rows),
+          access: localEditAccess(api),
           rows,
           sendTarget,
           present: presentLocalZotero(reads, api),

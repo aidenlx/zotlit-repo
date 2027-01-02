@@ -192,6 +192,7 @@ interface DatabaseAnswer {
     readonly accountUserID: number | null;
   };
   readonly libraries: readonly Library[];
+  readonly localReadOnly: ReadonlySet<string>;
   readonly database: ZoteroDatabaseIdentity;
 }
 

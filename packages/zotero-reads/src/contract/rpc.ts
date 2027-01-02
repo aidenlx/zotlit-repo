@@ -890,6 +890,13 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.mutable(Schema.Array(LibrarySchema)),
     error: ReadError,
   }),
+  Rpc.make("LocalReadOnlyLibraries", {
+    payload: snapshot,
+    success: Schema.Array(
+      Schema.Struct({ groupID: Schema.NullOr(Schema.Int) }),
+    ),
+    error: ReadError,
+  }),
   Rpc.make("ConnectionReadout", {
     payload: snapshot,
     success: Schema.Struct({ itemCount: Schema.Int }),

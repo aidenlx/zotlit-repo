@@ -54,7 +54,7 @@ export const ITEM_QUERY_LAYOUT = {
     "authorName",
   ],
   itemNotes: ["itemID", "parentItemID", "title"],
-  libraries: ["libraryID", "type", "version"],
+  libraries: ["libraryID", "type", "version", "editable"],
   groups: ["groupID", "libraryID", "name"],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 

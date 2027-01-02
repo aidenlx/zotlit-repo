@@ -27,7 +27,7 @@ export const replicaRows = Effect.gen(function* (): Effect.fn.Return<
   const fibers = yield* FiberSet.make();
   const partition = {
     databaseGeneration: 0,
-    databaseRows: databaseRowsResolver(reads, fibers),
+    databaseRows: databaseRowsResolver(reads, fibers, "web-api"),
   };
 
   return {

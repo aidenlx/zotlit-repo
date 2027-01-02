@@ -7,6 +7,7 @@ import {
   RequestResolver,
 } from "effect";
 
+import { libraryPath } from "@zotlit/plugin-services/core/zotero-local-api/wire.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { DatabaseAnswer } from "./model.ts";
@@ -26,6 +27,7 @@ class DatabaseRows extends Request.Class<
 function databaseRowsResolver(
   db: Pick<ZoteroReads["Service"], "snapshot">,
   fibers: FiberSet.FiberSet,
+  source: "file" | "web-api",
 ): RequestResolver.RequestResolver<DatabaseRows> {
   return RequestResolver.makeGrouped<DatabaseRows, number>({
     key: ({ request }) => request.generation,
@@ -35,23 +37,27 @@ function databaseRowsResolver(
           ...new Set(entries.map(({ request }) => request.attachmentKey)),
         ];
         const reads = yield* db.snapshot;
-        const [found, libraries, database] = yield* Effect.all(
+        const [found, libraries, database, readOnly] = yield* Effect.all(
           [
             reads.AnnotationsOfAttachments({ attachmentKeys }),
             reads.Libraries({}),
             reads.DatabaseIdentity({}),
+            source === "file"
+              ? reads.LocalReadOnlyLibraries({})
+              : Effect.succeed([]),
           ],
           { concurrency: "unbounded" },
         );
         yield* Effect.logDebug(
           "Annotations batch read from the Zotero database",
         ).pipe(Effect.annotateLogs({ attachments: attachmentKeys.length }));
+        const localReadOnly = new Set(readOnly.map(libraryPath));
         const byKey = new Map(found.map((rows) => [rows.attachmentKey, rows]));
         for (const entry of entries) {
           const rows = byKey.get(entry.request.attachmentKey);
           if (rows)
             entry.completeUnsafe(
-              Exit.succeed({ found: rows, libraries, database }),
+              Exit.succeed({ found: rows, libraries, database, localReadOnly }),
             );
         }
       }).pipe(
