@@ -124,6 +124,7 @@ export class ReaderSelection implements Disposable {
   #state: State = { kind: "idle" };
   #timer = 0;
   #frame = 0;
+  #previewFrame: number | null = null;
   #barHiders = 0;
   #scrollLeft = 0;
   #pressTaken = false;
@@ -313,6 +314,7 @@ export class ReaderSelection implements Disposable {
   [Symbol.dispose](): void {
     this.#window.clearTimeout(this.#timer);
     this.#window.cancelAnimationFrame(this.#frame);
+    this.#cancelPreview();
     this.#resize.disconnect();
     renderBar(this.#overlay.bar, this.#deps.host, null);
     this.#overlay[Symbol.dispose]();
@@ -332,17 +334,17 @@ export class ReaderSelection implements Disposable {
     if (this.#overlay.bar.contains(target) || target.closest(OWN_PRESS)) return;
     const view = this.#pageUnder(pointOf(event));
     if (!view) return;
-    const unit =
-      event.pointerType === "mouse" ? "word" : readHoldUnit(this.#deps.host);
+    const mouse = event.pointerType === "mouse";
+    if (!mouse)
+      this.#timer = this.#window.setTimeout(
+        () => this.#longPressed(event),
+        LONG_PRESS_MS,
+      );
+    const unit = mouse ? "word" : readHoldUnit(this.#deps.host);
     this.#state = { kind: "pressing", press: event, kept: this.#span, unit };
     const pageIndex = view.id - 1;
     if (unit === "sentence") this.#prepare(pageIndex);
     else this.#load([pageIndex], () => {});
-    if (event.pointerType === "mouse") return;
-    this.#timer = this.#window.setTimeout(
-      () => this.#longPressed(event),
-      LONG_PRESS_MS,
-    );
   }
 
   #prepare(pageIndex: number): void {
@@ -433,8 +435,10 @@ export class ReaderSelection implements Disposable {
         (annotation && !isTextMarkup(annotation)) || press.defaultPrevented
           ? null
           : this.#charNear(view, pdf, WORD_REACH_PX);
-      const word = touched && this.#wordOf(touched);
-      if (!word || (state.kept && contains(state.kept, word))) {
+      if (
+        !touched ||
+        (state.kept && contains(state.kept, this.#wordOf(touched)))
+      ) {
         this.#settle(state.kept);
         if (menu) this.#deps.openContextMenu(menu);
         return;
@@ -444,7 +448,8 @@ export class ReaderSelection implements Disposable {
         const { host } = this.#deps;
         host.notify?.(host.t(ISSUE[picked.reason]));
       }
-      const span = picked?.by === "sentence" ? picked.span : word;
+      const span =
+        picked?.by === "sentence" ? picked.span : this.#wordOf(touched);
       this.#drag({
         kind: "dragging",
         pointerId: press.pointerId,
@@ -534,6 +539,7 @@ export class ReaderSelection implements Disposable {
     const before = this.#state;
     this.#window.clearTimeout(this.#timer);
     this.#window.cancelAnimationFrame(this.#frame);
+    this.#cancelPreview();
     this.#state =
       span && !isEmpty(span) ? { kind: "selected", span } : { kind: "idle" };
     this.#overlay.hideLoupe();
@@ -545,6 +551,12 @@ export class ReaderSelection implements Disposable {
     );
   }
 
+  #cancelPreview(): void {
+    if (this.#previewFrame === null) return;
+    this.#window.cancelAnimationFrame(this.#previewFrame);
+    this.#previewFrame = null;
+  }
+
   #extend(): void {
     const state = this.#state;
     if (state.kind !== "dragging" || !state.movedTo) return;
@@ -554,7 +566,14 @@ export class ReaderSelection implements Disposable {
     };
     const view = this.#pageUnder(point);
     if (!view) return;
-    this.#overlay.magnify(view, point);
+    if (state.by === "sentence" || state.by === "handle") {
+      this.#cancelPreview();
+      this.#previewFrame = this.#window.requestAnimationFrame(() => {
+        this.#previewFrame = null;
+        this.#overlay.magnify(view, point);
+        this.#overlay.draw(this.#span, state.by === "handle");
+      });
+    } else this.#overlay.magnify(view, point);
     const pageIndex = view.id - 1;
     const { anchor } = state.origin;
     const pdf = pagePoint(view, point.x, point.y);
@@ -618,7 +637,7 @@ export class ReaderSelection implements Disposable {
     )
       return;
     this.#state = { ...state, span };
-    this.draw();
+    if (this.#previewFrame === null) this.draw();
   }
 
   #scrollAtEdge(): void {
