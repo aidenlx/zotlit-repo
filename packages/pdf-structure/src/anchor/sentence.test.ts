@@ -276,9 +276,32 @@ it("keeps a Chinese title with the claim it opens after a full stop", () => {
 });
 
 it("starts a new claim at a count of documents after a Chinese full stop", () => {
-  const chars = charsOf("要求有所变化。3部文件均有说明。");
-  expect(picked(chars, "变化")).toBe("要求有所变化。");
-  expect(picked(chars, "文件")).toBe("3部文件均有说明。");
+  for (const end of ["。", "。[1]"]) {
+    const chars = charsOf(`要求有所变化${end}3部文件均有说明。`);
+    expect(picked(chars, "变化")).toBe(`要求有所变化${end}`);
+    expect(picked(chars, "文件")).toBe("3部文件均有说明。");
+  }
+});
+
+it("keeps a spaced reference range with the claim it cites", () => {
+  const chars = charsOf("已有研究。[ 1-4]结论如下。");
+  expect(picked(chars, "研究")).toBe("已有研究。[1-4]");
+  expect(picked(chars, "结论")).toBe("结论如下。");
+});
+
+it("declines a claim that starts with a bracketed abstract label", () => {
+  const chars = charsOf("评估减振效果。[方法]建立振动控制方程。");
+  expect(picked(chars, "建立")).toBe("interrupted");
+});
+
+it("starts the claim below a numbered section and subsection", () => {
+  const chars = charsOf(
+    "文章介绍研究方法。¶",
+    "2 研究现状",
+    "2.1 LLM 情感分析¶",
+    "LLM 可用于分析搜索引擎中的文本。",
+  ).map((char) => (char.baseline === 690 ? { ...char, fontSize: 10 } : char));
+  expect(picked(chars, "引擎")).toBe("LLM可用于分析搜索引擎中的文本。");
 });
 
 it("separates claims beginning with a Chinese count or year range", () => {
