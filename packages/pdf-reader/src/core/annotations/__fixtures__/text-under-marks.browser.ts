@@ -29,6 +29,7 @@ const LINES = [
   },
   { text: LINKED, mark: "/Highlight /C [1 1 0]" },
   { text: "See https://example.com/web", mark: "/Highlight /C [1 1 0]" },
+  { text: "A plain line that ends on https://example.org/end", mark: null },
 ] as const;
 
 export interface TextUnderMarksReport {
@@ -93,8 +94,8 @@ export async function run({ click, sendMouse }: TestWindow): Promise<TextUnderMa
   await within("settled", reader.settled());
   const page = (await within("page 1", reader.whenRendered(0)))!;
   await until(
-    "the marks, the links and the web link",
-    () => page.div.querySelectorAll(".linkAnnotation").length >= 3,
+    "the marks, the links and the web links",
+    () => page.div.querySelectorAll(".linkAnnotation").length >= 4,
   );
   const card = () =>
     reader.root.querySelector("[data-zpr-part='annotation-popup']") !== null;
