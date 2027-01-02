@@ -12,7 +12,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, normalize } from "node:path";
 import type { TAbstractFile } from "obsidian";
 import { FileSystemAdapter } from "obsidian";
 import { expect } from "vitest";
@@ -125,7 +125,7 @@ const READ_OPERATIONS = [
 ] as const;
 
 const PDF = "/zotero/storage/RGRPDF24/paper.pdf";
-const SHORTENED_PDF = "/zotero/storage/RGRPDF24/pap.pdf";
+const SHORTENED_PDF = normalize("/zotero/storage/RGRPDF24/pap.pdf");
 const DOWNLOADED: ZoteroFileRecord = {
   ...UNRECORDED_ZOTERO_FILE,
   syncedMd5: PDF_MD5,
