@@ -5,10 +5,8 @@ import type { SliceSettings } from "@zotlit/plugin-services/core/settings/slice.
 
 import {
   annotationToolColorsSchema,
-  DEFAULT_INK_WIDTH,
-  DEFAULT_TEXT_FONT_SIZE,
-  inkWidthSchema,
-  textFontSizeSchema,
+  TOOL_SIZES,
+  toolSizeSchema,
 } from "./tools.ts";
 
 export const readerSettings = settingsSlice(
@@ -18,8 +16,8 @@ export const readerSettings = settingsSlice(
     "reader.open-annotation-links": Schema.Boolean,
     "reader.annotation-colors": annotationToolColorsSchema,
     "reader.recent-colors": Schema.mutable(Schema.Array(Schema.String)),
-    "reader.ink-width": inkWidthSchema,
-    "reader.text-font-size": textFontSizeSchema,
+    "reader.ink-width": toolSizeSchema("ink"),
+    "reader.text-font-size": toolSizeSchema("text"),
   },
   {
     "reader.focus-annot-view": true,
@@ -27,8 +25,8 @@ export const readerSettings = settingsSlice(
     "reader.open-annotation-links": true,
     "reader.annotation-colors": {},
     "reader.recent-colors": [],
-    "reader.ink-width": DEFAULT_INK_WIDTH,
-    "reader.text-font-size": DEFAULT_TEXT_FONT_SIZE,
+    "reader.ink-width": TOOL_SIZES.ink.default,
+    "reader.text-font-size": TOOL_SIZES.text.default,
   },
 );
 

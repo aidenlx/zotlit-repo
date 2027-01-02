@@ -98,14 +98,12 @@ import type { OverlayPageView } from "#obsidian/pdf-annotation-editor/render.ts"
 import { MarkSelection } from "#obsidian/pdf-annotation-editor/selection.ts";
 import type { AnnotationEdits, MarkSelectionDeps } from "#obsidian/pdf-annotation-editor/selection.ts";
 import {
-  DEFAULT_INK_WIDTH,
-  DEFAULT_TEXT_FONT_SIZE,
   resolveToolColors,
+  TOOL_SIZES,
 } from "#obsidian/pdf-annotation-editor/tools.ts";
 import type {
   AnnotationToolColors,
-  InkWidth,
-  TextFontSize,
+  SizedTool,
   ToolColorStore,
 } from "#obsidian/pdf-annotation-editor/tools.ts";
 
@@ -742,8 +740,7 @@ export function readerSettings(): Pick<
 export function toolColors(): ToolColorStore {
   let stored: AnnotationToolColors = {};
   let recent: readonly string[] = [];
-  let inkWidth: InkWidth = DEFAULT_INK_WIDTH;
-  let textFontSize: TextFontSize = DEFAULT_TEXT_FONT_SIZE;
+  const sizes: Partial<Record<SizedTool, number>> = {};
   return {
     current: () => resolveToolColors(stored),
     set: (tool, color) => {
@@ -753,13 +750,9 @@ export function toolColors(): ToolColorStore {
     use: (color) => {
       recent = withRecentColor(recent, color);
     },
-    inkWidth: () => inkWidth,
-    setInkWidth: (width) => {
-      inkWidth = width;
-    },
-    textFontSize: () => textFontSize,
-    setTextFontSize: (size) => {
-      textFontSize = size;
+    size: (tool) => sizes[tool] ?? TOOL_SIZES[tool].default,
+    setSize: (tool, size) => {
+      sizes[tool] = size;
     },
   };
 }

@@ -120,7 +120,7 @@ import {
   typeComment,
 } from "./reader-surface-state.ts";
 import type { OverlayPageView } from "./render.ts";
-import { interfaceFont } from "./render.ts";
+import { interfaceFont, pixelsPerPdfPoint } from "./render.ts";
 import type { SelectionPage } from "./selection-capture.ts";
 import {
   applyTransform,
@@ -141,13 +141,19 @@ import {
   capturePress,
   releaseCapture,
 } from "./surface.ts";
+import { toolPanel } from "./tool-panel/tool-panel.tsx";
 import type {
   ClickTool,
   MarkTool,
   SelectionTool,
   ToolColorStore,
 } from "./tools.ts";
-import { gestureOf, isClickTool, isSelectionTool } from "./tools.ts";
+import {
+  gestureOf,
+  isClickTool,
+  isSelectionTool,
+  MARK_TOOLS,
+} from "./tools.ts";
 
 import { randomAnnotationKey } from "#core/unsent-annotation/new-key.ts";
 import {
@@ -368,11 +374,23 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   #offerTools(): ToolsContribution {
-    const { reader, surface } = this.#deps;
+    const { reader, surface, colors, containerEl } = this.#deps;
     const { registry, model } = surface;
+    const panels = new Map(
+      MARK_TOOLS.map((tool) => [
+        tool,
+        toolPanel(tool, {
+          surface,
+          colors,
+          pane: containerEl,
+          pixelsPerPoint: () => this.#pixelsPerPoint(),
+        }),
+      ]),
+    );
     const offered = (): readonly ReaderTool[] =>
       registry.get(model.tools).map((tool) => ({
         ...tool,
+        options: panels.get(tool.id)!,
         held: (on) => update(surface, arm(on ? tool.id : null)),
       }));
     const tools = reader.contribute("tools", offered());
@@ -380,6 +398,13 @@ export class MarkCreation implements CreationGestures, Disposable {
       watch(registry, model.tools, () => tools.replace(offered())),
     );
     return tools;
+  }
+
+  #pixelsPerPoint(): number | null {
+    const pages = this.#deps.pages();
+    const pageIndex = this.#deps.currentPage();
+    const page = pages.find((one) => one.pageIndex === pageIndex) ?? pages[0];
+    return page ? pixelsPerPdfPoint(page.view) : null;
   }
 
   get settled(): Promise<void> {
@@ -869,7 +894,7 @@ export class MarkCreation implements CreationGestures, Disposable {
         key: this.#newKey(),
         pageIndex,
         at,
-        fontSize: this.#deps.colors.textFontSize(),
+        fontSize: this.#deps.colors.size("text"),
         color: this.#state().colors.text,
       }),
     );
@@ -1017,7 +1042,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     event.preventDefault();
     this.#collapse();
     capturePress(this.#deps.pagesEl(), event);
-    const width = this.#deps.colors.inkWidth();
+    const width = this.#deps.colors.size("ink");
     const color = this.#state().colors.ink;
     const group = nextInkGroup();
     this.#inkGroup = group;
