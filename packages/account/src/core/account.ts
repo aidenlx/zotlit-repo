@@ -318,7 +318,7 @@ export const layerAccount = (options: AccountOptions) =>
         cancelSignIn: outsideTokenLock(attempt.cancel),
         openCodePage: attempt.openCodePage,
         openCloudPage,
-        pageClosed: browser.closedByUser,
+        pageClosed: browser.closedWithoutReturn,
         receiveCallback: Effect.fnUntraced(function* (params: CallbackParams) {
           return yield* outsideTokenLock(attempt.receiveCallback(params));
         }),

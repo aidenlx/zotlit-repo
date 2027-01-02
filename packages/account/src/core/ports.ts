@@ -53,6 +53,7 @@ export class Browser extends Context.Service<
     close(end: PageEnd): Effect.Effect<void>;
     endSession(url: string): Effect.Effect<void, BrowserOpenFailed>;
     readonly closedByUser: Stream.Stream<void>;
+    readonly closedWithoutReturn: Stream.Stream<void>;
   }
 >()("zotlit/account/Browser") {}
 

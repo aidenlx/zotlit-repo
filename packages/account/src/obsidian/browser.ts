@@ -109,6 +109,10 @@ export const makeBrowser = (
       openSessionEndPage(page, url),
     ),
     closedByUser: closedByUser(page),
+    // Android covers the window with the page, and iOS shows the page as a sheet in it.
+    closedWithoutReturn: platform.isAndroidApp
+      ? Stream.empty
+      : closedByUser(page),
   });
 
 export const layerBrowser = Layer.effect(

@@ -54,6 +54,22 @@ it.effect(
 );
 
 it.effect(
+  "counts the user active again when the focus returns after more than 15 minutes away, before any input",
+  () =>
+    Effect.gen(function* () {
+      const user = yield* watch(true);
+      yield* user.next(true);
+      yield* SubscriptionRef.set(user.focus, false);
+      yield* user.next(false);
+      yield* TestClock.adjust("20 minutes");
+      yield* SubscriptionRef.set(user.focus, true);
+      yield* user.next(true);
+      yield* TestClock.adjust("15 minutes");
+      yield* user.next(false);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "counts the user inactive while no window has focus, whatever the input",
   () =>
     Effect.gen(function* () {
