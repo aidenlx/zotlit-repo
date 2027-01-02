@@ -36,6 +36,7 @@ import {
   readPath,
 } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
+import type { QueryContext } from "./query-context.ts";
 import type { QuerySources } from "./query-sources.ts";
 import type {
   PlannedSearch,
@@ -104,10 +105,7 @@ export interface ItemQueryRequest {
 
 export type FormulaDiagnostics = NameDictionary<FaultDiagnostic>;
 
-export interface QueryContext {
-  readonly item?: string | undefined;
-  readonly attachment?: string | undefined;
-}
+export type { QueryContext } from "./query-context.ts";
 
 export interface SortSpec {
   readonly field: string;

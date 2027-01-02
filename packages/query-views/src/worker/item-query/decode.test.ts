@@ -5,6 +5,7 @@ import { describe, expect, expectTypeOf } from "vitest";
 
 import { instruction } from "@zotlit/config/query-diagnostic";
 import { decodeCorrection } from "@zotlit/item-query";
+import { queryContext } from "@zotlit/item-query/query-context";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type {
@@ -427,6 +428,18 @@ describe("decodeQuery formulas", () => {
 });
 
 describe("decodeQuery Query Context", () => {
+  it("round-trips a standalone group attachment without a parent binding", () => {
+    const attachment = "PDF2LIVEg4815";
+    const query = acrossSeam({
+      from: "annotations",
+      format: "json",
+      libraries: null,
+      limit: null,
+      context: queryContext(null, attachment),
+    });
+    expect(query.context).toStrictEqual({ attachment });
+  });
+
   it.effect("binds this.item and this.attachment by Indexed Key", () =>
     Effect.gen(function* () {
       const query = yield* decodeQuery({

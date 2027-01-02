@@ -1,9 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 import { expect } from "vitest";
 
+import { annotationKeys } from "./e2e-run-fixture.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { cli } from "./obsidian-cli.ts";
 import type {
+  AnnotationLeaf,
   PagePdfReaderView,
   FileExplorerView,
 } from "./page-notes-types.ts";
@@ -813,8 +816,27 @@ export async function verifyPdfReads(
         "the standalone Attachment on page 2",
         () => reader.state.get().pageIndex === 1,
       );
+      app.commands.executeCommandById("zotlit:open-annot-view");
+      app.commands.executeCommandById("zotlit:annot-view-follow-active-tab");
     },
     undefined,
+  );
+  await obRunUntil(
+    vaultId,
+    async ({ app }) => {
+      const [leaf] = app.workspace.getLeavesOfType(
+        "zotero-annotation-view",
+      ) as AnnotationLeaf[];
+      await leaf?.view.read;
+      return (
+        leaf?.view.snapshot.annotations?.map(({ key }) => key).sort() ?? []
+      );
+    },
+    undefined,
+    {
+      ready: (keys) => isDeepStrictEqual(keys, annotationKeys.toSorted()),
+      what: "the Annotation View to show the standalone PDF's annotations",
+    },
   );
   await obRun(
     vaultId,
