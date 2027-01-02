@@ -1877,21 +1877,30 @@ describe("CitationText over the stored citation record", () => {
     settings: { current: Effect.succeed(defaults), changes: Stream.empty },
   };
 
-  it("keeps the order of unsaved works out of the shared render cache", async () => {
-    await using queryClient = queryClientsFixture();
-    await using cache = await bibliographyRenderFixture({
+  function orderFixture(queryClient: QueryClients["Service"]) {
+    const orders: string[][] = [];
+    const cache = bibliographyRenderFixture({
       ...renderOptions,
       queryClient,
       engine: {
         bibliography: () => Effect.succeed([]),
-        citations: ({ citations, items }) =>
-          Effect.succeed({
-            citations: noteStyle(citations.map(groupLabel)),
-            entryOrder: items.map((item) => item.id),
+        citations: ({ citations, items }) => {
+          const sources = citations.map(groupLabel);
+          orders.push(sources);
+          return Effect.succeed({
+            citations: noteStyle(sources),
+            entryOrder: items.map(({ id }) => id),
             entries: [],
-          }),
+          });
+        },
       },
     });
+    return { cache, orders };
+  }
+
+  it("keeps the order of unsaved works out of the shared render cache", async () => {
+    await using queryClient = queryClientsFixture();
+    await using cache = await orderFixture(queryClient).cache;
     await using note = await openNote("See [@doe2024].", { cache });
     const { service, h } = note;
     const keys = () =>
@@ -1908,6 +1917,25 @@ describe("CitationText over the stored citation record", () => {
     expect(keys()).toEqual(before);
     await note.edit(body);
     expect(keys().length).toBeGreaterThan(before.length);
+  });
+
+  it("uses the preview order on save even after a refresh of the old citation", async () => {
+    await using queryClient = queryClientsFixture();
+    const fixture = orderFixture(queryClient);
+    await using cache = await fixture.cache;
+    await using note = await openNote("See [@doe2024].", { cache });
+    const { service, h } = note;
+    const body = "See [@doe2024] and [@roe2025].";
+    const preview = await service.bridge.runPromise(
+      service.preview(h.draft, new ParsedNote(body, scanNote(body))),
+    );
+    expect(preview?.formatted.size).toBe(2);
+    await note.edit("See [@doe2024, p. 4].");
+    const saved = await note.edit(body);
+    expect(saved?.formatted).toEqual(preview?.formatted);
+    expect(fixture.orders.filter((order) => order.length === 2)).toHaveLength(
+      1,
+    );
   });
 
   it.effect(

@@ -4,7 +4,7 @@ import type {
   KeyStateOf,
 } from "#obsidian/citation-text/present.ts";
 import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
-import { parser } from "@lezer/markdown";
+import { parser, Table } from "@lezer/markdown";
 
 import type { PandocTextSpan as TextSpan } from "@zotlit/templates/pandoc-citation";
 
@@ -43,33 +43,55 @@ export function stateCitekeyMarks(
 
 export interface CitationRange extends TextSpan, CitationSource {}
 
-function inOpenGroup(text: string, start: number) {
-  const from = text.lastIndexOf("\n\n", start) + 1;
-  if (text.lastIndexOf("[", start) < from) return false;
-  const end = text.indexOf("\n\n", start);
-  const paragraph = text.slice(from, end < 0 ? undefined : end);
-  const tree = paragraph.includes("`") ? parser.parse(paragraph) : null;
+const markdown = parser.configure(Table);
+type MarkdownTree = ReturnType<typeof markdown.parse>;
+
+function openGroupStart(
+  text: string,
+  tree: MarkdownTree,
+  { from, to }: { from: number; to: number },
+) {
   const open: number[] = [];
-  for (let at = 0; at < paragraph.length; at++) {
-    const char = paragraph[at];
+  for (let at = from; at < to; at++) {
+    const char = text[at];
     if (char === "\\") {
       at++;
       continue;
     }
     if (char !== "[" && char !== "]") continue;
-    if (tree?.resolve(at, 1).name === "InlineCode") continue;
+    if (tree.resolve(at, 1).name === "InlineCode") continue;
     if (char === "[") open.push(at);
     else open.pop();
   }
-  return open.length > 0 && open[0]! < start - from;
+  return open[0] ?? to;
 }
 
 export function citationRanges(
   text: string,
   groups: NoteScanRecord["citations"],
 ): CitationRange[] {
+  let tree: MarkdownTree | undefined;
+  const openByBlock = new Map<number, number>();
+  const firstBracket = text.indexOf("[");
   return groups
-    .filter(({ start }) => text[start] === "[" || !inOpenGroup(text, start))
+    .filter(({ start }) => {
+      if (firstBracket < 0 || start <= firstBracket || text[start] === "[")
+        return true;
+      tree ??= markdown.parse(text);
+      let block = tree.resolve(start, 1);
+      while (
+        block.parent &&
+        !block.type.is("Block") &&
+        block.name !== "TableCell"
+      )
+        block = block.parent;
+      let open = openByBlock.get(block.from);
+      if (open === undefined) {
+        open = openGroupStart(text, tree, block);
+        openByBlock.set(block.from, open);
+      }
+      return start < open;
+    })
     .map(({ start, end, keys }) => ({
       start,
       end,

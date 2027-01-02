@@ -95,6 +95,21 @@ describe("citationRanges", () => {
     ]);
   });
 
+  it("ends an open group at its Markdown block or table cell", () => {
+    const text = [
+      "- Draft [@rougier2014, p. 4\n- As @ioannidis2005 observed.",
+      '```python\nprint("[")\n```\nAs @smith observed.',
+      "Draft [@a\n  \nAs @lee observed.",
+      "| Draft | Final |\n| --- | --- |\n| [@b | As @doe observed. |",
+    ].join("\n\n");
+    expect(citationRanges(text).map((group) => group.source)).toEqual([
+      "@ioannidis2005",
+      "@smith",
+      "@lee",
+      "@doe",
+    ]);
+  });
+
   it("reads a cluster whole and a bare key on its own", () => {
     expect(
       citationRanges("Blah [see @a, p. 3; @b] and @c.").map(

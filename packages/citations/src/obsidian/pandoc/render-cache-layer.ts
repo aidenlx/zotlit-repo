@@ -1,8 +1,12 @@
 import type { ResolvedCslStyle } from "#core/pandoc/csl-style.ts";
-import type { FormatRequest } from "#obsidian/citation-engine/engine.ts";
+import type {
+  CitationsRequest,
+  FormatRequest,
+} from "#obsidian/citation-engine/engine.ts";
 import {
   Cause,
   Effect,
+  Equal,
   Layer,
   Option,
   PubSub,
@@ -152,6 +156,29 @@ export const layerBibliographyRender = Layer.effect(
       },
       withLogCategory("pandoc", "render-cache"),
     );
+    let previewOrder:
+      | {
+          request: CitationsRequest;
+          result: Omit<NoteRender, "hasEntryMarkers">;
+        }
+      | undefined;
+    const renderCitations = Effect.fnUntraced(function* (
+      request: CitationsRequest,
+      preview = false,
+    ) {
+      if (
+        !preview &&
+        previewOrder &&
+        Equal.equals(request, previewOrder.request)
+      ) {
+        const { result } = previewOrder;
+        previewOrder = undefined;
+        return result;
+      }
+      const result = yield* engine.citations(request);
+      if (preview && result.entryOrder) previewOrder = { request, result };
+      return result;
+    });
     const run = Effect.fn("BibliographyRender.run")(
       function* (
         { notePath, items, citations }: NoteRenderRequest,
@@ -185,13 +212,16 @@ export const layerBibliographyRender = Layer.effect(
           held && (!includeBibliography || held.entryOrder === undefined);
         const result: Omit<NoteRender, "hasEntryMarkers"> =
           citations !== undefined && citations.length > 0
-            ? yield* engine.citations({
-                ...request,
-                notePath,
-                citations,
-                includeBibliography: includeBibliography && !reuse,
-                hasEntryOrder: reuse === true,
-              })
+            ? yield* renderCitations(
+                {
+                  ...request,
+                  notePath,
+                  citations,
+                  includeBibliography: includeBibliography && !reuse,
+                  hasEntryOrder: reuse === true,
+                },
+                preview,
+              )
             : { citations: [], entries: yield* engine.bibliography(request) };
         if (held && reuse) return { ...held, citations: result.citations };
         const hasEntryMarkers =
