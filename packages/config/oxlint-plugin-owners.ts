@@ -147,6 +147,23 @@ export const capacitorBridge = owned({
   names: ["Capacitor"],
 });
 
+export const zoteroWrites = owned({
+  description:
+    "Report a raw write to Zotero (`authorizedSend`, or the `localWrite` and `webWrite` clients of @zotlit/zotero-api) outside the two targets of zotero-writes.",
+  message:
+    "Write to Zotero through packages/plugin-services/src/obsidian/zotero-writes/ (connectLocal, connectOnline): the local API and the Web API share one path and one contract suite (send-target.test.ts and paired-send-target.e2e.ts).",
+  owners: [
+    "packages/plugin-services/src/obsidian/zotero-writes/local.ts",
+    "packages/plugin-services/src/obsidian/zotero-writes/online.ts",
+    "packages/zotero-api/src/",
+    // `writeLastRead` is the one write outside the targets: only the Zotero of this computer gets the time of a read.
+    "packages/plugin-services/src/obsidian/zotero-local-api/session.ts",
+    "packages/plugin-services/src/obsidian/zotero-local-api/service.ts",
+    "packages/e2e/src/",
+  ],
+  names: ["authorizedSend", "localWrite", "webWrite"],
+});
+
 export const wasiShim = owned({
   description:
     "Report an import of @bjorn3/browser_wasi_shim outside the export worker of the ZotLit Pandoc Pack.",
@@ -166,5 +183,6 @@ export default {
     "vault-file-bytes": vaultFileBytes,
     "capacitor-bridge": capacitorBridge,
     "wasi-shim": wasiShim,
+    "zotero-writes": zoteroWrites,
   },
 };

@@ -10,6 +10,7 @@ import {
   vaultFileBytes,
   wasiShim,
   zoteroProfile,
+  zoteroWrites,
 } from "./oxlint-plugin-owners.ts";
 
 RuleTester.describe = (name, fn) => {
@@ -286,6 +287,48 @@ tester.run("wasi-shim", wasiShim, {
     {
       code: 'const { WASI } = await import("@bjorn3/browser_wasi_shim/dist/index.js");',
       filename: join(repo, "apps/pandoc-pack/scripts/probe.ts"),
+      errors: owned,
+    },
+  ],
+});
+
+tester.run("zotero-writes", zoteroWrites, {
+  valid: [
+    {
+      code: "const { version } = yield* links.attach(file, paper);\nyield* connectLocal(api);",
+      filename,
+    },
+    ...["local.ts", "online.ts"].map((name) => ({
+      code: "api.authorizedSend(request);\nclient.webWrite.writeItems(request);",
+      filename: join(
+        repo,
+        "packages/plugin-services/src/obsidian/zotero-writes",
+        name,
+      ),
+    })),
+  ],
+  invalid: [
+    {
+      code: "yield* api.authorizedSend({ endpoint: 'deleteItem', params, version });",
+      filename,
+      errors: owned,
+    },
+    {
+      code: "const { authorizedSend: send } = api;",
+      filename,
+      errors: owned,
+    },
+    {
+      code: "yield* ask(({ webWrite }) => webWrite.writeItems(request));",
+      filename,
+      errors: [...owned, ...owned],
+    },
+    {
+      code: "client.localWrite.updateItem(request);",
+      filename: join(
+        repo,
+        "packages/plugin-services/src/obsidian/zotero-writes/paper-links.ts",
+      ),
       errors: owned,
     },
   ],

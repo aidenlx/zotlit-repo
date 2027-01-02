@@ -420,7 +420,7 @@ IsOpen(i) == \/ Word(i) = "open"
 Due(i) == NextRequest(rec[i]) # No /\ (~field[i] \/ Has("sends-open-draft")) /\ (IsOpen(i) \/ Word(i) = "unknown")
 Picks(i) == /\ net /\ out = NoOut /\ Due(i) /\ (Still \/ Has("reads-at-once"))
             /\ \A j \in A \ {i} : Due(j) => IF Has("oldest-first") THEN i < j ELSE late = j
-\* local-zotero.ts reads a mark before it changes or deletes it, and the read needs no right.
+\* annotation-requests.ts reads a mark of a local Zotero before it changes or deletes it, and the read needs no right.
 \* What Zotero does with the request, and says
 Answer(i, rq) ==
   LET r == rec[i]

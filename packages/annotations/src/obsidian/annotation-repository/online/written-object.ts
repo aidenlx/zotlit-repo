@@ -1,82 +1,24 @@
-import type {
-  SaveRequest,
-  WriteAnswer,
-} from "#core/unsent-annotation/answers.ts";
+import type { SaveRequest } from "#core/unsent-annotation/answers.ts";
 import type {
   UnitFields,
   UnsentAnnotation,
 } from "#core/unsent-annotation/model.ts";
 
-import type {
-  AnnotationChange,
-  AnnotationCreate,
-  WriteResult,
-} from "@zotlit/zotero-api";
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+import { itemKeyOf } from "@zotlit/plugin-services/core/zotero-writes/item-key.ts";
+import type { AnnotationCreate, ItemChange } from "@zotlit/zotero-api";
 
-import { itemCopy, tagsOf } from "./units.ts";
+import { tagsOf } from "./units.ts";
 
 import { markOf } from "#core/unsent-annotation/mark.ts";
 import { copyOf, isTag, unitsOf } from "#core/unsent-annotation/model.ts";
 
-export const itemKeyOf = (indexedKey: string) =>
-  parseIndexedKey(indexedKey)?.key ?? indexedKey;
-
 export const writtenObject = (
   record: UnsentAnnotation,
   request: SaveRequest,
-): AnnotationCreate | AnnotationChange =>
+): AnnotationCreate | ItemChange =>
   request.kind === "create"
     ? createPayload(record, request.fields)
     : changePayload(record, request);
-
-export function writtenAnswer({
-  successful,
-  failed,
-}: typeof WriteResult.Type): WriteAnswer {
-  if (successful[0]) return { kind: "item", item: itemCopy(successful[0]) };
-  return failed[0] ? objectRefusal(failed[0]) : { kind: "unchanged" };
-}
-
-function objectRefusal({
-  code,
-  message,
-}: {
-  readonly code: number;
-  readonly message: string;
-}): WriteAnswer {
-  switch (code) {
-    case 403:
-      return { kind: "forbidden" };
-    case 404:
-    case 412:
-      return { kind: "other-version" };
-    case 409:
-      return { kind: "refused", refusal: { kind: "pdf-not-in-zotero" } };
-    case 413:
-      return { kind: "refused", refusal: { kind: "too-large" } };
-    default:
-      return code < 500
-        ? {
-            kind: "refused",
-            refusal: { kind: "invalid", message: withoutEntities(message) },
-          }
-        : { kind: "failed" };
-  }
-}
-
-const ENTITIES = {
-  "&lt;": "<",
-  "&gt;": ">",
-  "&quot;": '"',
-  "&amp;": "&",
-};
-/** zotero.org escapes the message of an object for HTML. */
-const withoutEntities = (message: string) =>
-  message.replaceAll(
-    /&(?:lt|gt|quot|amp);/g,
-    (entity) => ENTITIES[entity as keyof typeof ENTITIES],
-  );
 
 const wireTags = (fields: UnitFields) =>
   tagsOf(fields).map(({ name, type }) => ({ tag: name, type }));
@@ -108,7 +50,7 @@ function createPayload(
 function changePayload(
   record: UnsentAnnotation,
   { version, fromTrash, fields }: Extract<SaveRequest, { kind: "change" }>,
-): AnnotationChange {
+): ItemChange {
   const { position, sortIndex, text } = markOf(fields);
   return {
     key: itemKeyOf(record.key),

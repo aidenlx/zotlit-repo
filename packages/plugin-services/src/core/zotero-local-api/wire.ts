@@ -5,10 +5,11 @@ import { isTransportAbort } from "@zotlit/plugin-kernel/zotero-http.ts";
 import type { RetryDelay } from "@zotlit/shared/retry-delay";
 import { retryDelayMs } from "@zotlit/shared/retry-delay";
 import type {
-  AnnotationChange,
   AnnotationDraft,
   Item,
+  ItemChange,
   ItemPatch,
+  PaperDraft,
   WriteResult,
 } from "@zotlit/zotero-api";
 
@@ -67,7 +68,8 @@ export type LocalWrite =
       readonly params: LibraryParams;
       readonly payload: readonly (
         | typeof AnnotationDraft.Type
-        | AnnotationChange
+        | PaperDraft
+        | ItemChange
       )[];
     }
   | {

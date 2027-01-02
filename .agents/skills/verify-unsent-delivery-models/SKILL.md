@@ -35,7 +35,7 @@ Paths are under `packages/annotations/src/`. The replay compares the first five 
 | `core/unsent-annotation/rebase.ts` | `rebasedChange` |
 | `core/unsent-annotation/delivery.ts` | `wordOf`, `nextTodo`, `touched`, `woken`, `told`, `checked`, `learned`, `isTurnedDown`, `turnedDownBeside` |
 | `obsidian/annotation-repository/online/sender.ts` | the order of its steps: store the open request, send it, store the answer. A new key before a restore to a local Zotero (`NewKey`) |
-| `obsidian/annotation-repository/online/local-zotero.ts` | the read before each change and delete (`readsFirst`) |
+| `obsidian/annotation-repository/online/annotation-requests.ts` | the read before each change and delete in a local Zotero (`readsFirst`) |
 
 `packages/plugin-services/src/obsidian/library-source/online-access.ts` starts a new read of the access when a sync lists another version of the group: the actions `GroupChanges` and `Learn`.
 

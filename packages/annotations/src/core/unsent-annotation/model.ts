@@ -1,6 +1,7 @@
 import type { Brand } from "effect";
 
 import type { ResolvedAnnotationTypeName } from "@zotlit/db";
+import type { Target } from "@zotlit/plugin-services/core/zotero-writes/answers.ts";
 
 import { markOf } from "./mark.ts";
 import type { NewAnnotationKey } from "./new-key.ts";
@@ -79,8 +80,7 @@ export type Wish =
   | { readonly kind: "deleted-there"; readonly changes: UnitChanges }
   | { readonly kind: "absent" };
 
-/** A user ID of zotero.org, or the server ID of a local database. */
-export type Target = number | string;
+export type { Target };
 
 export interface AnnotationIdentity {
   readonly key: string;

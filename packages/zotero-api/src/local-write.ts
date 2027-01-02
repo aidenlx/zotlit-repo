@@ -92,12 +92,27 @@ export const ItemPatch = Schema.Struct({
   lastRead: optional(Schema.Int),
 });
 
-export const AnnotationChange = Schema.Struct({
+/** A paper that has a title only, as Zotero's own "Create Parent Item" makes it. */
+export const PaperDraft = Schema.Struct({
+  key: Schema.NonEmptyString,
+  version: Schema.Literal(0),
+  itemType: Schema.Literal("document"),
+  title: Schema.NonEmptyString,
+  collections: Schema.Array(Schema.String),
+});
+export type PaperDraft = typeof PaperDraft.Type;
+
+/** Zotero keeps each field that a change does not name. */
+export const ItemChange = Schema.Struct({
   ...Struct.omit(ItemPatch.fields, ["lastRead"]),
   key: Schema.NonEmptyString,
-  deleted: optional(Schema.Literal(0)),
+  parentItem: optional(
+    Schema.Union([Schema.NonEmptyString, Schema.Literal(false)]),
+  ),
+  collections: optional(Schema.Array(Schema.String)),
+  deleted: optional(Schema.Literals([0, 1])),
 });
-export type AnnotationChange = typeof AnnotationChange.Type;
+export type ItemChange = typeof ItemChange.Type;
 
 const Refused = Schema.StructWithRest(
   Schema.Struct({ code: Schema.Int, message: Schema.String }),
@@ -174,7 +189,9 @@ export const LocalWrite = HttpApiGroup.make("localWrite").add(
   HttpApiEndpoint.post("createItems", "/api/:libraryType/:libraryID/items", {
     params: localLibrary,
     headers: writing,
-    payload: Schema.Array(Schema.Union([AnnotationDraft, AnnotationChange])),
+    payload: Schema.Array(
+      Schema.Union([AnnotationDraft, PaperDraft, ItemChange]),
+    ),
     success: HttpApiSchema.WithHeaders(WriteResult, written),
     error: [...writeRefusals, refusal("BadRequest", 400)],
   }).annotate(Source, [
@@ -195,6 +212,10 @@ export const LocalWrite = HttpApiGroup.make("localWrite").add(
     "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:5788",
     "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:5966",
     "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:4508",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/server/server_localAPI.js:1996",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:5942",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:5956",
+    "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:1954",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1288",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:696",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:342",
@@ -209,6 +230,10 @@ export const LocalWrite = HttpApiGroup.make("localWrite").add(
     "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:5866",
     "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:6044",
     "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:4586",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:2280",
+    "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:6020",
+    "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:6034",
+    "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:2007",
   ]),
   HttpApiEndpoint.patch("updateItem", itemPath, {
     params: item,
