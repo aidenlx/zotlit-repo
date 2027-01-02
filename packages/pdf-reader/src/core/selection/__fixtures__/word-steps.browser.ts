@@ -506,7 +506,8 @@ async function atFoot(): Promise<WordStepsReport["foot"]> {
 }
 
 async function gripAtFootLine(): Promise<WordStepsReport["grip"]> {
-  using mounted = await opened("", undefined, {
+  // The window edge lifts the foot line of a reader that goes below it, as in the short test window of Windows.
+  using mounted = await opened("height: calc(100vh + 40px);", undefined, {
     ownTextSelection: true,
     platform: { phone: false, touchScreen: true },
   });
