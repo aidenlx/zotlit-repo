@@ -1,10 +1,10 @@
 # @zotlit/e2e
 
-The Android journey runs on an emulator of the Mac ([Android journey](src/mobile/AGENTS.md)). To test the ZotLit Reader with real iOS touches, use the [iOS Reader journeys](src/ios-reader/AGENTS.md). The [Fixture guide](../../docs/fixture.md) owns the vault cases and data.
+The Android journey runs on an emulator of the Mac ([Android journey](src/mobile/AGENTS.md)). To test the ZotLit Reader with real iOS touches, use the [iOS Reader journeys](src/ios-reader/AGENTS.md). The [Fixture guide](../../docs/fixture.md) has the manual checks.
 
 ## Edit a journey
 
-1. Run the case that you change: `pnpm e2e --project=desktop src/<area>.e2e.ts -t "<case>"`. Use `--project=paired` for Zotero interaction. Each paired area file sets up its own Zotero session, so it runs alone. It uses Zotero 11, or Zotero 10 or 9 with `ZOTLIT_PAIRED_ZOTERO=10` or `=9`.
+1. Run the case that you change: `pnpm e2e --project=desktop src/<area>.e2e.ts -t "<case>"`. Use `--project=paired` for Zotero interaction. Each paired area file sets up its own Zotero session, so it runs alone. `pnpm e2e --help` has the Zotero releases that it can run.
 2. Read the evidence directory printed by the launcher. When a case fails, decide from the evidence of the failed run.
 
 ### Inspect a held run

@@ -10,7 +10,8 @@ beside each case.
 1. Put the page and its supporting vault files under `vault-pages/` at their
    intended vault-relative paths.
 2. Add required Zotero data to `packages/scripts/lib/fixture/spec.ts`.
-3. State the page's cases and how to run them in its entry in `docs/fixture.md`.
+3. State the setup on the page: a Vault Case or Scope Case other than the default, the
+   settings to turn on, and a Paired Run when the cases need one.
 4. Exercise the page in the Fixture Vault of a new guest of `/obsidian-debug`: each
    guest builds the Fixture from the files of its start.
 

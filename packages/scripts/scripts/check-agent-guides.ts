@@ -8,6 +8,7 @@ import { $ } from "zx";
 import { checkAgentDocs } from "#agent-docs";
 import { checkGlossaryMap, checkPolicyLists } from "#agent-guide-policy";
 import { checkSkill, coversSkill, SKILL_CEILINGS } from "#agent-guide-size";
+import { checkFixtureDocNames, readDocNames } from "#fixture/doc-names";
 import { checkFixturePages } from "#fixture/vault-pages";
 import { getWorkspaceRoot } from "#package-roots";
 import { checkReadmeDisclosures } from "#readme-disclosures";
@@ -96,7 +97,9 @@ for (const notice of result.notices) console.error(notice);
 failures.push(...result.failures);
 
 const readText = (path: string) => readFileSync(join(root, path), "utf8");
+const fixtureNames = checkFixtureDocNames(await readDocNames(root), readText);
 failures.push(
+  ...fixtureNames.problems,
   ...checkGlossaryMap(readText("GLOSSARY-MAP.md"), result.files),
   ...checkPolicyLists(result.files, readText),
   ...checkFixturePages(result.files, readText),
@@ -108,6 +111,6 @@ if (failures.length > 0) {
   process.exitCode = 1;
 } else {
   console.log(
-    `check-agent-guides: ${skills.length} skills, none above its limit or ceiling; ${result.docs} agent docs, no broken link or path.`,
+    `check-agent-guides: ${skills.length} skills, none above its limit or ceiling; ${result.docs} agent docs, no broken link or path; ${fixtureNames.checked} names in the Fixture docs, all in the code.`,
   );
 }

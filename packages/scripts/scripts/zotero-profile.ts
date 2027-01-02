@@ -6,11 +6,7 @@ import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
 import { getWorkspaceRoot } from "#package-roots";
-import {
-  DEFAULT_ZOTERO_VERSION,
-  PAIRED_ZOTERO_ENV,
-  ZOTERO_APP_ENV,
-} from "#paired-zotero";
+import { PAIRED_ZOTERO_USAGE, ZOTERO_APP_ENV } from "#paired-zotero";
 import { prepareZoteroProfile, ZOTERO_BASELINE_PREFS } from "#zotero-profile";
 import { startZotero } from "#zotero-start";
 
@@ -71,7 +67,7 @@ await yargs(hideBin(process.argv))
 Evaluate code with: node packages/scripts/scripts/zotero-rdp.ts --port <debuggerPort> 'Zotero.version'
 Stop it with: kill <pid>. Profiles are in ${profilesDir}.
 
-It runs Zotero ${DEFAULT_ZOTERO_VERSION}, or Zotero 10 or 9 with ${PAIRED_ZOTERO_ENV}=10 or 9; set ${ZOTERO_APP_ENV} to run an application folder.
+It runs ${PAIRED_ZOTERO_USAGE}; set ${ZOTERO_APP_ENV} to run an application folder.
 Each profile gets the prefs of packages/scripts/lib/zotero-profile.ts: Zotero opens no start page in the browser and shows no upgrade banner.`,
   )
   .demandCommand(1, 1)
