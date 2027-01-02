@@ -131,13 +131,15 @@ it("clears the pick and search when Obsidian reuses a section after a deletion",
 
 it("drops an unsaved search when a pasted block has a view with the same name", async () => {
   using cleanup = new DisposableStack();
-  const { show } = openBlock(cleanup, shown);
+  const { host, show } = openBlock(cleanup, shown);
   const { field, owner } = await show(shown);
   field.typeSearch("stress");
   expect(field.unsavedSearch?.text).toBe("stress");
   owner.unload();
   const replacement = code.replace("Beta", "Gamma");
-  const next = await show(shown.replace(code, replacement), replacement);
+  const pasted = shown.replace(code, replacement);
+  host.vault.contents.set(path, pasted);
+  const next = await show(pasted, replacement);
   expect(next.field.unsavedSearch).toBeNull();
 });
 
