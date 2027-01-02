@@ -97,6 +97,11 @@ const READER_SELECTIONS = [
     pageIndex: 0,
     text: "Scientific visualization is classically defined as the process",
   },
+  {
+    path: ROUGIER_PATH,
+    pageIndex: 6,
+    text: "3-D support",
+  },
 ];
 const PAST_THE_PAGE = {
   path: SAKIMA_PATH,
@@ -410,6 +415,14 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       vaultId,
       async ({ app, page }, { selections }) => {
         await using cleanup = new AsyncDisposableStack();
+        for (const side of [
+          app.workspace.leftSplit,
+          app.workspace.rightSplit,
+        ]) {
+          if (side.collapsed) continue;
+          side.collapse();
+          cleanup.defer(() => side.expand());
+        }
         cleanup.defer(() => page.reader.setTakeover(true));
         await page.reader.setTakeover(false);
         const results = [];
@@ -499,6 +512,17 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             link.indexOf("#"),
             link.includes("|") ? link.indexOf("|") : link.indexOf("]]"),
           );
+          await reader.navigate({
+            pageIndex: pageIndex === 0 ? 1 : pageIndex - 1,
+          });
+          await reader.navigate(subpath);
+          await reader.settled();
+          const term = reader.container
+            .querySelector('[data-zpr-highlight="term"]')
+            ?.getBoundingClientRect();
+          const pane = reader.container.getBoundingClientRect();
+          const inView =
+            term && term.top >= pane.top && term.bottom <= pane.bottom;
           const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (tab) =>
             tab.detach(),
           );
@@ -519,6 +543,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           );
           results.push({
             selected,
+            inView,
             linked:
               subpath.startsWith(`#page=${pageIndex + 1}&exact=`) &&
               /&md5=[\da-f]{8}&selection=[\d,]+$/u.test(subpath),
@@ -545,6 +570,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     ).toEqual(
       READER_SELECTIONS.map(({ text }) => ({
         selected: squeeze(text),
+        inView: true,
         linked: true,
         obsidian: squeeze(text),
       })),
