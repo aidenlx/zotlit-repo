@@ -20,6 +20,35 @@ function page(text: string) {
   });
 }
 
+it("selects the claims on either side of a stop after an acronym", () => {
+  const chars = page(
+    "We tested mice. Injury preceded AD. TBI was common. More followed.",
+  );
+  for (const c of ["A", "T"]) {
+    const picked = sentenceUnder(
+      0,
+      chars.findIndex((char) => char.c === c),
+      (index) => (index === 0 ? chars : null),
+    );
+    expect(picked.by).toBe("sentence");
+  }
+});
+
+it("leaves a percentage on the first line of a new column to the reader", () => {
+  const left = page("Earlier trials ended.");
+  const right = page("Rates reached 50%. More trials followed.");
+  const chars = [
+    ...left.map((char) => ({ ...char, lineBreakAfter: char === left.at(-1) })),
+    ...right.map((char) => ({
+      ...char,
+      rect: [char.rect[0] + 300, 700, char.rect[2] + 300, 708] as const,
+    })),
+  ];
+  expect(
+    sentenceUnder(0, left.length, (index) => (index === 0 ? chars : null)).by,
+  ).toBe("word");
+});
+
 it("takes a word after a cited initial inside Chinese prose", () => {
   const chars = page("研究开始。作者吴某与 Smith C.认为结果可靠。研究结束。");
   expect(

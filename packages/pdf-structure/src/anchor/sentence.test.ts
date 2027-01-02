@@ -390,6 +390,44 @@ it("declines a lower-case continuation beside a stop on the previous page", () =
   expect(spanAt(0, 0, read)).toBe("interrupted");
 });
 
+it("joins under a small title and footer extracted together before the body", () => {
+  const pages = [
+    charsOf("我们研究"),
+    [
+      ...[
+        ...shifted("期刊与作者¶", 29),
+        ...shifted("Journal and authors¶", 19),
+        ...shifted("Volume 4¶", 9),
+        ...shifted("·74· Publisher¶", -500),
+      ].map((char) => ({ ...char, fontSize: 6 })),
+      ...charsOf(
+        "反馈的差异。",
+        "第二段。",
+        "第三段。",
+        "第四段。",
+        "第五段。",
+      ),
+    ],
+  ];
+  const expected = placeOf(pages, ["我们研究", "反馈的差异。"]);
+  for (const { pageIndex, start } of expected)
+    expect(spanAt(pageIndex, start, (page) => pages[page] ?? null)).toEqual(
+      expected,
+    );
+});
+
+it("recognizes a repeated body-size running head when its folio changes", () => {
+  const pages = [
+    charsOf("Journal 12¶", "We found"),
+    charsOf("Journal 13¶", "two groups.", "The study continued."),
+  ];
+  const expected = placeOf(pages, ["We found", "two groups."]);
+  for (const { pageIndex, start } of expected)
+    expect(spanAt(pageIndex, start, (page) => pages[page] ?? null)).toEqual(
+      expected,
+    );
+});
+
 it("uses the body on both pages when the extractor puts the head and foot together", () => {
   const pages = [
     [
