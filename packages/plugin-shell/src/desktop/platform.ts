@@ -11,6 +11,7 @@ import {
   VaultDisk,
   VaultDiskOption,
 } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import {
   layerZoteroHttp,
   ZoteroHttp,
@@ -142,7 +143,7 @@ export const desktopPlatform = defineFeature({
       "LocalServer",
       {
         provides: [LocalServer],
-        requires: [ZoteroPref, NoteIndex, LibrarySource],
+        requires: [ZoteroPref, NoteIndex, LibrarySource, PluginHost],
       },
       layerLocalServer,
     ),

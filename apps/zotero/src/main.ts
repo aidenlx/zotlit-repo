@@ -108,7 +108,7 @@ const layerCompanion = (
           ),
     ),
     Layer.provide(layerCompanionMenus),
-    Layer.provide(layerNotify),
+    Layer.provide(layerNotify(data.version)),
     Layer.provide(layerKit),
     Layer.provide(layerPrefPane(data.id)),
     Layer.provide(layerL10n),

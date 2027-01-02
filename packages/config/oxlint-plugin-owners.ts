@@ -192,6 +192,7 @@ export const companionRoutePath = owned({
     "Declare each route of the Companion API in packages/protocol/src/companion-api.ts and call it through CompanionApi with HttpApiClient: a second path literal drifts from the contract and its OpenAPI document.",
   owners: [
     "packages/protocol/src/companion-api.ts",
+    "packages/protocol/src/obsidian-api.ts",
     // Names a Web Worker scope under the host origin, not an HTTP route.
     "packages/zotero-reads/src/client/web-worker.ts",
   ],

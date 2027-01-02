@@ -3,6 +3,7 @@ import type { ZoteroPrefSnapshot } from "#core/zotero-pref/service.ts";
 import { Effect, Layer } from "effect";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
@@ -13,6 +14,9 @@ import { LocalServer } from "#core/local-server/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { NoteIndex } from "#obsidian/note-index/service.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
+
+export const LOCAL_TOKEN = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+export const PLUGIN_VERSION = "2.3.0";
 
 interface SeededSettings {
   readonly definition: SettingsDefinition;
@@ -36,9 +40,13 @@ export async function buildLocalServer(
   const prefLayer = Layer.succeed(
     ZoteroPref,
     stubService<ZoteroPref["Service"]>("ZoteroPref", {
+      get: (name: string) =>
+        Effect.succeed(
+          name === "zotlit.localToken" ? LOCAL_TOKEN : undefined,
+        ),
       current: Effect.succeed<ZoteroPrefSnapshot>({
         state: "ready",
-        prefs: new Map(),
+        prefs: new Map([["extensions.zotero.zotlit.localToken", LOCAL_TOKEN]]),
         resolvedProfileDir: null,
         profileDirOverride: null,
         dataDirOverride: null,
@@ -59,12 +67,19 @@ export async function buildLocalServer(
       ...noteIndex,
     }),
   );
+  const pluginHostLayer = Layer.succeed(
+    PluginHost,
+    stubService<PluginHost["Service"]>("PluginHost", {
+      version: PLUGIN_VERSION,
+    }),
+  );
   const runtime = buildRuntime(
     layerLocalServer.pipe(
       Layer.provideMerge(settingsLayer),
       Layer.provide(prefLayer),
       Layer.provide(noteIndexLayer),
       Layer.provide(testNotifier().layer),
+      Layer.provide(pluginHostLayer),
     ),
     stack,
   );

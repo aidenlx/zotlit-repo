@@ -5,6 +5,7 @@ import type {
 } from "#core/local-server/service.ts";
 import type {
   DispatchedNotifyEvent,
+  LiveUpdateAppDeps,
   NoteStatusSource,
 } from "#obsidian/local-server/live-update-app.ts";
 import type { Settings } from "#obsidian/settings/service.ts";
@@ -20,6 +21,7 @@ import {
 import type { Server } from "node:http";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { scopedBridge, valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
@@ -27,6 +29,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { listenForUpdates } from "./listen.ts";
 import { makeHandler } from "./node-http-server.ts";
+import { makeObsidianApi } from "./obsidian-api.ts";
 
 import { LocalServer } from "#core/local-server/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
@@ -44,7 +47,7 @@ type BindResult = { server: Server; port: number } | "in-use" | "failed";
 export const layerLocalServer: Layer.Layer<
   LocalServer,
   never,
-  PluginSettings | ZoteroPref | NoteIndex | Notifier
+  PluginSettings | ZoteroPref | NoteIndex | Notifier | PluginHost
 > = Layer.effect(
   LocalServer,
   Effect.gen(function* () {
@@ -53,6 +56,7 @@ export const layerLocalServer: Layer.Layer<
     const librarySource = yield* Effect.serviceOption(LibrarySource);
     const notifier = yield* Notifier;
     const noteIndex = yield* NoteIndex;
+    const pluginHost = yield* PluginHost;
 
     const { runSync: run, runPromiseExit } = yield* scopedBridge;
 
@@ -230,22 +234,26 @@ export const layerLocalServer: Layer.Layer<
       },
     };
 
-    const handleRequest = yield* makeHandler(
-      liveUpdateApp({
-        hostname: () => hostname,
-        enabled: () => liveUpdateEnabled,
-        acceptedSourceIds: () => run(zoteroPref.current).acceptedSourceIds,
-        refusedForSource: () =>
-          run(Effect.asVoid(notifier.show(m.notice_needs_local_zotero()))),
-        localItemIds: () =>
-          Option.isNone(librarySource) || librarySource.value.active === "file",
-        noteIndex: noteStatus,
-        onNotify: dispatch,
-        onUpdateMany: (event) => void PubSub.publishUnsafe(updateMany, event),
-        onImportNotes: (event) => void PubSub.publishUnsafe(importNotes, event),
-      }),
-      { hostname: () => hostname },
-    );
+    const deps: LiveUpdateAppDeps = {
+      hostname: () => hostname,
+      enabled: () => liveUpdateEnabled,
+      acceptedSourceIds: () => run(zoteroPref.current).acceptedSourceIds,
+      refusedForSource: () =>
+        run(Effect.asVoid(notifier.show(m.notice_needs_local_zotero()))),
+      localItemIds: () =>
+        Option.isNone(librarySource) || librarySource.value.active === "file",
+      noteIndex: noteStatus,
+      onNotify: dispatch,
+      onUpdateMany: (event: UpdateManyRequest) =>
+        void PubSub.publishUnsafe(updateMany, event),
+      onImportNotes: (event: ImportNotesRequest) =>
+        void PubSub.publishUnsafe(importNotes, event),
+    };
+    const oldApp = liveUpdateApp(deps);
+    const apiApp = yield* makeObsidianApi(deps, oldApp, pluginHost.version);
+    const handleRequest = yield* makeHandler(apiApp, {
+      hostname: () => hostname,
+    });
 
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {

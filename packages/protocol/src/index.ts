@@ -12,6 +12,12 @@ export {
   noteStatusResponseSchema,
 } from "./note-status.ts";
 export {
+  OBSIDIAN_API_PREFIX,
+  ObsidianApi,
+  ObsidianAuth,
+  type ObsidianNotifyEvent,
+} from "./obsidian-api.ts";
+export {
   COMPANION_API_PREFIX,
   COMPANION_TOKEN_PREF,
   CompanionApi,

@@ -9,19 +9,20 @@ import { getLogger } from "#kit/log.ts";
 
 const logger = getLogger(["zotlit", "zotero", "notify"]);
 
-export const layerNotify = Layer.mergeAll(
-  layerWalCheckpoint,
-  layerActiveReaderNotify,
-  layerAnnotSelectNotify,
-).pipe(
-  Layer.provideMerge(layerNotifySender),
-  Layer.tap(() => Effect.sync(() => logger.info("notify registered"))),
-  Layer.provide(
-    Layer.effectDiscard(
-      Effect.acquireRelease(
-        Effect.sync(() => logger.info("registering notify")),
-        () => Effect.sync(() => logger.info("notify torn down")),
+export const layerNotify = (version: string) =>
+  Layer.mergeAll(
+    layerWalCheckpoint,
+    layerActiveReaderNotify,
+    layerAnnotSelectNotify,
+  ).pipe(
+    Layer.provideMerge(layerNotifySender(version)),
+    Layer.tap(() => Effect.sync(() => logger.info("notify registered"))),
+    Layer.provide(
+      Layer.effectDiscard(
+        Effect.acquireRelease(
+          Effect.sync(() => logger.info("registering notify")),
+          () => Effect.sync(() => logger.info("notify torn down")),
+        ),
       ),
     ),
-  ),
-);
+  );
