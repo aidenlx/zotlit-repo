@@ -1,6 +1,23 @@
 import { expect, it } from "vitest";
 
-import { Fold } from "./fold.ts";
+import { Fold, readingDistance } from "./fold.ts";
+
+it("keeps the row folded through a bounce at the last page until the paper moves back up", () => {
+  const fold = new Fold();
+  fold.touch(0);
+  const end = 13_700;
+  let top = end - 50;
+  const move = (to: number) => {
+    const by = readingDistance(top, to, end);
+    top = to;
+    return fold.scroll(by, 100);
+  };
+  expect(move(13_804)?.type).toBe("read-down");
+  expect(move(end)).toBeNull();
+  expect(move(13_806)).toBeNull();
+  expect(move(end - 35)).toBeNull();
+  expect(move(end - 36)?.type).toBe("read-up");
+});
 
 it("reads 28 px down or 36 px up in one direction, once per run", () => {
   const fold = new Fold();

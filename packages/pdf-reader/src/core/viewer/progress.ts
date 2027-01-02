@@ -5,7 +5,7 @@ import type { ShownOutline } from "#/core/state/outline.ts";
 import type { PageChangeCause } from "#/core/types.ts";
 import type { ReaderViewer } from "#/core/viewer/viewer.ts";
 
-import { Fold } from "#/core/shell/fold.ts";
+import { Fold, readingDistance } from "#/core/shell/fold.ts";
 import { chapterAt, progressOf } from "#/core/shell/progress.ts";
 import { clientFrame } from "#/core/viewer/client-frame.ts";
 
@@ -101,8 +101,9 @@ export class Progress implements Disposable {
       top = scroller.scrollTop;
       if (foldBar) {
         const { shell } = foldBar;
+        const { shown, total } = this.#lengths;
         const read = fold.scroll(
-          Math.max(0, top) - Math.max(0, before),
+          readingDistance(before, top, total - shown),
           event.timeStamp,
           atoms.selected.get() === null ? cause : "selection",
         );

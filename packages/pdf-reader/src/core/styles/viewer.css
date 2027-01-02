@@ -33,6 +33,10 @@
   opacity: 0.2;
 }
 
+.zpr-root[data-zpr-form="phone"] .textLayer {
+  content-visibility: auto;
+}
+
 .zpr-root[data-zpr-own-selection]
   :is([data-zpr-part="scroller"], .textLayer, .textLayer *) {
   -webkit-user-select: none;

@@ -2,6 +2,11 @@ import type { PageChangeCause } from "#/core/types.ts";
 
 import type { ShellEvent } from "./machine.ts";
 
+export function readingDistance(from: number, to: number, end: number): number {
+  const onPaper = (top: number) => Math.max(0, Math.min(top, end));
+  return onPaper(to) - onPaper(from);
+}
+
 export class Fold {
   #lastTouch = -Infinity;
   #distance = 0;
