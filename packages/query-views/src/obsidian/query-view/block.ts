@@ -141,7 +141,6 @@ class QueryBlock extends MarkdownRenderChild {
     }
     const sourcePath = this.#ctx.sourcePath;
     this.#note = this.#deps.app.vault.getFileByPath(sourcePath);
-    if (this.#note) this.#followIndex(this.#note);
     const section = this.#ctx.getSectionInfo(this.containerEl);
     if (!partialEmbedOf(this.#ctx)) this.#expected = section?.text;
     if (section) this.#writable = codeStartsLine(section, this.#source);
@@ -151,6 +150,7 @@ class QueryBlock extends MarkdownRenderChild {
       // The user was told that nothing is saved. Obsidian draws the block again right after, and the close of this one flushes it.
       failsForGood: true,
     });
+    if (this.#note) this.#followIndex(this.#note, text);
     this.register(this.#deps.files.saveAtQuit(text).release);
     const host = new NoteQueryHost(this.#deps, {
       el: this.containerEl,
@@ -194,7 +194,7 @@ class QueryBlock extends MarkdownRenderChild {
   }
 
   /** An embed of a part of the note draws it from these texts too. */
-  #followIndex(note: TFile): void {
+  #followIndex(note: TFile, storage: QueryFileText): void {
     const { metadataCache, vault } = this.#deps.app;
     this.registerEvent(
       metadataCache.on("changed", (changed, text, cache) => {
@@ -202,13 +202,12 @@ class QueryBlock extends MarkdownRenderChild {
         if (this.#expected !== undefined && text !== this.#expected) {
           const pane = this.#ctx.containerEl;
           if (pane && commits.get(pane)?.text !== text) commits.delete(pane);
-          this.#host?.resetBlock(this.#source);
+          if (!storage.hasUnsavedText) this.#host?.resetBlock(this.#source);
         }
         this.#expected = text;
         this.#indexed = [{ text, cache }, ...this.#indexed.slice(0, 1)];
       }),
     );
-    if (!partialEmbedOf(this.#ctx)) return;
     void vault.cachedRead(note).then((text) => {
       if (this.#indexed.length > 0) return;
       this.#expected ??= text;
