@@ -157,6 +157,19 @@ describe("getAttachmentByKey", () => {
     });
   });
 
+  it("gives an attachment with no parent item a null parent", () => {
+    sqlite.exec(`
+      insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+        values (500, 2, '2024-01-11 00:00:00', '2024-01-11 00:00:00', 1, 'STANDALN');
+      insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path)
+        values (500, null, 0, 'application/pdf', 'storage:loose.pdf');
+    `);
+
+    expect(
+      getAttachmentByKey(db, "STANDALN", USER_LIBRARY_ID)?.parentItemID,
+    ).toBeNull();
+  });
+
   it("returns null for missing, deleted, or other-library attachments", () => {
     expect(getAttachmentByKey(db, "MISSING", USER_LIBRARY_ID)).toBeNull();
     expect(getAttachmentByKey(db, "TRASHED", USER_LIBRARY_ID)).toBeNull();

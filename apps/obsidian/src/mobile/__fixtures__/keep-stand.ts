@@ -214,7 +214,7 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
                   stubService<AnnotationSources>("AnnotationSources", {
                     attachments: attachmentKeys
                       .filter((key) => library.standalone.has(key))
-                      .map((key) => pdf(key, { parentItemID: 0 })),
+                      .map((key) => pdf(key, { parentItemID: null })),
                   }),
                 )) as Reads["AttachmentSources"],
               AttachmentFile: (({ attachmentKey }) =>

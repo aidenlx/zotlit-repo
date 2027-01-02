@@ -516,7 +516,7 @@ interface Watch {
 
 export const isStandalone = ({
   parentItemID,
-}: Pick<Attachment, "parentItemID">) => parentItemID === 0;
+}: Pick<Attachment, "parentItemID">) => parentItemID === null;
 
 export const itemKeyOf = (
   reads: LibrarySource["Service"]["reads"],

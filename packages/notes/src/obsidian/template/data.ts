@@ -434,8 +434,7 @@ const resolveNoteItemID = Effect.fnUntraced(function* (
       ? { kind: "target", itemID: item.itemID, item, missing: "not-found" }
       : { kind: "not-found" };
   }
-  if (parentItemID === null || parentItemID === 0)
-    return { kind: "no-parent-item" };
+  if (parentItemID === null) return { kind: "no-parent-item" };
   return { kind: "target", itemID: parentItemID, missing: "no-parent-item" };
 });
 
