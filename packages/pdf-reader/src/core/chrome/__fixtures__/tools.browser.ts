@@ -1,3 +1,4 @@
+import type { ContentNode } from "#/core/extensions/contribution.ts";
 import type { Edge } from "#/core/shell/edge.ts";
 import type { Mounted } from "#test/reader.ts";
 
@@ -66,7 +67,30 @@ export interface ToolsReport {
       Record<"afterSlide" | "openedSlid" | "openedWhole", boolean>
     >;
   };
+  readonly panel: {
+    readonly afterFirstPress: boolean;
+    readonly name: string | null | undefined;
+    readonly hasFocus: boolean;
+    readonly overBarPx: number;
+    readonly mounts: number;
+    readonly mountsAfterNewColor: number;
+    readonly afterPressOnPaper: PanelState;
+    readonly afterToolWithNoOptions: PanelState;
+    readonly afterClose: PanelState;
+  };
+  readonly panelInBar: {
+    readonly overRowPx: number;
+    readonly hasFocus: boolean;
+    readonly afterClose: PanelState;
+    readonly focusAfterClose: string | undefined;
+    readonly paperHasFocusAfterPressOnIt: boolean;
+  };
   readonly reports: number;
+}
+
+interface PanelState {
+  readonly isOpen: boolean;
+  readonly inHand: string | undefined;
 }
 
 const NAMES = ["one", "two", "three", "four", "five", "six", "seven"];
@@ -367,6 +391,122 @@ async function withPassageLine(
   };
 }
 
+function contributePens({ reader }: Mounted) {
+  let mounts = 0;
+  const options: ContentNode = {
+    mount: (container) => {
+      mounts++;
+      container.textContent = "Options of the pen";
+      return { unmount: () => {}, save: null };
+    },
+  };
+  const tools = (color: string) => [
+    namedTool("pen", { blocked: null, held: () => {}, options, color }),
+    namedTool("plain", { blocked: null, held: () => {} }),
+  ];
+  const own = reader.contribute("tools", tools("#ff6666"));
+  return {
+    mounts: () => mounts,
+    recolor: () => own.replace(tools("#2ea8e5")),
+  };
+}
+
+const toolPanel = () =>
+  document.querySelector<HTMLElement>("[data-zpr-part='tool-panel']");
+
+const panelState = ({ reader }: Mounted): PanelState => ({
+  isOpen: toolPanel() !== null,
+  inHand: reader.root.querySelector<HTMLElement>(
+    "[data-tool][aria-pressed='true']",
+  )?.dataset.tool,
+});
+
+async function openPanelOfPen(mounted: Mounted): Promise<HTMLElement> {
+  toolIn(mounted, "pen").click();
+  await until("the panel", () => toolPanel() !== null);
+  await effectsRun();
+  return toolPanel()!;
+}
+
+const holdsFocus = (panel: HTMLElement) =>
+  panel === focused() || panel.parentElement === focused();
+
+function pressPaper(reader: Mounted["reader"]): void {
+  for (const type of ["pointerdown", "pointerup"])
+    pointer(type, pagesOf(reader), { pointerType: "mouse" });
+}
+
+const pressClose = (panel: HTMLElement) =>
+  panel.querySelector<HTMLElement>("[data-zpr-part='panel-close']")!.click();
+
+async function withPanel(mounted: Mounted): Promise<ToolsReport["panel"]> {
+  const { reader } = mounted;
+  const pens = contributePens(mounted);
+  (await toolsButton(mounted)).click();
+  await until("the tools", () => toolIn(mounted, "pen") !== null);
+  const afterFirstPress = toolPanel() !== null;
+  const panel = await openPanelOfPen(mounted);
+  const bar = part(reader, "tool-bar").getBoundingClientRect();
+  const opened = {
+    afterFirstPress,
+    name: document.getElementById(panel.getAttribute("aria-labelledby")!)
+      ?.textContent,
+    hasFocus: holdsFocus(panel),
+    overBarPx: bar.top - panel.getBoundingClientRect().bottom,
+    mounts: pens.mounts(),
+  };
+  pens.recolor();
+  await effectsRun();
+  const mountsAfterNewColor = pens.mounts();
+  pressPaper(reader);
+  await effectsRun();
+  const afterPressOnPaper = panelState(mounted);
+  await openPanelOfPen(mounted);
+  toolIn(mounted, "plain").click();
+  await effectsRun();
+  const afterToolWithNoOptions = panelState(mounted);
+  toolIn(mounted, "pen").click();
+  await effectsRun();
+  pressClose(await openPanelOfPen(mounted));
+  await effectsRun();
+  return {
+    ...opened,
+    mountsAfterNewColor,
+    afterPressOnPaper,
+    afterToolWithNoOptions,
+    afterClose: panelState(mounted),
+  };
+}
+
+async function withPanelInBar(
+  mounted: Mounted,
+): Promise<ToolsReport["panelInBar"]> {
+  contributePens(mounted);
+  (await toolsButton(mounted)).click();
+  await until("the tools", () => toolIn(mounted, "pen") !== null);
+  const panel = await openPanelOfPen(mounted);
+  const row = part(mounted.reader, "tool-row").getBoundingClientRect();
+  const opened = {
+    overRowPx: row.top - panel.getBoundingClientRect().bottom,
+    hasFocus: holdsFocus(panel),
+  };
+  pressClose(panel);
+  await until("the panel to go", () => toolPanel() === null);
+  await effectsRun();
+  const closed = {
+    afterClose: panelState(mounted),
+    focusAfterClose: focused().dataset.tool,
+  };
+  await openPanelOfPen(mounted);
+  pressPaper(mounted.reader);
+  await until("the panel to go", () => toolPanel() === null);
+  return {
+    ...opened,
+    ...closed,
+    paperHasFocusAfterPressOnIt: focused() === pagesOf(mounted.reader),
+  };
+}
+
 export async function run(): Promise<ToolsReport> {
   installStyles();
   deferToolNameExpiry();
@@ -396,13 +536,25 @@ export async function run(): Promise<ToolsReport> {
   const placed = await movedBar(linked);
   linked[Symbol.dispose]();
 
-  using phone = mountFixture(engine, {
-    source,
-    host: Object.assign(testHost(), {
-      platform: { phone: true, touchScreen: true },
-    }),
-  });
-  phone.element.style.width = "320px";
+  const penned = mountFixture(engine, { source });
+  const panel = await withPanel(penned);
+  penned[Symbol.dispose]();
+
+  const mountPhone = () => {
+    const mounted = mountFixture(engine, {
+      source,
+      host: Object.assign(testHost(), {
+        platform: { phone: true, touchScreen: true },
+      }),
+    });
+    mounted.element.style.width = "320px";
+    return mounted;
+  };
+  const pennedPhone = mountPhone();
+  const panelInBar = await withPanelInBar(pennedPhone);
+  pennedPhone[Symbol.dispose]();
+
+  using phone = mountPhone();
   const row = await inRow(phone);
   return {
     heldTool,
@@ -413,6 +565,8 @@ export async function run(): Promise<ToolsReport> {
     focusAfterDone,
     pressInScrolledNote,
     row,
-    reports: [wide, linked, phone].flatMap(({ host }) => host.reports).length,
+    panel,
+    panelInBar,
+    reports: [wide, linked, penned, pennedPhone, phone].flatMap(({ host }) => host.reports).length,
   };
 }

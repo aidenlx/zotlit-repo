@@ -115,10 +115,24 @@ export class Tools {
       this.tell({ kind: "reason", tool: key, text: tool.blocked });
       return true;
     }
+    const hand = atoms.registry.get(atoms.handAtom);
+    if (isSameTool(key, hand)) {
+      if (tool.options === null) return true;
+      this.tell(null);
+      shell.send({ type: "press-tool-again" });
+      return true;
+    }
     if (!shell.takeIfOffered(key)) return false;
     atoms.write(atoms.lastToolAtom, key);
     writeLastTool(host, key);
-    this.tell({ kind: "name", tool: key, text: tool.name });
+    const isPanelOpen = shell.state.tool === "panel";
+    if (isPanelOpen && tool.options === null)
+      shell.send({ type: "press-tool-again" });
+    this.tell(
+      isPanelOpen && tool.options
+        ? null
+        : { kind: "name", tool: key, text: tool.name },
+    );
     return true;
   }
 }

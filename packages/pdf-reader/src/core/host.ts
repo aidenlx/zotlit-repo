@@ -45,6 +45,8 @@ interface PopoverContent {
   readonly initialFocus?: boolean;
   /** Answer `true` to keep the popover open. */
   readonly onCloseRequest?: (reason: PopoverCloseReason) => boolean;
+  /** A press on an element that it answers `true` for is no press outside. */
+  readonly holds?: (element: Element) => boolean;
   /** Runs once, also after `hide()`. */
   readonly onHidden?: () => void;
 }

@@ -103,3 +103,29 @@ it("keeps the passage line above a bar at the lower edge, and at the lower edge 
   expect(overLowerEdgePx.barAway).toBeCloseTo(INSET_PX);
   expect(overLowerEdgePx.barAtBottom).toBeGreaterThan(overLowerEdgePx.barAway);
 }, 180_000);
+
+it("opens the panel of a tool with a second press, keeps it while its color changes, and closes it for a press on the paper, for a tool with none and with Close", async () => {
+  const { overBarPx, ...panel } = (await trial()).panel;
+  expect(panel).toEqual({
+    afterFirstPress: false,
+    name: "pen",
+    hasFocus: true,
+    mounts: 1,
+    mountsAfterNewColor: 1,
+    afterPressOnPaper: { isOpen: false, inHand: "pen" },
+    afterToolWithNoOptions: { isOpen: false, inHand: "plain" },
+    afterClose: { isOpen: false, inHand: "pen" },
+  });
+  expect(overBarPx).toBeGreaterThanOrEqual(0);
+}, 180_000);
+
+it("grows the panel of a tool over the row of a phone, and gives the focus back to the tool, or to the paper that is pressed", async () => {
+  const { overRowPx, ...panel } = (await trial()).panelInBar;
+  expect(panel).toEqual({
+    hasFocus: true,
+    afterClose: { isOpen: false, inHand: "pen" },
+    focusAfterClose: "pen",
+    paperHasFocusAfterPressOnIt: true,
+  });
+  expect(overRowPx).toBeGreaterThanOrEqual(0);
+}, 180_000);

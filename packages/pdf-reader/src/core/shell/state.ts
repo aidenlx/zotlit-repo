@@ -18,7 +18,13 @@ export type Surface = "strip" | "card" | "said" | "toast";
 /** `list` is the sheet of the small forms. The wide form has the list in `sidebar`. */
 export type Panel = "display" | "pages" | "search" | "list";
 
-export type Thing = Surface | Panel | "results" | "tool" | "passage";
+export type Thing =
+  | Surface
+  | Panel
+  | "results"
+  | "tool"
+  | "tool-panel"
+  | "passage";
 
 export interface ShellState {
   readonly form: Form;
@@ -105,6 +111,7 @@ export function openThings(state: ShellState): ReadonlySet<Thing> {
   if (state.panel === "search" && !state.folded) things.add("results");
   if (state.sidebar === "floating") things.add("list");
   if (state.tool !== "off") things.add("tool");
+  if (state.tool === "panel") things.add("tool-panel");
   if (state.passage !== "none") things.add("passage");
   return things;
 }

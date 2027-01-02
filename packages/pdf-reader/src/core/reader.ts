@@ -855,6 +855,10 @@ class Reader<H> {
 
   #pointerDown(event: PointerEvent): void {
     if (event.button !== 0 || event.ctrlKey) return;
+    if (this.#shell.state.tool === "panel") {
+      this.#focusWithoutRing();
+      this.#shell.send({ type: "draw-on-paper" });
+    }
     const target = event.target as Element | null;
     if (
       target?.closest(

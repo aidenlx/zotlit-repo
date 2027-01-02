@@ -9,6 +9,7 @@ import { More } from "./more.tsx";
 import { PageRow } from "./page-panel.tsx";
 import { SearchButton, SearchList, SearchPanel, SearchRow } from "./search.tsx";
 import { Browse } from "./sidebar.tsx";
+import { ToolPanelAbove } from "./tool-panel.tsx";
 import { ToolBar, ToolRow, ToolsButton } from "./tools.tsx";
 
 import { hasListIn } from "#/core/shell/list-tabs.ts";
@@ -80,6 +81,7 @@ const OPEN: Partial<Record<Thing, OpenParts>> = {
   results: { Above: SearchList },
   pages: { Row: PageRow },
   tool: { Row: ToolRow, Over: ToolBar },
+  "tool-panel": { Above: ToolPanelAbove },
 };
 
 export function buttonsAt(place: ShellPlace): readonly ShellButton[] {

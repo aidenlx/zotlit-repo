@@ -53,7 +53,7 @@ export function cell<T>(first: T): Cell<T> {
 
 export const namedTool = (
   name: string,
-  options: Pick<ReaderTool, "blocked" | "held">,
+  options: Pick<ReaderTool, "blocked" | "held"> & Partial<ReaderTool>,
 ): ReaderTool => ({
   id: name,
   icon: "star",

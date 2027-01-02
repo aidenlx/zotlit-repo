@@ -21,8 +21,9 @@ export interface PanelRequest {
   readonly part: string;
   readonly label: string;
   readonly place?: PopoverPlace;
-  /** With none, the focus goes back to the owner. */
-  readonly onEscape?: () => void;
+  /** After each other close, the focus goes back to the owner. */
+  readonly focusPaperAfter?: PopoverCloseReason;
+  readonly holds?: (element: Element) => boolean;
   readonly content: JSX.Element;
 }
 
@@ -33,7 +34,7 @@ interface PanelSheet extends Partial<
   readonly head?: JSX.Element;
 }
 
-function PanelHead(props: {
+export function PanelHead(props: {
   readonly id: string;
   readonly label: string;
 }): JSX.Element {
@@ -56,7 +57,7 @@ function PanelHead(props: {
   );
 }
 
-const headId = (part: string) => `zpr-${part}-name`;
+export const headId = (part: string) => `zpr-${part}-name`;
 
 function surfaceRoot({ owner, part }: PanelRequest): HTMLElement {
   const reader = owner.closest<HTMLElement>("[data-zpr-part='root']")!;
@@ -78,8 +79,9 @@ function draw(
 }
 
 export function closePanel({ registry, shell, actions }: ChromeModel): void {
-  const { panel } = registry.get(shell);
-  actions.send({ type: panel === "list" ? "close-list" : "close-panel" });
+  const { panel, tool } = registry.get(shell);
+  if (tool === "panel") actions.send({ type: "press-tool-again" });
+  else actions.send({ type: panel === "list" ? "close-list" : "close-panel" });
 }
 
 /** For `onCloseRequest` of a surface. The shell machine decides, and the owner of the surface hides it when the state says so. */
@@ -96,7 +98,8 @@ export function openPopover(
   model: ChromeModel,
   request: PanelRequest,
 ): Disposable {
-  const { owner, part, label, place, onEscape, content } = request;
+  const { owner, part, label, place, focusPaperAfter, holds, content } =
+    request;
   const { ownerDocument } = owner;
   const pane = owner.closest<HTMLElement>("[data-zpr-part='root']")!;
   const body = surfaceRoot(request);
@@ -124,8 +127,9 @@ export function openPopover(
     }),
     body,
     initialFocus: true,
+    holds,
     onCloseRequest: (reason) => {
-      if (reason === "escape") onEscape?.();
+      if (reason === focusPaperAfter) model.actions.focusPaper();
       return askShell(model)(reason);
     },
     onHidden: () => lifetime.dispose(),

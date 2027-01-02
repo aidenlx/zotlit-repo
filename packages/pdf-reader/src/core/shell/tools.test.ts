@@ -8,6 +8,8 @@ import { testStorage } from "#test/storage.ts";
 const NOTE = { extension: "marks", id: "note" };
 const INK = { extension: "marks", id: "ink" };
 
+const OPTIONS = { mount: () => ({ saveAndUnmount: () => Promise.resolve() }) };
+
 function openReader(storage = testStorage()) {
   const atoms = makeReaderAtoms((error) => {
     throw error;
@@ -29,7 +31,10 @@ function openReader(storage = testStorage()) {
     shell[Symbol.dispose]();
     atoms[Symbol.dispose]();
   });
-  const offer = (blocked: Readonly<Record<string, string | null>>) =>
+  const offer = (
+    blocked: Readonly<Record<string, string | null>>,
+    withOptions: readonly string[] = [],
+  ) =>
     atoms.write(atoms.contributedAtom, {
       ...nothingContributed,
       tools: [
@@ -43,7 +48,7 @@ function openReader(storage = testStorage()) {
             name: id,
             blocked: reason,
             color: null,
-            options: null,
+            options: withOptions.includes(id) ? OPTIONS : null,
             held: () => {},
           })),
         },
@@ -86,6 +91,31 @@ it("takes the first tool that is not blocked when the last one is blocked or gon
   offer({ highlight: null });
   tools.toggle();
   expect(hand()).toBe("highlight");
+});
+
+it("opens the panel of the tool in the hand with a second press, and closes it with a third", () => {
+  const { tools, offer, shell, hand, words } = openReader();
+  offer({ ink: null, note: null }, ["ink"]);
+  const press = (key: typeof INK) => {
+    tools.take(key);
+    return [hand(), shell.state.tool, words()?.kind ?? null];
+  };
+  expect(press(INK)).toEqual(["ink", "on", "name"]);
+  expect(press(INK)).toEqual(["ink", "panel", null]);
+  expect(press(INK)).toEqual(["ink", "on", null]);
+  expect(press(NOTE)).toEqual(["note", "on", "name"]);
+  expect(press(NOTE)).toEqual(["note", "on", "name"]);
+});
+
+it("keeps the panel open for another tool that has options, and closes it for one with none", () => {
+  const { tools, offer, shell, words } = openReader();
+  offer({ highlight: null, ink: null, note: null }, ["highlight", "ink"]);
+  tools.takeAt(0);
+  tools.takeAt(0);
+  tools.take(INK);
+  expect([shell.state.tool, words()]).toEqual(["panel", null]);
+  tools.take(NOTE);
+  expect([shell.state.tool, words()?.text]).toEqual(["on", "note"]);
 });
 
 it("says why a blocked tool cannot be taken, and leaves the one in the hand", () => {
