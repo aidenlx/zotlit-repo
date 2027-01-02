@@ -101,13 +101,21 @@ it("joins past a table title and group labels between rows", () => {
   );
 });
 
+it("declines a partial heading after a numbered stop", () => {
+  expect(
+    picked(charsOf("3. Data analysis and interpretation¶"), "analysis"),
+  ).toBe("interrupted");
+});
+
 it("joins past a caption whose bold label changes face before the end of a word", () => {
   const figure = charsOf(
-    "Figure 1. Experimental treat-",
+    "Figure 1 Experimental treat-",
     "ments. The two groups are shown.¶",
     "and survival was measured.",
   ).map((char) =>
-    char.baseline === 700 ? { ...char, fontName: "Times-Bold" } : char,
+    char.baseline === 700
+      ? { ...char, fontName: "Times-Bold", fontSize: 9 }
+      : char,
   );
   const pages = [charsOf("Samples were collected"), figure];
   const expected = placeOf(pages, [

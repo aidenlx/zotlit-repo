@@ -118,8 +118,8 @@ export function printedPage(readable: readonly StructuredChar[]) {
 
 type Line = ReturnType<typeof printedPage>["lines"][number];
 
-const CAPTION =
-  /^(?:(?:fig(?:ure)?|table)\.?\s*\d+[a-z]?|[图圖表]\s*\d+)\s*(?:[.:：。](?!\d)|$)/iu;
+const CAPTION_LABEL =
+  /^(?:(?:fig(?:ure)?|table)\.?\s*\d+[a-z]?|[图圖表]\s*\d+)(?=\s|[.:：。](?!\d)|$)/iu;
 const PANELS = /^(?:\([a-z]\)\s*)+$/iu;
 const NOTE = /^(?:\d{1,3}|[*†‡])\s*[\p{Lu}\p{sc=Han}]/u;
 const SECTION =
@@ -144,24 +144,30 @@ export function displayIssue(line: string) {
 
 const width = ({ box }: Line["facts"]) => box[2] - box[0];
 
-function sameLeading(above: Line["facts"], below: Line["facts"]) {
+function nextRow(above: Line["facts"], below: Line["facts"]) {
   const drop = above.baseline - below.baseline;
+  return drop > 0 && drop < 2 * above.fontSize;
+}
+
+function sameLeading(above: Line["facts"], below: Line["facts"]) {
   return (
-    Math.abs(above.fontSize - below.fontSize) < 0.5 &&
-    drop > 0 &&
-    drop < 2 * above.fontSize
+    Math.abs(above.fontSize - below.fontSize) < 0.5 && nextRow(above, below)
   );
 }
 
 function aligned(above: Line["facts"], below: Line["facts"]) {
   return (
     Math.abs(above.box[0] - below.box[0]) < above.fontSize &&
-    sameLeading(above, below)
+    nextRow(above, below)
   );
 }
 
 function stacked(above: Line["facts"], below: Line["facts"]) {
-  return above.font === below.font && aligned(above, below);
+  return (
+    above.font === below.font &&
+    Math.abs(above.fontSize - below.fontSize) < 0.5 &&
+    aligned(above, below)
+  );
 }
 
 function sidebars(lines: readonly Line[]) {
@@ -349,14 +355,17 @@ export function lineRoles(lines: readonly Line[]): LineRole[] {
       !before || before.endsParagraph || END.test(before.text);
     if (display || !before || before.endsParagraph || !aligned(before, facts))
       caption = false;
+    const label = text.match(CAPTION_LABEL)?.[0];
     if (
       (table.has(lines[at + 1]!) &&
         (facts.fontSize < size - 0.5 || fontWeight(facts.font).bold)) ||
-      (CAPTION.test(text) &&
+      (label !== undefined &&
+        (HAN.test(label) ||
+          fontWeight(facts.font).bold ||
+          /^\s*(?:[.:：。]|$)/u.test(text.slice(label.length))) &&
         (startsBlock ||
           before.baseline - facts.baseline > 2 * fontSize ||
-          Math.abs(before.fontSize - fontSize) > 0.5)) ||
-      (before?.endsParagraph && /^[图圖表]\s*\d+\s/u.test(text))
+          Math.abs(before.fontSize - fontSize) > 0.5))
     )
       caption = true;
     if (caption || PANELS.test(text)) return "caption";

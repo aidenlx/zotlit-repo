@@ -193,7 +193,12 @@ function dividePage(chars: readonly StructuredChar[]) {
           CONTINUATION.test(text)))
     )
       issue = "formula";
-    else if (role === "margin" || UNRESOLVED_STOP.test(segment))
+    else if (
+      role === "margin" ||
+      (role === "heading" &&
+        (from !== lines[line]!.start || to < lines[last]!.end)) ||
+      UNRESOLVED_STOP.test(segment)
+    )
       issue = "interrupted";
     const part: Part = {
       start: offsets[start]!,
@@ -218,7 +223,7 @@ function dividePage(chars: readonly StructuredChar[]) {
       const above = lines[previous.lastLine]!;
       const column = changesColumn(above, lines[line]!);
       const edge = column ? continuity(previous, part) : null;
-      if (adjacent && column && edge === "join") {
+      if (adjacent && edge === "join") {
         previous = {
           ...previous,
           end: part.end,
@@ -235,14 +240,13 @@ function dividePage(chars: readonly StructuredChar[]) {
         parts[parts.length - 1] = previous;
         continue;
       }
-      if (
-        (column && edge !== "break") ||
-        (adjacent && !column && uncertainBoundary(previous, part)) ||
-        (!column &&
-          parts.at(-1)?.role === "caption" &&
-          !previous.closed &&
-          CONTINUATION.test(text))
-      ) {
+      const interrupted = column
+        ? edge !== "break"
+        : (adjacent && uncertainBoundary(previous, part)) ||
+          (parts.at(-1)?.role === "caption" &&
+            !previous.closed &&
+            CONTINUATION.test(text));
+      if (interrupted) {
         previous.issue ??= "interrupted";
         part.issue ??= "interrupted";
       }
