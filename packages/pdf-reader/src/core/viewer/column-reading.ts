@@ -6,12 +6,16 @@ import type { Shell } from "#/core/shell/shell.ts";
 import type { ReaderAtoms } from "#/core/state/atoms.ts";
 import type { ReaderPlace } from "#/core/types.ts";
 
+import type { PagePoint } from "./anchor.ts";
 import type { PageRegistry } from "./pages.ts";
 import type { ReadingPlace } from "./place.ts";
 import type { ReaderViewer } from "./viewer.ts";
 
 import { drawColumnSteps, STEP_LAYER } from "#/core/chrome/column-step.tsx";
 import { columnScale, columnStep, MARGIN } from "#/core/shell/columns.ts";
+import { offsetIn, pointAt } from "#/core/viewer/anchor.ts";
+import { clientFrame } from "#/core/viewer/client-frame.ts";
+import { sheetOf } from "#/core/viewer/place.ts";
 
 interface Options {
   readonly atoms: ReaderAtoms;
@@ -22,13 +26,13 @@ interface Options {
   readonly pages: PageRegistry;
   readonly lifetime: DocumentLifetime<ReaderPlace>;
 }
-interface Aim {
-  readonly pageIndex: number;
-  readonly left?: number;
-  readonly top?: number;
+type Aim = (
+  | (Omit<PagePoint, "kind"> & { readonly screenY?: number })
+  | { readonly pageIndex: number }
+) & {
   readonly side?: Side;
   readonly start?: boolean;
-}
+};
 
 export class ColumnReading {
   readonly #options: Options;
@@ -126,48 +130,51 @@ export class ColumnReading {
     return left! > (a[2] + b[0]) / 2 ? 1 : 0;
   }
 
-  #align({ pageIndex, side, left, top, start }: Aim): void {
+  #align(aim: Aim): void {
+    const { pageIndex, side, start } = aim;
     const { scroller, viewer } = this.#options;
     const { pdfViewer } = viewer;
     const page = viewer.pageView(pageIndex);
     if (!page || scroller.clientWidth === 0) return;
     const columns = this.#here?.columns;
-    const before = page.div.offsetTop + page.div.clientTop;
-    const y = (
-      page.viewport.convertToPdfPoint(
-        0,
-        scroller.scrollTop - before,
-      ) as number[]
-    )[1]!;
-    if (!columns) {
-      this.#place.hold("restore", () => {
-        pdfViewer.currentScaleValue = "page-width";
-      });
-      if (start || top !== undefined)
-        this.#place.restore({
-          pageIndex,
-          left: 0,
-          top: top ?? (page.viewport.convertToPdfPoint(0, 0) as number[])[1]!,
-        });
-      return;
-    }
+    const point = "left" in aim ? aim : null;
     const index =
       side ??
-      (left !== undefined && left >= columns[1][0] - MARGIN - 1 ? 1 : 0);
-    const [x, , right, high] = columns[index];
-    const scale = columnScale(
-      scroller.clientWidth,
-      right - x,
-      page.pdfPage?.userUnit ?? 1,
-    );
+      (columns && point && point.left >= columns[1][0] - MARGIN - 1 ? 1 : 0);
+    const column = columns?.[index];
+    let top = point?.top;
+    if (column && !start && !point)
+      top = pointAt(pageIndex, sheetOf(page), {
+        left: 0,
+        top: scroller.scrollTop - page.div.offsetTop - page.div.clientTop,
+      }).top;
     this.#place.hold("restore", () => {
-      pdfViewer.currentScale = scale;
+      if (column)
+        pdfViewer.currentScale = columnScale(
+          scroller.clientWidth,
+          column[2] - column[0],
+          page.pdfPage?.userUnit ?? 1,
+        );
+      else pdfViewer.currentScaleValue = "page-width";
     });
-    this.#place.restore({
-      pageIndex,
-      left: x - MARGIN,
-      top: start ? high + MARGIN : (top ?? y),
-    });
+    const sheet = sheetOf(page);
+    if (start)
+      top = column
+        ? column[3] + MARGIN
+        : pointAt(pageIndex, sheet, { left: 0, top: 0 }).top;
+    else if (point?.screenY !== undefined) {
+      const offset = offsetIn({ ...point, kind: "point" }, sheet);
+      top = pointAt(pageIndex, sheet, {
+        left: offset.left,
+        top: offset.top - point.screenY,
+      }).top;
+    }
+    if (top !== undefined)
+      this.#place.restore({
+        pageIndex,
+        left: column ? column[0] - MARGIN : 0,
+        top,
+      });
   }
 
   resize(): void {
@@ -185,12 +192,15 @@ export class ColumnReading {
     if (!this.active) return;
     const page = this.#options.viewer.pageView(pageIndex);
     if (!page) return;
-    const box = page.div.getBoundingClientRect();
+    const box = clientFrame(page.div);
     const hit = element.getBoundingClientRect();
-    const x = ((hit.left - box.left) * page.viewport.width) / box.width;
+    const target = pointAt(pageIndex, sheetOf(page), {
+      left: box.localX(hit.left),
+      top: box.localY(hit.top),
+    });
     this.go({
-      pageIndex,
-      left: (page.viewport.convertToPdfPoint(x, 0) as number[])[0]!,
+      ...target,
+      screenY: clientFrame(this.#options.scroller).localY(hit.top),
     });
   }
 
