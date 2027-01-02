@@ -4045,8 +4045,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 if (
                   !query ||
                   query.from !== "attachments" ||
-                  query.filter !==
-                    `item.indexedKey == ${JSON.stringify(target)}`
+                  !query.filter?.includes(JSON.stringify(target))
                 )
                   return Reflect.apply(postTarget, receiver, args);
                 const worker = receiver;
