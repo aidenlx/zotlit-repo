@@ -15,25 +15,25 @@ import {
 } from "@zotlit/cloud-contract";
 import { INDEXED_KEY_RE } from "@zotlit/zotero-types/keys";
 
-import type {
-  FileDownloadRequest,
-  FileDownloadResponse,
-} from "./file-download.ts";
-import {
-  fileDownloadRequestSchema,
-  fileDownloadResponseSchema,
-} from "./file-download.ts";
-import {
-  completePaperDetailsRequestSchema,
-  undoPaperDetailsRequestSchema,
-} from "./paper-details.ts";
-
 export const COMPANION_API_PREFIX = "/zotlit/v1";
 
 /** The pref name below `extensions.zotero.` of the token that the Companion creates. */
 export const COMPANION_TOKEN_PREF = "zotlit.localToken";
 
 const indexedKey = Schema.String.check(Schema.isPattern(INDEXED_KEY_RE));
+
+export const completePaperDetailsRequestSchema = Schema.Struct({
+  attachmentKey: indexedKey,
+  from: Schema.Union([
+    /** Zotero finds the paper from the text of the file. */
+    Schema.Struct({ source: Schema.Literal("file") }),
+    /** A DOI, an ISBN, or another identifier that Zotero reads in the text. */
+    Schema.Struct({
+      source: Schema.Literal("identifier"),
+      text: Schema.NonEmptyString,
+    }),
+  ]),
+});
 
 const failedReason = openEnum(
   "no-match",
@@ -77,6 +77,10 @@ export const completePaperDetailsResponseSchema = Schema.Union([
   }),
 ]);
 
+export const undoPaperDetailsRequestSchema = Schema.Struct({
+  attachmentKey: indexedKey,
+});
+
 const refusedReason = openEnum("changed-or-expired", "error");
 
 export const undoPaperDetailsResponseSchema = Schema.Union([
@@ -91,6 +95,19 @@ export const undoPaperDetailsResponseSchema = Schema.Union([
   }),
 ]);
 
+export const fileDownloadRequestSchema = Schema.Struct({
+  files: Schema.Array(indexedKey),
+  /** `false` starts no download, and asks about those that come now. */
+  start: Schema.Boolean,
+});
+
+/** The files that come now. Zotero is done with each other file of the request. */
+export const fileDownloadResponseSchema = Schema.Struct({
+  downloading: Schema.Array(
+    Schema.Struct({ key: indexedKey, percent: Schema.Finite }),
+  ),
+});
+
 export type CompletePaperDetailsRequest =
   typeof completePaperDetailsRequestSchema.Type;
 export type CompletePaperDetailsResponse =
@@ -99,6 +116,8 @@ export type PaperDetailsSource = CompletePaperDetailsRequest["from"];
 export type UndoPaperDetailsRequest = typeof undoPaperDetailsRequestSchema.Type;
 export type UndoPaperDetailsResponse =
   typeof undoPaperDetailsResponseSchema.Type;
+export type FileDownloadRequest = typeof fileDownloadRequestSchema.Type;
+export type FileDownloadResponse = typeof fileDownloadResponseSchema.Type;
 
 export class CompanionAuth extends HttpApiMiddleware.Service<CompanionAuth>()(
   "zotlit/companion/CompanionAuth",
@@ -151,7 +170,6 @@ export function meetsMinimumVersion(
   );
 }
 
-export type { FileDownloadRequest, FileDownloadResponse };
 export type {
   ClientUpdateRequired,
   InternalError,
