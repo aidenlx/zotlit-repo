@@ -5,7 +5,7 @@ import type {
   CitationIndexEvent,
 } from "#obsidian/citation-index/service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
-import { EditorView } from "@codemirror/view";
+import { Decoration, EditorView } from "@codemirror/view";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer, Option, Scope, Stream } from "effect";
 import type {
@@ -56,6 +56,7 @@ import {
 import { citationTextFixture } from "#__fixtures__/citation-text.ts";
 import { OpenDocumentsStub } from "#__fixtures__/citation-text/open-documents.ts";
 import { recordInlineRenders } from "#__fixtures__/citation-text/rendering.ts";
+import { HtmlWidget } from "#__fixtures__/html-widget.ts";
 import { renderFailure } from "#__fixtures__/pandoc/render-cache.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 import { settingsFeed } from "#__fixtures__/settings.ts";
@@ -412,6 +413,36 @@ const makeHarness = Effect.fnUntraced(function* ({
   };
 });
 
+function liveBlock(markdown: string, html: string) {
+  const widget = new HtmlWidget(html, true);
+  const root = widget.toDOM();
+  root.classList.add(
+    "cm-embed-block",
+    root.querySelector("table") ? "cm-table-widget" : "cm-callout",
+  );
+  const prefix = "Results.\n\n";
+  const doc = prefix + markdown;
+  const view = new EditorView({
+    doc,
+    extensions: [
+      editorPreview,
+      EditorView.decorations.of(
+        Decoration.set(
+          Decoration.replace({ widget, block: true }).range(
+            prefix.length,
+            doc.length,
+          ),
+        ),
+      ),
+    ],
+  });
+  return {
+    root,
+    preview: view.plugin(editorPreview)!,
+    [Symbol.dispose]: () => view.destroy(),
+  };
+}
+
 function pendingRender() {
   let settle: ((value: readonly RenderedCitation[]) => void) | undefined;
   const pending = new Promise<readonly RenderedCitation[]>((resolve) => {
@@ -510,7 +541,7 @@ describe("CitekeyReading", () => {
   );
 
   it.effect(
-    "formats saved and previewed table cells independently of an open group",
+    "places saved and previewed citations in the current editor's table and callout",
     () =>
       Effect.gen(function* () {
         const h = yield* makeHarness({
@@ -518,35 +549,50 @@ describe("CitekeyReading", () => {
         });
         const inserted = "[@alpha, p. 76]";
         const editor = () => {
-          const view = new EditorView({ extensions: editorPreview });
-          const table = section(
-            `<table class="cm-table-widget"><tr><td>Draft [@alpha, p. 4</td><td>c [@alpha]</td><td>${inserted}</td></tr></table>`,
+          const block = liveBlock(
+            `| A | B | C |\n|---|---|---|\n| Draft [@alpha, p. 4 | c [@alpha] | Literal \\[ @alpha and ${inserted} |`,
+            `<table><tr><th>A</th><th>B</th><th>C</th></tr><tr><td>Draft [@alpha, p. 4</td><td>c [@alpha]</td><td>Literal [ @alpha and ${inserted}</td></tr></table>`,
           );
-          view.dom.append(table);
-          return {
-            cells: table.querySelectorAll("td"),
-            preview: view.plugin(editorPreview)!,
-            [Symbol.dispose]: () => view.destroy(),
-          };
+          return { ...block, cells: block.root.querySelectorAll("td") };
         };
         using first = editor();
         using second = editor();
-        for (const cell of [...first.cells, ...second.cells])
-          yield* h.process(cell, h.sectionCtx(null));
+        using note = liveBlock(
+          "> [!note] T\n> Draft [@alpha\n>\n> As @alpha observed.",
+          "<div class='callout'><div>T</div><p>Draft [@alpha</p><p>As @alpha observed.</p></div>",
+        );
+        for (const el of [...first.cells, ...second.cells, note.root])
+          yield* h.process(el, h.sectionCtx(null));
         expect(h.renders.in(first.cells[0]!)).toEqual([]);
         expect(h.renders.in(first.cells[1]!)).toEqual([
           rendered(`«[@${ALPHA_KEY}]»`).content,
         ]);
         const saved = yield* h.read("note.md");
         const page = rendered("Alpha (2024, 76)");
-        first.preview.set({
+        const author = rendered("Alpha (2024)");
+        const answer = {
           ...saved!,
-          formatted: new Map(saved!.formatted).set(inserted, occurrences(page)),
+          formatted: new Map(saved!.formatted)
+            .set(inserted, occurrences(page))
+            .set("@alpha", occurrences(author)),
+        };
+        first.preview.set(answer);
+        note.preview.set(answer);
+        const [draft, next] = note.root.querySelectorAll("p");
+        expect({
+          escapedCell: h.renders.in(first.cells[2]!),
+          otherEditor: h.renders.in(second.cells[2]!),
+          calloutDraft: h.renders.in(draft!),
+          calloutNext: h.renders.in(next!),
+        }).toEqual({
+          escapedCell: [author.content, page.content],
+          otherEditor: [rendered(`«[@${ALPHA_KEY}]»`).content],
+          calloutDraft: [],
+          calloutNext: [author.content],
         });
-        expect(h.renders.in(first.cells[2]!)).toEqual([page.content]);
-        expect(h.renders.in(second.cells[2]!)).toEqual([]);
         h.unloadSections();
-        expect(first.preview.cells.size).toBe(0);
+        expect(first.preview.blocks.size).toBe(0);
+        expect(note.preview.blocks.size).toBe(0);
       }),
   );
 

@@ -29,6 +29,7 @@ import {
   rerenderReadingViewsIn,
   retireReadingSurface,
 } from "@zotlit/obsidian-kit/reading-surface.ts";
+import type { SectionRange } from "@zotlit/obsidian-kit/reading-view.ts";
 import {
   LiveSections,
   isDraftMarkdown,
@@ -66,7 +67,7 @@ import {
   readingKeys,
 } from "#obsidian/citation-text/present.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
-import { completeCitations } from "#obsidian/citekey-editor/decorate.ts";
+import { liveCitations } from "#obsidian/citekey-editor/decorate.ts";
 import { editorPreview } from "#obsidian/citekey-editor/preview.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
 import {
@@ -82,6 +83,38 @@ import {
   noteProfileFailureText,
   profileSwitchPath,
 } from "#obsidian/pandoc/document-presentation.ts";
+
+function editorBlock(view: EditorView, widget: HTMLElement, el: HTMLElement) {
+  const { doc } = view.state;
+  const from = view.posAtDOM(widget);
+  const cell = el.closest<HTMLTableCellElement>("td, th");
+  const row = cell?.closest("tr");
+  if (!cell || !row || !widget.matches(".cm-table-widget"))
+    return { from, to: view.lineBlockAt(from).to };
+  const index = row.rowIndex;
+  const line = doc.line(doc.lineAt(from).number + index + Number(index > 0));
+  const text = line.text.trimStart();
+  let start = text.startsWith("|") ? 1 : 0;
+  let column = 0;
+  for (let i = start; i <= text.length; i++) {
+    if (text[i] === "\\") {
+      i++;
+      continue;
+    }
+    if (i < text.length && text[i] !== "|") continue;
+    if (column === cell.cellIndex) {
+      const offset = line.to - text.length;
+      return { from: offset + start, to: offset + i };
+    }
+    column++;
+    start = i + 1;
+  }
+}
+
+interface LiveBlock {
+  view: EditorView;
+  range: SectionRange;
+}
 
 interface PlacedCitation {
   element: HTMLElement;
@@ -443,24 +476,21 @@ export const layerCitekeyReading = Layer.effectDiscard(
       const place = (
         citations: readonly SectionCitation[],
         text: Held<DocumentCitations> | null,
+        live?: LiveBlock,
       ) => {
         if (citations.length === 0) return;
         let rewrite: Effect.Effect<void> = Effect.void;
         const refresh = () => run(rewrite);
         const lookup = run(citationLookup.observe(refresh));
-        const editor = el
-          .closest<HTMLElement>(".cm-table-widget")
-          ?.closest<HTMLElement>(".cm-editor");
-        const preview =
-          editor && EditorView.findFromDOM(editor)?.plugin(editorPreview);
-        preview?.cells.add(refresh);
+        const preview = live?.view.plugin(editorPreview);
+        preview?.blocks.add(refresh);
         child.onunload = () => {
-          preview?.cells.delete(refresh);
+          preview?.blocks.delete(refresh);
           lookup[Symbol.dispose]();
         };
         const held: HeldSection = {
           citations,
-          rebuilt: source === undefined,
+          rebuilt: !live && source === undefined,
           lookup,
           placed: [],
         };
@@ -471,7 +501,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
           const value = preview?.current;
           show(el, ctx, {
             ...held,
-            range: at,
+            range: live?.range ?? at,
             text: value ? { value, status: "fresh" } : saved,
           });
         };
@@ -496,42 +526,67 @@ export const layerCitekeyReading = Layer.effectDiscard(
         source && range && exact ? plainSection(el, range, exact) : undefined;
       if (direct) return place(direct, current);
 
-      let missing = false;
-      let visibleKey = false;
-      let escapes = record?.escapes;
-      if (source === undefined && (!record || current?.status !== "fresh")) {
-        escapes = (part) => {
-          if (part.includes("@")) visibleKey = true;
-          if (
-            !record ||
-            (!missing &&
-              /[!-/:-@[-`{-~]/.test(part) &&
-              !record.decoded.includes(part))
-          )
-            missing = true;
-          return record?.escapes?.(part);
-        };
-      }
-      const section = renderedSection(el, source, escapes);
-      if (!section.input.markdown.includes("@")) return;
-      const parse = (target: typeof section) =>
+      const parse = (
+        target: ReturnType<typeof renderedSection>,
+        live?: LiveBlock,
+      ) =>
         parseElement(target.input).then((groups) => {
           if (discarded || !active) return;
-          const visible = el.closest(".cm-table-widget")
-            ? completeCitations(target.input.markdown, groups)
+          const visible = live
+            ? liveCitations(target.input.markdown, groups).formatted
             : groups;
-          place(target.place(visible), run(citationText.peek(ctx.sourcePath)));
+          place(
+            target.place(visible),
+            run(citationText.peek(ctx.sourcePath)),
+            live,
+          );
         });
-      if (!missing || !visibleKey) return parse(section);
-      return bridge
-        .runPromise(citationText.read(ctx.sourcePath))
-        .catch(() => null)
-        .then((document) => {
-          if (discarded || !active) return;
-          const latest =
-            document ?? run(citationText.peek(ctx.sourcePath))?.value;
-          return parse(renderedSection(el, source, latest?.placement?.escapes));
-        });
+      const read = () => {
+        let missing = false;
+        let visibleKey = false;
+        let escapes = record?.escapes;
+        if (source === undefined && (!record || current?.status !== "fresh")) {
+          escapes = (part) => {
+            if (part.includes("@")) visibleKey = true;
+            if (
+              !record ||
+              (!missing &&
+                /[!-/:-@[-`{-~]/.test(part) &&
+                !record.decoded.includes(part))
+            )
+              missing = true;
+            return record?.escapes?.(part);
+          };
+        }
+        const section = renderedSection(el, source, escapes);
+        if (!section.input.markdown.includes("@")) return;
+        if (!missing || !visibleKey) return parse(section);
+        return bridge
+          .runPromise(citationText.read(ctx.sourcePath))
+          .catch(() => null)
+          .then((document) => {
+            if (discarded || !active) return;
+            const latest =
+              document ?? run(citationText.peek(ctx.sourcePath))?.value;
+            return parse(
+              renderedSection(el, source, latest?.placement?.escapes),
+            );
+          });
+      };
+      if (info) return read();
+      return Promise.resolve().then(() => {
+        if (discarded || !active) return;
+        const widget = el.closest<HTMLElement>(".cm-embed-block");
+        const editor = widget?.closest<HTMLElement>(".cm-editor");
+        const view = editor && EditorView.findFromDOM(editor);
+        if (!widget || !view || el.closest(".internal-embed")) return read();
+        const block = editorBlock(view, widget, el);
+        if (!block) return;
+        return parse(
+          renderedSection(el, view.state.sliceDoc(block.from, block.to)),
+          { view, range: block },
+        );
+      });
     };
 
     host.registerMarkdownPostProcessor((el, ctx) => process(el, ctx));

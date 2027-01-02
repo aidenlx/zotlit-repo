@@ -7,16 +7,16 @@ import type { CitationRange } from "./decorate.ts";
 export const editorPreview = ViewPlugin.fromClass(
   class {
     current?: DocumentCitations;
-    readonly cells = new Set<() => void>();
+    readonly blocks = new Set<() => void>();
 
     set(answer?: DocumentCitations) {
       if (this.current === answer) return;
       this.current = answer;
-      for (const refresh of this.cells) refresh();
+      for (const refresh of this.blocks) refresh();
     }
 
     destroy() {
-      this.cells.clear();
+      this.blocks.clear();
     }
   },
 );
