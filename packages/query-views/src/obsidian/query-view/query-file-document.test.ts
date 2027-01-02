@@ -1,7 +1,9 @@
+import type { KeyboardEvent } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 
+import { filterCommitHandlers } from "./filter-popover.tsx";
 import { QueryFileDocument } from "./query-file-document.ts";
 import type { QueryFileStorage } from "./query-file-text.ts";
 import { QueryFileText, SAVE_DELAY_MS } from "./query-file-text.ts";
@@ -349,6 +351,23 @@ describe("two Query Views of one file", () => {
 });
 
 describe("saving an edit", () => {
+  it("saves the tag accepted by the first Enter in a block filter", () => {
+    const { document, saved } = open(FILE, { textInNote: true }, "Blue");
+    const panel = filterCommitHandlers(() => void document.flush());
+    const enter = {
+      key: "Enter",
+      nativeEvent: { isComposing: false },
+    } as KeyboardEvent<HTMLDivElement>;
+
+    panel.onKeyDownCapture?.(enter);
+    document.setFilters("view", { and: ['tags.containsAny("abc")'] });
+    panel.onKeyDown?.(enter);
+
+    expect(saved).toEqual([
+      `${FILE}    filters:\n      and:\n        - tags.containsAny("abc")\n`,
+    ]);
+  });
+
   it("runs a block filter from the draft and saves only the last value on commit", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { document, saved, shows } = open(FILE, { textInNote: true }, "Blue");

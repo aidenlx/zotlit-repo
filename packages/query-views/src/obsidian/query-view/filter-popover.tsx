@@ -6,7 +6,7 @@ import type {
 import { useAtomValue } from "@effect/atom-react";
 import { Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import type { ReactNode } from "react";
+import type { DOMAttributes, ReactNode } from "react";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 
 import { foldFilterTree } from "@zotlit/filter-expression";
@@ -389,6 +389,17 @@ export function useFilterCount(view: QueryView): number {
   return conditionCount(file?.filters) + conditionCount(saved?.filters);
 }
 
+export function filterCommitHandlers(
+  commit: () => void,
+): DOMAttributes<HTMLDivElement> {
+  return {
+    onBlurCapture: () => queueMicrotask(commit),
+    onKeyDownCapture(event) {
+      if (event.key === "Enter" && !composing(event)) commit();
+    },
+  };
+}
+
 export function FilterPanel({
   view,
   reading = true,
@@ -428,10 +439,7 @@ export function FilterPanel({
   return (
     <div
       className="zt:contents"
-      onBlurCapture={() => queueMicrotask(() => view.commitFilter())}
-      onKeyDownCapture={(event) => {
-        if (event.key === "Enter" && !composing(event)) view.commitFilter();
-      }}
+      {...filterCommitHandlers(() => view.commitFilter())}
     >
       {saveFailed && view.unsavedLine === "open-note" && (
         <p
