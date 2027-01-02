@@ -76,7 +76,7 @@ export abstract class ItemSearchModal extends SuggestModal<SearchHit> {
 
   override getSuggestions(
     query: string,
-    options?: Pick<SearchOptions, "cited">,
+    options?: Pick<SearchOptions, "cited" | "libraries">,
   ): SearchHit[] | Promise<SearchHit[]> {
     return this.#answer.track(
       Promise.resolve(
@@ -135,15 +135,25 @@ export abstract class ItemSearchModal extends SuggestModal<SearchHit> {
 class ItemPickerModal extends ItemSearchModal {
   #settle: (hit: SearchHit | null) => void = () => undefined;
   #choosing = false;
+  readonly #libraries: SearchOptions["libraries"];
 
-  constructor(deps: ItemSearchDeps, placeholder: string) {
+  constructor(
+    deps: ItemSearchDeps,
+    placeholder: string,
+    libraries?: SearchOptions["libraries"],
+  ) {
     super(deps);
+    this.#libraries = libraries;
     this.setPlaceholder(placeholder);
     this.setInstructions([
       { command: "↑↓", purpose: m.instruction_navigate() },
       { command: "↵", purpose: m.instruction_select() },
       { command: "esc", purpose: m.instruction_dismiss() },
     ]);
+  }
+
+  override getSuggestions(query: string): SearchHit[] | Promise<SearchHit[]> {
+    return super.getSuggestions(query, { libraries: this.#libraries });
   }
 
   override selectSuggestion(
@@ -186,6 +196,7 @@ export function awaitItem(
 export function pickItem(
   deps: ItemSearchDeps,
   placeholder: string,
+  libraries?: SearchOptions["libraries"],
 ): Promise<SearchHit | null> {
-  return new ItemPickerModal(deps, placeholder).requestInput();
+  return new ItemPickerModal(deps, placeholder, libraries).requestInput();
 }

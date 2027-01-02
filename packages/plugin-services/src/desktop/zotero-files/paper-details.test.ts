@@ -1,6 +1,6 @@
 import type { ZoteroPrefSnapshot } from "#core/zotero-pref/service.ts";
 import { expect, it } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
+import { Effect, Fiber, Layer, Option } from "effect";
 import type { HttpClientRequest } from "effect/http";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -13,12 +13,10 @@ import type {
   UndoPaperDetailsResponse,
 } from "@zotlit/protocol";
 
-import {
-  layerZoteroPaperDetails,
-  ZoteroPaperDetails,
-} from "./paper-details.ts";
+import { layerZoteroPaperDetails } from "./paper-details.ts";
 
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
+import { ZoteroPaperDetails } from "#obsidian/zotero-files/paper-details.ts";
 
 const FILE = "FGRE2345g17";
 
@@ -54,11 +52,11 @@ const setup = (answer: Answer, pref: Partial<ZoteroPrefSnapshot> = {}) => {
     ]),
   );
   const complete = ZoteroPaperDetails.use((details) =>
-    details.complete(FILE, { source: "file" }),
+    Option.getOrThrow(details).complete(FILE, { source: "file" }),
   ).pipe(Effect.provide(layer));
-  const undo = ZoteroPaperDetails.use((details) => details.undo(FILE)).pipe(
-    Effect.provide(layer),
-  );
+  const undo = ZoteroPaperDetails.use((details) =>
+    Option.getOrThrow(details).undo(FILE),
+  ).pipe(Effect.provide(layer));
   const sent = () =>
     requests.map(({ url, body }) => ({
       path: new URL(url).pathname,
