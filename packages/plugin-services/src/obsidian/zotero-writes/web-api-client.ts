@@ -1,11 +1,11 @@
+import type { WebApiAccess } from "#core/attachment-file/zotero-storage.ts";
 import { Effect, Redacted } from "effect";
 import type { HttpClientResponse } from "effect/http";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
-import type { WebApiAccess } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { makeClient, ZoteroWebApi } from "@zotlit/zotero-api";
 
-export const annotationClient = (
+export const webApiClient = (
   { baseUrl, apiKey }: WebApiAccess,
   onResponse: (response: HttpClientResponse.HttpClientResponse) => void,
 ) =>
@@ -20,6 +20,4 @@ export const annotationClient = (
       ),
   });
 
-export type AnnotationClient = Effect.Success<
-  ReturnType<typeof annotationClient>
->;
+export type WebApiClient = Effect.Success<ReturnType<typeof webApiClient>>;

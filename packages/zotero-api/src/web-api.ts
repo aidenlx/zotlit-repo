@@ -227,6 +227,7 @@ export const WebApi = HttpApiGroup.make("webApi").add(
     "zotero-dataserver@318c442:model/Item.inc.php:4860",
     "zotero-dataserver@318c442:model/Items.inc.php:1861",
     "zotero-dataserver@318c442:misc/shard.sql:121",
+    "zotero-dataserver@318c442:model/Item.inc.php:4458",
   ]),
   HttpApiEndpoint.get("collections", "/:libraryType/:libraryID/collections", {
     params: library,

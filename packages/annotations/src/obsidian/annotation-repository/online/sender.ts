@@ -23,9 +23,10 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { SendCondition } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 
+import type { AnnotationRequests } from "./annotation-requests.ts";
+import { annotationRequests } from "./annotation-requests.ts";
 import type { SendTarget } from "./send-target.ts";
 import { UnsentAnnotations } from "./unsent-annotations.ts";
-import type { ZoteroRequests } from "./zotero-requests.ts";
 
 import {
   answeredBy,
@@ -124,7 +125,7 @@ const makeSender = Effect.fnUntraced(function* ({
 
   const request = Effect.fnUntraced(function* (
     { step, record }: Extract<Todo, { kind: "request" }>,
-    zotero: ZoteroRequests,
+    zotero: AnnotationRequests,
   ) {
     if (restoresUnderNewKey && comesBack(record)) {
       const key = randomAnnotationKey(record.attachmentKey);
@@ -179,7 +180,8 @@ const makeSender = Effect.fnUntraced(function* ({
         yield* update((sender) => ({ ...sender, line: null }));
       return todo.until === null ? null : todo.until - now;
     }
-    if (todo.kind === "request") yield* request(todo, current.requests);
+    if (todo.kind === "request")
+      yield* request(todo, annotationRequests(current));
     else {
       const answer = yield* check;
       yield* update((sender, at) =>

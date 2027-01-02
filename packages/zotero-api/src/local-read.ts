@@ -115,6 +115,7 @@ export const LocalRead = HttpApiGroup.make("localRead").add(
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:315",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:660",
     "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1950",
+    "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:6226",
   ]),
   HttpApiEndpoint.get(
     "children",

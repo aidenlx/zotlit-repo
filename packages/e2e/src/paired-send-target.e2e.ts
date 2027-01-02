@@ -9,6 +9,7 @@ import {
   PDF,
 } from "@zotlit/annotations/__fixtures__/send-target/contract.ts";
 import { localApiOver } from "@zotlit/annotations/__fixtures__/send-target/local-api.ts";
+import { PAPER_CONTRACT } from "@zotlit/annotations/__fixtures__/send-target/paper-contract.ts";
 import { sharedRepositoryOver } from "@zotlit/annotations/__fixtures__/send-target/shared-repository.ts";
 import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-repository/core/model.ts";
 import { localZotero } from "@zotlit/annotations/obsidian/annotation-repository/online/local-zotero.ts";
@@ -65,6 +66,8 @@ const pairedZotero = Effect.gen(function* () {
   const rdp = yield* rdpOfZotero;
   const run = (body: string) =>
     Effect.promise(() => rdp.json<unknown>(`(async () => { ${body} })()`));
+  const made = (body: string) =>
+    Effect.map(run(body), (itemKey) => itemKey as string);
   const key = yield* Effect.promise(() =>
     grantRememberedKey(api, rdp, { serverID, appName: "ZotLit for Obsidian" }),
   );
@@ -104,6 +107,29 @@ const pairedZotero = Effect.gen(function* () {
           "SELECT COUNT(*) FROM syncDeleteLog WHERE key = ?", "${itemKey}");`),
         (count) => count === 0,
       ),
+    makeCollection: made(`const collection = new Zotero.Collection();
+      collection.libraryID = Zotero.Libraries.userLibraryID;
+      collection.name = "contract";
+      await collection.saveTx();
+      return collection.key;`),
+    makeItem: (data) =>
+      made(`const item = new Zotero.Item(${JSON.stringify(data.itemType)});
+        item.libraryID = Zotero.Libraries.userLibraryID;
+        item.fromJSON(${JSON.stringify(data)});
+        await item.saveTx();
+        return item.key;`),
+    addTag: (itemKey, tag) =>
+      run(`const { userLibraryID } = Zotero.Libraries;
+        const item = Zotero.Items.getByLibraryAndKey(userLibraryID, "${itemKey}");
+        item.addTag(${JSON.stringify(tag)});
+        await item.saveTx();
+        return true;`),
+    addToCollection: (itemKey, collection) =>
+      run(`const { userLibraryID } = Zotero.Libraries;
+        const item = Zotero.Items.getByLibraryAndKey(userLibraryID, "${itemKey}");
+        item.addToCollection("${collection}");
+        await item.saveTx();
+        return true;`),
   };
   return contract;
 });
@@ -183,10 +209,12 @@ const pairedRepository = Effect.fnUntraced(function* (key: string | null) {
 describe.skipIf(!baseUrl)("the unsent annotations go to a real Zotero", () => {
   registerPairedRun();
 
-  it.each(Object.entries(CONTRACT))("%s", (_title, run) =>
-    Effect.runPromise(
-      Effect.scoped(Effect.flatMap(pairedZotero, (zotero) => run(zotero))),
-    ),
+  it.each(Object.entries({ ...CONTRACT, ...PAPER_CONTRACT }))(
+    "%s",
+    (_title, run) =>
+      Effect.runPromise(
+        Effect.scoped(Effect.flatMap(pairedZotero, (zotero) => run(zotero))),
+      ),
   );
 
   it("reads the same rows from its database, and takes an edit of them later", () =>

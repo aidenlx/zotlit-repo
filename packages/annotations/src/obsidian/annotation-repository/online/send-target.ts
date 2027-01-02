@@ -1,13 +1,12 @@
 import type { SenderAnswer } from "#core/unsent-annotation/delivery.ts";
-import type { Target } from "#core/unsent-annotation/model.ts";
 import type { Effect, Stream } from "effect";
 import type { HttpClient } from "effect/http";
 
-import type { ZoteroRequests } from "./zotero-requests.ts";
+import type { ZoteroConnection } from "@zotlit/plugin-services/obsidian/zotero-writes/connection.ts";
 
 export interface SendTarget {
   readonly connection: Effect.Effect<
-    { readonly target: Target; readonly requests: ZoteroRequests } | null,
+    ZoteroConnection | null,
     never,
     HttpClient.HttpClient
   >;

@@ -12,10 +12,11 @@ export { supportedVersions } from "./compat.ts";
 export { WEB_API_ORIGIN, localOrigin } from "./origin.ts";
 export { LocalRead } from "./local-read.ts";
 export {
-  AnnotationChange,
   AnnotationDraft,
+  ItemChange,
   ItemPatch,
   LocalWrite,
+  PaperDraft,
   WriteResult,
 } from "./local-write.ts";
 export {

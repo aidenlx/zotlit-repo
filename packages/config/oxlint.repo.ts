@@ -242,6 +242,7 @@ const repoLayer = defineConfig({
         "zotlit-owners/library-log-sink": "error",
         "zotlit-owners/cloud-contract-client": "error",
         "zotlit-owners/wasi-shim": "error",
+        "zotlit-owners/zotero-writes": "error",
       },
     },
     {

@@ -23,9 +23,9 @@ import {
   checkDelete,
   isWriteRefusal,
   parseItems,
-  writeAnnotation,
-} from "./annotation-writes.ts";
-import type { FakeWriter } from "./annotation-writes.ts";
+  writeItem,
+} from "./item-writes.ts";
+import type { FakeWriter } from "./item-writes.ts";
 
 export type WebApiFetch = (
   url: URL,
@@ -224,6 +224,8 @@ export interface FakeItemOptions {
   readonly file?: FakeStoredFile | null;
 }
 
+const CHILD_TYPES = new Set(["attachment", "note", "annotation"]);
+
 const STORED_FILE_LINK_MODES = new Set([
   "imported_file",
   "imported_url",
@@ -252,6 +254,13 @@ export class FakeLibrary {
   readonly settings = new Map<string, { value: unknown; version: number }>();
   readonly deletions: Deletion[] = [];
   group: WebApiGroup | null;
+  #childCounts: {
+    readonly version: number;
+    readonly counts: ReadonlyMap<
+      string,
+      { readonly files: number; readonly notes: number }
+    >;
+  } | null = null;
 
   constructor(ref: FakeLibraryRef, name: string, group: WebApiGroup | null) {
     this.ref = ref;
@@ -285,6 +294,21 @@ export class FakeLibrary {
       });
       this.version = Math.max(this.version, version);
     }
+  }
+
+  childCount(key: string, { notes }: { readonly notes: boolean }): number {
+    if (this.#childCounts?.version !== this.version) {
+      const counts = new Map<string, { files: number; notes: number }>();
+      for (const { data } of this.items.values()) {
+        if (typeof data.parentItem !== "string") continue;
+        const count = counts.get(data.parentItem) ?? { files: 0, notes: 0 };
+        count[data.itemType === "note" ? "notes" : "files"] += 1;
+        counts.set(data.parentItem, count);
+      }
+      this.#childCounts = { version: this.version, counts };
+    }
+    const count = this.#childCounts.counts.get(key) ?? { files: 0, notes: 0 };
+    return count.files + (notes ? count.notes : 0);
   }
 
   #bump(): number {
@@ -897,6 +921,7 @@ export class FakeZoteroApi {
       const report = this.#writeItems(library, parseItems(body), {
         user: { id: grant.userID, username: grant.username, name: "" },
         canEdit: hasEditRole(grant.userID, library),
+        seesNotes: canReadNotes(grant, library, account.userID),
       });
       return json(200, report, {
         "Last-Modified-Version": String(library.version),
@@ -927,7 +952,7 @@ export class FakeZoteroApi {
     const failed: Record<string, unknown> = {};
     for (const [index, input] of items.entries()) {
       try {
-        const { key, changed } = writeAnnotation(library, input, writer);
+        const { key, changed } = writeItem(library, input, writer);
         if (!changed) {
           unchanged[index] = key;
           continue;
@@ -937,6 +962,7 @@ export class FakeZoteroApi {
           objectType: "item",
           key,
           stored: library.items.get(key)!,
+          notes: writer.seesNotes,
           files: false,
         });
       } catch (error) {
@@ -1096,7 +1122,7 @@ export class FakeZoteroApi {
     return json(
       200,
       matched.map(([key, stored]) =>
-        this.#object(library, { objectType, key, stored, files }),
+        this.#object(library, { objectType, key, stored, notes, files }),
       ),
       headers,
     );
@@ -1153,11 +1179,13 @@ export class FakeZoteroApi {
       objectType,
       key,
       stored,
+      notes,
       files,
     }: {
       objectType: "collection" | "item";
       key: string;
       stored: StoredObject<WebApiItemData | WebApiCollectionData>;
+      notes: boolean;
       files: boolean;
     },
   ): WebApiItem | WebApiCollection {
@@ -1192,7 +1220,10 @@ export class FakeZoteroApi {
         self: { href: self, type: "application/json" },
         ...(enclosure && { enclosure }),
       },
-      meta: stored.meta,
+      meta:
+        objectType === "item" && !CHILD_TYPES.has(data.itemType)
+          ? { ...stored.meta, numChildren: library.childCount(key, { notes }) }
+          : stored.meta,
       data: stored.data,
     } as WebApiItem | WebApiCollection;
   }

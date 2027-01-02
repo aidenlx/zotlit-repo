@@ -12,6 +12,7 @@ import type { HttpClient } from "effect/http";
 import { assert, expect } from "vitest";
 
 import { layerFakeFetch } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
+import type { ItemData } from "@zotlit/zotero-api";
 
 import { deviceDisk } from "#__fixtures__/device-disk.ts";
 import { statusOf, wordOf } from "#core/unsent-annotation/delivery.ts";
@@ -53,9 +54,15 @@ export interface ContractZotero {
   renameTag(from: string, to: string): Effect.Effect<void>;
   readonly loseNextAnswer: Effect.Effect<void>;
   staysAfterSync(key: string): Effect.Effect<boolean>;
+  readonly makeCollection: Effect.Effect<string>;
+  makeItem(
+    data: Pick<ItemData, "itemType"> & Partial<ItemData>,
+  ): Effect.Effect<string>;
+  addTag(key: string, tag: string): Effect.Effect<void>;
+  addToCollection(key: string, collection: string): Effect.Effect<void>;
 }
 
-const NO_HTTP = layerFakeFetch(() => {
+export const NO_HTTP = layerFakeFetch(() => {
   throw new Error("This target sends through its own service");
 });
 const TICKS = 2000;

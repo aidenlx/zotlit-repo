@@ -2,8 +2,9 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
-  AnnotationChange,
   AnnotationDraft,
+  ItemChange,
+  PaperDraft,
   WriteResult,
 } from "./local-write.ts";
 import { refusal } from "./refusal.ts";
@@ -25,7 +26,9 @@ const access = [
 export const WebWrite = HttpApiGroup.make("webWrite").add(
   HttpApiEndpoint.post("writeItems", "/:libraryType/:libraryID/items", {
     params: library,
-    payload: Schema.Array(Schema.Union([AnnotationCreate, AnnotationChange])),
+    payload: Schema.Array(
+      Schema.Union([AnnotationCreate, PaperDraft, ItemChange]),
+    ),
     success: HttpApiSchema.WithHeaders(WriteResult, versioned),
     error: [
       ...refusals,
@@ -47,6 +50,8 @@ export const WebWrite = HttpApiGroup.make("webWrite").add(
     "zotero-dataserver@318c442:model/DataObjects.inc.php:441",
     "zotero-dataserver@318c442:model/DataObjects.inc.php:445",
     "zotero-dataserver@318c442:model/Items.inc.php:1907",
+    "zotero-dataserver@318c442:model/Items.inc.php:1699",
+    "zotero-dataserver@318c442:model/Items.inc.php:1811",
     "zotero-dataserver@318c442:model/Results.inc.php:79",
     "zotero-dataserver@318c442:model/Results.inc.php:83",
     "zotero-dataserver@318c442:model/Results.inc.php:86",

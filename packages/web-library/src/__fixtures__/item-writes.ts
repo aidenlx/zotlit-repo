@@ -50,6 +50,7 @@ function refuse(
 export interface FakeWriter {
   readonly user: FakeUser;
   readonly canEdit: boolean;
+  readonly seesNotes: boolean;
 }
 
 export function parseItems(body: string): readonly unknown[] {
@@ -86,18 +87,98 @@ export function checkDelete(
     throw modified(expected, stored.version);
 }
 
-export function writeAnnotation(
+interface Written {
+  readonly key: string;
+  readonly changed: boolean;
+}
+
+export function writeItem(
   library: FakeLibrary,
   input: unknown,
-  { user, canEdit }: FakeWriter,
-): { key: string; changed: boolean } {
+  writer: FakeWriter,
+): Written {
   if (typeof input !== "object" || input === null)
     throw refuse(400, "Invalid value; expected JSON item object");
-  const { key, version, tags, deleted, ...sent } = input as Partial<ItemData>;
+  const { key, version, ...sent } = input as Partial<ItemData>;
   if (key === undefined || !isItemKey(key))
     throw refuse(400, `'${key}' is not a valid item key`);
   const stored = library.items.get(key);
   checkVersion(version, stored?.version ?? 0);
+  const itemType = sent.itemType ?? stored?.data.itemType;
+  return itemType === undefined || ["annotation", "note"].includes(itemType)
+    ? writeAnnotation(library, { key, ...sent }, writer)
+    : writePaperOrFile(library, { key, ...sent, itemType }, writer);
+}
+
+const PAPER_FIELDS = new Set([
+  "key",
+  "itemType",
+  "title",
+  "parentItem",
+  "collections",
+  "deleted",
+]);
+
+function writePaperOrFile(
+  library: FakeLibrary,
+  sent: Partial<ItemData> & Pick<ItemData, "key" | "itemType">,
+  { user, canEdit }: FakeWriter,
+): Written {
+  const { key } = sent;
+  const unknown = Object.keys(sent).find((name) => !PAPER_FIELDS.has(name));
+  if (unknown !== undefined)
+    throw refuse(501, `The fake Zotero API writes no '${unknown}' here`);
+  const stored = library.items.get(key)?.data;
+  const {
+    deleted,
+    parentItem,
+    collections = [],
+    ...next
+  } = { ...stored, ...sent };
+  if (typeof parentItem === "string") {
+    if (collections.length > 0)
+      throw refuse(400, "Child items cannot be assigned to collections");
+    const parent = library.items.get(parentItem)?.data;
+    if (!parent)
+      throw refuse(409, `Parent item ${parentItem} not found`, { parentItem });
+    if (["attachment", "note", "annotation"].includes(parent.itemType))
+      throw refuse(409, "Parent item cannot be a note or attachment", {
+        parentItem,
+      });
+  }
+  for (const collection of collections)
+    if (!library.collections.has(collection))
+      throw refuse(409, `Collection ${collection} not found`, { collection });
+  if (!canEdit)
+    throw refuse(403, `Cannot edit item ${key} in library ${library.ref.id}`);
+  const place =
+    typeof parentItem === "string" ? { parentItem } : { collections };
+  const meta = writtenMeta(library, key, user);
+  const timestamp = FIRST_TIME.add({ seconds: library.version }).toString();
+  library.putItem({
+    relations: {},
+    tags: [],
+    dateAdded: timestamp,
+    ...next,
+    ...place,
+    dateModified: timestamp,
+    ...(isTrue(deleted) && { deleted: 1 }),
+  });
+  library.items.get(key)!.meta = meta;
+  return { key, changed: true };
+}
+
+function writeAnnotation(
+  library: FakeLibrary,
+  {
+    key,
+    tags,
+    deleted,
+    ...sent
+  }: Partial<ItemData> & Pick<ItemData, "key">,
+  { user, canEdit }: FakeWriter,
+): Written {
+  const stored = library.items.get(key);
   const fields =
     sent.annotationText !== undefined
       ? {
@@ -173,7 +254,7 @@ function checkFields(
   if (next.itemType !== "annotation" || unknown !== undefined)
     throw refuse(
       501,
-      `The fake Zotero API writes annotations only, and no '${unknown ?? next.itemType}'`,
+      `The fake Zotero API writes annotations, files and papers only, and no '${unknown ?? next.itemType}'`,
     );
   const {
     annotationText,
