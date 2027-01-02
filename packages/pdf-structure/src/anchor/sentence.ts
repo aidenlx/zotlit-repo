@@ -84,9 +84,10 @@ const PANEL_LETTER = /\b[Ff]igs?\.\s*\d+[\dA-Z,~– -]*$/u;
 const CITATION =
   /\([^()]*(?:\bet al\.\s*,?\s*\d{4}|\[\d+\]|\d{4},\s*p\.\s*\d+)[^()]*\)/gu;
 const NUMBERED_START =
-  /^\d+(?:(?:\s*\p{Pd}\s*\d+)?\s*(?:世纪|[年个])|\.\p{sc=Han})/u;
+  /^\d+(?:(?:\s*\p{Pd}\s*\d+)?\s*(?:世纪|[年个])|\.?\p{sc=Han})/u;
 const CITED_AFTER_STOP =
-  /(?<=[.。])\s*(?:\[\d+(?:[\s,;–-]+\d+)*\]|\d+(?:[\s,–-]+\d+)*)/gu;
+  /(?<=[.。])\s*(?:\[\s*\d+(?:[\s,;\p{Pd}]+\d+)*\s*\]|\d+(?:[\s,\p{Pd}]+\d+)*)/gu;
+const OPEN_AFTER_STOP = /(?<=。\)*)[\p{Ps}\p{Pi}"]/gu;
 
 function sentenceRanges(
   { source, offsets, lines }: ReturnType<typeof printedPage>,
@@ -120,6 +121,7 @@ function sentenceRanges(
           first.baseline > stop.baseline && first.fontSize < stop.fontSize;
         return first.c === "[" || raised ? ")".repeat(marker.length) : marker;
       })
+      .replaceAll(OPEN_AFTER_STOP, "·")
       .replaceAll(INITIAL_PERIOD, (dot, index: number, text: string) => {
         if (PANEL_LETTER.test(text.slice(0, index))) return dot;
         const at = start + index;
@@ -141,23 +143,25 @@ function sentenceRanges(
 }
 
 const UNRESOLVED_STOP =
-  /(?:\D\.\d|\.\s+\p{Ll}+\p{Lu}|[.!?。！？]\s*[\p{sc=Greek}\p{Sm}])/u;
+  /(?:\D\.\d|\.\s+\p{Ll}+\p{Lu}|[.!?！？]\s*[\p{sc=Greek}\p{Sm}])/u;
 const UNCERTAIN_END = /(?:[\p{Ps}\p{Pi}]|[.!?。！？][”’"」』])$/u;
 const UNCERTAIN_START = /^[\p{Ps}\p{Pi}\p{sc=Greek}\p{Sm}"\d]/u;
 
-function uncertainBoundary(left: Part, right: Part) {
+function uncertainBoundary(left: Part, right: Part, atEdge = false) {
+  if (/。(?:\s*\[[^\]]+\])?$/u.test(left.text))
+    return right.text.startsWith("[");
   return (
     UNCERTAIN_END.test(left.text) ||
     insideParentheses(left.text, right.text) ||
     (left.closed &&
-      UNCERTAIN_START.test(right.text) &&
-      !(/。(?:\[\d+\])?$/u.test(left.text) && NUMBERED_START.test(right.text)))
+      (UNCERTAIN_START.test(right.text) ||
+        (atEdge && /^\p{Ll}/u.test(right.text))))
   );
 }
 
 function continuity(left: Part, right: Part) {
-  if (uncertainBoundary(left, right)) return "interrupted";
-  if (left.closed) return /^\p{Ll}/u.test(right.text) ? "interrupted" : "break";
+  if (uncertainBoundary(left, right, true)) return "interrupted";
+  if (left.closed) return "break";
   if (
     left.issue ||
     right.issue ||
@@ -208,7 +212,7 @@ function dividePage(chars: Chars, before: Band | null, after: Band | null) {
     const text = source.slice(start, to).trim();
     const role = roles[line]!;
     const { font, fontSize } = lines[line]!.facts;
-    const closed = END.test(text);
+    const closed = END.test(segment.trimEnd());
     const after = roles[last + 1];
     let issue: Part["issue"] = null;
     if (role === "formula" || role === "table") issue = role;

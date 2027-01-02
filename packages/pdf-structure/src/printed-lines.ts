@@ -332,7 +332,10 @@ function heading(
   if (
     endsParagraph &&
     SECTION.test(text) &&
-    (!before || before.endsParagraph || END.test(before.text))
+    (!before ||
+      before.endsParagraph ||
+      before.fontSize > size ||
+      END.test(before.text))
   )
     return true;
   if (!next || margins.has(lines[at + 1]!)) return false;
