@@ -1,4 +1,5 @@
 import type { NewAnnotationKey } from "#core/unsent-annotation/new-key.ts";
+import type { CardBlock } from "#obsidian/annot-view/card-controls.ts";
 import type { EditorSheetStatus } from "#obsidian/annot-view/editor-sheet.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type {
@@ -14,21 +15,16 @@ import type { App } from "obsidian";
 import type { ReactNode } from "react";
 import { createElement } from "react";
 
+import { AppContext } from "@zotlit/obsidian-kit/app-context.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
-import * as toast from "@zotlit/obsidian-kit/toast.ts";
 import { watch } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type {
   PdfPosition,
   PdfTextStructure,
-  PointerMode,
-  PointerSelection,
   SelectedText,
-  SelectionEnd,
-  VisibleRange,
 } from "@zotlit/pdf-structure";
 import { annotatableText } from "@zotlit/pdf-structure";
-import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import {
   withLogCategory,
@@ -37,18 +33,14 @@ import {
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
+  MadeMark,
   ReaderTextSelection,
   ReaderTool,
+  SelectedText as ReaderWords,
   TextSelectionState,
   ToolsContribution,
 } from "@zotlit/reader-api";
 
-import type {
-  CreatePopupAction,
-  CreatePopupRowInput,
-} from "./create-popup.tsx";
-import { CreateMarkPopup, createPopupRow } from "./create-popup.tsx";
-import { inTextEntry, isEditGesture } from "./edit-gesture.ts";
 import type { PdfPoint, PdfRect } from "./geometry-edit.ts";
 import { captureRect } from "./geometry-edit.ts";
 import type { Point } from "./hit-test.ts";
@@ -56,22 +48,20 @@ import { CLICK_SLOP, distance, TOUCH_SLOP } from "./hit-test.ts";
 import type { HostedReader } from "./hosted-reader.ts";
 import { InkStroke } from "./ink-stroke.ts";
 import type { MarkPopupHost } from "./mark-popup-host.ts";
-import type { PopupAnchor, Span } from "./mark-popup.tsx";
+import type { Span } from "./mark-popup.tsx";
+import { PopupColumn } from "./mark-popup.tsx";
 import type {
   BindingWrites,
   CreateFailure,
   CreateWrite,
   MarkPlace,
-  PlaceOutcome,
   WriteRun,
 } from "./operations.ts";
 import {
-  afterRun,
   createMark,
   landAfter,
   landPlace,
   oneAtATime,
-  placeSelection,
   placeWithNoText,
   queued,
   settledOf,
@@ -92,7 +82,6 @@ import type {
   ReaderSurfaceState,
 } from "./reader-surface-state.ts";
 import {
-  adjustSelection,
   appendPendingStroke,
   arm,
   beginCapture,
@@ -102,18 +91,15 @@ import {
   dropPendingStroke,
   endCapture,
   draftToSave,
-  escapeDraft,
   finishTextDraft,
   hasWords,
   moveCapture,
   openTextDraft,
-  pressTool,
+  saveDraft,
   refitTextDraft,
   reopenDraft,
   selectCapture,
-  selectCreateRowInput,
   selectDraft,
-  setCommenting,
   selectTextDraft,
   settlePendingStroke,
   textDraftPosition,
@@ -121,23 +107,12 @@ import {
 } from "./reader-surface-state.ts";
 import type { OverlayPageView } from "./render.ts";
 import { interfaceFont } from "./render.ts";
-import type { SelectionPage } from "./selection-capture.ts";
-import {
-  applyTransform,
-  edgeGlyph,
-  layerPosition,
-  pageContentBox,
-  pagePointOf,
-  selectionDistance,
-  selectionPagesOf,
-  SHOWN_TOLERANCE,
-  textLayerOf,
-} from "./selection-capture.ts";
 import type { SelectOptions } from "./selection.ts";
 import {
   anchorInView,
+  applyTransform,
+  pageContentBox,
   pdfPointAt,
-  selectionCollapsed,
   capturePress,
   releaseCapture,
 } from "./surface.ts";
@@ -156,39 +131,9 @@ import {
   editingLive,
   textFieldWording,
 } from "#obsidian/annot-view/card-controls.ts";
+import { EditorSheetSlot } from "#obsidian/annot-view/comment-parts.tsx";
 
 const NOTE_SIZE = 22;
-
-/** How long a selection made from the keyboard rests before it is placed. */
-const REST_DELAY = 250;
-
-interface Press {
-  readonly pointerId: number;
-  readonly at: SelectionEnd | null;
-  readonly client: Point;
-  readonly mode: PointerMode;
-  readonly extend: boolean;
-  readonly onSelection: boolean;
-  readonly onDraft: boolean;
-}
-
-interface ReadSelection {
-  readonly selection: Selection;
-  readonly range: Range;
-  readonly pages: SelectionPage[];
-  readonly text: string;
-  readonly backward: boolean;
-}
-
-interface HeldEnds {
-  readonly anchorNode: Node | null;
-  readonly anchorOffset: number;
-  readonly focusNode: Node | null;
-  readonly focusOffset: number;
-}
-
-const modeOf = (detail: number): PointerMode =>
-  detail === 2 ? "words" : detail >= 3 ? "lines" : "chars";
 
 /**
  * Room under an anchor for the create popup, in CSS pixels: Obsidian sets a
@@ -198,20 +143,12 @@ const modeOf = (detail: number): PointerMode =>
  */
 export const POPUP_ROOM = 64;
 
-/** A plain press released where it went down: it selected nothing itself. */
-const stillPress = ({ client, mode, extend }: Press, release: Point) =>
-  mode === "chars" &&
-  !extend &&
-  Math.hypot(release.x - client.x, release.y - client.y) < 1;
-
 let inkGroupSerial = 0;
 
 function nextInkGroup(): string {
   inkGroupSerial += 1;
   return `ink-${inkGroupSerial}`;
 }
-
-const SELECTION_HANDLE_ROOM_PX = 44;
 
 interface ClickPress {
   pointerId: number;
@@ -233,10 +170,7 @@ export type AnnotationCreates = Pick<
 
 export interface CreationGestures {
   press: (event: PointerEvent) => void;
-  clicked: (event: MouseEvent) => void;
-  settle: (event?: PointerEvent) => void;
-  changed: () => void;
-  key: (event: KeyboardEvent) => void;
+  settle: (event: PointerEvent) => void;
   grab: (event: PointerEvent, options: { onMark: () => boolean }) => void;
   move: (event: PointerEvent) => void;
   release: (event: PointerEvent) => void;
@@ -317,7 +251,8 @@ export interface MarkCreationDeps {
   reader: Pick<HostedReader, "contribute">;
   colors: ToolColorStore;
   surface: ReaderSurface;
-  readerSelection: ReaderTextSelection | null;
+  recolor: (annotationKey: string, color: string) => void;
+  readerSelection: ReaderTextSelection;
   annotations: AnnotationCreates;
   bridge: Pick<EffectBridge, "runSync" | "runPromiseExit" | "runAndForget">;
   writes: BindingWrites;
@@ -330,9 +265,7 @@ export class MarkCreation implements CreationGestures, Disposable {
   #foregroundCreate: WriteRun | null = null;
   #settling: WriteRun | null = null;
   #gesture = 0;
-  #press: Press | null = null;
-  #resting: number | null = null;
-  #held: HeldEnds | null = null;
+  #touch: { readonly pointerId: number; readonly at: Point } | null = null;
   #draftPlace: DraftPlace | null = null;
   #clickPress: ClickPress | null = null;
   #capturing: { pointerId: number; page: ReaderPage } | null = null;
@@ -358,13 +291,9 @@ export class MarkCreation implements CreationGestures, Disposable {
       }),
     );
     this.#tools = this.#surfaces.use(this.#offerTools());
-    const { readerSelection } = deps;
-    if (readerSelection) {
-      this.#surfaces.defer(readerSelection.hideBar());
-      this.#surfaces.defer(
-        readerSelection.subscribe((selected) => this.#readerSelected(selected)),
-      );
-    }
+    this.#surfaces.defer(
+      deps.readerSelection.subscribe((words) => this.#wordsChosen(words)),
+    );
   }
 
   #offerTools(): ToolsContribution {
@@ -390,11 +319,6 @@ export class MarkCreation implements CreationGestures, Disposable {
     this.#tools.putDown();
   }
 
-  offerSelected(): void {
-    const { readerSelection } = this.#deps;
-    if (readerSelection) this.#readerSelected(readerSelection.get());
-  }
-
   press(event: PointerEvent): void {
     this.#gesture++;
     if (this.#capturing && event.pointerId !== this.#capturing.pointerId)
@@ -408,67 +332,25 @@ export class MarkCreation implements CreationGestures, Disposable {
       this.#pinching = event.pointerId;
       this.#dropClickPress();
     }
-    const inPopup = this.#deps.popup.contains(event.target as Node);
-    const onDraft = this.#floating().kind === "create";
-    if (!inPopup && !this.#deps.readerSelection) this.#leaveDraft();
     if (
       !(event.target as Element | null)?.closest?.(`.${themeHook.pdfTextDraft}`)
     )
       this.finishDraft();
-    this.#stopResting();
-    const client = { x: event.clientX, y: event.clientY };
-    if (inPopup || !this.#inPages(event.target as Node | null, client)) {
-      this.#press = null;
-      return;
-    }
-    const page = this.#readerPageUnder(client);
-    this.#press = {
-      pointerId: event.pointerId,
-      at: page && pagePointOf(page, client),
-      client,
-      mode: "chars",
-      extend: event.shiftKey,
-      onSelection: (this.#deps.readerSelection?.get() ?? null) !== null,
-      onDraft,
-    };
+    this.#touch = null;
+    if (this.#deps.popup.contains(event.target as Node)) return;
+    if (event.pointerType === "touch")
+      this.#touch = {
+        pointerId: event.pointerId,
+        at: { x: event.clientX, y: event.clientY },
+      };
+    else this.#leaveDraft();
   }
 
-  /**
-   * Takes the click count of the press: Chromium gives it to `mousedown`
-   * only, and `pointerdown` always says 0.
-   */
-  clicked(event: MouseEvent): void {
-    const press = this.#press;
-    if (!press || press.extend) return;
-    this.#press = { ...press, mode: modeOf(event.detail) };
-  }
-
-  settle(event?: PointerEvent): void {
-    const press = this.#press;
-    this.#press = null;
-    if (!press) return;
-    const release = event ? { x: event.clientX, y: event.clientY } : null;
-    const isUnreportedTap =
-      release &&
-      press.onDraft &&
-      !press.onSelection &&
-      this.#deps.readerSelection?.get() === null &&
-      distance(press.client, release) < TOUCH_SLOP;
-    if (isUnreportedTap) this.#leaveDraft();
-    this.#place((read) => this.#pointerOf(read, press, release));
-  }
-
-  changed(): void {
-    if (this.#deps.readerSelection) return;
-    const floating = this.#floating();
-    if (
-      floating.kind === "create" &&
-      !floating.commenting &&
-      floating.step !== "saving" &&
-      selectionCollapsed(this.#deps.containerEl)
-    )
-      this.#leaveDraft();
-    this.#restLater();
+  settle({ pointerId, clientX: x, clientY: y }: PointerEvent): void {
+    const touch = this.#touch;
+    if (touch?.pointerId !== pointerId) return;
+    this.#touch = null;
+    if (distance(touch.at, { x, y }) < TOUCH_SLOP) this.#leaveDraft();
   }
 
   /** Selects the text of the page the reader shows, and nothing around it. */
@@ -483,54 +365,23 @@ export class MarkCreation implements CreationGestures, Disposable {
           x: (pagesEl.left + pagesEl.right) / 2,
           y: (pagesEl.top + pagesEl.bottom) / 2,
         }));
-    const layer = page && textLayerOf(page.view);
-    if (!layer) {
+    const layer = page?.view.div.querySelector(".textLayer");
+    if (!page || !layer) {
       this.#notify(m.pdf_selection_page_loading());
       return true;
     }
-    const selection = this.#deps.containerEl.win.getSelection();
-    if (!layer.textContent?.trim() || !selection) {
+    if (!layer.textContent?.trim()) {
       this.#notify(m.pdf_selection_no_text());
       return true;
     }
-    this.#stopResting();
-    this.#leaveDraft();
-    const range = layer.doc.createRange();
-    range.selectNodeContents(layer);
-    selection.removeAllRanges();
-    selection.addRange(range);
-    this.#place((read) => this.#pointerOf(read, null, null));
+    this.#deps.readerSelection.choosePage(page.pageIndex);
     return true;
-  }
-
-  key(event: KeyboardEvent): void {
-    if (inTextEntry(event.target)) return;
-    if (!isEditGesture(event)) return;
-    if (this.#floating().kind !== "create") return;
-    const key = event.key.toLowerCase();
-    const tool: SelectionTool | null =
-      key === "h" ? "highlight" : key === "u" ? "underline" : null;
-    const swatch = ANNOTATION_COLORS[Number(key) - 1];
-    if (tool !== null || swatch !== undefined) {
-      event.preventDefault();
-      this.#pressTool(tool ?? undefined, swatch);
-      return;
-    }
-    if (key !== "c" || !editingLive(this.#capability())) return;
-    event.preventDefault();
-    this.#showField(true);
   }
 
   unanchored({ wasOpen }: { wasOpen: boolean }): void {
     const floating = this.#floating();
     if (floating.kind !== "create") return;
-    if (!hasWords(floating)) {
-      if (!this.#deps.readerSelection) this.#leaveDraft();
-      return;
-    }
-    if (!wasOpen) return;
-    this.#leaveDraft();
-    this.#collapse();
+    if (wasOpen || !hasWords(floating)) this.#leaveDraft();
   }
 
   grab(event: PointerEvent, { onMark }: { onMark: () => boolean }): void {
@@ -628,15 +479,7 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   cancel(event: PointerEvent): void {
-    // A long touch that selects text can end in `pointercancel`: the
-    // selection it left is placed once it rests.
-    if (
-      event.type === "pointercancel" &&
-      event.pointerId === this.#press?.pointerId
-    ) {
-      this.#press = null;
-      this.#restLater();
-    }
+    if (event.pointerId === this.#touch?.pointerId) this.#touch = null;
     if (event.pointerId === this.#clickPress?.pointerId) this.#dropClickPress();
     if (event.pointerId === this.#capturing?.pointerId) this.#cancelCapture();
     if (event.pointerId === this.#stroke?.pointerId) this.#discardStroke();
@@ -652,7 +495,6 @@ export class MarkCreation implements CreationGestures, Disposable {
 
   [Symbol.dispose](): void {
     this.#gesture++;
-    this.#stopResting();
     this.#dropClickPress();
     this.#cancelCapture();
     this.#discardStroke();
@@ -695,79 +537,84 @@ export class MarkCreation implements CreationGestures, Disposable {
       return true;
     }
     if (floating.kind === "create") {
-      this.#escapeDraft();
+      this.#leaveDraft();
       return true;
     }
     return false;
   }
 
   popupView(): ReactNode | undefined {
-    const input = selectCreateRowInput(this.#state());
-    const floating = this.#floating();
-    if (!input || floating.kind !== "create") return undefined;
-    const commit = (): void => this.#pressTool();
-    return createElement(CreateMarkPopup, {
-      app: this.#deps.app,
-      controls: createPopupRow(input),
-      activate: (action) => this.#activate(action),
-      sheet: input.commenting
-        ? {
-            field: textFieldWording("comment"),
-            value: floating.comment,
-            onChange: (text) => update(this.#deps.surface, typeComment(text)),
-            status: sheetStatus(input, floating.step === "saving"),
-            onSubmit: commit,
-            commit: {
-              label:
-                floating.tool === "underline"
-                  ? m.pdf_toolbar_underline()
-                  : m.pdf_toolbar_highlight(),
-              run: commit,
-            },
-            onCancel: () => {
-              this.#escapeDraft();
-              this.#deps.focusReader();
-            },
-          }
-        : null,
-    });
+    const { floating, capability, capabilityAt } = this.#state();
+    if (floating.kind !== "create") return undefined;
+    const { app, surface, focusReader } = this.#deps;
+    const save = () => update(surface, saveDraft);
+    return createElement(
+      AppContext,
+      { value: app },
+      createElement(
+        PopupColumn,
+        null,
+        createElement(EditorSheetSlot, {
+          app,
+          surface: "popup",
+          field: textFieldWording("comment"),
+          value: floating.comment,
+          onChange: (text) => update(surface, typeComment(text)),
+          status: sheetStatus(
+            capabilityBlock(capability, capabilityAt),
+            floating.step === "saving",
+            capabilityAt,
+          ),
+          onSubmit: save,
+          commit: { label: m.pdf_toolbar_highlight(), run: save },
+          onCancel: () => {
+            this.#leaveDraft();
+            focusReader();
+          },
+        }),
+      ),
+    );
   }
 
-  #activate(action: CreatePopupAction): void {
-    const floating = this.#floating();
-    if (floating.kind !== "create") return;
-    switch (action.kind) {
-      case "tool":
-        this.#pressTool(action.tool);
-        return;
-      case "color":
-        this.#setColor(floating.tool, action.color);
-        this.#pressTool(undefined, action.color);
-        return;
-      case "comment":
-        this.#showField(!floating.commenting);
-        return;
-      case "copy": {
-        const { text } = floating.captured;
-        void toast.promise(navigator.clipboard.writeText(text), {
-          success: m.annot_view_copied_text(),
-          error: m.annot_view_copy_failed(),
-        });
-        return;
-      }
-    }
+  async markWords(
+    words: ReaderWords,
+    { type, color }: { readonly type: SelectionTool; readonly color: string },
+  ): Promise<MadeMark | null> {
+    const captured = this.#annotatable(words);
+    if (!captured) return null;
+    this.#setColor(type, color);
+    const made = Promise.withResolvers<string | null>();
+    const run = this.#create(
+      { type, color, comment: "", ...selectionDraft(captured) },
+      { background: true, settle: made.resolve },
+    );
+    const key = run && (await made.promise);
+    if (key === null) return null;
+    return {
+      recolor: ({ value }) => {
+        this.#setColor(type, value);
+        this.#deps.recolor(key, value);
+      },
+      comment: () => this.#deps.reveal(key, { commenting: true }),
+    };
   }
 
-  #pressTool(tool?: SelectionTool, color?: string): void {
-    this.#stopResting();
-    update(this.#deps.surface, pressTool(tool, color));
+  commentOnWords(words: ReaderWords): void {
+    const captured = this.#annotatable(words);
+    const anchorAt = captured && this.#anchorOf(captured);
+    if (!anchorAt) return;
+    update(
+      this.#deps.surface,
+      captureSelection({ key: this.#newKey(), captured, anchorAt }),
+    );
+    this.#readPlace();
   }
 
-  #showField(shown: boolean): void {
-    const floating = this.#floating();
-    if (floating.kind !== "create") return;
-    update(this.#deps.surface, setCommenting(shown));
-    if (shown) this.#readPlace();
+  #annotatable({ pages }: ReaderWords): SelectedText | null {
+    const annotatable = annotatableText(pages);
+    if (!annotatable) this.#notify(m.pdf_selection_unplaced());
+    else if (annotatable.trimmed) this.#notify(m.pdf_selection_two_pages());
+    return annotatable?.selected ?? null;
   }
 
   #draftChanged(now: FloatingDraft | null, before: FloatingDraft | null) {
@@ -1168,250 +1015,33 @@ export class MarkCreation implements CreationGestures, Disposable {
       update(this.#deps.surface, clearFloating);
   }
 
-  #escapeDraft(): void {
-    const floating = this.#floating();
-    if (floating.kind !== "create") return;
-    update(this.#deps.surface, escapeDraft);
-    if (hasWords(floating)) this.#collapse();
-    else if (!floating.commenting) this.#deps.readerSelection?.clear();
-  }
-
   #collapse(): void {
-    this.#deps.containerEl.win.getSelection()?.removeAllRanges();
-    this.#deps.readerSelection?.clear();
+    this.#deps.readerSelection.clear();
   }
 
   #capability(): EditingCapability {
     return this.#state().capability;
   }
 
-  #readSelection(): ReadSelection | null {
-    const selection = this.#deps.containerEl.win.getSelection();
-    if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) {
-      return null;
-    }
-    const text = selection.toString();
-    // A double click on a space selects it: nothing to annotate, nothing to say.
-    if (!/\S/u.test(text)) return null;
-    const range = selection.getRangeAt(0);
-    const pages = selectionPagesOf(range, this.#deps.pages());
-    if (pages.length === 0) {
-      if (this.#deps.pages().some(({ view }) => range.intersectsNode(view.div)))
-        this.#notify(m.pdf_selection_unplaced());
-      return null;
-    }
-    const backward =
-      selection.anchorNode !== range.startContainer ||
-      selection.anchorOffset !== range.startOffset;
-    return { selection, range, pages, text, backward };
-  }
-
-  #place(pointerOf: (read: ReadSelection) => PointerSelection | undefined) {
-    const read = this.#readSelection();
-    if (!read) return;
-    const gesture = ++this.#gesture;
-    this.#hold(read.selection);
-    const structure = this.#deps.structure();
-    if (!structure) {
-      this.#notify(m.pdf_selection_no_document());
-      return;
-    }
-    const pointer = pointerOf(read);
-    this.#settling = this.#deps.writes(
-      afterRun(
-        this.#foregroundCreate,
-        placeSelection(
-          structure,
-          { text: read.text, pages: read.pages, ...(pointer && { pointer }) },
-          (outcome) => this.#land(outcome, gesture, read),
-        ),
-      ),
-    );
-  }
-
-  #land(outcome: PlaceOutcome, gesture: number, read: ReadSelection): void {
-    if (gesture !== this.#gesture) return;
-    if (selectionCollapsed(this.#deps.containerEl)) return;
-    if (outcome.kind === "unreadable") {
-      this.#notify(m.pdf_selection_unreadable());
-      return;
-    }
-    if (outcome.kind === "unplaced") {
-      this.#notify(m.pdf_selection_unplaced());
-      return;
-    }
-    const { selected: captured, visible, trimmed, via } = outcome.placement;
-    if (visible || via === "pointer") {
-      const shown = this.#shown(visible, captured, trimmed);
-      // A pointer placement saves the glyphs under the pointer's path, which
-      // the text layer can show elsewhere: past the tolerance the popup would
-      // offer to save other text than the page shows.
-      if (via === "pointer" && shown.distance > SHOWN_TOLERANCE) {
-        this.#notify(m.pdf_selection_unplaced());
-        return;
-      }
-      if (shown.move) this.#select(shown.move, read.backward);
-    }
-    if (trimmed) this.#notify(m.pdf_selection_two_pages());
-    this.#offerOrAnnotate(captured, read.pages);
-  }
-
-  #readerSelected(selection: TextSelectionState): void {
-    if (selection === "adjusting") {
-      update(this.#deps.surface, adjustSelection(this.#newKey()));
-      return;
-    }
-    const annotatable = selection && annotatableText(selection.pages);
-    if (!annotatable) {
-      this.#leaveDraft();
-      return;
-    }
-    const { selected, trimmed } = annotatable;
-    if (trimmed) {
-      this.#notify(m.pdf_selection_two_pages());
-      this.#deps.readerSelection?.endOn(
-        selected.nextPageRects ? selected.pageIndex + 1 : selected.pageIndex,
-      );
-      return;
-    }
+  #wordsChosen(words: TextSelectionState): void {
+    if (words === null) return;
+    this.#leaveDraft();
+    const { armed } = this.#state();
+    if (words === "adjusting" || !isSelectionTool(armed)) return;
     const gesture = ++this.#gesture;
     this.#settling = this.#deps.writes(
       landAfter(this.#foregroundCreate, () => {
-        if (gesture === this.#gesture) this.#offerOrAnnotate(selected, []);
+        const captured =
+          gesture === this.#gesture ? this.#annotatable(words) : null;
+        if (!captured) return;
+        this.#create({
+          type: armed,
+          color: this.#state().colors[armed],
+          comment: "",
+          ...selectionDraft(captured),
+        });
       }),
     );
-  }
-
-  #offerOrAnnotate(
-    captured: SelectedText,
-    pages: readonly SelectionPage[],
-  ): void {
-    const { armed, colors, floating } = this.#state();
-    const adjusted =
-      floating.kind === "create" && floating.step === "adjusting";
-    if (isSelectionTool(armed) && !adjusted) {
-      this.#leaveDraft();
-      this.#create({
-        type: armed,
-        color: colors[armed],
-        comment: "",
-        ...selectionDraft(captured),
-      });
-      return;
-    }
-    const anchorAt =
-      this.#anchorOf(captured) ?? anchorFractionOf(pages, captured.pageIndex);
-    if (!anchorAt) {
-      this.#notify(m.pdf_selection_unplaced());
-      return;
-    }
-    if (!adjusted && !this.#pointOf(anchorAt, { inView: true })) {
-      this.#notify(m.pdf_selection_out_of_view());
-      return;
-    }
-    update(
-      this.#deps.surface,
-      captureSelection({ key: this.#newKey(), captured, anchorAt }),
-    );
-    if (adjusted) this.#readPlace();
-  }
-
-  #pointerOf(
-    read: ReadSelection,
-    press: Press | null,
-    release: Point | null,
-  ): PointerSelection | undefined {
-    const ordered = read.pages.toSorted((a, b) => a.pageIndex - b.pageIndex);
-    const pageOf = (pageIndex: number | undefined) =>
-      this.#deps.pages().find((page) => page.pageIndex === pageIndex);
-    const first = pageOf(ordered[0]?.pageIndex);
-    const last = pageOf(ordered.at(-1)?.pageIndex);
-    const start = first && edgeGlyph(read.range, first, "start");
-    const end = last && edgeGlyph(read.range, last, "end");
-    const [anchorEdge, headEdge] = read.backward ? [end, start] : [start, end];
-    // A press that never moved, such as a long touch, made no span of its
-    // own: the selection it left is the one to place.
-    if (press && release && stillPress(press, release))
-      return anchorEdge && headEdge
-        ? { anchor: anchorEdge, head: headEdge, mode: "chars" }
-        : undefined;
-    const anchor = (press && !press.extend ? press.at : null) ?? anchorEdge;
-    const releasedOn = release ? this.#readerPageUnder(release) : null;
-    const head =
-      (release && releasedOn ? pagePointOf(releasedOn, release) : null) ??
-      headEdge;
-    if (!anchor || !head) return undefined;
-    return { anchor, head, mode: press?.mode ?? "chars" };
-  }
-
-  /**
-   * What the page should show of a placement: the saved text's own range when
-   * it lies nearer the saved rectangles than the selection the user made, else
-   * that selection, as the text layer can hold a page's glyphs twice or out of
-   * order and the move then lands off. With it, how far the shown range lies.
-   */
-  #shown(
-    visible: VisibleRange | null,
-    captured: SelectedText,
-    trimmed: boolean,
-  ): { move: Range | null; distance: number } {
-    const pages = this.#deps.pages();
-    const distanceOf = (range: Range) =>
-      selectionDistance(range, pages, captured);
-    const selection = this.#deps.containerEl.win.getSelection();
-    const made = selection?.rangeCount === 1 ? selection.getRangeAt(0) : null;
-    const moved = visible && this.#rangeOf(visible);
-    if (!moved)
-      return {
-        move: null,
-        distance: made ? distanceOf(made) : Number.POSITIVE_INFINITY,
-      };
-    const distance = distanceOf(moved);
-    if (trimmed || !made) return { move: moved, distance };
-    const kept = distanceOf(made);
-    return kept <= distance
-      ? { move: null, distance: kept }
-      : { move: moved, distance };
-  }
-
-  #rangeOf(visible: VisibleRange): Range | null {
-    const at = (
-      { pageIndex, offset }: VisibleRange["start"],
-      prefer: "start" | "end",
-    ) => {
-      const page = this.#deps
-        .pages()
-        .find((one) => one.pageIndex === pageIndex);
-      const layer = page && textLayerOf(page.view);
-      return layer ? layerPosition(layer, offset, prefer) : null;
-    };
-    const start = at(visible.start, "start");
-    const end = at(visible.end, "end");
-    if (!start || !end) return null;
-    const range = this.#deps.containerEl.doc.createRange();
-    range.setStart(start.node, start.offset);
-    range.setEnd(end.node, end.offset);
-    return range.collapsed ? null : range;
-  }
-
-  #select(range: Range, backward: boolean): void {
-    const selection = this.#deps.containerEl.win.getSelection();
-    if (!selection) return;
-    if (backward)
-      selection.setBaseAndExtent(
-        range.endContainer,
-        range.endOffset,
-        range.startContainer,
-        range.startOffset,
-      );
-    else
-      selection.setBaseAndExtent(
-        range.startContainer,
-        range.startOffset,
-        range.endContainer,
-        range.endOffset,
-      );
-    this.#hold(selection);
   }
 
   #anchorOf({
@@ -1494,75 +1124,14 @@ export class MarkCreation implements CreationGestures, Disposable {
     };
   }
 
-  #hold(selection: Selection): void {
-    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
-    this.#held = { anchorNode, anchorOffset, focusNode, focusOffset };
-  }
-
-  #holds(selection: Selection): boolean {
-    const held = this.#held;
-    return (
-      held !== null &&
-      held.anchorNode === selection.anchorNode &&
-      held.anchorOffset === selection.anchorOffset &&
-      held.focusNode === selection.focusNode &&
-      held.focusOffset === selection.focusOffset
-    );
-  }
-
-  #restLater(): void {
-    if (this.#press) return;
-    this.#stopResting();
-    const win = this.#deps.containerEl.win;
-    const selection = win.getSelection();
-    const pagesEl = this.#deps.pagesEl();
-    if (
-      !selection ||
-      selection.isCollapsed ||
-      !pagesEl?.contains(selection.anchorNode) ||
-      this.#holds(selection)
-    )
-      return;
-    this.#resting = win.setTimeout(() => {
-      this.#resting = null;
-      this.#place((read) => this.#pointerOf(read, null, null));
-    }, REST_DELAY);
-  }
-
-  #stopResting(): void {
-    if (this.#resting === null) return;
-    this.#deps.containerEl.win.clearTimeout(this.#resting);
-    this.#resting = null;
-  }
-
   #notify(message: string): void {
     this.#deps.bridge.runAndForget(this.#deps.notifier.show(message));
   }
 
-  #inPages(target: Node | null, client: Point): boolean {
-    const pagesEl = this.#deps.pagesEl();
-    if (!pagesEl) return false;
-    if (target instanceof Node) return pagesEl.contains(target);
-    const box = pagesEl.getBoundingClientRect();
-    return (
-      client.x >= box.left &&
-      client.x <= box.right &&
-      client.y >= box.top &&
-      client.y <= box.bottom
-    );
-  }
-
-  anchor(): PopupAnchor | null {
+  anchor(): Point | null {
     const floating = this.#floating();
     if (floating.kind !== "create") return null;
-    const at = this.#pointOf(floating.anchorAt, { inView: true });
-    if (!at || !this.#deps.readerSelection) return at;
-    const text = this.#edgesOf(floating.captured);
-    return {
-      x: at.x,
-      y: text.bottom + SELECTION_HANDLE_ROOM_PX,
-      selection: { clearTop: text.top - SELECTION_HANDLE_ROOM_PX, text },
-    };
+    return this.#pointOf(floating.anchorAt, { inView: true });
   }
 
   text(): Span | null {
@@ -1633,14 +1202,11 @@ export class MarkCreation implements CreationGestures, Disposable {
 }
 
 function sheetStatus(
-  { capability, now }: Pick<CreatePopupRowInput, "capability" | "now">,
+  block: CardBlock | null,
   saving: boolean,
+  now: Temporal.Instant,
 ): EditorSheetStatus {
-  const controls = fieldEditorControls(
-    capabilityBlock(capability, now),
-    null,
-    now,
-  );
+  const controls = fieldEditorControls(block, null, now);
   return {
     ...controls,
     readOnly: saving,
@@ -1663,7 +1229,7 @@ export function saveShortcutHint({
 const markOf = (draft: FloatingDraft): MarkDraft & { position: PdfPosition } =>
   draft.kind === "create"
     ? {
-        type: draft.tool,
+        type: "highlight",
         color: draft.color,
         comment: draft.comment,
         ...selectionDraft(draft.captured),
@@ -1697,23 +1263,4 @@ function previousAnnotations(
       ? [{ pageLabel: record.pageLabel, pageIndex: record.position.pageIndex }]
       : [],
   );
-}
-
-function anchorFractionOf(
-  pages: readonly SelectionPage[],
-  pageIndex: number,
-): AnchorAt | null {
-  const page = pages.find((one) => one.pageIndex === pageIndex);
-  if (!page || page.clientRects.length === 0) return null;
-  const width = page.box.right - page.box.left;
-  const height = page.box.bottom - page.box.top;
-  if (width <= 0 || height <= 0) return null;
-  const left = Math.min(...page.clientRects.map((rect) => rect.left));
-  const right = Math.max(...page.clientRects.map((rect) => rect.right));
-  const bottom = Math.max(...page.clientRects.map((rect) => rect.bottom));
-  return {
-    pageIndex,
-    fx: ((left + right) / 2 - page.box.left) / width,
-    fy: (bottom - page.box.top) / height,
-  };
 }

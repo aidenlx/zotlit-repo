@@ -12,6 +12,7 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { windowOf } from "@zotlit/ui/window-of.ts";
 
+import type { Point } from "./hit-test.ts";
 import type { PopupVariantKind } from "./mark-popup-plan.ts";
 import {
   holdRefreshWhileCovered,
@@ -20,7 +21,7 @@ import {
   keyContentByMark,
   popupVariantOf,
 } from "./mark-popup-plan.ts";
-import type { PopupAnchor, Span } from "./mark-popup.tsx";
+import type { Span } from "./mark-popup.tsx";
 import { MarkPopup, scrollToText } from "./mark-popup.tsx";
 import type { ReaderSurface } from "./reader-surface-model.ts";
 import { current } from "./reader-surface-model.ts";
@@ -31,7 +32,7 @@ import {
 } from "./reader-surface-state.ts";
 
 export interface MarkPopupVariant {
-  anchor: () => PopupAnchor | null;
+  anchor: () => Point | null;
   text: () => Span | null;
   render: (content: HTMLElement) => ReactNode | undefined;
   unanchored?: (popup: { wasOpen: boolean }) => void;

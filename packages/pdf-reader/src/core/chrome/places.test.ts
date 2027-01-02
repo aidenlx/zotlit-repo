@@ -19,6 +19,7 @@ const placeOf = (kind: SurfaceKind, size: Size, contributed: Contributed) => ({
   kind,
   state: shellAt(size),
   contributed,
+  hasJustMade: false,
 });
 
 it.each([

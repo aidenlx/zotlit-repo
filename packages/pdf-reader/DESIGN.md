@@ -123,11 +123,45 @@ reads them from `contributedAtom`. These lifecycle rules apply to both:
 `src/core/extensions/contributions.test.ts` for rules 1, 2, 4, 6, 7, 8, 10 and
 11; `src/core/chrome/sidebar/list.test.ts` for rule 3 in a sidebar tab;
 `src/core/shell/shell.test.ts` for rule 9; and the model `ReaderShell` for the
-order of Escape in rule 5. The reader draws no card and no message yet. Rule 3
+order of Escape in rule 5. The reader draws no card and no message of an
+extension yet. Rule 3
 in a card and the keys of a text field in rule 5 are planned with
 `feat(annotations): read and write an annotation on one card`, and the wait of a
 message comes with the first message that the reader draws. Each pull request
 that adds a member to the contract extends the Contract probe.
+
+## Chosen words
+
+1. One model holds the chosen words: `chosenAtom`, of `src/core/state/atoms.ts`.
+   Two feeders write it, the selection of the window for a mouse, a pen and the
+   keyboard, and the reader's own selection for a finger. The strip, the menus,
+   Copy and the extensions read this model, so each of them has the same text.
+   Copy and the menus settle a choice that just changed. They take the text that
+   the window shows only while a button is down or the page text still loads.
+2. The strip comes when the person ends the choice, and it goes while they
+   change it. In the wide form it stands off the words and their handles, with
+   the room that all colors need: below them for a mouse, above them for a
+   finger, then on the other side, then in the nearest free place around them. It
+   stands on the words only when the paper has no such place. In the other forms
+   its buttons take the row of the bar. The paper moves up by what the bar, or
+   the progress line of a touch screen, hides of the words and their handles. A
+   handle stands over each control and goes when its words are out of sight.
+3. One press on a color makes the mark, and nothing opens. In the other forms
+   the colors then stand above the same buttons, and none of these moves. When
+   the pane then gets wide, the same colors and buttons stand at the mark. They
+   close when the extension that made the mark goes.
+4. An extension gives the colors, the mark and the actions. With none, the strip
+   has what the reader can do alone: Copy, More and Close. When no mark can be
+   made, the strip says why, and offers the one step that helps and Copy. In the
+   other forms the reason stands above the row, because it can take some lines.
+5. While a tool is in the hand, the words go to the tool and no strip comes.
+6. For a part of one sentence the strip also offers the whole sentence, in the
+   other forms under More. Where sentences end is only for
+   `src/core/selection/sentence.ts` to say, as for a long press.
+
+**Held by:** `src/core/selection/model.test.ts` and `word-steps.test.ts` there
+for rules 1 to 4 and 6, `strip-place.test.ts` there for the place, and the model
+`ReaderShell` for rule 5.
 
 ## Choose a control
 
@@ -142,8 +176,9 @@ Take the first that fits:
    `src/core/chrome/ui/`. That file alone comes with `import()` when the user
    opens its surface, as `src/core/chrome/display.tsx` does.
 3. **A part of our own for the rest:** the split handle, the wedge size
-   slider, the progress line, a row of color swatches, the drag of the tool
-   bar to an edge, a row with swipe actions.
+   slider, the progress line, a row of color swatches (its behavior is
+   `@zotlit/ui/swatches.ts`), the drag of the tool bar to an edge, a row with
+   swipe actions.
 
 - The **wedge size slider** is a part of our own although Obsidian has a
   slider, because its shape shows which end is thick. The number field beside

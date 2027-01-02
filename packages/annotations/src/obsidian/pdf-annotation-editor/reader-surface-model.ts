@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import type { SelectedText } from "@zotlit/pdf-structure";
 import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 
@@ -16,18 +17,18 @@ import type {
   ReaderSurfaceState,
   Step,
   Transition,
+  WordMarksOffered,
 } from "./reader-surface-state.ts";
 import {
-  colorTool,
   ingestAnnotationState,
   ingestRecord,
   ingestRecords,
   sameCapability,
   sameFlat,
   sameFlatList,
+  sameWordMarksOffered,
   selectAdjust,
   selectCapture,
-  selectCreateRow,
   selectCreationTools,
   selectDraft,
   selectFloatingHead,
@@ -36,6 +37,8 @@ import {
   selectSelectedRow,
   selectTextDraft,
   selectToolsOffered,
+  selectWordMarksOffered,
+  setColors,
 } from "./reader-surface-state.ts";
 import type { AnnotationTool, ToolColorStore } from "./tools.ts";
 
@@ -63,6 +66,7 @@ export interface ReaderSurfaceModel {
   readonly armed: Atom.Atom<ReaderSurfaceState["armed"]>;
   readonly toolsOffered: Atom.Atom<boolean>;
   readonly tools: Atom.Atom<ReturnType<typeof selectCreationTools>>;
+  readonly wordMarks: Atom.Atom<WordMarksOffered>;
   readonly marksVisible: Atom.Atom<boolean>;
   readonly capability: Atom.Atom<ReaderSurfaceState["capability"]>;
   readonly editingLive: Atom.Atom<boolean>;
@@ -71,6 +75,7 @@ export interface ReaderSurfaceModel {
   readonly selectedKeys: Atom.Atom<readonly string[]>;
   readonly adjust: Atom.Atom<ReturnType<typeof selectAdjust>>;
   readonly capture: Atom.Atom<ReturnType<typeof selectCapture>>;
+  readonly commentedWords: Atom.Atom<SelectedText | null>;
   readonly textDraft: Atom.Atom<ReturnType<typeof selectTextDraft>>;
   readonly liveStroke: Atom.Atom<ReaderSurfaceState["liveStroke"]>;
   readonly drawing: Atom.Atom<boolean>;
@@ -95,6 +100,7 @@ export function makeReaderSurfaceModel(
     armed: derive(({ armed }) => armed),
     toolsOffered: derive(selectToolsOffered),
     tools: derive(selectCreationTools, sameFlatList),
+    wordMarks: derive(selectWordMarksOffered, sameWordMarksOffered),
     marksVisible: derive(({ marksVisible }) => marksVisible),
     capability: derive(({ capability }) => capability, sameCapability),
     editingLive: derive(({ capability }) => editingLive(capability)),
@@ -103,6 +109,9 @@ export function makeReaderSurfaceModel(
     selectedKeys: derive(selectSelectedKeys, sameKeys),
     adjust: derive(selectAdjust),
     capture: derive(selectCapture),
+    commentedWords: derive(({ floating }) =>
+      floating.kind === "create" ? floating.captured : null,
+    ),
     textDraft: derive(selectTextDraft),
     liveStroke: derive(({ liveStroke }) => liveStroke),
     drawing: derive(
@@ -114,10 +123,7 @@ export function makeReaderSurfaceModel(
     popup: derive(
       (current): PopupView => ({
         floating: current.floating,
-        row:
-          current.floating.kind === "create"
-            ? selectCreateRow(current)
-            : selectSelectedRow(current),
+        row: selectSelectedRow(current),
       }),
       (a, b) => a.floating === b.floating && sameFlatList(a.row, b.row),
     ),
@@ -156,7 +162,7 @@ export function setToolColor(
   { tool, color }: { tool: AnnotationTool; color: string },
 ): void {
   toolColors.set(tool, color);
-  update(surface, colorTool(tool, toolColors.current()));
+  update(surface, setColors(toolColors.current()));
   recordColorUse(surface, toolColors, color);
 }
 

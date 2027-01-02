@@ -104,6 +104,7 @@
       0 1px 2px rgb(0 0 0 / 0.1),
       0 4px 8px rgb(0 0 0 / 0.1)
     );
+    --zpr-on-swatch: #000;
     --zpr-find-match: var(--color-yellow, #e0ac00);
     --zpr-find-selected: var(--interactive-accent, #7852ee);
     --zpr-focused-text: #ffd000;

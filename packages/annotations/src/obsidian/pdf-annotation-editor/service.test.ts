@@ -23,7 +23,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { openNoteVault } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__/note-index.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import type { ReaderTextSelection } from "@zotlit/reader-api";
+import type { SelectedText } from "@zotlit/reader-api";
 
 import { forgetInterfaceFonts, interfaceFont } from "./render.ts";
 import type { AttachmentResolution } from "./service.ts";
@@ -311,7 +311,12 @@ it("rebuilds the marks from data after PDF.js recycles the page", async () => {
   expect(annotations.read).toHaveBeenCalledOnce();
 });
 
-function paintedPage(textSelection?: ReaderTextSelection) {
+const LETTER: SelectedText = {
+  text: "E",
+  pages: [{ pageIndex: 0, text: "E", rects: [[58, 726, 64, 738]] }],
+};
+
+function paintedPage() {
   const page = pageView();
   const box = {
     left: 0,
@@ -322,10 +327,14 @@ function paintedPage(textSelection?: ReaderTextSelection) {
     height: 1188,
   };
   page.div.getBoundingClientRect = () => box as never;
-  const textLayer = page.div.createDiv({ cls: "textLayer", text: "E" });
-  const reader = pdfReader(page, textSelection);
+  const reader = pdfReader(page);
   reader.paintBeforeReady();
   const view = pdfView("attachments/rougier-2014.pdf", reader);
+  const offered = () => {
+    const { wordMarks } = reader.contributions;
+    if (wordMarks?.kind !== "ready") throw new Error("No marks are offered");
+    return wordMarks;
+  };
   view.containerEl.getBoundingClientRect = () => box as never;
   reader.container.getBoundingClientRect = () => box as never;
   view.containerEl.append(reader.container);
@@ -335,45 +344,16 @@ function paintedPage(textSelection?: ReaderTextSelection) {
     page,
     reader,
     view,
-    dragAcrossGlyph: async () => {
-      const range = document.createRange();
-      range.selectNodeContents(textLayer);
-      vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([
-        { left: 87, top: 81, right: 96, bottom: 98 },
-      ] as never);
-      vi.spyOn(window, "getSelection").mockReturnValue(
-        stubService<Selection>("Selection", {
-          rangeCount: 1,
-          isCollapsed: false,
-          anchorNode: textLayer,
-          anchorOffset: 0,
-          focusNode: textLayer,
-          focusOffset: 1,
-          getRangeAt: () => range,
-          removeAllRanges: () => undefined,
-          toString: () => "E",
-        }),
-      );
-      page.div.dispatchEvent(
-        new PointerEvent("pointerdown", {
-          bubbles: true,
-          clientX: 100,
-          clientY: 260,
-        }),
-      );
-      document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
-      await vi.waitFor(() => expect(createPopup()).not.toBeNull());
-      vi.restoreAllMocks();
+    comment: () => void offered().comment(LETTER),
+    mark: async () => {
+      const marks = offered();
+      await marks.mark(LETTER, marks.color);
     },
     cleanup: () => {
       view.containerEl.remove();
       document.body.querySelector(".zt-pdf-mark-popup")?.remove();
     },
   };
-}
-
-function createPopup(): Element | null {
-  return document.querySelector(".zt-pdf-mark-popup [data-zt-verb]");
 }
 
 type PaintedPage = ReturnType<typeof paintedPage>;
@@ -388,9 +368,8 @@ const commentView = () => {
 
 const TYPING = {
   comment: {
-    type: async ({ dragAcrossGlyph }: PaintedPage) => {
-      await dragAcrossGlyph();
-      document.querySelector<HTMLElement>("[data-zt-verb='comment']")!.click();
+    type: async ({ comment }: PaintedPage) => {
+      comment();
       commentView()!.dispatch({ changes: { from: 0, insert: "Typed words" } });
     },
     shown: () => commentView()?.state.doc.toString() ?? null,
@@ -436,8 +415,8 @@ async function openPainted(annotations: ReturnType<typeof annotationReads>) {
   });
   return {
     gestures,
-    async open(textSelection?: ReaderTextSelection) {
-      const painted = paintedPage(textSelection);
+    async open() {
+      const painted = paintedPage();
       onTestFinished(painted.cleanup);
       service.attach(Object.assign(painted.view, { app: editorApp() }));
       await service.bindingFor(painted.view)!.refreshed;
@@ -528,9 +507,9 @@ it("reads the text structure of a document the reader opened after the binding a
 
   painted.reader.openDocument();
   painted.reader.renderFirstPage();
-  await painted.dragAcrossGlyph();
+  await painted.mark();
 
-  expect(createPopup()).not.toBeNull();
+  expect(painted.page.pdfPage.getTextContent).toHaveBeenCalledOnce();
   painted.cleanup();
 });
 
@@ -568,7 +547,7 @@ it("reads the text structure again and lends the new document once the view reop
   };
   await using service = await PdfAnnotationEditor({ ...deps, os: "darwin" });
   await service.bindings[0]!.refreshed;
-  await painted.dragAcrossGlyph();
+  await painted.mark();
   const lent = () =>
     service.borrowDocument("/vault/Attachments/Rougier-2014.pdf")?.document;
   expect(lent()).toBe(painted.reader.document!.proxy);
@@ -578,7 +557,7 @@ it("reads the text structure again and lends the new document once the view reop
   const replacement = readerDocument(reopened);
   painted.reader.reloadDocument(replacement);
   painted.reader.renderFirstPage();
-  await painted.dragAcrossGlyph();
+  await painted.mark();
 
   expect(reopened.pdfPage.getTextContent).toHaveBeenCalledOnce();
   expect(painted.page.pdfPage.getTextContent).toHaveBeenCalledTimes(readsOfOld);
@@ -1433,23 +1412,22 @@ it("gives the tools and the undo of an open PDF once its group can be edited", a
   expect(annotations.histories).toEqual(new Map([["RGRPDF24", 1]]));
 });
 
-it("offers a mark for the text that was selected when the group of its PDF can be edited", async () => {
+it("says why words cannot be marked in a read-only group, and offers the colors once it can be edited", async () => {
   const annotations = annotationReads([], GROUP_READ_ONLY);
   await using editor = await openPainted(annotations);
-  const text = "Scientific visualization";
-  const rects = [[100, 600, 300, 620]] as const;
-  await editor.open(
-    stubService<ReaderTextSelection>("ReaderTextSelection", {
-      get: () => ({ text, pages: [{ pageIndex: 0, text, rects }] }),
-      subscribe: () => () => {},
-      hideBar: () => () => {},
-      clear: () => {},
-    }),
-  );
+  const { reader } = await editor.open();
+  const { contributions } = reader;
+  expect(contributions.wordMarks).toMatchObject({
+    kind: "blocked",
+    action: null,
+  });
 
   annotations.setCapability({ kind: "writable" });
 
-  await vi.waitFor(() => expect(createPopup()).not.toBeNull());
+  expect(contributions.wordMarks).toMatchObject({
+    kind: "ready",
+    colors: { length: 8 },
+  });
 });
 
 it("takes the tools of an open PDF away once its group is read-only, and gives them back with no tool on and the undo history kept", async () => {

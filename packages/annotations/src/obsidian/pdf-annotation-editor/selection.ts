@@ -262,7 +262,7 @@ export interface MarkSelectionDeps {
   surface: ReaderSurface;
   gestures: MarkGestures;
   creation: () => CreationGestures | null;
-  readerSelection: ReaderTextSelection | null;
+  readerSelection: ReaderTextSelection;
   sortIndex: (position: PdfPosition) => Promise<string | null>;
   adjustRange: (adjustment: RangeAdjustment) => Promise<SelectedText | null>;
   textRotation: TextRotation;
@@ -405,10 +405,7 @@ export class MarkSelection implements Disposable {
       }),
     );
     this.#surfaces.use(
-      registerDomEvent(containerEl, "keydown", (event) => {
-        this.#key(event);
-        if (!event.defaultPrevented) this.#deps.creation()?.key(event);
-      }),
+      registerDomEvent(containerEl, "keydown", (event) => this.#key(event)),
     );
     this.#surfaces.use(
       registerDomEvent(
@@ -435,31 +432,20 @@ export class MarkSelection implements Disposable {
       ),
     );
     this.#surfaces.use(
-      registerDomEvent(
-        containerEl.doc,
-        "mousedown",
-        (event) => this.#deps.creation()?.clicked(event),
-        { capture: true },
-      ),
-    );
-    this.#surfaces.use(
       registerDomEvent(containerEl.doc, "selectionchange", () => {
         if (
           this.#selectedKeys().length > 0 &&
           !selectionCollapsed(this.#deps.containerEl)
         )
           this.#apply(null);
-        this.#deps.creation()?.changed();
       }),
     );
-    const { readerSelection } = this.#deps;
-    if (readerSelection)
-      this.#surfaces.defer(
-        readerSelection.subscribe((selected) => {
-          if (selected !== null && this.#selectedKeys().length > 0)
-            this.#apply(null);
-        }),
-      );
+    this.#surfaces.defer(
+      this.#deps.readerSelection.subscribe((selected) => {
+        if (selected !== null && this.#selectedKeys().length > 0)
+          this.#apply(null);
+      }),
+    );
     const { registry, model } = this.#deps.surface;
     this.#surfaces.defer(
       watch(registry, model.selectedKeys, (keys) => {
@@ -693,7 +679,7 @@ export class MarkSelection implements Disposable {
         event.preventDefault();
         const locked = this.#lockOn(selected, "color");
         if (locked) this.#deps.gestures.blockedPress(locked);
-        else this.#recolor(selected, swatch);
+        else this.recolor(selected, swatch);
       }
       return;
     }
@@ -1326,7 +1312,7 @@ export class MarkSelection implements Disposable {
     switch (id) {
       case "color": {
         const menu = colorMenu(annotation.color, (hex) =>
-          this.#recolor([annotation.key], hex),
+          this.recolor([annotation.key], hex),
         );
         raiseMenu(menu, {
           workspace: this.#deps.app.workspace,
@@ -1383,7 +1369,7 @@ export class MarkSelection implements Disposable {
     if (!this.#endTags()) update(this.#deps.surface, setTagging(false));
   }
 
-  #recolor(annotationKeys: readonly string[], color: string): void {
+  recolor(annotationKeys: readonly string[], color: string): void {
     recordColorUse(this.#deps.surface, this.#deps.colors, color);
     this.#writes(
       recolorMarks(this.#deps.annotations, annotationKeys, color),

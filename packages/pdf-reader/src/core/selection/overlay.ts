@@ -26,7 +26,8 @@ const TOUCH_OFF_LINE = TOUCH_SIZE / 2;
 const TOUCH_AWAY_FROM_TEXT = 12;
 const DOT_SIZE = 12;
 const LOUPE = { width: 144, height: 56, zoom: 1.6, above: 32 };
-const BAR_GAP = 12;
+
+export const HANDLE_REACH = TOUCH_OFF_LINE + TOUCH_SIZE / 2;
 
 const TEXT_DIRECTION_BY_ROTATION: Readonly<
   Record<number, readonly [number, number]>
@@ -90,8 +91,8 @@ export class SelectionOverlay implements Disposable {
   readonly #marks: HTMLElement;
   readonly #handles: Readonly<Record<HandleEnd, Handle>>;
   readonly #loupe: HTMLCanvasElement;
-  readonly bar: HTMLElement;
   #drawn = new Map<number, DrawnPage>();
+  readonly #wordsY = new Map<HandleEnd, number>();
 
   constructor(scroller: HTMLElement, viewer: HTMLElement, deps: OverlayDeps) {
     this.#scroller = scroller;
@@ -99,24 +100,19 @@ export class SelectionOverlay implements Disposable {
     this.#deps = deps;
     this.#element = this.#part(
       "text-selection",
-      "zpr:pointer-events-none zpr:absolute zpr:top-0 zpr:left-0 zpr:z-20 zpr:overflow-clip",
+      "zpr:pointer-events-none zpr:absolute zpr:top-0 zpr:left-0 zpr:overflow-clip",
     );
-    this.#marks = this.#part("selection-marks", "");
+    this.#marks = this.#part("selection-marks", "zpr:relative zpr:z-5");
     this.#handles = { start: this.#handle("start"), end: this.#handle("end") };
-    this.bar = this.#part(
-      "selection-bar",
-      "zpr:pointer-events-auto zpr:absolute zpr:mb-(--zotlit-covered-bottom,0px)",
-    );
     this.#loupe = scroller.ownerDocument.createElement("canvas");
     this.#loupe.dataset.zprPart = "selection-loupe";
     this.#loupe.className =
-      "zpr:absolute zpr:rounded-lg zpr:border zpr:border-border zpr:bg-paper zpr:shadow-md";
+      "zpr:absolute zpr:z-20 zpr:rounded-lg zpr:border zpr:border-border zpr:bg-paper zpr:shadow-md";
     this.#loupe.hidden = true;
     this.#element.append(
       this.#marks,
       this.#handles.start.touchArea,
       this.#handles.end.touchArea,
-      this.bar,
       this.#loupe,
     );
     scroller.append(this.#element);
@@ -133,21 +129,37 @@ export class SelectionOverlay implements Disposable {
     if (!shown) {
       this.#drawn.clear();
       this.#marks.replaceChildren();
+      this.#wordsY.clear();
       return;
     }
+    const { paddingBottom } = getComputedStyle(this.#scroller);
     moveBox(this.#element, {
       x: 0,
       y: 0,
       width: Math.max(this.#viewer.offsetWidth, this.#viewer.scrollWidth),
-      height: this.#viewer.offsetHeight,
+      height: this.#viewer.offsetHeight + Number.parseFloat(paddingBottom),
     });
     const frame = clientFrame(this.#element);
     this.#drawMarks(shown, frame);
+    this.#wordsY.clear();
     for (const end of ["start", "end"] as const) {
       const caret = withHandles ? this.#caret(shown, end, frame) : null;
       this.#handles[end].touchArea.hidden = caret === null;
-      if (caret) this.#placeHandle(caret, end, frame);
+      if (!caret) continue;
+      this.#placeHandle(caret, end, frame);
+      this.#wordsY.set(end, middle(caret.top, caret.bottom).y);
     }
+    this.hideHandlesOfHiddenWords();
+  }
+
+  hideHandlesOfHiddenWords(): void {
+    if (this.#wordsY.size === 0) return;
+    const { scrollTop, clientHeight } = this.#scroller;
+    const { paddingBottom } = getComputedStyle(this.#scroller);
+    const bottom = scrollTop + clientHeight - Number.parseFloat(paddingBottom);
+    for (const [end, y] of this.#wordsY)
+      this.#handles[end].touchArea.style.visibility =
+        y < bottom ? "" : "hidden";
   }
 
   caretMiddle(span: TextSpan, end: HandleEnd): Point | null {
@@ -186,43 +198,6 @@ export class SelectionOverlay implements Disposable {
       top: inOverlay(x - dy * across, y + dx * across),
       bottom: inOverlay(x + dy * across, y - dx * across),
     };
-  }
-
-  placeBar(span: TextSpan): void {
-    const frame = clientFrame(this.#element);
-    const start = this.#caret(span, "start", frame);
-    const end = this.#caret(span, "end", frame);
-    if (!start || !end) return;
-    const view = this.#scroller.getBoundingClientRect();
-    const width = this.bar.offsetWidth;
-    const height = this.bar.offsetHeight;
-    const clear = TOUCH_SIZE / 2 + TOUCH_OFF_LINE + BAR_GAP;
-    // In a paper with columns the end can lie above the start.
-    const tips = [start.top, start.bottom, end.top, end.bottom];
-    const highest = tips.reduce((a, b) => (b.y < a.y ? b : a));
-    const lowest = tips.reduce((a, b) => (b.y > a.y ? b : a));
-    const above = highest.y - clear - height;
-    const below = lowest.y + clear;
-    const window = this.bar.ownerDocument.defaultView!;
-    const { marginBottom } = window.getComputedStyle(this.bar);
-    const bottom = Math.min(
-      frame.localY(view.bottom),
-      frame.localY(window.innerHeight - Number.parseFloat(marginBottom)),
-    );
-    const top = frame.localY(view.top);
-    const fits = (y: number) => y >= top && y + height <= bottom;
-    const y = fits(above)
-      ? above
-      : fits(below)
-        ? below
-        : (top + bottom - height) / 2;
-    const near = y === below ? lowest.x : highest.x;
-    const left = frame.localX(view.left);
-    const x = clamp(near - width / 2, [
-      left + BAR_GAP,
-      left + this.#scroller.clientWidth - width - BAR_GAP,
-    ]);
-    moveBox(this.bar, { x, y });
   }
 
   magnify(page: { readonly div: HTMLElement }, at: Point): void {
@@ -391,7 +366,7 @@ export class SelectionOverlay implements Disposable {
   #handle(end: HandleEnd): Handle {
     const area = this.#part(
       "selection-handle",
-      "zpr:pointer-events-auto zpr:absolute zpr:touch-none",
+      "zpr:pointer-events-auto zpr:absolute zpr:z-15 zpr:touch-none",
     );
     area.dataset.end = end;
     area.dataset.ignoreSwipe = "true";

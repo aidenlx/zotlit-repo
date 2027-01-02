@@ -68,7 +68,8 @@ describe("markPopupRow", () => {
     const built = row({
       capability: { kind: "read-only", reason: "library-read-only" },
     });
-    const reason = "You do not have write access to this library.";
+    const reason =
+      "Only some members of this group can edit its library. If you need to edit it, ask the owner of the group.";
     expect(verbs(built)).toEqual({
       color: [true, reason],
       tags: [true, reason],

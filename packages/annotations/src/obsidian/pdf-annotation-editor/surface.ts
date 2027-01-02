@@ -8,11 +8,26 @@ import type { PdfPoint } from "./geometry-edit.ts";
 import type { PageBox, Point } from "./hit-test.ts";
 import type { OverlayPageView } from "./render.ts";
 import { pageUnitSize } from "./render.ts";
-import {
-  applyTransform,
-  inverseTransform,
-  pageContentBox,
-} from "./selection-capture.ts";
+
+export function pageContentBox(div: HTMLElement): {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+} {
+  const rect = div.getBoundingClientRect();
+  const { clientLeft: x, clientTop: y } = div;
+  return {
+    left: rect.left + x,
+    top: rect.top + y,
+    right: rect.right - x,
+    bottom: rect.bottom - y,
+    width: rect.width - 2 * x,
+    height: rect.height - 2 * y,
+  };
+}
 
 /**
  * Where a popup can anchor under a box that shows in a view: the point under
@@ -33,11 +48,9 @@ export function anchorInView(
 
 export function nothingSelected(
   containerEl: HTMLElement,
-  readerSelection: ReaderTextSelection | null,
+  readerSelection: ReaderTextSelection,
 ): boolean {
-  return (
-    selectionCollapsed(containerEl) && (readerSelection?.get() ?? null) === null
-  );
+  return selectionCollapsed(containerEl) && readerSelection.get() === null;
 }
 
 export function selectionCollapsed(containerEl: HTMLElement): boolean {
@@ -111,4 +124,29 @@ export function releaseCapture(
   if (held && pagesEl?.hasPointerCapture(held.pointerId))
     pagesEl.releasePointerCapture(held.pointerId);
   return null;
+}
+
+// Adapted from Mozilla PDF.js `src/shared/util.js` (v5.3.31), © Mozilla Foundation, Apache License 2.0. See NOTICE.
+export function inverseTransform(
+  transform: readonly number[],
+): readonly number[] | null {
+  const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0] = transform;
+  const determinant = a * d - b * c;
+  if (determinant === 0) return null;
+  return [
+    d / determinant,
+    -b / determinant,
+    -c / determinant,
+    a / determinant,
+    (c * f - e * d) / determinant,
+    (e * b - f * a) / determinant,
+  ];
+}
+
+export function applyTransform(
+  [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0]: readonly number[],
+  x: number,
+  y: number,
+): [number, number] {
+  return [a * x + c * y + e, b * x + d * y + f];
 }

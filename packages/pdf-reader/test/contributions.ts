@@ -118,7 +118,10 @@ export function oneOfEach(
           name: "Quote",
           blocked: null,
           key: null,
-          run: () => called("quote"),
+          run: async () => {
+            await called("quote");
+            return true;
+          },
         },
       ],
     },

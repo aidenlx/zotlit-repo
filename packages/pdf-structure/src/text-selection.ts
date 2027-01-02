@@ -68,11 +68,9 @@ export interface VisibleRange {
 }
 
 export interface Placement {
-  readonly selected: SelectedText;
+  readonly ranges: readonly PageRange[];
   /** `text` when the text layer's text maps onto the characters, `pointer` when the gesture's ends placed it. */
   readonly via: "text" | "pointer";
-  /** The selection covered more than the two pages one highlight can hold. */
-  readonly trimmed: boolean;
   /** Where the native selection must move to show what is saved, or null when it already does. */
   readonly visible: VisibleRange | null;
 }
@@ -375,10 +373,9 @@ function endOffsets(
 
 function pointerRanges(
   { anchor, head, mode }: PointerSelection,
-  pages: ReadonlyMap<number, StructuredPage>,
+  pages: ReadonlyMap<number, readonly StructuredChar[]>,
 ): PageRange[] | null {
-  const charsOf = (pageIndex: number) =>
-    readableChars(pages.get(pageIndex)?.chars ?? []);
+  const charsOf = (pageIndex: number) => pages.get(pageIndex) ?? [];
   const anchorChars = charsOf(anchor.pageIndex);
   const headChars = charsOf(head.pageIndex);
   if (anchorChars.length === 0 || headChars.length === 0) return null;
@@ -456,59 +453,28 @@ export function layerRange(
   };
 }
 
-function visibleRange(
-  first: PageRange,
-  last: PageRange,
-  layers: ReadonlyMap<number, TextLayerSelection>,
-): VisibleRange | null {
-  const startLayer = layers.get(first.pageIndex);
-  const endLayer = layers.get(last.pageIndex);
-  if (!startLayer || !endLayer) return null;
-  return {
-    start: {
-      pageIndex: first.pageIndex,
-      offset: layerOffset(
-        startLayer.layerText,
-        { chars: first.chars, offset: first.from },
-        "start",
-      ),
-    },
-    end: {
-      pageIndex: last.pageIndex,
-      offset: layerOffset(
-        endLayer.layerText,
-        { chars: last.chars, offset: last.to },
-        "end",
-      ),
-    },
-  };
-}
-
-function placementOf(
+export function visibleRange(
   ranges: readonly PageRange[],
-  via: Placement["via"],
-  layers: ReadonlyMap<number, TextLayerSelection>,
-): Placement | null {
-  const annotatable = annotatableText(
-    ranges.map(({ pageIndex, chars, from, to }) => ({
+  layers: readonly Pick<TextLayerSelection, "pageIndex" | "layerText">[],
+): VisibleRange | null {
+  const pointAt = (
+    range: PageRange | undefined,
+    edge: "start" | "end",
+  ): LayerPoint | null => {
+    const layer = layers.find(
+      ({ pageIndex }) => pageIndex === range?.pageIndex,
+    );
+    if (!range || !layer) return null;
+    const { pageIndex, chars, from, to } = range;
+    const offset = edge === "start" ? from : to;
+    return {
       pageIndex,
-      ...textRange(chars, from, to),
-    })),
-  );
-  if (!annotatable) return null;
-  const { selected, trimmed } = annotatable;
-  const rangeOn = (pageIndex: number) =>
-    ranges.find((range) => range.pageIndex === pageIndex)!;
-  const last = selected.pageIndex + (selected.nextPageRects ? 1 : 0);
-  return {
-    selected,
-    via,
-    trimmed,
-    visible:
-      via === "pointer" || trimmed
-        ? visibleRange(rangeOn(selected.pageIndex), rangeOn(last), layers)
-        : null,
+      offset: layerOffset(layer.layerText, { chars, offset }, edge),
+    };
   };
+  const start = pointAt(ranges[0], "start");
+  const end = pointAt(ranges.at(-1), "end");
+  return start && end && { start, end };
 }
 
 export const joinPages = (pages: readonly PageText[]): string =>
@@ -586,31 +552,37 @@ export function selectedRanges(
 }
 
 /**
- * Places a native text selection on the page's characters. The text layer's
- * text, aligned with the characters, places it first; when the two texts
- * differ, the gesture's ends place it, as Zotero's reader does, and the
+ * Places a native text selection on the `readableChars` of its pages. The text
+ * layer's text, aligned with the characters, places it first; when the two
+ * texts differ, the gesture's ends place it, as Zotero's reader does, and the
  * placement says where the native selection must move to show it.
  */
 export function placeText(
   selection: TextSelection,
-  pages: ReadonlyMap<number, StructuredPage>,
+  pages: ReadonlyMap<number, readonly StructuredChar[]>,
 ): Placement | null {
   const layers = selection.pages
     .toSorted((a, b) => a.pageIndex - b.pageIndex)
     .flatMap((layer) => {
-      const page = pages.get(layer.pageIndex);
-      return page ? [{ layer, chars: readableChars(page.chars) }] : [];
+      const chars = pages.get(layer.pageIndex);
+      return chars ? [{ layer, chars }] : [];
     });
-  const layersByPage = new Map(
-    selection.pages.map((layer) => [layer.pageIndex, layer]),
-  );
   const byText = selectedRanges(selection.text, layers);
-  const byTextPlaced = byText && placementOf(byText, "text", layersByPage);
-  if (byTextPlaced) return byTextPlaced;
-  if (!selection.pointer) return null;
-  const byPointer = pointerRanges(selection.pointer, pages);
-  return byPointer && placementOf(byPointer, "pointer", layersByPage);
+  if (byText && hasGlyphs(byText))
+    return { ranges: byText, via: "text", visible: null };
+  const byPointer =
+    selection.pointer && pointerRanges(selection.pointer, pages);
+  return byPointer && hasGlyphs(byPointer)
+    ? {
+        ranges: byPointer,
+        via: "pointer",
+        visible: visibleRange(byPointer, selection.pages),
+      }
+    : null;
 }
+
+const hasGlyphs = (ranges: readonly PageRange[]) =>
+  ranges.some(({ from, to }) => from < to);
 
 export type RangeEnd = "start" | "end";
 

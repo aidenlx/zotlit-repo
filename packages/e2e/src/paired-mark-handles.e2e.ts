@@ -8,6 +8,8 @@ import { obRun, obRunUntil, waitFor } from "./obsidian-cli.ts";
 import type { PagePdfReaderView } from "./page-notes-types.ts";
 import type { CodeMirrorContent } from "./page-query-types.ts";
 import {
+  annotationKeys,
+  madeSince,
   pressKey,
   rdp,
   readerTabID,
@@ -41,6 +43,13 @@ import {
   watchExcerptPixels,
 } from "./reader-gestures.ts";
 import { READER_VIEW_TYPE } from "./reader-handle.ts";
+import * as walk from "./walk/walk.ts";
+
+declare module "./page-helpers.ts" {
+  interface PageScratch {
+    widePane?: AsyncDisposableStack;
+  }
+}
 
 describe.skipIf(!baseUrl)("Paired Run", () => {
   registerPairedRun();
@@ -1145,12 +1154,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
         const selected = await obRun(
           vaultId!,
-          async (
-            { zotlit, page: pageHelpers },
-            { formPath }: { formPath: string },
-          ) => {
+          async ({ page: pageHelpers }, { formPath }: { formPath: string }) => {
             const { observeFor, trusted, until } = pageHelpers;
-            const s = zotlit.services;
             const walker = document.createTreeWalker(
               pageHelpers
                 .pdfView(formPath)!
@@ -1172,11 +1177,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             const input = trusted(window);
             await input.clicks(node!.parentElement!, 2);
             await until(
-              "the create popup of the word",
-              () =>
-                document.querySelector(
-                  '.zt-pdf-mark-popup [data-zt-verb="highlight"]',
-                ),
+              "the buttons of the word",
+              () => document.querySelector('[data-zpr-part="selection-row"]'),
               5000,
             );
             const word = getSelection()!.toString();
@@ -1185,14 +1187,11 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               500,
               "a selection made from the keyboard rests before it is placed",
             );
-            await s.bridge.runSync(
-              s.pdfAnnotationEditor.bindingFor(pageHelpers.pdfView(formPath)),
-            )?.settled;
             const highlight = await until(
-              "the create popup's Highlight",
+              "Highlight",
               () =>
                 document.querySelector<HTMLElement>(
-                  '.zt-pdf-mark-popup [data-zt-verb="highlight"]',
+                  '[data-zpr-part="selection-highlight"]',
                 ),
               5000,
             );
@@ -1266,6 +1265,79 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         });
       });
 
+      it("marks dragged words with the color of a number key, one time and with nothing open over it", async () => {
+        await raiseWindow(vaultId!);
+        const before = await annotationKeys();
+        await using local = new AsyncDisposableStack();
+        await obRun(vaultId!, async ({ page: pageHelpers }) => {
+          await using cleanup = new AsyncDisposableStack();
+          await pageHelpers.hideSidebars(cleanup);
+          pageHelpers.scratch.widePane = cleanup.move();
+        });
+        local.defer(() =>
+          obRun(vaultId!, async ({ page: pageHelpers }) => {
+            await pageHelpers.scratch.widePane?.disposeAsync();
+            pageHelpers.scratch.widePane = undefined;
+          }),
+        );
+        local.defer(async () => eraseAnnotations(rdp, await madeSince(before)));
+        await walk.sees(vaultId!, {
+          sel: '.page[data-page-number="1"] .textLayer span',
+          text: "Editorial",
+          any: true,
+        });
+        await obRun(
+          vaultId!,
+          async (
+            { page: pageHelpers },
+            { attachmentPath }: { attachmentPath: string },
+          ) => {
+            const words = [
+              ...pageHelpers
+                .pdfView(attachmentPath)!
+                .containerEl.querySelectorAll<HTMLElement>(
+                  '.page[data-page-number="1"] .textLayer span',
+                ),
+            ].find(({ textContent }) => textContent === "Editorial")!;
+            const { left, right, top, bottom } = words.getBoundingClientRect();
+            const y = (top + bottom) / 2;
+            await pageHelpers
+              .trusted(window)
+              .drag({ x: left + 1, y }, { x: right - 1, y });
+          },
+          { attachmentPath },
+        );
+        await obRunUntil(
+          vaultId!,
+          () =>
+            document.querySelector('[data-zpr-part="selection-strip"]') !==
+            null,
+          undefined,
+          { what: "the strip beside the words" },
+        );
+        await walk.press(vaultId!, "3");
+        await walk.press(vaultId!, "3");
+        expect(
+          await waitFor(async () => (await madeSince(before)).length > 0),
+        ).toBe(true);
+        const [madeKey] = await madeSince(before);
+        await walk.sees(vaultId!, {
+          sel: `.zt-pdf-annotation-mark[data-zotero-annotation-key="${madeKey}"][fill="#5fb236"]`,
+        });
+        expect(await madeSince(before)).toEqual([madeKey]);
+        expect(
+          await obRun(vaultId!, () => ({
+            strip:
+              document.querySelector('[data-zpr-part="selection-strip"]') !==
+              null,
+            popup:
+              document.querySelector(".zt-pdf-mark-popup")?.checkVisibility() ??
+              false,
+            selected: String(getSelection()),
+          })),
+        ).toEqual({ strip: false, popup: false, selected: "" });
+      }, 60000);
+
       it("hides the Mark Popup of a new highlight when a new tab covers the PDF, and shows it again when the PDF's tab comes back", async () => {
         await raiseWindow(vaultId!);
         await obRunUntil(
@@ -1288,30 +1360,9 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           { attachmentPath },
           { what: "the PDF text layer on page 1 to render text" },
         );
-        const marks = () =>
-          obRun(
-            vaultId!,
-            (
-              { page: pageHelpers },
-              { attachmentPath }: { attachmentPath: string },
-            ) =>
-              [
-                ...pageHelpers
-                  .pdfView(attachmentPath)!
-                  .containerEl.querySelectorAll<HTMLElement>(
-                    ".zt-pdf-annotation-mark[data-zotero-annotation-key]",
-                  ),
-              ].map((n) => n.dataset.zoteroAnnotationKey!),
-            { attachmentPath },
-          );
-        const before = new Set(await marks());
+        const before = await annotationKeys();
         await using local = new AsyncDisposableStack();
-        local.defer(async () => {
-          await eraseAnnotations(
-            rdp,
-            (await marks()).filter((key) => !before.has(key)),
-          );
-        });
+        local.defer(async () => eraseAnnotations(rdp, await madeSince(before)));
         await obRun(
           vaultId!,
           async (
@@ -1347,16 +1398,36 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             getSelection()!.addRange(range);
             fire("pointerup", x, y, pressed);
             const highlight = await until(
-              "the create popup's Highlight",
+              "Highlight",
               () =>
                 document.querySelector<HTMLElement>(
-                  '.zt-pdf-mark-popup [data-zt-verb="highlight"]',
+                  '[data-zpr-part="selection-highlight"]',
                 ),
               5000,
             );
             await trusted(window).click(highlight);
           },
           { attachmentPath },
+        );
+        expect(
+          await waitFor(async () => (await madeSince(before)).length > 0),
+        ).toBe(true);
+        const madeKey = (await madeSince(before))[0]!;
+        await walk.sees(vaultId!, {
+          sel: `.zt-pdf-annotation-mark[data-zotero-annotation-key="${madeKey}"]`,
+        });
+        await obRun(
+          vaultId!,
+          async ({ page: pageHelpers }, { madeKey }: { madeKey: string }) => {
+            await pageHelpers
+              .trusted(window)
+              .click(
+                document.querySelector<HTMLElement>(
+                  `.zt-pdf-annotation-mark[data-zotero-annotation-key="${madeKey}"]`,
+                )!,
+              );
+          },
+          { madeKey },
         );
         await obRunUntil(
           vaultId!,
@@ -1370,9 +1441,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           },
           undefined,
           { what: "the new highlight's Mark Popup" },
-        );
-        await waitFor(async () =>
-          (await marks()).some((key) => !before.has(key)),
         );
         await obRun(vaultId!, async ({ page: pageHelpers }) => {
           await pageHelpers
@@ -1456,7 +1524,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         );
       }, 120000);
 
-      it("keeps a comment typed in the create popup while a new tab covers the PDF and while the comment button hides it, and saves it on an underline in Zotero when the user presses Underline and closes the PDF at once", async () => {
+      it("keeps a comment typed for chosen words while a new tab covers the PDF, and saves it on a highlight in Zotero when the user closes the PDF at once", async () => {
         await raiseWindow(vaultId!);
         await obRunUntil(
           vaultId!,
@@ -1539,10 +1607,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             fire("pointerup", x, y, pressed);
             await trusted(window).click(
               await until(
-                "the create popup's Add comment",
+                "Comment",
                 () =>
                   document.querySelector<HTMLElement>(
-                    '.zt-pdf-mark-popup [data-zt-verb="comment"]',
+                    '[data-zpr-part="selection-comment"]',
                   ),
                 5000,
               ),
@@ -1578,7 +1646,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             }),
             undefined,
             {
-              what: "the create popup to hide behind the new tab",
+              what: "the comment field to hide behind the new tab",
               ready: (value) => value.tab === "empty" && !value.shown,
             },
           ),
@@ -1598,57 +1666,30 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           },
           { attachmentPath },
         );
-        const popupShows = (wanted: string | null) =>
-          obRunUntil(
-            vaultId!,
-            ({ page }) => {
-              const editor = page.popupEditor() as CodeMirrorContent | null;
-              return {
-                shown:
-                  document
-                    .querySelector<HTMLElement>(".zt-pdf-mark-popup")
-                    ?.checkVisibility() ?? false,
-                comment: editor?.cmTile.root.view.state.doc.toString() ?? null,
-              };
-            },
-            undefined,
-            {
-              what: `the create popup with its comment ${wanted === null ? "hidden" : "shown"}`,
-              ready: (value) => value.shown && value.comment === wanted,
-            },
-          );
-        const pressCommentButton = () =>
-          obRun(vaultId!, async ({ page }) => {
-            await page
-              .trusted(window)
-              .click(
-                document.querySelector<HTMLElement>(
-                  '.zt-pdf-mark-popup [data-zt-verb="comment"]',
-                )!,
-              );
-          });
-        await popupShows(comment);
-        await pressCommentButton();
-        await popupShows(null);
-        await pressCommentButton();
-        await popupShows(comment);
+        await obRunUntil(
+          vaultId!,
+          ({ page }) => {
+            const editor = page.popupEditor() as CodeMirrorContent | null;
+            return {
+              shown:
+                document
+                  .querySelector<HTMLElement>(".zt-pdf-mark-popup")
+                  ?.checkVisibility() ?? false,
+              comment: editor?.cmTile.root.view.state.doc.toString() ?? null,
+            };
+          },
+          undefined,
+          {
+            what: "the comment field with its words",
+            ready: (value) => value.shown && value.comment === comment,
+          },
+        );
 
         await obRun(
           vaultId!,
           async ({ page }, { attachmentPath }: { attachmentPath: string }) => {
             const { leaf } = page.pdfView(attachmentPath)!;
             const opened = leaf.getViewState();
-            const arrived = new Promise((resolve) =>
-              window.addEventListener("click", resolve, { once: true }),
-            );
-            await page
-              .trusted(window)
-              .click(
-                document.querySelector<HTMLElement>(
-                  '.zt-pdf-mark-popup [data-zt-verb="underline"]',
-                )!,
-              );
-            await arrived;
             await leaf.setViewState({ type: "empty" });
             await leaf.setViewState(opened);
           },
@@ -1662,7 +1703,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           true,
         );
         expect(await created()).toEqual([
-          { type: "underline", text: expect.stringMatching(/\S/) as string },
+          { type: "highlight", text: expect.stringMatching(/\S/) as string },
         ]);
       }, 120000);
 

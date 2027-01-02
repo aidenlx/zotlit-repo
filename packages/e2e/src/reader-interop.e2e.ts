@@ -545,7 +545,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       });
     }, 180_000);
 
-    it("takes ZotLit's layer and tools out of an open Reader tab when ZotLit turns off, keeps the tab on its page with no read recorded and no error, and puts the layer back when ZotLit turns on (I-6)", async () => {
+    it("takes ZotLit's layer, tools and colors out of an open Reader tab when ZotLit turns off, keeps the tab on its page with no read recorded and no error, and puts the layer back when ZotLit turns on (I-6)", async () => {
       const outcome = await obRun(
         run.vaultId,
         async (
@@ -668,8 +668,28 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 null,
             10000,
           );
+          const words = await page.until(
+            "the text of the page",
+            () =>
+              off
+                .pageAt(1)
+                ?.textLayer?.querySelector("span:not(.markedContent)"),
+            10000,
+          );
+          words.win.getSelection()!.selectAllChildren(words);
+          const copy = await page.until("Copy for the chosen words", () =>
+            off.root.querySelector('[data-zpr-part="selection-copy"]'),
+          );
+          const chosen = String(words.win.getSelection());
+          const { clipboard } = words.win.navigator;
+          await clipboard.writeText("");
+          await page.trusted(words.win).click(copy);
+          const copied = await page.until("the copied words", () =>
+            clipboard.readText(),
+          );
           const whileOff = {
             layerGone,
+            hasCopiedWords: copied === chosen,
             viewType: before.getViewType(),
             page: off.state.get().pageIndex + 1,
             status: off.state.get().status,
@@ -729,6 +749,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       expect(outcome).toEqual({
         whileOff: {
           layerGone: true,
+          hasCopiedWords: true,
           viewType: READER_VIEW_TYPE,
           page: 2,
           status: "ready",

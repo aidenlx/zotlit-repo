@@ -12,7 +12,6 @@ import {
 } from "./mark-popup-plan.ts";
 import type { Transition } from "./reader-surface-state.ts";
 import {
-  adjustSelection,
   beginAdjust,
   captureSelection,
   endAdjust,
@@ -81,10 +80,6 @@ it("wants a popup for a selected mark and for a new highlight, and none while th
   expect(popupVariantOf(dragged)).toBeNull();
   expect(popupVariantOf(endAdjust(dragged)[1])).toBe("selected");
   expect(popupVariantOf(after(capture()))).toBe("create");
-  expect(popupVariantOf(after(capture(), adjustSelection(KEY)))).toBeNull();
-  expect(
-    popupVariantOf(after(capture(), adjustSelection(KEY), capture())),
-  ).toBe("create");
 });
 
 it("opens at the anchor, follows it, and hides once the anchor left the view", () => {
@@ -121,13 +116,8 @@ it("keeps an open field while the keyboard of a phone covers its mark, and hides
   for (const state of [
     after(selectMark("WORD2222"), setCommenting(true)),
     after(selectMark("WORD2222"), setTagging(true)),
-    after(capture(), setCommenting(true)),
-    after(
-      capture(),
-      setCommenting(true),
-      typeComment("worth quoting"),
-      setCommenting(false),
-    ),
+    after(capture()),
+    after(capture(), typeComment("worth quoting")),
   ]) {
     expect(planPopup(state, covered)).toEqual(docked);
     expect(planPopup(state, OPEN)).toEqual({ kind: "hide" });
@@ -136,20 +126,7 @@ it("keeps an open field while the keyboard of a phone covers its mark, and hides
 
 it("hides a popup with no field when the keyboard covers its text", () => {
   const covered = { ...OPEN, keyboardOpen: true };
-  expect(planPopup(after(capture()), covered)).toEqual({ kind: "hide" });
   expect(planPopup(after(selectMark("WORD2222")), covered)).toEqual({
-    kind: "hide",
-  });
-});
-
-it("hides the popup of a new highlight while its selection is adjusted, also with a comment typed", () => {
-  const state = after(
-    capture(),
-    setCommenting(true),
-    typeComment("worth quoting"),
-    adjustSelection(KEY),
-  );
-  expect(planPopup(state, { ...OPEN, keyboardOpen: true })).toEqual({
     kind: "hide",
   });
 });
@@ -158,7 +135,7 @@ it("starts the next new highlight with empty fields, and keeps the fields of the
   const keyOf = (...steps: readonly Transition[]) =>
     keyContentByMark(after(...steps), null).key;
   const first = keyOf(capture());
-  expect(keyOf(capture(), setCommenting(true), typeComment("a"))).toBe(first);
+  expect(keyOf(capture(), typeComment("a"))).toBe(first);
   expect(keyOf(capture("NEWMARK3"))).not.toBe(first);
   expect(keyOf(selectMark("WORD2222"))).not.toBe(first);
 });

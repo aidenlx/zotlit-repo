@@ -247,7 +247,7 @@ const DRAW: { readonly [K in ContributionKind]: Draw<K> } = {
           },
     actions: actions.map((action) => ({
       ...action,
-      run: (words) => own.run("run", () => action.run(words)),
+      run: (words) => own.ask("run", () => action.run(words)),
     })),
   }),
   card: (card, own) => {

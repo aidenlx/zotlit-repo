@@ -2,6 +2,8 @@ import type {
   DisplaySetting,
   PdfReader,
   ReaderTextSelection,
+  SelectionActions,
+  TextSelectionState,
   ReaderTool,
 } from "@zotlit/reader-api";
 import {
@@ -363,7 +365,8 @@ function subpathOf(raw: string): Subpath {
 export function contributionHost() {
   const tools = new Map<symbol, readonly ReaderTool[]>();
   const settings = new Map<symbol, readonly DisplaySetting[]>();
-  const offers = { tools, "display-settings": settings } as const;
+  const selection = new Map<symbol, SelectionActions>();
+  const offers = { tools, "display-settings": settings, selection } as const;
   let hand: string | null = null;
   const tell = (on: boolean) => {
     for (const offer of tools.values())
@@ -397,12 +400,39 @@ export function contributionHost() {
     get settings() {
       return [...settings.values()].flat();
     },
+    get wordMarks() {
+      return [...selection.values()][0]?.marks ?? null;
+    },
   };
+}
+
+export function readerTextSelection() {
+  let selected: TextSelectionState = null;
+  const listeners = new Set<Parameters<ReaderTextSelection["subscribe"]>[0]>();
+  const pagesChosen: number[] = [];
+  const select = (next: TextSelectionState) => {
+    const previous = selected;
+    selected = next;
+    for (const listener of listeners) listener(next, previous);
+  };
+  return {
+    get: () => selected,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    clear: () => select(null),
+    choosePage: (pageIndex) => {
+      pagesChosen.push(pageIndex);
+    },
+    select,
+    pagesChosen,
+  } satisfies ReaderTextSelection & Record<string, unknown>;
 }
 
 export function pdfReader(
   page = pageView(),
-  textSelection: ReaderTextSelection | null = null,
+  textSelection: ReaderTextSelection = readerTextSelection(),
 ) {
   const root = createDiv();
   const contributions = contributionHost();
@@ -808,7 +838,7 @@ export interface ReaderSurfacesOptions {
   currentPage?: () => number | null;
   /** The reader's scroller of pages; the view's container by default. */
   pagesEl?: () => HTMLElement | null;
-  readerSelection?: ReaderTextSelection | null;
+  readerSelection?: ReaderTextSelection;
   nextPage?: OverlayPageView;
 }
 
@@ -829,7 +859,7 @@ export function readerSurfaces({
   notifier = testNotifier(),
   currentPage = () => 0,
   pagesEl = () => containerEl,
-  readerSelection = null,
+  readerSelection = readerTextSelection(),
 }: ReaderSurfacesOptions) {
   const parent: HoverParent = { hoverPopover: null };
   const draggedOut = vi.fn<NonNullable<MarkSelectionDeps["dragOut"]>>();
@@ -915,6 +945,8 @@ export function readerSurfaces({
     focusReader,
     colors,
     surface,
+    recolor: (annotationKey, color) =>
+      selection.recolor([annotationKey], color),
     readerSelection,
     annotations,
     bridge,

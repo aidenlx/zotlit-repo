@@ -16,14 +16,8 @@ import type {
 
 import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import type { SelectedText } from "@zotlit/pdf-structure";
-import { offeredSwatches } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import type { SendCondition } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 
-import type {
-  CreatePopupControl,
-  CreatePopupRowInput,
-} from "./create-popup.tsx";
-import { createPopupRow } from "./create-popup.tsx";
 import type { CreationTool } from "./creation-tools.ts";
 import { creationTools } from "./creation-tools.ts";
 import type { TextMeasure } from "./free-text-layout.ts";
@@ -41,8 +35,9 @@ import {
 } from "./geometry-edit.ts";
 import type { MarkPopupRowInput, MarkPopupVerb } from "./mark-popup.tsx";
 import { markPopupRow } from "./mark-popup.tsx";
+import type { MarkedWords } from "./render.ts";
 import type { AnnotationTool, MarkTool, SelectionTool } from "./tools.ts";
-import { gestureOf, isSelectionTool, selectionToolOf } from "./tools.ts";
+import { gestureOf } from "./tools.ts";
 
 import { sameKeys } from "#core/annot-view/card-selection.ts";
 import { lockBlock } from "#core/annotation-repository/lock.ts";
@@ -103,10 +98,8 @@ export interface HighlightDraft {
   captured: SelectedText;
   anchorAt: AnchorAt;
   comment: string;
-  commenting: boolean;
-  tool: SelectionTool;
   color: string;
-  step: "writing" | "adjusting" | "saving";
+  step: "writing" | "saving";
 }
 
 export type FloatingDraft = HighlightDraft | TextDraft;
@@ -203,24 +196,12 @@ export const arm =
       state.floating.kind !== "text-draft"
         ? clearFloating(state)
         : state;
-    if (state.armed === tool) return next;
-    const armed = { ...next, armed: tool };
-    if (!isSelectionTool(tool ?? state.armed)) return armed;
-    const draftTool = selectionToolOf(tool);
-    return editDraft({ tool: draftTool, color: state.colors[draftTool] })(
-      armed,
-    );
+    return state.armed === tool ? next : { ...next, armed: tool };
   };
 
-export const colorTool =
-  (tool: AnnotationTool, colors: ReaderSurfaceState["colors"]): Transition =>
-  (state) => {
-    const { floating } = state;
-    const next = { ...state, colors };
-    return floating.kind === "create" && floating.tool === tool
-      ? editDraft({ color: colors[tool] })(next)
-      : next;
-  };
+export const setColors =
+  (colors: ReaderSurfaceState["colors"]): Transition =>
+  (state) => ({ ...state, colors });
 
 export const showMarks =
   (marksVisible: boolean): Transition =>
@@ -241,15 +222,6 @@ function withFloating(
 ): ReaderSurfaceState {
   return state.floating === floating ? state : { ...state, floating };
 }
-
-const editDraft =
-  (
-    change: Partial<Pick<HighlightDraft, "comment" | "tool" | "color">>,
-  ): Transition =>
-  (state) =>
-    state.floating.kind === "create" && state.floating.step !== "saving"
-      ? withFloating(state, { ...state.floating, ...change })
-      : state;
 
 export const selectMark =
   (
@@ -318,69 +290,26 @@ export const clearFloating: Transition = (state) => withFloating(state, NONE);
 
 type DraftSelection = Pick<HighlightDraft, "key" | "captured" | "anchorAt">;
 
-function beginDraft(
-  state: ReaderSurfaceState,
-  { key, captured, anchorAt }: DraftSelection,
-  step: "writing" | "adjusting",
-): ReaderSurfaceState {
-  const { armed, colors } = state;
-  const tool = selectionToolOf(armed);
-  return withFloating(state, {
-    kind: "create",
-    key,
-    captured,
-    anchorAt,
-    comment: "",
-    commenting: false,
-    tool,
-    color: colors[tool],
-    step,
-  });
-}
-
 export const captureSelection =
-  (selection: DraftSelection): Transition =>
-  (state) => {
-    const { floating } = state;
-    if (floating.kind !== "create" || floating.step !== "adjusting")
-      return beginDraft(state, selection, "writing");
-    const { captured, anchorAt } = selection;
-    return withFloating(state, {
-      ...floating,
+  ({ key, captured, anchorAt }: DraftSelection): Transition =>
+  (state) =>
+    withFloating(state, {
+      kind: "create",
+      key,
       captured,
       anchorAt,
+      comment: "",
+      color: state.colors.highlight,
       step: "writing",
     });
-  };
 
-export const adjustSelection =
-  (key: NewAnnotationKey): Transition =>
-  (state) => {
-    const { floating } = state;
-    if (floating.kind !== "create") return state;
-    return floating.step === "saving"
-      ? beginDraft(state, { ...floating, key }, "adjusting")
-      : withFloating(state, { ...floating, step: "adjusting" });
-  };
-
-export const pressTool =
-  (pressed?: SelectionTool, color?: string): Transition =>
-  (state) => {
-    const { floating, colors, capability } = state;
-    if (
-      floating.kind !== "create" ||
-      floating.step === "saving" ||
-      !(editingLive(capability) || hasWords(floating))
-    )
-      return state;
-    const tool = pressed ?? floating.tool;
-    return withFloating(state, {
-      ...floating,
-      tool,
-      color: color ?? (tool === floating.tool ? floating.color : colors[tool]),
-      step: "saving",
-    });
-  };
+export const saveDraft: Transition = (state) => {
+  const { floating, capability } = state;
+  return floating.kind === "create" &&
+    (editingLive(capability) || hasWords(floating))
+    ? withFloating(state, { ...floating, step: "saving" })
+    : state;
+};
 
 export function draftToSave(
   now: FloatingDraft | null,
@@ -403,16 +332,6 @@ export const reopenDraft =
         : { ...draft, step: "typing" },
     );
   };
-
-export const escapeDraft: Transition = (state) => {
-  const { floating } = state;
-  if (floating.kind !== "create") return state;
-  if (hasWords(floating)) return clearFloating(state);
-  const cancelled = editDraft({ comment: "" })(state);
-  return floating.commenting
-    ? setCommenting(false)(cancelled)
-    : clearFloating(cancelled);
-};
 
 export const stepStack: Transition = (state) => {
   const { floating } = state;
@@ -585,18 +504,13 @@ export const setCommenting =
   (commenting: boolean): Transition =>
   (state) => {
     const { floating } = state;
-    if (drawsNoPopup(floating) || floating.commenting === commenting)
+    if (floating.kind !== "selected" || floating.commenting === commenting)
       return state;
-    return withFloating(
-      state,
-      floating.kind === "selected"
-        ? {
-            ...floating,
-            commenting,
-            tagging: commenting ? false : floating.tagging,
-          }
-        : { ...floating, commenting },
-    );
+    return withFloating(state, {
+      ...floating,
+      commenting,
+      tagging: commenting ? false : floating.tagging,
+    });
   };
 
 export const hasWords = (draft: FloatingDraft): boolean =>
@@ -605,8 +519,12 @@ export const hasWords = (draft: FloatingDraft): boolean =>
     : draft.text
   ).trim() !== "";
 
-export const typeComment = (comment: string): Transition =>
-  editDraft({ comment });
+export const typeComment =
+  (comment: string): Transition =>
+  (state) =>
+    state.floating.kind === "create" && state.floating.step !== "saving"
+      ? withFloating(state, { ...state.floating, comment })
+      : state;
 
 export const setTagging =
   (tagging: boolean): Transition =>
@@ -859,7 +777,7 @@ export function selectToolsOffered({
   return (
     editingOffered(capability) ||
     floating.kind === "text-draft" ||
-    (floating.kind === "create" && (floating.commenting || hasWords(floating)))
+    floating.kind === "create"
   );
 }
 
@@ -888,7 +806,9 @@ export function selectFloatingHead({
     kind: floating.kind,
     key,
     markId: record ? markIdOf(record) : key,
-    commenting: "commenting" in floating && floating.commenting,
+    commenting:
+      floating.kind === "create" ||
+      (floating.kind === "selected" && floating.commenting),
     tagging: floating.kind === "selected" && floating.tagging,
   };
 }
@@ -918,6 +838,17 @@ export function selectCapture({
   floating,
 }: ReaderSurfaceState): Capture | null {
   return floating.kind === "capture" ? floating : null;
+}
+
+export function selectMarkedWords(
+  { floating }: ReaderSurfaceState,
+  onPage: number,
+): MarkedWords | null {
+  if (floating.kind !== "create") return null;
+  const { captured, color } = floating;
+  const { pageIndex, rects, nextPageRects = [] } = captured;
+  if (onPage === pageIndex) return { rects, color };
+  return onPage === pageIndex + 1 ? { rects: nextPageRects, color } : null;
 }
 
 export function selectSelectedKey({
@@ -1032,40 +963,32 @@ export function selectSelectedRow(
   ];
 }
 
-const CREATE_POPUP_SWATCHES = 4;
+export interface WordMarksOffered {
+  readonly colors: Readonly<Record<SelectionTool, string>>;
+  readonly recentColors: readonly string[];
+  readonly capability: EditingCapability;
+  readonly now: Temporal.Instant;
+}
 
-export function selectCreateRowInput({
-  floating,
-  armed,
-  colors,
+export const selectWordMarksOffered = ({
+  colors: { highlight, underline },
   recentColors,
   capability,
   capabilityAt,
-}: ReaderSurfaceState): CreatePopupRowInput | null {
-  if (floating.kind !== "create") return null;
-  const { tool, color } = floating;
-  return {
-    armed: tool === selectionToolOf(armed) ? armed : tool,
-    colors: { ...colors, [tool]: color },
-    swatches: offeredSwatches(recentColors, CREATE_POPUP_SWATCHES),
-    capability,
-    mutation:
-      floating.step === "saving" ? { kind: "pending", write: "create" } : IDLE,
-    commenting: floating.commenting,
-    now: capabilityAt,
-  };
-}
+}: ReaderSurfaceState): WordMarksOffered => ({
+  colors: { highlight, underline },
+  recentColors,
+  capability,
+  now: capabilityAt,
+});
 
-export function selectCreateRow(
-  state: ReaderSurfaceState,
-): readonly Omit<CreatePopupControl, "action" | "cls">[] {
-  const input = selectCreateRowInput(state);
-  return input
-    ? createPopupRow(input).map(
-        ({ action: _action, cls: _cls, ...control }) => control,
-      )
-    : [];
-}
+export const sameWordMarksOffered = (
+  a: WordMarksOffered,
+  b: WordMarksOffered,
+): boolean =>
+  sameFlat(a.colors, b.colors) &&
+  a.recentColors === b.recentColors &&
+  sameCapability(a.capability, b.capability);
 
 export function sameCapability(
   a: EditingCapability,

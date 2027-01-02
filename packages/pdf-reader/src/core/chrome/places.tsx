@@ -8,6 +8,16 @@ import { Display } from "./display.tsx";
 import { More } from "./more.tsx";
 import { PageRow } from "./page-panel.tsx";
 import { SearchButton, SearchList, SearchPanel, SearchRow } from "./search.tsx";
+import {
+  MadeColors,
+  MadeRow,
+  MadeStrip,
+  Said,
+  SaidRow,
+  Strip,
+  StripReason,
+  StripRow,
+} from "./selection-strip.tsx";
 import { Browse } from "./sidebar.tsx";
 import { ToolBar, ToolRow, ToolsButton } from "./tools.tsx";
 
@@ -18,6 +28,7 @@ export interface ShellPlace {
   readonly kind: SurfaceKind;
   readonly state: ShellState;
   readonly contributed: Contributed;
+  readonly hasJustMade: boolean;
 }
 
 interface ShellButton {
@@ -37,6 +48,10 @@ interface OpenParts {
   readonly Beside?: FunctionComponent;
   /** Wide form: over the paper, where the part places itself. */
   readonly Over?: FunctionComponent;
+}
+
+interface OpenThing extends OpenParts {
+  stands?(place: ShellPlace): boolean;
 }
 
 /** In the order in which they stand: down the rail, and along the bar to its end. */
@@ -75,11 +90,19 @@ const BUTTONS: readonly ShellButton[] = [
 ];
 
 /** What draws a thing of the shell while it is open. */
-const OPEN: Partial<Record<Thing, OpenParts>> = {
+const OPEN: Partial<Record<Thing, OpenThing>> = {
   search: { Row: SearchRow, Beside: SearchPanel },
   results: { Above: SearchList },
   pages: { Row: PageRow },
   tool: { Row: ToolRow, Over: ToolBar },
+  strip: { Row: StripRow, Above: StripReason, Over: Strip },
+  card: {
+    Row: MadeRow,
+    Above: MadeColors,
+    Over: MadeStrip,
+    stands: ({ hasJustMade }) => hasJustMade,
+  },
+  said: { Row: SaidRow, Over: Said },
 };
 
 export function buttonsAt(place: ShellPlace): readonly ShellButton[] {
@@ -99,11 +122,14 @@ export function edgeAt(place: ShellPlace): "bar" | "rail" | null {
 }
 
 export function openAt(
-  { state }: ShellPlace,
+  place: ShellPlace,
   part: keyof OpenParts,
 ): readonly (readonly [Thing, FunctionComponent])[] {
-  return [...openThings(state)].flatMap((thing) => {
-    const Part = OPEN[thing]?.[part];
-    return Part ? [[thing, Part] as const] : [];
+  return [...openThings(place.state)].flatMap((thing) => {
+    const open = OPEN[thing];
+    const Part = open?.[part];
+    return Part && (open?.stands?.(place) ?? true)
+      ? [[thing, Part] as const]
+      : [];
   });
 }

@@ -13,3 +13,8 @@
 .zpr-root [role="slider"]:focus-visible {
   outline: revert-layer;
 }
+
+/* The side padding of `.clickable-icon` leaves no room for a word in a fifth of a phone. */
+.zpr-root .zpr-tile {
+  padding-inline: 2px;
+}

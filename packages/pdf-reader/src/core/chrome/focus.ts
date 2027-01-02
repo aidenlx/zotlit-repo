@@ -21,6 +21,13 @@ export function useKeepFocusInReader() {
   };
 }
 
+export function moveFocusToColors(from: HTMLElement): void {
+  if (from !== from.ownerDocument.activeElement) return;
+  partIn(rootOf(from), "selection-recent")
+    ?.querySelector<HTMLElement>("[role='radio']")
+    ?.focus({ preventScroll: true });
+}
+
 export function hideArrowsFromExtensions(
   event: TargetedKeyboardEvent<HTMLElement>,
 ): void {
@@ -61,4 +68,21 @@ export function useFocusHeldToolAfterButton(
         .querySelector<HTMLElement>("[aria-pressed='true']")
         ?.focus({ preventScroll: true });
   }, [ref]);
+}
+
+export function useReturnFocusToPaper(
+  ref: RefObject<HTMLElement | null>,
+): void {
+  const { actions } = useChrome();
+  useLayoutEffect(() => {
+    const part = ref.current!;
+    const { ownerDocument } = part;
+    return () => {
+      if (!part.contains(ownerDocument.activeElement)) return;
+      queueMicrotask(() => {
+        if (ownerDocument.activeElement === ownerDocument.body)
+          actions.focusPaper();
+      });
+    };
+  }, [ref, actions]);
 }

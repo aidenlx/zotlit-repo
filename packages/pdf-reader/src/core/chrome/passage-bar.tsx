@@ -104,7 +104,7 @@ export function PassageBar(): JSX.Element {
       role="status"
       data-small={small ? "" : undefined}
       data-over-tools={!small && isOverTools ? "" : undefined}
-      className="zpr:pointer-events-none zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-20 zpr:flex zpr:justify-center zpr:not-data-small:mb-[calc(var(--zpr-lower-room,0px)+var(--zpr-foot-room,0px))] zpr:not-data-small:px-16 zpr:not-data-small:py-3 zpr:data-over-tools:pb-15 zpr:finger:data-over-tools:pb-18"
+      className="zpr:pointer-events-none zpr:absolute zpr:inset-x-0 zpr:bottom-0 zpr:z-10 zpr:flex zpr:justify-center zpr:not-data-small:mb-[calc(var(--zpr-lower-room,0px)+var(--zpr-foot-room,0px))] zpr:not-data-small:px-16 zpr:not-data-small:py-3 zpr:data-over-tools:pb-15 zpr:finger:data-over-tools:pb-18"
     >
       {notice && (
         <div

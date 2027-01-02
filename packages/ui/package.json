@@ -21,6 +21,7 @@
     "./side-place.ts": "./src/side-place.ts",
     "./split-handle.ts": "./src/split-handle/split-handle.tsx",
     "./states.ts": "./src/states.ts",
+    "./swatches.ts": "./src/swatches/swatches.tsx",
     "./window-of.ts": "./src/window-of.ts"
   },
   "scripts": {

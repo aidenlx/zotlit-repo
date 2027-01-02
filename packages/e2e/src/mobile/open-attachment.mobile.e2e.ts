@@ -380,7 +380,7 @@ const selectedInPdf = (name: string) =>
           }
         | undefined;
       const copy = document
-        .querySelector('.zt-pdf-mark-popup [data-zt-verb="copy"]')
+        .querySelector('[data-zpr-part="selection-copy"]')
         ?.getBoundingClientRect();
       const handle = view?.containerEl.querySelector(
         '[data-zpr-part="selection-handle"][data-end="end"]',

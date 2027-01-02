@@ -84,7 +84,9 @@ export {
   joinPages,
   layerRange,
   offsetsByRects,
+  placeText,
   readableChars,
   selectedRanges,
   textRange,
+  visibleRange,
 } from "#text-selection.ts";

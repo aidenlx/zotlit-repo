@@ -20,11 +20,13 @@ import { isAtRest } from "#/core/shell/state.ts";
 export function Shell(props: {
   readonly children: ComponentChildren;
 }): JSX.Element {
-  const { contributed, host, kind, shell, listButtonPlace } = useChrome();
+  const { contributed, host, justMade, kind, shell, listButtonPlace } =
+    useChrome();
   const place = {
     kind,
     state: useAtomValue(shell),
     contributed: useAtomValue(contributed),
+    hasJustMade: useAtomValue(justMade) !== null,
   };
   const edge = edgeAt(place);
   const { state } = place;

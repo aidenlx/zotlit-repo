@@ -99,7 +99,7 @@ function readOnlyCopy(
     case "library-read-only":
       return warning(
         m.capability_library_read_only(),
-        m.capability_library_read_only_detail(),
+        m.capability_group_read_only_detail(),
       );
     case "group-read-only":
       return warning(

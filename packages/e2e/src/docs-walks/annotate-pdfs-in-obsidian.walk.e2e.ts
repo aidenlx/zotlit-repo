@@ -306,9 +306,9 @@ describe.skipIf(!reachable)(
       await walk.compose("step-1");
     });
 
-    it("step 2: drag across a passage in the PDF; a small toolbar under the passage", async () => {
+    it("step 2: drag across a passage in the PDF; a small strip under the passage", async () => {
       await raiseWindow(walk.vaultId);
-      const popup = await walk.record("step-2", () =>
+      const strip = await walk.record("step-2", () =>
         obRun(
           walk.vaultId,
           async ({ app, page }, { file, from, to, pageNumber }) => {
@@ -374,18 +374,16 @@ describe.skipIf(!reachable)(
             getSelection()!.addRange(range);
             page.fire("pointerup", x, y, pressed);
             const row = await page.until(
-              "create popup",
+              "the strip",
               () =>
-                document.querySelector(
-                  '.zt-pdf-mark-popup [data-zt-verb="highlight"]',
-                ) && document.querySelector<HTMLElement>(".zt-pdf-mark-popup"),
+                document.querySelector<HTMLElement>(
+                  '[data-zpr-part="selection-strip"]',
+                ),
               5000,
             );
             await pointer?.look([...rects, row]);
             return {
-              verbs: [...row.querySelectorAll("[data-zt-verb]")].map((b) =>
-                b.getAttribute("aria-label"),
-              ),
+              colors: row.querySelectorAll('[role="radio"]').length,
               selected: range.toString().replaceAll(/\s+/g, " "),
             };
           },
@@ -398,19 +396,14 @@ describe.skipIf(!reachable)(
           STEP,
         ),
       );
-      console.log("[walk] popup", JSON.stringify(popup));
-      expect(popup.selected).toContain(PASSAGE.from);
-      expect(popup.verbs).toEqual(
-        expect.arrayContaining([
-          m.pdf_toolbar_highlight(),
-          m.annot_view_card_add_comment(),
-        ]),
-      );
+      console.log("[walk] strip", JSON.stringify(strip));
+      expect(strip.selected).toContain(PASSAGE.from);
+      expect(strip.colors).toBe(3);
       await walk.capture("step-2");
       await walk.compose("step-2");
     });
 
-    it("step 3: select Add comment, type a comment, and select Highlight; the passage turns yellow and its card in the sidebar asks for the permission", async () => {
+    it("step 3: select Comment, type a comment, and select Highlight; the passage turns yellow and its card in the sidebar asks for the permission", async () => {
       const { typed, created } = await walk.record("step-3", async () => {
         const typed = await obRun(
           walk.vaultId,
@@ -418,12 +411,12 @@ describe.skipIf(!reachable)(
             const pointer = page.scratch.docsWalkPointer;
             const add = await page.stands(
               document.querySelector<HTMLElement>(
-                '.zt-pdf-mark-popup [data-zt-verb="comment"]',
+                '[data-zpr-part="selection-comment"]',
               ),
-              "Add comment",
+              "Comment",
             );
             await pointer?.point(add);
-            page.press(add, "Add comment");
+            page.press(add, "Comment");
             const editor = await page.until(
               "comment editor",
               () =>

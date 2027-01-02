@@ -21,7 +21,7 @@ import {
 
 declare module "./page-helpers.ts" {
   interface PageScratch {
-    stalledPopupCase?: AsyncDisposableStack;
+    stalledStripCase?: AsyncDisposableStack;
   }
 }
 
@@ -785,7 +785,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ] as const
       ).map((host, index) => ({ host, openAll: index % 2 === 0 })),
     )(
-      "opens the create popup in the reader's own window for a text selection: $host, Open all PDFs $openAll (forum topic 107)",
+      "shows the colors in the reader's own window for a text selection: $host, Open all PDFs $openAll (forum topic 107)",
       async ({ host, openAll }) => {
         const outcome = await obRun(
           run.vaultId,
@@ -835,7 +835,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               viewType: leaf.view.getViewType(),
             };
             if (opened.viewType !== page.reader.viewType)
-              return { ...opened, popup: "no ZotLit reader" };
+              return { ...opened, strip: "no ZotLit reader" };
             const view = await page.until(
               "the reader view in the chosen window",
               () =>
@@ -876,7 +876,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                     focused: container.doc.hasFocus(),
                   },
                 };
-                page.scratch.stalledPopupCase = cleanup.move();
+                page.scratch.stalledStripCase = cleanup.move();
                 return report;
               }
             };
@@ -918,27 +918,27 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               .trusted(win)
               .drag({ x: box.left + 1, y }, { x: box.right - 1, y });
             const where = () => {
-              const popup = page
+              const marks = page
                 .windowDocuments()
                 .map((d) =>
                   d.querySelector(
-                    '.zt-pdf-mark-popup [data-zt-verb="highlight"]',
+                    '[data-zpr-part="selection-recent"], [data-zpr-part="selection-highlight"]',
                   ),
                 )
-                .find((popup) => popup !== null);
-              if (!popup) return undefined;
-              return popup.ownerDocument === doc
+                .find((found) => found !== null);
+              if (!marks) return undefined;
+              return marks.ownerDocument === doc
                 ? "its own window"
                 : "another window";
             };
-            const popup = await page
-              .until("the create popup", where, 5000)
+            const strip = await page
+              .until("the strip of the words", where, 5000)
               .catch(() => "none");
             return {
               ...opened,
               tools: page.reader.zotlitToolsId(view.reader!) !== null,
               selected: (doc.getSelection()?.toString().length ?? 0) > 0,
-              popup,
+              strip,
             };
           },
           { path: PDF_PATH, host, openAll },
@@ -948,7 +948,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           let screenshot = "no screenshot outside the Run Container";
           try {
             if (dedicatedDesktop()) {
-              const label = `create-popup-${host.replaceAll(" ", "-")}-${openAll}`;
+              const label = `selection-strip-${host.replaceAll(" ", "-")}-${openAll}`;
               await captureContainerWindows(e2eResultsDir(), label);
               screenshot = `screenshots/failure-${label}-*.png`;
             }
@@ -956,8 +956,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             screenshot = `no screenshot: ${String(error)}`;
           } finally {
             await obRun(run.vaultId, async ({ page }) => {
-              await page.scratch.stalledPopupCase?.disposeAsync();
-              page.scratch.stalledPopupCase = undefined;
+              await page.scratch.stalledStripCase?.disposeAsync();
+              page.scratch.stalledStripCase = undefined;
             });
           }
           throw new Error(
@@ -969,7 +969,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           viewType: READER_VIEW_TYPE,
           tools: true,
           selected: true,
-          popup: "its own window",
+          strip: "its own window",
         });
       },
       90_000,
