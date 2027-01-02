@@ -416,6 +416,27 @@ it("joins under a small title and footer extracted together before the body", ()
     );
 });
 
+it("keeps a wrapped abstract above a footer extracted before a change of script", () => {
+  const pages = [
+    charsOf("The method preserves"),
+    [
+      ...charsOf("the bonds between", "the fragments.¶"),
+      ...shifted("Publisher¶", -500).map((char) => ({ ...char, fontSize: 6 })),
+      ...charsOf("蛋白质是", "生命体内", "的分子。").map((char) => ({
+        ...char,
+        fontName: "Song",
+        baseline: char.baseline - 40,
+      })),
+    ],
+  ];
+  expect(spanAt(0, 0, (page) => pages[page] ?? null)).toEqual(
+    placeOf(pages, [
+      "The method preserves",
+      "the bonds between the fragments.",
+    ]),
+  );
+});
+
 it("recognizes a repeated body-size running head when its folio changes", () => {
   const pages = [
     charsOf("Journal 12¶", "We found"),
