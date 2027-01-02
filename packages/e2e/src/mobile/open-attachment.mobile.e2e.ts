@@ -1112,7 +1112,18 @@ describe("Open an attachment on Android", () => {
     );
     await tap('[aria-labelledby="zpr-display-hold"] button', "Word");
     await tap('[data-zpr-part="panel-close"]', "");
-    const touched = await wordOnScreen(FIRST.name, line, "Simple");
+    let previousY: number | undefined;
+    const touched = await waitForDevice(
+      () => wordOnScreen(FIRST.name, line, "Simple"),
+      {
+        ready: ({ middleY }) => {
+          const still = middleY === previousY;
+          previousY = middleY;
+          return still;
+        },
+        what: "the title to stop moving after closing Display",
+      },
+    );
     const finger = {
       x: (touched.left + touched.right) / 2,
       y: touched.middleY,
