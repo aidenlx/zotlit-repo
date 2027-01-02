@@ -1104,6 +1104,10 @@ describe("Open an attachment on Android", () => {
     expect(sentence.text).toBe(
       "Scientific visualization is classically defined as the process of graphically displaying scientific data.",
     );
+    await waitForDevice(() => tabsOf(FIRST.name), {
+      ready: (tabs) => tabs.some(({ rendered }) => rendered.includes(1)),
+      what: "page 2 to draw below the selected sentence after the network returns",
+    });
     await adb(["shell", `input tap ${point(title)}`]);
     await noticeLeaves(m.notice_account_signed_in());
     await tap('[data-zpr-part="display"]', "");
