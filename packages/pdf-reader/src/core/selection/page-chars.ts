@@ -1,11 +1,8 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
+import type { Columns } from "#/core/shell/columns.ts";
 import type { PDFPageProxy, TextContent } from "#/pdfjs.ts";
 
-import type {
-  AnchorPage,
-  StructuredChar,
-  TextColumn,
-} from "@zotlit/pdf-structure";
+import type { StructuredChar, TextColumn } from "@zotlit/pdf-structure";
 import {
   isVertical,
   readableChars,
@@ -13,6 +10,9 @@ import {
   textColumns,
   zoteroChars,
 } from "@zotlit/pdf-structure";
+import { AnnotationMode } from "@zotlit/pdfjs/lib";
+
+import { readingColumns } from "#/core/shell/columns.ts";
 
 interface PageText {
   readonly chars: readonly StructuredChar[];
@@ -37,6 +37,7 @@ export class PageChars {
   readonly #document: ReaderDocument;
   readonly #loading = new Map<number, Promise<void>>();
   readonly #loaded = new Map<number, PageText>();
+  readonly #reading = new Map<number, Promise<Columns | null>>();
 
   constructor(document: ReaderDocument) {
     this.#document = document;
@@ -54,6 +55,26 @@ export class PageChars {
     return this.#loaded.get(pageIndex)?.mostlyVertical ?? false;
   }
 
+  reading(pageIndex: number): Promise<Columns | null> {
+    let reading = this.#reading.get(pageIndex);
+    if (!reading) {
+      reading = this.#readColumns(pageIndex).catch(() => null);
+      this.#reading.set(pageIndex, reading);
+    }
+    return reading;
+  }
+
+  async #readColumns(pageIndex: number): Promise<Columns | null> {
+    const text = await this.readWithoutKeeping(pageIndex);
+    if (!text) return null;
+    const page = await this.#document.page(pageIndex);
+    if (!page) return null;
+    const columns = this.columns(pageIndex) ?? textColumns(text.chars);
+    return readingColumns(page, columns, () =>
+      page.getOperatorList({ annotationMode: AnnotationMode.ENABLE_FORMS }),
+    );
+  }
+
   load(pageIndex: number): Promise<void> {
     let loading = this.#loading.get(pageIndex);
     if (!loading) {
@@ -64,7 +85,9 @@ export class PageChars {
     return loading;
   }
 
-  async readWithoutKeeping(pageIndex: number): Promise<AnchorPage | null> {
+  async readWithoutKeeping(
+    pageIndex: number,
+  ): Promise<Pick<PageText, "chars"> | null> {
     await this.#loading.get(pageIndex);
     const loaded = this.get(pageIndex);
     if (loaded) return { chars: loaded };

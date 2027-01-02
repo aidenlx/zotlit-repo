@@ -19,6 +19,7 @@
     "./styles.css": "./src/generated/styles.css",
     "./pack/*": "./src/generated/pack/*",
     "./pack-entries": "./src/pack-entries.ts",
+    "./test/pdf": "./test/pdf.ts",
     "./test/pdfjs-data": "./test/pdfjs-data.ts",
     "./test/popover": "./test/popover.ts",
     "./test/sheet": "./test/sheet.ts",

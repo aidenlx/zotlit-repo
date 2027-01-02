@@ -48,6 +48,8 @@ function commandOf(
       if (!isFit(state.zoom) || !plain(event) || inTextEntry(event))
         return null;
       if (isInside(event, OWN_ARROWS)) return null;
+      if (state.zoom === "column")
+        return event.key === "ArrowLeft" ? "previous-column" : "next-column";
       return event.key === "ArrowLeft" ? "previous-page" : "next-page";
     }
     case "Escape":

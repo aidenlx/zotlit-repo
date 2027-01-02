@@ -63,7 +63,7 @@ const ISSUE = {
   scan: "pdf_reader_hold_scan",
 } as const satisfies Record<SentenceIssue, string>;
 
-const OWN_PRESS =
+export const OWN_PRESS =
   "a, button, input, textarea, select, [data-zpr-part='annotation-popup']";
 
 interface CharPlace {

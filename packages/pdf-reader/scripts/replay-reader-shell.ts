@@ -36,6 +36,7 @@ const payloadsOf = (
   "press-reader-bar": PLAIN,
   "touch-thin-line": PLAIN,
   "tap-paper": TOUCH,
+  "tap-control": PLAIN,
   "tap-mark": PLAIN,
   "tap-chosen-words": PLAIN,
   "choose-words": PLAIN,

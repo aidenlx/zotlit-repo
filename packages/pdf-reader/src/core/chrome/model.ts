@@ -63,6 +63,7 @@ export interface SearchActions {
 }
 
 export interface ChromeActions extends SearchActions {
+  hasColumns(): Promise<boolean>;
   set(intent: ReaderIntent): void;
   command(command: ReaderCommand): void;
   goToPage(

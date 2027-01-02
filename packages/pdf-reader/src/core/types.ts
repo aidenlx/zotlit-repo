@@ -100,6 +100,7 @@ export interface ReaderPosition {
 
 export type ReaderZoom =
   | number
+  | "column"
   | "page-width"
   | "page-height"
   | "page-fit"
@@ -166,6 +167,8 @@ export interface ReaderIntent {
 }
 
 export type ReaderCommand =
+  | "next-column"
+  | "previous-column"
   | `take-tool-${1 | 2 | 3 | 4 | 5 | 6}`
   | "zoom-in"
   | "zoom-out"

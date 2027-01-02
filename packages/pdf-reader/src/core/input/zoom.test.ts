@@ -57,6 +57,19 @@ it("prevents no event of a scroll on iOS, which would then not scroll at all", (
   }
 });
 
+it("keeps the paper in place between a column button press and its click", () => {
+  expect(report.columns.after).toBe(report.columns.before);
+});
+
+it("fits the nearer column after a sideways swipe finishes coasting", () => {
+  expect(report.columns.swiped).toBeCloseTo(316, 0);
+});
+
+it("stays in the left column when scrolling back up through the paper", () => {
+  expect(report.columns.returned.pageIndex).toBe(0);
+  expect(report.columns.returned.left).toBeCloseTo(64, 0);
+});
+
 it("gives the page its next press after a pinch from the bar", () => {
   showReport();
   expect(report.pressAfterAPinch).toBe(true);

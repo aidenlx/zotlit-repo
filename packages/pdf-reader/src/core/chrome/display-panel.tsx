@@ -3,7 +3,7 @@ import type { DisplayRow } from "#/core/state/display.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { cx } from "class-variance-authority";
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 
 import { IconButton } from "./native/icon-button.tsx";
 import { Toggle } from "./native/toggle.tsx";
@@ -126,8 +126,25 @@ export function DisplayPanel(props: {
   readonly Segmented: SegmentedPart;
 }): JSX.Element {
   const { host, state, shell, contributed, actions } = useChrome();
+  const current = useAtomValue(state);
+  const [available, setAvailable] = useState(false);
+  const [explain, setExplain] = useState(false);
+  useEffect(() => {
+    let open = true;
+    if (current.status === "ready")
+      void actions.hasColumns().then((value) => {
+        if (open) setAvailable(value);
+      });
+    return () => {
+      open = false;
+    };
+  }, [actions, current.pageIndex, current.status]);
   const rows = displayRows({
-    state: useAtomValue(state),
+    state: current,
+    columns: {
+      available: available || current.zoom === "column",
+      explain: () => setExplain(true),
+    },
     form: useAtomValue(shell).form,
     settings: useAtomValue(contributed)["display-settings"],
     host,
@@ -135,6 +152,9 @@ export function DisplayPanel(props: {
   });
   return (
     <div className="zpr:flex zpr:flex-col zpr:gap-2 zpr:px-4 zpr:pt-1 zpr:pb-3 zpr:text-sm zpr:text-foreground">
+      {explain && !available && (
+        <div role="status">{host.t("pdf_reader_no_columns")}</div>
+      )}
       {rows.map((row) => {
         if (row.kind === "zoom") return <ZoomRow key="zoom" row={row} />;
         return row.kind === "choice" ? (

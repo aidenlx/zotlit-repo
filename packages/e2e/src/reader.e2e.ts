@@ -5,6 +5,7 @@ import type { WorkspaceSidedock } from "obsidian";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
+import { columnPaper } from "@zotlit/pdf-reader/test/pdf";
 import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { discardFixture, getFixtureLayout } from "@zotlit/scripts/fixture";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
@@ -1428,6 +1429,132 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         { timeoutMs: 60_000 },
       );
       expect(found).toEqual({ stayed: true });
+    });
+
+    it("resumes the right column after finding a passage from the next page", async () => {
+      await raiseWindow(vaultId);
+      const resumed = await obRun(
+        vaultId,
+        async ({ app, page }, { data }) => {
+          await using cleanup = new AsyncDisposableStack();
+          page.reader.keepPositions(cleanup);
+          await page.hideSidebars(cleanup);
+          const file = await app.vault.createBinary(
+            "Forest.pdf",
+            Uint8Array.from(atob(data), (c) => c.charCodeAt(0)).buffer,
+          );
+          cleanup.defer(() => app.vault.delete(file));
+          const open = async () => {
+            const view = await page.reader.openNew(cleanup, file, {
+              pane: "tab",
+            });
+            const reader = await page.until("the paper", () => view.reader);
+            await reader.whenReady();
+            await reader.settled();
+            app.workspace.setActiveLeaf(view.leaf, { focus: true });
+            return { view, reader };
+          };
+          const { view, reader } = await open();
+          const user = page.trusted(view.containerEl.win);
+          await user.click(
+            reader.root.querySelector<HTMLElement>(
+              '[data-zpr-part="display"]',
+            )!,
+          );
+          await user.click(
+            await page.until("column reading", () =>
+              [
+                ...document.querySelectorAll<HTMLButtonElement>(
+                  '[data-zpr-part="display-panel"] button',
+                ),
+              ].find(
+                (button) =>
+                  button.textContent === "One column" &&
+                  button.getAttribute("aria-disabled") !== "true",
+              ),
+            ),
+          );
+          await user.key("Escape");
+          await page.until(
+            "the paper",
+            () => !document.querySelector('[data-zpr-part="display-panel"]'),
+          );
+          reader.focus();
+          await user.key("Right");
+          await page.until(
+            "the second column",
+            () => (reader.position()?.place?.left ?? 0) > 300,
+          );
+          await user.key("Right");
+          await page.until(
+            "the next page",
+            () => reader.position()?.place?.pageIndex === 1,
+          );
+          await user.key("Left");
+          await page.until(
+            "back to the first page",
+            () => reader.position()?.place?.pageIndex === 0,
+          );
+          await user.key("Right");
+          await page.until(
+            "forward to the next page",
+            () => reader.position()?.place?.pageIndex === 1,
+          );
+          const pane = reader.container;
+          const next = pane.querySelector('.page[data-page-number="3"]')!;
+          pane.scrollTop +=
+            next.getBoundingClientRect().top -
+            pane.getBoundingClientRect().top -
+            pane.clientHeight * 0.4;
+          await page.until("the text below the table", () =>
+            next.querySelector(".textLayer span"),
+          );
+          const widthScale = reader.state.get().scale;
+          const find = async (query: string, pageIndex: number) => {
+            reader.set({ find: { open: true, query } });
+            await user.click(
+              await page.until("the passage", () => {
+                const hit = reader.root.querySelector<HTMLElement>(
+                  '[data-zpr-part="search-hit"]',
+                );
+                return hit?.textContent.includes(query) && hit;
+              }),
+            );
+            await page.until(`“${query}” in the fitted column`, () => {
+              const mark = reader
+                .pageAt(pageIndex)
+                ?.textLayer?.querySelector(".highlight.selected")
+                ?.getBoundingClientRect();
+              const box = pane.getBoundingClientRect();
+              return (
+                reader.state.get().scale > widthScale &&
+                mark &&
+                mark.left >= box.left &&
+                mark.right <= box.right &&
+                mark.top >= box.top &&
+                mark.bottom <= box.bottom
+              );
+            });
+            await user.key("Escape");
+          };
+          await find("very negative", 2);
+          await find("rainfall", 0);
+          await reader.settled();
+          await view.leaf.setViewState({ type: "empty" });
+          cleanup.defer(() => view.leaf.detach());
+          const again = (await open()).reader;
+          const place = again.position()?.place;
+          return {
+            page: place?.pageIndex,
+            left: place?.left,
+            zoom: again.state.get().zoom,
+          };
+        },
+        { data: Buffer.from(columnPaper()).toString("base64") },
+        { timeoutMs: 60_000 },
+      );
+      expect(resumed).toMatchObject({ page: 0, zoom: "column" });
+      expect(resumed.left).toBeGreaterThan(300);
     });
 
     it("sets two pages beside each other in the Display panel, which stays open, and gives the focus back when the panel closes (E-2)", async () => {

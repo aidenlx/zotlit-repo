@@ -21,7 +21,7 @@ interface Running {
   readonly holds: boolean;
 }
 
-function sheetOf(view: PageView): Sheet {
+export function sheetOf(view: PageView): Sheet {
   return { viewport: view.viewport, loaded: view.pdfPage !== null };
 }
 

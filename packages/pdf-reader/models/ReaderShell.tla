@@ -20,6 +20,7 @@ CONSTANTS
   Sizes,   \* what a device can have room for
   Faults   \* the broken variants that are on
 AllFaults == {
+  "control-taps-paper",
   "tap-keeps-the-words",       \* small: a tap on the chosen words shuts their steps and keeps them chosen
   "opening-keeps-the-words",   \* what takes the place of the steps leaves the words chosen
   "press-while-writing",       \* a long press during the writing chooses words that get no steps
@@ -323,6 +324,7 @@ TapPaper ==
          [] ~AtRest(s) -> Leave(s)
          [] touch /\ s.form # "side" -> [s EXCEPT !.bar = IF @ = "thin" THEN "full" ELSE "thin"]
          [] OTHER -> s)
+TapControl == Here /\ IF Has("control-taps-paper") /\ s.bar = "thin" THEN TapPaper ELSE UNCHANGED s
 TapMark == Here /\ s' = IF s.writing THEN Shut(s, "card") ELSE OpenCard(s)
 TapChosenWords ==
   Here /\ s.sel /\ s' = IF Small(s) /\ Has("tap-keeps-the-words") THEN [Leave(s) EXCEPT !.sel = TRUE] ELSE s
@@ -456,7 +458,7 @@ NeedGoes == s.need /\ s' = [s EXCEPT !.need = FALSE] \* done, or put off with it
 Person ==
   \/ PressSearch \/ OpenDisplay \/ OpenPages \/ PressTools \/ PressToolAgain \/ OpenList
   \/ PressObsidian \/ PressReaderBar \/ TouchThinLine
-  \/ TapPaper \/ TapMark \/ TapChosenWords \/ ChooseWords \/ FollowLink \/ ReadDown \/ ReadUp
+  \/ TapPaper \/ TapControl \/ TapMark \/ TapChosenWords \/ ChooseWords \/ FollowLink \/ ReadDown \/ ReadUp
   \/ PickColor \/ CommentOnWords \/ CopyWords \/ CloseStrip
   \/ StartWriting \/ TypeWords \/ EndWriting \/ CloseCard \/ DeleteMark \/ CloseMessage \/ PressUndo
   \/ CloseTool \/ DrawOnPaper \/ PlaceNote
@@ -518,6 +520,7 @@ EscapeClosesThePanelFirst == [][s.tool = "panel" /\ Escape => s'.tool = "on"]_s 
 NoDeadEnd == s.front /\ Settled(s) => ENABLED <<Person>>_s
 \* With the bars of Obsidian out, a button brings the bar of the reader back. Principle 26.
 ReaderBarComesBack == Here /\ s.bar = "away" => ENABLED PressReaderBar
+ControlKeepsBar == ~ENABLED (TapControl /\ s'.bar # s.bar)
 \* The bar of a small form has the list, the search, the tools, Display and, on a phone, Obsidian. Principle 40.
 FiveThingsInTheBar ==
   Here /\ Small(s) /\ AtRest(s) /\ s.bar = "full" =>
