@@ -47,9 +47,16 @@ it("uses the page point on an empty page and stays off screen with its target", 
 
 it("leaves the next lines clear even when the rail covers the end of the target", () => {
   const target = line(60, 120, 410);
-  const next = [line(60, 138, 410), line(60, 156, 410)];
-  const rail = { left: 475, top: 65, right: 600, bottom: 400 };
-  const box = place(target, next, [rail])!;
+  const next = [line(60, 148, 410), line(60, 166, 410)];
+  const above = Array.from({ length: 6 }, (_, i) => line(0, 5 + i * 18, 470));
+  const rail = { left: 475, top: 0, right: 600, bottom: 400 };
+  const box = beside({
+    target,
+    text: [...above, ...next],
+    avoid: [rail],
+    button,
+    room: { ...room, bottom: 185 },
+  })!;
   expect(box.right).toBeLessThanOrEqual(475);
   expect(box.bottom).toBeLessThanOrEqual(120);
 });

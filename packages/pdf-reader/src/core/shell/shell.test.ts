@@ -1,5 +1,6 @@
 import type { Offer } from "#/core/extensions/contribution.ts";
 import type { ShellEvent } from "#/core/shell/machine.ts";
+import type { ReaderPlace } from "#/core/types.ts";
 import { expect, it, onTestFinished } from "vitest";
 
 import { Shell } from "#/core/shell/shell.ts";
@@ -12,6 +13,7 @@ function shellWith() {
   const atoms = makeReaderAtoms((error) => {
     throw error;
   });
+  const restored: ReaderPlace[] = [];
   const held: string[] = [];
   const back: (() => void)[] = [];
   let steps = 0;
@@ -29,7 +31,7 @@ function shellWith() {
       },
     },
     dropSelection: () => {},
-    restore: () => {},
+    restore: (source) => restored.push(source),
     stepped: () => {
       steps++;
     },
@@ -59,6 +61,7 @@ function shellWith() {
     shell,
     atoms,
     held,
+    restored,
     back,
     offer,
     contribute,
@@ -68,6 +71,27 @@ function shellWith() {
     },
   };
 }
+
+it("returns once to the last link's line and zoom without tab history", () => {
+  const { shell, back, restored } = shellWith();
+  const source = { pageIndex: 1, top: 360, left: 10, zoom: 1.5 };
+  for (const pageIndex of [0, 1]) {
+    shell.send({
+      type: "follow-link",
+      link: {
+        source: { ...source, pageIndex },
+        target: {
+          kind: "target",
+          pageIndex: pageIndex + 1,
+          corners: [["edge", "edge"]],
+        },
+      },
+    });
+  }
+  back[0]!();
+  expect(restored).toEqual([source]);
+  expect(back).toHaveLength(0);
+});
 
 it("tells a tool when it comes into the hand, and when another tool or an Escape takes it out", () => {
   const { shell, held, send } = shellWith();

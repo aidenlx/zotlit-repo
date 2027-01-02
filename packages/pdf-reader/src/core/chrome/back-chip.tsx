@@ -9,7 +9,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { Button } from "./native/button.tsx";
 
 import { pageText, useChrome } from "#/core/chrome/model.ts";
-import { beside, inSight, lineAt } from "#/core/shell/beside.ts";
+import { beside, inSight, lineAt, overlap } from "#/core/shell/beside.ts";
 import { backPlace } from "#/core/shell/state.ts";
 import { offsetIn } from "#/core/viewer/anchor.ts";
 import { clientFrame } from "#/core/viewer/client-frame.ts";
@@ -53,7 +53,7 @@ export function LineBack(): JSX.Element | null {
   const state = useAtomValue(shell);
   const { label } = useBackText(state.back?.link);
   return backPlace(state) === "line" ? (
-    <div className="zpr:ms-2 zpr:flex zpr:items-center">
+    <div className="zpr:ms-2 zpr:flex zpr:items-end">
       <BackButton label={label} />
     </div>
   ) : null;
@@ -86,7 +86,13 @@ function readPage(page: ReaderPage, link: FollowedLink) {
     viewport: page.viewport,
     loaded: true,
   });
-  return { text, target: lineAt(point, text) };
+  return {
+    div: page.div,
+    scale: page.viewport.scale,
+    rotation: page.viewport.rotation,
+    text,
+    target: lineAt(point, text),
+  };
 }
 
 const COVER = [
@@ -101,6 +107,60 @@ const COVER = [
   .map((part) => `[data-zpr-part='${part}']`)
   .join(",");
 
+function place(
+  element: HTMLElement,
+  { div, target, text }: ReturnType<typeof readPage>,
+  visible: Sides,
+) {
+  const scroller = element.parentElement!;
+  const root = scroller.closest("[data-zpr-part='root']")!;
+  const { localX, localY } = clientFrame(scroller);
+  const local = (box: Sides) => ({
+    left: localX(box.left),
+    right: localX(box.right),
+    top: localY(box.top),
+    bottom: localY(box.bottom),
+  });
+  const frame = clientFrame(div);
+  const x = localX(frame.clientX(0)),
+    y = localY(frame.clientY(0));
+  const room = local(visible);
+  const avoid = Array.from(
+    [
+      ...root.querySelectorAll(COVER),
+      ...element.ownerDocument.querySelectorAll(
+        "[data-zpr-part='display-panel'],[data-zpr-part='page-panel']",
+      ),
+    ],
+    (node) => local(node.getBoundingClientRect()),
+  );
+  const line = shift(target, x, y);
+  const box = beside({
+    room,
+    avoid,
+    target: line,
+    text: text.map((span) => shift(span, x, y)),
+    button: {
+      width: element.offsetWidth,
+      height: element.offsetHeight,
+    },
+  });
+
+  const { scrollTop, scrollLeft } = scroller;
+  if (box) {
+    element.dataset.placed = "";
+    element.style.left = `${box.left + scrollLeft}px`;
+    element.style.top = `${box.top + scrollTop}px`;
+  } else delete element.dataset.placed;
+  return () => {
+    const dx = scrollLeft - scroller.scrollLeft;
+    const dy = scrollTop - scroller.scrollTop;
+    const target = shift(line, dx, dy);
+    if (!box) return overlap(room, target) > 0 ? "retry" : false;
+    return inSight({ box: shift(box, dx, dy), target, room, avoid });
+  };
+}
+
 export function BackChip(): JSX.Element {
   const { shell, actions, host, registry, kind } = useChrome();
   const { back, front, panel, sidebar, surface, tool, passage } =
@@ -113,7 +173,6 @@ export function BackChip(): JSX.Element {
     if (!link || !front) return;
     const element = chip.current!;
     const scroller = element.parentElement!;
-    const root = scroller.closest("[data-zpr-part='root']")!;
     const doc = element.ownerDocument;
     const win = doc.defaultView!;
     const lifetime = new DisposableStack();
@@ -138,8 +197,12 @@ export function BackChip(): JSX.Element {
     observer.observe(scroller);
     observer.observe(element);
     lifetime.defer(() => observer.disconnect());
-    let check = () => {};
+    let check: ReturnType<typeof place> | undefined;
+    let wasInView = false;
+    let shown: boolean | undefined;
     const tell = (visible: boolean) => {
+      if (visible === shown) return;
+      shown = visible;
       const current = registry.get(shell).back;
       if (current?.link !== link || (visible && current.at === "near")) return;
       if (visible) actions.send({ type: "target-returns" });
@@ -152,77 +215,35 @@ export function BackChip(): JSX.Element {
           actions.send({ type: "target-leaves", line });
       }
     };
+    let measured: ReturnType<typeof readPage> | undefined;
     lifetime.defer(
       actions.watchPage(link.target.pageIndex, (page) => {
-        const { target, text } = readPage(page, link);
+        const { scale, rotation } = page.viewport;
+        if (
+          measured?.div !== page.div ||
+          measured.scale !== scale ||
+          measured.rotation !== rotation
+        )
+          measured = readPage(page, link);
+        const lines = measured;
         observer.observe(page.div);
         layout.current = () => {
-          const { localX, localY } = clientFrame(scroller);
-          const local = (box: Sides) => ({
-            left: localX(box.left),
-            right: localX(box.right),
-            top: localY(box.top),
-            bottom: localY(box.bottom),
-          });
-          const frame = clientFrame(page.div);
-          const x = localX(frame.clientX(0)),
-            y = localY(frame.clientY(0));
-          const room = local(actions.paperInView());
-          const avoid = Array.from(root.querySelectorAll(COVER), (node) =>
-            local(node.getBoundingClientRect()),
-          );
-          const line = shift(target, x, y);
-          const box = beside({
-            room,
-            avoid,
-            target: line,
-            text: text.map((span) => shift(span, x, y)),
-            button: {
-              width: element.offsetWidth,
-              height: element.offsetHeight,
-            },
-          });
-          if (!box) {
-            tell(false);
-            const { scrollTop, scrollLeft } = scroller;
-            check = () => {
-              const now = shift(
-                line,
-                scrollLeft - scroller.scrollLeft,
-                scrollTop - scroller.scrollTop,
-              );
-              if (
-                now.bottom > room.top &&
-                now.top < room.bottom &&
-                now.left < room.right &&
-                now.right > room.left
-              )
-                layout.current?.();
-            };
-            return;
-          }
-          const { scrollTop, scrollLeft } = scroller;
-          element.dataset.placed = "";
-          element.style.left = `${box.left + scrollLeft}px`;
-          element.style.top = `${box.top + scrollTop}px`;
-          check = () => {
-            const dx = scrollLeft - scroller.scrollLeft;
-            const dy = scrollTop - scroller.scrollTop;
-            tell(
-              inSight({
-                box: shift(box, dx, dy),
-                target: shift(line, dx, dy),
-                room,
-                avoid,
-              }),
-            );
-          };
-          check();
+          check = place(element, lines, actions.paperInView());
+          shown = undefined;
+          const value = check();
+          wasInView = value !== false;
+          tell(value === true);
         };
         layout.current();
       }),
     );
-    const scroll = () => check();
+    const scroll = () => {
+      const visible = check?.();
+      if (visible === "retry") {
+        if (!wasInView) layout.current?.();
+      } else if (visible !== undefined) tell(visible);
+      wasInView = visible !== false;
+    };
     scroller.addEventListener("scroll", scroll, { passive: true });
     lifetime.defer(() => scroller.removeEventListener("scroll", scroll));
     return () => {
@@ -243,7 +264,7 @@ export function BackChip(): JSX.Element {
       {link && (
         <div
           ref={chip}
-          className="zpr:absolute zpr:top-0 zpr:left-0 zpr:z-5 zpr:w-max zpr:not-data-placed:invisible"
+          className="zpr:absolute zpr:top-0 zpr:left-0 zpr:z-5 zpr:w-max zpr:pointer-fine:*:min-h-8 zpr:not-data-placed:invisible"
           style={{ visibility: back?.at === "near" ? "" : "hidden" }}
         >
           <BackButton label={label} />
