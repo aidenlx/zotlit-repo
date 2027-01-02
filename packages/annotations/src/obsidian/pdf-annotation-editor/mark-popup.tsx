@@ -32,6 +32,8 @@ import { keyboardHeight } from "@zotlit/obsidian-kit/keyboard-height.ts";
 import { cn, lazyClasses, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { SidePlace } from "@zotlit/ui/side-place.ts";
+import { roomierSide } from "@zotlit/ui/side-place.ts";
 import { windowOf } from "@zotlit/ui/window-of.ts";
 
 import type { Point } from "./hit-test.ts";
@@ -412,23 +414,7 @@ export function scrollToText(
   return text.bottom - (pages.top + MARK_GAP + shown);
 }
 
-interface PopupPlace {
-  readonly side: "above" | "below";
-  readonly edge: number;
-  readonly room: number;
-}
-
-function widerSide(markBottom: number, free: Span): PopupPlace {
-  const above = Math.min(markBottom - MARK_GAP, free.bottom);
-  const below = Math.max(markBottom + MARK_GAP, free.top);
-  const roomAbove = above - free.top;
-  const roomBelow = free.bottom - below;
-  return roomAbove > roomBelow
-    ? { side: "above", edge: above, room: roomAbove }
-    : { side: "below", edge: below, room: roomBelow };
-}
-
-function wholeArea({ top, bottom }: Span): PopupPlace {
+function wholeArea({ top, bottom }: Span): SidePlace {
   return { side: "above", edge: bottom, room: bottom - top };
 }
 
@@ -436,8 +422,11 @@ export function placeByMark(
   markBottom: number,
   height: number,
   free: Span,
-): PopupPlace {
-  const place = widerSide(markBottom, free);
+): SidePlace {
+  const place = roomierSide({
+    anchor: { top: markBottom - MARK_GAP, bottom: markBottom + MARK_GAP },
+    free,
+  });
   return place.room < Math.min(height, MIN_POPUP_HEIGHT)
     ? wholeArea(free)
     : place;
@@ -563,7 +552,7 @@ export class MarkPopup extends HoverPopover {
     const { hoverEl } = this;
     const { y } = this.#anchor;
     const { free } = this;
-    const place = ({ side, edge, room }: PopupPlace) =>
+    const place = ({ side, edge, room }: SidePlace) =>
       hoverEl.setCssProps({
         top: side === "below" ? `${edge}px` : "",
         bottom:
