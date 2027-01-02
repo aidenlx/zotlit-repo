@@ -19,18 +19,23 @@ export {
   noteStatusResponseSchema,
 } from "./note-status.ts";
 export {
-  COMPLETE_PAPER_DETAILS_PATH,
-  type CompletePaperDetailsRequest,
   completePaperDetailsRequestSchema,
-  type CompletePaperDetailsResponse,
   completePaperDetailsResponseSchema,
-  type PaperDetailsSource,
-  UNDO_PAPER_DETAILS_PATH,
-  type UndoPaperDetailsRequest,
   undoPaperDetailsRequestSchema,
-  type UndoPaperDetailsResponse,
   undoPaperDetailsResponseSchema,
 } from "./paper-details.ts";
+export {
+  COMPANION_API_PREFIX,
+  COMPANION_TOKEN_PREF,
+  CompanionApi,
+  CompanionAuth,
+  type CompletePaperDetailsRequest,
+  type CompletePaperDetailsResponse,
+  meetsMinimumVersion,
+  type PaperDetailsSource,
+  type UndoPaperDetailsRequest,
+  type UndoPaperDetailsResponse,
+} from "./companion-api.ts";
 export {
   acceptedSourceIds,
   djb2a,

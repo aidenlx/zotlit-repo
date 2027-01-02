@@ -5,11 +5,11 @@ import { logText } from "@zotlit/shared/log-text";
 import { layerCloud } from "./cloud/index.ts";
 import { ADDON_ID, DEV_READY_FILE_NAME } from "./constant.ts";
 import { layerFileDownload } from "./files/download.ts";
-import { layerPaperDetailsRequests } from "./files/paper-details.ts";
 import { layerApplicationBlur } from "./kit/application-blur.ts";
 import type { BootstrapReason } from "./kit/bootstrap-reasons.ts";
 import { BOOTSTRAP_REASONS } from "./kit/bootstrap-reasons.ts";
 import { layerClipboard } from "./kit/clipboard.ts";
+import { layerCompanionApi } from "./kit/companion-api.ts";
 import { layerZoteroDB } from "./kit/db.ts";
 import { layerDialogs } from "./kit/dialogs.ts";
 import { layerZoteroEnv, ZoteroEnv } from "./kit/env.ts";
@@ -101,7 +101,7 @@ const layerCompanion = (
     Layer.provide(layerNoteStatus),
     Layer.provide(layerDatabaseStatus),
     Layer.provide(layerFileDownload),
-    Layer.provide(layerPaperDetailsRequests),
+    Layer.provide(layerCompanionApi(data.version)),
     Layer.provide(layerSettingsPane),
     Layer.provide(
       __CLOUD_LINE__ === null

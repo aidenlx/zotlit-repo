@@ -1,5 +1,6 @@
 import type { Duration } from "effect";
-import { Effect, Schema } from "effect";
+import type { Schema } from "effect";
+import { Effect } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
@@ -10,20 +11,11 @@ import {
 } from "@zotlit/protocol";
 import { localOrigin } from "@zotlit/zotero-api/origin";
 
+import { CompanionNoAnswer } from "./companion-api-client.ts";
+
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 
-export class CompanionNoAnswer extends Schema.TaggedError<
-  CompanionNoAnswer,
-  { readonly brand: unique symbol }
->()("CompanionNoAnswer", {
-  /**
-   * - `unreachable`: Zotero is closed, or its folder is unknown.
-   * - `refused`: Zotero has no Companion, or another version, or another folder.
-   * - `timed-out`: Zotero can still do the work.
-   */
-  reason: Schema.Literals(["unreachable", "refused", "timed-out"]),
-  cause: Schema.optionalKey(Schema.Defect()),
-}) {}
+export { CompanionNoAnswer } from "./companion-api-client.ts";
 
 export const companionClient = Effect.gen(function* () {
   const http = yield* ZoteroHttp;
