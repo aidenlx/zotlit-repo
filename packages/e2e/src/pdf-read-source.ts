@@ -13,7 +13,13 @@ export async function verifyPdfReadSource(
     vaultPath,
     api,
     cleanup,
-  }: { vaultPath: string; api: string; cleanup: AsyncDisposableStack },
+    expectedReasons = ["resolved source differs"],
+  }: {
+    vaultPath: string;
+    api: string;
+    cleanup: AsyncDisposableStack;
+    expectedReasons?: readonly string[];
+  },
 ): Promise<void> {
   const saved = await obRun(
     vaultId,
@@ -260,10 +266,8 @@ export async function verifyPdfReadSource(
       return !!outcome;
     }),
   ).toBe(true);
-  expect(outcome).toMatchObject({
-    message: "Read write-back skipped",
-    properties: { reason: "resolved source differs" },
-  });
+  expect(outcome?.message).toBe("Read write-back skipped");
+  expect(expectedReasons).toContain(outcome?.properties.reason);
   expect((await read()).data.lastRead).toBe(before.data.lastRead);
   expect((await read()).version).toBe(before.version);
 }

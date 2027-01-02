@@ -236,13 +236,13 @@ export const LocalWrite = HttpApiGroup.make("localWrite").add(
     "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:5806",
     "zotero@05bb142:chrome/content/zotero/xpcom/data/item.js:3921",
   ]),
-  HttpApiEndpoint.put(
+  HttpApiEndpoint.post(
     "writeSetting",
-    "/api/:libraryType/:libraryID/settings/:settingKey",
+    "/api/:libraryType/:libraryID/settings",
     {
-      params: { ...localLibrary, settingKey: Schema.NonEmptyString },
+      params: localLibrary,
       headers: writing,
-      payload: Setting,
+      payload: Schema.Record(Schema.String, Setting),
       success: HttpApiSchema.WithHeaders(HttpApiSchema.NoContent, written),
       error: [
         ...writeRefusals,
@@ -253,7 +253,10 @@ export const LocalWrite = HttpApiGroup.make("localWrite").add(
   ).annotate(Source, [
     ...gate,
     ...auth,
-    // Zotero 10 has no such endpoint, and answers as it does to each unknown path.
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1016",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1019",
+    "zotero@05bb142:chrome/content/zotero/xpcom/server/server_localAPI.js:1056",
+    // Zotero 10 answers that its POST to settings does not support the method.
     "zotero@10.0.0:chrome/content/zotero/xpcom/server/server.js:362",
     "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:2231",
     "zotero@10.0.0:chrome/content/zotero/xpcom/data/item.js:3844",

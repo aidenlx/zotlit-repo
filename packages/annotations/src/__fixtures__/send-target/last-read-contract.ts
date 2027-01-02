@@ -86,21 +86,28 @@ type Case = (
   zotero: ContractZotero,
 ) => Effect.Effect<void, never, Scope.Scope>;
 
-export const LAST_READ_CONTRACT: Readonly<Record<string, Case>> = {
-  "keeps the latest read of a file of My Library": Effect.fnUntraced(
-    function* (zotero) {
-      const file = yield* fileOf(zotero);
-      yield* keepsTheLatest(zotero, file);
-    },
-  ),
+const keepsNone = Effect.fnUntraced(function* (
+  zotero: ContractZotero,
+  file: string,
+) {
+  const read = yield* readerOf(zotero);
+  yield* read(file);
+  const now = yield* zotero.lastRead(file);
+  expect(now).toBeNull();
+});
 
-  "keeps the latest read of a file of a group, or none where its API has no settings":
+export const LAST_READ_CONTRACT: Readonly<Record<string, Case>> = {
+  "keeps the latest read of a file of My Library where Zotero writes, and none on Zotero 9":
+    Effect.fnUntraced(function* (zotero) {
+      const file = yield* fileOf(zotero);
+      if (zotero.hasWrites) return yield* keepsTheLatest(zotero, file);
+      yield* keepsNone(zotero, file);
+    }),
+
+  "keeps the latest read of a file of a group only where its API accepts settings":
     Effect.fnUntraced(function* (zotero) {
       const file = yield* zotero.makeGroupFile;
       if (zotero.hasSettings) return yield* keepsTheLatest(zotero, file);
-      const read = yield* readerOf(zotero);
-      yield* read(file);
-      const now = yield* zotero.lastRead(file);
-      expect(now).toBeNull();
+      yield* keepsNone(zotero, file);
     }),
 };

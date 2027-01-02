@@ -226,5 +226,7 @@ it.each([
       ),
     ),
   );
-  expect(puts).toEqual([{ value: NOW_SECONDS, version: 0 }]);
+  expect(puts).toEqual([
+    { lastRead_g7_RGRPDF24: { value: NOW_SECONDS, version: 0 } },
+  ]);
 });

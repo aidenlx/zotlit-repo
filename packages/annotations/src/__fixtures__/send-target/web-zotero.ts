@@ -76,6 +76,7 @@ export const webZotero = Effect.gen(function* () {
         return (held as number | undefined) ?? null;
       }),
     hasSettings: true,
+    hasWrites: true,
   };
   return contract;
 });

@@ -72,8 +72,8 @@ export type LocalWrite =
     }
   | {
       readonly endpoint: "writeSetting";
-      readonly params: LibraryParams & { readonly settingKey: string };
-      readonly payload: Setting;
+      readonly params: LibraryParams;
+      readonly payload: Readonly<Record<string, Setting>>;
     }
   | {
       readonly endpoint: "deleteItem";
@@ -155,7 +155,9 @@ export function failureOf(
   const body = error.text.trim();
   switch (error._tag) {
     case "BadRequest":
-      return invalid(`400 ${body}`);
+      return body.includes("Endpoint does not support method")
+        ? { kind: "incompatible-zotero" }
+        : invalid(`400 ${body}`);
     case "Unauthorized":
       return { kind: "unauthorized" };
     case "Forbidden":

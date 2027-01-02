@@ -31,7 +31,7 @@ const layerOf = <I, R>(
   return group.layer as Layer.Layer<I>;
 };
 
-const askedBy = (groups: readonly ServiceGroup[]) =>
+const askedBy = (groups: readonly ServiceGroup[], attachmentKey: string) =>
   Effect.gen(function* () {
     const asked = new Set<string>();
     const note = (what: string) => Effect.sync(() => void asked.add(what));
@@ -84,7 +84,7 @@ const askedBy = (groups: readonly ServiceGroup[]) =>
     );
     yield* LastReads.use((reads) =>
       reads.record({
-        attachmentKey: "RGRPDF24",
+        attachmentKey,
         instant: DateTime.makeUnsafe("2026-09-16T15:52:21.600Z"),
         serverID: SERVER_ID,
       }),
@@ -94,16 +94,23 @@ const askedBy = (groups: readonly ServiceGroup[]) =>
 
 it.effect.each([
   [
-    "a computer",
+    "a computer, My Library",
     features.flatMap(({ services }: Feature) => services),
+    "RGRPDF24",
     ["the Zotero on this computer"],
   ],
-  ["a phone", mobileStandIns, ["api.zotero.org"]],
+  [
+    "a computer, a group",
+    features.flatMap(({ services }: Feature) => services),
+    "RGRPDF24g7",
+    ["the Zotero on this computer"],
+  ],
+  ["a phone", mobileStandIns, "RGRPDF24", ["api.zotero.org"]],
 ] as const)(
   "sends a last read on %s only through the Zotero of that host",
-  ([, groups, asked]) =>
+  ([, groups, attachmentKey, asked]) =>
     Effect.gen(function* () {
-      const answer = yield* askedBy(groups);
+      const answer = yield* askedBy(groups, attachmentKey);
       expect(answer).toEqual(asked);
     }),
 );

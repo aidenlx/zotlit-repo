@@ -128,8 +128,8 @@ function connectionOf(
       const sent = yield* api.authorizedSend(
         {
           endpoint: "writeSetting",
-          params: { ...libraryParams(MY_LIBRARY), settingKey: name },
-          payload: setting,
+          params: libraryParams(MY_LIBRARY),
+          payload: { [name]: setting },
         },
         here,
       );

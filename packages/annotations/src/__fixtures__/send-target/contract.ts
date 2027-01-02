@@ -65,6 +65,8 @@ export interface ContractZotero {
   lastRead(attachmentKey: string): Effect.Effect<number | null>;
   /** Zotero 10 serves no synced settings. */
   readonly hasSettings: boolean;
+  /** Zotero 9 has no Local API that writes. */
+  readonly hasWrites: boolean;
 }
 
 export const NO_HTTP = layerFakeFetch(() => {

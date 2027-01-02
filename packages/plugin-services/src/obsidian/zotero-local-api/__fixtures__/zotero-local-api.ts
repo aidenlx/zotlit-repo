@@ -166,7 +166,7 @@ export interface ZoteroAnswers {
 }
 
 const ITEM_PATH = /^\/api\/(?:users|groups)\/\d+\/items\/[^/]+$/;
-const SETTING_PATH = /^\/api\/users\/\d+\/settings\/[^/]+$/;
+const SETTING_PATH = /^\/api\/users\/\d+\/settings(?:\/[^/]+)?$/;
 const ITEMS_PATH = /^\/api\/(?:users|groups)\/\d+\/items$/;
 
 export function fakeZotero(answers: ZoteroAnswers = {}): {

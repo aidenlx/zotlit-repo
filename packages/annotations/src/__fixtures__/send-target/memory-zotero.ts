@@ -197,16 +197,23 @@ export const memoryZotero = Effect.gen(function* () {
     setting: (request) => {
       if (!app.isOpen) return unreachable();
       if (!app.hasSettings) return noEndpoint();
+      if (request.method === "POST") {
+        if (!app.knowsKey) return keyRejected();
+        const sent = JSON.parse(request.body!) as Record<string, Setting>;
+        const entries = Object.entries(sent);
+        if (entries.length !== 1)
+          return new Response("Invalid settings", { status: 400 });
+        const [name, setting] = entries[0]!;
+        const held = settings.get(name);
+        if (!held && setting.version > 0) return notFound();
+        if (held && held.version !== setting.version) return staleVersion();
+        version += 1;
+        settings.set(name, { value: setting.value, version });
+        return writeAccepted(version);
+      }
       const name = request.url.pathname.split("/").at(-1)!;
       const held = settings.get(name);
-      if (request.method === "GET") return held ? json(held) : notFound();
-      if (!app.knowsKey) return keyRejected();
-      const sent = JSON.parse(request.body!) as Setting;
-      if (!held && sent.version > 0) return notFound();
-      if (held && held.version !== sent.version) return staleVersion();
-      version += 1;
-      settings.set(name, { value: sent.value, version });
-      return writeAccepted(version);
+      return held ? json(held) : notFound();
     },
     write: (request) => {
       if (!app.isOpen) return unreachable();
@@ -305,6 +312,7 @@ export const memoryZotero = Effect.gen(function* () {
         return (held as number | undefined) ?? null;
       }),
     hasSettings: true,
+    hasWrites: true,
   };
   return { ...contract, api, app, readOnly, missing, requests };
 });

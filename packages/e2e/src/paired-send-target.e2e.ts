@@ -69,9 +69,15 @@ const pairedZotero = Effect.gen(function* () {
     Effect.promise(() => rdp.json<unknown>(`(async () => { ${body} })()`));
   const made = (body: string) =>
     Effect.map(run(body), (itemKey) => itemKey as string);
-  const key = yield* Effect.promise(() =>
-    grantRememberedKey(api, rdp, { serverID, appName: "ZotLit for Obsidian" }),
-  );
+  const writes = serverID !== "";
+  const key = writes
+    ? yield* Effect.promise(() =>
+        grantRememberedKey(api, rdp, {
+          serverID,
+          appName: "ZotLit for Obsidian",
+        }),
+      )
+    : null;
   let loses = false;
   const fetching: typeof fetch = async (input, init) => {
     if (!loses || (init?.method ?? "GET") === "GET") return fetch(input, init);
@@ -81,7 +87,7 @@ const pairedZotero = Effect.gen(function* () {
   const local = yield* localApiOver({
     http: layerZoteroHttp.pipe(Layer.provide(layerFakeFetch(fetching))),
     port: Number(new URL(api).port),
-    credentials: inMemoryCredentials({ serverID, key }),
+    credentials: inMemoryCredentials(key === null ? null : { serverID, key }),
   });
   const wakes = yield* PubSub.unbounded<void>();
   const contract: ContractZotero = {
@@ -163,6 +169,7 @@ const pairedZotero = Effect.gen(function* () {
     hasSettings: (yield* run(
       `return !!Zotero.Server.Endpoints["/api/users/:userID/settings/:settingKey"];`,
     )) as boolean,
+    hasWrites: writes,
   };
   return contract;
 });

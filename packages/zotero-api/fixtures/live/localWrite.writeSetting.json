@@ -1,7 +1,7 @@
 {
   "request": {
-    "method": "PUT",
-    "path": "/api/users/0/settings/lastRead_g7_RGRPDF24",
+    "method": "POST",
+    "path": "/api/users/0/settings",
     "headers": {
       "Zotero-Allowed-Request": "1",
       "Zotero-API-Version": "3",
@@ -9,7 +9,7 @@
       "Zotero-Server-ID": "zotlitserver",
       "Content-Type": "application/json"
     },
-    "body": "{\"value\":1789573942,\"version\":0}"
+    "body": "{\"lastRead_g7_RGRPDF24\":{\"value\":1789573942,\"version\":0}}"
   },
   "status": 204,
   "headers": {
