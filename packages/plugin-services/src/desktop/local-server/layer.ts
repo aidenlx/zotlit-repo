@@ -3,11 +3,7 @@ import type {
   ReaderTarget,
   UpdateManyRequest,
 } from "#core/local-server/service.ts";
-import type {
-  DispatchedNotifyEvent,
-  LiveUpdateAppDeps,
-  NoteStatusSource,
-} from "#obsidian/local-server/live-update-app.ts";
+import type { ZoteroPref } from "#core/zotero-pref/service.ts";
 import type { Settings } from "#obsidian/settings/service.ts";
 import {
   Cause,
@@ -29,12 +25,15 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { listenForUpdates } from "./listen.ts";
 import { makeHandler } from "./node-http-server.ts";
+import type {
+  DispatchedNotifyEvent,
+  NoteStatusSource,
+  ObsidianApiDeps,
+} from "./obsidian-api.ts";
 import { makeObsidianApi } from "./obsidian-api.ts";
 
 import { LocalServer } from "#core/local-server/service.ts";
-import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { LibrarySource } from "#obsidian/library-source/service.ts";
-import { liveUpdateApp } from "#obsidian/local-server/live-update-app.ts";
 import { NoteIndex } from "#obsidian/note-index/service.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
@@ -52,7 +51,6 @@ export const layerLocalServer: Layer.Layer<
   LocalServer,
   Effect.gen(function* () {
     const settings = yield* PluginSettings;
-    const zoteroPref = yield* ZoteroPref;
     const librarySource = yield* Effect.serviceOption(LibrarySource);
     const notifier = yield* Notifier;
     const noteIndex = yield* NoteIndex;
@@ -234,10 +232,8 @@ export const layerLocalServer: Layer.Layer<
       },
     };
 
-    const deps: LiveUpdateAppDeps = {
-      hostname: () => hostname,
+    const deps: ObsidianApiDeps = {
       enabled: () => liveUpdateEnabled,
-      acceptedSourceIds: () => run(zoteroPref.current).acceptedSourceIds,
       refusedForSource: () =>
         run(Effect.asVoid(notifier.show(m.notice_needs_local_zotero()))),
       localItemIds: () =>
@@ -249,8 +245,7 @@ export const layerLocalServer: Layer.Layer<
       onImportNotes: (event: ImportNotesRequest) =>
         void PubSub.publishUnsafe(importNotes, event),
     };
-    const oldApp = liveUpdateApp(deps);
-    const apiApp = yield* makeObsidianApi(deps, oldApp, pluginHost.version);
+    const apiApp = yield* makeObsidianApi(deps, pluginHost.version);
     const handleRequest = yield* makeHandler(apiApp, {
       hostname: () => hostname,
     });

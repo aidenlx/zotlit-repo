@@ -173,7 +173,7 @@ export const batchUpdateRequestSchema = Schema.Struct({
   profileId: literatureNoteProfileValue,
 }).pipe(Schema.encodeKeys({ profileId: "profile" }));
 
-export type BatchUpdateRequest = typeof batchUpdateRequestSchema.Encoded;
+export type BatchUpdateRequest = typeof batchUpdateRequestSchema.Type;
 
 export type ImportMode = "note" | "child";
 
@@ -215,7 +215,7 @@ export const importNotesRequestSchema = Schema.Struct({
   mode: importModeValue,
 });
 
-export type ImportNotesRequest = typeof importNotesRequestSchema.Encoded;
+export type ImportNotesRequest = typeof importNotesRequestSchema.Type;
 
 export function buildImportProtocolUrl(
   item: number,

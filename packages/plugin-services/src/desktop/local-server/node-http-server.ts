@@ -1,8 +1,10 @@
 // The request URL checks are adapted from honojs/node-server `src/url.ts` (@hono/node-server 2.0.10).
 // Original implementation © 2022 - present, Yusuke Wada and Hono contributors, MIT License. See NOTICE.
 
-import type { Handler } from "#obsidian/local-server/http-router.ts";
-import type { HttpServerRequest } from "#obsidian/local-server/http-server-request.ts";
+import type {
+  Handler,
+  HttpServerRequest,
+} from "#obsidian/local-server/http-server-request.ts";
 import { Cause, Console, Effect, FiberSet, Result } from "effect";
 import * as Headers from "effect/http/Headers";
 import { Buffer } from "node:buffer";

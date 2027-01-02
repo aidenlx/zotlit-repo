@@ -1,7 +1,8 @@
-import { Schema, SchemaTransformation } from "effect";
+import { Schema } from "effect";
 import {
   HttpApi,
   HttpApiEndpoint,
+  HttpApiError,
   HttpApiGroup,
   HttpApiMiddleware,
   HttpApiSecurity,
@@ -9,69 +10,33 @@ import {
 
 import {
   ClientVersion,
+  PROBLEM_TYPE_BASE,
   RequestProblems,
   Unauthorized,
 } from "@zotlit/cloud-contract";
 
+import { noteStatusResponseSchema } from "./note-status.ts";
+import type { NotifyEvent } from "./notify.ts";
+import { notifyEventSchema } from "./notify.ts";
+import { batchUpdateRequestSchema, importNotesRequestSchema } from "./url.ts";
+
 export const OBSIDIAN_API_PREFIX = "/zotlit/v1";
 
-const debugDirs = {
-  profilePath: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
-  dataPath: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
-};
+export type ObsidianNotifyEvent = NotifyEvent;
 
-const dbUpdated = Schema.Struct({
-  ...debugDirs,
-  event: Schema.Literal("db/updated"),
-});
-
-const readerAnnotSelect = Schema.Struct({
-  ...debugDirs,
-  event: Schema.Literal("reader/annot-select"),
-  itemID: Schema.Finite,
-  attachmentID: Schema.Finite,
-  selected: Schema.Array(Schema.Finite),
-});
-
-const readerActive = Schema.Struct({
-  ...debugDirs,
-  event: Schema.Literal("reader/active"),
-  itemID: Schema.Finite,
-  attachmentID: Schema.Finite,
-  selected: Schema.Array(Schema.Finite),
-});
-
-const readerInactive = Schema.Struct({
-  ...debugDirs,
-  event: Schema.Literal("reader/inactive"),
-});
-
-const UNKNOWN_EVENT =
-  /^(?!db\/updated$|reader\/annot-select$|reader\/active$|reader\/inactive$)/u;
-
-const unknownEvent = Schema.Struct({
-  ...debugDirs,
-  event: Schema.String.pipe(
-    Schema.check(Schema.isPattern(UNKNOWN_EVENT)),
-    Schema.decodeTo(
-      Schema.Literal("unknown"),
-      SchemaTransformation.transform<"unknown", string>({
-        decode: () => "unknown",
-        encode: (value) => value,
-      }),
-    ),
-  ),
-});
-
-const notifyRequestSchema = Schema.Union([
-  dbUpdated,
-  readerAnnotSelect,
-  readerActive,
-  readerInactive,
-  unknownEvent,
-]);
-
-export type ObsidianNotifyEvent = typeof notifyRequestSchema.Type;
+export class OnlineLibrarySource extends HttpApiError.Problem<OnlineLibrarySource>()(
+  "OnlineLibrarySource",
+  {
+    type: `${PROBLEM_TYPE_BASE}online_library`,
+    status: 409,
+    title:
+      "ZotLit on this computer uses the online library, not the local Zotero library.",
+  },
+  {
+    code: Schema.tag("online_library"),
+    request_id: Schema.optionalKey(Schema.String),
+  },
+) {}
 
 export class ObsidianAuth extends HttpApiMiddleware.Service<ObsidianAuth>()(
   "zotlit/obsidian/ObsidianAuth",
@@ -85,13 +50,37 @@ export class ObsidianAuth extends HttpApiMiddleware.Service<ObsidianAuth>()(
 const notifyGroup = HttpApiGroup.make("notify")
   .add(
     HttpApiEndpoint.post("send", "/notify", {
-      payload: notifyRequestSchema,
+      payload: notifyEventSchema,
+    }),
+  )
+  .middleware(ObsidianAuth);
+
+const literatureNotesGroup = HttpApiGroup.make("literatureNotes")
+  .add(
+    HttpApiEndpoint.put("update", "/literature-notes", {
+      payload: batchUpdateRequestSchema,
+      error: OnlineLibrarySource,
+    }),
+    HttpApiEndpoint.get("status", "/literature-notes", {
+      success: noteStatusResponseSchema,
+      error: HttpApiError.NotFound,
+    }),
+  )
+  .middleware(ObsidianAuth);
+
+const zoteroNotesGroup = HttpApiGroup.make("zoteroNotes")
+  .add(
+    HttpApiEndpoint.put("import", "/zotero-notes", {
+      payload: importNotesRequestSchema,
+      error: OnlineLibrarySource,
     }),
   )
   .middleware(ObsidianAuth);
 
 export const ObsidianApi = HttpApi.make("ZotlitObsidian")
   .add(notifyGroup)
+  .add(literatureNotesGroup)
+  .add(zoteroNotesGroup)
   .prefix(OBSIDIAN_API_PREFIX)
   .middleware(ClientVersion)
   .middleware(RequestProblems);

@@ -48,7 +48,7 @@ export const ACCOUNT_CORS: CorsRule = {
   exposedHeaders: ["Retry-After"],
   rejectCookies: true,
 };
-const API_RESOURCE_ID = "zotlit-api";
+const ZOTLIT_API_AUDIENCE = "zotlit-api";
 const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const DEVICE_CODE_LIMIT = { window: 600, max: 5 };
 
@@ -423,7 +423,7 @@ export async function startAuth(
     model: "oauthResource",
     forceAllowId: true,
     data: {
-      id: API_RESOURCE_ID,
+      id: ZOTLIT_API_AUDIENCE,
       identifier: apiAudience,
       name: "ZotLit Cloud API",
       dpopBoundAccessTokensRequired: false,
@@ -436,7 +436,7 @@ export async function startAuth(
       model: "oauthClientResource",
       forceAllowId: true,
       data: {
-        id: `${clientId}:${API_RESOURCE_ID}`,
+        id: `${clientId}:${ZOTLIT_API_AUDIENCE}`,
         clientId,
         resourceId: apiAudience,
       },

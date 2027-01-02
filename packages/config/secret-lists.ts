@@ -28,7 +28,7 @@ export const secretAdapters = [
   "packages/pdf-reader/src/obsidian/legacy-text.ts",
   "apps/obsidian/src/obsidian/zotero-reads/online-access.ts",
   "apps/zotero/src/kit/companion-api.ts",
-  "apps/zotero/src/notify/send.ts",
+  "apps/zotero/src/kit/obsidian-api-client.ts",
   "apps/zotero/src/kit/credential-store.ts",
   "apps/zotero/src/cloud/cloud-api.ts",
   "apps/zotero/src/cloud/phone-values.ts",

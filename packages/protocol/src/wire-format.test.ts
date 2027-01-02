@@ -3,10 +3,6 @@ import { SchemaAST } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
-  SOURCE_MISMATCH_STATUS,
-  sourceMismatchResponseSchema,
-} from "./source-id.ts";
-import {
   buildBatchProtocolUrl,
   buildExploreProtocolUrl,
   buildImportAllNotesProtocolUrl,
@@ -113,13 +109,6 @@ function importAllNotesUrlWireSurface(): unknown {
   };
 }
 
-function sourceMismatchWireSurface(): unknown {
-  return {
-    status: SOURCE_MISMATCH_STATUS,
-    reason: sourceMismatchResponseSchema.fields.reason.literals,
-  };
-}
-
 describe("wire format", () => {
   it("matches the snapshot of the links and the source mismatch answer", () => {
     expect({
@@ -131,7 +120,6 @@ describe("wire format", () => {
       importAllNotesUrl: importAllNotesUrlWireSurface(),
       importNoteUrl: importNoteUrlWireSurface(),
       importNotesUrl: importNotesUrlWireSurface(),
-      sourceMismatch: sourceMismatchWireSurface(),
       updateManyUrl: updateManyUrlWireSurface(),
       // oxlint-disable-next-line vitest/no-large-snapshots -- the whole link surface is the contract.
     }).toMatchInlineSnapshot(`
@@ -180,13 +168,6 @@ describe("wire format", () => {
           "params": [
             "item-key",
           ],
-        },
-        "sourceMismatch": {
-          "reason": [
-            "other-database",
-            "online-library",
-          ],
-          "status": 409,
         },
         "updateAllUrl": {
           "example": "obsidian://zotlit/update-all?source-id=a1b2c3d4&library=7&collection=ABCD2345",

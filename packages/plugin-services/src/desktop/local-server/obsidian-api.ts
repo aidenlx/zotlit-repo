@@ -1,17 +1,20 @@
-import type { Handler } from "#obsidian/local-server/http-router.ts";
+import type {
+  ImportNotesRequest,
+  UpdateManyRequest,
+} from "#core/local-server/service.ts";
 import type { HttpServerRequest } from "#obsidian/local-server/http-server-request.ts";
 import type { HttpServerResponse } from "#obsidian/local-server/http-server-response.ts";
-import type {
-  DispatchedNotifyEvent,
-  LiveUpdateAppDeps,
-} from "#obsidian/local-server/live-update-app.ts";
-import { Effect, Layer, Option, Redacted } from "effect";
+import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import {
   HttpRouter,
   HttpServer,
   HttpServerRequest as EffectHttpServerRequest,
 } from "effect/http";
-import { HttpApiBuilder, HttpApiMiddleware } from "effect/http-api";
+import {
+  HttpApiBuilder,
+  HttpApiError,
+  HttpApiMiddleware,
+} from "effect/http-api";
 
 import {
   CLIENT_VERSION_HEADER,
@@ -25,19 +28,43 @@ import {
   logServices,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import {
   COMPANION_TOKEN_PREF,
   meetsMinimumVersion,
   OBSIDIAN_API_PREFIX,
   ObsidianApi,
   ObsidianAuth,
+  OnlineLibrarySource,
 } from "@zotlit/protocol";
+import type { ObsidianNotifyEvent } from "@zotlit/protocol";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { pathname } from "#obsidian/local-server/http-server-request.ts";
 import * as Response from "#obsidian/local-server/http-server-response.ts";
 
 const HOST = /^(?:localhost\.?|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
+
+export type DispatchedNotifyEvent = Exclude<
+  ObsidianNotifyEvent,
+  { readonly event: "db/updated" } | { readonly event: "unknown" }
+>;
+
+export interface NoteStatusSource {
+  whenIndexed(): Promise<boolean>;
+  getIndexedItemKeys(): string[];
+}
+
+export interface ObsidianApiDeps {
+  enabled(): boolean;
+  localItemIds(): boolean;
+  refusedForSource(): void;
+  noteIndex: NoteStatusSource;
+  onNotify(event: DispatchedNotifyEvent): void;
+  onUpdateMany(event: UpdateManyRequest): void;
+  onImportNotes(event: ImportNotesRequest): void;
+}
 
 const isObsidianApiPath = (url: string) => {
   const path = pathname({ url });
@@ -86,7 +113,7 @@ const problemsLayer = HttpApiMiddleware.layerSchemaErrorTransform(
   () => Effect.fail(InvalidRequest.make({})),
 );
 
-const notifyGroup = (deps: LiveUpdateAppDeps) =>
+const notifyGroup = (deps: ObsidianApiDeps) =>
   HttpApiBuilder.group(ObsidianApi, "notify", (handlers) =>
     handlers.handle("send", ({ payload }) =>
       Effect.gen(function* () {
@@ -99,8 +126,62 @@ const notifyGroup = (deps: LiveUpdateAppDeps) =>
         );
         if (payload.event === "db/updated" || payload.event === "unknown")
           return;
-        const event: DispatchedNotifyEvent = payload;
-        deps.onNotify(event);
+        deps.onNotify(payload);
+      }),
+    ),
+  );
+
+const literatureNotesGroup = (deps: ObsidianApiDeps) =>
+  HttpApiBuilder.group(ObsidianApi, "literatureNotes", (handlers) =>
+    handlers
+      .handle("update", ({ payload }) =>
+        Effect.gen(function* () {
+          yield* Effect.logDebug("Received literature-notes update").pipe(
+            Effect.annotateLogs({
+              items: payload.items.length,
+              scope: payload.scope,
+            }),
+            withLogCategory("live-update"),
+          );
+          void yieldToMain().then(() => {
+            deps.onUpdateMany({
+              items: payload.items,
+              scope: payload.scope,
+              ...(payload.profileId === undefined
+                ? {}
+                : { profileId: payload.profileId }),
+            });
+          });
+        }),
+      )
+      .handle("status", () =>
+        Effect.gen(function* () {
+          if (!(yield* Effect.promise(() => deps.noteIndex.whenIndexed())))
+            return yield* HttpApiError.NotFound.make({});
+          const keys = deps.noteIndex.getIndexedItemKeys();
+          yield* Effect.logDebug("Answered literature-notes status query").pipe(
+            Effect.annotateLogs({ keys: keys.length }),
+            withLogCategory("live-update"),
+          );
+          return { keys };
+        }),
+      ),
+  );
+
+const zoteroNotesGroup = (deps: ObsidianApiDeps) =>
+  HttpApiBuilder.group(ObsidianApi, "zoteroNotes", (handlers) =>
+    handlers.handle("import", ({ payload }) =>
+      Effect.gen(function* () {
+        yield* Effect.logDebug("Received zotero-notes import").pipe(
+          Effect.annotateLogs({
+            items: payload.items.length,
+            mode: payload.mode,
+          }),
+          withLogCategory("live-update"),
+        );
+        void yieldToMain().then(() => {
+          deps.onImportNotes({ items: payload.items, mode: payload.mode });
+        });
       }),
     ),
   );
@@ -130,14 +211,31 @@ async function toResponse(
   };
 }
 
+const encodeOnlineLibrary = Schema.encodeEffect(
+  Schema.fromJsonString(OnlineLibrarySource),
+);
+
+const onlineLibraryResponse = Effect.gen(function* () {
+  const body = yield* encodeOnlineLibrary(OnlineLibrarySource.make({})).pipe(
+    cannotFail("The online-library problem always encodes"),
+  );
+  return Response.text(body, {
+    status: 409,
+    contentType: "application/problem+json",
+  });
+});
+
 export const makeObsidianApi = Effect.fn("makeObsidianApi")(function* (
-  deps: LiveUpdateAppDeps,
-  fallback: Handler<never>,
+  deps: ObsidianApiDeps,
   minimumVersion: string,
 ) {
   const zoteroPref = yield* ZoteroPref;
 
-  const implemented = notifyGroup(deps).pipe(
+  const implemented = Layer.mergeAll(
+    notifyGroup(deps),
+    literatureNotesGroup(deps),
+    zoteroNotesGroup(deps),
+  ).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
         authLayer(zoteroPref),
@@ -164,10 +262,16 @@ export const makeObsidianApi = Effect.fn("makeObsidianApi")(function* (
 
   return (request: HttpServerRequest) =>
     Effect.gen(function* () {
-      if (!isObsidianApiPath(request.url)) return yield* fallback(request);
+      if (
+        Object.hasOwn(request.headers, "origin") ||
+        Object.hasOwn(request.headers, "sec-fetch-site")
+      )
+        return Response.empty({ status: 403 });
       const host = request.headers.host;
       if (host === undefined || !HOST.test(host.trim()))
         return Response.empty({ status: 403 });
+      if (!isObsidianApiPath(request.url))
+        return Response.text("404 Not Found", { status: 404 });
       if (!deps.enabled()) return Response.empty({ status: 404 });
       if (request.method !== "GET" && !deps.localItemIds()) {
         yield* Effect.logWarning(
@@ -176,7 +280,10 @@ export const makeObsidianApi = Effect.fn("makeObsidianApi")(function* (
           Effect.annotateLogs({ path: pathname(request) }),
           withLogCategory("live-update"),
         );
-        if (request.method === "PUT") deps.refusedForSource();
+        if (request.method === "PUT") {
+          deps.refusedForSource();
+          return yield* onlineLibraryResponse;
+        }
         return Response.empty();
       }
       let body: string | undefined;

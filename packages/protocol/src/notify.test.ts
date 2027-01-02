@@ -18,21 +18,22 @@ describe("reader/inactive", () => {
       profilePath: "/home/reader/Zotero/profile",
       dataPath: "/home/reader/Zotero",
     };
-    expect(Schema.decodeUnknownSync(notifyEventSchema)(event)).toEqual(event);
+    expect(Schema.decodeSync(notifyEventSchema)(event)).toEqual(event);
   });
 
   it("carries no reader identity, so a sender's extra field never lands", () => {
-    expect(
-      Schema.decodeUnknownSync(notifyEventSchema)({
-        event: "reader/inactive",
-        attachmentID: 42,
-      }),
-    ).toEqual({ event: "reader/inactive" });
+    const body: unknown = {
+      event: "reader/inactive",
+      attachmentID: 42,
+    };
+    expect(Schema.decodeUnknownSync(notifyEventSchema)(body)).toEqual({
+      event: "reader/inactive",
+    });
   });
 
   it("stays distinct from reader/active, which still names its item", () => {
     expect(() =>
-      Schema.decodeUnknownSync(notifyEventSchema)({ event: "reader/active" }),
+      Schema.decodeSync(notifyEventSchema)({ event: "reader/active" }),
     ).toThrow();
     expect(
       Schema.decodeSync(notifyEventSchema)({

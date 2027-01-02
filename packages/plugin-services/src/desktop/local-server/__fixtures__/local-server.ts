@@ -12,6 +12,7 @@ import { layerLocalServer } from "#desktop/local-server/layer.ts";
 import { applySettings, layerTestSettings } from "#__fixtures__/settings.ts";
 import { LocalServer } from "#core/local-server/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
+import { LibrarySource } from "#obsidian/library-source/service.ts";
 import { NoteIndex } from "#obsidian/note-index/service.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
@@ -23,12 +24,17 @@ interface SeededSettings {
   readonly overrides: Partial<Settings>;
 }
 
+export interface LocalServerFixtureOptions {
+  readonly noteIndex?: Partial<
+    Pick<NoteIndex["Service"], "whenIndexed" | "getIndexedItemKeys">
+  >;
+  readonly localItemIds?: boolean;
+}
+
 export async function buildLocalServer(
   { definition, overrides }: SeededSettings,
   stack: AsyncDisposableStack,
-  noteIndex: Partial<
-    Pick<NoteIndex["Service"], "whenIndexed" | "getIndexedItemKeys">
-  > = {},
+  { noteIndex = {}, localItemIds = true }: LocalServerFixtureOptions = {},
 ) {
   const settingsLayer = layerTestSettings(
     {
@@ -73,13 +79,21 @@ export async function buildLocalServer(
       version: PLUGIN_VERSION,
     }),
   );
+  const librarySourceLayer = Layer.succeed(
+    LibrarySource,
+    stubService<LibrarySource["Service"]>("LibrarySource", {
+      active: localItemIds ? "file" : "web-api",
+    }),
+  );
+  const notifier = testNotifier();
   const runtime = buildRuntime(
     layerLocalServer.pipe(
       Layer.provideMerge(settingsLayer),
       Layer.provide(prefLayer),
       Layer.provide(noteIndexLayer),
-      Layer.provide(testNotifier().layer),
+      Layer.provide(notifier.layer),
       Layer.provide(pluginHostLayer),
+      Layer.provide(librarySourceLayer),
     ),
     stack,
   );
@@ -90,5 +104,6 @@ export async function buildLocalServer(
     runtime,
     server: runtime.runSync(LocalServer),
     settings,
+    notifier,
   };
 }

@@ -16,6 +16,7 @@ export {
   ObsidianApi,
   ObsidianAuth,
   type ObsidianNotifyEvent,
+  OnlineLibrarySource,
 } from "./obsidian-api.ts";
 export {
   COMPANION_API_PREFIX,
@@ -31,15 +32,7 @@ export {
   type UndoPaperDetailsRequest,
   type UndoPaperDetailsResponse,
 } from "./companion-api.ts";
-export {
-  acceptedSourceIds,
-  djb2a,
-  SOURCE_ID_HEADER,
-  SOURCE_MISMATCH_STATUS,
-  sourceIdFromUris,
-  type SourceMismatchResponse,
-  sourceMismatchResponseSchema,
-} from "./source-id.ts";
+export { acceptedSourceIds, djb2a, sourceIdFromUris } from "./source-id.ts";
 export {
   batchProtocolActionId,
   type BatchUpdateRequest,
@@ -82,9 +75,3 @@ export {
   type UpdateAllProtocolQuery,
   type UpdateScope,
 } from "./url.ts";
-export {
-  checkProtocolVersion,
-  PROTOCOL_VERSION,
-  PROTOCOL_VERSION_HEADER,
-  type ProtocolVersionCheck,
-} from "./version.ts";

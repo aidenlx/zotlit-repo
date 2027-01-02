@@ -91,7 +91,7 @@ import { features } from "./features.ts";
 
 type LinkDeps = NoteLinkPorts & AttachmentLinkPorts;
 
-const SOURCE_ID = "abc12345";
+const INSTALL_ID = "abc12345";
 
 type ItemDisplayRef = NonNullable<ReturnType<typeof getItemDisplayRefByID>>;
 type DisplayRefSlice = { itemID: number; ref: ItemDisplayRef | null }[];
@@ -250,8 +250,8 @@ function servicesFor(setup: Setup = {}) {
     Layer.mock(ZoteroPref, {
       current: Effect.succeed(
         stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
-          sourceId: SOURCE_ID,
-          acceptedSourceIds: [SOURCE_ID],
+          sourceId: INSTALL_ID,
+          acceptedSourceIds: [INSTALL_ID],
           dataDir: "/data",
           baseAttachmentPath: null,
         }),
@@ -369,7 +369,7 @@ const dispatch = Effect.fn("dispatch")(function* (
       action,
     );
   const fiber = handler(
-    protocolData(action, { "source-id": SOURCE_ID, ...query }),
+    protocolData(action, { "source-id": INSTALL_ID, ...query }),
   );
   if (!Fiber.isFiber(fiber))
     return yield* cannotFail("Each link handler answers with a fiber", fiber);

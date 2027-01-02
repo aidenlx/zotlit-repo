@@ -48,7 +48,7 @@ async function pageMenuOf(opened: Zotero.Item): Promise<string[]> {
   });
   await using companion = ManagedRuntime.make(
     layerReaderPageMenu.pipe(
-      Layer.provide(layerObsidianLinks),
+      Layer.provide(layerObsidianLinks("2.3.0")),
       Layer.provide(layerMenuKit),
     ),
   );

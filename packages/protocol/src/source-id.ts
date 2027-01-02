@@ -1,15 +1,4 @@
-import { Schema } from "effect";
-
 import { regex } from "@zotlit/config/regex";
-
-export const SOURCE_ID_HEADER = "X-Zotlit-Source-Id";
-export const SOURCE_MISMATCH_STATUS = 409;
-
-export const sourceMismatchResponseSchema = Schema.Struct({
-  reason: Schema.Literals(["other-database", "online-library"]),
-});
-
-export type SourceMismatchResponse = typeof sourceMismatchResponseSchema.Type;
 
 const DJB2A_SEED = 5381;
 

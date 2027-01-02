@@ -6,21 +6,18 @@ import { expect, it } from "vitest";
 
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
-import {
-  PROTOCOL_VERSION,
-  PROTOCOL_VERSION_HEADER,
-  SOURCE_ID_HEADER,
-} from "@zotlit/protocol";
 
-import { buildLocalServer } from "./__fixtures__/local-server.ts";
+import {
+  buildLocalServer,
+  LOCAL_TOKEN,
+  PLUGIN_VERSION,
+} from "./__fixtures__/local-server.ts";
 
 import { platformSettings } from "#__fixtures__/platform-settings.ts";
 
-const SOURCE_ID = "a1b2c3d4";
-
 const companionHeaders = {
-  [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
-  [SOURCE_ID_HEADER]: SOURCE_ID,
+  authorization: `Bearer ${LOCAL_TOKEN}`,
+  "x-zotlit-client-version": PLUGIN_VERSION,
 };
 
 async function whenListening(
@@ -78,9 +75,12 @@ it("serves without taking over the window's Request and Response", async () => {
   expect(globalThis.Request).toBe(nativeRequest);
   expect(globalThis.Response).toBe(nativeResponse);
 
-  const res = await fetch(`http://127.0.0.1:${port}/literature-notes`, {
-    headers: companionHeaders,
-  });
+  const res = await fetch(
+    `http://127.0.0.1:${port}/zotlit/v1/literature-notes`,
+    {
+      headers: companionHeaders,
+    },
+  );
 
   expect(res.status).toBe(200);
   await expect(res.json()).resolves.toEqual({ keys: ["ABCD2345"] });
@@ -103,9 +103,12 @@ it("keeps the listener up while Live updates is off", async () => {
 
   expect(service.runtime.runSync(service.server.effectivePort)).toBe(port);
   expect(service.runtime.runSync(service.server.available)).toBe(false);
-  const refused = await fetch(`http://127.0.0.1:${port}/literature-notes`, {
-    headers: companionHeaders,
-  });
+  const refused = await fetch(
+    `http://127.0.0.1:${port}/zotlit/v1/literature-notes`,
+    {
+      headers: companionHeaders,
+    },
+  );
   expect(refused.status).toBe(404);
 
   service.runtime.runSync(
@@ -113,9 +116,12 @@ it("keeps the listener up while Live updates is off", async () => {
   );
   expect(service.runtime.runSync(service.server.available)).toBe(true);
   expect(service.runtime.runSync(service.server.effectivePort)).toBe(port);
-  const answered = await fetch(`http://127.0.0.1:${port}/literature-notes`, {
-    headers: companionHeaders,
-  });
+  const answered = await fetch(
+    `http://127.0.0.1:${port}/zotlit/v1/literature-notes`,
+    {
+      headers: companionHeaders,
+    },
+  );
   expect(answered.status).toBe(200);
 });
 
@@ -146,9 +152,12 @@ it("binds the next free port when the configured one is taken", async () => {
   expect(bound).toBeGreaterThan(port);
   expect(bound).toBeLessThanOrEqual(port + 9);
   expect(service.runtime.runSync(service.server.effectivePort)).toBe(bound);
-  const res = await fetch(`http://127.0.0.1:${bound}/literature-notes`, {
-    headers: companionHeaders,
-  });
+  const res = await fetch(
+    `http://127.0.0.1:${bound}/zotlit/v1/literature-notes`,
+    {
+      headers: companionHeaders,
+    },
+  );
   expect(res.status).toBe(200);
 });
 
@@ -190,7 +199,7 @@ it("closes and reopens the listener as the server toggle changes", async () => {
   await whenClosed(service);
   expect(service.runtime.runSync(service.server.effectivePort)).toBe(null);
   await expect(
-    fetch(`http://127.0.0.1:${port}/literature-notes`, {
+    fetch(`http://127.0.0.1:${port}/zotlit/v1/literature-notes`, {
       headers: companionHeaders,
     }),
   ).rejects.toThrow();
@@ -198,9 +207,12 @@ it("closes and reopens the listener as the server toggle changes", async () => {
   service.runtime.runSync(service.settings.update({ "server.enabled": true }));
   const reopenedPort = await whenListening(service);
   expect(reopenedPort).toBeGreaterThan(0);
-  const res = await fetch(`http://127.0.0.1:${reopenedPort}/literature-notes`, {
-    headers: companionHeaders,
-  });
+  const res = await fetch(
+    `http://127.0.0.1:${reopenedPort}/zotlit/v1/literature-notes`,
+    {
+      headers: companionHeaders,
+    },
+  );
   expect(res.status).toBe(200);
 });
 
@@ -217,16 +229,18 @@ it("answers a note-status query as unavailable when unload ends the first scan",
     },
     stack,
     {
-      whenIndexed: Effect.sync(() => waiting.resolve()).pipe(
-        Effect.andThen(Effect.never),
-      ),
+      noteIndex: {
+        whenIndexed: Effect.sync(() => waiting.resolve()).pipe(
+          Effect.andThen(Effect.never),
+        ),
+      },
     },
   );
   const port = await whenListening(service);
 
   const status = new Promise<number | undefined>((resolve, reject) => {
     get(
-      `http://127.0.0.1:${port}/literature-notes`,
+      `http://127.0.0.1:${port}/zotlit/v1/literature-notes`,
       { headers: companionHeaders, agent: false },
       (res) => {
         res.resume();
@@ -241,7 +255,7 @@ it("answers a note-status query as unavailable when unload ends the first scan",
 });
 
 async function notify(port: number, event: unknown): Promise<number> {
-  const res = await fetch(`http://127.0.0.1:${port}/notify`, {
+  const res = await fetch(`http://127.0.0.1:${port}/zotlit/v1/notify`, {
     method: "POST",
     headers: { ...companionHeaders, "Content-Type": "application/json" },
     body: JSON.stringify(event),

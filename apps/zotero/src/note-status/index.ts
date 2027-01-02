@@ -96,64 +96,65 @@ const manualRefresh = Effect.gen(function* () {
   );
 });
 
-export const layerNoteStatus = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const status = yield* NoteStatus;
-    const itemTree = yield* ItemTree;
-    const library = yield* Library;
-    const l10n = yield* L10n;
-    const menus = yield* Menus;
-    const mainWindows = yield* MainWindows;
-    const windows = yield* ZoteroWindows;
-    const run = yield* commandRunner<L10n | NoteStatus | ProgressNotice>();
+export const layerNoteStatus = (version: string) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const status = yield* NoteStatus;
+      const itemTree = yield* ItemTree;
+      const library = yield* Library;
+      const l10n = yield* L10n;
+      const menus = yield* Menus;
+      const mainWindows = yield* MainWindows;
+      const windows = yield* ZoteroWindows;
+      const run = yield* commandRunner<L10n | NoteStatus | ProgressNotice>();
 
-    yield* Effect.logInfo("registering note status").pipe(
-      Effect.annotateLogs({ pluginID: ADDON_ID }),
-    );
-    yield* Effect.addFinalizer(() => Effect.logInfo("note status torn down"));
+      yield* Effect.logInfo("registering note status").pipe(
+        Effect.annotateLogs({ pluginID: ADDON_ID }),
+      );
+      yield* Effect.addFinalizer(() => Effect.logInfo("note status torn down"));
 
-    const label = yield* l10n.formatValue({
-      id: "zotlit-column-obsidian-note",
-    });
-    yield* itemTree.column({
-      dataKey: COLUMN_DATA_KEY,
-      label: label ?? "Obsidian Note",
-      iconPath: obsidianLogo,
-      fixedWidth: true,
-      width: "32",
-      dataProvider: (item) => {
-        const identity = identityForObject(library, item);
-        if (identity === null) return "";
-        return status.hasNote(formatObjectKeys([identity])) ? "1" : "";
-      },
-      renderCell,
-      zoteroPersist: ["width", "hidden", "sortDirection"],
-    });
-    yield* menus.register({
-      menuID: MENU_ID,
-      target: "main/menubar/tools",
-      menus: [
-        {
-          menuType: "menuitem",
-          l10nID: "zotlit-menu-tools-refresh-note-status",
-          onCommand: () => run(manualRefresh),
+      const label = yield* l10n.formatValue({
+        id: "zotlit-column-obsidian-note",
+      });
+      yield* itemTree.column({
+        dataKey: COLUMN_DATA_KEY,
+        label: label ?? "Obsidian Note",
+        iconPath: obsidianLogo,
+        fixedWidth: true,
+        width: "32",
+        dataProvider: (item) => {
+          const identity = identityForObject(library, item);
+          if (identity === null) return "";
+          return status.hasNote(formatObjectKeys([identity])) ? "1" : "";
         },
-      ],
-    });
+        renderCell,
+        zoteroPersist: ["width", "hidden", "sortDirection"],
+      });
+      yield* menus.register({
+        menuID: MENU_ID,
+        target: "main/menubar/tools",
+        menus: [
+          {
+            menuType: "menuitem",
+            l10nID: "zotlit-menu-tools-refresh-note-status",
+            onCommand: () => run(manualRefresh),
+          },
+        ],
+      });
 
-    const idleActivations = yield* Queue.dropping<void>(0);
-    yield* mainWindows.each((window) =>
-      windows.listen(window, "activate", () => {
-        Queue.offerUnsafe(idleActivations, undefined);
-      }),
-    );
-    yield* Stream.succeed(undefined).pipe(
-      Stream.concat(Stream.fromQueue(idleActivations)),
-      Stream.runForEach(() => status.refreshIfStale),
-      Effect.forkScoped,
-    );
-    yield* Effect.logInfo("note status registered").pipe(
-      Effect.annotateLogs({ dataKey: COLUMN_DATA_KEY, menuID: MENU_ID }),
-    );
-  }).pipe(withLogCategory("note-status")),
-).pipe(Layer.provide(layerNoteStatusState));
+      const idleActivations = yield* Queue.dropping<void>(0);
+      yield* mainWindows.each((window) =>
+        windows.listen(window, "activate", () => {
+          Queue.offerUnsafe(idleActivations, undefined);
+        }),
+      );
+      yield* Stream.succeed(undefined).pipe(
+        Stream.concat(Stream.fromQueue(idleActivations)),
+        Stream.runForEach(() => status.refreshIfStale),
+        Effect.forkScoped,
+      );
+      yield* Effect.logInfo("note status registered").pipe(
+        Effect.annotateLogs({ dataKey: COLUMN_DATA_KEY, menuID: MENU_ID }),
+      );
+    }).pipe(withLogCategory("note-status")),
+  ).pipe(Layer.provide(layerNoteStatusState(version)));

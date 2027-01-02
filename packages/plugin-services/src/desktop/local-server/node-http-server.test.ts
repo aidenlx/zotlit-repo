@@ -1,4 +1,4 @@
-import type { Handler } from "#obsidian/local-server/http-router.ts";
+import type { Handler } from "#obsidian/local-server/http-server-request.ts";
 import { Effect, Scope } from "effect";
 import { Buffer } from "node:buffer";
 import { createServer } from "node:http";
@@ -12,7 +12,6 @@ import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
 import { makeHandler } from "./node-http-server.ts";
 
 import * as Response from "#obsidian/local-server/http-server-response.ts";
-import { liveUpdateApp } from "#obsidian/local-server/live-update-app.ts";
 
 async function exchange(app: Handler<never>, request: string) {
   await using lifetime = new AsyncDisposableStack();
@@ -99,44 +98,30 @@ it("serves the next request after an unread body on the same socket", async () =
   );
 });
 
-function disabledLiveUpdateApp() {
-  return liveUpdateApp({
-    hostname: () => "127.0.0.1",
-    enabled: () => false,
-    acceptedSourceIds: () => [],
-    localItemIds: () => true,
-    refusedForSource: vi.fn(),
-    noteIndex: { whenIndexed: async () => true, getIndexedItemKeys: () => [] },
-    onNotify: vi.fn(),
-    onUpdateMany: vi.fn(),
-    onImportNotes: vi.fn(),
-  });
-}
+const notFound: Handler<never> = () =>
+  Effect.succeed(Response.text("404 Not Found", { status: 404 }));
 
 it("serves HTTP/1.0 requests without a Host header", async () => {
-  const response = await exchange(
-    disabledLiveUpdateApp(),
-    "GET /unknown HTTP/1.0\r\n\r\n",
-  );
+  const response = await exchange(notFound, "GET /unknown HTTP/1.0\r\n\r\n");
   expect(response.startsWith("HTTP/1.1 404 Not Found\r\n")).toBe(true);
   expect(response.endsWith("404 Not Found")).toBe(true);
 });
 
 it("drains a refused browser PUT and serves the next request on the connection", async () => {
   const read = vi.fn<() => void>();
-  const app = disabledLiveUpdateApp();
+  const app: Handler<never> = () =>
+    Effect.succeed(Response.empty({ status: 403 }));
   const body = "x".repeat(100000);
-  const responses = await exchange(
-    (request) =>
-      app({
-        ...request,
-        text: Effect.andThen(
-          Effect.sync(() => read()),
-          request.text,
-        ),
-      }),
-    `PUT /literature-notes HTTP/1.1\r\nHost: localhost\r\nOrigin: https://example.org\r\nContent-Length: ${body.length}\r\n\r\n${body}${get}`,
-  );
+  const responses = await exchange((request) => {
+    const wrapped = {
+      ...request,
+      text: Effect.andThen(
+        Effect.sync(() => read()),
+        request.text,
+      ),
+    };
+    return request.method === "PUT" ? app(wrapped) : notFound(wrapped);
+  }, `PUT /literature-notes HTTP/1.1\r\nHost: localhost\r\nOrigin: https://example.org\r\nContent-Length: ${body.length}\r\n\r\n${body}${get}`);
   expect(responses).toContain("HTTP/1.1 403 Forbidden\r\n");
   expect(responses.endsWith("404 Not Found")).toBe(true);
   expect(read).not.toHaveBeenCalled();

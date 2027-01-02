@@ -6,6 +6,8 @@ interface Owned {
   readonly description: string;
   /** Paths, from the repository root, of the files and of the folders (with a trailing `/`) that own the API. */
   readonly owners: readonly string[];
+  /** When set, the rule reports only files inside these folders (with a trailing `/`). */
+  readonly folders?: readonly string[];
   readonly message: string;
   /** Names that reach the owned API, in any position but their own declaration, and as a string (a computed member). */
   readonly names?: readonly string[];
@@ -46,6 +48,7 @@ function memberChain(node: AstNode | undefined): string | null {
 function owned({
   description,
   owners,
+  folders = [],
   message,
   names = [],
   strings = [],
@@ -63,6 +66,8 @@ function owned({
       const filename = context.filename.split(sep).join("/");
       if (
         context.filename === import.meta.filename ||
+        (folders.length > 0 &&
+          !folders.some((folder) => filename.includes(`/${folder}`))) ||
         owners.some((owner) =>
           owner.endsWith("/")
             ? filename.includes(`/${owner}`)
@@ -187,16 +192,42 @@ export const zoteroServerEndpoints = owned({
 
 export const companionRoutePath = owned({
   description:
-    "Report a string that starts with `/zotlit/` outside the Companion API contract.",
+    "Report a string that starts with `/zotlit/` outside the CompanionApi and ObsidianApi contracts.",
   message:
-    "Declare each route of the Companion API in packages/protocol/src/companion-api.ts and call it through CompanionApi with HttpApiClient: a second path literal drifts from the contract and its OpenAPI document.",
+    "Declare each route of CompanionApi in packages/protocol/src/companion-api.ts and of ObsidianApi in packages/protocol/src/obsidian-api.ts, and call it through its HttpApiClient: a second path literal drifts from the contract and its OpenAPI document.",
   owners: [
     "packages/protocol/src/companion-api.ts",
     "packages/protocol/src/obsidian-api.ts",
     // Names a Web Worker scope under the host origin, not an HTTP route.
     "packages/zotero-reads/src/client/web-worker.ts",
+    // A debug server that listens for the Companion's notify event.
+    "apps/zotero/scripts/debug/capture-server.ts",
   ],
   stringPrefixes: ["/zotlit/"],
+});
+
+export const localServerHttp = owned({
+  description:
+    "Report node:http createServer and request handling, or a hand-written HttpRouter route, outside the Local Server adapter.",
+  message:
+    "Serve the Local Server routes through makeObsidianApi in packages/plugin-services/src/desktop/local-server/obsidian-api.ts: keep node:http createServer and request handling in packages/plugin-services/src/desktop/local-server/listen.ts and node-http-server.ts.",
+  owners: ["packages/plugin-services/src/desktop/local-server/"],
+  folders: [
+    "apps/obsidian/src/",
+    "apps/zotero/src/",
+    "packages/plugin-services/src/",
+    "packages/plugin-shell/src/",
+    "packages/obsidian-desktop/src/",
+    "packages/obsidian-kit/src/",
+    "packages/obsidian-mobile/src/",
+  ],
+  names: [
+    "createServer",
+    "RequestListener",
+    "IncomingMessage",
+    "ServerResponse",
+  ],
+  chains: ["HttpRouter.route", "HttpRouter.toHttpEffect"],
 });
 
 export const zoteroWrites = owned({
@@ -237,6 +268,7 @@ export default {
     "wasi-shim": wasiShim,
     "zotero-server-endpoints": zoteroServerEndpoints,
     "companion-route-path": companionRoutePath,
+    "local-server-http": localServerHttp,
     "zotero-writes": zoteroWrites,
   },
 };

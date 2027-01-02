@@ -25,6 +25,7 @@ export const layerMenuKit = Layer.mergeAll(
   layerCompanionHttpClient,
   layerProgressNotice,
   layerZoteroFiles,
+  layerZoteroPrefs,
   layerCompanionPrefs.pipe(Layer.provide(layerZoteroPrefs)),
   Layer.succeed(ZoteroEnv, {
     profileDir: "/profile",
