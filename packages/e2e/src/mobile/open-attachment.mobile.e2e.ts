@@ -14,6 +14,7 @@ import {
   savedLogcat,
   screenshot,
   nativeElement,
+  tap,
   tapElement,
   waitForDevice,
 } from "./android.ts";
@@ -1079,6 +1080,52 @@ describe("Open an attachment on Android", () => {
     await capture("mark-bare");
 
     const line = "Ten Simple Rules for Better Figures";
+    const title = await wordOnScreen(FIRST.name, line, "Simple");
+    const body = await wordOnScreen(
+      FIRST.name,
+      "visualization",
+      "visualization",
+    );
+    const point = ({ left, right, middleY }: typeof title) =>
+      `${Math.round((left + right) / 2)} ${Math.round(middleY)}`;
+    await adb([
+      "shell",
+      [
+        `input motionevent DOWN ${point(title)}`,
+        "sleep 0.8",
+        `input motionevent MOVE ${point(body)}`,
+        `input motionevent UP ${point(body)}`,
+      ].join("; "),
+    ]);
+    const sentence = await waitForDevice(() => selectedInPdf(FIRST.name), {
+      ready: ({ text }) => text !== null,
+      what: "a long press to select the opening sentence",
+    });
+    expect(sentence.text).toBe(
+      "Scientific visualization is classically defined as the process of graphically displaying scientific data.",
+    );
+    await adb(["shell", `input tap ${point(title)}`]);
+    await noticeLeaves(m.notice_account_signed_in());
+    await tap('[data-zpr-part="display"]', "");
+    let previousTop = "";
+    const [x, y] = await waitForDevice(
+      () => pointOf('[role="dialog"][data-detent] .menu-grabber'),
+      {
+        ready: ([, top]) => {
+          const still = top === previousTop;
+          previousTop = top;
+          return still;
+        },
+        what: "the Display sheet to finish opening",
+      },
+    );
+    await swipe(
+      { x: Number(x), y: Number(y) },
+      { x: Number(x), y: Number(y) / 4 },
+      600,
+    );
+    await tap('[aria-labelledby="zpr-display-hold"] button', "Word");
+    await tap('[data-zpr-part="panel-close"]', "");
     const touched = await wordOnScreen(FIRST.name, line, "Simple");
     const finger = {
       x: (touched.left + touched.right) / 2,
@@ -1095,9 +1142,8 @@ describe("Open an attachment on Android", () => {
     });
     expect(await openMenu(), "a long press opens no menu").toBeNull();
     const end = await wordOnScreen(FIRST.name, line, "Better");
-    const next = await wordOnScreen(FIRST.name, line, "Figures");
     const { handle } = pressed;
-    const target = (end.right + next.left) / 2 + handle!.fromEnd;
+    const target = (end.left + end.right) / 2 + handle!.fromEnd;
     const at = (x: number) => `${Math.round(x)} ${Math.round(handle!.y)}`;
     // `input swipe` can end some pixels before the target, and Android carries a fast last move past it.
     await adb([

@@ -10,7 +10,8 @@ import { mcidOf, rectOf, tenth } from "./source.ts";
 import { isLostText } from "#chars.ts";
 import { linesOfChars, median } from "#printed-lines.ts";
 
-export interface TaggedChar extends ZoteroChar, Omit<PdfChar, "rect"> {
+export interface TaggedChar extends Omit<PdfChar, "rect"> {
+  readonly rect: ZoteroChar["rect"];
   readonly mcids: readonly number[];
 }
 

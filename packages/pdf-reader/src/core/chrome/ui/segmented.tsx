@@ -6,7 +6,7 @@ import type { JSX } from "preact";
 
 export function Segmented(props: {
   readonly labelledBy: string;
-  readonly options: readonly DisplayOption[];
+  readonly options: readonly Omit<DisplayOption, "icon">[];
 }): JSX.Element {
   const { labelledBy, options } = props;
   return (

@@ -6,6 +6,7 @@ import type {
 import type { FixturePdf } from "#test/fixtures.ts";
 import type { TestHost } from "#test/host.ts";
 
+import { writeHoldUnit } from "#/core/persist/settings.ts";
 import { testHost } from "#test/host.ts";
 import { buildPdf, bytesSource } from "#test/pdf.ts";
 import {
@@ -23,6 +24,10 @@ import {
 type Point = readonly [x: number, y: number];
 
 export interface TextSelectionReport {
+  readonly sentences: {
+    readonly selections: readonly (string | null)[];
+    readonly noticesAtRelease: readonly number[];
+  };
   readonly word: string | null;
   readonly wordAgain: string | null;
   readonly dragged: string | null;
@@ -202,7 +207,7 @@ class Hand {
 
   async press(at: Point): Promise<{
     move(to: Point): Promise<void>;
-    lift(): Promise<string | null>;
+    lift(to?: Point): Promise<string | null>;
   }> {
     const id = nextPointer++;
     pointer("pointerdown", at, { id });
@@ -265,8 +270,9 @@ class Hand {
         await frame();
         await frame();
       },
-      lift: async () => {
-        this.clickAllowed = liftAllowsClick(at, id);
+      lift: async (to?: Point) => {
+        if (to) pointer("pointermove", to, { id });
+        this.clickAllowed = liftAllowsClick(to ?? at, id);
         await frame();
         return this.text;
       },
@@ -299,10 +305,14 @@ const middle = (box: DOMRect): Point => [
 async function mounted(
   name: FixturePdf | WholeDocumentSource,
   extension?: ReaderExtension<null>,
-  systemEdge?: number,
+  { systemEdge, wordMode = true }: {
+    systemEdge?: number;
+    wordMode?: boolean;
+  } = {},
 ) {
   const source = typeof name === "string" ? fixtureSource(name) : name;
   const host: TestHost = testHost(source.name);
+  if (wordMode) writeHoldUnit(host, "word");
   const fixture = mountFixture(engine, {
     source,
     host: Object.assign(host, { ownTextSelection: true, systemEdge }),
@@ -313,6 +323,39 @@ async function mounted(
   await within("settled", reader.settled());
   await within("page 1", reader.whenRendered(0));
   return { fixture, reader, host, hand: new Hand(reader) };
+}
+
+async function sentences() {
+  const { fixture, reader, hand, host } = await mounted(
+    bytesSource("stamped.pdf", stampedPaper()),
+    undefined,
+    { wordMode: false },
+  );
+  using _ = fixture;
+  await reader.navigate({ pageIndex: 6 });
+  await within("page 7", reader.whenRendered(6));
+  await within("settled", reader.settled());
+  const center = (text: string) => middle(boxOf(reader, 6, text));
+  const first = center("claim");
+  const last = center("next");
+  const press = await hand.press(first);
+  await press.move(last);
+  await press.move([last[0], last[1] + 50]);
+  const moved = await press.lift();
+  reader.textSelection?.clear();
+  const back = await hand.press(first);
+  let notices = 0;
+  host.notify = () => notices++;
+  await back.move(center("mass"));
+  const returned = await back.lift(first);
+  const onReturn = notices;
+  const shorter = await hand.moveEnd("end", [center("its")]);
+  reader.textSelection?.clear();
+  const fallback = await (await hand.press(first)).lift(center("mass"));
+  return {
+    selections: [moved, returned, shorter, fallback],
+    noticesAtRelease: [onReturn, notices],
+  };
 }
 
 async function gestures() {
@@ -566,8 +609,11 @@ function stampedPaper(): Uint8Array {
     ],
     [text(72, 580, "Some words before a page with no text")],
     [],
-    [text(72, 720, "The text after a page that has none")],
-    [text(72, 720, "A claim with its source [16]. And the next")],
+    [text(72, 720, "The text after a page that has none.")],
+    [
+      text(72, 746, "mass = 3."),
+      text(72, 720, "A claim with its source [16]. And the next."),
+    ],
   ];
   return buildPdf([
     "<< /Type /Catalog /Pages 2 0 R >>",
@@ -758,7 +804,7 @@ async function besideSystemEdge(): Promise<TextSelectionReport["systemEdge"]> {
   const { fixture, reader, hand } = await mounted(
     bytesSource("stamped.pdf", stampedPaper()),
     undefined,
-    systemEdge,
+    { systemEdge },
   );
   using _ = fixture;
   reader.set({ zoom: 2 });
@@ -987,6 +1033,7 @@ export async function run(): Promise<TextSelectionReport> {
   engine = testEngine();
   try {
     return {
+      sentences: await sentences(),
       ...(await gestures()),
       turned: await turned(),
       columns: await columns(),

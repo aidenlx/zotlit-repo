@@ -35,6 +35,15 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
     ...gestures
   } = report;
   expect(gestures).toEqual({
+    sentences: {
+      selections: [
+        "And the next.",
+        "A claim with its source [16].",
+        "A claim with its",
+        "mass",
+      ],
+      noticesAtRelease: [0, 1],
+    },
     word: "resume",
     wordAgain: "naive",
     whileDragging: null,
@@ -74,7 +83,7 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
     byNextColumn: "end.",
     besideStamp: "Stamp that runs up the margin",
     onTurnedPage:
-      "more. Running header of a page with a wide table  Table of the numbers that need a wide page First ro",
+      "more. Running header of a page with a wide table  Table of the numbers that need a wide page First row",
     pressedByStamp: "short",
     cutAtEmptyPage: "words before a page with no text",
   });

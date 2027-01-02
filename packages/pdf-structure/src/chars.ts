@@ -5,6 +5,7 @@ export type Rect = Port.Rect;
 
 export interface ZoteroChar extends Port.ZoteroChar {
   clipped: boolean;
+  readonly renderingMode?: number | undefined;
 }
 
 type TextChar = Omit<ZoteroChar, "rect"> & { readonly rect: readonly number[] };
@@ -46,7 +47,17 @@ export function zoteroChars({
 }): ZoteroChar[] {
   return items.flatMap((item) =>
     ((item as { readonly chars?: readonly TextChar[] }).chars ?? []).map(
-      ({ c, u, rect, fontSize, fontName, rotation, baseline, clipped }) => {
+      ({
+        c,
+        u,
+        rect,
+        fontSize,
+        fontName,
+        rotation,
+        baseline,
+        clipped,
+        renderingMode,
+      }) => {
         const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = rect;
         return {
           c,
@@ -57,8 +68,26 @@ export function zoteroChars({
           rotation,
           baseline,
           clipped,
+          renderingMode,
         } satisfies ZoteroChar;
       },
     ),
   );
+}
+
+/** Some files have the prefix of two producers. */
+const SUBSET_PREFIX = /^(?:[A-Z]{6}\+)+/;
+
+/** What a producer adds after the name: an object number, the encoding, or the character block of an Arbortext "Adv" font. */
+const PRODUCER_SUFFIX =
+  /(?:\*\d+|-Identity-[HV]|(?:-|--)(?:GBK|GB|KSC|B5|SJIS)\w*-[\w-]+|(?<=^\w*Adv.*)\+[\da-f]{2})$/;
+
+/** The names of the TeX fonts tell the style: CMBX is bold and CMTI is italic. */
+const TEX_BOLD = /^(?:(?:CM|SF|EC)(?:BX|BI|SX)|CMB\d|CMSSBX|CMMIB|CMBSY)/i;
+const BOLD =
+  /bold|black(?!board)|heavy|demi(?!light)|-medi(?:ital)?$|[-.,]BI?$|-(?:Sm)?Bd/i;
+
+export function fontWeight(name: string) {
+  const plain = name.replace(SUBSET_PREFIX, "").replace(PRODUCER_SUFFIX, "");
+  return { plain, bold: BOLD.test(plain) || TEX_BOLD.test(plain) };
 }

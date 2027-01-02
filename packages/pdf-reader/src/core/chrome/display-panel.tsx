@@ -3,11 +3,13 @@ import type { DisplayRow } from "#/core/state/display.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { cx } from "class-variance-authority";
 import type { JSX } from "preact";
+import { useState } from "preact/hooks";
 
 import { IconButton } from "./native/icon-button.tsx";
 import { Toggle } from "./native/toggle.tsx";
 
 import { useChrome } from "#/core/chrome/model.ts";
+import { readHoldUnit, writeHoldUnit } from "#/core/persist/settings.ts";
 import { displayRows } from "#/core/state/display.ts";
 
 type SegmentedPart = typeof import("./ui/segmented.tsx").Segmented;
@@ -80,6 +82,36 @@ function ChoiceRow({
   );
 }
 
+function HoldRow({
+  Segmented,
+}: {
+  readonly Segmented: SegmentedPart;
+}): JSX.Element {
+  const { host } = useChrome();
+  const [unit, setUnit] = useState(() => readHoldUnit(host));
+  return (
+    <div className="zpr:flex zpr:flex-col zpr:gap-1">
+      <span id="zpr-display-hold">{host.t("pdf_reader_hold_unit")}</span>
+      <Segmented
+        labelledBy="zpr-display-hold"
+        options={(["sentence", "word"] as const).map((id) => ({
+          id,
+          label: host.t(
+            id === "sentence"
+              ? "pdf_reader_hold_sentence"
+              : "pdf_reader_hold_word",
+          ),
+          checked: unit === id,
+          choose: () => {
+            writeHoldUnit(host, id);
+            setUnit(id);
+          },
+        }))}
+      />
+    </div>
+  );
+}
+
 function ToggleRow({ row }: { readonly row: RowOf<"toggle"> }): JSX.Element {
   const name = `zpr-display-${row.id}`;
   return (
@@ -111,6 +143,7 @@ export function DisplayPanel(props: {
           <ToggleRow key={row.id} row={row} />
         );
       })}
+      {host.ownTextSelection && <HoldRow Segmented={props.Segmented} />}
     </div>
   );
 }

@@ -11,6 +11,7 @@ export {
   parseAnchorSubpath,
 } from "@zotlit/shared/anchor-link";
 export { passageLabel } from "@zotlit/shared/passage-label";
+export { isGarbled } from "@zotlit/shared/page-quality";
 export { sentencesOf } from "@zotlit/shared/sentence";
 export { foldChinese } from "@zotlit/shared/text-norm";
 
@@ -22,7 +23,14 @@ export type {
 } from "#anchor/page-run.ts";
 export type { AnchorDocument, WrittenAnchor } from "#anchor/resolve.ts";
 export { PdfAnchorResolver } from "#anchor/resolve.ts";
-export { sentencesAround } from "#anchor/sentence.ts";
+export type { SentenceCandidate } from "#anchor/sentence.ts";
+export {
+  LONGEST_PASSAGE_CHARACTERS,
+  displayIssue,
+  pageSentences,
+  sentenceAt,
+  sentencesAround,
+} from "#anchor/sentence.ts";
 export { positionOfSpan } from "#anchor/zotero-interop.ts";
 export type {
   Rect,
@@ -30,7 +38,7 @@ export type {
   StructuredPage,
   ZoteroChar,
 } from "#chars.ts";
-export { structureChars, zoteroChars } from "#chars.ts";
+export { isLostText, structureChars, zoteroChars } from "#chars.ts";
 export type { TextColumn } from "#columns.ts";
 export { isVertical, textColumns } from "#columns.ts";
 export type { PageLabelSource, PreviousAnnotation } from "#page-label.ts";
@@ -71,7 +79,9 @@ export type {
 } from "#text-selection.ts";
 export {
   annotatableText,
+  isWordBreakingHyphen,
   joinLines,
+  joinPages,
   layerRange,
   offsetsByRects,
   readableChars,

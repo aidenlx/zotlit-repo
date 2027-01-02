@@ -1023,6 +1023,16 @@ describe("a highlight's range stepped by one end", () => {
       });
     });
 
+    it("keeps a word whole when the line breaks at a page end", () => {
+      const rects = [[100, 699, 110, 709]] as const;
+      expect(
+        annotatableText([
+          { pageIndex: 0, rects, text: "The sedi", continuesWord: true },
+          { pageIndex: 1, rects, text: "ment." },
+        ])?.selected.text,
+      ).toBe("The sediment.");
+    });
+
     it("has no space between two pages of Chinese", () => {
       const chinese = pagesOf(page(0, line("河流")), page(1, line("水")));
       const position = { pageIndex: 0, rects: [[100, 699, 110, 709]] as const };

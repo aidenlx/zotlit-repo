@@ -6,6 +6,7 @@ import {
   drag,
   inReader,
   longPress,
+  longPressDrag,
   openPdf,
   tap,
   wordBox,
@@ -79,8 +80,22 @@ function expectOver(mark: Box | undefined, from: Box, to: Box): void {
   expect(mark!.y + mark!.height).toBeGreaterThan(y);
 }
 
+it("slides a long press to another sentence and shortens it by a word", async () => {
+  await openPdf(PDF);
+  const first = await wordBox("Replication is the cornerstone", "cornerstone");
+  const title = "Ten Simple Rules for Reproducible Computational";
+  await longPressDrag(center(first), center(await wordBox(title, "Rules")));
+  expect((await selection()).text).toBe(`${title} Research`);
+  await moveEnd("end", center(await wordBox(title, "Computational")));
+  expect((await selection()).text).toBe(title);
+});
+
 it("selects a word with a long press, moves both ends with the handles, goes on to the next page, replaces the selection, copies it and clears it with a tap", async () => {
   await openPdf(PDF);
+  await inReader(
+    ({ host }) => host.storage.set("hold-unit", "word"),
+    undefined,
+  );
   const title = "Ten Simple Rules for Reproducible Computational";
   const word = (name: string) => wordBox(title, name);
 
