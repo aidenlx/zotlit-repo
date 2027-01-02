@@ -7,6 +7,7 @@ export {
   readLibraryRowCount,
 } from "./candidate-set.ts";
 export { type ActivitySignals, readActivitySignals } from "./activity.ts";
+export { readUsesByPaper } from "./uses.ts";
 export {
   readTopPapersByActivity,
   readTopPapersByDate,

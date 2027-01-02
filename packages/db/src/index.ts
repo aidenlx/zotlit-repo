@@ -76,6 +76,7 @@ export {
   type AttachmentPathEntry,
   type AttachmentSyncState,
 } from "./queries/attachments.ts";
+export { getUsesByPaper } from "./queries/uses.ts";
 export {
   findPdfAttachments,
   getPagesOfPapers,

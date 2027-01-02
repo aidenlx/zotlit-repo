@@ -148,7 +148,13 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
       const reads = new PdfReads({
         now,
         record: ({ attachmentKey, itemKey, serverID, instant }) => {
-          bridge.runSync(ledger.record(itemKey, "read", fromInstant(instant)));
+          bridge.runSync(
+            ledger.record(
+              itemKey ?? attachmentKey,
+              "read",
+              fromInstant(instant),
+            ),
+          );
           void bridge.runPromiseExit(
             writeReadUse({
               attachmentKey,

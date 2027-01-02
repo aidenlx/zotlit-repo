@@ -9,7 +9,7 @@ import {
 export interface PdfRead {
   attachmentKey: string;
   serverID: string | null;
-  itemKey: string;
+  itemKey: string | null;
   instant: Temporal.Instant;
 }
 
@@ -29,29 +29,11 @@ export class PdfReads {
   }
 
   record(
-    target: {
-      attachmentKey: string;
-      itemKey: string | null;
-      serverID: string | null;
-    },
+    target: Omit<PdfRead, "instant">,
     event: "open" | "page" | "close",
     instant = this.#now(),
   ): void {
     const { attachmentKey, itemKey, serverID } = target;
-    if (itemKey === null) {
-      if (logLevelEnabled("trace"))
-        Effect.runSyncWith(logServices)(
-          Effect.logTrace("PDF read skipped").pipe(
-            Effect.annotateLogs({
-              attachmentKey,
-              event,
-              reason: "standalone",
-            }),
-            withLogCategory("pdf-reads"),
-          ),
-        );
-      return;
-    }
     const last = this.#last.get(`${serverID}/${attachmentKey}`);
     if (
       event === "page" &&

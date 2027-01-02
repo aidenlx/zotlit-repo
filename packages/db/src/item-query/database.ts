@@ -166,6 +166,7 @@ export const ITEM_QUERY_READERS = [
   "activity-signals",
   "top-papers-by-activity",
   "top-papers-by-date",
+  "use-papers",
 ] as const;
 
 export type ItemQueryReader = (typeof ITEM_QUERY_READERS)[number];

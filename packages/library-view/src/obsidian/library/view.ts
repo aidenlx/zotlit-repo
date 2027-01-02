@@ -365,8 +365,7 @@ export class LibraryView extends ItemView {
       fields: (view) => libraryRowFields(view, this.tree.state.node),
       reason: (row) => {
         if (this.tree.state.node.kind !== "recent") return null;
-        const use = deps.registry.get(useLedgerAtom)[row.indexedKey];
-        return recentReason(row.values, use);
+        return recentReason(row, deps.registry.get(useLedgerAtom));
       },
       empty: ({ fallback }) =>
         this.search.empty(this.tree.model, this.query.state, fallback),

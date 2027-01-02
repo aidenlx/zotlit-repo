@@ -9,6 +9,8 @@ interface Use {
   readonly instant: { readonly epochMilliseconds: number };
 }
 
+type Ledger = Readonly<Record<string, Use>>;
+
 export const RECENT_REASON_FIELDS = [
   "lastActivity",
   "lastActivitySource",
@@ -45,9 +47,24 @@ const USE_MESSAGES: Readonly<Record<UseKind, Message>> = {
   cited: m.library_recent_cited,
 };
 
+function useOfRowOrFileAt(
+  ledger: Ledger,
+  { indexedKey, instant }: { indexedKey: string; instant: number },
+): Use | undefined {
+  return [ledger[indexedKey], ...Object.values(ledger)].find(
+    (use) => use?.instant.epochMilliseconds === instant,
+  );
+}
+
 export function recentReason(
-  values: Readonly<Record<string, QueryViewValue>>,
-  use: Use | undefined,
+  {
+    indexedKey,
+    values,
+  }: {
+    readonly indexedKey: string;
+    readonly values: Readonly<Record<string, QueryViewValue>>;
+  },
+  ledger: Ledger,
 ): string | null {
   const { lastActivity, lastActivitySource: source } = values;
   if (typeof lastActivity !== "string" || typeof source !== "string")
@@ -58,11 +75,10 @@ export function recentReason(
   } catch {
     return null;
   }
+  const use = useOfRowOrFileAt(ledger, { indexedKey, instant });
   const message =
     source === "use"
-      ? use?.instant.epochMilliseconds === instant
-        ? USE_MESSAGES[use.kind]
-        : undefined
+      ? use && USE_MESSAGES[use.kind]
       : ZOTERO_MESSAGES[source as Exclude<LastActivitySource, "use">];
   if (!message) return null;
   const seconds = (instant - Temporal.Now.instant().epochMilliseconds) / 1000;
