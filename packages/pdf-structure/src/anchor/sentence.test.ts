@@ -86,6 +86,43 @@ it("keeps a wrapped figure number at the end of a claim", () => {
   expect(picked(chars, "steps")).toBe("ThestepsareoutlinedinFigure2.");
 });
 
+it("keeps full column lines together on a page dominated by small labels", () => {
+  const chars = charsOf(
+    "A¶",
+    "B¶",
+    "C¶",
+    "D¶",
+    "The study uses",
+    "the method of Li,¶",
+    "along with others.",
+  ).map((char) => (char.baseline >= 670 ? { ...char, fontSize: 6 } : char));
+  expect(picked(chars, "method")).toBe(
+    "ThestudyusesthemethodofLi,alongwithothers.",
+  );
+});
+
+it("keeps a count grouped in thousands in the sentence reporting it", () => {
+  const chars = charsOf(
+    "The procedure succeeded. A total of 1 462 209 reads",
+    "were generated.",
+  );
+  expect(picked(chars, "reads")).toBe("Atotalof1462209readsweregenerated.");
+});
+
+it("declines a hidden stop before a mixed-case symbol", () => {
+  const chars = charsOf("We tested water. nifH sequences varied.");
+  expect(picked(chars, "water")).toBe("interrupted");
+});
+
+it("leaves the wrapped keywords above the first body column", () => {
+  const chars = charsOf(
+    "Key words: structure and interaction¶",
+    "analysis; review¶",
+    "蛋白质是最基本的分子之一。",
+  );
+  expect(picked(chars, "分子")).toBe("蛋白质是最基本的分子之一。");
+});
+
 it("keeps both groups in a comparison before a capitalized name", () => {
   const chars = charsOf("The ratio fell (p<0.05 vs. LPS alone). It recovered.");
   expect(picked(chars, "ratio")).toBe("Theratiofell(p<0.05vs.LPSalone).");
