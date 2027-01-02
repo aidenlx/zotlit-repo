@@ -24,7 +24,10 @@ import {
 type Point = readonly [x: number, y: number];
 
 export interface TextSelectionReport {
-  readonly sentences: readonly (string | null)[];
+  readonly sentences: {
+    readonly selections: readonly (string | null)[];
+    readonly noticesAtRelease: readonly number[];
+  };
   readonly word: string | null;
   readonly wordAgain: string | null;
   readonly dragged: string | null;
@@ -323,7 +326,7 @@ async function mounted(
 }
 
 async function sentences() {
-  const { fixture, reader, hand } = await mounted(
+  const { fixture, reader, hand, host } = await mounted(
     bytesSource("stamped.pdf", stampedPaper()),
     undefined,
     { wordMode: false },
@@ -341,12 +344,18 @@ async function sentences() {
   const moved = await press.lift();
   reader.textSelection?.clear();
   const back = await hand.press(first);
-  await back.move(last);
+  let notices = 0;
+  host.notify = () => notices++;
+  await back.move(center("mass"));
   const returned = await back.lift(first);
+  const onReturn = notices;
   const shorter = await hand.moveEnd("end", [center("its")]);
   reader.textSelection?.clear();
   const fallback = await (await hand.press(first)).lift(center("mass"));
-  return [moved, returned, shorter, fallback];
+  return {
+    selections: [moved, returned, shorter, fallback],
+    noticesAtRelease: [onReturn, notices],
+  };
 }
 
 async function gestures() {

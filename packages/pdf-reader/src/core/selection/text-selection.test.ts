@@ -35,12 +35,15 @@ it("selects the words under a finger, moves the ends, and leaves the menus and t
     ...gestures
   } = report;
   expect(gestures).toEqual({
-    sentences: [
-      "And the next",
-      "A claim with its source [16].",
-      "A claim with its",
-      "mass",
-    ],
+    sentences: {
+      selections: [
+        "And the next",
+        "A claim with its source [16].",
+        "A claim with its",
+        "mass",
+      ],
+      noticesAtRelease: [0, 1],
+    },
     word: "resume",
     wordAgain: "naive",
     whileDragging: null,

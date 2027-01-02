@@ -59,6 +59,103 @@ function picked(chars: StructuredChar[], word: string) {
   return lettersOf(chars.slice(start, end));
 }
 
+it("keeps the sentence above a numbered heading", () => {
+  const chars = charsOf(
+    "The results are plausible.¶",
+    "3. Research Questions¶",
+    "What changed?",
+  );
+  expect(picked(chars, "plausible")).toBe("Theresultsareplausible.");
+});
+
+it("keeps an approval number inside its wrapped parenthesis", () => {
+  const chars = charsOf("遵循伦理委员会规定(编号:¶", "TMUaMEC2021012)。");
+  expect(picked(chars, "伦理")).toBe(
+    "遵循伦理委员会规定(编号:TMUaMEC2021012)。",
+  );
+});
+
+it("keeps both treatments in a comparison with a wrapped p value", () => {
+  const chars = charsOf(
+    "Compared to controls, both treatments",
+    "prednisone (HR: 0.73; p = 0.12) and",
+    "methylprednisolone (HR: 0.88; p =",
+    "0.61) were not statistically significant.",
+  );
+  expect(picked(chars, "statistically")).toBe(
+    "Comparedtocontrols,bothtreatmentsprednisone(HR:0.73;p=0.12)andmethylprednisolone(HR:0.88;p=0.61)werenotstatisticallysignificant.",
+  );
+});
+
+it("starts the first paragraph below the keywords", () => {
+  const chars = charsOf(
+    "[Key words] Atrial fibrillation Immune cells¶",
+    "心房颤动最常见。",
+  );
+  expect(picked(chars, "最常见")).toBe("心房颤动最常见。");
+});
+
+it("keeps raised references after a stop with the cited sentence", () => {
+  const chars = charsOf("They reported interactions.15 16 Results varied.").map(
+    (char) =>
+      /\d/u.test(char.c) ? { ...char, baseline: 703, fontSize: 5 } : char,
+  );
+  expect(picked(chars, "interactions")).toBe("Theyreportedinteractions.1516");
+  expect(picked(chars, "Results")).toBe("Resultsvaried.");
+});
+
+it("includes a bracketed reference list after a stop", () => {
+  const chars = charsOf("Mortality fell.[2, 4–7] Results varied.");
+  expect(picked(chars, "fell")).toBe("Mortalityfell.[2,4–7]");
+});
+
+it("keeps an author-year group with its claim", () => {
+  const chars = charsOf(
+    "Ice melted (Marsh et al. 2021, Baum 2023). Water rose.",
+  );
+  expect(picked(chars, "melted")).toBe("Icemelted(Marshetal.2021,Baum2023).");
+});
+
+it("ends a figure reference at the last panel letter", () => {
+  const chars = charsOf("See Fig. 4A~D, E. We expected more.");
+  expect(picked(chars, "expected")).toBe("Weexpectedmore.");
+});
+
+function shifted(text: string, distance: number) {
+  return charsOf(text).map((char) => ({
+    ...char,
+    baseline: char.baseline + distance,
+    rect: [
+      char.rect[0],
+      char.rect[1] + distance,
+      char.rect[2],
+      char.rect[3] + distance,
+    ] as const,
+  }));
+}
+
+it("joins over a page past a running head extracted last", () => {
+  const pages = [
+    [
+      ...charsOf("样本充足。", "在分析中使用"),
+      ...shifted("作者 期刊名称 1613¶", 34),
+    ],
+    charsOf("相关系数。"),
+  ];
+  expect(sentenceAt(1, 0, (page) => pages[page] ?? null)).toEqual(
+    placeOf(pages, ["在分析中使用", "相关系数。"]),
+  );
+});
+
+it("leaves the journal banner out even when the footer comes first", () => {
+  const chars = [
+    ...shifted("Journal of medicine¶", -500),
+    ...shifted("Open access¶", 24),
+    ...charsOf("where treatment varies.", "Results follow."),
+  ];
+  expect(picked(chars, "treatment")).toBe("wheretreatmentvaries.");
+});
+
 it("keeps prose across a figure reference at a line break", () => {
   const chars = charsOf(
     "As shown in",
