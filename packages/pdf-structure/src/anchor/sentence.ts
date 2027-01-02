@@ -1,19 +1,20 @@
 import type { StructuredChar } from "#chars.ts";
+import type { LineRole } from "#printed-lines.ts";
 
 import type { PlacedLine, TextRange } from "@zotlit/shared/sentence";
 import { lineIndexAt, sentencesOf } from "@zotlit/shared/sentence";
 
 import type { PdfRun, PdfSpan } from "./page-run.ts";
-import type { LineRole } from "./sentence-layout.ts";
+
 import {
   BULLET,
   END,
   endsBlock,
   lineRoles,
   printedPage,
-} from "./sentence-layout.ts";
+} from "#printed-lines.ts";
 
-export { displayIssue } from "./sentence-layout.ts";
+export { displayIssue } from "#printed-lines.ts";
 
 export const LONGEST_PASSAGE_CHARACTERS = 600;
 

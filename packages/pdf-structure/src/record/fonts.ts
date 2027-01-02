@@ -1,18 +1,9 @@
 import type { FontFacts } from "@zotlit/db/pdf-record";
 
-/** Some files have the prefix of two producers. */
-const SUBSET_PREFIX = /^(?:[A-Z]{6}\+)+/;
+import { fontWeight } from "#chars.ts";
 
-/** What a producer adds after the name: an object number, the encoding, or the character block of an Arbortext "Adv" font. */
-const PRODUCER_SUFFIX =
-  /(?:\*\d+|-Identity-[HV]|(?:-|--)(?:GBK|GB|KSC|B5|SJIS)\w*-[\w-]+|(?<=^\w*Adv.*)\+[\da-f]{2})$/;
-
-/** The names of the TeX fonts tell the style: CMBX is bold and CMTI is italic. */
-const TEX_BOLD = /^(?:(?:CM|SF|EC)(?:BX|BI|SX)|CMB\d|CMSSBX|CMMIB|CMBSY)/i;
 const TEX_ITALIC = /^(?:(?:CM|SF|EC)(?:TI|SL|BI|BXTI|BXSL)|CMMI|CMSSI)/i;
 
-const BOLD =
-  /bold|black(?!board)|heavy|demi(?!light)|-medi(?:ital)?$|[-.,]BI?$|-(?:Sm)?Bd/i;
 const ITALIC = /ital|obliq|slant|[-.,]B?I$/i;
 /** With its capital, because "it" is in many names. */
 const SHORT_ITALIC = /Ita?$/;
@@ -39,11 +30,11 @@ export function fontFacts(
   name: string,
   host: { readonly bold?: boolean; readonly italic?: boolean } = {},
 ): FontFacts {
-  const plain = name.replace(SUBSET_PREFIX, "").replace(PRODUCER_SUFFIX, "");
+  const { plain, bold } = fontWeight(name);
   return {
     name,
     family: familyOf(plain),
-    bold: host.bold === true || BOLD.test(plain) || TEX_BOLD.test(plain),
+    bold: host.bold === true || bold,
     italic:
       host.italic === true ||
       ITALIC.test(plain) ||
