@@ -44,6 +44,12 @@ import { layerLibrarySourceSearchComponent } from "@zotlit/plugin-services/obsid
 import { librarySync } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { ZoteroPaperDetails } from "@zotlit/plugin-services/obsidian/zotero-files/paper-details.ts";
+import { connectOnline } from "@zotlit/plugin-services/obsidian/zotero-writes/online.ts";
+import {
+  layerPaperLinks,
+  PaperLinks,
+} from "@zotlit/plugin-services/obsidian/zotero-writes/paper-links.ts";
 import { serviceGroup } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -113,9 +119,26 @@ export const mobileStandIns = [
     ),
   ),
   serviceGroup(
+    "ZoteroPaperDetails",
+    { provides: [ZoteroPaperDetails] },
+    Layer.succeed(ZoteroPaperDetails, Option.none()),
+  ),
+  serviceGroup(
     "HttpClient",
     { provides: [HttpClient.HttpClient] },
     layerPhoneHttpClient,
+  ),
+  serviceGroup(
+    "PaperLinks",
+    {
+      provides: [PaperLinks],
+      requires: [HttpClient.HttpClient, LibrarySource],
+    },
+    Layer.unwrap(
+      Effect.map(LibrarySource, (source) =>
+        layerPaperLinks(connectOnline(source)),
+      ),
+    ),
   ),
   serviceGroup(
     "ZoteroHttp",

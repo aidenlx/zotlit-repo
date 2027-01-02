@@ -19,6 +19,7 @@ import { AnnotationNoteActions } from "#obsidian/annot-view/note-actions.ts";
 import { PdfAnnotationEditor } from "#obsidian/pdf-annotation-editor/service.ts";
 import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { ExcerptPreparation } from "#obsidian/excerpt-image/preparation.ts";
+import { PaperDetails } from "#obsidian/paper-details/service.ts";
 import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 
 export const layerUnreadViewServices = Layer.mergeAll(
@@ -34,6 +35,7 @@ export const layerUnreadViewServices = Layer.mergeAll(
   ),
   Layer.mock(AnnotationNoteActions, { insert: Option.none() }),
   Layer.mock(ExcerptPreparation, {}),
+  Layer.mock(PaperDetails, { writesOnline: false }),
   Layer.mock(CapabilityNotices, {}),
   Layer.mock(AnnotationRepository, {}),
   Layer.mock(LocalServer, {}),

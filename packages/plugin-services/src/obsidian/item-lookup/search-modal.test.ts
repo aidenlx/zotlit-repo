@@ -43,9 +43,11 @@ function searches(state: SearchState = { _tag: "Ready", updating: false }) {
   const answers = new Map<string, PromiseWithResolvers<SearchHit[]>>();
   const opened: SearchSessionOptions[] = [];
   const targets: SearchTarget[] = [];
+  const searched: Parameters<SearchSession["search"]>[1][] = [];
   const session: SearchSession = {
     state: () => state,
-    search: (query) => {
+    search: (query, options) => {
+      searched.push(options);
       const answer = Promise.withResolvers<SearchHit[]>();
       answers.set(query, answer);
       return answer.promise;
@@ -72,7 +74,7 @@ function searches(state: SearchState = { _tag: "Ready", updating: false }) {
     ),
     bridge: { runSync: Effect.runSync },
   };
-  return { answers, deps, opened, targets };
+  return { answers, deps, opened, searched, targets };
 }
 
 function driver(
@@ -276,8 +278,8 @@ describe("pickItem", () => {
     vi.restoreAllMocks();
   });
 
-  function openPicker() {
-    const { answers, deps } = searches();
+  function openPicker(libraries?: Parameters<typeof pickItem>[2]) {
+    const { answers, deps, searched } = searches();
     let opened: ItemSearchModal | undefined;
     vi.spyOn(SuggestModal.prototype, "open").mockImplementation(function (
       this: SuggestModal<SearchHit>,
@@ -285,8 +287,8 @@ describe("pickItem", () => {
       opened = this as ItemSearchModal;
       opened.onOpen();
     });
-    const picked = pickItem(deps, "Pick an Item");
-    return { picked, modal: opened!, ...driver(opened!, answers) };
+    const picked = pickItem(deps, "Pick an Item", libraries);
+    return { picked, searched, modal: opened!, ...driver(opened!, answers) };
   }
 
   it("resolves to the first row of the typed query's answer after Enter waited for it", async () => {
@@ -299,6 +301,19 @@ describe("pickItem", () => {
     await answer("ten simple", [rules, figures]);
 
     await expect(picked).resolves.toBe(rules);
+  });
+
+  it("searches only the libraries that the caller names", () => {
+    const personal = {
+      libraryID: 1,
+      name: null,
+      selector: { type: "personal" },
+    } as const;
+    const { searched, type } = openPicker([personal]);
+    type("ten simple");
+    expect(searched).toEqual([
+      expect.objectContaining({ libraries: [personal] }),
+    ]);
   });
 
   it("resolves to null when the picker closes while Enter waits", async () => {

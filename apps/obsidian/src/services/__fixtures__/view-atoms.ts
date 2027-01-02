@@ -17,6 +17,7 @@ import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { ExcerptPreparation } from "@zotlit/annotations/obsidian/excerpt-image/preparation.ts";
+import { PaperDetails } from "@zotlit/annotations/obsidian/paper-details/service.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { NoteReplacedKeys } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
@@ -61,6 +62,7 @@ export const layerUnreadViewServices = Layer.mergeAll(
   ),
   Layer.mock(AnnotationNoteActions, { insert: Option.none() }),
   Layer.mock(ExcerptPreparation, {}),
+  Layer.mock(PaperDetails, { writesOnline: false }),
   Layer.mock(CapabilityNotices, {}),
   Layer.mock(AnnotationRepository, {}),
   Layer.mock(LocalServer, {}),

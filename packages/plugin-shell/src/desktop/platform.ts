@@ -49,10 +49,7 @@ import {
   layerZoteroFileDownload,
   ZoteroFileDownload,
 } from "@zotlit/plugin-services/desktop/zotero-files/download.ts";
-import {
-  layerZoteroPaperDetails,
-  ZoteroPaperDetails,
-} from "@zotlit/plugin-services/desktop/zotero-files/paper-details.ts";
+import { layerZoteroPaperDetails } from "@zotlit/plugin-services/desktop/zotero-files/paper-details.ts";
 import {
   layerZoteroPref,
   layerZoteroPrefFiles,
@@ -67,6 +64,13 @@ import {
 } from "@zotlit/plugin-services/obsidian/local-server/settings-rows.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { ZoteroPaperDetails } from "@zotlit/plugin-services/obsidian/zotero-files/paper-details.ts";
+import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { connectLocal } from "@zotlit/plugin-services/obsidian/zotero-writes/local.ts";
+import {
+  layerPaperLinks,
+  PaperLinks,
+} from "@zotlit/plugin-services/obsidian/zotero-writes/paper-links.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { layerVaultDisk } from "./vault-disk.ts";
@@ -137,6 +141,16 @@ export const desktopPlatform = defineFeature({
         requires: [ZoteroHttp, ZoteroPref, LibrarySource],
       },
       layerZoteroPaperDetails,
+    ),
+    serviceGroup(
+      "PaperLinks",
+      {
+        provides: [PaperLinks],
+        requires: [HttpClient.HttpClient, ZoteroLocalApi],
+      },
+      Layer.unwrap(
+        Effect.map(ZoteroLocalApi, (api) => layerPaperLinks(connectLocal(api))),
+      ),
     ),
     serviceGroup(
       "LocalServer",

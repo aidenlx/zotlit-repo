@@ -4,17 +4,22 @@ import { HttpClient } from "effect/http";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
+import { bindItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
+import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
+import { ZoteroPaperDetails } from "@zotlit/plugin-services/obsidian/zotero-files/paper-details.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { PaperLinks } from "@zotlit/plugin-services/obsidian/zotero-writes/paper-links.ts";
 import {
   defineFeature,
   serviceGroup,
@@ -50,6 +55,8 @@ import {
   layerExcerptReaders,
 } from "./excerpt-image/reader-borrow.ts";
 import { ExcerptImageService } from "./excerpt-image/service.ts";
+import { registerPaperDetails } from "./paper-details/register.ts";
+import { layerPaperDetails, PaperDetails } from "./paper-details/service.ts";
 import {
   layerPdfAnnotationEditor,
   PdfAnnotationEditor,
@@ -191,6 +198,21 @@ export const annotations = defineFeature({
         }),
       ),
     ),
+    serviceGroup(
+      "PaperDetails",
+      {
+        provides: [PaperDetails],
+        requires: [
+          LibrarySource,
+          PaperLinks,
+          ZoteroLocalApi,
+          ZoteroPaperDetails,
+          ZoteroPref,
+          ZoteroReads,
+        ],
+      },
+      layerPaperDetails,
+    ),
   ],
   protocol: [readerLink],
   settingTab: {
@@ -218,7 +240,7 @@ export const annotations = defineFeature({
     pdfAnnotationEditor: read(PdfAnnotationEditor),
     pdfReader: read(ZotlitPdfReader),
   }),
-  onload: ({ bridge, read, stack }) => {
+  onload: ({ bridge, plugin, read, stack }) => {
     void stack.use(
       registerFileLinkCapture({
         opener: read(TargetOpener),
@@ -229,6 +251,14 @@ export const annotations = defineFeature({
     );
     const annotationRepository = read(AnnotationRepository);
     const pdfAnnotationEditor = read(PdfAnnotationEditor);
+    registerPaperDetails(plugin, stack, {
+      bridge,
+      details: read(PaperDetails),
+      editor: pdfAnnotationEditor,
+      lookup: bindItemLookup(bridge, read(ItemLookup)),
+      registry: read(ViewRegistry),
+      settings: read(PluginSettings),
+    });
     return {
       fileMenu: {
         "annotation-history": annotationHistoryFileMenu({

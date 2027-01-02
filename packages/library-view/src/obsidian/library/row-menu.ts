@@ -86,6 +86,14 @@ export function rowMenu(
       .setIcon(hasNote ? "notebook-pen" : "file-plus")
       .onClick(() => actions.openNote(indexedKey, false)),
   );
+  if (isStandalone && pdf)
+    menu.addItem((item) =>
+      item
+        .setSection(SECTION.open)
+        .setTitle(m.paper_details_modal_title())
+        .setIcon("file-pen-line")
+        .onClick(() => actions.completePaperDetails(indexedKey)),
+    );
   if (!isStandalone)
     menu.addItem((item) =>
       item

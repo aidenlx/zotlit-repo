@@ -608,6 +608,7 @@ function CardBody({ card }: { card: ReadingCard }) {
     ? { icon: "notebook-pen" as const, label: m.library_view_menu_open_note() }
     : { icon: "file-plus" as const, label: m.library_view_menu_write_note() };
   const openNote = () => items.openNote(key, false);
+  const isStandalone = item?.itemType === "attachment";
   const actions = (
     <>
       <div
@@ -637,6 +638,15 @@ function CardBody({ card }: { card: ReadingCard }) {
             {note.label}
           </Button>
         )}
+        {isStandalone && item?.pdf && (
+          <Button
+            icon="file-pen-line"
+            data-library-card-action="paper-details"
+            onClick={() => items.completePaperDetails(key)}
+          >
+            {m.paper_details_modal_title()}
+          </Button>
+        )}
         <IconButton
           icon="more-horizontal"
           className={TOUCH_TARGET_CLASS()}
@@ -647,7 +657,7 @@ function CardBody({ card }: { card: ReadingCard }) {
               {
                 indexedKey: key,
                 pdf: item?.pdf ?? false,
-                isStandalone: item?.itemType === "attachment",
+                isStandalone,
               },
               event.currentTarget,
             )
