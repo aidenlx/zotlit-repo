@@ -12,6 +12,7 @@ import {
   withFixedPane,
 } from "@zotlit/annotations/obsidian/attachment-open/open-attachments.ts";
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
+import { openPaperDetails } from "@zotlit/annotations/obsidian/paper-details/register.ts";
 import { titleOrKey } from "@zotlit/citations/core/item-title.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import type { CitationTemplate } from "@zotlit/citations/obsidian/citation-suggest/template-answer.ts";
@@ -90,6 +91,7 @@ export interface ItemActions {
   refuseCitation(): void;
   copyCitationKey(indexedKey: string): void;
   copyLink(link: string): void;
+  completePaperDetails(attachmentKey: string): void;
   showInZotero(indexedKey: string): void;
 }
 
@@ -232,6 +234,8 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
           ),
         ),
       ),
+    completePaperDetails: (attachmentKey) =>
+      openPaperDetails(deps.app, attachmentKey),
     showInZotero: (indexedKey) => {
       const parsed = parseIndexedKey(indexedKey);
       if (!parsed) return;

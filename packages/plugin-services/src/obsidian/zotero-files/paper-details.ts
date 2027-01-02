@@ -8,7 +8,6 @@ import type {
   UndoPaperDetailsResponse,
 } from "@zotlit/protocol";
 
-/** `None`: this host has no Zotero beside it. */
 export class ZoteroPaperDetails extends Context.Service<
   ZoteroPaperDetails,
   Option.Option<{

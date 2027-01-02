@@ -102,23 +102,31 @@ describe("rowMenu", () => {
     expect(copyLink).toHaveBeenCalledTimes(2);
   });
 
-  it("offers no citation action for a PDF with no paper", () => {
-    rowMenu(
-      {
-        actions: stubService<ItemActions>("ItemActions", {}),
-        literatureNotes: { find: () => null },
-        workspace: stubService<Pick<Workspace, "trigger">>("Workspace", {
-          trigger: () => {},
-        }),
-      },
-      { indexedKey: "PDFA2345", pdf: true, isStandalone: true },
-    );
-    expect(Menu.instances.at(-1)!.items.map(({ section }) => section)).toEqual([
-      "open",
-      "open",
-      "open",
-      "zotero",
-    ]);
+  it("offers the paper details, and no citation action, for a PDF with no paper", () => {
+    const completePaperDetails = vi.fn();
+    const pick = (pdf: boolean) => {
+      rowMenu(
+        {
+          actions: stubService<ItemActions>("ItemActions", {
+            openPdf: () => {},
+            openNote: () => {},
+            completePaperDetails,
+          }),
+          literatureNotes: { find: () => null },
+          workspace: stubService<Pick<Workspace, "trigger">>("Workspace", {
+            trigger: () => {},
+          }),
+        },
+        { indexedKey: "PDFA2345", pdf, isStandalone: true },
+      );
+      const { items } = Menu.instances.at(-1)!;
+      for (const item of items) if (item.section === "open") item.click();
+      return items.map(({ section }) => section);
+    };
+    expect(pick(true)).toEqual(["open", "open", "open", "open", "zotero"]);
+    expect(completePaperDetails.mock.calls).toEqual([["PDFA2345"]]);
+    expect(pick(false)).toEqual(["open", "zotero"]);
+    expect(completePaperDetails).toHaveBeenCalledTimes(1);
   });
 
   it.each([true, false])(
