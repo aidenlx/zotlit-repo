@@ -19,6 +19,8 @@
     "./pull.ts": "./src/pull.ts",
     "./sheet-drag.ts": "./src/sheet-drag.ts",
     "./side-place.ts": "./src/side-place.ts",
+    "./slider.ts": "./src/slider/slider.tsx",
+    "./slider/model.ts": "./src/slider/model.ts",
     "./split-handle.ts": "./src/split-handle/split-handle.tsx",
     "./states.ts": "./src/states.ts",
     "./window-of.ts": "./src/window-of.ts"
