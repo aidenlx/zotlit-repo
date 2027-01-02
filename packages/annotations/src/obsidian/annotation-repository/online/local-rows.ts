@@ -1,5 +1,4 @@
 import type {
-  DatabaseAnswer,
   AnnotationList,
   AnnotationRecord,
   WriteReadError,
@@ -37,7 +36,7 @@ import { savedFingerprints } from "#obsidian/excerpt-image/saved-fingerprint.ts"
 
 interface LocalSourceRows extends SourceRows {
   readonly target: string | null;
-  readonly libraries: DatabaseAnswer["libraries"];
+  readonly localReadOnly: ReadonlySet<string>;
 }
 
 export const localRows = Effect.gen(function* (): Effect.fn.Return<
@@ -55,14 +54,14 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
     >();
   const partition = {
     databaseGeneration: 0,
-    databaseRows: databaseRowsResolver(reads, fibers),
+    databaseRows: databaseRowsResolver(reads, fibers, "file"),
   };
 
   const readRows = Effect.fnUntraced(function* (
     attachmentKey: string,
     running: LocalApiSource | null,
   ): Effect.fn.Return<LocalSourceRows, WriteReadError> {
-    const { found, libraries, database } = yield* databaseRows(
+    const { found, libraries, database, localReadOnly } = yield* databaseRows(
       partition,
       attachmentKey,
     );
@@ -73,7 +72,7 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
     );
     const rows: LocalSourceRows = {
       source,
-      libraries,
+      localReadOnly,
       contentType: found.attachment?.contentType ?? "",
       target: database.serverID,
       libraryVersion: source.libraryRevision ?? 0,
@@ -102,7 +101,7 @@ export const localRows = Effect.gen(function* (): Effect.fn.Return<
       (yield* api.demandSource)?.serverID !== running?.serverID;
     if (isOvertaken) return yield* rowsOf(attachmentKey);
     const rows = yield* Effect.fromResult(read);
-    yield* api.setLibraryAccess(rows.target, rows.libraries);
+    yield* api.setLibraryAccess(rows.target, rows.localReadOnly);
     return rows;
   });
 

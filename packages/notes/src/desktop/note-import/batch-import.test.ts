@@ -221,7 +221,6 @@ function makeFile(path: string): TFile {
 const PERSONAL_LIBRARY: Library = {
   libraryID: USER_LIBRARY_ID,
   version: 0,
-  editable: 1,
   clientVersion: null,
   type: "user",
   groupID: null,
@@ -231,7 +230,6 @@ const PERSONAL_LIBRARY: Library = {
 const GROUP_LIBRARY: Library = {
   libraryID: 12,
   version: 0,
-  editable: 1,
   clientVersion: null,
   type: "group",
   groupID: 7,

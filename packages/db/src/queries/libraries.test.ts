@@ -10,7 +10,7 @@ import { getLibraries } from "./libraries.ts";
 import { connectClient } from "#desktop/node-client.ts";
 
 const SEED = `
-  insert into libraries (libraryID, type, editable) values (1, 'user', 1), (4, 'group', 0), (5, 'group', 1);
+  insert into libraries (libraryID, type) values (1, 'user'), (4, 'group'), (5, 'group');
   insert into groups (groupID, libraryID, name) values (100, 4, 'Shared A'), (200, 5, 'Shared B');
 `;
 
@@ -38,7 +38,6 @@ describe("libraries queries", () => {
         libraryID: 1,
         type: "user",
         version: 0,
-        editable: 1,
         clientVersion: 0,
         groupID: null,
         name: null,
@@ -47,7 +46,6 @@ describe("libraries queries", () => {
         libraryID: 4,
         type: "group",
         version: 0,
-        editable: 0,
         clientVersion: 0,
         groupID: 100,
         name: "Shared A",
@@ -56,7 +54,6 @@ describe("libraries queries", () => {
         libraryID: 5,
         type: "group",
         version: 0,
-        editable: 1,
         clientVersion: 0,
         groupID: 200,
         name: "Shared B",
@@ -88,7 +85,6 @@ describe("libraries queries", () => {
         libraryID: 1,
         type: "user",
         version: 0,
-        editable: 1,
         clientVersion: null,
         groupID: null,
         name: null,
@@ -97,7 +93,6 @@ describe("libraries queries", () => {
         libraryID: 2,
         type: "group",
         version: 0,
-        editable: 1,
         clientVersion: null,
         groupID: 4815,
         name: "Methods Reading Group",

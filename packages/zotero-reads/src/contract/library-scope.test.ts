@@ -16,7 +16,6 @@ import {
 const MY_LIBRARY: Library = {
   libraryID: 1,
   version: 0,
-  editable: 1,
   clientVersion: null,
   type: "user",
   groupID: null,
@@ -25,7 +24,6 @@ const MY_LIBRARY: Library = {
 const GROUP_200: Library = {
   libraryID: 3,
   version: 0,
-  editable: 1,
   clientVersion: null,
   type: "group",
   groupID: 200,
@@ -34,7 +32,6 @@ const GROUP_200: Library = {
 const GROUP_100: Library = {
   libraryID: 7,
   version: 0,
-  editable: 1,
   clientVersion: null,
   type: "group",
   groupID: 100,

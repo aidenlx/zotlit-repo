@@ -1,6 +1,10 @@
 export { hydrationReadBytes } from "./queries/hydration-bytes.ts";
 export type { ZoteroDatabase, ZoteroWriteDatabase } from "./client/database.ts";
-export { getLibraries, type Library } from "./queries/libraries.ts";
+export {
+  getLibraries,
+  getLocalReadOnlyLibraries,
+  type Library,
+} from "./queries/libraries.ts";
 export {
   changedItemsSince,
   type ItemChangeMark,

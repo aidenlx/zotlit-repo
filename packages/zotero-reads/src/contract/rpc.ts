@@ -149,7 +149,6 @@ export const LibrarySchema = Schema.Struct({
   libraryID: Schema.Int,
   type: Schema.Literals(["user", "group"]),
   version: Schema.Int,
-  editable: Schema.Int,
   clientVersion: Schema.NullOr(Schema.Int),
   groupID: Schema.NullOr(Schema.Int),
   name: Schema.NullOr(Schema.String),
@@ -889,6 +888,13 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("Libraries", {
     payload: snapshot,
     success: Schema.mutable(Schema.Array(LibrarySchema)),
+    error: ReadError,
+  }),
+  Rpc.make("LocalReadOnlyLibraries", {
+    payload: snapshot,
+    success: Schema.Array(
+      Schema.Struct({ groupID: Schema.NullOr(Schema.Int) }),
+    ),
     error: ReadError,
   }),
   Rpc.make("ConnectionReadout", {

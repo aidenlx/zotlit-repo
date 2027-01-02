@@ -109,7 +109,6 @@ const reads = {
       {
         libraryID: 1,
         version: 0,
-        editable: 1,
         clientVersion: null,
         type: "user",
         groupID: null,
@@ -118,7 +117,6 @@ const reads = {
       {
         libraryID: 12,
         version: 0,
-        editable: 1,
         clientVersion: null,
         type: "group",
         groupID: 7,

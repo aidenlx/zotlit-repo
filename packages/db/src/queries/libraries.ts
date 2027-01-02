@@ -2,12 +2,13 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { LibraryType } from "#lib/zt-library.ts";
 
 import { libraries } from "./sql/libraries.sql";
+import type { LocalReadOnlyLibrariesRow } from "./sql/localReadOnlyLibraries.sql";
+import { localReadOnlyLibraries } from "./sql/localReadOnlyLibraries.sql";
 
 export interface Library {
   libraryID: number;
   type: LibraryType;
   version: number;
-  editable: number;
   clientVersion: number | null;
   groupID: number | null;
   name: string | null;
@@ -15,4 +16,10 @@ export interface Library {
 
 export function getLibraries(db: ZoteroDatabase): Library[] {
   return db.all(libraries());
+}
+
+export function getLocalReadOnlyLibraries(
+  db: ZoteroDatabase,
+): LocalReadOnlyLibrariesRow[] {
+  return db.all(localReadOnlyLibraries());
 }

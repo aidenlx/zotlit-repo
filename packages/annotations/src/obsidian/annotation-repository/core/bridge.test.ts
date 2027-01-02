@@ -23,6 +23,7 @@ const batchOver = Effect.fnUntraced(function* (
         ).pipe(Effect.map((lease) => answer(lease.reads))),
       },
       fibers,
+      "file",
     ),
   };
   return { core, acquireRead };

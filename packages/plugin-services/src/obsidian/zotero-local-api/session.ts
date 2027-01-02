@@ -26,7 +26,6 @@ import {
 } from "effect";
 import { HttpClientError } from "effect/http";
 
-import type { Library } from "@zotlit/db";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -213,11 +212,8 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
 
   const setLibraryAccess = Effect.fnUntraced(function* (
     serverID: string | null,
-    libraries: readonly Library[],
+    readOnly: ReadonlySet<string>,
   ) {
-    const readOnly = new Set(
-      libraries.filter(({ editable }) => editable === 0).map(libraryPath),
-    );
     const last = yield* Ref.getAndSet(databaseAccess, { serverID, readOnly });
     if (
       last.serverID !== serverID ||
