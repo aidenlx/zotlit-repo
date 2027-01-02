@@ -12,7 +12,9 @@ import {
   mountFixture,
   observeFor,
   part,
+  scrollHandled,
   testEngine,
+  until,
   within,
 } from "#test/reader.ts";
 
@@ -177,18 +179,22 @@ async function readColumns(engine: PdfEngine) {
 
   const touch = new Touch({ identifier: 1, target: container });
   container.dispatchEvent(new TouchEvent("touchstart", { touches: [touch] }));
+  const drag = scrollHandled(container);
   container.scrollLeft = left + 200;
+  await within("dragging the page", drag);
   container.dispatchEvent(new TouchEvent("touchend"));
-  for (const offset of [340, 470, 530]) {
-    await observeFor(75, "momentum continues past the first 140 ms");
-    container.scrollLeft = left + offset;
-  }
-  await observeFor(300, "the swipe settles after the last inertial scroll");
+  container.dispatchEvent(new Event("scroll"));
+  await observeFor(200, "momentum continues past the first 140 ms");
+  container.scrollLeft = left + 530;
+  const coast = container.scrollLeft;
+  await until("alignment after momentum", () => container.scrollLeft !== coast);
   const swiped = reader.position()!.place!.left;
 
   await reader.navigate({ pageIndex: 2 });
   await within("last page", reader.settled());
+  const back = scrollHandled(container);
   container.scrollTo(left, 100);
+  await within("returning to the first page", back);
   await observeFor(300, "the vertical scroll settles on the first page");
   const returned = reader.position()!.place!;
   return { before, after, swiped, returned };
