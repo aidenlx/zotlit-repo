@@ -138,6 +138,13 @@ export function obsidianHost(
                   layer.t("pdf_reader_page", { page: page + 1 }),
                 ),
               );
+              // Obsidian skips a duplicate Back entry before it clears Forward.
+              const { history } = leaf;
+              if (history.forwardHistory.length > 0)
+                history.deserialize({
+                  backHistory: history.backHistory,
+                  forwardHistory: [],
+                });
               void app.workspace.requestSaveLayout();
             };
           },
