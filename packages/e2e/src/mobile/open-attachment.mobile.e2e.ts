@@ -178,19 +178,6 @@ const tapPdfInNote = (
     { id, item, pdf },
   );
 
-const inTab = (id: string, act: "stop" | "page-2") =>
-  inObsidian(
-    ({ app }, { id, act }) => {
-      const leaf = app.workspace.getLeafById(id);
-      if (act === "page-2") leaf?.setEphemeralState({ subpath: "#page=2" });
-      else
-        leaf?.view.containerEl
-          .querySelector<HTMLElement>('[data-zpr-part="source-status"] button')
-          ?.click();
-    },
-    { id, act },
-  );
-
 const forwardBytes = (id: string) =>
   inObsidian(
     ({ app }, { id }) => {
@@ -289,8 +276,7 @@ type PlacedReader = {
   container: HTMLElement;
   settled(): Promise<void>;
   set(intent: { zoom: number }): void;
-  navigate(target: { pageIndex: number }): Promise<string>;
-  state: { get(): { zoom: unknown; scale: number; pageIndex: number } };
+  state: { get(): { zoom: unknown; pageIndex: number } };
   pageAt(pageIndex: number): {
     div: HTMLElement;
     viewport: { convertToPdfPoint(x: number, y: number): number[] };
@@ -535,7 +521,7 @@ const placeInTab = (id: string) =>
     { id },
   );
 
-const zoomInsidePage2 = (id: string) =>
+const zoomAndScrollToPage2 = (id: string) =>
   inObsidian(
     async ({ app }, { id }) => {
       const view = app.workspace.getLeafById(id)?.view as
@@ -543,16 +529,12 @@ const zoomInsidePage2 = (id: string) =>
         | undefined;
       const reader = view?.reader;
       if (!reader) throw new Error("The tab shows no PDF");
-      const settle = () => new Promise((wait) => setTimeout(wait, 250));
       reader.set({ zoom: 1.6 });
-      for (let attempt = 0; reader.state.get().scale !== 1.6; attempt++) {
-        if (attempt > 40) throw new Error("The PDF did not zoom to 1.6");
-        await settle();
-      }
-      await reader.navigate({ pageIndex: 1 });
       await reader.settled();
-      reader.container.scrollTop += 120;
-      reader.container.scrollLeft += 60;
+      const page = reader.pageAt(1);
+      if (!page) throw new Error("The PDF has no page 2");
+      reader.container.scrollTop = page.div.offsetTop + 120;
+      reader.container.scrollLeft = 60;
     },
     { id },
   );
@@ -1020,9 +1002,9 @@ describe("Open an attachment on Android", () => {
       timeoutMs: 60_000,
     });
     await capture("second-page-1");
-    await holdRequests(cloud.filesOrigin, true);
+    await gateRequests(cloud.filesOrigin, true);
     const first = await drawnOnceShown(FIRST.name);
-    await holdRequests(cloud.filesOrigin, false);
+    await gateRequests(cloud.filesOrigin, false);
     await capture("first-page-1");
     expect(
       first.drawn,
@@ -1104,7 +1086,11 @@ describe("Open an attachment on Android", () => {
     expect(sentence.text).toBe(
       "Scientific visualization is classically defined as the process of graphically displaying scientific data.",
     );
-    await adb(["shell", `input tap ${point(title)}`]);
+    await waitForDevice(() => tabsOf(FIRST.name), {
+      ready: (tabs) => tabs.some(({ rendered }) => rendered.includes(1)),
+      what: "page 2 to draw below the selected sentence after the network returns",
+    });
+    await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
     await noticeLeaves(m.notice_account_signed_in());
     await tap('[data-zpr-part="display"]', "");
     let previousTop = "";
@@ -1126,7 +1112,18 @@ describe("Open an attachment on Android", () => {
     );
     await tap('[aria-labelledby="zpr-display-hold"] button', "Word");
     await tap('[data-zpr-part="panel-close"]', "");
-    const touched = await wordOnScreen(FIRST.name, line, "Simple");
+    let previousY: number | undefined;
+    const touched = await waitForDevice(
+      () => wordOnScreen(FIRST.name, line, "Simple"),
+      {
+        ready: ({ middleY }) => {
+          const still = middleY === previousY;
+          previousY = middleY;
+          return still;
+        },
+        what: "the title to stop moving after closing Display",
+      },
+    );
     const finger = {
       x: (touched.left + touched.right) / 2,
       y: touched.middleY,
@@ -1237,7 +1234,7 @@ describe("Open an attachment on Android", () => {
       what: "the tab of the note to show the PDF loading, with Stop",
     });
     await capture("note-loading");
-    await inTab(note, "stop");
+    await stopInShownTab();
     const stopped = await waitForDevice(() => noteTab(note), {
       ready: (tab) => tab.gone || tab.type === "markdown",
       what: "the note to come back after Stop inside the tab",
@@ -1269,12 +1266,11 @@ describe("Open an attachment on Android", () => {
         "no notice that takes a PDF link of the Query Block for a note name",
       )
       .toEqual([]);
-    await inTab(note, "page-2");
+    await zoomAndScrollToPage2(note);
     await waitForDevice(() => noteTab(note), {
       ready: (tab) => !tab.gone && tab.pageIndex === 1,
       what: "page 2 of the PDF",
     });
-    await zoomInsidePage2(note);
     const left = await placeInTab(note);
     expect(left, "page 2 at zoom 1.6").toMatchObject({
       pageIndex: 1,
