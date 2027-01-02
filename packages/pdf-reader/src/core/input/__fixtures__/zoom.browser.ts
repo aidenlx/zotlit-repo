@@ -1,12 +1,16 @@
 import { FeatureTest } from "@zotlit/pdfjs/lib";
 
-import type { PdfReader } from "#/core/index.ts";
+import type { PdfEngine, PdfReader } from "#/core/index.ts";
 
+import { testHost } from "#test/host.ts";
+import { bytesSource, columnPaper } from "#test/pdf.ts";
 import {
   addStyle,
+  effectsRun,
   fixtureSource,
   installStyles,
   mountFixture,
+  observeFor,
   part,
   testEngine,
   within,
@@ -19,6 +23,7 @@ interface Gesture {
 }
 
 export interface ZoomReport {
+  readonly columns: Awaited<ReturnType<typeof readColumns>>;
   readonly pinches: Readonly<
     Record<
       "onThePage" | "besideAThumb" | "fromTheBar" | "fromAButton",
@@ -148,9 +153,51 @@ function pressArrives(container: HTMLElement, at: Point): boolean {
   return arrives;
 }
 
+async function readColumns(engine: PdfEngine) {
+  using paper = mountFixture(engine, {
+    source: bytesSource("columns.pdf", columnPaper()),
+    host: { ...testHost(), platform: { phone: true, touchScreen: true } },
+  });
+  const { reader, element } = paper;
+  addStyle(element, "width: 375px; height: 667px;");
+  await within("first page", reader.whenRendered(0));
+  reader.set({ zoom: "column" });
+  await within("left column", reader.settled());
+  const { container } = reader;
+  const left = container.scrollLeft;
+  const button = part(reader, "next-column");
+  button.scrollIntoView({ block: "center" });
+  await effectsRun();
+  const before = reader.paperInView().bottom;
+  const finger = new Fingers();
+  finger.down(middleOf(button));
+  finger.up();
+  await effectsRun();
+  const after = reader.paperInView().bottom;
+
+  const touch = new Touch({ identifier: 1, target: container });
+  container.dispatchEvent(new TouchEvent("touchstart", { touches: [touch] }));
+  container.scrollLeft = left + 200;
+  container.dispatchEvent(new TouchEvent("touchend"));
+  for (const offset of [340, 470, 530]) {
+    await observeFor(75, "momentum continues past the first 140 ms");
+    container.scrollLeft = left + offset;
+  }
+  await observeFor(300, "the swipe settles after the last inertial scroll");
+  const swiped = reader.position()!.place!.left;
+
+  await reader.navigate({ pageIndex: 2 });
+  await within("last page", reader.settled());
+  container.scrollTo(left, 100);
+  await observeFor(300, "the vertical scroll settles on the first page");
+  const returned = reader.position()!.place!;
+  return { before, after, swiped, returned };
+}
+
 export async function run(): Promise<ZoomReport> {
   installStyles();
   using engine = testEngine();
+  const columns = await readColumns(engine);
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/chrome.pdf"),
   });
@@ -208,5 +255,5 @@ export async function run(): Promise<ZoomReport> {
   });
   FeatureTest.setPlatform({ ...FeatureTest.platform, isChromium: false });
   const thumbRestsOnIos = [await swipe("page"), await swipe("thumb")];
-  return { pinches, scrolls, besideTheReader, thumbRestsOnIos, pressAfterAPinch };
+  return { columns, pinches, scrolls, besideTheReader, thumbRestsOnIos, pressAfterAPinch };
 }

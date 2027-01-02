@@ -5,11 +5,11 @@ import type { WorkspaceSidedock } from "obsidian";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
+import { columnPaper } from "@zotlit/pdf-reader/test/pdf";
 import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { discardFixture, getFixtureLayout } from "@zotlit/scripts/fixture";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import { columnPaper } from "./__fixtures__/column-paper.ts";
 import { prepareRunWindow } from "./background-throttling.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import type { TabGroup } from "./page-host.ts";
