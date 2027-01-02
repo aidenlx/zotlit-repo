@@ -4,7 +4,7 @@ type Point = Pick<Sides, "left" | "top">;
 const GAP = 6;
 const EDGE = 8;
 
-export function overlap(a: Sides, b: Sides): number {
+function overlap(a: Sides, b: Sides): number {
   return (
     Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
     Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
@@ -38,47 +38,44 @@ export function lineAt({ left, top }: Point, text: readonly Sides[]): Sides {
   return run;
 }
 
-export function inSight({
-  box,
-  target,
-  room,
-  avoid,
-}: {
-  readonly box: Sides;
-  readonly target: Sides;
-  readonly room: Sides;
-  readonly avoid: readonly Sides[];
-}): boolean {
-  return (
-    overlap(room, target) > 0 &&
-    box.left >= room.left &&
-    box.right <= room.right &&
-    box.top >= room.top &&
-    box.bottom <= room.bottom &&
-    !avoid.some((other) => overlap(box, other) > 0)
-  );
-}
-
-export function beside({
-  target,
-  text,
-  room,
-  avoid,
-  button,
-}: {
+interface Placement {
   readonly target: Sides;
   readonly text: readonly Sides[];
   readonly room: Sides;
   readonly avoid: readonly Sides[];
   readonly button: { readonly width: number; readonly height: number };
-}): Sides | null {
+  readonly previous?: Sides | null;
+}
+
+export function beside(input: Placement) {
+  const visible = overlap(input.room, input.target) > 0;
+  return { visible, box: visible ? fit(input) : null };
+}
+
+function fit({
+  target,
+  text,
+  room,
+  avoid,
+  button,
+  previous,
+}: Placement): Sides | null {
   const { width, height } = button;
   const { left, right, top, bottom } = target;
   const minX = room.left + EDGE,
     maxX = room.right - EDGE - width;
   const minY = room.top + EDGE,
     maxY = room.bottom - EDGE - height;
-  if (minX > maxX || minY > maxY || overlap(room, target) === 0) return null;
+  if (minX > maxX || minY > maxY) return null;
+  if (
+    previous &&
+    previous.left >= minX &&
+    previous.left <= maxX &&
+    previous.top >= minY &&
+    previous.top <= maxY &&
+    !avoid.some((other) => overlap(previous, other) > 0)
+  )
+    return previous;
   const reads = {
     left,
     right: Math.max(right, left + width),

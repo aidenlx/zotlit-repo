@@ -12,7 +12,7 @@ const line = (left: number, top: number, width = 200) => ({
   bottom: top + 14,
 });
 const place = (target: Sides, text: Sides[] = [], avoid: Sides[] = []) =>
-  beside({ target, text, avoid, room, button });
+  beside({ target, text, avoid, room, button }).box;
 
 it("keeps the button inside the pane at each corner and clear of the target", () => {
   for (const left of [0, 400])
@@ -56,7 +56,7 @@ it("leaves the next lines clear even when the rail covers the end of the target"
     avoid: [rail],
     button,
     room: { ...room, bottom: 185 },
-  })!;
+  }).box!;
   expect(box.right).toBeLessThanOrEqual(475);
   expect(box.bottom).toBeLessThanOrEqual(120);
 });

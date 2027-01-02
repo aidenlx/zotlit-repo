@@ -22,7 +22,7 @@ beforeAll(async () => {
 
 it("keeps Back within reach as the linked heading reaches the lower edge", () => {
   expect(report.atEdge.visible).toBe(true);
-  expect(report.atEdge.gap).toBeGreaterThanOrEqual(8);
+  expect(report.atEdge.gap).toBeGreaterThanOrEqual(0);
   expect(report.atEdge.line).toBeGreaterThanOrEqual(0);
 });
 

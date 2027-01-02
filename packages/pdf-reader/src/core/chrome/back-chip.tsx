@@ -9,7 +9,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { Button } from "./native/button.tsx";
 
 import { pageText, useChrome } from "#/core/chrome/model.ts";
-import { beside, inSight, lineAt, overlap } from "#/core/shell/beside.ts";
+import { beside, lineAt } from "#/core/shell/beside.ts";
 import { backPlace } from "#/core/shell/state.ts";
 import { offsetIn } from "#/core/viewer/anchor.ts";
 import { clientFrame } from "#/core/viewer/client-frame.ts";
@@ -124,8 +124,8 @@ function place(
     bottom: localY(box.bottom),
   });
   const frame = clientFrame(div);
-  const x = localX(frame.clientX(0)),
-    y = localY(frame.clientY(0));
+  const x = localX(frame.clientX(0)) + scroller.scrollLeft,
+    y = localY(frame.clientY(0)) + scroller.scrollTop;
   const room = local(visible);
   const avoid = Array.from(
     [
@@ -136,30 +136,28 @@ function place(
     ],
     (node) => local(node.getBoundingClientRect()),
   );
-  const line = shift(target, x, y);
-  const box = beside({
-    room,
-    avoid,
-    target: line,
-    text: text.map((span) => shift(span, x, y)),
-    button: {
-      width: element.offsetWidth,
-      height: element.offsetHeight,
-    },
-  });
-
-  const { scrollTop, scrollLeft } = scroller;
-  if (box) {
-    element.dataset.placed = "";
-    element.style.left = `${box.left + scrollLeft}px`;
-    element.style.top = `${box.top + scrollTop}px`;
-  } else delete element.dataset.placed;
+  const button = { width: element.offsetWidth, height: element.offsetHeight };
+  let previous: Sides | null = null;
   return () => {
-    const dx = scrollLeft - scroller.scrollLeft;
-    const dy = scrollTop - scroller.scrollTop;
-    const target = shift(line, dx, dy);
-    if (!box) return overlap(room, target) > 0 ? "retry" : false;
-    return inSight({ box: shift(box, dx, dy), target, room, avoid });
+    const dx = scroller.scrollLeft - x;
+    const dy = scroller.scrollTop - y;
+    const { visible, box } = beside({
+      target,
+      text,
+      button,
+      previous,
+      room: shift(room, dx, dy),
+      avoid: avoid.map((other) => shift(other, dx, dy)),
+    });
+    if (!visible) return false;
+    if (!box) delete element.dataset.placed;
+    else if (box !== previous) {
+      element.dataset.placed = "";
+      element.style.left = `${x + box.left}px`;
+      element.style.top = `${y + box.top}px`;
+    }
+    previous = box;
+    return true;
   };
 }
 
@@ -200,7 +198,6 @@ export function BackChip(): JSX.Element {
     observer.observe(element);
     lifetime.defer(() => observer.disconnect());
     let check: ReturnType<typeof place> | undefined;
-    let wasInView = false;
     let shown: boolean | undefined;
     const tell = (visible: boolean) => {
       if (visible === shown) return;
@@ -219,11 +216,7 @@ export function BackChip(): JSX.Element {
     };
     let measured: ReturnType<typeof readPage> | undefined;
     const scroll = () => {
-      const visible = check?.();
-      if (visible === "retry") {
-        if (!wasInView) layout.current?.();
-      } else if (visible !== undefined) tell(visible);
-      wasInView = visible !== false;
+      if (check) tell(check());
     };
     const pages = new win.IntersectionObserver(
       (entries) => {
@@ -232,7 +225,6 @@ export function BackChip(): JSX.Element {
           scroll();
         } else {
           scroller.removeEventListener("scroll", scroll);
-          wasInView = false;
           tell(false);
         }
       },
@@ -257,9 +249,7 @@ export function BackChip(): JSX.Element {
         layout.current = () => {
           check = place(element, lines, actions.paperInView());
           shown = undefined;
-          const value = check();
-          wasInView = value !== false;
-          tell(value === true);
+          scroll();
         };
         layout.current();
       }),
