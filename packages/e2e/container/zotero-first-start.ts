@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { env } from "node:process";
 import { DatabaseSync } from "node:sqlite";
@@ -27,7 +27,6 @@ const zotero = launchZotero({
   profileDir,
   dataDir,
   headless: true,
-  detached: true,
 });
 const exited = new Promise((resolve) => zotero.once("exit", resolve));
 
@@ -39,7 +38,11 @@ while (!(await betterBibtexIsReady())) {
     );
   await delay(500);
 }
-process.kill(-zotero.pid!, "SIGTERM");
+const zoteroBin = Number.parseInt(
+  readFileSync(`/proc/${zotero.pid}/task/${zotero.pid}/children`, "utf-8"),
+  10,
+);
+process.kill(zoteroBin, "SIGTERM");
 await exited;
 
 mkdirSync(output);
