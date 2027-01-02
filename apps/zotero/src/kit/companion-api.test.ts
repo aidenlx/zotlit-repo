@@ -3,7 +3,10 @@ import { HttpApi } from "effect/http-api";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { CLIENT_VERSION_HEADER } from "@zotlit/cloud-contract";
-import { CompanionApi } from "@zotlit/protocol";
+import {
+  COMPANION_MINIMUM_CLIENT_VERSION,
+  CompanionApi,
+} from "@zotlit/protocol";
 import type { CompletePaperDetailsResponse } from "@zotlit/protocol";
 
 vi.hoisted(() => vi.stubGlobal("Localization", class {}));
@@ -15,7 +18,7 @@ import { ZoteroPrefs } from "#kit/prefs.ts";
 import { StoredFiles } from "#kit/stored-files.ts";
 import { WalCheckpoint } from "#notify/freshness.ts";
 
-const CLIENT_VERSION = "2.3.0";
+const CLIENT_VERSION = COMPANION_MINIMUM_CLIENT_VERSION;
 const TOKEN = "test-token";
 
 const PATHS = new Map<string, string>();
@@ -56,7 +59,7 @@ beforeEach(async () => {
       }),
   };
   runtime = ManagedRuntime.make(
-    layerCompanionApi(CLIENT_VERSION).pipe(
+    layerCompanionApi.pipe(
       Layer.provide(
         Layer.mergeAll(
           Layer.succeed(PaperDetails, details),
@@ -92,7 +95,7 @@ afterEach(async () => {
 });
 
 async function post(
-  endpoint: "complete" | "undo" | "download",
+  endpoint: "complete" | "undo",
   { data, headers = {} }: { data: unknown; headers?: Record<string, string> },
 ) {
   const path = PATHS.get(endpoint)!;
@@ -120,12 +123,12 @@ it("serves a valid request through the registered endpoint", async () => {
   expect(Zotero.Server.Endpoints[PATHS.get("complete")!]).toBeDefined();
 });
 
-it("serves files/download through the registered endpoint", async () => {
-  const answer = await post("download", {
-    data: { files: ["FGRE2345"], start: false },
+it("serves client 2.3.0-beta.0 when the Companion is 2.3.0-beta.1", async () => {
+  const answer = await post("complete", {
+    data: COMPLETE,
+    headers: { [CLIENT_VERSION_HEADER]: "2.3.0-beta.0" },
   });
-  expect(answer).toEqual({ status: 200, body: { downloading: [] } });
-  expect(PATHS.get("download")).toBe("/zotlit/v1/files/download");
+  expect(answer).toEqual({ status: 200, body: DONE });
 });
 
 it("answers 400 when the payload does not match the contract", async () => {

@@ -5,6 +5,7 @@ import type { HttpClientRequest } from "effect/http";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 
+import { ClientUpdateRequired, Unauthorized } from "@zotlit/cloud-contract";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
@@ -13,6 +14,7 @@ import type {
   UndoPaperDetailsResponse,
 } from "@zotlit/protocol";
 
+import { companionNoAnswerOf } from "./companion-api-client.ts";
 import { layerZoteroPaperDetails } from "./paper-details.ts";
 
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
@@ -166,18 +168,29 @@ it.effect.each<{
   {
     why: "the Companion refuses the token",
     answer: Response.json(
-      { code: "unauthorized", status: 401 },
+      {
+        type: "https://zotlit.com/problems/unauthorized",
+        title: "The access token is not valid.",
+        status: 401,
+        code: "unauthorized",
+      },
       { status: 401 },
     ),
     reason: "refused",
   },
   {
-    why: "the Companion refuses the version",
+    why: "the Companion is newer than this plugin",
     answer: Response.json(
-      { code: "client_update_required", status: 426 },
+      {
+        type: "https://zotlit.com/problems/client_update_required",
+        title: "This version of ZotLit is too old for ZotLit Cloud.",
+        status: 426,
+        code: "client_update_required",
+        minimum_version: "2.3.0-beta.0",
+      },
       { status: 426 },
     ),
-    reason: "refused",
+    reason: "update-required",
   },
 ])("tells that $why", ({ answer, pref, token, reason }) =>
   Effect.gen(function* () {
@@ -185,6 +198,18 @@ it.effect.each<{
     expect(error.reason).toBe(reason);
   }),
 );
+
+it("maps a typed too-old plugin separately from a refused Companion", () => {
+  expect(
+    companionNoAnswerOf(
+      ClientUpdateRequired.make({ minimum_version: "2.3.0-beta.0" }),
+    ).reason,
+  ).toBe("update-required");
+  expect(companionNoAnswerOf(Unauthorized.make({})).reason).toBe("refused");
+  expect(companionNoAnswerOf(new Error("No endpoint found")).reason).toBe(
+    "refused",
+  );
+});
 
 it.effect("stops the wait when Zotero works for too long", () =>
   Effect.gen(function* () {

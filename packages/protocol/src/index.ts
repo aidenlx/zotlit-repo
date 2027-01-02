@@ -13,6 +13,7 @@ export {
 } from "./note-status.ts";
 export {
   COMPANION_API_PREFIX,
+  COMPANION_MINIMUM_CLIENT_VERSION,
   COMPANION_TOKEN_PREF,
   CompanionApi,
   CompanionAuth,

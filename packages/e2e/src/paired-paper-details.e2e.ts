@@ -51,6 +51,15 @@ const openPdfHasPaper = (paper: string | null) =>
     { ready: (key) => key === paper, what: `the open PDF under ${paper}` },
   );
 
+const whenCommandOffered = (id: string) =>
+  obRunUntil(
+    vaultId!,
+    ({ app }, commandId) =>
+      app.commands.commands[commandId]?.checkCallback?.(true) === true,
+    id,
+    { what: `the command ${id} to be offered` },
+  );
+
 const zotero9Journey = async (undo: { role: string; name: string }) => {
   const ways = await obRun(vaultId!, () =>
     [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map(
@@ -87,8 +96,9 @@ const zotero9Journey = async (undo: { role: string; name: string }) => {
   });
 
   await walk.reload(vaultId!);
+  await whenCommandOffered("zotlit:complete-paper-details");
   await walk.command(vaultId!, "zotlit:complete-paper-details");
-  await walk.sees(vaultId!, undo, 30_000);
+  await walk.sees(vaultId!, undo);
   await walk.click(vaultId!, undo);
   await walk.sees(vaultId!, {
     any: true,
@@ -161,8 +171,9 @@ describe.skipIf(!baseUrl || debuggerPort === null || debuggerPort === 0)(
       expect(await placeOfFile()).toEqual({ paper: TITLE, collections: [] });
 
       await walk.reload(vaultId!);
+      await whenCommandOffered("zotlit:complete-paper-details");
       await walk.command(vaultId!, "zotlit:complete-paper-details");
-      await walk.sees(vaultId!, undo, 30_000);
+      await walk.sees(vaultId!, undo);
       await walk.click(vaultId!, undo);
       const choose = {
         role: "radio",

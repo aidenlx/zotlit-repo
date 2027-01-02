@@ -11,6 +11,7 @@ import {
   Unauthorized,
 } from "@zotlit/cloud-contract";
 import {
+  COMPANION_MINIMUM_CLIENT_VERSION,
   CompanionApi,
   CompanionAuth,
   meetsMinimumVersion,
@@ -85,24 +86,23 @@ const authLayer = (token: Redacted.Redacted<string>) =>
     }),
   );
 
-const versionLayer = (minimumVersion: string) =>
-  Layer.succeed(ClientVersion)(
-    ClientVersion.of(
-      Effect.fnUntraced(function* (httpEffect) {
-        const request = yield* HttpServerRequest.HttpServerRequest;
-        if (
-          !meetsMinimumVersion(
-            request.headers[CLIENT_VERSION_HEADER],
-            minimumVersion,
-          )
+const versionLayer = Layer.succeed(ClientVersion)(
+  ClientVersion.of(
+    Effect.fnUntraced(function* (httpEffect) {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      if (
+        !meetsMinimumVersion(
+          request.headers[CLIENT_VERSION_HEADER],
+          COMPANION_MINIMUM_CLIENT_VERSION,
         )
-          return yield* ClientUpdateRequired.make({
-            minimum_version: minimumVersion,
-          });
-        return yield* httpEffect;
-      }),
-    ),
-  );
+      )
+        return yield* ClientUpdateRequired.make({
+          minimum_version: COMPANION_MINIMUM_CLIENT_VERSION,
+        });
+      return yield* httpEffect;
+    }),
+  ),
+);
 
 const problemsLayer = HttpApiMiddleware.layerSchemaErrorTransform(
   RequestProblems,
@@ -137,69 +137,64 @@ const endpointClass = (
     }
   };
 
-export const layerCompanionApi = (minimumClientVersion: string) =>
-  Layer.effectDiscard(
-    Effect.gen(function* () {
-      const prefs = yield* ZoteroPrefs;
-      const details = yield* PaperDetails;
-      const files = yield* StoredFiles;
-      const wal = yield* WalCheckpoint;
-      const token = yield* prefs.companionToken;
+export const layerCompanionApi = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const prefs = yield* ZoteroPrefs;
+    const details = yield* PaperDetails;
+    const files = yield* StoredFiles;
+    const wal = yield* WalCheckpoint;
+    const token = yield* prefs.companionToken;
 
-      const implemented = Layer.mergeAll(
-        layerPaperDetailsRequests,
-        layerFileDownload,
-      ).pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            authLayer(token),
-            versionLayer(minimumClientVersion),
-            problemsLayer,
-          ),
+    const implemented = Layer.mergeAll(
+      layerPaperDetailsRequests,
+      layerFileDownload,
+    ).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(authLayer(token), versionLayer, problemsLayer),
+      ),
+    );
+    const appLayer = HttpApiBuilder.layer(CompanionApi).pipe(
+      Layer.provide(implemented),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(PaperDetails, details),
+          Layer.succeed(StoredFiles, files),
+          Layer.succeed(WalCheckpoint, wal),
+          HttpServer.layerServices,
+          layerZoteroLog,
         ),
-      );
-      const appLayer = HttpApiBuilder.layer(CompanionApi).pipe(
-        Layer.provide(implemented),
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.succeed(PaperDetails, details),
-            Layer.succeed(StoredFiles, files),
-            Layer.succeed(WalCheckpoint, wal),
-            HttpServer.layerServices,
-            layerZoteroLog,
-          ),
-        ),
-      );
-      const web = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          HttpRouter.toWebHandler(appLayer, {
-            disableLogger: true,
-            middleware: (effect) => effect,
-          }),
-        ),
-        (web) => Effect.promise(() => web.dispose()),
-      );
-      yield* Effect.promise(() => web.ready());
-
-      const paths: string[] = [];
-      HttpApi.reflect(CompanionApi, {
-        onGroup() {},
-        onEndpoint({ endpoint }) {
-          paths.push(endpoint.path);
-        },
-      });
-
-      const endpoints = Zotero.Server.Endpoints as Record<string, unknown>;
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          for (const path of paths)
-            endpoints[path] = endpointClass(path, web.handler);
-          return paths;
+      ),
+    );
+    const web = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        HttpRouter.toWebHandler(appLayer, {
+          disableLogger: true,
+          middleware: (effect) => effect,
         }),
-        (registered) =>
-          Effect.sync(() => {
-            for (const path of registered) delete endpoints[path];
-          }),
-      );
-    }),
-  );
+      ),
+      (web) => Effect.promise(() => web.dispose()),
+    );
+    yield* Effect.promise(() => web.ready());
+
+    const paths: string[] = [];
+    HttpApi.reflect(CompanionApi, {
+      onGroup() {},
+      onEndpoint({ endpoint }) {
+        paths.push(endpoint.path);
+      },
+    });
+
+    const endpoints = Zotero.Server.Endpoints as Record<string, unknown>;
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        for (const path of paths)
+          endpoints[path] = endpointClass(path, web.handler);
+        return paths;
+      }),
+      (registered) =>
+        Effect.sync(() => {
+          for (const path of registered) delete endpoints[path];
+        }),
+    );
+  }),
+);

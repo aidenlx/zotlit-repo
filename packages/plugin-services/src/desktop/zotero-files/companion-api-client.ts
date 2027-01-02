@@ -3,7 +3,10 @@ import { Effect, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
 
-import { layerClientVersionClient } from "@zotlit/cloud-contract";
+import {
+  ClientUpdateRequired,
+  layerClientVersionClient,
+} from "@zotlit/cloud-contract";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import {
@@ -16,8 +19,10 @@ import { localOrigin } from "@zotlit/zotero-api/origin";
 import { CompanionNoAnswer } from "#core/zotero-files/companion-no-answer.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 
-const companionNoAnswerOf = (error: unknown): CompanionNoAnswer => {
+export const companionNoAnswerOf = (error: unknown): CompanionNoAnswer => {
   if (Schema.is(CompanionNoAnswer)(error)) return error;
+  if (Schema.is(ClientUpdateRequired)(error))
+    return CompanionNoAnswer.make({ reason: "update-required", cause: error });
   if (
     HttpClientError.isHttpClientError(error) &&
     error.reason._tag === "TransportError"

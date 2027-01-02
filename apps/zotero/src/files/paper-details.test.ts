@@ -257,7 +257,7 @@ const zoteroStarts = () => {
 
 const companionStarts = async () => {
   runtime = ManagedRuntime.make(
-    layerCompanionApi(CLIENT_VERSION).pipe(
+    layerCompanionApi.pipe(
       Layer.provide(
         Layer.mergeAll(
           layerPaperDetails,

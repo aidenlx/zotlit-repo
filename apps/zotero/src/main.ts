@@ -97,7 +97,7 @@ const layerCompanion = (
   layerFeatures(data, reason).pipe(
     Layer.provide(layerNoteStatus),
     Layer.provide(layerDatabaseStatus),
-    Layer.provide(layerCompanionApi(data.version)),
+    Layer.provide(layerCompanionApi),
     Layer.provide(layerSettingsPane),
     Layer.provide(
       __CLOUD_LINE__ === null

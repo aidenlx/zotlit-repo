@@ -112,6 +112,8 @@ export function failureText(
         : m.paper_details_failed_no_zotero_local();
     case "refused":
       return m.paper_details_failed_companion();
+    case "update-required":
+      return m.paper_details_failed_obsidian_update();
     case "timed-out":
       return m.paper_details_failed_timed_out();
     case "error":
@@ -136,6 +138,8 @@ export function undoRefusalText(reason: UndoRefusal): string {
       return m.paper_details_undo_refused_no_zotero();
     case "refused":
       return m.paper_details_failed_companion();
+    case "update-required":
+      return m.paper_details_failed_obsidian_update();
     case "timed-out":
     case "error":
     case "unknown":

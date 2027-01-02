@@ -17,6 +17,9 @@ import { INDEXED_KEY_RE } from "@zotlit/zotero-types/keys";
 
 export const COMPANION_API_PREFIX = "/zotlit/v1";
 
+/** The oldest Obsidian plugin that can use this Companion API. Raise it only when an older client cannot work. */
+export const COMPANION_MINIMUM_CLIENT_VERSION = "2.3.0-beta.0";
+
 /** The pref name below `extensions.zotero.` of the token that the Companion creates. */
 export const COMPANION_TOKEN_PREF = "zotlit.localToken";
 
@@ -47,6 +50,11 @@ const failedReason = openEnum(
   "has-parent",
   "not-pdf-or-epub",
   "error",
+).pipe(
+  Schema.annotate({
+    description:
+      "`no-match` for an identifier can also mean that its service, such as doi.org, did not answer: Zotero gives one error for both.",
+  }),
 );
 
 export const completePaperDetailsResponseSchema = Schema.Union([
@@ -54,7 +62,12 @@ export const completePaperDetailsResponseSchema = Schema.Union([
     status: Schema.Literal("done"),
     attachmentKey: indexedKey,
     filename: Schema.String,
-    renamed: Schema.Boolean,
+    renamed: Schema.Boolean.pipe(
+      Schema.annotate({
+        description:
+          "Zotero renames the file after the paper when its settings say so.",
+      }),
+    ),
     canUndo: Schema.Boolean,
     parent: Schema.Struct({
       key: indexedKey,
@@ -66,9 +79,18 @@ export const completePaperDetailsResponseSchema = Schema.Union([
           lastName: Schema.String,
           creatorType: Schema.String,
         }),
+      ).pipe(
+        Schema.annotate({
+          description:
+            "A name of one part is a `lastName` with an empty `firstName`.",
+        }),
       ),
       date: Schema.String,
-      publicationTitle: Schema.String,
+      publicationTitle: Schema.String.pipe(
+        Schema.annotate({
+          description: "The journal, the book or the proceedings.",
+        }),
+      ),
     }),
   }),
   Schema.Struct({
@@ -81,7 +103,12 @@ export const undoPaperDetailsRequestSchema = Schema.Struct({
   attachmentKey: indexedKey,
 });
 
-const refusedReason = openEnum("changed-or-expired", "error");
+const refusedReason = openEnum("changed-or-expired", "error").pipe(
+  Schema.annotate({
+    description:
+      "The paper changed since, Zotero started again, or a day passed.",
+  }),
+);
 
 export const undoPaperDetailsResponseSchema = Schema.Union([
   Schema.Struct({

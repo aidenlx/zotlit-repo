@@ -40,7 +40,8 @@
                           "type": "string"
                         },
                         "renamed": {
-                          "type": "boolean"
+                          "type": "boolean",
+                          "description": "Zotero renames the file after the paper when its settings say so."
                         },
                         "canUndo": {
                           "type": "boolean"
@@ -78,13 +79,15 @@
                                   "creatorType"
                                 ],
                                 "additionalProperties": false
-                              }
+                              },
+                              "description": "A name of one part is a `lastName` with an empty `firstName`."
                             },
                             "date": {
                               "type": "string"
                             },
                             "publicationTitle": {
-                              "type": "string"
+                              "type": "string",
+                              "description": "The journal, the book or the proceedings."
                             }
                           },
                           "required": [
@@ -138,7 +141,8 @@
                             {
                               "type": "string"
                             }
-                          ]
+                          ],
+                          "description": "`no-match` for an identifier can also mean that its service, such as doi.org, did not answer: Zotero gives one error for both."
                         }
                       },
                       "required": [
@@ -317,7 +321,8 @@
                             {
                               "type": "string"
                             }
-                          ]
+                          ],
+                          "description": "The paper changed since, Zotero started again, or a day passed."
                         }
                       },
                       "required": [
