@@ -92,6 +92,17 @@ it("counts a letter with no Unicode value, and not the bullets of symbol fonts",
   expect(firstPage(record).quality).toMatchObject({ chars: 3, noUnicode: 1 });
 });
 
+it("keeps the comparison sign in an age threshold across a font change", async () => {
+  const record = await recordOf(
+    onePage("BT /F2 10 Tf 72 700 Td <01> Tj /F1 10 Tf (30 yrs) Tj ET", {
+      font: `${HELVETICA} /F2 << /Type /Font /Subtype /Type1 /BaseFont /CBGCOM+AdvP4C4E74
+        /FirstChar 1 /LastChar 3 /Widths [770 0 500] /Encoding << /Differences [1 /C21 3 /C3] >> >>`,
+    }),
+  );
+
+  expect(firstPage(record).lines[0]!.text).toBe("≥30 yrs");
+});
+
 it("marks a line that has all its characters outside the clip", async () => {
   const record = await recordOf(
     onePage(
