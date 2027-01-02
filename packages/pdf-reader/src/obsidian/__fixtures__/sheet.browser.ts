@@ -38,6 +38,8 @@ const REST_TO_AVOID_FLICK_MS = 150;
 
 const KEYBOARD_PX = 200;
 
+const FINGER = { pointerId: 2, pointerType: "touch" } as const;
+
 const OBSIDIAN_KEYBOARD_SCROLL_MS = 150;
 
 const OBSIDIAN_STAND_IN_CSS = `
@@ -105,7 +107,7 @@ export async function run(): Promise<SheetReport> {
   const strip = () => document.querySelector("[data-ignore-swipe='true']")!;
   const point = (type: string, y: number) =>
     strip().dispatchEvent(
-      new PointerEvent(type, { bubbles: true, pointerId: 1, clientY: y }),
+      new PointerEvent(type, { ...FINGER, bubbles: true, clientY: y }),
     );
   const pull = async (dy: number) => {
     const from = sheet().getBoundingClientRect().top + 10;
