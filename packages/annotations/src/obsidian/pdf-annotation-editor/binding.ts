@@ -511,8 +511,31 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     return resolution;
   }
 
+  #followPaper(): void {
+    const held = this.#attachment;
+    if (held.kind !== "resolved") return;
+    const now = this.#resolution();
+    if (now.kind !== "resolved" || now.attachmentKey !== held.attachmentKey)
+      return;
+    this.#attachment = now;
+    this.#announceTarget();
+  }
+
+  #announceTarget(): void {
+    const attachment = this.#attachment;
+    this.#session.setTarget(
+      attachment.kind === "resolved"
+        ? {
+            attachmentKey: attachment.attachmentKey,
+            itemKey: attachment.itemKey,
+          }
+        : null,
+    );
+  }
+
   #resolve(): void {
-    if (this.#surfaces.disposed || this.#attachment.kind !== "pending") return;
+    if (this.#surfaces.disposed) return;
+    if (this.#attachment.kind !== "pending") return this.#followPaper();
     this.#attachment = this.#resolution();
     this.#bridge.runSync(
       Effect.logDebug("PDF view resolved").pipe(
@@ -525,14 +548,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     );
     if (this.#attachment.kind === "resolved" && this.#openedAt)
       this.#reads?.record(this.#attachment, "open", this.#openedAt);
-    this.#session.setTarget(
-      this.#attachment.kind === "resolved"
-        ? {
-            attachmentKey: this.#attachment.attachmentKey,
-            itemKey: this.#attachment.itemKey,
-          }
-        : null,
-    );
+    this.#announceTarget();
     if (this.#attachment.kind !== "resolved") {
       this.land();
       return;
