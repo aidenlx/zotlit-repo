@@ -4,40 +4,14 @@ import { checkFixturePages } from "./vault-pages.ts";
 
 const PAGES = "packages/scripts/lib/fixture/vault-pages/";
 
-function problems(doc: string, pages: Record<string, string>): string[] {
-  const files: Record<string, string> = { "docs/fixture.md": doc };
-  for (const [page, text] of Object.entries(pages)) files[PAGES + page] = text;
-  return checkFixturePages(Object.keys(files), (path) => files[path]!);
+function problems(page: string): string[] {
+  return checkFixturePages([`${PAGES}page.md`], () => page);
 }
 
-const DOC = [
-  "# The Fixture",
-  "## Use the Fixture Vault",
-  "`listed.md` checks a case.",
-  "## Run a Paired Run",
-  "`query-files/Paired.md` checks a case on a Paired Run.",
-  "## Vault Cases",
-  "`elsewhere.md` is named here only.",
-  "",
-].join("\n");
-
 describe("checkFixturePages", () => {
-  it("reports a page that the listing sections do not name", () => {
-    expect(problems(DOC, { "elsewhere.md": "", "new.md": "" })).toEqual([
-      expect.stringMatching(
-        /^\S+\/elsewhere\.md has no entry in docs\/fixture\.md: list the page/u,
-      ),
-      expect.stringMatching(
-        /^\S+\/new\.md has no entry in docs\/fixture\.md: list the page/u,
-      ),
-    ]);
-  });
-
   it("reports a cited key that SEEDED_CITATION_KEYS does not declare, once", () => {
-    expect(
-      problems(DOC, { "listed.md": "[@newWork2024]; [@newWork2024, p. 2]" }),
-    ).toEqual([
-      `${PAGES}listed.md cites @newWork2024, which SEEDED_CITATION_KEYS does not declare: declare it in packages/scripts/lib/fixture/spec.ts with its expected resolution.`,
+    expect(problems("[@newWork2024]; [@newWork2024, p. 2]")).toEqual([
+      `${PAGES}page.md cites @newWork2024, which SEEDED_CITATION_KEYS does not declare: declare it in packages/scripts/lib/fixture/spec.ts with its expected resolution.`,
     ]);
   });
 
@@ -53,6 +27,6 @@ describe("checkFixturePages", () => {
       "Mail someone@example.org.",
     ].join("\n");
 
-    expect(problems(DOC, { "listed.md": page })).toEqual([]);
+    expect(problems(page)).toEqual([]);
   });
 });

@@ -5,6 +5,8 @@ title: Literature Note Citation Test
 
 This note exercises the Literature Note Citation workflow.
 
+Open this page in the default `configured` Vault Case and run **ZotLit: Export note with citations**. The section **Citation intent on non-literature-note (export error)** stops the export: delete it and export again to check the other sections.
+
 ## Simple citations
 
 A plain Literature Note wikilink becomes a parenthetical citation:

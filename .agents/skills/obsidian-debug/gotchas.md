@@ -100,7 +100,7 @@ call it again with the saved `dataDirOverride`, or `null` when it was empty, to 
 
 Build a Stress Build in the guest with `docker exec <container> pnpm fixture stress`. Read the current Device Override with the
 snippet in [Read the active Zotero paths](#read-the-active-zotero-paths), then point the live
-plugin at the absolute guest path of the Zotero data directory that [the Fixture guide](../../../docs/fixture.md) lists:
+plugin at the absolute guest path of the Zotero data directory that `pnpm fixture paths` prints in the guest:
 
 ```bash
 obsidian-cli.ts \

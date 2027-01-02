@@ -21,7 +21,7 @@ import {
   desktopStateDir,
   lastGateStart,
 } from "@zotlit/config/memory-gate";
-import { PAIRED_ZOTERO_ENV } from "@zotlit/scripts/fixture/paired-zotero";
+import { PAIRED_ZOTERO_USAGE } from "@zotlit/scripts/fixture/paired-zotero";
 import { admitMemoryRun } from "@zotlit/scripts/memory-admission";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
@@ -90,7 +90,7 @@ Set ${HOLD_ENV}=1 to inspect the guest while you write a journey. After each cas
 
 Set ${VNC_ENV}=<port> to watch over VNC at 127.0.0.1. Evidence goes to .scratch/e2e-results or the folder named in ${E2E_RESULTS_ENV}.
 
-Set ${PAIRED_ZOTERO_ENV}=10 or 9 to run the paired project on Zotero 10 or 9. The default is Zotero 11. Each version has its own image.
+The paired project runs ${PAIRED_ZOTERO_USAGE}. Each version has its own image.
 
 Set ${IMAGE_ARCHIVE_ENV}=<path> to load a saved image when the local image is absent and save the pinned image when the archive is absent or the loaded archive did not contain it.
 

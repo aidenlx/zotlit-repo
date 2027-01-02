@@ -41,11 +41,11 @@ An open Obsidian vault that provides the application access needed to prepare
 a Development Vault.
 
 **Scope Case**:
-A named, saved Library Scope state (all, available, partial, unavailable).
+A named, saved Library Scope state.
 
 **Vault Case**:
 A named, saved Fixture Vault state beside the Library Scope — settings file,
-notes, Profiles, and template files (configured, fresh, upgrader, demo, graph, docs).
+notes, Profiles, and template files.
 _Avoid_: vault preset, vault scenario
 
 **End-to-end Run**:
@@ -54,7 +54,7 @@ data directory from disk.
 _Avoid_: acceptance run (for the automated flavor), e2e test (for the manual flavor)
 
 **Paired Zotero**:
-A real Zotero 10 or 11 instance — the live counterpart of the Fixture Vault during
+A real Zotero instance — the live counterpart of the Fixture Vault during
 development.
 _Avoid_: test Zotero, dev Zotero, fixture instance
 

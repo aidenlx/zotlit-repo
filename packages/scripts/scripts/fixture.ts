@@ -51,10 +51,9 @@ import {
 } from "#fixture/paired-run-node";
 import { getWorkspaceRoot } from "#package-roots";
 import {
-  DEFAULT_ZOTERO_VERSION,
   installBetterBibtex,
   launchPairedZotero,
-  PAIRED_ZOTERO_ENV,
+  PAIRED_ZOTERO_USAGE,
   ZOTERO_APP_ENV,
 } from "#paired-zotero";
 import { pluginsOption, resolveVaultPlugins } from "#vault-plugins";
@@ -408,7 +407,7 @@ const cli = withMobileFixtureCommands(
   )
   .command(
     "zotero",
-    `launch the Paired Zotero on the Fixture (${DEFAULT_ZOTERO_VERSION}, or Zotero 10 or 9 with ${PAIRED_ZOTERO_ENV}=10 or 9; set ${ZOTERO_APP_ENV} to run an application folder)`,
+    `launch the Paired Zotero on the Fixture (${PAIRED_ZOTERO_USAGE}; set ${ZOTERO_APP_ENV} to run an application folder)`,
     () => {},
     async () => {
       const { applicationDir, pid } = await launchPairedZotero(

@@ -37,6 +37,12 @@ export const PINNED_BETTER_BIBTEX_VERSION = "9.0.81";
 
 export const PAIRED_ZOTERO_ENV = "ZOTLIT_PAIRED_ZOTERO";
 
+export const PAIRED_ZOTERO_USAGE = `Zotero ${DEFAULT_ZOTERO_VERSION}, or the release that ${PAIRED_ZOTERO_ENV} names: ${Object.entries(
+  PAIRED_ZOTERO_RELEASES,
+)
+  .map(([major, version]) => `${major} (${version})`)
+  .join(", ")}`;
+
 export const ZOTERO_APP_ENV = "ZOTERO_APP";
 /** The path of a Better BibTeX XPI to install in place of the managed download. The Run Container image sets it. */
 export const BETTER_BIBTEX_XPI_ENV = "BETTER_BIBTEX_XPI";
