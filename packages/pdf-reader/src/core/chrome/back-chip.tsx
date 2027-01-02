@@ -1,7 +1,7 @@
 /** @jsxImportSource preact */
 import type { Sides } from "#/core/shell/free-area.ts";
 import type { FollowedLink } from "#/core/shell/state.ts";
-import type { ReaderPage } from "#/core/types.ts";
+import type { ReaderPage, ReaderState } from "#/core/types.ts";
 import { useAtomValue } from "@effect/atom-react";
 import type { JSX } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
@@ -14,10 +14,12 @@ import { backPlace } from "#/core/shell/state.ts";
 import { offsetIn } from "#/core/viewer/anchor.ts";
 import { clientFrame } from "#/core/viewer/client-frame.ts";
 
+const showsLabels = (state: ReaderState) => state.showPageLabels;
+
 function useBackText(link: FollowedLink | undefined) {
   const { host, labels, state } = useChrome();
   const printed = useAtomValue(labels);
-  const { showPageLabels } = useAtomValue(state);
+  const showPageLabels = useAtomValue(state, showsLabels);
   const page = (index: number) => pageText(printed, showPageLabels, index);
   const label = link
     ? host.t("pdf_reader_back_to_page", { page: page(link.source.pageIndex) })
@@ -216,6 +218,30 @@ export function BackChip(): JSX.Element {
       }
     };
     let measured: ReturnType<typeof readPage> | undefined;
+    const scroll = () => {
+      const visible = check?.();
+      if (visible === "retry") {
+        if (!wasInView) layout.current?.();
+      } else if (visible !== undefined) tell(visible);
+      wasInView = visible !== false;
+    };
+    const pages = new win.IntersectionObserver(
+      (entries) => {
+        if (entries.at(-1)!.isIntersecting) {
+          scroller.addEventListener("scroll", scroll, { passive: true });
+          scroll();
+        } else {
+          scroller.removeEventListener("scroll", scroll);
+          wasInView = false;
+          tell(false);
+        }
+      },
+      { root: scroller },
+    );
+    lifetime.defer(() => {
+      pages.disconnect();
+      scroller.removeEventListener("scroll", scroll);
+    });
     lifetime.defer(
       actions.watchPage(link.target.pageIndex, (page) => {
         const { scale, rotation } = page.viewport;
@@ -226,6 +252,7 @@ export function BackChip(): JSX.Element {
         )
           measured = readPage(page, link);
         const lines = measured;
+        pages.observe(page.div);
         observer.observe(page.div);
         layout.current = () => {
           check = place(element, lines, actions.paperInView());
@@ -237,15 +264,6 @@ export function BackChip(): JSX.Element {
         layout.current();
       }),
     );
-    const scroll = () => {
-      const visible = check?.();
-      if (visible === "retry") {
-        if (!wasInView) layout.current?.();
-      } else if (visible !== undefined) tell(visible);
-      wasInView = visible !== false;
-    };
-    scroller.addEventListener("scroll", scroll, { passive: true });
-    lifetime.defer(() => scroller.removeEventListener("scroll", scroll));
     return () => {
       delete element.dataset.placed;
       layout.current = null;
