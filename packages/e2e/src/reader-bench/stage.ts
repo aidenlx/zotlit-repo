@@ -1,4 +1,4 @@
-import type { Box, Pane, Point, Span } from "./gestures.ts";
+import type { Box, Pane, Point, Span, StrokePlan } from "./gestures.ts";
 import type { MemorySample } from "./memory.ts";
 
 export interface BuildFolder {
@@ -23,14 +23,14 @@ export interface Stage {
   touchable(pane: Pane): Box;
   pinch(at: Point, span: Span): Promise<void>;
   readonly strokes: Record<1 | -1, number>;
+  readonly wheelTurns?: number;
   flick(
-    at: Point,
-    height: number,
+    stroke: StrokePlan,
     move: { strokes: number; way: 1 | -1 },
   ): Promise<void>;
   flickThenPinch?(
+    stroke: StrokePlan,
     at: Point,
-    height: number,
     span: { near: number; far: number },
   ): Promise<void>;
   /** On Android the GPU work is in the app process, so no GPU process can end alone. */

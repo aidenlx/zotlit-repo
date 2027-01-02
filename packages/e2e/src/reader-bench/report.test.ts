@@ -17,6 +17,13 @@ const stored = (count: number, digest: string): StoredCell => ({
   })),
 });
 
+it("explains why the budget for a shorter flick is skipped", () => {
+  const cell = { ...stored(3, "new reader"), travelPx: 360 };
+  expect(budgetLine(cell, base, 540)).toContain(
+    "not judged: stored stroke travel was 360 px. This run uses 540 px",
+  );
+});
+
 it.each([
   ["without a stored run", undefined, "not judged: no stored run"],
   ["with one stored run", stored(1, "new reader"), "not judged: 1 stored run"],

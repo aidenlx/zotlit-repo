@@ -127,9 +127,9 @@ export async function phoneStage(
     pinch: (at, span) => sendPinch(pinchFingers(at, span)),
     // A fling of Android goes farther with each stroke, so each one up is sent alone there.
     strokes: { 1: IOS_STROKES, [-1]: android ? 1 : IOS_STROKES_UP },
-    flick: (at, height, move) => phone.touch(...flickFingers(at, height, move)),
-    flickThenPinch: (at, height, span) =>
-      sendPinch(flickThenPinch(at, height, span)),
+    flick: (stroke, move) => phone.touch(...flickFingers(stroke, move)),
+    flickThenPinch: (stroke, at, span) =>
+      sendPinch(flickThenPinch(stroke, at, span)),
     hasGpuProcess: !android,
     watchMemory: () => watchMemory(phone),
   };
