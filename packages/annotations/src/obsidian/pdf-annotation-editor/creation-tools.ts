@@ -18,7 +18,7 @@ const TOOL_FACE: Record<MarkTool, { icon: string; name: () => string }> = {
   ink: { icon: "pencil", name: m.pdf_toolbar_ink },
 };
 
-export interface CreationTool extends Omit<ReaderTool, "held"> {
+export interface CreationTool extends Omit<ReaderTool, "held" | "options"> {
   readonly id: MarkTool;
 }
 
@@ -40,7 +40,6 @@ export function creationTools({
       name: name(),
       blocked,
       color: colors[id],
-      options: null,
     };
   });
 }

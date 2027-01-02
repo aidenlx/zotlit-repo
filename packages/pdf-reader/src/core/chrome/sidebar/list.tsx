@@ -1,11 +1,6 @@
 /** @jsxImportSource preact */
 import type { ChromeModel } from "#/core/chrome/model.ts";
 import type { IconTabs } from "#/core/chrome/ui/tabs.tsx";
-import type {
-  ContentFrame,
-  Offer,
-  ReaderForm,
-} from "#/core/extensions/contribution.ts";
 import type { PinPress } from "#/core/shell/dock-place.ts";
 import type { ListTab } from "#/core/shell/list-tabs.ts";
 import { useAtomValue } from "@effect/atom-react";
@@ -25,6 +20,7 @@ import { Contents } from "./contents.tsx";
 import { Pages } from "./pages.tsx";
 
 import { Icon } from "#/core/chrome/controls.tsx";
+import { ExtensionContent } from "#/core/chrome/extension-content.tsx";
 import { useChrome } from "#/core/chrome/model.ts";
 import { IconButton } from "#/core/chrome/native/icon-button.tsx";
 import { usePaneSheet } from "#/core/chrome/pane-sheet.ts";
@@ -148,61 +144,6 @@ function Head(props: TabStrip & { readonly at: ListAt }): JSX.Element {
   );
 }
 
-function ExtensionTab(props: {
-  readonly offer: Offer<"sidebar-tab">;
-  readonly at: ListAt;
-}): JSX.Element {
-  const { shell, registry } = useChrome();
-  const place = useRef<HTMLDivElement>(null);
-  const { content } = props.offer.value;
-  const form: ReaderForm = props.at === "sheet" ? "narrow" : "wide";
-  const formRef = useRef(form);
-  const followersRef = useRef(new Set<() => void>());
-  useLayoutEffect(() => {
-    if (formRef.current === form) return;
-    formRef.current = form;
-    for (const tell of followersRef.current) tell();
-  }, [form]);
-  useLayoutEffect(() => {
-    const frame: ContentFrame = {
-      form: {
-        get: () => formRef.current,
-        subscribe: (listener) => {
-          let last = formRef.current;
-          const tell = () => {
-            const before = last;
-            last = formRef.current;
-            listener(last, before);
-          };
-          const { current } = followersRef;
-          current.add(tell);
-          return () => current.delete(tell);
-        },
-      },
-      shown: {
-        get: () => registry.get(shell).front,
-        subscribe: (listener) => {
-          let last = registry.get(shell).front;
-          return registry.subscribe(shell, ({ front }) => {
-            if (front === last) return;
-            last = front;
-            listener(front, !front);
-          });
-        },
-      },
-    };
-    const mount = content.mount(place.current!, frame);
-    return () => void mount.saveAndUnmount();
-  }, [content, registry, shell]);
-  return (
-    <div
-      ref={place}
-      data-zpr-part="list-extension"
-      className="zpr:min-h-0 zpr:flex-1 zpr:overflow-y-auto"
-    />
-  );
-}
-
 function Body({ at }: { readonly at: ListAt }): JSX.Element {
   const { open, nameOf } = useTabs();
   const { panel, offer } = open;
@@ -219,7 +160,13 @@ function Body({ at }: { readonly at: ListAt }): JSX.Element {
         {nameOf(open)}
       </span>
       {offer ? (
-        <ExtensionTab key={offer.contributionId} offer={offer} at={at} />
+        <ExtensionContent
+          key={offer.contributionId}
+          content={offer.value.content}
+          form={at === "sheet" ? "narrow" : "wide"}
+          part="list-extension"
+          className="zpr:min-h-0 zpr:flex-1 zpr:overflow-y-auto"
+        />
       ) : panel === "outline" ? (
         <Contents at={at} nameId={nameId} />
       ) : (

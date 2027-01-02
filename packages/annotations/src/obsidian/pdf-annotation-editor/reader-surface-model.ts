@@ -63,6 +63,7 @@ export interface ReaderSurfaceModel {
   readonly armed: Atom.Atom<ReaderSurfaceState["armed"]>;
   readonly toolsOffered: Atom.Atom<boolean>;
   readonly tools: Atom.Atom<ReturnType<typeof selectCreationTools>>;
+  readonly toolColors: Atom.Atom<ReaderSurfaceState["colors"]>;
   readonly marksVisible: Atom.Atom<boolean>;
   readonly capability: Atom.Atom<ReaderSurfaceState["capability"]>;
   readonly editingLive: Atom.Atom<boolean>;
@@ -95,6 +96,7 @@ export function makeReaderSurfaceModel(
     armed: derive(({ armed }) => armed),
     toolsOffered: derive(selectToolsOffered),
     tools: derive(selectCreationTools, sameFlatList),
+    toolColors: derive(({ colors }) => colors),
     marksVisible: derive(({ marksVisible }) => marksVisible),
     capability: derive(({ capability }) => capability, sameCapability),
     editingLive: derive(({ capability }) => editingLive(capability)),

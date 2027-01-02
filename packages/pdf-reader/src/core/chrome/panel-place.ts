@@ -1,4 +1,5 @@
 import type { PopoverPlace, PopoverRect } from "#/core/host.ts";
+import type { Edge } from "#/core/shell/edge.ts";
 
 export const GAP = 8;
 
@@ -37,3 +38,31 @@ export const overBar: PopoverPlace = ({ anchor, width, height }) => ({
   left: Math.max(GAP, anchor.right - width),
   top: Math.max(GAP, anchor.top - GAP - height),
 });
+
+export const besideBar =
+  (
+    side: Edge,
+    { bar, pane }: Readonly<Record<"bar" | "pane", () => PopoverRect>>,
+  ): PopoverPlace =>
+  ({ anchor, width, height }) => {
+    const edges = bar();
+    const room = pane();
+    const left = (anchor.left + anchor.right - width) / 2;
+    const top = Math.max(
+      room.top + GAP,
+      Math.min(
+        (anchor.top + anchor.bottom - height) / 2,
+        room.bottom - GAP - height,
+      ),
+    );
+    switch (side) {
+      case "top":
+        return { left, top: edges.top - GAP - height };
+      case "bottom":
+        return { left, top: edges.bottom + GAP };
+      case "left":
+        return { left: edges.left - GAP - width, top };
+      case "right":
+        return { left: edges.right + GAP, top };
+    }
+  };

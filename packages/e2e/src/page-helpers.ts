@@ -848,6 +848,15 @@ export function createPageHelpers(
     if (toolInHand(view) !== id) press(button, `the tool ${id}`);
     await until(`the tool ${id} to be taken`, () => toolInHand(view) === id);
   }
+  async function openToolPanel(view: PagePdfReaderView, id: string) {
+    await takeTool(view, id);
+    press(toolButton(view, id), `the tool ${id} again`);
+    return until(`the panel of the tool ${id}`, () =>
+      view.containerEl.doc.querySelector<HTMLElement>(
+        "[data-zpr-part='tool-panel'] [data-zpr-part='tool-options'] .zt-root",
+      ),
+    );
+  }
   async function putDownTool(view: PagePdfReaderView, id: string) {
     if (toolInHand(view) !== id) return;
     press(readerPart(view, "tools-done"), "Done");
@@ -1351,6 +1360,7 @@ export function createPageHelpers(
     readerPart,
     toolButton,
     toolInHand,
+    openToolPanel,
     takeTool,
     putDownTool,
     pageContainer,

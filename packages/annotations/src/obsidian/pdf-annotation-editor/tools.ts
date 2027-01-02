@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, SchemaGetter } from "effect";
 
 import type { ResolvedAnnotationTypeName } from "@zotlit/db";
 import {
@@ -9,6 +9,8 @@ import {
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { partialRecord } from "@zotlit/plugin-kernel/partial-record.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import type { SliderRange } from "@zotlit/ui/slider/model.ts";
+import { nearestIn } from "@zotlit/ui/slider/model.ts";
 
 export const ANNOTATION_TOOLS = [
   "highlight",
@@ -96,35 +98,50 @@ export function resolveToolColors(
   ) as Record<AnnotationTool, string>;
 }
 
-export const INK_WIDTHS = [0.4, 1, 2, 3, 5, 8, 12] as const;
+export const TOOL_SIZES = {
+  ink: {
+    setting: "reader.ink-width",
+    range: { min: 0.5, max: 12, step: 0.5 },
+    default: 2,
+  },
+  text: {
+    setting: "reader.text-font-size",
+    range: { min: 8, max: 48, step: 1 },
+    default: 14,
+  },
+} as const satisfies Partial<
+  Record<
+    MarkTool,
+    {
+      readonly setting: string;
+      readonly range: SliderRange;
+      readonly default: number;
+    }
+  >
+>;
 
-export type InkWidth = (typeof INK_WIDTHS)[number];
+export type SizedTool = keyof typeof TOOL_SIZES;
 
-export const DEFAULT_INK_WIDTH: InkWidth = 2;
+export const isSizedTool = (tool: MarkTool): tool is SizedTool =>
+  tool in TOOL_SIZES;
 
-export const INK_WIDTH_SETTING = "reader.ink-width";
-
-export const inkWidthSchema = Schema.Literals(INK_WIDTHS);
-
-export const TEXT_FONT_SIZES = [10, 12, 14, 18, 24, 36] as const;
-
-export type TextFontSize = (typeof TEXT_FONT_SIZES)[number];
-
-export const DEFAULT_TEXT_FONT_SIZE: TextFontSize = 14;
-
-export const TEXT_FONT_SIZE_SETTING = "reader.text-font-size";
-
-export const textFontSizeSchema = Schema.Literals(TEXT_FONT_SIZES);
+export const toolSizeSchema = (tool: SizedTool): Schema.Codec<number, number> =>
+  Schema.Finite.pipe(
+    Schema.decode({
+      decode: SchemaGetter.transform((size: number) =>
+        nearestIn(size, TOOL_SIZES[tool].range),
+      ),
+      encode: SchemaGetter.passthrough(),
+    }),
+  );
 
 export interface ToolColorStore {
   current: () => Readonly<Record<AnnotationTool, string>>;
   set: (tool: AnnotationTool, color: string) => void;
   recent: () => readonly string[];
   use: (color: string) => void;
-  inkWidth: () => InkWidth;
-  setInkWidth: (width: InkWidth) => void;
-  textFontSize: () => TextFontSize;
-  setTextFontSize: (size: TextFontSize) => void;
+  size: (tool: SizedTool) => number;
+  setSize: (tool: SizedTool, size: number) => void;
 }
 
 export function toolColorStore(
@@ -152,14 +169,10 @@ export function toolColorStore(
         }),
       );
     },
-    inkWidth: () => bridge.runSync(settings.current)[INK_WIDTH_SETTING],
-    setInkWidth: (width: InkWidth) => {
-      bridge.runSync(settings.update({ [INK_WIDTH_SETTING]: width }));
-    },
-    textFontSize: () =>
-      bridge.runSync(settings.current)[TEXT_FONT_SIZE_SETTING],
-    setTextFontSize: (size: TextFontSize) => {
-      bridge.runSync(settings.update({ [TEXT_FONT_SIZE_SETTING]: size }));
+    size: (tool: SizedTool) =>
+      bridge.runSync(settings.current)[TOOL_SIZES[tool].setting],
+    setSize: (tool: SizedTool, size: number) => {
+      bridge.runSync(settings.update({ [TOOL_SIZES[tool].setting]: size }));
     },
   };
 }

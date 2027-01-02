@@ -16,6 +16,7 @@ import {
 import { IconButton } from "./native/icon-button.tsx";
 import type { ToolbarParts } from "./tool-lane.tsx";
 import { ToolLane } from "./tool-lane.tsx";
+import { useToolPopover } from "./tool-panel.tsx";
 
 import { useChrome } from "#/core/chrome/model.ts";
 import {
@@ -146,6 +147,7 @@ export function MovableBar(props: {
   const layerRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const keepFocusInReader = useKeepFocusInReader();
+  useToolPopover(barRef, ON_EDGE[place.edge].paperSide);
   useReturnFocusToTools(barRef);
   const pullRef = useRef<Pull>(null);
   const [measured, setMeasured] = useState<Measured | null>(null);

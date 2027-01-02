@@ -47,7 +47,7 @@ export function PageNumber(props: {
       label: host.t("pdf_reader_go_to_page"),
       // The place that the host chooses is clear of the keyboard of a touch screen.
       ...(!touchScreen && { place: overBar }),
-      onEscape: () => actions.focusPaper(),
+      focusPaperAfter: "escape",
       content: <PagePanel fieldRef={fieldRef} />,
     });
     // On a touch screen the focus would open the keyboard over the panel.

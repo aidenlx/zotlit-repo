@@ -31,13 +31,15 @@ export function ToolLane(props: {
   readonly toolsShareRoom?: boolean;
   readonly grip?: ComponentChildren;
 }): JSX.Element {
-  const { host, contributed, hand, registry, tools, actions } = useChrome();
+  const { host, shell, contributed, hand, registry, tools, actions } =
+    useChrome();
   const { nameSide, toolsShareRoom = false } = props;
   const { Toolbar, ToolbarItem } = props.toolbar;
   const upright = isUpright(nameSide);
   const offered = offeredTools(useAtomValue(contributed));
   const inHand = useAtomValue(hand);
   const handIndex = inHand ? indexOf(offered, inHand) : -1;
+  const isPanelOpen = useAtomValue(shell).tool === "panel";
   const chosen = handIndex < 0 ? null : handIndex;
   const count = offered.length;
   const laneRef = useRef<HTMLDivElement>(null);
@@ -88,27 +90,34 @@ export function ToolLane(props: {
           onScroll={() => slidingRef.current?.fade()}
           className="zpr:flex zpr:min-h-0 zpr:min-w-0 zpr:flex-1 zpr:items-center zpr:overflow-x-auto zpr:overflow-y-hidden zpr:overscroll-contain zpr:[--scrollbar-native-width:none] zpr:[scrollbar-width:none] zpr:[&::-webkit-scrollbar]:hidden zpr:[mask-image:linear-gradient(to_right,transparent,currentcolor_var(--zpr-fade-start,0px),currentcolor_calc(100%-var(--zpr-fade-end,0px)),transparent)] zpr:data-[orientation=vertical]:flex-col zpr:data-[orientation=vertical]:overflow-x-hidden zpr:data-[orientation=vertical]:overflow-y-auto zpr:data-[orientation=vertical]:[mask-image:linear-gradient(to_bottom,transparent,currentcolor_var(--zpr-fade-start,0px),currentcolor_calc(100%-var(--zpr-fade-end,0px)),transparent)]"
         >
-          {offered.map(({ key, tool }, index) => (
-            <ToolbarItem key={`${key.extension} ${key.id}`}>
-              <ToolButton
-                icon={tool.icon}
-                part="tool"
-                data-tool={key.id}
-                label={tool.name}
-                blockedReason={tool.blocked}
-                isActive={index === chosen}
-                aria-pressed={index === chosen}
-                aria-keyshortcuts={
-                  index < KEYS ? `Alt+${index + 1}` : undefined
-                }
-                data-tooltip-position={nameSide}
-                onClick={() => tools.take(key)}
-                className={
-                  toolsShareRoom ? "zpr:h-full zpr:w-(--zpr-tool)" : undefined
-                }
-              />
-            </ToolbarItem>
-          ))}
+          {offered.map(({ key, tool }, index) => {
+            const opens = index === chosen && tool.options !== null;
+            return (
+              <ToolbarItem key={`${key.extension} ${key.id}`}>
+                <ToolButton
+                  icon={tool.icon}
+                  part="tool"
+                  data-tool={key.id}
+                  label={tool.name}
+                  blockedReason={tool.blocked}
+                  isActive={index === chosen}
+                  aria-pressed={index === chosen}
+                  aria-haspopup={opens ? "dialog" : undefined}
+                  aria-expanded={opens ? isPanelOpen : undefined}
+                  color={tool.color}
+                  panelSide={opens ? nameSide : null}
+                  aria-keyshortcuts={
+                    index < KEYS ? `Alt+${index + 1}` : undefined
+                  }
+                  data-tooltip-position={nameSide}
+                  onClick={() => tools.take(key)}
+                  className={
+                    toolsShareRoom ? "zpr:h-full zpr:w-(--zpr-tool)" : undefined
+                  }
+                />
+              </ToolbarItem>
+            );
+          })}
         </div>
         <ToolbarItem>
           <ToolButton

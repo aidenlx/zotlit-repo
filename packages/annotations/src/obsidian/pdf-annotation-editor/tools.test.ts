@@ -1,30 +1,16 @@
 import { Exit, Schema } from "effect";
 import { expect, expectTypeOf, it } from "vitest";
 
-import type { SelectionTool } from "./tools.ts";
+import type { SelectionTool, SizedTool } from "./tools.ts";
 import {
   annotationToolColorsSchema,
-  inkWidthSchema,
   selectionToolOf,
-  textFontSizeSchema,
+  toolSizeSchema,
 } from "./tools.ts";
 
 it("commits a text selection under the armed ink tool as a highlight", () => {
   expectTypeOf<"ink">().not.toExtend<SelectionTool>();
   expect(selectionToolOf("ink")).toBe("highlight");
-});
-
-it("refuses a stored ink width outside the offered steps", () => {
-  expect(Exit.isSuccess(Schema.decodeUnknownExit(inkWidthSchema)(4))).toBe(
-    false,
-  );
-  expect(Exit.isSuccess(Schema.decodeUnknownExit(inkWidthSchema)("2"))).toBe(
-    false,
-  );
-  expect(Exit.isSuccess(Schema.decodeUnknownExit(inkWidthSchema)(0.5))).toBe(
-    false,
-  );
-  expect(Exit.isSuccess(Schema.decodeExit(inkWidthSchema)(0.4))).toBe(true);
 });
 
 it("refuses stored tool colours for a tool it does not offer", () => {
@@ -34,12 +20,16 @@ it("refuses stored tool colours for a tool it does not offer", () => {
   expect(Exit.isSuccess(decode({ ink: 1 }))).toBe(false);
 });
 
-it("refuses a stored text font size outside the offered steps", () => {
-  expect(Exit.isSuccess(Schema.decodeUnknownExit(textFontSizeSchema)(16))).toBe(
-    false,
-  );
-  expect(
-    Exit.isSuccess(Schema.decodeUnknownExit(textFontSizeSchema)("14")),
-  ).toBe(false);
-  expect(Exit.isSuccess(Schema.decodeExit(textFontSizeSchema)(24))).toBe(true);
+it("reads a saved size as the nearest one that the tool offers", () => {
+  const read = (tool: SizedTool, saved: readonly number[]) => {
+    const decode = Schema.decodeUnknownSync(toolSizeSchema(tool));
+    return saved.map((size) => decode(size));
+  };
+  expect(read("ink", [0.4, 6.5, 3.3, 40])).toEqual([0.5, 6.5, 3.5, 12]);
+  expect(read("text", [2, 14, 20.4, 99])).toEqual([8, 14, 20, 48]);
+});
+
+it.each(["6", null, Number.NaN])("refuses %j as a saved size", (saved) => {
+  const decode = Schema.decodeUnknownExit(toolSizeSchema("ink"));
+  expect(Exit.isSuccess(decode(saved))).toBe(false);
 });

@@ -328,6 +328,11 @@ that adds a control.
   that pans moves it. It follows its button when only that moves in the reader.
 - A menu is Obsidian's `Menu`, through `ReaderHost.menu`. A dialog is
   Obsidian's `Modal`, which the host opens.
+- **The panel of a tool** opens with a second press on the tool in the hand. In
+  the wide form it is the pop-over, on the side of the tool bar that faces the
+  paper, and a press on the bar leaves it open. In the small forms it grows up
+  from the row, as the results of a search do. A press on the paper closes it
+  and goes to the tool.
 - **The words beside a tool** are the one box that the reader places itself:
   the name of the tool for a finger, or why it cannot be taken. Nothing in it
   takes a press. The name goes after a moment, and the reason with the next
@@ -336,8 +341,9 @@ that adds a control.
 **Held by:** `zotlit-obsidian/no-html-popover` for the attribute,
 `src/obsidian/popover.test.ts` for the pop-over that `ReaderHost.popover` opens
 in Obsidian, `src/obsidian/sheet.test.ts` for the sheet of a phone,
-`src/core/chrome/sidebar/list.test.ts` for the sheet in a pane, and review for
-the rest.
+`src/core/chrome/sidebar/list.test.ts` for the sheet in a pane,
+`src/core/chrome/tools.test.ts` for the panel of a tool, and review for the
+rest.
 
 ## Components
 
