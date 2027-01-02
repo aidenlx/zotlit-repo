@@ -20,7 +20,7 @@ export function liftParentRecord<Item, Needs, Row, ParentNeeds>(options: {
   readonly candidates: "all" | readonly string[];
   readonly listed: readonly string[] | (() => readonly string[]);
   readonly syntax: "fields" | "record";
-  readonly identity?: (item: Item) => {
+  readonly identity?: (item: Item) => null | {
     readonly scan: { readonly key: string };
     readonly groupID: number | null;
   };
@@ -102,8 +102,10 @@ export function liftParentRecord<Item, Needs, Row, ParentNeeds>(options: {
         needs: {} as Needs,
         value: {
           type: "string",
-          read: (item) =>
-            indexedKeyField.read(options.identity!(item)) as string,
+          read: (item) => {
+            const identity = options.identity!(item);
+            return identity && (indexedKeyField.read(identity) as string);
+          },
         },
       };
     return syntax === "fields" ? definitionFilter(field(path)) : undefined;
@@ -142,7 +144,10 @@ export function liftParentRecord<Item, Needs, Row, ParentNeeds>(options: {
         const identity = key === "key" ? keyField : indexedKeyField;
         return {
           needs: {} as Needs,
-          key: (item) => identity.read(options.identity!(item)) as string,
+          key: (item) => {
+            const row = options.identity!(item);
+            return row && (identity.read(row) as string);
+          },
         };
       }
       const definition = field(path);

@@ -1,10 +1,7 @@
 import { Effect } from "effect";
 
 import { readAttachmentHydrateChunk } from "@zotlit/db/item-query";
-import type {
-  AttachmentScanRow,
-  HydratedAttachment,
-} from "@zotlit/db/item-query";
+import type { HydratedAttachment } from "@zotlit/db/item-query";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { QueryAnnotation } from "./annotation-fields.ts";
@@ -37,7 +34,7 @@ interface AttachmentLinks {
 
 export const ATTACHMENT_LOADING: LoadingDescriptor<
   AttachmentNeeds,
-  AttachmentScanRow,
+  QueryAttachment["scan"],
   AttachmentOwn,
   AttachmentLinks,
   QueryAttachment
@@ -64,9 +61,11 @@ export const ATTACHMENT_LOADING: LoadingDescriptor<
               file &&
               resolveFile &&
               attachment.details &&
+              attachment.details.parentItemID !== null &&
               attachment.details.linkMode !== 3
                 ? yield* resolveFile({
                     ...attachment.details,
+                    parentItemID: attachment.details.parentItemID,
                     groupID,
                     indexedKey: formatIndexedKey(scan.key, groupID),
                   })
@@ -81,7 +80,7 @@ export const ATTACHMENT_LOADING: LoadingDescriptor<
     parent: parentRecord({
       needs: (need: AttachmentNeeds) => need.item,
       descriptor: () => ITEM_LOADING,
-      row: (row: AttachmentScanRow) => row.parent,
+      row: (row: QueryAttachment["scan"]) => row.parent,
       required: true,
     }),
     annotations: relationList({
@@ -96,7 +95,6 @@ export const ATTACHMENT_LOADING: LoadingDescriptor<
     ...own,
     groupID: library.groupID,
     ...related,
-    parent: related.parent!,
   }),
 };
 

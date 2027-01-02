@@ -20,6 +20,7 @@ import { annotationScanPage } from "./sql/annotationScanPage.sql";
 import { annotationUniverseRows } from "./sql/annotationUniverseRows.sql";
 import { attachmentAnnotations } from "./sql/attachmentAnnotations.sql";
 import { itemAnnotations } from "./sql/itemAnnotations.sql";
+import { standaloneAnnotations } from "./sql/standaloneAnnotations.sql";
 import { tagNames } from "./sql/tagNames.sql";
 
 import { annotationTypeIDs, annotationTypeToName } from "#lib/zt-annot.ts";
@@ -27,15 +28,34 @@ import { annotationColorsForName } from "#lib/zt-color.ts";
 import { readTimestamp } from "#lib/zt-timestamp.ts";
 import { jsonList } from "#queries/_shared.ts";
 
-export interface AnnotationScanRow extends ScanRow {
+export interface AnnotationScanRow<
+  Parent extends ScanRow | null = ScanRow,
+> extends ScanRow {
   libraryID: number;
   attachmentID: number;
   attachmentKey: string;
   attachmentDateAdded: number | null;
   attachmentDateModified: number | null;
   attachmentLastRead: number | null;
-  parent: ScanRow;
+  parent: Parent;
   sortIndex: string;
+}
+
+export function readStandaloneAnnotations(page: {
+  libraryID: number;
+  key: string;
+  afterItemID: number;
+  limit: number;
+}) {
+  return readRows(
+    "standalone-annotations",
+    standaloneAnnotations(page),
+    (row): AnnotationScanRow<null> => ({
+      ...row,
+      itemType: "annotation",
+      parent: null,
+    }),
+  );
 }
 
 const toScanRow = (row: AnnotationScanPageRow): AnnotationScanRow =>
@@ -136,7 +156,7 @@ export interface AnnotationDetails extends Pick<
     "key" | "libraryID" | "linkMode" | "path" | "contentType"
   > & {
     readonly itemID: number;
-    readonly parentItemID: number;
+    readonly parentItemID: number | null;
     readonly dateAdded: Temporal.Instant;
     readonly dateModified: Temporal.Instant;
   };
@@ -148,7 +168,7 @@ export interface HydratedAnnotation {
 }
 
 export function readAnnotationHydrateChunk(chunk: {
-  rows: readonly AnnotationScanRow[];
+  rows: readonly AnnotationScanRow<ScanRow | null>[];
   details?: boolean;
   tags?: boolean;
 }): Effect.Effect<
@@ -200,7 +220,7 @@ export function readAnnotationHydrateChunk(chunk: {
             itemID: attachmentID,
             key,
             libraryID,
-            parentItemID: parentOf.get(row.itemID)!.itemID,
+            parentItemID: parentOf.get(row.itemID)?.itemID ?? null,
             linkMode,
             path,
             contentType,

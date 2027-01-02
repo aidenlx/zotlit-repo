@@ -29,10 +29,12 @@ import { tagNames } from "./sql/tagNames.sql";
 import { readTimestamp } from "#lib/zt-timestamp.ts";
 import { jsonList } from "#queries/_shared.ts";
 
-export interface AttachmentScanRow extends ScanRow {
+export interface AttachmentScanRow<
+  Parent extends ScanRow | null = ScanRow,
+> extends ScanRow {
   libraryID: number;
   lastRead: number | null;
-  parent: ScanRow;
+  parent: Parent;
 }
 
 const toScanRow = (row: AttachmentScanPageRow): AttachmentScanRow =>
@@ -92,9 +94,8 @@ export function readItemAttachments(
 
 export interface AttachmentDetails extends Omit<
   AttachmentDetailsRow,
-  "parentItemID" | "dateAdded" | "dateModified" | "title" | "url"
+  "dateAdded" | "dateModified" | "title" | "url"
 > {
-  readonly parentItemID: number;
   readonly dateAdded: Temporal.Instant;
   readonly dateModified: Temporal.Instant;
   readonly title: string | null;
@@ -107,7 +108,7 @@ export interface HydratedAttachment {
 }
 
 export function readAttachmentHydrateChunk(chunk: {
-  rows: readonly AttachmentScanRow[];
+  rows: readonly AttachmentScanRow<ScanRow | null>[];
   details?: boolean;
   tags?: boolean;
 }): Effect.Effect<
@@ -134,15 +135,13 @@ export function readAttachmentHydrateChunk(chunk: {
         "attachment-details",
         attachmentDetails(bound),
       )) {
-        if (row.parentItemID !== null)
-          result.get(row.itemID)!.details = {
-            ...row,
-            parentItemID: row.parentItemID,
-            dateAdded: readTimestamp(row.dateAdded),
-            dateModified: readTimestamp(row.dateModified),
-            title: row.title === null ? null : String(row.title),
-            url: row.url === null ? null : String(row.url),
-          };
+        result.get(row.itemID)!.details = {
+          ...row,
+          dateAdded: readTimestamp(row.dateAdded),
+          dateModified: readTimestamp(row.dateModified),
+          title: row.title === null ? null : String(row.title),
+          url: row.url === null ? null : String(row.url),
+        };
       }
     }
     if (chunk.tags) {

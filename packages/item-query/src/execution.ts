@@ -75,6 +75,11 @@ export interface RowPlace<S> {
 }
 
 export interface DatasetRun<I extends { scan: ScanRow }> {
+  readonly readBoundPage?: (
+    library: TargetLibrary,
+    afterItemID: number,
+    limit: number,
+  ) => Read<readonly I["scan"][]>;
   readonly scan: Loader<I["scan"], I>;
   readonly projection: Loader<I["scan"], I>;
   readonly matches: (item: I) => boolean;
@@ -434,6 +439,16 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         ? libraries.entries()
         : []) {
         const { libraryID } = library;
+        if (run.readBoundPage) {
+          let after = 0;
+          for (;;) {
+            const page = yield* run.readBoundPage(library, after, scanPageSize);
+            yield* takePage(index, page);
+            if (page.length < scanPageSize) break;
+            after = page.at(-1)!.itemID;
+          }
+          continue;
+        }
         if (search && !tuning.forceScan) {
           yield* takeRows(index, searchRowsOf(search, libraryID));
           continue;

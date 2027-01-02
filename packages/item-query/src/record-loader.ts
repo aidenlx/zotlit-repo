@@ -224,7 +224,7 @@ export function parentRecord<
     Links,
     Value
   >;
-  readonly row: (row: Row) => ParentRow;
+  readonly row: (row: Row) => ParentRow | null;
   readonly required?: boolean;
 }): RecordRelation<Needs, Row, Value> {
   return {
@@ -242,17 +242,16 @@ export function parentRecord<
       return {
         hydrates: parent.hydrates,
         load: Effect.fnUntraced(function* (chunk, libraryAt, relations) {
-          const rows = [
-            ...new Map(
-              chunk.map((row, index) => {
-                const scan = relation.row(row);
-                return [
-                  scan.itemID,
-                  { scan, library: libraryAt(index) },
-                ] as const;
-              }),
-            ).values(),
-          ];
+          const parents = chunk.map(relation.row);
+          const distinct = new Map<
+            number,
+            { scan: ParentRow; library: TargetLibrary }
+          >();
+          for (const [index, scan] of parents.entries()) {
+            if (scan)
+              distinct.set(scan.itemID, { scan, library: libraryAt(index) });
+          }
+          const rows = [...distinct.values()];
           const values = yield* parent.load(
             rows.map((row) => row.scan),
             (index) => rows[index]!.library,
@@ -261,7 +260,10 @@ export function parentRecord<
           const byID = new Map(
             rows.map((row, index) => [row.scan.itemID, values[index]!]),
           );
-          return (index) => byID.get(relation.row(chunk[index]!).itemID);
+          return (index) => {
+            const scan = parents[index];
+            return scan ? byID.get(scan.itemID) : undefined;
+          };
         }),
       };
     }),

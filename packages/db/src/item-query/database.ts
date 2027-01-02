@@ -136,6 +136,7 @@ export const ITEM_QUERY_READERS = [
   "annotation-row-count",
   "annotation-candidate-set",
   "annotation-scan-page",
+  "standalone-annotations",
   "annotation-universe-rows",
   "annotation-details",
   "annotation-tags",

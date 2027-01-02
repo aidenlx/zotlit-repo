@@ -31,6 +31,35 @@ beforeAll(() => {
 });
 afterAll(() => scenario.close());
 
+it("filters a standalone PDF's annotations without inventing a parent paper", async () => {
+  using standalone = openScenarioDatabase(connectClient, { annotations: true });
+  standalone.sqlite.exec(
+    "update items set key = 'PDF2FREE' where key = 'PDF2SOLO'",
+  );
+  const { exit } = await runEffect(
+    collectQuery(ANNOTATIONS, {
+      libraries: [SCENARIO_LIBRARIES.personal],
+      annotationSource: "standalone",
+      context: { attachment: "PDF2FREE" },
+      filter: 'attachment == this.attachment && tags.contains("method")',
+      fields: ["colorName", "attachment.title", "item.title"],
+    }),
+    { client: standalone.db },
+  );
+  if (exit._tag === "Failure") throw new Error(String(exit.cause));
+  expect(exit.value.rows).toStrictEqual([
+    {
+      indexedKey: "ANN2SOLO",
+      attachmentIndexedKey: "PDF2FREE",
+      values: {
+        colorName: "yellow",
+        "attachment.title": "standaloneAttachment",
+        "item.title": null,
+      },
+    },
+  ]);
+});
+
 it("projects every parent creator and Annotation Tag with []", async () => {
   const { exit } = await runEffect(
     collectQuery(ANNOTATIONS, {
