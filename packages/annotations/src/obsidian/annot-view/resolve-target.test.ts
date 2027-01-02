@@ -9,6 +9,7 @@ import { resolveLibraryID, resolveLoadTarget } from "./resolve-target.ts";
 const GROUP_LIBRARY: Library = {
   libraryID: 42,
   version: 0,
+  editable: 1,
   clientVersion: null,
   type: "group",
   groupID: 7,

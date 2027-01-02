@@ -1,4 +1,7 @@
-import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
+import type {
+  AnnotationRecord,
+  UnsentStatus,
+} from "#obsidian/annotation-repository/service.ts";
 import type { InkPosition } from "#obsidian/annotation-repository/write.ts";
 
 import type {
@@ -55,8 +58,17 @@ export interface PdfPageAnnotation {
 
 export function groupAnnotationsByPage(
   annotations: readonly AnnotationRecord[],
+  unsent?: ReadonlyMap<string, UnsentStatus>,
 ): ReadonlyMap<number, readonly PdfPageAnnotation[]> {
   const placements = annotations.flatMap((annotation): PdfPagePlacement[] => {
+    const status = unsent?.get(annotation.key);
+    if (
+      status?.kind === "refused" &&
+      status.refusal.kind === "library-read-only" &&
+      status.onlyCopy &&
+      !status.mayHaveArrived
+    )
+      return [];
     const { position } = annotation;
     switch (position.kind) {
       case "pdf-ink":

@@ -30,6 +30,25 @@ const FIGURE = record("FDRFQ7C2", "image", {
   rects: [[100, 300, 300, 500]],
 });
 
+it("removes a new mark refused by the library but keeps a saved mark with a refused edit", () => {
+  const refused = {
+    kind: "refused",
+    refusal: { kind: "library-read-only" },
+    wish: "save",
+    mayHaveArrived: false,
+  } as const;
+  const grouped = groupAnnotationsByPage(
+    [HIGHLIGHT, FIGURE],
+    new Map([
+      [HIGHLIGHT.key, { ...refused, onlyCopy: true }],
+      [FIGURE.key, { ...refused, onlyCopy: false }],
+    ]),
+  );
+  expect(grouped.get(0)?.map(({ annotation }) => annotation.key)).toEqual([
+    FIGURE.key,
+  ]);
+});
+
 it("places a spilled-over annotation on both of its pages", () => {
   const grouped = groupAnnotationsByPage([
     record("PUPR5FG5", "highlight", {

@@ -740,6 +740,7 @@ describe("planBatchScope", () => {
   const PERSONAL_LIBRARY: Library = {
     libraryID: 1,
     version: 0,
+    editable: 1,
     clientVersion: null,
     type: "user",
     groupID: null,
@@ -748,6 +749,7 @@ describe("planBatchScope", () => {
   const GROUP_LIBRARY: Library = {
     libraryID: 12,
     version: 0,
+    editable: 1,
     clientVersion: null,
     type: "group",
     groupID: 7,
@@ -756,6 +758,7 @@ describe("planBatchScope", () => {
   const EARLIER_GROUP_LIBRARY: Library = {
     libraryID: 4,
     version: 0,
+    editable: 1,
     clientVersion: null,
     type: "group",
     groupID: 3,

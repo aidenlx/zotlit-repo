@@ -29,7 +29,7 @@ export async function profileServiceFixture(
   const profileService = runtime.runSync(Profile);
   const libraryScope = await buildLibraryScope({ settings,
     reads: reads ?? stubService<ZoteroReads["Service"]>("ZoteroReads", {
-      reads: readsAnswering( { Libraries: () => Effect.succeed([{ libraryID: 1, type: "user", version: 0, clientVersion: null, groupID: null, name: null }]) }),
+      reads: readsAnswering( { Libraries: () => Effect.succeed([{ libraryID: 1, type: "user", version: 0, editable: 1, clientVersion: null, groupID: null, name: null }]) }),
       events: Stream.empty,
     }),
   }, stack);

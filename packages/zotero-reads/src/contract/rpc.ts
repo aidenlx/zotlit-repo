@@ -149,6 +149,7 @@ export const LibrarySchema = Schema.Struct({
   libraryID: Schema.Int,
   type: Schema.Literals(["user", "group"]),
   version: Schema.Int,
+  editable: Schema.Int,
   clientVersion: Schema.NullOr(Schema.Int),
   groupID: Schema.NullOr(Schema.Int),
   name: Schema.NullOr(Schema.String),

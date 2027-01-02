@@ -8,6 +8,7 @@ import type {
 import type { DateTime } from "effect";
 import { Context, Effect, Layer, PubSub, Stream } from "effect";
 
+import type { Library } from "@zotlit/db";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
@@ -50,7 +51,11 @@ export class ZoteroLocalApi extends Context.Service<
     writeStateFor(
       attachmentKey: string | null,
     ): Effect.Effect<WriteAuthorizationState>;
-    /** The paths of the libraries that refused a write since the last probe. */
+    readonly databaseServerID: Effect.Effect<string | null>;
+    setLibraryAccess(
+      serverID: string | null,
+      libraries: readonly Library[],
+    ): Effect.Effect<void>;
     readonly readOnlyLibraries: Effect.Effect<ReadonlySet<string>>;
     readonly remembered: Effect.Effect<boolean>;
     readonly authorize: Effect.Effect<LocalApiResult<void>>;

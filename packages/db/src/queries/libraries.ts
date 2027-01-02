@@ -7,6 +7,7 @@ export interface Library {
   libraryID: number;
   type: LibraryType;
   version: number;
+  editable: number;
   clientVersion: number | null;
   groupID: number | null;
   name: string | null;

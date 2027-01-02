@@ -25,6 +25,7 @@ import { platformSettings } from "#__fixtures__/platform-settings.ts";
 const MY_LIBRARY: Library = {
   libraryID: 1,
   version: 0,
+  editable: 1,
   clientVersion: null,
   type: "user",
   groupID: null,

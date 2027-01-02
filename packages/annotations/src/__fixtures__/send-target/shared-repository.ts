@@ -44,7 +44,7 @@ export const sharedRepository = (
     Effect.gen(function* () {
       const api = yield* ZoteroLocalApi;
       const rows = yield* localRows;
-      const access = localEditAccess(api, rows);
+      const access = localEditAccess(api);
       const zotero = yield* localZotero(api, Stream.never);
       const reads = yield* ZoteroReads;
       const present = presentLocalZotero(reads, api);

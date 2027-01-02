@@ -1297,13 +1297,16 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   #draw(list: AnnotationList): void {
     this.#records = list.annotations;
     this.#source = list.source;
-    this.#marks = groupAnnotationsByPage(list.annotations);
     if (this.#surface) {
       ingestAnnotations(this.#surface, list.annotations, {
         annotations: this.#annotations,
         bridge: this.#bridge,
       });
     }
+    this.#marks = groupAnnotationsByPage(
+      list.annotations,
+      this.#state()?.unsent,
+    );
     this.#bridge.runSync(
       Effect.logDebug("Annotation marks rebuilt for a PDF view").pipe(
         Effect.annotateLogs({
