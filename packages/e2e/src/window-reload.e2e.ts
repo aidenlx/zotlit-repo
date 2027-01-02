@@ -24,7 +24,7 @@ import { reloadWindow } from "./window-reload.ts";
 
 declare module "./page-helpers.ts" {
   interface PageScratch {
-    oldZotlit?: WeakRef<object>[];
+    oldZotlit?: [string, WeakRef<object>][];
     cutSave?: boolean;
   }
 }
@@ -137,7 +137,7 @@ describe.skipIf(!reachable)("Window reload", () => {
           10000,
         );
         await leaf.openFile(note);
-        const old: WeakRef<object>[] = [];
+        const old: [string, WeakRef<object>][] = [];
         for (let i = 0; i < restarts; i++) {
           const shown = new Set(document.querySelectorAll(".notice"));
           app.workspace.protocolHandler.handlers.get("zotlit/show-in-library")!(
@@ -153,9 +153,9 @@ describe.skipIf(!reachable)("Window reload", () => {
           );
           const plugin = app.plugins.plugins.zotlit!;
           old.push(
-            new WeakRef(plugin),
-            new WeakRef(plugin.constructor),
-            new WeakRef(zotlit.services.runtime),
+            [`plugin ${i + 1}`, new WeakRef(plugin)],
+            [`class ${i + 1}`, new WeakRef(plugin.constructor)],
+            [`runtime ${i + 1}`, new WeakRef(zotlit.services.runtime)],
           );
           await app.plugins.disablePlugin("zotlit");
           await app.plugins.enablePlugin("zotlit");
@@ -170,19 +170,20 @@ describe.skipIf(!reachable)("Window reload", () => {
       vault: vaultId,
     });
     using cdp = await openCdpSession(target.webSocketDebuggerUrl);
-    let alive: number | null = null;
+    let alive: string[] | null = null;
     await waitFor(async () => {
       await cdp.send("HeapProfiler.collectGarbage");
       alive = await obRun(
         vaultId,
         ({ page }) =>
-          page.scratch.oldZotlit?.filter((ref) => ref.deref() !== undefined)
-            .length ?? null,
+          page.scratch.oldZotlit
+            ?.filter(([, ref]) => ref.deref() !== undefined)
+            .map(([name]) => name) ?? null,
       );
-      return alive === 0;
+      return alive?.length === 0;
     });
     expect({ alive, addedExitListeners }).toEqual({
-      alive: 0,
+      alive: [],
       addedExitListeners: 0,
     });
   }, 90000);
