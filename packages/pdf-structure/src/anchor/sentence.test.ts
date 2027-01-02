@@ -177,6 +177,16 @@ it("separates a Chinese date from the previous claim", () => {
   expect(picked(chars, "种植")).toBe("20世纪初开始种植。");
 });
 
+it("separates claims beginning with a Chinese count or year range", () => {
+  const chars = charsOf(
+    "支出达38.5 亿元。21 个省发放补助。[10]启动银龄计划。2018-2020 年招募教师。",
+  );
+  expect(picked(chars, "支出")).toBe("支出达38.5亿元。");
+  expect(picked(chars, "补助")).toBe("21个省发放补助。[10]");
+  expect(picked(chars, "银龄")).toBe("启动银龄计划。");
+  expect(picked(chars, "招募")).toBe("2018-2020年招募教师。");
+});
+
 it("keeps the reference before a Chinese date with its claim", () => {
   const chars = charsOf("规模扩大。[13]20 世纪初开始种植。");
   expect(picked(chars, "规模")).toBe("规模扩大。[13]");
@@ -282,6 +292,75 @@ function shifted(text: string, distance: number) {
   }));
 }
 
+it("joins the main column past a running head and a smaller sidebar", () => {
+  const body = charsOf(
+    "                        Previous work focused on the brain.",
+    "                        Recent studies show changes in¶",
+  ).map((char) => ({ ...char, fontSize: 10 }));
+  const pages = [
+    [
+      ...body,
+      ...shifted(
+        "Biology of the cell and its environment in recent studies¶",
+        40,
+      ),
+      ...charsOf(
+        "Competing interests¶",
+        "No conflicts.¶",
+        "Abbreviations¶",
+        "RT, room temp.¶",
+      ),
+    ],
+    charsOf("metabolism and growth.").map((char) => ({
+      ...char,
+      fontSize: 10,
+    })),
+  ];
+  const expected = placeOf(pages, [
+    "Recent studies show changes in",
+    "metabolism and growth.",
+  ]);
+  for (const { pageIndex, start } of expected)
+    expect(sentenceAt(pageIndex, start, (page) => pages[page] ?? null)).toEqual(
+      expected,
+    );
+});
+
+it("keeps a short line ending in a small citation in its own column", () => {
+  const chars = charsOf(
+    "劳动产生了美，但是使工人变",
+    "成畸形。”[2]p49",
+    "                  另一栏的内容与左边的引文无关，单独排印。",
+    "                  这一栏也有多行连续的正文内容，接着讨论。",
+  ).map((char) =>
+    char.baseline === 690 && char.offset >= 5 ? { ...char, fontSize: 5 } : char,
+  );
+  expect(picked(chars, "劳动")).toBe("interrupted");
+});
+
+it("declines a continuation when the previous page ends in smaller type", () => {
+  const pages = [
+    charsOf("Abbreviations: RT, room temperature;"),
+    charsOf("homeostasis and metabolism.").map((char) => ({
+      ...char,
+      fontSize: 10,
+    })),
+  ];
+  const read = (page: number) => pages[page] ?? null;
+  expect(sentenceAt(0, 0, read)).toBe("interrupted");
+  expect(sentenceAt(1, 0, read)).toBe("interrupted");
+});
+
+it("joins a Chinese word across a bottom folio extracted first", () => {
+  const pages = [
+    charsOf("研究覆盖了全部学¶"),
+    [...shifted("3¶", -20), ...charsOf("校。", "结果如下。")],
+  ];
+  expect(sentenceAt(1, 1, (page) => pages[page] ?? null)).toEqual(
+    placeOf(pages, ["研究覆盖了全部学", "校。"]),
+  );
+});
+
 it("joins over a page past a running head extracted last", () => {
   const pages = [
     [
@@ -332,10 +411,16 @@ it("ends a sentence after etc. or a variable but keeps an author's initials", ()
   expect(picked(chars, "Marsh")).toBe("A.MarshmeasuredR.");
 });
 
-it("declines both claims across an ambiguous final acronym", () => {
+it("separates claims after a final acronym", () => {
   const chars = charsOf("They practised in ED. No exclusions applied.");
-  expect(picked(chars, "practised")).toBe("interrupted");
-  expect(picked(chars, "exclusions")).toBe("interrupted");
+  expect(picked(chars, "practised")).toBe("TheypractisedinED.");
+  expect(picked(chars, "exclusions")).toBe("Noexclusionsapplied.");
+  const cells = charsOf(
+    "Cells appear in PB. LPS induces secretion in LN. In vivo this changes.",
+  );
+  expect(picked(cells, "appear")).toBe("CellsappearinPB.");
+  expect(picked(cells, "induces")).toBe("LPSinducessecretioninLN.");
+  expect(picked(cells, "vivo")).toBe("Invivothischanges.");
 });
 
 it("separates a Chinese question from its answer without a space", () => {
