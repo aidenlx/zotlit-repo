@@ -16,6 +16,8 @@ type Sent =
   | ShellEvent
   | Exclude<
       ShellEvent["type"],
+      | "follow-link"
+      | "target-leaves"
       | "tap-paper"
       | "read-down"
       | "delete-mark"
@@ -39,6 +41,14 @@ const answer: ShellEvent = { type: "late-answer", inSight: false };
 const deleteMark: ShellEvent = { type: "delete-mark", inSight: true };
 const deleteFar: ShellEvent = { type: "delete-mark", inSight: false };
 const tap: ShellEvent = { type: "tap-paper", touch: true };
+const follow = {
+  type: "follow-link",
+  link: {
+    source: { pageIndex: 0, top: 300, left: 0, zoom: 1 },
+    target: { kind: "target", pageIndex: 2, corners: [["edge", "edge"]] },
+  },
+} as const;
+const away = { type: "target-leaves", line: true } as const;
 const found: ShellEvent = { type: "passage-found", told: false };
 
 const SMALL = ["phone", "side", "narrow"] as const;
@@ -345,8 +355,8 @@ describe("an event that nobody pressed", () => {
   );
 
   it("a passage is given up when the person follows another link", () => {
-    const link = from("tight", "link-arrives", "follow-link");
-    expect(link).toMatchObject({ passage: "none", back: "near" });
+    const link = from("tight", "link-arrives", follow);
+    expect(link).toMatchObject({ passage: "none", back: { at: "near" } });
     expect(run(link, found)).toBe(link);
   });
 
@@ -522,36 +532,45 @@ describe("the edges", () => {
   });
 
   it("shows Back in one place", () => {
-    const near = from("phone", "follow-link");
+    const near = from("phone", follow);
     expect(backPlace(near)).toBe("chip");
-    expect(backPlace(run(near, "target-leaves"))).toBe("line");
-    expect(backPlace(from("tight", "follow-link", "target-leaves"))).toBeNull();
+    expect(backPlace(run(near, away))).toBe("line");
+    expect(backPlace(from("tight", follow, away))).toBe("line");
+    expect(backPlace(run(near, { ...away, line: false }))).toBeNull();
     expect(step(near, { type: "go-back" })).toEqual({
       state: shellAt("phone"),
-      effects: [{ kind: "history-back" }],
+      effects: [{ kind: "history-back", source: follow.link.source }],
     });
   });
 
+  it("a tap or a selection dismisses Back even after the target comes into view again", () => {
+    const far = from("phone", follow, away);
+    expect(run(far, tap, "target-returns").back).toBeNull();
+    expect(
+      run(far, "choose-words", "close-strip", "target-returns").back,
+    ).toBeNull();
+  });
+
   it("Back goes after the arrow of Obsidian, whose bar stays", () => {
-    const near = from("phone", "follow-link", "press-obsidian");
-    const far = from("phone", "follow-link", "target-leaves", "press-obsidian");
+    const near = from("phone", follow, "press-obsidian");
+    const far = from("phone", follow, away, "press-obsidian");
     for (const state of [near, far]) {
       const { state: used, effects } = step(state, { type: "host-moved" });
-      expect(used).toMatchObject({ bar: "away", back: "none" });
+      expect(used).toMatchObject({ bar: "away", back: null });
       expect(effects).toEqual([]);
       expect(backPlace(run(used, "press-reader-bar"))).toBeNull();
     }
   });
 
   it("Back goes after an arrow of Obsidian, also where the reader shows none", () => {
-    const far = from("phone", "follow-link", "target-leaves", "press-search");
+    const far = from("phone", follow, away, "press-search");
     expect(backPlace(far)).toBeNull();
     expect(run(far, "host-moved", "escape")).toEqual(shellAt("phone"));
   });
 
   it("Back beside its target works while a field is open", () => {
-    const search = from("tight", "follow-link", "press-search");
-    const card = from("tight", "follow-link", "tap-mark", "target-returns");
+    const search = from("tight", follow, "press-search");
+    const card = from("tight", follow, "tap-mark", "target-returns");
     for (const [state, left] of [
       [search, from("tight", "press-search")],
       [run(card, "start-writing"), shellAt("tight")],

@@ -273,6 +273,7 @@ class Reader<H> {
       list,
       size: firstSize(this.#host, this.#root, this.#atoms.state.get().sidebar),
       dropSelection: () => void this.#selection?.clear(),
+      restore: (place) => void this.#navigation.navigate({ place }, "history"),
       stepped: () => this.#shellStepped(),
     });
     this.#tools = new Tools({
@@ -548,6 +549,18 @@ class Reader<H> {
         turnWheel: (event) => turnWheelOn(this.#chrome.scroller, event),
         bindProgressVariable: (element) => this.#progress.bindVariable(element),
         paperInView: () => this.#surroundings.paperInView(),
+        watchPage: (index, draw) => {
+          const current = this.#pages.page(index);
+          if (
+            current?.rendered &&
+            current.textLayer !== null &&
+            current.textLayer.hidden === false
+          )
+            draw(current);
+          return this.#emitter.on("page-rendered", ({ page }) => {
+            if (page.pageIndex === index) draw(page);
+          });
+        },
         focusPaper: () => this.#focusWithoutRing(),
         goToDestination: (dest, key) => this.#goFromList(dest, key),
         openUrl: (url) => this.#host.openExternal(url),
@@ -843,7 +856,12 @@ class Reader<H> {
   #pointerDown(event: PointerEvent): void {
     if (event.button !== 0 || event.ctrlKey) return;
     const target = event.target as Element | null;
-    if (target?.closest("[data-zpr-part='annotation-popup']")) return;
+    if (
+      target?.closest(
+        "[data-zpr-part='annotation-popup'], [data-zpr-part='link-back'], a",
+      )
+    )
+      return;
     if (this.#pressOnMark && isPressedAgain(this.#pressOnMark, event)) return;
     const { clientX, clientY, pointerType } = event;
     const view = this.#pageAt(target);
@@ -871,6 +889,7 @@ class Reader<H> {
         return;
       }
       if (point) this.#tap(target, point, pointerType !== "mouse");
+      else if (this.#shell.state.back) this.#tapPaper(pointerType !== "mouse");
     };
     document.addEventListener("pointerup", up, { capture: true, signal });
     const cancel = () => {
@@ -1037,7 +1056,7 @@ class Reader<H> {
   #tapPaper(touch: boolean): void {
     const { state } = this.#shell;
     // The selection hears a tap itself. At rest a tap folds the bar, which nothing draws yet.
-    if (state.surface !== "strip" && !isAtRest(state))
+    if (state.surface !== "strip" && (state.back || !isAtRest(state)))
       this.#shell.send({ type: "tap-paper", touch });
   }
 

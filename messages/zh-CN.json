@@ -3666,6 +3666,8 @@
   "pdf_reader_two_page_even": "双页（偶数）",
   "pdf_reader_adapt_to_theme": "适应主题",
   "pdf_reader_show_page_labels": "显示页码标签",
+  "pdf_reader_back_to_page": "返回第 {page} 页",
+  "pdf_reader_followed_link": "已跳至第 {page} 页。可{back}。",
   "pdf_reader_page": "第 {page} 页",
   "pdf_reader_page_number": "页码",
   "pdf_reader_page_count": "/ {total}",

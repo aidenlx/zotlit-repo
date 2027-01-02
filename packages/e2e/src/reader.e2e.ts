@@ -2155,6 +2155,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               '.annotationLayer [data-annotation-id="11R"] a',
             ),
           );
+          const source = page.reader.pdfPointAtUpperEdge(reader);
           await press(...centre(internal), "left");
           await page.until(
             "the internal link to land on page three",
@@ -2163,7 +2164,22 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           await reader.settled();
           const internalLink = reader.state.get().pageIndex;
 
-          await reader.navigate({ pageIndex: 0 });
+          const back = await page.until("Back beside the link target", () => {
+            const button = reader.root.querySelector<HTMLElement>(
+              '[data-zpr-part="link-back"]',
+            );
+            return (
+              button?.checkVisibility({ visibilityProperty: true }) && button
+            );
+          });
+          await press(...centre(back), "left");
+          await page.until(
+            "the reading line before the link",
+            () =>
+              reader.state.get().pageIndex === 0 &&
+              Math.abs(page.reader.pdfPointAtUpperEdge(reader).y - source.y) <
+                1,
+          );
           await reader.settled();
           const external = first.div.querySelector<HTMLElement>(
             '.annotationLayer [data-annotation-id="10R"] a',

@@ -1,3 +1,11 @@
+import type { ReaderPlace } from "#/core/types.ts";
+import type { Anchor } from "#/core/viewer/anchor.ts";
+
+export interface FollowedLink {
+  readonly source: ReaderPlace;
+  readonly target: Anchor;
+}
+
 /** The layout that is on. `side` is a phone on its side. */
 export type Form = "phone" | "side" | "narrow" | "wide";
 
@@ -38,8 +46,10 @@ export interface ShellState {
   readonly chosen: boolean;
   /** Words are chosen. */
   readonly sel: boolean;
-  /** A link was followed. `near`: Back stands beside its target. */
-  readonly back: "none" | "near" | "far";
+  readonly back: {
+    readonly link: FollowedLink;
+    readonly at: "near" | "far" | "host";
+  } | null;
   /** Something needs the person, and was not put off. */
   readonly need: boolean;
   /** No other tab is over the reader. */
@@ -72,7 +82,7 @@ export const shellAt = (
   kept: pin && kept,
   chosen: false,
   sel: false,
-  back: "none",
+  back: null,
   need: false,
   front: true,
 });
@@ -116,8 +126,6 @@ export function pagePlace(state: ShellState): "line" | "card" | "field" | null {
 
 /** With the arrows of Obsidian in sight the line has no Back. */
 export function backPlace(state: ShellState): "chip" | "line" | null {
-  if (state.back === "near") return "chip";
-  return state.back === "far" && isPhone(state) && isAtRest(state)
-    ? "line"
-    : null;
+  if (state.back?.at === "near") return "chip";
+  return state.back?.at === "far" && isAtRest(state) ? "line" : null;
 }

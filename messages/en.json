@@ -3820,6 +3820,8 @@
   "pdf_reader_two_page_even": "Two-page (even)",
   "pdf_reader_adapt_to_theme": "Adapt to theme",
   "pdf_reader_show_page_labels": "Show page labels",
+  "pdf_reader_back_to_page": "Back to page {page}",
+  "pdf_reader_followed_link": "Moved to page {page}. {back}.",
   "pdf_reader_page": "Page {page}",
   "pdf_reader_page_number": "Page number",
   "pdf_reader_page_count": "of {total}",

@@ -62,6 +62,7 @@ import {
   foundPassage,
   passageMarks,
 } from "#/core/subpath/passage.ts";
+import { targetOf } from "#/core/viewer/anchor.ts";
 import { clientFrame } from "#/core/viewer/client-frame.ts";
 import { ReadingPlace } from "#/core/viewer/place.ts";
 import { isPainted } from "#/core/viewer/viewer.ts";
@@ -216,6 +217,8 @@ export class Navigation {
   }
 
   closing(): void {
+    if (this.#options.shell.state.back)
+      this.#options.shell.send({ type: "host-moved" });
     this.#held = null;
     this.#initialPending = false;
     this.#latest.release();
@@ -295,14 +298,17 @@ export class Navigation {
     });
   }
 
-  jump(from: From, move: () => void): void {
-    const { host, scroller, shell } = this.#options;
-    if (!host.history || from.origin === "history") {
+  jump(from: From, move: () => void): boolean {
+    const { host, scroller } = this.#options;
+    if (
+      from.origin === "history" ||
+      (!host.history && from.origin !== "link")
+    ) {
       this.#previous = null;
       move();
-      return;
+      return false;
     }
-    const record = host.history.capture();
+    const record = host.history?.capture();
     const { scrollTop, scrollLeft } = scroller;
     const scale = this.scale();
     move();
@@ -315,10 +321,10 @@ export class Navigation {
         : Infinity;
     const jump = { ...from, time: performance.now() };
     const step = historyStep(this.#previous, jump, distance);
-    if (step === "none") return;
+    if (step === "none") return false;
     this.#previous = jump;
-    if (step === "record") record();
-    if (from.origin === "link") shell.send({ type: "follow-link" });
+    if (step === "record") record?.();
+    return true;
   }
 
   async goToDestination(
@@ -722,9 +728,19 @@ export class Navigation {
         return "unknown-destination";
       }
       this.#abandonPassageSearch();
-      this.jump(from, () =>
-        this.#place.jump(causeOf(from), resolved.pageIndex, resolved.explicit),
+      const source = from.origin === "link" ? this.kept() : null;
+      const { pageIndex, explicit } = resolved;
+      const moved = this.jump(from, () =>
+        this.#place.jump(causeOf(from), pageIndex, explicit),
       );
+      if (moved && source) {
+        const target = targetOf(pageIndex, explicit);
+        if (target)
+          this.#options.shell.send({
+            type: "follow-link",
+            link: { source, target },
+          });
+      }
       return "shown";
     });
   }

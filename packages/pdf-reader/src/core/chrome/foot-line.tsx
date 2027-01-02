@@ -5,6 +5,7 @@ import { useState } from "preact/hooks";
 
 import { ProgressLine } from "@zotlit/ui/progress-line.ts";
 
+import { LineBack } from "./back-chip.tsx";
 import { PageNumber, useShownPage } from "./page-number.tsx";
 import { ChapterDashes, usePageSlider } from "./page-slider.tsx";
 
@@ -54,6 +55,7 @@ export function FootLine(): JSX.Element | null {
           </div>
         )}
       </div>
+      <LineBack />
     </div>
   );
 }

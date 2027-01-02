@@ -21,6 +21,7 @@ function openReader(storage = testStorage()) {
       holdBack: () => () => {},
     },
     dropSelection: () => {},
+    restore: () => {},
     stepped: () => {},
   });
   const tools = new Tools({ host: { storage }, atoms, shell });
