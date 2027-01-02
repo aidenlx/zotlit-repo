@@ -12,8 +12,8 @@ import type { PandocTextSpan as TextSpan } from "@zotlit/templates/pandoc-citati
 import {
   footnoteDefinition,
   footnoteNode,
-} from "#worker/citation-index/footnote.ts";
-import { maskedText, noteSyntax } from "#worker/citation-index/scan-note.ts";
+} from "#worker/note-syntax/footnote.ts";
+import { maskedText, noteSyntax } from "#worker/note-syntax/syntax.ts";
 
 export interface CitekeyMark extends TextSpan {
   citekey: string;

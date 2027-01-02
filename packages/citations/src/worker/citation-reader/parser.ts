@@ -1,3 +1,4 @@
+import type { Source } from "#worker/note-syntax/source.ts";
 // A port of the part of Pandoc 3.15's Markdown reader (src/Text/Pandoc/Readers/Markdown.hs, Parsing/*.hs) that decides the citations.
 // Copyright (C) 2006-2024 John MacFarlane, GPL-2.0-or-later. Each method has the name of the Haskell parser that it follows.
 // A method returns false or null and restores the state when Pandoc's parser fails.
@@ -26,9 +27,9 @@ import {
 import type { Macro } from "./latex.ts";
 import { macroDefinition, expandMacro } from "./latex.ts";
 import { rawConTeXt, rawLaTeXBlock, rawLaTeXInline } from "./latex.ts";
-import type { Source } from "./source.ts";
-import { Chunk, rootOffset } from "./source.ts";
 import { ABBREVIATIONS, SCHEMES } from "./tables.ts";
+
+import { Chunk, rootOffset } from "#worker/note-syntax/source.ts";
 
 export interface Extensions {
   autolink_bare_uris: boolean;
