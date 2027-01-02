@@ -4,6 +4,7 @@ export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 10;
 const ZOOM_STEP = 1.1;
 const PRESETS: readonly string[] = [
+  "column",
   "page-width",
   "page-height",
   "page-fit",
@@ -21,7 +22,12 @@ export function zoomOf(value: string | undefined, scale: number): ReaderZoom {
 }
 
 export function isFit(zoom: ReaderZoom): boolean {
-  return zoom === "page-width" || zoom === "page-fit" || zoom === "page-height";
+  return (
+    zoom === "column" ||
+    zoom === "page-width" ||
+    zoom === "page-fit" ||
+    zoom === "page-height"
+  );
 }
 
 export function stepped(scale: number, direction: 1 | -1): number {

@@ -10,6 +10,7 @@ export interface DisplayOption {
   readonly label: string;
   readonly icon: string;
   readonly checked: boolean;
+  readonly unavailable?: boolean;
   readonly choose: () => void;
 }
 
@@ -39,12 +40,17 @@ export function displayRows({
   form,
   settings,
   host,
+  columns,
   set,
 }: {
   readonly state: ReaderState;
   readonly form: Form;
   readonly settings: Contributed["display-settings"];
   readonly host: Pick<ReaderHost, "t">;
+  readonly columns?: {
+    readonly available: boolean;
+    readonly explain: () => void;
+  };
   readonly set: (intent: ReaderIntent) => void;
 }): readonly DisplayRow[] {
   const { scale, zoom, spread, themed, showPageLabels } = state;
@@ -93,6 +99,20 @@ export function displayRows({
           host.t("pdf_reader_fit_height"),
           "lucide-move-vertical",
         ),
+        ...(columns
+          ? [
+              {
+                id: "column",
+                label: host.t("pdf_reader_one_column"),
+                icon: "lucide-columns-2",
+                checked: zoom === "column",
+                unavailable: !columns.available,
+                choose: columns.available
+                  ? () => set({ zoom: "column" })
+                  : columns.explain,
+              },
+            ]
+          : []),
       ],
     },
   ];

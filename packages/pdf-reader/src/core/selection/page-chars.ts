@@ -1,4 +1,5 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
+import type { Columns } from "#/core/shell/columns.ts";
 import type { PDFPageProxy, TextContent } from "#/pdfjs.ts";
 
 import type {
@@ -13,6 +14,9 @@ import {
   textColumns,
   zoteroChars,
 } from "@zotlit/pdf-structure";
+import { AnnotationMode } from "@zotlit/pdfjs/lib";
+
+import { readingColumns } from "#/core/shell/columns.ts";
 
 interface PageText {
   readonly chars: readonly StructuredChar[];
@@ -37,6 +41,7 @@ export class PageChars {
   readonly #document: ReaderDocument;
   readonly #loading = new Map<number, Promise<void>>();
   readonly #loaded = new Map<number, PageText>();
+  readonly #reading = new Map<number, Promise<Columns | null>>();
 
   constructor(document: ReaderDocument) {
     this.#document = document;
@@ -52,6 +57,25 @@ export class PageChars {
 
   mostlyVertical(pageIndex: number): boolean {
     return this.#loaded.get(pageIndex)?.mostlyVertical ?? false;
+  }
+
+  reading(pageIndex: number): Promise<Columns | null> {
+    let reading = this.#reading.get(pageIndex);
+    if (!reading) {
+      reading = this.#readColumns(pageIndex).catch(() => null);
+      this.#reading.set(pageIndex, reading);
+    }
+    return reading;
+  }
+
+  async #readColumns(pageIndex: number): Promise<Columns | null> {
+    await this.load(pageIndex);
+    const columns = this.columns(pageIndex);
+    const page = await this.#document.page(pageIndex);
+    if (!page || !columns) return null;
+    return readingColumns(page, columns, () =>
+      page.getOperatorList({ annotationMode: AnnotationMode.ENABLE_FORMS }),
+    );
   }
 
   load(pageIndex: number): Promise<void> {

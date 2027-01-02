@@ -9,6 +9,7 @@ export interface StoredPosition {
   readonly left: number;
   readonly top: number;
   readonly spread?: ReaderState["spread"];
+  readonly zoom?: "column";
 }
 
 const POSITIONS_KEY = "positions";
@@ -17,7 +18,7 @@ const KEPT = 20;
 const Spread = Schema.Literals(["none", "odd", "even"]);
 const Zoom = Schema.Union([
   Schema.Finite,
-  Schema.Literals(["page-width", "page-height", "page-fit", "auto"]),
+  Schema.Literals(["page-width", "page-height", "page-fit", "auto", "column"]),
 ]);
 
 const Positions = Schema.Array(
@@ -27,6 +28,7 @@ const Positions = Schema.Array(
     left: Schema.Finite,
     top: Schema.Finite,
     spread: Schema.optionalKey(Spread),
+    zoom: Schema.optionalKey(Schema.Literal("column")),
   }),
 );
 

@@ -465,7 +465,13 @@ class Reader<H> {
     });
     viewer.on<ScaleEvent>("scalechanging", (event) => {
       this.#atoms.update((state) =>
-        scaled(state, event.scale, zoomOf(event.presetValue, event.scale)),
+        scaled(
+          state,
+          event.scale,
+          state.zoom === "column"
+            ? "column"
+            : zoomOf(event.presetValue, event.scale),
+        ),
       );
     });
     viewer.on<PageEvent>("annotationlayerrendered", (event) => {
@@ -541,6 +547,7 @@ class Reader<H> {
       barPull: atoms.barPullAtom,
       tools: this.#tools,
       actions: {
+        hasColumns: () => this.#navigation.columns.nearby(),
         set: (intent) => this.#set(intent),
         command: (command) => void this.#command(command),
         goToPage: (pageIndex, origin, key = false) =>
@@ -611,6 +618,7 @@ class Reader<H> {
           {
             pageIndex,
             top: Math.max(...rects.map(([, , , top]) => top)),
+            left: rects[0]?.[0] ?? 0,
           },
           { origin: "result", key },
         );
@@ -668,12 +676,14 @@ class Reader<H> {
     this.#viewer.selectMatch(match, { scroll: !isDrawn });
     if (!isDrawn) return;
     const mark = view.div.querySelector(".textLayer .highlight.selected");
-    if (mark)
+    if (mark) {
       this.#navigation.bringIntoView(
         this.#surroundings.paperInView(),
         mark,
         this.#root.querySelector("[data-zpr-part='search-panel']"),
       );
+      this.#navigation.columns.target(match.pageIndex, mark);
+    }
   }
 
   #placeInView(): Place {
@@ -1444,11 +1454,16 @@ class Reader<H> {
       left,
       top,
       spread: this.#atoms.state.get().spread,
+      ...(place.zoom === "column" ? { zoom: "column" } : {}),
     });
   }
 
   #rendered(page: ReaderPage): void {
     this.#navigation.rendered(page);
+    if (this.#navigation.columns.active) {
+      const mark = page.textLayer?.querySelector(".highlight.selected");
+      if (mark) this.#navigation.columns.target(page.pageIndex, mark);
+    }
     this.#selection?.draw();
     if (this.#popup?.pageIndex === page.pageIndex) this.#popup.view.place();
     this.#extensions.drawPage(page);
@@ -1544,6 +1559,11 @@ class Reader<H> {
       }
       case "next-page":
         return this.#navigation.step("next");
+      case "next-column":
+      case "previous-column":
+        return this.#navigation.columns.step(
+          command === "next-column" ? 1 : -1,
+        );
       case "previous-page":
         return this.#navigation.step("previous");
       case "escape":

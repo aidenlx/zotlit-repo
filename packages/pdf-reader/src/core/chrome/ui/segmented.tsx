@@ -18,12 +18,13 @@ export function Segmented(props: {
       }
       className="zpr:flex zpr:rounded-md zpr:bg-hover zpr:p-0.5"
     >
-      {options.map(({ id, label }) => (
+      {options.map(({ id, label, unavailable }) => (
         <Toggle
           key={id}
+          aria-disabled={unavailable}
           value={id}
           data-zpr-control=""
-          className="zpr:min-h-8 zpr:flex-1 zpr:rounded-sm zpr:px-1 zpr:text-center zpr:text-xs zpr:text-muted zpr:cursor-(--cursor,default) zpr:finger:min-h-11 zpr:data-pressed:bg-pop zpr:data-pressed:text-foreground zpr:data-pressed:inset-ring zpr:data-pressed:inset-ring-chosen zpr:focus-visible:outline-2 zpr:focus-visible:outline-accent"
+          className="zpr:min-h-8 zpr:flex-1 zpr:rounded-sm zpr:px-1 zpr:text-center zpr:text-xs zpr:text-muted zpr:cursor-(--cursor,default) zpr:finger:min-h-11 zpr:aria-disabled:opacity-60 zpr:data-pressed:bg-pop zpr:data-pressed:text-foreground zpr:data-pressed:inset-ring zpr:data-pressed:inset-ring-chosen zpr:focus-visible:outline-2 zpr:focus-visible:outline-accent"
         >
           {label}
         </Toggle>

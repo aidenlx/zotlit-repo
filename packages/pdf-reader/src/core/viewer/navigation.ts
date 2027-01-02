@@ -64,6 +64,7 @@ import {
 } from "#/core/subpath/passage.ts";
 import { targetOf } from "#/core/viewer/anchor.ts";
 import { clientFrame } from "#/core/viewer/client-frame.ts";
+import { ColumnReading } from "#/core/viewer/column-reading.ts";
 import { ReadingPlace } from "#/core/viewer/place.ts";
 import { isPainted } from "#/core/viewer/viewer.ts";
 
@@ -127,6 +128,7 @@ interface NavigationOptions {
 }
 
 export class Navigation {
+  readonly columns: ColumnReading;
   readonly #options: NavigationOptions;
   readonly #place: ReadingPlace;
   #held: Held | null = null;
@@ -140,6 +142,7 @@ export class Navigation {
   constructor(options: NavigationOptions) {
     this.#options = options;
     this.#place = new ReadingPlace(options);
+    this.columns = new ColumnReading(options, this.#place);
     options.viewer.linkService.goToDestination = (dest) =>
       this.goToDestination(dest, { origin: "link", key: false });
     options.viewer.on<{ readonly pageNumber: number }>(
@@ -185,9 +188,12 @@ export class Navigation {
     const queued = lifetime.takeQueued();
     const { saved, left, stored, first } = this.#start(held, kept);
     const spread = saved?.spread;
-    if (spread || left)
-      atoms.update((state) => intended(state, { spread, zoom: left?.zoom }));
+    if (spread || left || saved?.zoom)
+      atoms.update((state) =>
+        intended(state, { spread, zoom: left?.zoom ?? saved?.zoom }),
+      );
     this.#held = held;
+    this.columns.open(held.chars);
     this.#place.scroll("restore", () => {
       viewer.pdfViewer.spreadMode = SPREADS[atoms.state.get().spread];
       this.#applyZoom(atoms.state.get().zoom);
@@ -219,6 +225,7 @@ export class Navigation {
   closing(): void {
     if (this.#options.shell.state.back)
       this.#options.shell.send({ type: "host-moved" });
+    this.columns.open(null);
     this.#held = null;
     this.#initialPending = false;
     this.#latest.release();
@@ -227,7 +234,8 @@ export class Navigation {
   }
 
   quiet(): boolean {
-    if (this.#navigating > 0 || this.#landing?.flow) return false;
+    if (this.#navigating > 0 || this.#landing?.flow || this.columns.pending)
+      return false;
     const visible = this.#options.viewer.visiblePages();
     const highlight = this.#highlight;
     if (
@@ -345,6 +353,7 @@ export class Navigation {
     place: {
       readonly pageIndex: number;
       readonly top?: number;
+      readonly left?: number;
     },
     from: From,
   ): void {
@@ -391,11 +400,13 @@ export class Navigation {
     const { zoom } = atoms.state.get();
     const resize = () =>
       this.#place.holdAfterResize(() => {
-        if (fit && typeof zoom !== "number") this.#applyZoom(zoom);
+        if (fit && typeof zoom !== "number" && zoom !== "column")
+          this.#applyZoom(zoom);
       });
     if (paper && fit && typeof zoom !== "number")
       this.#keepReadingLine(paper, resize);
     else resize();
+    if (fit && zoom === "column") this.columns.resize();
     // pdf.js draws nothing for a scale that stays the same, also when more pages came into view.
     viewer.pdfViewer.update();
   }
@@ -438,6 +449,12 @@ export class Navigation {
   }): void {
     const { viewer, scroller } = this.#options;
     const { pdfViewer } = viewer;
+    if (this.columns.active) {
+      this.columns.clear();
+      this.#options.atoms.update((state) =>
+        intended(state, { zoom: this.scale() }),
+      );
+    }
     this.#place.scroll("user", () => {
       const box = scroller.getBoundingClientRect();
       const [top, left] = pdfViewer.containerTopLeft as [number, number];
@@ -504,6 +521,14 @@ export class Navigation {
 
   #applyZoom(zoom: ReaderZoom): void {
     const { viewer, scroller } = this.#options;
+    if (zoom === "column") {
+      const point = this.#place.point();
+      this.columns.go(
+        point ?? { pageIndex: this.#options.atoms.state.get().pageIndex },
+      );
+      return;
+    }
+    this.columns.clear();
     if (typeof zoom === "number") {
       viewer.pdfViewer.currentScale = clampZoom(zoom);
     } else if (scroller.clientWidth > 0) {
@@ -519,6 +544,7 @@ export class Navigation {
     atoms.update((current) =>
       turned(current, pageIndex, lifetime.current?.labels ?? null),
     );
+    this.columns.follow(pageIndex);
     emitter.emit("page-change", {
       pageIndex,
       previous: state.pageIndex,
@@ -611,7 +637,10 @@ export class Navigation {
         null,
         { name: "XYZ" },
       ]);
-    else this.#place.restore(stored);
+    else {
+      this.#place.restore(stored);
+      this.columns.go(stored);
+    }
   }
 
   #apply(
@@ -671,7 +700,7 @@ export class Navigation {
       }
       this.#abandonPassageSearch();
       this.jump(target.continuation ? RESTORE : from, () =>
-        this.#place.jump(causeOf(from), target.pageIndex, [
+        this.#jump(causeOf(from), target.pageIndex, [
           null,
           { name: "XYZ" },
           target.left ?? null,
@@ -702,7 +731,7 @@ export class Navigation {
         if (!lifetime.inRange(subpath.page - 1)) return "out-of-range";
         this.leavePassage();
         const pageIndex = subpath.page - 1;
-        this.jump(from, () => this.#place.jump(cause, pageIndex, destination));
+        this.jump(from, () => this.#jump(cause, pageIndex, destination));
         if (target) this.#setHighlight(held, target, cause);
       } else if (subpath.dest !== null) {
         outcome = yield* this.#applyDestination(held, subpath.dest, from);
@@ -731,7 +760,7 @@ export class Navigation {
       const source = from.origin === "link" ? this.kept() : null;
       const { pageIndex, explicit } = resolved;
       const moved = this.jump(from, () =>
-        this.#place.jump(causeOf(from), pageIndex, explicit),
+        this.#jump(causeOf(from), pageIndex, explicit),
       );
       if (moved && source) {
         const target = targetOf(pageIndex, explicit);
@@ -743,6 +772,16 @@ export class Navigation {
       }
       return "shown";
     });
+  }
+
+  #jump(
+    cause: PageChangeCause,
+    pageIndex: number,
+    destination: readonly unknown[],
+  ): void {
+    this.#place.jump(cause, pageIndex, destination);
+    if (this.columns.active)
+      this.columns.go(this.#place.point() ?? { pageIndex });
   }
 
   /** A person who goes to another place is not taken back when the search ends. */
@@ -953,6 +992,7 @@ export class Navigation {
         if (page && last) revealPassage(scroller, { first, last, page });
         else revealIn(scroller, first);
       });
+      this.columns.target(pageIndex, first);
     }
     this.#options.lifetime.check();
   }
