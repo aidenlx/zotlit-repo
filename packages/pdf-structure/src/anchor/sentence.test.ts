@@ -86,6 +86,19 @@ it("keeps a wrapped figure number at the end of a claim", () => {
   expect(picked(chars, "steps")).toBe("ThestepsareoutlinedinFigure2.");
 });
 
+it("keeps both groups in a comparison before a capitalized name", () => {
+  const chars = charsOf("The ratio fell (p<0.05 vs. LPS alone). It recovered.");
+  expect(picked(chars, "ratio")).toBe("Theratiofell(p<0.05vs.LPSalone).");
+});
+
+it("keeps an attached paragraph number with the Chinese claim", () => {
+  const chars = charsOf(
+    "已有相关研究。¶",
+    "3.在人才领域,倾向较为突出。研究表明。",
+  );
+  expect(picked(chars, "人才")).toBe("3.在人才领域,倾向较为突出。");
+});
+
 it("keeps initials inside a parenthesized list of numbered citations", () => {
   const chars = charsOf(
     "已有研究(杨等[1],D. Tsegaye 等[2],Turner 等[3])给出解释。",
