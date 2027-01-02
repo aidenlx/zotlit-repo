@@ -191,6 +191,29 @@ function sidebars(lines: readonly Line[]) {
   );
 }
 
+export function marginBand(lines: readonly Line[]) {
+  const heights = lines.map(({ facts }) => facts.baseline);
+  const top = Math.max(...heights);
+  const bottom = Math.min(...heights);
+  const depth = (top - bottom) / 10;
+  const band = new Map<Line, string>();
+  for (const line of lines) {
+    const { baseline, fontSize, text, box } = line.facts;
+    if (baseline < top - depth && baseline > bottom + depth) continue;
+    const shape = text.replaceAll(/\d+/gu, "#").replaceAll(/\s+/gu, "");
+    band.set(
+      line,
+      [
+        Math.round(baseline),
+        Math.round(box[0]),
+        Math.round(fontSize * 2),
+        shape,
+      ].join(":"),
+    );
+  }
+  return band;
+}
+
 function pageMargins(lines: readonly Line[], size: number) {
   const margins = new Set(sidebars(lines));
   const byHeight = lines.toSorted((a, b) => b.facts.box[3] - a.facts.box[3]);
@@ -375,9 +398,17 @@ function separateFurniture(lines: readonly Line[], roles: LineRole[]) {
   }
 }
 
-export function lineRoles(lines: readonly Line[]): LineRole[] {
+export function lineRoles(
+  lines: readonly Line[],
+  band: ReadonlyMap<Line, string>,
+  nearby: ReadonlySet<string>,
+) {
   const size = median(lines.map(({ facts }) => facts.fontSize));
   const margins = pageMargins(lines, size);
+  for (const [line, shape] of band) {
+    if (size - line.facts.fontSize >= 0.5 || nearby.has(shape))
+      margins.add(line);
+  }
   const table = tableLines(lines);
   let caption = false;
   let note: Line["facts"] | undefined;
@@ -441,7 +472,14 @@ export function lineRoles(lines: readonly Line[]): LineRole[] {
       roles[i] = "heading";
   }
   separateFurniture(lines, roles);
-  return roles;
+  const bodySize = ({ facts }: Line) => Math.abs(facts.fontSize - size) < 0.5;
+  const edges = new Set([
+    lines.findIndex(bodySize),
+    lines.findLastIndex(bodySize),
+    roles.indexOf("body"),
+    roles.lastIndexOf("body"),
+  ]);
+  return { roles, edges };
 }
 
 const HAN = /\p{sc=Han}/u;

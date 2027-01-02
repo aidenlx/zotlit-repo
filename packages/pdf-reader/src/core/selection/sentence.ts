@@ -71,17 +71,18 @@ const WEIGHTS = {
   face: 1,
 } as const;
 
+const INITIAL = /(?:^|[^\p{Lu}\p{Ll}\p{N}])\p{Lu}\.$/u;
+const SHORT_STOP = /\b(?![A-Z]{2,}\.$)[A-Za-z]{1,3}\.$/u;
+
 function sentenceDoubt({ parts, edge }: SentenceCandidate): number {
   if (parts[0]!.role === "heading") return 0;
   const stops = parts.flatMap(({ text, preceding }) => [preceding, text]);
   return (
     (parts.some((p) => p.role !== "body") ? WEIGHTS.nonBody : 0) +
     (parts.at(-1)!.closed ? 0 : WEIGHTS.unfinished) +
-    (stops.some((text) => /\p{Lu}\.$/u.test(text)) ? WEIGHTS.initial : 0) +
+    (stops.some((text) => INITIAL.test(text)) ? WEIGHTS.initial : 0) +
     (edge ? WEIGHTS.edge : 0) +
-    (stops.some((text) => /(?:\b[A-Za-z]{1,3}|\p{Lu})\.$/u.test(text))
-      ? WEIGHTS.shortStop
-      : 0) +
+    (stops.some((text) => SHORT_STOP.test(text)) ? WEIGHTS.shortStop : 0) +
     (parts.some((p) => /^\d|[%％]/u.test(p.text)) ? WEIGHTS.number : 0) +
     (parts.some((p) => p.mixedFace) ? WEIGHTS.face : 0)
   );

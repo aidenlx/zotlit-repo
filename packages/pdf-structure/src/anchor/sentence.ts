@@ -13,6 +13,7 @@ import {
   endsBlock,
   insideParentheses,
   lineRoles,
+  marginBand,
   printedPage,
 } from "#printed-lines.ts";
 
@@ -56,7 +57,7 @@ function sentencesOn(readable: readonly StructuredChar[]): TextRange[] {
 interface Part extends TextRange {
   readonly text: string;
   readonly preceding: string;
-  readonly crossesColumn: boolean;
+  readonly firstLine: number;
   readonly lastLine: number;
   readonly size: number;
   readonly mixedFace: boolean;
@@ -167,10 +168,34 @@ function continuity(left: Part, right: Part) {
   return "join";
 }
 
-function dividePage(chars: readonly StructuredChar[]) {
-  const page = printedPage(chars);
+type Chars = readonly StructuredChar[];
+type Band = ReturnType<typeof marginBand>;
+const layouts = new WeakMap<
+  Chars,
+  {
+    page: ReturnType<typeof printedPage>;
+    band: Band;
+  }
+>();
+
+function layoutOf(chars: Chars) {
+  let layout = layouts.get(chars);
+  if (!layout) {
+    const page = printedPage(chars);
+    layout = { page, band: marginBand(page.lines) };
+    layouts.set(chars, layout);
+  }
+  return layout;
+}
+
+function dividePage(chars: Chars, before: Band | null, after: Band | null) {
+  const { page, band } = layoutOf(chars);
   const { source, offsets, lines } = page;
-  const roles = lineRoles(lines);
+  const nearby = new Set([
+    ...(before?.values() ?? []),
+    ...(after?.values() ?? []),
+  ]);
+  const { roles, edges } = lineRoles(lines, band, nearby);
   const ranges = sentenceRanges(page, roles, chars);
   const parts: Part[] = [];
   let previous: Part | undefined;
@@ -207,7 +232,7 @@ function dividePage(chars: readonly StructuredChar[]) {
       end: offsets[to - 1]! + 1,
       text,
       preceding: parts.at(-1)?.text ?? "",
-      crossesColumn: false,
+      firstLine: line,
       lastLine: last,
       size: fontSize,
       mixedFace: lines
@@ -224,13 +249,16 @@ function dividePage(chars: readonly StructuredChar[]) {
       const adjacent = parts.at(-1) === previous;
       const above = lines[previous.lastLine]!;
       const column = changesColumn(above, lines[line]!);
+      if (column) {
+        edges.add(previous.lastLine);
+        edges.add(line);
+      }
       const edge = column ? continuity(previous, part) : null;
       if (adjacent && edge === "join") {
         previous = {
           ...previous,
           end: part.end,
           lastLine: last,
-          crossesColumn: true,
           closed,
           mixedFace:
             previous.mixedFace ||
@@ -258,22 +286,33 @@ function dividePage(chars: readonly StructuredChar[]) {
   }
   return {
     parts,
+    edges: [...edges],
     first: parts.find((part) => part.role === "body"),
     last: previous,
   };
 }
 
 const divided = new WeakMap<
-  readonly StructuredChar[],
-  ReturnType<typeof dividePage>
+  Chars,
+  {
+    before: Band | null;
+    after: Band | null;
+    result: ReturnType<typeof dividePage>;
+  }
 >();
 
-export function pageSentences(chars: readonly StructuredChar[]) {
-  let result = divided.get(chars);
-  if (!result) {
-    result = dividePage(chars);
-    divided.set(chars, result);
-  }
+export function pageSentences(
+  chars: Chars,
+  previous: Chars | null = null,
+  next: Chars | null = null,
+) {
+  const before = previous && layoutOf(previous).band;
+  const after = next && layoutOf(next).band;
+  const cached = divided.get(chars);
+  if (cached && cached.before === before && cached.after === after)
+    return cached.result;
+  const result = dividePage(chars, before, after);
+  divided.set(chars, { before, after, result });
   return result;
 }
 
@@ -284,7 +323,10 @@ export function sentenceAt(
 ): SentenceCandidate | Part["issue"] {
   const page = (at: number) => {
     const chars = charsOf(at);
-    return chars && pageSentences(chars);
+    return (
+      chars &&
+      pageSentences(chars, at > 0 ? charsOf(at - 1) : null, charsOf(at + 1))
+    );
   };
   const here = page(pageIndex);
   const part = here?.parts.find(
@@ -321,7 +363,11 @@ export function sentenceAt(
   return {
     runs,
     parts,
-    edge: part === here.first || part === here.last || part.crossesColumn,
+    edge:
+      runs.length > 1 ||
+      here.edges.some(
+        (line) => line >= part.firstLine && line <= part.lastLine,
+      ),
   };
 }
 

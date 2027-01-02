@@ -15,7 +15,7 @@ import type { PageRegistry } from "#/core/viewer/pages.ts";
 import type { PageView, ReaderViewer } from "#/core/viewer/viewer.ts";
 import * as Effect from "effect/Effect";
 
-import type { PageRange } from "@zotlit/pdf-structure";
+import type { PageRange, StructuredChar } from "@zotlit/pdf-structure";
 import {
   endWithBrackets,
   isVertical,
@@ -352,11 +352,13 @@ export class ReaderSelection implements Disposable {
   #prepare(pageIndex: number): void {
     const held = this.#deps.held();
     if (!held) return;
+    const prepare = (at: number, chars: readonly StructuredChar[]) =>
+      pageSentences(chars, held.chars.get(at - 1), held.chars.get(at + 1));
     for (const at of [pageIndex, pageIndex - 1, pageIndex + 1]) {
       if (at < 0 || at >= held.headless.proxy.numPages) continue;
       const loaded = held.chars.get(at);
       if (loaded) {
-        pageSentences(loaded);
+        prepare(at, loaded);
         continue;
       }
       this.#load([at], () => {
@@ -364,7 +366,7 @@ export class ReaderSelection implements Disposable {
         const state = this.#state;
         if (!chars || (state.kind !== "pressing" && state.kind !== "dragging"))
           return;
-        pageSentences(chars);
+        prepare(at, chars);
         if (state.kind === "dragging" && state.by === "sentence")
           this.#replaceSentence(state.touched);
       });
