@@ -9,9 +9,9 @@ import type { AttachmentSyncState } from "@zotlit/db";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { ProgressNotice } from "@zotlit/obsidian-kit/notifier.ts";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
-import { PROTOCOL_VERSION } from "@zotlit/protocol";
 import type { FileDownloadResponse } from "@zotlit/protocol";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
@@ -24,6 +24,7 @@ import { ZoteroPref } from "#core/zotero-pref/service.ts";
 const PAPER = "PAPR2345";
 const FIGURE = "FGRE2345g17";
 const REREAD_ONLY = "PRES2345";
+const TOKEN = "test-token";
 
 type Downloading = FileDownloadResponse["downloading"];
 type Answer = Downloading | Response;
@@ -31,11 +32,13 @@ type Answer = Downloading | Response;
 const setup = ({
   answers,
   pref,
+  token = TOKEN,
   unreadable = false,
   onRequest = () => {},
 }: {
   answers: readonly Answer[];
   pref?: Partial<ZoteroPrefSnapshot>;
+  token?: string | null;
   unreadable?: boolean;
   onRequest?: () => void;
 }) => {
@@ -64,7 +67,7 @@ const setup = ({
         ),
       ),
       Layer.mock(ZoteroPref, {
-        get: () => Effect.undefined,
+        get: () => Effect.succeed(token ?? undefined),
         current: Effect.succeed(
           stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
             httpPort: 23119,
@@ -73,6 +76,12 @@ const setup = ({
           }),
         ),
       }),
+      Layer.succeed(
+        PluginHost,
+        stubService<PluginHost["Service"]>("PluginHost", {
+          version: "2.3.0",
+        }),
+      ),
       Layer.mock(ZoteroReads, {
         reads: stubService<ZoteroReadsApi>("ZoteroReadsApi", {}),
         refresh: unreadable
@@ -161,10 +170,10 @@ it.effect("waits for the files that come, then reads the library again", () =>
       { files: [FIGURE], start: false },
     ]);
     const { url, headers } = requests[0]!;
-    expect(new URL(url).pathname).toBe("/zotlit/files/download");
+    expect(new URL(url).pathname).toBe("/zotlit/v1/files/download");
     expect(headers).toMatchObject({
-      "x-zotlit-protocol-version": String(PROTOCOL_VERSION),
-      "x-zotlit-source-id": "0a1b2c3d",
+      "x-zotlit-client-version": "2.3.0",
+      authorization: `Bearer ${TOKEN}`,
     });
     expect(notices.map(({ progress }) => progress)).toEqual([
       "indeterminate",
@@ -192,7 +201,7 @@ it.effect.each<{ why: string } & Parameters<typeof setup>[0]>([
   {
     why: "the folder of Zotero is unknown",
     answers: [[]],
-    pref: { sourceId: null },
+    pref: { httpPort: null },
   },
   {
     why: "the Zotero database does not answer",

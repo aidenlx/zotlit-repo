@@ -16,10 +16,12 @@ import {
   meetsMinimumVersion,
 } from "@zotlit/protocol";
 
+import { layerFileDownload } from "#files/download.ts";
 import { layerPaperDetailsRequests } from "#files/paper-details.ts";
 import { layerZoteroLog } from "#kit/log.ts";
 import { PaperDetails } from "#kit/paper-details.ts";
 import { ZoteroPrefs } from "#kit/prefs.ts";
+import { StoredFiles } from "#kit/stored-files.ts";
 import { WalCheckpoint } from "#notify/freshness.ts";
 
 interface ZoteroRequest {
@@ -140,10 +142,14 @@ export const layerCompanionApi = (minimumClientVersion: string) =>
     Effect.gen(function* () {
       const prefs = yield* ZoteroPrefs;
       const details = yield* PaperDetails;
+      const files = yield* StoredFiles;
       const wal = yield* WalCheckpoint;
       const token = yield* prefs.companionToken;
 
-      const implemented = layerPaperDetailsRequests.pipe(
+      const implemented = Layer.mergeAll(
+        layerPaperDetailsRequests,
+        layerFileDownload,
+      ).pipe(
         Layer.provideMerge(
           Layer.mergeAll(
             authLayer(token),
@@ -157,6 +163,7 @@ export const layerCompanionApi = (minimumClientVersion: string) =>
         Layer.provide(
           Layer.mergeAll(
             Layer.succeed(PaperDetails, details),
+            Layer.succeed(StoredFiles, files),
             Layer.succeed(WalCheckpoint, wal),
             HttpServer.layerServices,
             layerZoteroLog,

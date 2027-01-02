@@ -12,6 +12,7 @@ import { layerCompanionApi } from "./companion-api.ts";
 
 import { PaperDetails } from "#kit/paper-details.ts";
 import { ZoteroPrefs } from "#kit/prefs.ts";
+import { StoredFiles } from "#kit/stored-files.ts";
 import { WalCheckpoint } from "#notify/freshness.ts";
 
 const CLIENT_VERSION = "2.3.0";
@@ -59,6 +60,20 @@ beforeEach(async () => {
       Layer.provide(
         Layer.mergeAll(
           Layer.succeed(PaperDetails, details),
+          Layer.mock(StoredFiles, {
+            find: (key) =>
+              Effect.succeed(
+                key === "FGRE2345"
+                  ? {
+                      markedToDownload: Effect.succeed(false),
+                      librarySyncsFiles: Effect.succeed(true),
+                      downloading: Effect.succeed(false),
+                      percentDownloaded: Effect.succeed(0),
+                      download: Effect.succeed("no file" as const),
+                    }
+                  : undefined,
+              ),
+          }),
           Layer.mock(WalCheckpoint, { writeChanges: Effect.void }),
           Layer.mock(ZoteroPrefs, {
             read: () => undefined,
@@ -77,7 +92,7 @@ afterEach(async () => {
 });
 
 async function post(
-  endpoint: "complete" | "undo",
+  endpoint: "complete" | "undo" | "download",
   { data, headers = {} }: { data: unknown; headers?: Record<string, string> },
 ) {
   const path = PATHS.get(endpoint)!;
@@ -103,6 +118,14 @@ it("serves a valid request through the registered endpoint", async () => {
     body: DONE,
   });
   expect(Zotero.Server.Endpoints[PATHS.get("complete")!]).toBeDefined();
+});
+
+it("serves files/download through the registered endpoint", async () => {
+  const answer = await post("download", {
+    data: { files: ["FGRE2345"], start: false },
+  });
+  expect(answer).toEqual({ status: 200, body: { downloading: [] } });
+  expect(PATHS.get("download")).toBe("/zotlit/v1/files/download");
 });
 
 it("answers 400 when the payload does not match the contract", async () => {

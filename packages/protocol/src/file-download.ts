@@ -3,13 +3,10 @@ import { Schema } from "effect";
 import { INDEXED_KEY_RE } from "@zotlit/zotero-types/keys";
 
 /**
- * The Companion serves this path on the HTTP server of Zotero. The plugin
- * starts the downloads that Zotero allows, and asks again until no file comes.
- * Then it reads the library and the files again: no answer tells whether a file
- * came.
+ * The plugin starts the downloads that Zotero allows, and asks again until no
+ * file comes. Then it reads the library and the files again: no answer tells
+ * whether a file came.
  */
-export const FILE_DOWNLOAD_PATH = "/zotlit/files/download";
-
 export const FILE_DOWNLOAD_ANSWER_WITHIN_MS = 1000;
 
 const indexedKey = Schema.String.check(Schema.isPattern(INDEXED_KEY_RE));

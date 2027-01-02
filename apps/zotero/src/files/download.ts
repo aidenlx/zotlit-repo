@@ -1,20 +1,14 @@
 import type { FileDownloadFailed, StoredFile } from "#kit/stored-files.ts";
-import { Effect, Fiber, FiberMap, Layer, Option } from "effect";
+import { Effect, Fiber, FiberMap, Option } from "effect";
+import { HttpApiBuilder } from "effect/http-api";
 
-import {
-  FILE_DOWNLOAD_ANSWER_WITHIN_MS,
-  FILE_DOWNLOAD_PATH,
-  fileDownloadRequestSchema,
-  fileDownloadResponseSchema,
-} from "@zotlit/protocol";
+import { CompanionApi, FILE_DOWNLOAD_ANSWER_WITHIN_MS } from "@zotlit/protocol";
 import type {
   FileDownloadRequest,
   FileDownloadResponse,
 } from "@zotlit/protocol";
 import { failureFacts, logText } from "@zotlit/shared/log-text";
 import { withLogCategory } from "@zotlit/shared/logging";
-
-import { serveObsidian } from "./serve.ts";
 
 import { StoredFiles } from "#kit/stored-files.ts";
 import { WalCheckpoint } from "#notify/freshness.ts";
@@ -54,76 +48,75 @@ const obtain = Effect.fnUntraced(function* (
   return outcome;
 });
 
-export const layerFileDownload = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const files = yield* StoredFiles;
-    const wal = yield* WalCheckpoint;
-    const jobs = yield* FiberMap.make<string>();
+export const layerFileDownload = HttpApiBuilder.group(
+  CompanionApi,
+  "filesDownload",
+  (handlers) =>
+    Effect.gen(function* () {
+      const files = yield* StoredFiles;
+      const wal = yield* WalCheckpoint;
+      const jobs = yield* FiberMap.make<string>();
 
-    const follow = (key: string, { start }: { start: boolean }) =>
-      obtain(key, start).pipe(
-        Effect.flatMap((outcome) =>
-          Effect.logInfo("Ended the download of a file for Obsidian").pipe(
-            Effect.annotateLogs({ key: logText("key", key), outcome }),
+      const follow = (key: string, { start }: { start: boolean }) =>
+        obtain(key, start).pipe(
+          Effect.flatMap((outcome) =>
+            Effect.logInfo("Ended the download of a file for Obsidian").pipe(
+              Effect.annotateLogs({ key: logText("key", key), outcome }),
+            ),
           ),
-        ),
-        Effect.catchTag("FileDownloadFailed", ({ cause }) =>
-          Effect.logWarning("Zotero could not download a file").pipe(
-            Effect.annotateLogs({
-              key: logText("key", key),
-              ...failureFacts(cause),
-            }),
+          Effect.catchTag("FileDownloadFailed", ({ cause }) =>
+            Effect.logWarning("Zotero could not download a file").pipe(
+              Effect.annotateLogs({
+                key: logText("key", key),
+                ...failureFacts(cause),
+              }),
+            ),
           ),
-        ),
-        // The plugin reads the database file next, in some modes without the WAL.
-        Effect.andThen(wal.writeChanges),
-        Effect.provideService(StoredFiles, files),
-        log,
-      );
-
-    const downloading = Effect.fnUntraced(function* (key: string) {
-      const file = yield* files.find(key);
-      return file !== undefined && (yield* file.downloading);
-    });
-
-    const answer = Effect.fnUntraced(function* ({
-      files: asked,
-      start,
-    }: FileDownloadRequest): Effect.fn.Return<FileDownloadResponse> {
-      const keys = [...new Set(asked)];
-      for (const key of keys) {
-        // A Companion that started again has no job for a download of the one before.
-        if (start || (yield* downloading(key)))
-          yield* FiberMap.run(jobs, key, follow(key, { start }), {
-            onlyIfMissing: true,
-          });
-      }
-      const running = () =>
-        keys.flatMap((key) =>
-          Option.toArray(FiberMap.getUnsafe(jobs, key)).map((job) => ({
-            key,
-            job,
-          })),
+          // The plugin reads the database file next, in some modes without the WAL.
+          Effect.andThen(wal.writeChanges),
+          Effect.provideService(StoredFiles, files),
+          log,
         );
-      yield* Effect.forEach(running(), ({ job }) => Fiber.await(job), {
-        concurrency: "unbounded",
-        discard: true,
-      }).pipe(Effect.timeoutOption(FILE_DOWNLOAD_ANSWER_WITHIN_MS));
-      const stillRunning: FileDownloadResponse["downloading"][number][] = [];
-      for (const { key } of running()) {
-        const file = yield* files.find(key);
-        stillRunning.push({
-          key,
-          percent: file ? yield* file.percentDownloaded : 0,
-        });
-      }
-      return { downloading: stillRunning };
-    }, log);
 
-    yield* serveObsidian(FILE_DOWNLOAD_PATH, {
-      request: fileDownloadRequestSchema,
-      response: fileDownloadResponseSchema,
-      answer,
-    });
-  }),
+      const downloading = Effect.fnUntraced(function* (key: string) {
+        const file = yield* files.find(key);
+        return file !== undefined && (yield* file.downloading);
+      });
+
+      const answer = Effect.fnUntraced(function* ({
+        files: asked,
+        start,
+      }: FileDownloadRequest): Effect.fn.Return<FileDownloadResponse> {
+        const keys = [...new Set(asked)];
+        for (const key of keys) {
+          // A Companion that started again has no job for a download of the one before.
+          if (start || (yield* downloading(key)))
+            yield* FiberMap.run(jobs, key, follow(key, { start }), {
+              onlyIfMissing: true,
+            });
+        }
+        const running = () =>
+          keys.flatMap((key) =>
+            Option.toArray(FiberMap.getUnsafe(jobs, key)).map((job) => ({
+              key,
+              job,
+            })),
+          );
+        yield* Effect.forEach(running(), ({ job }) => Fiber.await(job), {
+          concurrency: "unbounded",
+          discard: true,
+        }).pipe(Effect.timeoutOption(FILE_DOWNLOAD_ANSWER_WITHIN_MS));
+        const stillRunning: FileDownloadResponse["downloading"][number][] = [];
+        for (const { key } of running()) {
+          const file = yield* files.find(key);
+          stillRunning.push({
+            key,
+            percent: file ? yield* file.percentDownloaded : 0,
+          });
+        }
+        return { downloading: stillRunning };
+      }, log);
+
+      return handlers.handle("download", ({ payload }) => answer(payload));
+    }),
 );
