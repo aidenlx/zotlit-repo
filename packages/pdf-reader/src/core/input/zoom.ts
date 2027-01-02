@@ -24,6 +24,7 @@ export interface ZoomTarget {
     readonly pan?: readonly [number, number];
     readonly drawingDelay: number;
   }): void;
+  finishZoom(): void;
   pan(dx: number, dy: number): void;
   pinchStart(): void;
 }
@@ -193,6 +194,7 @@ export function bindZoomInput(target: ZoomTarget): void {
   const { viewport, signal } = target;
   const wheel = new Accumulator();
   const touch = new Accumulator();
+  let pinchChangedScale = false;
   let lockedUntil = 0;
   viewport.addEventListener(
     "wheel",
@@ -240,14 +242,24 @@ export function bindZoomInput(target: ZoomTarget): void {
     onPinching: (
       ...[origin, previousDistance, distance, panX, panY]: Pinch
     ) => {
+      const scaleFactor = touch.factor(
+        target.scale(),
+        distance / previousDistance,
+      );
+      pinchChangedScale ||= scaleFactor !== 1;
       target.zoom({
-        scaleFactor: touch.factor(target.scale(), distance / previousDistance),
+        scaleFactor,
         origin,
         pan: [panX, panY],
         drawingDelay: ZOOM_DELAY_MS,
       });
     },
-    onPinchEnd: () => touch.reset(),
+    onPinchEnd: () => {
+      touch.reset();
+      if (!pinchChangedScale) return;
+      pinchChangedScale = false;
+      if (target.enabled()) target.finishZoom();
+    },
     onPanning: (dx: number, dy: number) => target.pan(dx, dy),
     signal,
   });

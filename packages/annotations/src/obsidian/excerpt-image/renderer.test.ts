@@ -125,6 +125,7 @@ function fixture() {
       render: () => {
         const task = {
           promise: state.stage === "render" ? never : Promise.resolve(),
+          isBlurredByErrors: false,
           cancel: vi.fn(),
           set onContinue(callback: (continueCallback: () => void) => void) {
             queueMicrotask(() => callback(() => undefined));

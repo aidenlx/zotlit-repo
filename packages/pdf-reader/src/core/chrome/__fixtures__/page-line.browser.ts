@@ -28,6 +28,7 @@ interface Place {
 interface ScrollWork {
   readonly writes: number;
   readonly readsAfterWrite: boolean;
+  readonly writesOnResize: number;
 }
 
 interface KnobPlace {
@@ -353,9 +354,10 @@ function knobPlace(line: HTMLElement, pane: HTMLElement): KnobPlace {
 
 /** A read of the layout after a write makes the browser lay the page out again in the middle of a fast scroll. */
 async function workOfScrolls(
-  { container }: PdfReader,
+  reader: PdfReader,
   line: HTMLElement,
 ): Promise<ScrollWork> {
+  const { container } = reader;
   const work: ("read" | "write")[] = [];
   const { style } = line.parentElement!;
   const setProperty = style.setProperty.bind(style);
@@ -376,11 +378,27 @@ async function workOfScrolls(
   await frame();
   await frame();
   Reflect.deleteProperty(container, "scrollHeight");
+  const scroll = work.splice(0);
+  const write = scroll.indexOf("write");
+
+  const pages = pagesOf(reader);
+  container.addEventListener(
+    "scroll",
+    () => {
+      pages.style.minHeight = `${pages.offsetHeight + 120}px`;
+    },
+    { once: true },
+  );
+  const handled = scrollHandled(container);
+  container.scrollBy(0, -60);
+  await within("scroll during resize", handled);
+  await frame();
+  pages.style.removeProperty("min-height");
   Reflect.deleteProperty(style, "setProperty");
-  const write = work.indexOf("write");
   return {
-    writes: work.filter((kind) => kind === "write").length,
-    readsAfterWrite: write >= 0 && work.slice(write).includes("read"),
+    writes: scroll.filter((kind) => kind === "write").length,
+    readsAfterWrite: write >= 0 && scroll.slice(write).includes("read"),
+    writesOnResize: work.length,
   };
 }
 

@@ -35,7 +35,7 @@ export class Progress implements Disposable {
   readonly #options: ProgressOptions;
   readonly #bound = new Set<HTMLElement>();
   #running: DisposableStack | null = null;
-  #lengths = { shown: 0, total: 0 };
+  #lengths = { shown: 0, total: 0, pagesHeight: 0 };
   #chapters: readonly Chapter[] = [];
   #starts: readonly number[] = [];
   #progress = 0;
@@ -56,7 +56,7 @@ export class Progress implements Disposable {
     this.#running = running;
     const observer = new window.ResizeObserver(() => this.#measure());
     observer.observe(scroller);
-    observer.observe(pages);
+    observer.observe(pages, { box: "border-box" });
     running.defer(() => observer.disconnect());
     let isOfUser = false;
     let top = scroller.scrollTop;
@@ -97,9 +97,9 @@ export class Progress implements Disposable {
     const scrolled = (event: Event) => {
       const cause = this.#options.cause();
       isOfUser = cause === "user";
-      const before = top;
-      top = scroller.scrollTop;
       if (foldBar) {
+        const before = top;
+        top = scroller.scrollTop;
         const { shell } = foldBar;
         const { shown, total } = this.#lengths;
         const read = fold.scroll(
@@ -115,7 +115,8 @@ export class Progress implements Disposable {
       if (this.#cancelFrame || !shownIn) return;
       const frame = shownIn.requestAnimationFrame(() => {
         this.#cancelFrame = null;
-        this.#moveTo(top);
+        if (pages.offsetHeight === this.#lengths.pagesHeight)
+          this.#moveTo(scroller.scrollTop);
         this.#showScroll(window, isOfUser);
       });
       this.#cancelFrame = () => shownIn.cancelAnimationFrame(frame);
@@ -166,10 +167,10 @@ export class Progress implements Disposable {
   }
 
   #measure(): void {
-    const { atoms, scroller } = this.#options;
+    const { atoms, scroller, pages } = this.#options;
     const { clientHeight: shown, scrollHeight: total } = scroller;
     if (shown === 0 || total === 0) return;
-    this.#lengths = { shown, total };
+    this.#lengths = { shown, total, pagesHeight: pages.offsetHeight };
     const { localY } = clientFrame(scroller);
     const { scrollTop } = scroller;
     this.#starts = this.#chapters.map(

@@ -64,7 +64,11 @@ const request: ExcerptRequest = {
 
 function cropPage(
   options: {
-    task?: () => { promise: Promise<void>; cancel: () => void };
+    task?: () => {
+      promise: Promise<void>;
+      cancel: () => void;
+      isBlurredByErrors?: boolean;
+    };
   } = {},
 ) {
   const tasks: { promise: Promise<void>; cancel: Mock }[] = [];
@@ -95,7 +99,11 @@ function cropPage(
         promise: Promise.resolve(),
         cancel: () => undefined,
       };
-      const task = { ...started, cancel: vi.fn(started.cancel) };
+      const task = {
+        isBlurredByErrors: false,
+        ...started,
+        cancel: vi.fn(started.cancel),
+      };
       tasks.push(task);
       renderTasks.add({ task, _useRequestAnimationFrame: true });
       return task;
@@ -365,6 +373,36 @@ it("renders from the file when the reader's page fails under the crop", async ()
   });
   expect(f.detached.load).toHaveBeenCalledTimes(1);
   expect([...f.entries.keys()]).toEqual([excerptKey(f.request)]);
+});
+
+it("stores nothing when a picture is blurred on the reader's page and missing on the file's", async () => {
+  const reader = readerDocument({
+    bytes: PDF_BYTES,
+    page: async () =>
+      cropPage({
+        task: () => ({
+          promise: Promise.resolve(),
+          cancel: () => undefined,
+          isBlurredByErrors: true,
+        }),
+      }).page,
+  });
+  await using f = await harness({
+    reader: holdingReader(reader),
+    detachedPage: () =>
+      cropPage({
+        task: () => ({
+          promise: Promise.reject(new Error("Unable to decode images: 7R")),
+          cancel: () => undefined,
+        }),
+      }).page,
+  });
+
+  expect(await f.service.resolve(f.request)).toMatchObject({
+    kind: "unavailable",
+  });
+  expect(f.detached.load).toHaveBeenCalledTimes(1);
+  expect(f.entries.size).toBe(0);
 });
 
 it("stops waiting on a borrowed byte read that never settles", async () => {
