@@ -21,6 +21,7 @@ it("keeps the Close of the passage line and page number and the Done of the tool
     entry,
     name: "pdfReaderCoveredBottomTrial",
     marker: "PDF_READER_COVERED_BOTTOM_RESULT",
+    focused: true,
     plugins: [binaryAssets, obsidianSetup(entry)],
     alias: { ...readerAlias, ...obsidianStandIn },
   })) as SpacesAtEdge;
