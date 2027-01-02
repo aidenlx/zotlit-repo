@@ -163,9 +163,7 @@ export const desktopPlatform = defineFeature({
         requires: [HttpClient.HttpClient, ZoteroLocalApi, ZoteroReads],
       },
       Layer.unwrap(
-        Effect.map(ZoteroLocalApi, (api) =>
-          layerLastReads([connectLocal(api)]),
-        ),
+        Effect.map(ZoteroLocalApi, (api) => layerLastReads(connectLocal(api))),
       ),
     ),
     serviceGroup(

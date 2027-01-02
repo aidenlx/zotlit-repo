@@ -32,7 +32,7 @@ const GROUP_FILE = `${ATTACHMENT_KEY}g7`;
 const READ = { attachmentKey: GROUP_FILE, instant: NOW, serverID: SERVER_ID };
 
 const openReads = Effect.fnUntraced(function* (
-  targets: readonly LastReadConnect[],
+  connect: LastReadConnect,
   snapshot: ReturnType<typeof databaseOf> = databaseOf({
     userID: USER_ID,
     localUserKey: null,
@@ -40,7 +40,7 @@ const openReads = Effect.fnUntraced(function* (
   }),
 ) {
   const services = yield* Layer.build(
-    layerLastReads(targets).pipe(
+    layerLastReads(connect).pipe(
       Layer.provide([
         layerDatabaseReads(snapshot),
         layerFakeFetch(() => {
@@ -54,6 +54,7 @@ const openReads = Effect.fnUntraced(function* (
 
 const zoteroWith = Effect.fnUntraced(function* (
   given: Partial<ZoteroConnection> = {},
+  { overlap = false }: { overlap?: boolean } = {},
 ) {
   const held = yield* Ref.make({ value: 0, version: 0 });
   const asked: string[] = [];
@@ -63,16 +64,20 @@ const zoteroWith = Effect.fnUntraced(function* (
     writesMyLibrary: Effect.succeed(true),
     readSetting: () => {
       asked.push("read");
-      return Effect.map(Ref.get(held), (now) =>
-        reply({ kind: "setting" as const, ...now }),
-      );
+      return Effect.gen(function* () {
+        const now = yield* Ref.get(held);
+        if (overlap) yield* Effect.yieldNow;
+        return reply({ kind: "setting" as const, ...now });
+      });
     },
     writeSetting: (_name, { value, version }) => {
       asked.push("write");
-      return Effect.as(
-        Ref.set(held, { value: value as number, version: version + 1 }),
-        reply({ kind: "written" as const }),
-      );
+      return Effect.gen(function* () {
+        if (overlap && (value as number) === NOW_SECONDS)
+          yield* Effect.yieldNow;
+        yield* Ref.set(held, { value: value as number, version: version + 1 });
+        return reply({ kind: "written" as const });
+      });
     },
     ...given,
   });
@@ -89,7 +94,7 @@ it.effect.each([
 ])("asks nothing of a Zotero that $name", ({ given }) =>
   Effect.gen(function* () {
     const zotero = yield* zoteroWith(given);
-    const { record } = yield* openReads([zotero.connect]);
+    const { record } = yield* openReads(zotero.connect);
     yield* record(READ);
     expect(zotero.asked).toEqual([]);
   }),
@@ -98,7 +103,7 @@ it.effect.each([
 it.effect("asks no Zotero about a read of a file of another database", () =>
   Effect.gen(function* () {
     const zotero = yield* zoteroWith();
-    const { record } = yield* openReads([zotero.connect]);
+    const { record } = yield* openReads(zotero.connect);
     yield* record({ ...READ, serverID: "OtherZotero1" });
     yield* record({ ...READ, serverID: null });
     expect(zotero.asked).toEqual([]);
@@ -112,7 +117,7 @@ it.effect("drops a read for which there is no Zotero, and keeps none", () =>
     const connect = Effect.flatMap(zotero.connect, (now) =>
       Effect.sync(() => (isOpen ? now : null)),
     );
-    const { record } = yield* openReads([connect]);
+    const { record } = yield* openReads(connect);
     yield* record(READ);
     isOpen = true;
     yield* TestClock.adjust("1 hour");
@@ -128,7 +133,7 @@ it.effect("sends nothing until the pause that Zotero asked for ends", () =>
       readSetting: () =>
         Effect.sync(() => ({ answer: held, pauseMs: pauses.shift() ?? null })),
     });
-    const { record } = yield* openReads([zotero.connect]);
+    const { record } = yield* openReads(zotero.connect);
     yield* record(READ);
     yield* TestClock.adjust("29 seconds");
     yield* record(READ);
@@ -142,8 +147,8 @@ it.effect("sends nothing until the pause that Zotero asked for ends", () =>
 
 it.effect("keeps the later one of two reads that overlap", () =>
   Effect.gen(function* () {
-    const zotero = yield* zoteroWith();
-    const { record } = yield* openReads([zotero.connect]);
+    const zotero = yield* zoteroWith({}, { overlap: true });
+    const { record } = yield* openReads(zotero.connect);
     const later = DateTime.add(NOW, { seconds: 30 });
     yield* Effect.all([record({ ...READ, instant: later }), record(READ)], {
       concurrency: "unbounded",
@@ -154,7 +159,7 @@ it.effect("keeps the later one of two reads that overlap", () =>
 );
 
 it.effect(
-  "gives up a read that Zotero does not answer, and takes the next",
+  "gives up a read that Zotero does not answer, and takes the next read",
   () =>
     Effect.gen(function* () {
       const started = yield* Deferred.make<void>();
@@ -164,7 +169,7 @@ it.effect(
       });
       const zotero = yield* zoteroWith();
       let connect = silent.connect;
-      const { record } = yield* openReads([Effect.suspend(() => connect)]);
+      const { record } = yield* openReads(Effect.suspend(() => connect));
       const first = yield* Effect.forkChild(record(READ));
       yield* Deferred.await(started);
       connect = zotero.connect;
@@ -181,10 +186,10 @@ it.effect("contains a crash of the database or of the write", () =>
   Effect.gen(function* () {
     const crash = cannotFail("The test crashes", new Error("keychain locked"));
     const zotero = yield* zoteroWith({ writeSetting: () => crash });
-    const noDatabase = yield* openReads([zotero.connect], crash);
+    const noDatabase = yield* openReads(zotero.connect, crash);
     yield* noDatabase.record(READ);
     expect(zotero.asked).toEqual([]);
-    const { record } = yield* openReads([zotero.connect]);
+    const { record } = yield* openReads(zotero.connect);
     yield* record(READ);
     expect(zotero.asked).toEqual(["read"]);
   }),
@@ -192,7 +197,7 @@ it.effect("contains a crash of the database or of the write", () =>
 
 it.effect("lets an interrupt through", () =>
   Effect.gen(function* () {
-    const { record } = yield* openReads([Effect.interrupt]);
+    const { record } = yield* openReads(Effect.interrupt);
     const exit = yield* Effect.exit(record(READ));
     expect(Exit.hasInterrupts(exit)).toBe(true);
   }),
@@ -221,7 +226,7 @@ it.each([
   root = rootOk;
   await bridge.runPromise(
     Effect.scoped(
-      Effect.flatMap(openReads([connectLocal(service)]), ({ record }) =>
+      Effect.flatMap(openReads(connectLocal(service)), ({ record }) =>
         record(READ),
       ),
     ),

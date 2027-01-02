@@ -155,7 +155,7 @@ export const mobileStandIns = [
     },
     Layer.unwrap(
       Effect.map(LibrarySource, (source) =>
-        layerLastReads([checkAndConnectOnline(source)]),
+        layerLastReads(checkAndConnectOnline(source)),
       ),
     ),
   ),

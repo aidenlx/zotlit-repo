@@ -155,9 +155,7 @@ export function failureOf(
   const body = error.text.trim();
   switch (error._tag) {
     case "BadRequest":
-      return body.includes("Endpoint does not support method")
-        ? { kind: "incompatible-zotero" }
-        : invalid(`400 ${body}`);
+      return invalid(`400 ${body}`);
     case "Unauthorized":
       return { kind: "unauthorized" };
     case "Forbidden":

@@ -28,8 +28,8 @@ export class LastReads extends Context.Service<
   LastReads,
   {
     /**
-     * Gives the time of a read to the first Zotero that can take it, and drops
-     * the read when none can.
+     * Gives the time of a read to the Zotero of this host, and drops the read
+     * when it cannot take it.
      */
     readonly record: (read: PdfReadUse) => Effect.Effect<void>;
   }
@@ -111,9 +111,7 @@ const ownsDatabase = (
   { serverID, userID }: ZoteroDatabaseIdentity,
 ) => target === serverID || target === userID;
 
-const makeLastReads = Effect.fnUntraced(function* (
-  targets: readonly LastReadConnect[],
-) {
+const makeLastReads = Effect.fnUntraced(function* (connect: LastReadConnect) {
   const http = yield* HttpClient.HttpClient;
   const reads = yield* ZoteroReads;
   const turns = yield* Semaphore.make(1);
@@ -186,11 +184,8 @@ const makeLastReads = Effect.fnUntraced(function* (
         if (database.serverID !== serverID)
           return yield* skipped("resolved source differs");
         const read = { place, lastRead: lastReadOf(instant), database };
-        for (const connect of targets) {
-          const reason = yield* give(connect, read);
-          if (reason === null) return;
-          yield* skipped(reason);
-        }
+        const reason = yield* give(connect, read);
+        if (reason !== null) yield* skipped(reason);
       },
       (work, { attachmentKey }) =>
         work.pipe(
@@ -209,6 +204,6 @@ const makeLastReads = Effect.fnUntraced(function* (
   });
 });
 
-/** `targets` in the order in which they get a read. */
-export const layerLastReads = (targets: readonly LastReadConnect[]) =>
-  Layer.effect(LastReads, makeLastReads(targets));
+/** The connection to the Zotero of this host. */
+export const layerLastReads = (connect: LastReadConnect) =>
+  Layer.effect(LastReads, makeLastReads(connect));

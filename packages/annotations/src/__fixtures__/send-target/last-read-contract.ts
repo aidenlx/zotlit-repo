@@ -24,7 +24,7 @@ export interface ReadDatabase {
 }
 
 export const openLastReads = Effect.fnUntraced(function* (
-  targets: readonly LastReadConnect[],
+  connect: LastReadConnect,
   {
     database,
     http = NO_HTTP,
@@ -37,7 +37,7 @@ export const openLastReads = Effect.fnUntraced(function* (
     databaseOf({ localUserKey: null, ...database }),
   );
   const services = yield* Layer.build(
-    layerLastReads(targets).pipe(Layer.provide([reads, http])),
+    layerLastReads(connect).pipe(Layer.provide([reads, http])),
   );
   const lastReads = yield* LastReads.pipe(Effect.provideContext(services));
   return (attachmentKey: string, seconds = 0) =>
@@ -49,7 +49,7 @@ export const openLastReads = Effect.fnUntraced(function* (
 });
 
 const readerOf = ({ target, sendTarget, http }: ContractZotero) =>
-  openLastReads([sendTarget.connection], {
+  openLastReads(sendTarget.connection, {
     database:
       typeof target === "number"
         ? { userID: target, serverID: null }
