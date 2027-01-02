@@ -119,7 +119,7 @@ export function printedPage(readable: readonly StructuredChar[]) {
 type Line = ReturnType<typeof printedPage>["lines"][number];
 
 const CAPTION_LABEL =
-  /^(?:(?:fig(?:ure)?|table)\.?\s*\d+[a-z]?|[图圖表]\s*\d+)(?=\s|[.:：。](?!\d)|$)/iu;
+  /^(?:(?:f\s*i\s*g(?:\s*u\s*r\s*e)?|t\s*a\s*b\s*l\s*e)\.?\s*\d+[a-z]?|[图圖表]\s*\d+)(?=\s|[.:：。](?!\d)|$)/iu;
 const PANELS = /^(?:\([a-z]\)\s*)+$/iu;
 const NOTE = /^(?:\d{1,3}|[*†‡])\s*[\p{Lu}\p{sc=Han}]/u;
 const SECTION =
@@ -203,6 +203,7 @@ function pageMargins(lines: readonly Line[], size: number) {
     const { gutter } = banner;
     if (/^\d+$/u.test(outer.text)) {
       margins.add(edge[0]!);
+      if (sameRow) margins.add(edge[1]!);
       continue;
     }
     if (
@@ -227,7 +228,6 @@ function pageMargins(lines: readonly Line[], size: number) {
       if (gap > size && Math.abs(box[3] - next[3]) > leading) {
         const body = edge[i + 1]!.facts;
         if (
-          i > 0 &&
           outer.font === body.font &&
           Math.abs(outer.fontSize - body.fontSize) < 0.5 &&
           Math.abs(outer.box[0] - body.box[0]) < size &&
@@ -302,7 +302,6 @@ function heading(
   if (
     before &&
     KEYWORDS.test(before.text) &&
-    before.font === facts.font &&
     Math.abs(before.box[0] - box[0]) < size / 2 &&
     before.baseline - facts.baseline < 2 * size
   )
@@ -407,9 +406,11 @@ export function lineRoles(lines: readonly Line[]): LineRole[] {
         (facts.fontSize < size - 0.5 || fontWeight(facts.font).bold)) ||
       (label !== undefined &&
         (HAN.test(label) ||
+          /^\p{L}\s+\p{L}/u.test(label) ||
           fontWeight(facts.font).bold ||
           /^\s*(?:[.:：。]|$)/u.test(text.slice(label.length))) &&
         (startsBlock ||
+          before.baseline <= facts.baseline ||
           before.baseline - facts.baseline > 2 * fontSize ||
           Math.abs(before.fontSize - fontSize) > 0.5))
     )
@@ -450,6 +451,10 @@ export function changesColumn(line: Line, next: Line) {
   );
 }
 
+export function insideParentheses(left: string, right: string) {
+  return /[（(][^()（）]*$/u.test(left) && /^[^()（）]*[）)]/u.test(right);
+}
+
 export function endsBlock(lines: readonly Line[], at: number) {
   const line = lines[at]!;
   const next = lines[at + 1]!;
@@ -470,11 +475,7 @@ export function endsBlock(lines: readonly Line[], at: number) {
     current.baseline - next.facts.baseline < 2 * current.fontSize
   )
     return false;
-  if (
-    /[（(][^()（）]*$/u.test(line.facts.text) &&
-    /^[^()（）]*[）)]/u.test(next.facts.text)
-  )
-    return false;
+  if (insideParentheses(line.facts.text, next.facts.text)) return false;
   return !(
     HAN.test(line.facts.text) &&
     /^\p{Lu}/u.test(next.facts.text) &&

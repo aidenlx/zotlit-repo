@@ -11,6 +11,7 @@ import {
   END,
   changesColumn,
   endsBlock,
+  insideParentheses,
   lineRoles,
   printedPage,
 } from "#printed-lines.ts";
@@ -146,6 +147,7 @@ const UNCERTAIN_START = /^[\p{Ps}\p{Pi}\p{sc=Greek}\p{Sm}"\d]/u;
 function uncertainBoundary(left: Part, right: Part) {
   return (
     UNCERTAIN_END.test(left.text) ||
+    insideParentheses(left.text, right.text) ||
     (left.closed &&
       UNCERTAIN_START.test(right.text) &&
       !(/。(?:\[\d+\])?$/u.test(left.text) && NUMBERED_START.test(right.text)))

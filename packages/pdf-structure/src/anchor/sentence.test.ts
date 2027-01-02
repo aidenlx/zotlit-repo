@@ -900,3 +900,62 @@ it.for([
     ),
   ).toEqual(marked.map((text) => text.replaceAll(" ", "")));
 });
+
+it("keeps the last aligned row past a stop and skips both halves of the running head", () => {
+  const pages = [
+    [...charsOf("首行句子。", "第二句开始"), ...shifted("结束。接下", -30)],
+    [
+      ...shifted("                  42¶", 30),
+      ...shifted("作者姓名¶", 30),
+      ...charsOf("来的结果。", "研究发现。"),
+    ],
+  ];
+  const expected = placeOf(pages, ["接下", "来的结果。"]);
+  for (const { pageIndex, start } of expected)
+    expect(spanAt(pageIndex, start, (page) => pages[page] ?? null)).toEqual(
+      expected,
+    );
+});
+
+it("skips a letter-spaced caption printed above the last sentence", () => {
+  const pages = [
+    [
+      ...charsOf(
+        "Other studies.",
+        "Earlier results.",
+        "More work.",
+        "We found",
+      ),
+      ...shifted("F I G U R E 3 Study population", 35),
+      ...shifted("and subgroups¶", 25),
+      ...shifted("Journal¶", 90),
+    ],
+    charsOf("two groups."),
+  ];
+  expect(spanAt(1, 0, (page) => pages[page] ?? null)).toEqual(
+    placeOf(pages, ["We found", "two groups."]),
+  );
+});
+
+it("leaves the list under a keyword label in another face on the previous page", () => {
+  const pages = [
+    [
+      ...charsOf("观察结束。"),
+      ...shifted("关键词¶", -10).map((c) => ({ ...c, fontName: "Bold" })),
+      ...shifted("社会、环境", -20),
+    ],
+    charsOf("这是正文。"),
+  ];
+  expect(spanAt(1, 0, (page) => pages[page] ?? null)).toEqual([
+    { pageIndex: 1, start: 0, end: 5 },
+  ]);
+});
+
+it("declines a sentence starting in a citation split across blocks", () => {
+  const chars = charsOf(
+    "已有多项研究(e.g.,¶",
+    "Smith, 2015; Lee,",
+    "2017)指出这一点。",
+  );
+  expect(picked(chars, "Smith")).toBe("interrupted");
+});
