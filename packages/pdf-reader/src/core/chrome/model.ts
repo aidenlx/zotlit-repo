@@ -22,6 +22,7 @@ import type {
   PdfRect,
   ReaderCommand,
   ReaderIntent,
+  ReaderPage,
   ReaderState,
   SurfaceKind,
 } from "#/core/types.ts";
@@ -74,6 +75,7 @@ export interface ChromeActions extends SearchActions {
   turnWheel(event: WheelEvent): void;
   bindProgressVariable(element: HTMLElement): () => void;
   paperInView(): Sides;
+  watchPage(pageIndex: number, draw: (page: ReaderPage) => void): () => void;
   focusPaper(): void;
   /** The ratio of the first page until the size of this one is known. */
   pageRatio(pageIndex: number): number;

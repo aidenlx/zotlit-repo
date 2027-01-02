@@ -149,6 +149,12 @@ export function obsidianHost(
             };
           },
           back: () => void leaf.history.back(),
+          arrowVisible: () =>
+            Boolean(
+              view?.containerEl.querySelector<HTMLElement>(
+                ".view-header-nav-buttons > :first-child",
+              )?.offsetWidth,
+            ),
         }
       : undefined,
     platform: { phone: platform.isPhone, touchScreen: platform.isMobile },

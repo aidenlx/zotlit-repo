@@ -114,6 +114,7 @@ export interface ReaderHost {
     | {
         capture(): () => void;
         back(): void;
+        arrowVisible(): boolean;
       }
     | undefined;
   readonly platform: {
