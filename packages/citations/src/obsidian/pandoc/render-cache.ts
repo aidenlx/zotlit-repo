@@ -57,6 +57,7 @@ declare module "@zotlit/obsidian-kit/view-atoms.ts" {
 }
 
 export interface ReadOptions {
+  preview?: boolean;
   presentation?: RenderPresentation;
 }
 

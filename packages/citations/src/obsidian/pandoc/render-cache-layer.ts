@@ -1,8 +1,12 @@
 import type { ResolvedCslStyle } from "#core/pandoc/csl-style.ts";
-import type { FormatRequest } from "#obsidian/citation-engine/engine.ts";
+import type {
+  CitationsRequest,
+  FormatRequest,
+} from "#obsidian/citation-engine/engine.ts";
 import {
   Cause,
   Effect,
+  Equal,
   Layer,
   Option,
   PubSub,
@@ -12,7 +16,10 @@ import {
 
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
+import {
+  HeldReadFailed,
+  QueryClients,
+} from "@zotlit/plugin-services/core/query-client/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -149,6 +156,29 @@ export const layerBibliographyRender = Layer.effect(
       },
       withLogCategory("pandoc", "render-cache"),
     );
+    let previewOrder:
+      | {
+          request: CitationsRequest;
+          result: Omit<NoteRender, "hasEntryMarkers">;
+        }
+      | undefined;
+    const renderCitations = Effect.fnUntraced(function* (
+      request: CitationsRequest,
+      preview = false,
+    ) {
+      if (
+        !preview &&
+        previewOrder &&
+        Equal.equals(request, previewOrder.request)
+      ) {
+        const { result } = previewOrder;
+        previewOrder = undefined;
+        return result;
+      }
+      const result = yield* engine.citations(request);
+      if (preview && result.entryOrder) previewOrder = { request, result };
+      return result;
+    });
     const run = Effect.fn("BibliographyRender.run")(
       function* (
         { notePath, items, citations }: NoteRenderRequest,
@@ -156,7 +186,12 @@ export const layerBibliographyRender = Layer.effect(
         {
           includeBibliography,
           listKey,
-        }: { includeBibliography: boolean; listKey: readonly unknown[] },
+          preview,
+        }: {
+          includeBibliography: boolean;
+          listKey: readonly unknown[];
+          preview?: boolean;
+        },
       ) {
         if (
           items.length === 0 ||
@@ -177,13 +212,16 @@ export const layerBibliographyRender = Layer.effect(
           held && (!includeBibliography || held.entryOrder === undefined);
         const result: Omit<NoteRender, "hasEntryMarkers"> =
           citations !== undefined && citations.length > 0
-            ? yield* engine.citations({
-                ...request,
-                notePath,
-                citations,
-                includeBibliography: includeBibliography && !reuse,
-                hasEntryOrder: reuse === true,
-              })
+            ? yield* renderCitations(
+                {
+                  ...request,
+                  notePath,
+                  citations,
+                  includeBibliography: includeBibliography && !reuse,
+                  hasEntryOrder: reuse === true,
+                },
+                preview,
+              )
             : { citations: [], entries: yield* engine.bibliography(request) };
         if (held && reuse) return { ...held, citations: result.citations };
         const hasEntryMarkers =
@@ -197,6 +235,7 @@ export const layerBibliographyRender = Layer.effect(
           }),
         );
         if (
+          !preview &&
           citations !== undefined &&
           citations.length > 0 &&
           (includeBibliography || result.entryOrder)
@@ -227,7 +266,7 @@ export const layerBibliographyRender = Layer.effect(
       ),
       read: Effect.fn("BibliographyRender.read")(function* (
         request,
-        { presentation }: ReadOptions = {},
+        { presentation, preview }: ReadOptions = {},
       ) {
         const prepared = yield* prepare(presentation);
         if (prepared === null) return null;
@@ -247,6 +286,17 @@ export const layerBibliographyRender = Layer.effect(
             ),
           ],
         ];
+        const render = run(request, prepared.style, {
+          includeBibliography,
+          listKey,
+          preview,
+        });
+        if (preview)
+          return yield* render.pipe(
+            Effect.mapError((cause) =>
+              HeldReadFailed.make({ message: cause.message, cause }),
+            ),
+          );
         return yield* queries.readFresh(
           [
             ...listKey,
@@ -254,13 +304,7 @@ export const layerBibliographyRender = Layer.effect(
             request.citations ?? [],
             includeBibliography,
           ],
-          ({ signal }) =>
-            runPromise(
-              run(request, prepared.style, { includeBibliography, listKey }),
-              {
-                signal,
-              },
-            ),
+          ({ signal }) => runPromise(render, { signal }),
         );
       }),
     });
