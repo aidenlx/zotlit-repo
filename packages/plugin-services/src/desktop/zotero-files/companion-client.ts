@@ -13,7 +13,6 @@ import { localOrigin } from "@zotlit/zotero-api/origin";
 
 import { CompanionNoAnswer } from "#core/zotero-files/companion-no-answer.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
-
 export const companionClient = Effect.gen(function* () {
   const http = yield* ZoteroHttp;
   const pref = yield* ZoteroPref;

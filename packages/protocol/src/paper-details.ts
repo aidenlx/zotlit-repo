@@ -2,13 +2,6 @@ import { Schema } from "effect";
 
 import { INDEXED_KEY_RE } from "@zotlit/zotero-types/keys";
 
-/**
- * The Companion serves these paths on the HTTP server of Zotero. The first one
- * gives a paper to a PDF or EPUB that has none, and the second one takes it back.
- */
-export const COMPLETE_PAPER_DETAILS_PATH = "/zotlit/paper-details/complete";
-export const UNDO_PAPER_DETAILS_PATH = "/zotlit/paper-details/undo";
-
 const indexedKey = Schema.String.check(Schema.isPattern(INDEXED_KEY_RE));
 
 export const completePaperDetailsRequestSchema = Schema.Struct({

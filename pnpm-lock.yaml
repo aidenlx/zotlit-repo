@@ -2920,6 +2920,9 @@ importers:
 
   packages/protocol:
     dependencies:
+      '@zotlit/cloud-contract':
+        specifier: 'catalog:'
+        version: https://packages.zotlit.com/cloud-contract/201a7cdca0e296f27b8725e324d7fcd2b6760b1c.tgz(effect@4.2.0)
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
