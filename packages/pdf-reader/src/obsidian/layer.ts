@@ -15,7 +15,13 @@ import type { FrontTurn } from "#/obsidian/front-first.ts";
 import type { SavedSource } from "#/obsidian/source-state.ts";
 import type { PdfSourceView } from "#/obsidian/source-view.ts";
 import type { PdfReaderView } from "#/obsidian/view.ts";
-import type { App, Component, TFile, WorkspaceLeaf } from "obsidian";
+import type {
+  App,
+  Component,
+  PlatformInternals,
+  TFile,
+  WorkspaceLeaf,
+} from "obsidian";
 
 import type {
   KeptValues,
@@ -81,7 +87,8 @@ export interface ReaderMounts {
   readonly mountSource: (request: SourceMountRequest) => MountedSource | null;
 }
 
-export interface ReaderPlatform extends EnginePlatform {
+export interface ReaderPlatform
+  extends EnginePlatform, Pick<PlatformInternals, "isFoldable"> {
   readonly isMobile: boolean;
   readonly isPhone: boolean;
   readonly isDesktopApp: boolean;

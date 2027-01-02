@@ -122,6 +122,7 @@ describe("Escape", () => {
     expect(away.bar).toBe("away");
     expect(hidesHostBars(away)).toBe(false);
     expect(run(away, "press-reader-bar")).toEqual(shellAt("phone"));
+    expect(run(away, "go-behind", "come-back")).toEqual(shellAt("phone"));
   });
 });
 

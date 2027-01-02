@@ -3809,6 +3809,8 @@
   "pdf_reader_resize_sidebar": "Resize sidebar",
   "pdf_reader_more_options": "More options",
   "pdf_reader_display": "Display",
+  "pdf_reader_show_obsidian": "Obsidian",
+  "pdf_reader_back_to_reader": "Back to the reader",
   "pdf_reader_tools": "Tools",
   "pdf_reader_tool_bar": "Annotation tools",
   "pdf_reader_tools_done": "Done",

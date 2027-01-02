@@ -22,6 +22,7 @@ import {
 
 import { readPlace } from "#/core/persist/position.ts";
 import { withPlace } from "#/obsidian/history.ts";
+import { hostBars } from "#/obsidian/host-bars.ts";
 import { desktopLowerEdge, mobileLowerEdge } from "#/obsidian/lower-edge.ts";
 import { showSheet } from "#/obsidian/sheet.ts";
 import { hostStorage } from "#/obsidian/storage.ts";
@@ -124,6 +125,10 @@ export function obsidianHost(
   const leaf = view?.leaf;
   const vaultFile =
     "file" in pdf && !(pdf.file instanceof TExternalFile) ? pdf.file : null;
+  const lowerEdge = platform.isMobile
+    ? mobileLowerEdge(target.element)
+    : desktopLowerEdge(target.element);
+  const phone = platform.isPhone;
   const host: ReaderHost = {
     history: leaf?.getHistoryState
       ? {
@@ -157,14 +162,13 @@ export function obsidianHost(
             ),
         }
       : undefined,
-    platform: { phone: platform.isPhone, touchScreen: platform.isMobile },
+    platform: { phone, touchScreen: platform.isMobile },
     paneRect: () =>
       target.element
         .closest(".workspace-leaf-content > .view-content")
         ?.getBoundingClientRect(),
-    lowerEdge: platform.isMobile
-      ? mobileLowerEdge(target.element)
-      : desktopLowerEdge(target.element),
+    ...(phone && hostBars(layer, view, lowerEdge)),
+    lowerEdge,
     holdBack: (onBack) => {
       if (!platform.isMobile) return () => {};
       const step = new BackStep(app, onBack);

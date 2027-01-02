@@ -359,6 +359,7 @@ class Reader<H> {
       pages: this.#chrome.viewer,
       chaptersOf: this.#chaptersOf,
       cause: () => this.#navigation.scrollCause(),
+      foldBar: this.#canFold ? { shell: this.#shell, root: this.#root } : null,
     });
     this.#bindInput();
     this.#selection = this.#host.ownTextSelection ? this.#ownSelection() : null;
@@ -888,8 +889,8 @@ class Reader<H> {
         this.#pressOnMark = null;
         return;
       }
-      if (point) this.#tap(target, point, pointerType !== "mouse");
-      else if (this.#shell.state.back) this.#tapPaper(pointerType !== "mouse");
+      if (point) this.#tap(target, point, pointerType === "touch");
+      else if (this.#shell.state.back) this.#tapPaper(pointerType === "touch");
     };
     document.addEventListener("pointerup", up, { capture: true, signal });
     const cancel = () => {
@@ -1053,10 +1054,16 @@ class Reader<H> {
     view[Symbol.dispose]();
   }
 
+  get #canFold(): boolean {
+    return this.#options.kind === "view" && this.#host.platform.touchScreen;
+  }
+
   #tapPaper(touch: boolean): void {
     const { state } = this.#shell;
-    // The selection hears a tap itself. At rest a tap folds the bar, which nothing draws yet.
-    if (state.surface !== "strip" && (state.back || !isAtRest(state)))
+    if (
+      state.surface !== "strip" &&
+      (state.back || !isAtRest(state) || this.#canFold)
+    )
       this.#shell.send({ type: "tap-paper", touch });
   }
 

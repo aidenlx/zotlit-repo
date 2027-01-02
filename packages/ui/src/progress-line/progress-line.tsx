@@ -26,7 +26,7 @@ type ProgressLineProps = Pick<
   /** With none, the line goes to the pointer itself. */
   thumb?: RefObject<HTMLElement | null>;
   /** From 0 at the start to 1 at the end. */
-  onSlide: (progress: number) => void;
+  onSlide: (progress: number, gesture: "tap" | "slide") => void;
   onStep: (step: ProgressStep) => void;
   onHeldChange?: (held: boolean) => void;
 };
@@ -73,9 +73,14 @@ export function ProgressLine({
     setHeld(next);
     onHeldChange?.(next);
   };
-  const slide = (event: MouseEvent<HTMLElement>, { grip }: Hold) =>
+  const slide = (
+    event: MouseEvent<HTMLElement>,
+    { grip }: Hold,
+    gesture: "tap" | "slide" = "slide",
+  ) =>
     onSlide(
       progressAt(pointerOn(event.currentTarget, event, orientation), grip),
+      gesture,
     );
   const pressBy = ({ pointerId }: PointerEvent<HTMLElement>) =>
     hold.current?.pointerId === pointerId ? hold.current : null;
@@ -161,7 +166,7 @@ export function ProgressLine({
         if (pressed.phase === "tap") tap.current = pressed;
       }}
       onClick={(event) => {
-        if (tap.current) slide(event, tap.current);
+        if (tap.current) slide(event, tap.current, "tap");
         tap.current = null;
       }}
       onPointerCancel={(event) => {

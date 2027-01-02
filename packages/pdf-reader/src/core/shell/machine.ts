@@ -509,7 +509,13 @@ function after(state: ShellState, event: ShellEvent): ShellState {
     case "go-behind":
       return { ...state, front: false, writing: false, unsaved: false };
     case "come-back":
-      return { ...state, front: true };
+      return state.front
+        ? state
+        : {
+            ...state,
+            front: true,
+            bar: state.bar === "away" ? "full" : state.bar,
+          };
     case "host-moved":
       return elsewhere(state);
     case "target-leaves":

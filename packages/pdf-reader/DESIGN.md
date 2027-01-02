@@ -64,11 +64,6 @@ Reader build, which refuses a class merger, so join classes with `cx`; the
 model `ReaderShell` and `scripts/replay-reader-shell.ts`, which walks the whole
 model with the machine, for what closes what (`.github/workflows/models.yml`).
 
-**Planned members of `ReaderHost`:**
-
-- The bars of Obsidian on a phone, with
-  `feat(pdf-reader): fold the bar while reading and hide the bars of Obsidian`.
-
 ## Who draws what
 
 **The reader draws the shell:** the rail, the bottom bar, the sidebar, the
@@ -268,6 +263,12 @@ exceptions:
 
 ### Touch on a phone
 
+- A finger that scrolls down 28 px folds the row of buttons. The page
+  number and progress line stay. Scroll up 36 px or tap the line to get
+  the buttons back. On a phone, **Obsidian** shows the app's bars until
+  the reader takes over again. Only the visible tab can hide them through
+  `ReaderHost.hideBars`. The drawers and the keyboard take precedence.
+
 - Obsidian on a phone takes a drag for its drawers and its command palette.
   A node keeps the touch for itself with `data-ignore-swipe="true"`, or with an
   **inline** `touch-action: none`. The attribute needs a value: an empty one
@@ -282,8 +283,11 @@ exceptions:
   covers the window there (`ReaderHost.lowerEdge`: a bar of Obsidian, the safe
   area, the keyboard) and `--zpr-bar-room` for the reader's own bar
   and foot line.
-  `--zpr-covered-room` is the sum: CSS reads it, and code asks `paperInView()`
-  for the part of the pages that the user sees. The pages end above both. **Whole page** and **Fit height** end there too: a fit
+  `--zpr-covered-room` is the sum. Folding the row switches only the scroller
+  padding and the focus ring to `--zpr-thin-room`. Both lengths stay constant
+  across the fold so the browser can reuse the styles of the text on every page.
+  Code asks `paperInView()` for the part of the pages that the user sees.
+  The pages end above the controls. **Whole page** and **Fit height** end there too: a fit
   leaves out the padding of the scroller, so a new room counts once it is part
   of that padding. While the keyboard is open, the page keeps its size, and a
   fit follows the pane again when the keyboard closes. An embed is as high as
