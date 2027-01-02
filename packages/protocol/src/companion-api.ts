@@ -169,10 +169,3 @@ export function meetsMinimumVersion(
     SemVer.isGreaterThanOrEqualTo(parsed.success, floor)
   );
 }
-
-export type {
-  ClientUpdateRequired,
-  InternalError,
-  InvalidRequest,
-  Unauthorized,
-} from "@zotlit/cloud-contract";
