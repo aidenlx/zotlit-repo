@@ -2629,22 +2629,36 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
                 Math.abs(expected.y - actual.y) < 2
               );
             };
-            return [
+            const restored = [
               await step("back", 0, first),
               await step("back", 1, methods),
               await step("back", 0, start),
               await step("forward", 1, methods),
             ];
+            const toTop = async () => {
+              reader.container.scrollTo(0, 0);
+              await reader.settled();
+            };
+            reader.set({ zoom: 1.3 });
+            await reader.settled();
+            await toTop();
+            await reader.navigate({ pageIndex: 1 });
+            await reader.settled();
+            await reader.navigate({ pageIndex: 2 });
+            await reader.settled();
+            await leaf.history.back();
+            await line(1);
+            await toTop();
+            await reader.navigate({ pageIndex: 2, top: 500 });
+            return { restored, forward: leaf.history.forwardHistory.length };
           };
           return { file: await walk("file"), source: await walk("source") };
         },
         { path: CHROME_PDF },
         { timeoutMs: 60_000 },
       );
-      expect(returns).toEqual({
-        file: [true, true, true, true],
-        source: [true, true, true, true],
-      });
+      const expected = { restored: [true, true, true, true], forward: 0 };
+      expect(returns).toEqual({ file: expected, source: expected });
     });
 
     it("restores the page, the scroll and the spread of a file, and goes back and forward (E-12)", async () => {
@@ -3786,7 +3800,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           await reader.settled();
           const zoomed = layerOf(reader);
           const placeBefore = JSON.stringify(reader.position());
+          const steps = view.leaf.history.backHistory.length;
           const scrolled = probe.scrollPages(40);
+          const scrollSteps = view.leaf.history.backHistory.length - steps;
           const placeAfter = JSON.stringify(reader.position());
           const beforeJump = reader.container.scrollTop;
           await probe.jump();
@@ -3801,6 +3817,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             jumped,
             openBefore,
             scrolled,
+            scrollSteps,
             placeFollowed: placeAfter !== placeBefore,
             viewType: view.getViewType(),
             sameApi:
@@ -3823,6 +3840,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           attached: { kind: "view", subpath: null, restored: true },
         },
         scrolled: { moved: 40, canvasInReader: true, seesPaper: true },
+        scrollSteps: 0,
         placeFollowed: true,
         jumped: true,
         viewType: "zotlit-pdf",
