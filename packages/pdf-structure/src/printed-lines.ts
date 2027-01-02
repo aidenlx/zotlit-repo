@@ -330,6 +330,52 @@ function heading(
   );
 }
 
+function separateFurniture(lines: readonly Line[], roles: LineRole[]) {
+  const pairs = lines.flatMap((line, i) =>
+    roles[i] === "body" &&
+    roles[i + 1] === "body" &&
+    stacked(line.facts, lines[i + 1]!.facts)
+      ? [i]
+      : [],
+  );
+  const faces = Map.groupBy(pairs, (i) => lines[i]!.facts.font);
+  const body = [...faces.values()].sort((a, b) => b.length - a.length)[0];
+  if (!body) return;
+  const heights = body.flatMap((i) => [
+    lines[i]!.facts.baseline,
+    lines[i + 1]!.facts.baseline,
+  ]);
+  const top = Math.max(...heights);
+  const bottom = Math.min(...heights);
+  const first = roles.lastIndexOf("margin", body[0]) + 1;
+  const last = body.at(-1)! + 1;
+  for (const [start, end] of [
+    [0, first],
+    [last + 1, lines.length],
+  ] as const) {
+    if (
+      !roles
+        .slice(start, end)
+        .some((role) => role === "margin" || role === "caption")
+    )
+      continue;
+    const side = lines.slice(start, end);
+    if (
+      side.some(
+        ({ facts }) => facts.baseline <= top && facts.baseline >= bottom,
+      )
+    )
+      continue;
+    const outOfOrder =
+      start === 0
+        ? side.some(({ facts }) => facts.baseline < bottom)
+        : lines[start]!.facts.baseline > top;
+    if (!outOfOrder) continue;
+    for (let i = start; i < end; i++)
+      if (roles[i] === "body") roles[i] = "margin";
+  }
+}
+
 export function lineRoles(lines: readonly Line[]): LineRole[] {
   const size = median(lines.map(({ facts }) => facts.fontSize));
   const margins = pageMargins(lines, size);
@@ -391,6 +437,7 @@ export function lineRoles(lines: readonly Line[]): LineRole[] {
     )
       roles[i] = "heading";
   }
+  separateFurniture(lines, roles);
   return roles;
 }
 

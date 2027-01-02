@@ -154,7 +154,7 @@ function uncertainBoundary(left: Part, right: Part) {
 
 function continuity(left: Part, right: Part) {
   if (uncertainBoundary(left, right)) return "interrupted";
-  if (left.closed) return "break";
+  if (left.closed) return /^\p{Ll}/u.test(right.text) ? "interrupted" : "break";
   if (
     left.issue ||
     right.issue ||

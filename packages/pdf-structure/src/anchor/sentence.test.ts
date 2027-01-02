@@ -380,6 +380,45 @@ function shifted(text: string, distance: number) {
   }));
 }
 
+it("declines a lower-case continuation beside a stop on the previous page", () => {
+  const pages = [
+    charsOf("Other results."),
+    charsOf("much higher than expected."),
+  ];
+  const read = (page: number) => pages[page] ?? null;
+  expect(spanAt(1, 0, read)).toBe("interrupted");
+  expect(spanAt(0, 0, read)).toBe("interrupted");
+});
+
+it("uses the body on both pages when the extractor puts the head and foot together", () => {
+  const pages = [
+    [
+      ...charsOf(
+        "Prior work agreed.",
+        "Other work has shown similar results.",
+        "The rate rose",
+      ),
+      ...shifted("A¶", 92),
+      ...shifted("Figure 1. Trends.¶", 55),
+      ...shifted("Studies et al.¶", 120),
+    ],
+    [
+      ...shifted("Research team¶", 25),
+      ...shifted("Publisher and terms¶", -80),
+      ...shifted("49¶", 48),
+      ...charsOf("sharply in the final month.", "The next trial followed."),
+    ],
+  ];
+  const expected = placeOf(pages, [
+    "The rate rose",
+    "sharply in the final month.",
+  ]);
+  for (const { pageIndex, start } of expected)
+    expect(spanAt(pageIndex, start, (page) => pages[page] ?? null)).toEqual(
+      expected,
+    );
+});
+
 it("joins the main column past a running head and a smaller sidebar", () => {
   const body = charsOf(
     "                        Previous work focused on the brain.",
